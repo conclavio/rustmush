@@ -40,24 +40,27 @@ use crate::definitions::GoodsTable;
 use crate::definitions::goods::Consumable;
 use crate::definitions::logistics::{MASS_KG, VOLUME_L};
 use crate::pack::RulesPack;
+use crate::port::aim::Aim;
 use crate::port::board::{house_name, label_of, money, unit_of};
 use crate::port::burn::{HullSpec, consumable_good, hull_spec_of};
 use crate::port::capacity::{self, Compartment};
 use crate::port::coop::helm_of;
 use crate::port::coop::{name_of, port_name};
 use crate::port::def::PortDef;
-use crate::port::families::PassagePlan;
 use crate::port::families::TicketId;
+use crate::port::families::{AskedPassage, PassagePlan};
 use crate::port::gauges::{self, Reading};
 use crate::port::map::PortMap;
 use crate::port::orders::{
     Inflight, OnShort, OrderState, Orders, OrdersState, PlanState, Qty, What, orders_state,
 };
-use crate::port::passage::{HomeReserve, PlanError, choose_route_with_rev};
+use crate::port::passage::{
+    HomeReserve, PlanError, Spend, choose_route_aimed, choose_route_with_rev,
+};
 use crate::port::price::{CachedSky, cached_sky};
 use crate::port::ship::{Berth, HullView, berth_of, hull_view};
 use crate::port::voyage::PassageOptions;
-use crate::port::voyage::{NO_ROUTE, OVERLOADED, narrate_hull, tonnes_one_decimal};
+use crate::port::voyage::{NO_ROUTE, NOTHING_BURNED, OVERLOADED, narrate_hull, tonnes_one_decimal};
 use crate::port::when::{plan_instant, resolve_due};
 use crate::port_tick::{Fire, PortTickState, Reads, Step, SwapRefused, gone, notify, read_held};
 use crate::sky::Sky;
@@ -613,14 +616,7 @@ fn must_fit(
 /// The leg home after a passage out, for the payload that is left then, in kilograms.
 type LegHome<'a> = dyn Fn(&PassagePlan, u64) -> Result<HomeReserve, PlanError> + 'a;
 
-/// **What must be aboard for a passage**: [`fill_targets`], where what is still to be bought weighs
-/// with the rest, for `plan` and, with `home`, for the leg home that she holds back: the home reserve
-/// over the payload left after the passage out, to a fixed point (the reserve aboard raises the burn
-/// out). A `fill`, `+ship/plan` and `port.passage` ask it.
-///
-/// The orders before the passage buy `bought` of the propellant and the provisions ([`project_cargo`]).
-/// It weighs as if it were aboard, and a target does not count it as aboard. `held` of the tank is held
-/// for a haul aboard: it weighs, and the burn cannot spend it.
+/// [`needed_targets`], where she can hold what the passage out takes. A `fill` asks it.
 ///
 /// # Errors
 ///
@@ -634,13 +630,57 @@ pub(crate) fn passage_targets(
     plan: impl Fn(u64) -> Result<PassagePlan, PlanError>,
     home: Option<&LegHome<'_>>,
 ) -> Result<FillTargets, FillError> {
+    let targets = needed_targets(goods, readings, load, (bought, held), souls, plan, home)?;
     let stores = stores(goods, readings).map_err(FillError::Core)?;
+    let (tank, locker) = aboard_in(readings, &stores);
+    let out = (
+        targets.plan.burn_t.saturating_add(held.min(tank)),
+        u64::from(targets.plan.crew_days),
+    );
+    let more = (out.0.saturating_sub(tank), out.1.saturating_sub(locker));
+    let need = (
+        targets.tank.saturating_sub(tank),
+        targets.locker.saturating_sub(locker),
+    );
+    must_fit(goods, readings, &stores, more, need)?;
+    Ok(targets)
+}
+
+/// What is aboard of the propellant and the provisions.
+fn aboard_in(readings: &[Reading], stores: &Stores) -> Pools {
     let aboard = |comp: &Compartment, good: &CanonicalId| {
         let contents = contents_of(readings, &comp.id);
         contents.get(good).copied().unwrap_or(0)
     };
-    let tank = aboard(&stores.tank, &stores.propellant);
-    let locker = aboard(&stores.locker, &stores.provisions);
+    (
+        aboard(&stores.tank, &stores.propellant),
+        aboard(&stores.locker, &stores.provisions),
+    )
+}
+
+/// **What must be aboard for a passage**: [`fill_targets`], where what is still to be bought weighs
+/// with the rest, for `plan` and, with `home`, for the leg home that she holds back: the home reserve
+/// over the payload left after the passage out, to a fixed point (the reserve aboard raises the burn
+/// out). It can be more than she can hold. `+ship/plan` and `port.passage` ask it.
+///
+/// The orders before the passage buy `bought` of the propellant and the provisions ([`project_cargo`]).
+/// It weighs as if it were aboard, and a target does not count it as aboard. `held` of the tank is held
+/// for a haul aboard: it weighs, and the burn cannot spend it.
+///
+/// # Errors
+///
+/// As [`fill_targets`], but for the room.
+pub(crate) fn needed_targets(
+    goods: &GoodsTable,
+    readings: &[Reading],
+    load: (&BTreeMap<CanonicalId, u64>, u64),
+    (bought, held): (Pools, u64),
+    souls: (u32, u32),
+    plan: impl Fn(u64) -> Result<PassagePlan, PlanError>,
+    home: Option<&LegHome<'_>>,
+) -> Result<FillTargets, FillError> {
+    let stores = stores(goods, readings).map_err(FillError::Core)?;
+    let (tank, locker) = aboard_in(readings, &stores);
     let held = held.min(tank);
     let pools = (
         tank.saturating_add(bought.0),
@@ -667,22 +707,11 @@ pub(crate) fn passage_targets(
             needs = size(kept)?;
         }
     }
-    let targets = FillTargets {
+    Ok(FillTargets {
         tank: needs.tank.max(tank),
         locker: needs.locker.max(locker),
         ..needs
-    };
-    let out = (
-        targets.plan.burn_t.saturating_add(held),
-        u64::from(targets.plan.crew_days),
-    );
-    let more = (out.0.saturating_sub(tank), out.1.saturating_sub(locker));
-    let need = (
-        targets.tank.saturating_sub(tank),
-        targets.locker.saturating_sub(locker),
-    );
-    must_fit(goods, readings, &stores, more, need)?;
-    Ok(targets)
+    })
 }
 
 /// **The reserve a cargo buy leaves for the next departure** (lead ruling L17;
@@ -984,7 +1013,8 @@ impl Planner<'_> {
 
     /// The best listed route under `options` for `payload_kg` and `occupants` at
     /// `depart_ic` (doc 19 cut A.2: the order's throttle and waypoint, the
-    /// queue's fastest policy).
+    /// queue's fastest policy). Doc 54 unit DP.2: with what the order `asked`, and what she may spend
+    /// on it.
     pub(crate) fn plan(
         &self,
         routes: &[CanonicalId],
@@ -992,6 +1022,7 @@ impl Planner<'_> {
         occupants: u32,
         depart_ic: i64,
         options: &PassageOptions,
+        aimed: Option<(AskedPassage, Spend)>,
     ) -> Result<PassagePlan, PlanError> {
         let drive = self
             .spec
@@ -1003,6 +1034,22 @@ impl Planner<'_> {
             .checked_add(self.carried_kg)
             .ok_or(PlanError::Overflow)?;
         let (sky, sky_rev) = self.sky()?;
+        if let Some((asked, spend)) = aimed {
+            return choose_route_aimed(
+                sky,
+                sky_rev,
+                self.pack,
+                routes,
+                &drive,
+                self.spec.dry_kg,
+                payload_kg,
+                occupants,
+                depart_ic,
+                options.via.as_ref(),
+                asked,
+                Some(spend),
+            );
+        }
         choose_route_with_rev(
             sky,
             sky_rev,
@@ -1208,12 +1255,18 @@ pub(crate) fn next_depart_targets(
         not_after_s,
         throttle_permille,
         via,
+        arrive,
+        fuel_t,
         ..
     } = &depart.what
     else {
         return Ok(None);
     };
-    let options = PassageOptions::for_order(*throttle_permille, via.clone());
+    let aim = Aim {
+        arrive: *arrive,
+        fuel_t: *fuel_t,
+    };
+    let options = PassageOptions::for_order(*throttle_permille, via.clone(), aim);
     let reached = depart
         .reached
         .as_ref()
@@ -1240,6 +1293,22 @@ pub(crate) fn next_depart_targets(
     let stores = stores(planner.goods, readings)
         .map_err(|e| TargetError::Fill(FillError::Core(e), port.clone()))?;
     let depart_ic = plan_instant(w, due);
+    // Doc 50b item 7: reaction mass held for a haul aboard weighs but never burns.
+    let held = held_for_hauls(w, orders.hull, &stores.propellant);
+    // Doc 54 unit DP.2: where the hour gives way she may spend what she will have then: a full tank or
+    // locker when a `fill` stands before the departure, else what is aboard and what the orders buy.
+    let aimed = aim.asked(w, due.max(w.now())).map(|asked| {
+        let will_have = |good: &CanonicalId, bought: u64| match cover_from(orders, from, good) {
+            Cover::Fill => limit_of(planner.goods, readings, good),
+            Cover::Units(_) => aboard_good(readings, good).saturating_add(bought),
+        };
+        let tank = will_have(&stores.propellant, bought.0).saturating_sub(held);
+        let spend = Spend {
+            burn_t: asked.fuel_t.map_or(tank, |fuel| fuel.min(tank)),
+            crew_days: will_have(&stores.provisions, bought.1),
+        };
+        (asked, spend)
+    });
     // A departure for a site holds back the leg home as well (doc 20 cut SM.2, decision 7;
     // `SITE_TANK_SHORT`, `SITE_STORES_SHORT`), so a `fill` before one is sized for both. Doc 50b
     // item 1: so does a departure for a port that sells no reaction mass or no provisions (Isidis),
@@ -1275,10 +1344,18 @@ pub(crate) fn next_depart_targets(
         planner.goods,
         readings,
         (&cargo, 0),
-        // Doc 50b item 7: reaction mass held for a haul aboard weighs but never burns.
-        (bought, held_for_hauls(w, orders.hull, &stores.propellant)),
+        (bought, held),
         (occupants.max(1), planner.spec.allowance_kg),
-        |payload| planner.plan(&routes, payload, occupants.max(1), depart_ic, &options),
+        |payload| {
+            planner.plan(
+                &routes,
+                payload,
+                occupants.max(1),
+                depart_ic,
+                &options,
+                aimed,
+            )
+        },
         home_routes.is_some().then_some(&home),
     )
     .map_err(|e| TargetError::Fill(e, port.clone()))?;
@@ -1305,12 +1382,14 @@ pub(crate) fn held_for_hauls(w: &World, hull: ObjId, good: &CanonicalId) -> u64 
 
 /// What is aboard of a consumable, from the readings.
 fn aboard_of(goods: &GoodsTable, readings: &[Reading], kind: Consumable) -> u64 {
-    let Some(good) = consumable_good(goods, kind) else {
-        return 0;
-    };
+    consumable_good(goods, kind).map_or(0, |good| aboard_good(readings, &good))
+}
+
+/// What is aboard of `good`, from the readings.
+fn aboard_good(readings: &[Reading], good: &CanonicalId) -> u64 {
     readings
         .iter()
-        .filter_map(|(_, _, contents)| contents.get(&good))
+        .filter_map(|(_, _, contents)| contents.get(good))
         .sum()
 }
 
@@ -1849,7 +1928,11 @@ pub(crate) fn first_departure_short(
     let next = match next {
         Ok(next) => next?,
         Err(TargetError::Fill(
-            error @ (FillError::TankTooSmall { .. } | FillError::LockerTooSmall { .. }),
+            error @ (FillError::TankTooSmall { .. }
+            | FillError::LockerTooSmall { .. }
+            | FillError::Plan(
+                PlanError::FuelTooLittle { .. } | PlanError::StoresTooFew { .. },
+            )),
             port,
         )) => return never(&error, port),
         Err(TargetError::Fill(..) | TargetError::NoRoute(_)) => return None,
@@ -1917,7 +2000,7 @@ pub(crate) fn plan_queue(
         format!("The sailing plan from order {cursor}, as it stands now:"),
         crate::port::voyage::PLAN_DARK
             .replace("{name}", &name)
-            .replace(crate::port::voyage::NOTHING_BURNED, ""),
+            .replace(NOTHING_BURNED, ""),
     ];
     if trades_next(orders, start)
         && crate::port_fleet_feed::hulls::admit_forecast(w, ctx.actor).is_err()
@@ -2071,11 +2154,17 @@ pub(crate) fn plan_queue(
                 not_after_s,
                 throttle_permille,
                 via,
+                arrive,
+                fuel_t,
                 ..
             } => {
                 let port = crate::port::voyage::venue_name(w, to);
                 depart_port = Some(port.clone());
-                let options = PassageOptions::for_order(*throttle_permille, via.clone());
+                let aim = Aim {
+                    arrive: *arrive,
+                    fuel_t: *fuel_t,
+                };
+                let options = PassageOptions::for_order(*throttle_permille, via.clone(), aim);
                 let reached = order
                     .reached
                     .as_ref()
@@ -2157,7 +2246,9 @@ pub(crate) fn plan_queue(
                 let Ok(basis) = crate::port::voyage::basis(ctx, view, occupants) else {
                     return dark;
                 };
-                let mut basis = crate::port::voyage::apply_options(basis, &options);
+                let leaves = due.max(w.now());
+                let mut basis =
+                    crate::port::voyage::apply_options(w, basis, &options, Some(leaves));
                 basis.payload = payload;
                 basis.tank = aboard_of(goods, &run.readings, Consumable::Propellant);
                 basis.locker = aboard_of(goods, &run.readings, Consumable::Provisions);
@@ -2192,13 +2283,14 @@ pub(crate) fn plan_queue(
                             }
                             Err(refused) => {
                                 // B-575: the tank or the locker is short, and the plan's own
-                                // line names the throttle, for what the orders before leave.
-                                hint = crate::port::voyage::throttle_hint(
+                                // line names what would do, for what the orders before leave.
+                                hint = crate::port::voyage::fit_hint(
                                     w,
                                     goods,
                                     &basis,
                                     &run.readings,
                                     routes,
+                                    &port,
                                     def.site.is_some(),
                                     site.map(|site| (site, &def.venue)),
                                 );
@@ -2212,6 +2304,8 @@ pub(crate) fn plan_queue(
                             plan.crew_days
                         ));
                         lines.extend(hint.map(|hint| format!("    {hint}")));
+                        let kept = hour_not_kept(w, aim, leaves, &plan, &port);
+                        lines.extend(kept.map(|line| format!("    {line}")));
                         // Doc 50b (Q-50-8): the duty the queued departure will meet, under the
                         // terms as they stand now and what is aboard now.
                         if let Some(estimate) =
@@ -2245,7 +2339,7 @@ pub(crate) fn plan_queue(
                         )
                     )),
                     // Doc 20 cut SM.2 (D-20-3): the landing law, as the fire holds it.
-                    Err(error) => match crate::port::voyage::plan_refusal(w, &name, error) {
+                    Err(error) => match crate::port::voyage::plan_refusal(w, &name, &port, error) {
                         Ok(refused) => lines.push(format!(
                             "  Order {id}, depart for {port}: it would hold: {}.",
                             inline_reason(&refused.line)
@@ -2317,7 +2411,7 @@ pub(crate) fn plan_queue(
 /// closing full stop (the plan line ends it).
 fn inline_reason(sentence: &str) -> String {
     sentence
-        .replace(crate::port::voyage::NOTHING_BURNED, "")
+        .replace(NOTHING_BURNED, "")
         .trim_end_matches('.')
         .to_owned()
 }
@@ -2382,7 +2476,14 @@ pub(crate) fn fill_reason(goods: &GoodsTable, error: &FillError, port: &str) -> 
             *need,
             consumable_good(goods, Consumable::Provisions),
         ),
-        FillError::Plan(_) | FillError::NoFixedPoint | FillError::Core(_) => {
+        // Doc 54 unit DP.2: no flight on what she may spend. What is short is said as the departure says it.
+        FillError::Plan(error) => {
+            return crate::port::aim::short_line(port, error).map_or_else(
+                || HELD_FILL_PLAN.replace("{port}", port),
+                |line| line.replace(NOTHING_BURNED, ""),
+            );
+        }
+        FillError::NoFixedPoint | FillError::Core(_) => {
             return HELD_FILL_PLAN.replace("{port}", port);
         }
     };
@@ -2991,6 +3092,8 @@ enum Plan {
         filing: Box<crate::port::voyage::DepartFiling>,
         pre: Box<Orders>,
         reach: Box<Orders>,
+        /// What is logged when she is not there by her hour (doc 54 unit DP.2).
+        late: Option<String>,
     },
 }
 
@@ -3133,7 +3236,12 @@ pub(crate) fn order_step(
                 Err(SwapRefused::God | SwapRefused::Gone) => Step::Refused,
             }
         }
-        Plan::Depart { filing, pre, reach } => {
+        Plan::Depart {
+            filing,
+            pre,
+            reach,
+            late,
+        } => {
             let filing = *filing;
             let seq = filing.seq;
             // Doc 50b (Q-50-8): the filing's notice names the duty under the terms it pinned.
@@ -3158,10 +3266,16 @@ pub(crate) fn order_step(
                         ctx.out.sys_to_actor(pilot, "tacsim.voyage", estimate);
                     }
                     let mut doc = *pre;
+                    let mut order = None;
                     if let Some(record) = doc.inflight.as_mut() {
                         record.refs.ticket = Some(TicketId { hull, seq }.key_text());
+                        order = Some(record.order);
                     }
-                    commit(ctx, Outcome::new(doc), Step::Submitted)
+                    let mut out = Outcome::new(doc);
+                    if let Some((id, line)) = order.zip(late) {
+                        out.log(ctx.w, id, &line, true);
+                    }
+                    commit(ctx, out, Step::Submitted)
                 }
                 Err(SwapRefused::AlreadyActed | SwapRefused::Owed | SwapRefused::Pending) => {
                     // The reach is durable even when the act waits a fire (L9).
@@ -3766,11 +3880,14 @@ fn decide(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: ObjId, pilot: ObjI
             on_fail,
             throttle_permille,
             via,
+            arrive,
+            fuel_t,
             ..
         } => {
             let port = crate::port::voyage::venue_name(w, &to);
             let here = port_name(def);
-            let options = PassageOptions::for_order(throttle_permille, via);
+            let aim = Aim { arrive, fuel_t };
+            let options = PassageOptions::for_order(throttle_permille, via, aim);
             // The reach (L9; reviewer F8): the first fire the depart is runnable here.
             let mut reach_doc = doc.clone();
             let mut dirty = false;
@@ -3839,6 +3956,7 @@ fn decide(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: ObjId, pilot: ObjI
                         | K::Overloaded
                         | K::TankShort
                         | K::StoresShort
+                        | K::Unkept
                         | K::PortClosed
                         | K::Landing
                         | K::SiteClosed
@@ -3877,7 +3995,10 @@ fn decide(ctx: &mut Ctx<'_>, state: &mut PortTickState, hull: ObjId, pilot: ObjI
                     let Some(pre) = staged(&reach_doc, id, rec) else {
                         return Plan::Refused;
                     };
+                    let plan = filing.voyage.pending.as_ref().map(|pending| &pending.plan);
+                    let late = plan.and_then(|plan| hour_not_kept(w, aim, now, plan, &port));
                     Plan::Depart {
+                        late,
                         filing: Box::new(filing),
                         pre: Box::new(pre),
                         reach: Box::new(reach_doc),
@@ -3949,6 +4070,31 @@ fn rigs_out(ctx: &Ctx<'_>, hull: ObjId, slot: Option<u8>) -> Vec<u8> {
     out.sort_unstable();
     out.dedup();
     out
+}
+
+/// [`HOUR_NOT_KEPT`] for a passage that is not there by the hour that `aim` names, when she leaves at
+/// `leaves_utc`. An hour that is missed by less than the minute that is told is kept.
+fn hour_not_kept(
+    w: &World,
+    aim: Aim,
+    leaves_utc: i64,
+    plan: &PassagePlan,
+    port: &str,
+) -> Option<String> {
+    let hour = aim.arrive?.utc(leaves_utc);
+    let arrival_ic = plan.depart_ic.saturating_add(plan.total_s);
+    let rate = i64::from(w.world_timeline().current().rate);
+    let off_ic = arrival_ic.abs_diff(crate::port::when::ic_at_utc(w, hour));
+    if i64::try_from(off_ic).is_ok_and(|off| off < rate.saturating_mul(60)) {
+        return None;
+    }
+    Some(
+        crate::port::aim::HOUR_NOT_KEPT
+            .replace("{hour}", &crate::port::voyage::utc_hhmm(hour))
+            .replace("{port}", port)
+            .replace("{burn}", &plan.burn_t.to_string())
+            .replace("{at}", &crate::port::aim::hour_text(w, arrival_ic)),
+    )
 }
 
 /// `{out}` of [`AWAIT_TIMED_OUT`]: `rig 1 is`, `rigs 1 and 2 are`.
@@ -4070,7 +4216,7 @@ fn short_clause(want: u64, unit: &str, bounds: &[Bound]) -> String {
 }
 
 /// A compartment's capacity in units of `good`, from empty.
-fn limit_of(goods: &GoodsTable, readings: &[Reading], good: &CanonicalId) -> u64 {
+pub(crate) fn limit_of(goods: &GoodsTable, readings: &[Reading], good: &CanonicalId) -> u64 {
     let comps: Vec<Compartment> = readings.iter().map(|(_, comp, _)| comp.clone()).collect();
     capacity::compartment_for(goods, &comps, good)
         .and_then(|comp| capacity::max_more(goods, &comp, &BTreeMap::new(), good).ok())
@@ -4746,6 +4892,8 @@ mod tests {
                     crew: Vec::new(),
                     throttle_permille: None,
                     via: None,
+                    arrive: None,
+                    fuel_t: None,
                 },
             )
         };

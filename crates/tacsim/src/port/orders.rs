@@ -35,6 +35,7 @@ use smol_str::SmolStr;
 
 use crate::definitions::GoodsTable;
 use crate::definitions::logistics::MAX_BAY_ITEMS;
+use crate::port::aim::{self, Aim, ArriveBy};
 use crate::port::apply::{credit_scale, minor_of};
 use crate::port::board::{label_of, money, unit_of};
 use crate::port::coop::{helm_of, name_of, port_name};
@@ -244,6 +245,12 @@ pub enum What {
         /// A lane place the route must call at (doc 19 cut A.2, D-19-13).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         via: Option<CanonicalId>,
+        /// When to be there (doc 54 unit DP.2); the soonest arrival when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arrive: Option<ArriveBy>,
+        /// The most that she may burn on the way, tonnes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fuel_t: Option<u64>,
     },
     /// A barrier: when reached it marks itself done and pauses the plan (owner item O5).
     Stop,
@@ -712,8 +719,21 @@ fn check_what(id: u32, what: &What) -> Result<(), String> {
             on_fail,
             crew,
             throttle_permille,
+            arrive,
+            fuel_t,
             ..
         } => {
+            if arrive.is_some_and(|arrive| !arrive.is_sound()) || *fuel_t == Some(0) {
+                return Err(format!(
+                    "order {id} is there within a day, on a tonne or more"
+                ));
+            }
+            if matches!(
+                (not_before, arrive),
+                (NotBefore::UtcDaily(_), Some(ArriveBy::Utc(_)))
+            ) {
+                return Err(format!("order {id} leaves daily and arrives on one day"));
+            }
             if let Some(permille) = throttle_permille
                 && !(crate::port::passage::MIN_THROTTLE_PERMILLE
                     ..=crate::port::passage::MAX_THROTTLE_PERMILLE)
@@ -786,7 +806,7 @@ pub fn orders_state(w: &World, hull: ObjId) -> OrdersState<'_> {
 // ---- the texts (the planner's wording, owner item O1) ------------------------------
 
 /// `+ship/order`'s grammar.
-pub const ORDER_USAGE: &str = "Usage: +ship/order sell <good> <qty|all> [min=<cr>] [short=partial|skip|hold] | buy <good> <qty|fill> [max=<cr>] [short=partial|skip|hold] | depart <port> [at=now|HH:MM|daily HH:MM|+Nh|+Nm] [until=+Nh|+Nm] [via=<place>] [throttle=<permille>] | stop | await tv [<slot>|all] [until=<IC hours>] | file <order>; <order>; … | check <order>; <order>; … | del <n> | move <n>=<pos> | clear | pause | resume | skip <n>";
+pub const ORDER_USAGE: &str = "Usage: +ship/order sell <good> <qty|all> [min=<cr>] [short=partial|skip|hold] | buy <good> <qty|fill> [max=<cr>] [short=partial|skip|hold] | depart <port> [at=now|HH:MM|daily HH:MM|+Nh|+Nm] [until=+Nh|+Nm] [via=<place>] [throttle=<permille>] [arrive=HH:MM|+Nh|+Nm] [fuel=<tonnes>] | stop | await tv [<slot>|all] [until=<IC hours>] | file <order>; <order>; … | check <order>; <order>; … | del <n> | move <n>=<pos> | clear | pause | resume | skip <n>";
 /// Anything the vocabulary does not take (lead note 2g; doc 20 cut SM.11 adds `await tv`).
 pub const NOT_ORDERABLE: &str = "The sailing plan takes sell, buy, depart, await tv and stop. Boarding, leaving, enrolling and buying out are done in person.";
 /// Away from the hull and its port (Q-18-28): `{name}`.
@@ -952,6 +972,8 @@ pub(crate) fn order_summary(w: &World, goods: &GoodsTable, what: &What) -> Strin
             not_after_s,
             throttle_permille,
             via,
+            arrive,
+            fuel_t,
             ..
         } => {
             let when = match not_before {
@@ -972,8 +994,22 @@ pub(crate) fn order_summary(w: &World, goods: &GoodsTable, what: &What) -> Strin
             });
             let throttle = throttle_permille
                 .map_or_else(String::new, |permille| format!(", throttle {permille}‰"));
+            let arrive = match arrive {
+                None => String::new(),
+                Some(ArriveBy::Utc(at)) => {
+                    let day = utc_day_word(w.now(), *at);
+                    format!(", to be there by {} UTC {day}", utc_hhmm(*at))
+                }
+                Some(ArriveBy::After(span)) => format!(
+                    ", to be there in {}",
+                    crate::port::voyage::real_span(i64::from(*span))
+                ),
+            };
+            let fuel = fuel_t.map_or_else(String::new, |tonnes| {
+                format!(", on {tonnes} t of fuel at most")
+            });
             format!(
-                "depart for {}{when}{until}{via}{throttle}",
+                "depart for {}{when}{until}{via}{throttle}{arrive}{fuel}",
                 venue_name(w, to)
             )
         }
@@ -1474,7 +1510,7 @@ fn parse_trade(goods: &GoodsTable, sell: bool, args: &[&str]) -> Result<What, Cm
     })
 }
 
-/// `depart <port> [at=…] [until=…] [via=…] [throttle=…]`; `crew` is filled by the
+/// `depart <port> [at=…] [until=…] [via=…] [throttle=…] [arrive=…] [fuel=…]`; `crew` is filled by the
 /// caller.
 fn parse_depart(w: &World, args: &[&str]) -> Result<What, CmdError> {
     let mut words: Vec<&str> = Vec::new();
@@ -1482,6 +1518,8 @@ fn parse_depart(w: &World, args: &[&str]) -> Result<What, CmdError> {
     let mut until: Option<u32> = None;
     let mut via: Option<CanonicalId> = None;
     let mut throttle: Option<u32> = None;
+    let mut arrive: Option<String> = None;
+    let mut fuel: Option<u64> = None;
     let mut tokens = args.iter().copied().peekable();
     while let Some(token) = tokens.next() {
         let lower = token.to_ascii_lowercase();
@@ -1498,6 +1536,19 @@ fn parse_depart(w: &World, args: &[&str]) -> Result<What, CmdError> {
                 return Err(CmdError::msg(ORDER_USAGE));
             }
             throttle = Some(parse_throttle(value).map_err(CmdError::msg)?);
+            continue;
+        }
+        if let Some(value) = lower.strip_prefix("arrive=") {
+            if arrive.replace(value.to_owned()).is_some() {
+                return Err(CmdError::msg(ORDER_USAGE));
+            }
+            continue;
+        }
+        if let Some(value) = lower.strip_prefix("fuel=") {
+            let tonnes = aim::parse_fuel(value).map_err(CmdError::msg)?;
+            if fuel.replace(tonnes).is_some() {
+                return Err(CmdError::msg(ORDER_USAGE));
+            }
             continue;
         }
         if let Some(value) = lower.strip_prefix("at=") {
@@ -1528,6 +1579,18 @@ fn parse_depart(w: &World, args: &[&str]) -> Result<What, CmdError> {
         return Err(CmdError::msg(ORDER_USAGE));
     }
     let to = match_port(w, &words.join(" ")).map_err(CmdError::msg)?;
+    // The next such hour after she leaves, fixed now: an order that is late would else wait a day for it.
+    let leaves = match at {
+        Some(NotBefore::Utc(at)) => at,
+        _ => w.now(),
+    };
+    let aim = Aim::parse(w, arrive.as_deref(), fuel, leaves).map_err(CmdError::msg)?;
+    if matches!(
+        (&at, aim.arrive),
+        (Some(NotBefore::UtcDaily(_)), Some(ArriveBy::Utc(_)))
+    ) {
+        return Err(CmdError::msg(aim::NO_DAILY));
+    }
     Ok(What::Depart {
         to,
         not_before: at.unwrap_or(NotBefore::Now),
@@ -1536,6 +1599,8 @@ fn parse_depart(w: &World, args: &[&str]) -> Result<What, CmdError> {
         crew: Vec::new(),
         throttle_permille: throttle,
         via,
+        arrive: aim.arrive,
+        fuel_t: aim.fuel_t,
     })
 }
 
@@ -1861,6 +1926,19 @@ pub(crate) fn append(w: &World, orders: &mut Orders, mut what: What) -> Result<u
     Ok(id)
 }
 
+/// **What is said of a departure with a clock hour and no limit of fuel, just filed**: when she leaves too
+/// late for it she sails all the same.
+pub(crate) fn hour_may_cost(what: &What) -> Option<String> {
+    match what {
+        What::Depart {
+            arrive: Some(ArriveBy::Utc(at)),
+            fuel_t: None,
+            ..
+        } => Some(aim::HOUR_MAY_COST.replace("{hour}", &utc_hhmm(*at))),
+        _ => None,
+    }
+}
+
 /// Whether order `id`, just filed, is carried out on the next tick.
 pub(crate) fn fires_next(w: &World, orders: &Orders, id: u32) -> bool {
     let due_now = orders.order(id).is_some_and(|order| match &order.what {
@@ -1933,6 +2011,7 @@ pub(crate) fn order_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     match edit {
         Edit::File(what) => {
             let summary = order_summary(ctx.w, &goods, &what);
+            let cost = hour_may_cost(&what);
             let depart_before = orders
                 .orders
                 .iter()
@@ -1945,6 +2024,7 @@ pub(crate) fn order_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     .replace("{summary}", &summary)
                     .replace("{rev}", &rev.to_string()),
             );
+            replies.extend(cost);
             if fires_next(ctx.w, &orders, id) {
                 replies.push(ORDER_FIRES_NEXT.replace("{n}", &id.to_string()));
             }
@@ -2125,6 +2205,8 @@ mod tests {
             crew: Vec::new(),
             throttle_permille: None,
             via: None,
+            arrive: None,
+            fuel_t: None,
         }
     }
 

@@ -284,6 +284,20 @@ pub enum PlanError {
     },
 }
 
+impl PlanError {
+    /// Whether the passage is there and only the hour or the fuel that was named stands against it.
+    pub(crate) fn is_of_what_was_asked(&self) -> bool {
+        matches!(
+            self,
+            PlanError::TooSoon { .. }
+                | PlanError::OverFuel { .. }
+                | PlanError::FuelTooLittle { .. }
+                | PlanError::StoresTooFew { .. }
+                | PlanError::OneTime { .. }
+        )
+    }
+}
+
 /// **The least thrust-to-weight, permille, a leg to or from a site may fly**
 /// (doc 20 cut SM.2, D-20-3): a hull that cannot lift 1.2 times its weight on a
 /// body cannot land there, so no Dray lands on Luna, Mars or Titan.
@@ -1957,6 +1971,45 @@ pub fn motion_at(plan: &PassagePlan, elapsed_s: i64) -> Option<PassageMotion> {
     })
 }
 
+/// **The burns and the coasts of `plan`** (doc 54 unit DP.2), over all its legs in order: `burn`,
+/// `coast` or `brake`, and the IC second after the departure at which each is over. A leg that burns
+/// all the way turns in its middle.
+#[must_use]
+pub fn phases(plan: &PassagePlan) -> Vec<(&'static str, i64)> {
+    let mut rows = Vec::with_capacity(plan.legs.len().saturating_mul(3));
+    for leg in &plan.legs {
+        let start = leg.t0.saturating_sub(plan.depart_ic);
+        let end = leg.t1.saturating_sub(plan.depart_ic);
+        if plan.law.as_str() != "flip" {
+            rows.push(("coast", end));
+            continue;
+        }
+        let burn_s = i64::from(leg.secs.saturating_sub(leg.coast_s)) / 2;
+        let cut = start.saturating_add(burn_s);
+        rows.push(("burn", cut));
+        if leg.coast_s > 0 {
+            rows.push(("coast", cut.saturating_add(i64::from(leg.coast_s))));
+        }
+        rows.push(("brake", end));
+    }
+    rows
+}
+
+/// **The seconds that `plan` burns**: all of them, and those behind her `elapsed_s` after the
+/// departure.
+#[must_use]
+pub fn burn_seconds(plan: &PassagePlan, elapsed_s: i64) -> (i64, i64) {
+    let (mut all, mut flown, mut from) = (0_i64, 0_i64, 0_i64);
+    for (kind, until) in phases(plan) {
+        if kind != "coast" {
+            all = all.saturating_add(until.saturating_sub(from));
+            flown = flown.saturating_add(elapsed_s.clamp(from, until).saturating_sub(from));
+        }
+        from = until;
+    }
+    (all, flown)
+}
+
 /// **The drive law's fuel function** (§4.4 "The fuel function is the planner's
 /// output"; lead ruling L19; D-19-8): Coast burns a fraction of departure mass
 /// per departure, distance-free, so it ignores `legs` — `ceil((dry + payload) ×
@@ -2123,7 +2176,6 @@ pub fn carried_kg(
     Ok(total)
 }
 
-#[cfg(test)]
 mod coast_tests;
 
 #[cfg(test)]

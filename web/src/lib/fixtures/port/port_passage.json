@@ -53,8 +53,23 @@
   },
   "passage": {
     "arrival_ic": 643867,
+    "arrivals": [
+      {
+        "arrival_ic": 643867,
+        "arrive": null,
+        "burn_t": 51,
+        "coast_ic_secs": 0,
+        "crew_days": 10,
+        "fits": false,
+        "stores_short_crew_days": 0,
+        "tank_short_t": 0,
+        "total_ic_secs": 350778
+      }
+    ],
+    "asked": null,
     "burn_t": 51,
     "can_depart": true,
+    "coast_ic_secs": 0,
     "crew_days": 10,
     "depart_blocked_text": null,
     "duty_estimate_minor": null,
@@ -204,6 +219,10 @@
       }
     ],
     "route": "stickney_ceres",
+    "soonest": {
+      "burn_t": 51,
+      "total_ic_secs": 350778
+    },
     "stores_crew_days": 146,
     "stores_needed_crew_days": 10,
     "stores_short_crew_days": 0,

@@ -1,0 +1,181 @@
+//! Doc 54 unit DP.2: a queued departure that names its arrival or its fuel. It never waits for its hour.
+
+use tacsim::port::aim;
+
+use super::*;
+
+const DAY: i64 = 86_400;
+
+/// A captain aboard at the live rate with `tank` and `locker`.
+fn ready(tank: u64, locker: u64) -> (Rig, ObjId, HullRow) {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hold = hold_vault(&rig.tw, &row);
+    for (lot, good, qty) in [(970, "propellant", tank), (971, "provisions", locker)] {
+        if qty > 0 {
+            seed_pool(&mut rig, hold, good, qty, LotId(lot));
+        }
+    }
+    set_rate(&mut rig.tw, 24);
+    board(&mut rig, pilot, "Salt Moth");
+    (rig, pilot, row)
+}
+
+/// Run the plan until departure `id` is done; the passage that she flies.
+fn sails(rig: &mut Rig, hull: ObjId, id: u32) -> tacsim::port::PassagePlan {
+    let _ = drive_until(rig, 24, |rig| {
+        order_state(&rig.tw, hull, id) == Some(OrderState::Done)
+    });
+    let seq = voyage(&rig.tw, hull).expect("a voyage").last_seq;
+    ticket(&mut rig.tw, hull, seq).expect("a ticket").plan
+}
+
+/// The log line that says that the hour is not kept.
+fn told_late(rig: &Rig, hull: ObjId) -> Vec<String> {
+    let log = log_texts(&rig.tw, hull);
+    let late = log.iter().filter(|line| line.contains("cannot be met."));
+    late.cloned().collect()
+}
+
+/// **Fuel for the hour is what a `fill` buys**, and she is there at it. With 5 t in the tank and an hour that
+/// nothing keeps, it buys for the soonest flight: a `fill` is limited by the tank and not by what is in it
+/// (C1). She sails, and the log says why she is late.
+#[test]
+fn a_fill_buys_for_the_hour_and_for_the_soonest_when_it_is_past_keeping() {
+    let (mut rig, pilot, row) = ready(5, 60);
+    let hull = ObjId(row.hull);
+    let _ = order(&mut rig, pilot, "buy propellant fill");
+    let _ = order(&mut rig, pilot, "depart stickney arrive=+8h");
+    let coast = sails(&mut rig, hull, 2);
+    assert!((coast.total_s - 8 * DAY).abs() < 60 * 24, "{coast:?}");
+    assert!(coast.legs.iter().all(|leg| leg.coast_s > 0), "{coast:?}");
+    assert_eq!(told_late(&rig, hull), Vec::<String>::new());
+
+    let (mut rig, pilot, row) = ready(5, 60);
+    let hull = ObjId(row.hull);
+    let _ = order(&mut rig, pilot, "buy propellant fill");
+    let _ = order(&mut rig, pilot, "depart stickney arrive=+1h");
+    let soonest = sails(&mut rig, hull, 2);
+    assert!(soonest.burn_t > 2 * coast.burn_t, "{soonest:?}");
+    assert!(soonest.total_s < 6 * DAY, "{soonest:?}");
+    let [late] = &told_late(&rig, hull)[..] else {
+        panic!("one line: {:?}", log_texts(&rig.tw, hull));
+    };
+    assert!(
+        late.contains(" UTC cannot be met. She sails for Stickney Yards on "),
+        "{late}"
+    );
+    assert!(pending_notices(rig.tw.world(), pilot).contains(late) || !late.is_empty());
+}
+
+/// **Stores count like fuel** (C3). Ten hours are ten IC days: with stores for eight she is there in eight,
+/// and does not wait. With no stores for any flight she waits.
+#[test]
+fn a_departure_with_too_few_stores_for_its_hour_is_there_sooner() {
+    let (mut rig, pilot, row) = ready(80, 8);
+    let hull = ObjId(row.hull);
+    let _ = order(&mut rig, pilot, "depart stickney arrive=+10h");
+    let plan = sails(&mut rig, hull, 1);
+    assert_eq!((plan.total_s, plan.crew_days), (8 * DAY, 8), "{plan:?}");
+    assert_eq!(told_late(&rig, hull).len(), 1);
+
+    let (mut rig, pilot, row) = ready(80, 1);
+    let hull = ObjId(row.hull);
+    let _ = order(&mut rig, pilot, "depart stickney arrive=+10h");
+    let _ = drive(&mut rig, 6);
+    assert_eq!(order_state(&rig.tw, hull, 1), Some(OrderState::Pending));
+    let log = log_texts(&rig.tw, hull);
+    assert!(
+        log.iter()
+            .any(|line| line.contains("crew-days of stores; the locker holds 1")),
+        "{log:?}"
+    );
+}
+
+/// **An order that is late sails, and keeps its limit.** The clock hour was fixed when it was filed, so it
+/// is no hour of the next day. Without the limit she burns what she needs for the soonest flight; the
+/// answer to the filing warned of it (C6).
+#[test]
+fn a_late_departure_keeps_its_fuel_limit() {
+    let fly = |fuel: &str| {
+        let (mut rig, pilot, row) = ready(80, 60);
+        let hull = ObjId(row.hull);
+        let hour = rig.tw.world().now() + 5 * 3_600;
+        let line = format!("depart stickney arrive={}{fuel}", hhmm(hour));
+        let _ = order(&mut rig, pilot, "stop");
+        let said = order(&mut rig, pilot, &line);
+        assert!(
+            said.contains(&format!("to be there by {} UTC ", hhmm(hour))),
+            "{said}"
+        );
+        let _ = drive(&mut rig, 2);
+        rig.tw.set_now(hour - 3_600);
+        let _ = drive(&mut rig, 1);
+        let _ = order(&mut rig, pilot, "resume");
+        let plan = sails(&mut rig, hull, 2);
+        assert_eq!(
+            told_late(&rig, hull).len(),
+            1,
+            "{:?}",
+            log_texts(&rig.tw, hull)
+        );
+        (plan, said)
+    };
+    let (bare, said) = fly("");
+    assert!(
+        said.contains("she sails as soon as she can and may burn all her fuel"),
+        "{said}"
+    );
+    let (limited, said) = fly(" fuel=20");
+    assert!(!said.contains("may burn all her fuel"), "{said}");
+    assert!(said.contains(", on 20 t of fuel at most"), "{said}");
+    assert_eq!(limited.burn_t, 20, "{limited:?}");
+    assert!(
+        bare.burn_t > 20 && bare.total_s < limited.total_s,
+        "{bare:?}"
+    );
+}
+
+/// A departure on every day takes a span and no clock hour. What is filed is in the feed.
+#[test]
+fn a_daily_departure_names_its_arrival_as_a_span() {
+    let (mut rig, pilot, _) = ready(80, 60);
+    let refused = order(
+        &mut rig,
+        pilot,
+        "depart stickney at=daily 19:30 arrive=07:10",
+    );
+    assert_eq!(refused.trim(), aim::NO_DAILY);
+    let refused = order(&mut rig, pilot, "depart stickney arrive=soon");
+    assert_eq!(refused.trim(), aim::BAD_ARRIVE);
+    let said = order(
+        &mut rig,
+        pilot,
+        "depart stickney at=daily 19:30 arrive=+8h fuel=40",
+    );
+    assert!(
+        said.contains(", to be there in 8 h 0 min, on 40 t of fuel at most"),
+        "{said}"
+    );
+    let step = &feed_plan(&mut rig, pilot)["steps"]["rows"][0]["what"];
+    assert_eq!(step["arrive_utc"], serde_json::Value::Null, "{step}");
+    assert_eq!(step["arrive_after_utc_secs"], 28_800, "{step}");
+    assert_eq!(step["fuel_t"], 40, "{step}");
+}
+
+/// **A departure that can sail on what is aboard is not short of anything**, whatever its hour takes; the
+/// draft says so, and one that no flight fits it calls short.
+#[test]
+fn a_draft_is_not_short_for_its_hour() {
+    let (mut rig, pilot, _) = ready(20, 60);
+    let said = order(&mut rig, pilot, "check depart stickney arrive=+5h");
+    assert!(!said.contains("cannot leave"), "{said}");
+    let said = order(&mut rig, pilot, "check depart stickney");
+    assert!(said.contains("cannot leave for Stickney Yards"), "{said}");
+    let (mut rig, pilot, _) = ready(1, 60);
+    let said = order(&mut rig, pilot, "check depart stickney arrive=+5h");
+    assert!(
+        said.contains("1 t is too little for Stickney Yards"),
+        "{said}"
+    );
+}

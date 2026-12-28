@@ -535,6 +535,8 @@ mod tests {
                 crew: vec![ObjId(12)],
                 throttle_permille: Some(800),
                 via,
+                arrive: None,
+                fuel_t: None,
             })
         };
         let steps = [

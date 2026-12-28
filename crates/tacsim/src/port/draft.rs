@@ -80,7 +80,8 @@ pub const DRAFT_SPENDS_OPEN: &str = "The buys have no max=, so they pay what the
 /// The first departure cannot leave as things stand: `{port}`, `{lacks}`.
 pub const DRAFT_SHORT: &str = "As things stand she cannot leave for {port}: she lacks {lacks}. The plan waits there until she has it.";
 /// It never can, at this load: `{port}`, `{why}`.
-pub const DRAFT_NEVER: &str = "As things stand she cannot leave for {port}: {why} +ship/plan says whether a lower throttle would do.";
+pub const DRAFT_NEVER: &str =
+    "As things stand she cannot leave for {port}: {why} +ship/plan says what would do.";
 /// The same orders with the stores bought first: `{line}`.
 pub const DRAFT_WITH_FILL: &str = "This buys it first: +ship/order file {line}";
 /// The same, once the orders are filed: `{line}`.
@@ -624,6 +625,8 @@ pub(crate) fn draft_cmd(ctx: &mut Ctx<'_>, asked: &Asked<'_>) -> Result<(), CmdE
                     .replace("{ids}", &ids_text(&draft.rows))
                     .replace("{rev}", &plan.rev.to_string()),
             );
+            let rows = draft.rows.iter().filter_map(|row| row.what.as_ref().ok());
+            said.extend(rows.filter_map(orders::hour_may_cost));
         } else {
             said.push(DRAFT_GOOD.replace("{m}", &draft.rows.len().to_string()));
             for (n, row) in (1..).zip(&draft.rows) {

@@ -161,16 +161,19 @@
                 "skip_blocked_text": null,
                 "state": "pending",
                 "strike_blocked_text": null,
-                "summary": "depart for Ceres Freeport at 11:23 UTC today, via Kirkwood Depot",
+                "summary": "depart for Ceres Freeport at 11:24 UTC today, via Kirkwood Depot",
                 "venue": "stickney",
                 "what": {
+                  "arrive_after_utc_secs": null,
+                  "arrive_utc": null,
                   "crew_ids": [
                     "#801"
                   ],
                   "daily_utc_secs": null,
                   "daily_utc_text": null,
+                  "fuel_t": null,
                   "kind": "depart",
-                  "not_before_utc": 300227,
+                  "not_before_utc": 300289,
                   "on_fail": "hold",
                   "throttle_permille": null,
                   "to": {
@@ -230,8 +233,8 @@
     "truncated": false
   },
   "no_ship_text": null,
-  "now_ic": 293027,
-  "now_utc": 293027,
+  "now_ic": 293089,
+  "now_utc": 293089,
   "params": {
     "sections": [
       "hulls"

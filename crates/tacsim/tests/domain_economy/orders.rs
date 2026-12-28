@@ -3047,14 +3047,14 @@ fn ic11_a_depart_short_of_fuel_holds_and_burns_nothing() {
     let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
     assert!(tank < burn, "short: {tank} < {burn}");
     let _ = order(&mut rig, pilot, "depart stickney");
-    // B-575: the plan names the throttle that would do, for the passage and under the order.
+    // B-575: the plan names the fuel that would do, for the passage and under the order.
     let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
     let named: Vec<&str> = plan
         .lines()
-        .filter(|l| l.contains("Throttle: with the tank and locker as they stand, throttle="))
+        .filter(|l| l.contains(&format!("Arrival: fuel={tank} fits what is aboard: ")))
         .collect();
     let [passage, under_the_order] = named[..] else {
-        panic!("two Throttle: lines: {plan}");
+        panic!("two Arrival: lines: {plan}");
     };
     assert_eq!(under_the_order, format!("    {passage}"), "{plan}");
     disconnect(&mut rig.tw, pilot);
@@ -3186,6 +3186,9 @@ fn ic11_a_depart_with_no_route_holds_until_edited() {
 // ---------------------------------------------------------------------------
 // 5. The clamp, the reserve and fill (lenses 4–7)
 // ---------------------------------------------------------------------------
+
+#[path = "orders_coast.rs"]
+mod coast;
 
 /// The Dray's compartments, read from the hold's pools as the planning core reads
 /// them.

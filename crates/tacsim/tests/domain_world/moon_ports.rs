@@ -7,8 +7,8 @@
 //! make them: the clerks mint and a v7-shaped world takes v8 by the shelf in
 //! `tests/commerce.rs` (`a8_the_moon_ports_stock_list_and_bid`,
 //! `a8_a_world_on_lane_v7_takes_v8_by_the_shelf`), the bid-only vendors read Ready
-//! in `tests/ports.rs`, and the `Throttle:` line on a real plan in `tests/voyage.rs`
-//! (`a8_the_plan_names_the_throttle_that_fits`).
+//! in `tests/ports.rs`, and the `Arrival:` line on a real plan in `tests/voyage.rs`
+//! (`a8_the_plan_names_the_fuel_that_fits`).
 //!
 //! No test here types a vertex quantity (D-18-39): the ladder's loads are solved
 //! from the authored prices, the goods table and the hold by `support/vertex.rs`.

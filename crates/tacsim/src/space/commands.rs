@@ -3452,7 +3452,21 @@ fn decouple_carrier_into_free_flight(
         })
         .saturating_sub(unlanded_t);
     let prepaid_unflown_t = if keep_prepaid {
-        prorated_prepaid_unflown_t(route_burn_t, total_journey_s, total_elapsed_s)
+        let by_time = prorated_prepaid_unflown_t(route_burn_t, total_journey_s, total_elapsed_s);
+        // Doc 54 unit DP.2: while she coasts no fuel is flown, so the seconds that she burns count.
+        // Where her journey is not the plan's, the smaller figure stands.
+        match coasting_plan(ctx.w, hull) {
+            Some(plan) => {
+                let (all_s, flown_s) = crate::port::passage::burn_seconds(plan, total_elapsed_s);
+                let by_burn = prorated_prepaid_unflown_t(route_burn_t, all_s, flown_s);
+                if crate::port::voyage::passage_motion(ctx.w, hull, &journey).is_some() {
+                    by_burn
+                } else {
+                    by_burn.min(by_time)
+                }
+            }
+            None => by_time,
+        }
     } else {
         0
     };
@@ -3488,6 +3502,20 @@ fn decouple_carrier_into_free_flight(
     Ok((origin_place, target_place, pos_km, vel_mps))
 }
 
+/// The plan of `hull`'s passage, when some leg of it coasts.
+fn coasting_plan(w: &World, hull: ObjId) -> Option<&crate::port::families::PassagePlan> {
+    match w
+        .module_state::<crate::store::TacsimStore>()?
+        .voyage_state(hull)
+    {
+        crate::port::voyage::VoyageState::Present(v) => v.departed.as_ref()?.plan.as_ref(),
+        crate::port::voyage::VoyageState::Absent | crate::port::voyage::VoyageState::Unreadable => {
+            None
+        }
+    }
+    .filter(|plan| plan.legs.iter().any(|leg| leg.coast_s > 0))
+}
+
 /// Prorate the unflown portion of `route_burn_t` (tonnes) for a journey of `total_journey_s` IC
 /// seconds after `total_elapsed_s` IC seconds have passed, clamped into `0..=route_burn_t`.
 fn prorated_prepaid_unflown_t(
@@ -3513,7 +3541,8 @@ fn prorated_prepaid_unflown_t(
 
 /// Prorate the unflown crew-days already paid on `hull`'s departed passage proportionally to
 /// `prepaid_unflown_t` against `dep.burn_t` (`P2-TSW-11`). Returns `0` whenever
-/// `prepaid_unflown_t == 0` or no paid `crew_days`/`burn_t` were persisted.
+/// `prepaid_unflown_t == 0` or no paid `crew_days`/`burn_t` were persisted. Of a passage that coasts she
+/// gets back no more than the share of the time that was left when she decoupled.
 fn prepaid_unflown_crew_days(w: &World, hull: ObjId, prepaid_unflown_t: u64) -> u32 {
     if prepaid_unflown_t == 0 {
         return 0;
@@ -3536,9 +3565,22 @@ fn prepaid_unflown_crew_days(w: &World, hull: ObjId, prepaid_unflown_t: u64) -> 
     }
     let credit = u128::from(paid_crew_days).saturating_mul(u128::from(prepaid_unflown_t))
         / u128::from(paid_burn_t);
-    u32::try_from(credit)
+    let by_burn = u32::try_from(credit)
         .unwrap_or(paid_crew_days)
-        .min(paid_crew_days)
+        .min(paid_crew_days);
+    let left_at = w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|book| book.free_flight_for_hull(hull))
+        .map(|flight| flight.decoupled_at_ic_s);
+    match coasting_plan(w, hull).zip(left_at) {
+        Some((plan, at)) => {
+            let elapsed_s = at.saturating_sub(plan.depart_ic);
+            let by_time =
+                prorated_prepaid_unflown_t(u64::from(paid_crew_days), plan.total_s, elapsed_s);
+            by_burn.min(u32::try_from(by_time).unwrap_or(by_burn))
+        }
+        None => by_burn,
+    }
 }
 
 /// Update `voyage.departed`'s persisted burn and crew-days after a free-flight autopilot

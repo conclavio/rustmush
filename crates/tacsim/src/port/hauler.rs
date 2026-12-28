@@ -764,6 +764,8 @@ fn plan(ctx: &Ctx<'_>, hull: ObjId, helm: ObjId, choice: &Choice) -> Option<Orde
         crew: Vec::new(),
         throttle_permille: None,
         via: house_via(from_venue, choice.to.as_str()),
+        arrive: None,
+        fuel_t: None,
     });
     if let Some(good) = &choice.good {
         whats.push(What::Sell {

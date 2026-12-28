@@ -2151,7 +2151,6 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
         let floor = floor_of("ceres_ahuna", payload);
         THROTTLE_NONE_ABOARD
             .replace("{min}", &floor.to_string())
-            .replace("{what}", "the passage and the leg home")
             .replace("{throttle}", &throttle.unwrap_or(floor).to_string())
             .replace("{missing}", missing)
     };
@@ -2340,8 +2339,8 @@ fn sm2_the_landing_refusal_names_the_body_and_the_weight() {
 /// — so the filing refuses 101 t against the tank's 80; at the passage's landing floor (457)
 /// it still refuses at the epoch, and 180 IC days on it files. Settled on the pad, the tank
 /// holds what the reserve kept back: the full-throttle lift overruns it, `+ship/plan ceres`'s
-/// `Throttle:` line reads the tank aboard (nothing is sold on a pad) and names a throttle from
-/// the leg home's landing floor up, and the lift at that throttle files.
+/// `Arrival:` line reads the tank aboard (nothing is sold on a pad) and names it, and the lift on
+/// that fuel files.
 #[test]
 #[allow(clippy::too_many_lines)]
 fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
@@ -2434,12 +2433,11 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
         other => panic!("not on the pad: {other:?}"),
     }
 
-    // On the pad: 38 t aboard. The full-throttle lift overruns it; the hint names the throttle
-    // that fits the tank as it stands, from the leg home's landing floor up.
+    // On the pad: 38 t aboard. The soonest lift overruns it; the hint names the fuel that is aboard,
+    // since nothing is sold there.
     let vault = hold_vault(&rig.tw, &row);
     let tank = pool(&mut rig.tw, vault, "propellant");
     assert_eq!(tank, 38);
-    let locker = pool(&mut rig.tw, vault, "provisions");
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
     let lines: Vec<&str> = plan.lines().collect();
     assert!(
@@ -2450,37 +2448,20 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     );
     let hint = lines
         .iter()
-        .find(|l| l.starts_with("Throttle: "))
-        .unwrap_or_else(|| panic!("a Throttle: line: {plan}"));
-    let throttle: u32 = hint
-        .strip_prefix("Throttle: with the tank and locker as they stand, throttle=")
-        .and_then(|rest| rest.split_whitespace().next())
-        .and_then(|word| word.parse().ok())
-        .unwrap_or_else(|| panic!("THROTTLE_FITS_ABOARD: {hint}"));
-    let payload = tank * 1_000 + locker * 4 + 100;
-    let floor = floor_of("rheasilvia_ceres", payload);
+        .find(|l| l.starts_with("Arrival: "))
+        .unwrap_or_else(|| panic!("an Arrival: line: {plan}"));
     assert!(
-        (floor..1_000).contains(&throttle),
-        "{throttle} from the floor {floor}: {hint}"
+        hint.contains("Arrival: fuel=38 fits what is aboard: "),
+        "{hint}"
     );
-    let burn: u64 = hint
-        .split("burn ")
-        .nth(1)
-        .and_then(|rest| rest.split_whitespace().next())
-        .and_then(|word| word.parse().ok())
-        .unwrap_or_else(|| panic!("the hinted burn: {hint}"));
-    assert!(burn <= tank, "{hint}");
+    assert!(hint.contains(", on 38 t and "), "{hint}");
     let (out, queued) = command(&mut rig, pilot, "+ship/lift ceres");
     assert!(queued.is_empty());
     assert!(
         out.starts_with("The plan for Ceres Freeport burns "),
         "{out}"
     );
-    let (out, queued) = command(
-        &mut rig,
-        pilot,
-        &format!("+ship/lift ceres throttle={throttle}"),
-    );
+    let (out, queued) = command(&mut rig, pilot, "+ship/lift ceres fuel=38");
     assert!(out.contains("Clearance filed for Ceres Freeport"), "{out}");
     assert_eq!(queued.len(), 1);
 }

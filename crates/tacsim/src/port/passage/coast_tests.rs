@@ -1,6 +1,8 @@
 //! Doc 54 unit DP.2: burn, coast, burn. The hours and tonnes of doc 54 were worked out apart from this
 //! code, so they hold it to the law.
 
+#![cfg(test)]
+
 use super::*;
 use crate::config::EphemerisConfig;
 

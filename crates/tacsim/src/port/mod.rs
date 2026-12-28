@@ -128,6 +128,8 @@
 //!   composed authority vouches for, with its fee as a Public contract into the Registry;
 //!   the one public word of a block's tenure (`claims::block_tenure_now`).
 
+/// The arrival or the fuel that a captain names (doc 54 unit DP.2).
+pub mod aim;
 pub mod apply;
 // Doc 50 unit LW.3: the port audit.
 pub mod audit;
@@ -317,11 +319,11 @@ pub use passage::{
     CarriedRig, DAY_SECS, DEFAULT_THROTTLE_PERMILLE, DriveLaw, FlipProfile, G0_MPS2, HomeReserve,
     HullDrive, INTERCEPT_PASSES, KEEP_OUT_AU, LANDING_TWR_PERMILLE, MAX_THROTTLE_PERMILLE,
     MIN_THROTTLE_PERMILLE, PlanError, ReturnReserve, RoutePolicy, SITE_MIN_BURN_T, Spend,
-    ascent_mps, burn_kg_for_dv, carried_kg, choose_route, choose_route_aimed, crew_days, detour_km,
-    flip_accel_mps2, flip_profile, free_flight_velocity_dv_mps, home_reserve, intercept_passes,
-    landing_twr_permille, least_landing_throttle, leg_distance_km, leg_seconds, passage_burn,
-    payload_kg, plan_passage, plan_passage_from, remaining_dv_mps_for_propellant,
-    return_reserve_from, route_landing_floor,
+    ascent_mps, burn_kg_for_dv, burn_seconds, carried_kg, choose_route, choose_route_aimed,
+    crew_days, detour_km, flip_accel_mps2, flip_profile, free_flight_velocity_dv_mps, home_reserve,
+    intercept_passes, landing_twr_permille, least_landing_throttle, leg_distance_km, leg_seconds,
+    passage_burn, payload_kg, phases, plan_passage, plan_passage_from,
+    remaining_dv_mps_for_propellant, return_reserve_from, route_landing_floor,
 };
 pub use price::{
     DAY_S, EMERGENCY_CHECK_SECS, EmergencyReading, MAX_SCAN_DAYS, MAX_SCAN_SAMPLES, Reach,
