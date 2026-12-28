@@ -98,9 +98,8 @@ namespace TacSim.UI
                 if (!string.IsNullOrWhiteSpace(q.TurnInNpc) && npcByEntry.Count > 0 && !npcByEntry.ContainsKey(q.TurnInNpc.Trim()))
                     rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_TURN_IN_NPC", QuestId = q.EntryId, Message = $"Turn-in NPC '{q.TurnInNpc}' not found in catalog." });
 
-                if (string.Equals(q.PrerequisiteKind, "completed", StringComparison.Ordinal))
+                foreach (string pre in q.NamedQuests)
                 {
-                    string pre = (q.PrerequisiteQuest ?? string.Empty).Trim();
                     if (string.IsNullOrEmpty(pre))
                     {
                         rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "EMPTY_PREREQUISITE_QUEST", QuestId = q.EntryId, Message = $"Quest '{q.Title}' requires completed quest with empty target." });
@@ -145,7 +144,7 @@ namespace TacSim.UI
                             }
                             if (isIntraPack && !localQuestIds.Contains(localTarget))
                                 rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_PREREQUISITE_QUEST", QuestId = q.EntryId, Message = $"Quest '{q.EntryId}' requires missing intra-pack prerequisite '{pre}'." });
-                            else if (!string.IsNullOrEmpty(localTarget) && localQuestIds.Contains(localTarget))
+                            else if (q.PrerequisiteKind == "completed" && !string.IsNullOrEmpty(localTarget) && localQuestIds.Contains(localTarget))
                                 localPrereqParent[q.EntryId] = localTarget;
                         }
                     }
@@ -223,6 +222,13 @@ namespace TacSim.UI
                                 rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "UNKNOWN_TRADE_COMMODITY", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Commodity objective references unknown good '{cp.Objective.Commodity}'." });
                             if (cp.Objective.Quantity <= 0)
                                 rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "INVALID_TRADE_QTY", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Commodity objective on '{cp.Id}' requires positive quantity." });
+                        }
+                        if (objKind == "works_order")
+                        {
+                            if (!World.TacSimReference.RecipesOf("works").Exists(recipe => recipe.Id == cp.Objective.Recipe))
+                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "UNKNOWN_WORKS_RECIPE", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Works order objective references unknown recipe '{cp.Objective.Recipe}'." });
+                            if (cp.Objective.Runs <= 0)
+                                rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "INVALID_WORKS_RUNS", QuestId = q.EntryId, CheckpointId = cp.Id, Message = $"Works order objective on '{cp.Id}' requires a positive number of runs." });
                         }
                         if (objKind == "ship_refit")
                         {
@@ -411,7 +417,7 @@ namespace TacSim.UI
                 {
                     var q = quests[i];
                     if (q.PrerequisiteKind == "open") rep.RootQuestCount++;
-                    else if (q.PrerequisiteKind == "completed") rep.ChainedQuestCount++;
+                    else if (q.PrerequisiteKind == "completed" || q.PrerequisiteKind == "any_of") rep.ChainedQuestCount++;
                     if (!string.IsNullOrWhiteSpace(q.ChoiceGroup)) rep.ChoiceQuestCount++;
                     rep.TotalCheckpoints += q.Checkpoints.Count;
                     for (int c = 0; c < q.Checkpoints.Count; c++)
@@ -625,7 +631,7 @@ namespace TacSim.UI
         {
             if (kind == "trade" || kind == "market_purchase" || kind == "market_sale" || kind == "passenger")
                 return "trade";
-            if (kind == "surface_mine" || kind == "ship_refit" || kind == "prospecting_license" || kind == "rig_aboard")
+            if (kind == "surface_mine" || kind == "works_order" || kind == "ship_refit" || kind == "prospecting_license" || kind == "rig_aboard")
                 return "field_industry";
             if (kind == "survey_commission" || kind == "survey")
                 return "survey";
@@ -802,7 +808,7 @@ namespace TacSim.UI
                         TouchPortToken(cp.Objective?.Origin, e.QualifiedId, giverId);
                         TouchPortToken(cp.Objective?.Destination, e.QualifiedId, giverId);
                     }
-                    else if (kind == "market_purchase" || kind == "market_sale")
+                    else if (kind == "market_purchase" || kind == "market_sale" || kind == "works_order")
                     {
                         TouchPortToken(cp.Objective?.Market, e.QualifiedId, giverId);
                     }

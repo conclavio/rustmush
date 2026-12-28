@@ -5478,6 +5478,8 @@ namespace TacSim.UI
         private static readonly Color QuestActionColor = new Color(0.42f, 0.30f, 0.08f, 0.98f);
 
         private string _lastQuickActionKey;
+        private bool _lastQuickActionQuestTrade;
+        private bool _lastQuickActionQuestWorks;
         private bool? _lastQuickActionSeated;
         private bool? _lastQuickActionUnderWay;
         private bool? _lastQuickActionHullWrecked;
@@ -6009,7 +6011,12 @@ namespace TacSim.UI
             BerthBoardingSummarySnapshot = berthSummaryNow;
             IsBerthLowSuppliesWarning = berthLowSuppliesNow;
             string arrivalNow = atPortNow && !isSeatedAtHelm ? ArrivalMarkup(_boundTradeState) : string.Empty;
+            // A walk is ahead of the server: what can be done in the room is known once the server has the player there.
+            bool questWantsTrade = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TradesIn(_boundTradeState, normalizedKey);
+            bool questWantsWorks = QuestJournal != null && QuestJournal.WantsWorksIn(normalizedKey);
             if (_lastQuickActionKey == normalizedKey &&
+                _lastQuickActionQuestTrade == questWantsTrade &&
+                _lastQuickActionQuestWorks == questWantsWorks &&
                 _lastQuickActionArrival == arrivalNow &&
                 _lastQuickActionSeated == isSeatedAtHelm &&
                 _lastQuickActionUnderWay == isUnderWayNow &&
@@ -6039,6 +6046,8 @@ namespace TacSim.UI
                 return;
             }
             _lastQuickActionKey = normalizedKey;
+            _lastQuickActionQuestTrade = questWantsTrade;
+            _lastQuickActionQuestWorks = questWantsWorks;
             _lastQuickActionSeated = isSeatedAtHelm;
             _lastQuickActionUnderWay = isUnderWayNow;
             _lastQuickActionOnPad = onPadNow;
@@ -6086,13 +6095,12 @@ namespace TacSim.UI
             bool questWantsEnroll = hasSuggested && suggestedCmd.StartsWith("+coop/enroll", StringComparison.OrdinalIgnoreCase);
             bool questWantsRefit = hasSuggested && suggestedCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase);
 
-            bool questWantsTrade = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out _, out _);
             // A captain who stands in the port that the quest names does not sail for it, unless they have
             // still to fetch the goods that they sell there.
-            bool questWantsSailing = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var questPort) &&
+            bool questWantsSailing = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var questPort) && questPort.QuestTitle == activeQuest?.Title &&
                 (!string.Equals(questPort.PortId, TacSimQuestJournal.InferStationPortFromRoomEntry(roomOrModeKey), StringComparison.OrdinalIgnoreCase) ||
                  (QuestJournal.TryGetActiveTradeNeed(out var questGoods) && questGoods.WantsSell && questGoods.QuestTitle == questPort.QuestTitle &&
-                  (_boundTradeState?.GetHoldCommodityQuantity(questGoods.CommoditySlug) ?? 0) < questGoods.TargetQuantity));
+                  questGoods.Aboard(_boundTradeState) < questGoods.TargetQuantity));
             // Not while the next step of the tour waits elsewhere.
             bool questWantsMining = activeQuest != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var activeMining) && !activeMining.MineDone;
 
@@ -6163,6 +6171,10 @@ namespace TacSim.UI
             bool crumbIsBay = string.Equals(_questBreadcrumbCommand, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
                               string.Equals(_questBreadcrumbCommand, "+tv/bay", StringComparison.OrdinalIgnoreCase);
 
+            // The works takes orders from every room of its port, so this marks no desk.
+            if (questWantsWorks)
+                AddQuickBtn("[Q] Works Desk", () => OnCommandSubmitted?.Invoke(TacSimQuestProgress.OpenWorks), isQuestHighlight: true);
+
             int firstRoomSlot = _quickSlotLabels.Count;
             switch (onPadNow && AddPadDeckButtons(roomOrModeKey) ? string.Empty : roomOrModeKey)
             {
@@ -6229,8 +6241,10 @@ namespace TacSim.UI
                     // These open a window whose buttons ask for a second press, so a number key spends nothing (Q-53-7).
                     bool wantsLicense = QuestJournal != null && QuestJournal.Wants(TacSimQuestJournal.LicenseStep);
                     bool wantsRig = QuestJournal != null && QuestJournal.Wants(TacSimQuestJournal.RigStep);
-                    if (wantsLicense) AddQuickBtn("[Q] Buy License", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut), isQuestHighlight: true);
-                    if (wantsRig) AddQuickBtn("[Q] Lease Rig", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut), isQuestHighlight: true);
+                    bool licenseNow = wantsLicense && QuestJournal.Wants(TacSimQuestJournal.LicenseStep, tracked: true);
+                    bool rigNow = wantsRig && QuestJournal.Wants(TacSimQuestJournal.RigStep, tracked: true);
+                    if (wantsLicense) AddQuickBtn(licenseNow ? "[Q] Buy License" : "Buy License", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut), licenseNow);
+                    if (wantsRig) AddQuickBtn(rigNow ? "[Q] Lease Rig" : "Lease Rig", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut), rigNow);
                     if (!wantsLicense && !wantsRig && HasProspectorWithoutRig) AddQuickBtn("License & Rig", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut));
                     AddQuickBtn("Credits", () => OnCommandSubmitted?.Invoke("+credit"));
                     AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
@@ -7647,7 +7661,7 @@ namespace TacSim.UI
                         if (_sailingQuestActionBtnLbl != null) _sailingQuestActionBtnLbl.text = "WAYFINDER";
                         _sailingQuestBannerText.text = $"[QUEST ARRIVED] AT {hint.PortLabel.ToUpperInvariant()} — Return to {npc}{roomPart}{stepSuffix}";
                     }
-                    else if (QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var need, out _))
+                    else if (QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var need, out _) && !need.IsBoughtFirst(_boundTradeState))
                     {
                         _sailingActionMode = SailingQuestActionMode.OpenExchange;
                         string verb = need.WantsSell ? "Sell" : "Buy";
@@ -7808,7 +7822,7 @@ namespace TacSim.UI
             if (hasQuestNeed)
             {
                 qTargetQty = Mathf.Max(1, qNeed.TargetQuantity);
-                qCurQty = _boundTradeState.GetHoldCommodityQuantity(qNeed.CommoditySlug);
+                qCurQty = qNeed.Aboard(_boundTradeState);
                 bool qAboard = qCurQty >= qTargetQty;
                 bool qUnrecorded = qAboard && qNeed.IsPurchaseOpenIn(qNeeds);
                 qReady = qAboard && !qUnrecorded;
@@ -8354,7 +8368,7 @@ namespace TacSim.UI
         /// </summary>
         private int QuestRowQuantity(MarketListingRow row, QuestTradeNeed need)
         {
-            if (row == null || !need.MatchesListing(row) || _presetPressedFor == NeedKey(need)) return 0;
+            if (row == null || !need.MatchesListing(row, _boundTradeState) || _presetPressedFor == NeedKey(need)) return 0;
             if (row.IsWantedBid) return Mathf.Min(need.TargetQuantity, ComputeMaxStepperQuantity(row));
             return Mathf.Min(need.StillNeeded(_boundTradeState), Mathf.Min(row.Quantity, _boundTradeState.RoomFor(row.GoodCode) ?? row.Quantity));
         }
@@ -8367,14 +8381,14 @@ namespace TacSim.UI
         /// </summary>
         private int QuestQuantityHere(QuestTradeNeed need)
         {
-            var rows = _boundTradeState.Listings.FindAll(need.MatchesListing);
+            var rows = _boundTradeState.Listings.FindAll(row => need.MatchesListing(row, _boundTradeState));
             bool sells = rows.Count > 0 && rows.TrueForAll(row => row.IsWantedBid);
             if (sells) return need.TargetQuantity;
             int left = LeftToBuy(need);
             return Mathf.Min(left, _boundTradeState.RoomFor(need.CommoditySlug) ?? left);
         }
 
-        private int LeftToBuy(QuestTradeNeed need) => need.WantsBuy ? need.StillNeeded(_boundTradeState) : 0;
+        private int LeftToBuy(QuestTradeNeed need) => need.WantsBuy && !need.IsBoughtElsewhere(_boundTradeState) ? need.StillNeeded(_boundTradeState) : 0;
 
         private void DrawQuestQuantityButton(QuestTradeNeed need)
         {
@@ -8759,12 +8773,12 @@ namespace TacSim.UI
                 QuestJournal.TryGetOriginPortRestockNeed(trackedExchangeQuest, out preExpRestock);
             bool allowRestockAsks = showSailJump || hasPreExpRestock;
             bool IsOfTheQuest(MarketListingRow row) =>
-                hasQuestNeed ? questNeed.MatchesListing(row) || IsRestockAsk(row, showSailJump)
+                hasQuestNeed ? questNeed.MatchesListing(row, _boundTradeState) || IsRestockAsk(row, showSailJump)
                 : hasRefitPrep ? !refitReadiness.Ready && IsRefitClearBid(row, refitReadiness)
                 : hasPreExpRestock && IsRestockAsk(row, true);
             // A load for another port is not traded here, and a run that is sold as well as bought is bought where it is for sale.
-            bool questTradesHere = hasQuestNeed && !showSailJump && _boundTradeState.Listings.Exists(questNeed.MatchesListing);
-            bool questBuysHere = questTradesHere && _boundTradeState.Listings.Exists(row => !row.IsWantedBid && questNeed.MatchesListing(row));
+            bool questTradesHere = hasQuestNeed && !showSailJump && _boundTradeState.Listings.Exists(row => questNeed.MatchesListing(row, _boundTradeState));
+            bool questBuysHere = questTradesHere && _boundTradeState.Listings.Exists(row => !row.IsWantedBid && questNeed.MatchesListing(row, _boundTradeState));
             bool IsShown(MarketListingRow row) =>
                 PassesExchangeFilter(row, IsOfTheQuest(row) && !(row.IsWantedBid && (showSailJump || questBuysHere)));
             bool hasRestockAskHere = false;
@@ -8814,9 +8828,10 @@ namespace TacSim.UI
                 _exchangeQuestBanner.SetActive(showBanner);
                 if (hasQuestNeed)
                 {
-                    string verb = questNeed.WantsBuy && questNeed.WantsSell
+                    bool boughtFirst = questNeed.IsBoughtFirst(_boundTradeState);
+                    string verb = questNeed.WantsBuy && questNeed.WantsSell && !boughtFirst
                         ? "BUY / SELL"
-                        : (questNeed.WantsSell ? "SELL" : "BUY");
+                        : (questNeed.WantsSell && !boughtFirst ? "SELL" : "BUY");
                     string itemLabel = questNeed.CommoditySlug.Replace('_', ' ').ToUpperInvariant();
                     if (_exchangeQuestBannerText != null)
                     {
@@ -8832,7 +8847,7 @@ namespace TacSim.UI
                                 var ex = allQuestNeeds[eIdx];
                                 if (string.Equals(ex.CommoditySlug, questNeed.CommoditySlug, StringComparison.OrdinalIgnoreCase))
                                     continue;
-                                bool exOk = _boundTradeState.GetHoldCommodityQuantity(ex.CommoditySlug) >= Mathf.Max(1, ex.TargetQuantity);
+                                bool exOk = ex.Aboard(_boundTradeState) >= Mathf.Max(1, ex.TargetQuantity);
                                 string exLabel = ex.CommoditySlug.Replace('_', ' ').ToUpperInvariant();
                                 esb.Append(esb.Length == 0 ? "  |  <color=#A9C6DA>Also: " : ", ");
                                 esb.Append($"{ex.TargetQuantity} {MushProtocol.EscapeUnityRichText(exLabel)}{(exOk ? " [OK]" : string.Empty)}");
@@ -8848,13 +8863,15 @@ namespace TacSim.UI
                         bool hasListingMatch = false;
                         for (int mIdx = 0; mIdx < _boundTradeState.Listings.Count; mIdx++)
                         {
-                            if (questNeed.MatchesListing(_boundTradeState.Listings[mIdx]))
+                            if (questNeed.MatchesListing(_boundTradeState.Listings[mIdx], _boundTradeState))
                             {
                                 hasListingMatch = true;
                                 break;
                             }
                         }
-                        string missingDeskLabel = (!showSailJump && _boundTradeState.Listings.Count > 0 && !hasListingMatch)
+                        // The room of a run is where it sells, which is no place to buy its goods.
+                        bool boughtElsewhere = !hasListingMatch && questNeed.IsBoughtElsewhere(_boundTradeState);
+                        string missingDeskLabel = (!showSailJump && !boughtFirst && !boughtElsewhere && _boundTradeState.Listings.Count > 0 && !hasListingMatch)
                             ? questNeed.FormatVenueHint()
                             : string.Empty;
                         bool showMissingDeskWayfinder = !string.IsNullOrEmpty(missingDeskLabel);
@@ -8906,6 +8923,10 @@ namespace TacSim.UI
                         else if (showMissingDeskWayfinder)
                         {
                             haulPart = $"  |  <color=#FFCC66>Not listed here — try {MushProtocol.EscapeUnityRichText(missingDeskLabel)}</color>";
+                        }
+                        else if (boughtElsewhere)
+                        {
+                            haulPart = $"  |  <color=#FFCC66>Bought at {MushProtocol.EscapeUnityRichText(TacSimReference.PortName(questNeed.Step.Objective.Origin))}</color>";
                         }
                         string stepTag = ResolveActiveQuestStepTag();
                         string stepSuffix = string.IsNullOrEmpty(stepTag) ? string.Empty : $" <color=#FFDD44>{stepTag}</color>";
@@ -9665,7 +9686,7 @@ namespace TacSim.UI
                 if (i == 0) FirstExchangeListingIdSnapshot = row.ListingId;
                 var good = _boundTradeState.FindGoodByNameOrCode(row.GoodCode);
                 var slot = GetOrCreatePooledListingCard(i);
-                bool isTradeMatch = hasQuestNeed && questNeed.MatchesListing(row);
+                bool isTradeMatch = hasQuestNeed && questNeed.MatchesListing(row, _boundTradeState);
                 bool isRestockAsk = !isTradeMatch && IsRestockAsk(row, allowRestockAsks);
                 bool isRefitClear = hasRefitPrep && IsRefitClearBid(row, refitReadiness);
                 bool isQuestMatch = isTradeMatch || isRestockAsk || isRefitClear;

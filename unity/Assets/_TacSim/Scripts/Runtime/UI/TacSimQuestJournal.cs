@@ -22,6 +22,8 @@ namespace TacSim.UI
         public readonly bool WantsSell;
         public readonly string RoomEntry;
         public readonly string RoomName;
+        /// <summary>The step that asks for it, or null for a need that no step names.</summary>
+        internal readonly MushQuestCheckpoint Step;
 
         public QuestTradeNeed(
             string questTitle,
@@ -31,8 +33,10 @@ namespace TacSim.UI
             bool wantsBuy,
             bool wantsSell,
             string roomEntry = null,
-            string roomName = null)
+            string roomName = null,
+            MushQuestCheckpoint step = null)
         {
+            Step = step;
             QuestTitle = questTitle ?? string.Empty;
             CheckpointTitle = checkpointTitle ?? string.Empty;
             CommoditySlug = commoditySlug ?? string.Empty;
@@ -55,7 +59,42 @@ namespace TacSim.UI
 
         /// <summary>How much is left to buy, for purchases add up. Of a need that only sells, all of it.</summary>
         public int StillNeeded(TacSimTradeAndShipState trade) =>
-            WantsBuy ? Mathf.Max(0, TargetQuantity - trade.GetHoldCommodityQuantity(CommoditySlug)) : TargetQuantity;
+            !WantsBuy ? TargetQuantity : Step?.Progress?.Left ?? Mathf.Max(0, TargetQuantity - trade.GetHoldCommodityQuantity(CommoditySlug));
+
+        /// <summary>
+        /// How much of this good is aboard and counts for the step. Of a run whose purchase is open the server says how much it
+        /// counts: goods that were bought before the quest was accepted are aboard, and it is no use to sell them.
+        /// </summary>
+        public int Aboard(TacSimTradeAndShipState trade)
+        {
+            int held = trade?.GetHoldCommodityQuantity(CommoditySlug) ?? 0;
+            return TacSimQuestProgress.IsBuying(Step) ? Mathf.Min(held, Step.Progress.Need - Step.Progress.Left) : held;
+        }
+
+        /// <summary>Whether this run has nothing to sell yet: its goods are to be bought first, at the port where it begins.</summary>
+        public bool IsBoughtFirst(TacSimTradeAndShipState trade) => TacSimQuestProgress.IsBuying(Step) && Aboard(trade) == 0;
+
+        /// <summary>Whether goods of this run are still to be bought and the ship lies at another port than the one where it begins.</summary>
+        public bool IsBoughtElsewhere(TacSimTradeAndShipState trade)
+        {
+            if (!TacSimQuestProgress.IsBuying(Step) || Step.Progress.Left == 0 || string.IsNullOrEmpty(Step.Objective.Origin)) return false;
+            string here = trade?.PlanningPort ?? string.Empty;
+            return here.Length > 0 && here != Step.Objective.Origin;
+        }
+
+        /// <summary>
+        /// Whether the desk of a room is where this is traded, as far as the room of its step says. Goods for another port are bought
+        /// at any desk of the port where the run begins, and sold at none. Aboard there is no such desk, and a step without a room of
+        /// its own does not say.
+        /// </summary>
+        public bool IsTradedIn(string roomEntry, TacSimTradeAndShipState trade)
+        {
+            string here = TacSimQuestJournal.InferStationPortFromRoomEntry(roomEntry);
+            if (here == null || RoomEntry.Length == 0) return true;
+            if (roomEntry == RoomEntry && !IsBoughtFirst(trade)) return true;
+            string origin = Step?.Objective?.Origin;
+            return WantsBuy && (string.IsNullOrEmpty(origin) ? here != TacSimQuestJournal.InferStationPortFromRoomEntry(RoomEntry) : here == origin);
+        }
 
         /// <summary>
         /// What is in the way of buying the rest, and what the player can sell here to clear it:
@@ -63,7 +102,8 @@ namespace TacSim.UI
         /// </summary>
         public string InTheWay(TacSimTradeAndShipState trade)
         {
-            var asks = trade.Listings.Where(MatchesListing).Where(row => !row.IsWantedBid && row.Quantity > 0 && row.UnitPriceMinor > 0L).ToList();
+            var need = this;
+            var asks = trade.Listings.Where(row => need.MatchesListing(row, trade) && !row.IsWantedBid && row.Quantity > 0 && row.UnitPriceMinor > 0L).ToList();
             // A run that is sold as well as bought is bought where the goods are for sale. Elsewhere its rest is on the way or sold.
             if (!WantsBuy || (WantsSell && asks.Count == 0)) return string.Empty;
             int left = StillNeeded(trade);
@@ -127,10 +167,10 @@ namespace TacSim.UI
             return string.Empty;
         }
 
-        public bool MatchesListing(MarketListingRow row)
+        public bool MatchesListing(MarketListingRow row, TacSimTradeAndShipState trade)
         {
             if (row == null || string.IsNullOrEmpty(CommoditySlug)) return false;
-            bool sideMatch = row.IsWantedBid ? WantsSell : WantsBuy;
+            bool sideMatch = row.IsWantedBid ? WantsSell && !IsBoughtFirst(trade) : WantsBuy && !IsBoughtElsewhere(trade);
             if (!sideMatch) return false;
 
             string code = NormalizeGoodSlug(row.GoodCode);
@@ -437,6 +477,8 @@ namespace TacSim.UI
         private Text _trackerActionLbl;
         private Button _trackerNavBtn;
         private Button _trackerCycleBtn;
+        private Button _trackerReadyBtn;
+        private Text _trackerReadyLbl;
         private bool _trackerCollapsed;
 
         /// <summary>What the server answered to the last `+quest`. It shows until the panel feed has quests.</summary>
@@ -587,28 +629,74 @@ namespace TacSim.UI
         /// <summary>The first step that is not met.</summary>
         private static MushQuestCheckpoint NextStepOf(MushActiveQuest quest) => quest.Checkpoints.Find(cp => !cp.Checked && !cp.LiveReady);
 
-        /// <summary>Whether a quest waits for this kind of step, whichever comes first.</summary>
-        public bool Wants(string objective) =>
-            LatestPanel != null && LatestPanel.Active.Exists(quest => quest.Checkpoints.Exists(cp => !cp.Checked && !cp.LiveReady && cp.Objective?.Kind == objective));
+        /// <summary>Whether a quest waits for this kind of step, whichever comes first, or whether the tracked one does.</summary>
+        public bool Wants(string objective, bool tracked = false) =>
+            LatestPanel != null && LatestPanel.Active.Exists(quest => (!tracked || quest == GetTrackedActiveQuest()) && quest.Checkpoints.Exists(cp => !cp.Checked && !cp.LiveReady && cp.Objective?.Kind == objective));
 
         /// <summary>Opens the window with the two buttons for the license and the lease. Each of them asks for a second press.</summary>
         public const string OpenFitOut = "ui:open_fitout";
+        private const string OpenTrade = "ui:open_exchange";
 
         /// <summary>
-        /// The next step is a license, or a lease at the desk where the player stands: what the button that opens the window for
-        /// it says. A license can be bought anywhere.
+        /// The next step is done in a window of the desk where the player stands: what the button that opens it says, and its
+        /// command. A license can be bought anywhere.
         /// </summary>
-        private bool FitOutHere(MushActiveQuest quest, out string label)
+        private bool DeskHere(MushActiveQuest quest, out string label, out string command)
         {
             var step = NextStepOf(quest);
-            bool license = step?.Objective?.Kind == LicenseStep;
-            label = license ? "BUY LICENSE" : "LEASE RIG";
-            return license || (step?.Objective?.Kind == RigStep && _shownRoomEntry.Length > 0 && _shownRoomEntry == step.RoomEntry);
+            string kind = step?.Objective?.Kind;
+            (label, command) = kind == TacSimQuestProgress.WorksStep ? ("OPEN WORKS", TacSimQuestProgress.OpenWorks)
+                : (kind == LicenseStep ? "BUY LICENSE" : "LEASE RIG", OpenFitOut);
+            if (kind == LicenseStep) return true;
+            if (kind == RigStep || kind == TacSimQuestProgress.WorksStep) return IsRoomOf(step, _shownRoomEntry);
+            (label, command) = ("SELL HERE", OpenTrade);
+            return TryGetSaleHere(quest, out var sale) && sale.Progress != null && IsRoomOf(sale, _shownRoomEntry);
         }
 
-        /// <summary>A rig is at work, and the card says how long that still takes.</summary>
-        private bool _waitsForRig;
-        private float _nextRigLineAt;
+        /// <summary>Whether a step is a run whose goods are to be bought first. The server names the rooms where they are sold after that.</summary>
+        private bool IsBoughtFirst(MushQuestCheckpoint step) =>
+            TryExtractTradeNeedFromCheckpoint(string.Empty, step, out var need) && need.IsBoughtFirst(_boundTradeState);
+
+        /// <summary>Whether a step can be done in this room now.</summary>
+        private bool IsRoomOf(MushQuestCheckpoint step, string roomEntry) =>
+            !string.IsNullOrEmpty(roomEntry) && !IsBoughtFirst(step) && (roomEntry == step.RoomEntry || step.AlsoRooms.Contains(roomEntry) || (roomEntry == _shownRoomEntry && IsAlsoHere(step)));
+
+        /// <summary>Whether the player stands in one of the other rooms of a step. The server names them by their id.</summary>
+        private bool IsAlsoHere(MushQuestCheckpoint step) =>
+            _shownRoomEntry.Length > 0 && !IsBoughtFirst(step) && (step.AlsoRooms.Contains(_shownRoomId) || step.AlsoRooms.Contains(_shownRoomEntry));
+
+        /// <summary>The room that a step leads to: the one where the player stands when it is done there too, and else the server's.</summary>
+        private string RoomOf(MushQuestCheckpoint step, string roomEntry) =>
+            step != null && IsAlsoHere(step) ? _shownRoomEntry : roomEntry ?? string.Empty;
+
+        /// <summary>Goods are sold for a step of this quest, and their payment is on its way. Until it has come no way leads elsewhere.</summary>
+        private static bool IsSaleSettling(MushActiveQuest quest) => OpenSteps(quest).Any(TacSimQuestProgress.IsSaleSettling);
+
+        private static IEnumerable<MushQuestCheckpoint> OpenSteps(MushActiveQuest quest) => quest.Checkpoints.Where(cp => !cp.Checked && !cp.LiveReady);
+
+        /// <summary>The open steps whose goods can be traded for now. What follows an order at the works is made there first.</summary>
+        private static IEnumerable<MushQuestCheckpoint> StepsToTradeFor(MushActiveQuest quest) => OpenSteps(quest).TakeWhile(cp => !TacSimQuestProgress.IsWorks(cp));
+
+        /// <summary>Where the server leads for this quest, or nothing while there is nothing to go for.</summary>
+        private string WayOf(MushActiveQuest quest) =>
+            IsSaleSettling(quest) ? string.Empty : RoomOf(NextStepOf(quest), quest.NextRoomEntry);
+
+        /// <summary>Whether the desk of this room trades what the tracked quest wants now. Another quest has no mark there.</summary>
+        public bool TradesIn(TacSimTradeAndShipState trade, string roomEntry) =>
+            TryResolveContextualTradeNeed(trade, out var need, out _) && need.QuestTitle == GetTrackedActiveQuest()?.Title &&
+            (need.IsTradedIn(roomEntry, trade) || (need.Step != null && IsRoomOf(need.Step, roomEntry)));
+
+        /// <summary>Whether the tracked quest has something to do at the works, and it can be done in this room.</summary>
+        public bool WantsWorksIn(string roomEntry)
+        {
+            var tracked = GetTrackedActiveQuest();
+            var step = tracked != null ? NextStepOf(tracked) : null;
+            return TacSimQuestProgress.IsWorks(step) && step.Progress?.Stage != "working" && IsRoomOf(step, roomEntry);
+        }
+
+        /// <summary>A rig or the works is at work, and the card says how long that still takes.</summary>
+        private bool _countsDown;
+        private float _nextCountAt;
 
         public const string LicenseStep = "prospecting_license";
         public const string RigStep = "rig_aboard";
@@ -1075,13 +1163,14 @@ namespace TacSim.UI
             QuestTradeNeed need = default;
             if (TryGetActiveTradeNeed(out need) &&
                 !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
+                !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase) &&
+                !need.IsBoughtElsewhere(trade))
             {
                 cargoRequired = true;
                 cargoNeedsBuy = need.WantsBuy;
                 cargoLabel = need.CommoditySlug.Replace('_', ' ');
                 cargoTarget = Mathf.Max(1, need.TargetQuantity);
-                cargoQty = trade.GetHoldCommodityQuantity(need.CommoditySlug);
+                cargoQty = need.Aboard(trade);
             }
 
             readiness = new QuestSailingPreflightReadiness(
@@ -1103,20 +1192,20 @@ namespace TacSim.UI
             if (tracked == null || tracked.ReadyToFinish || tracked.CanFinishNow) return false;
             QuestTradeNeed need = default;
             if (!TryGetFirstTradeNeedForQuest(tracked, out need)) return false;
-            if (!need.WantsBuy || TryGetSaleHere(tracked, out _)) return false;
+            if (!need.WantsBuy || need.IsBoughtElsewhere(trade) || TryGetSaleHere(tracked, out _)) return false;
             if (string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
-            return trade.GetHoldCommodityQuantity(need.CommoditySlug) < Mathf.Max(1, need.TargetQuantity);
+            return need.Aboard(trade) < Mathf.Max(1, need.TargetQuantity);
         }
 
-        /// <summary>Whether the ship lies at the port where this step sells its goods, and some of them are aboard.</summary>
+        /// <summary>Whether the ship lies at the port where this step sells its goods, and some that count are aboard.</summary>
         private bool SellsHere(MushQuestCheckpoint step, QuestTradeNeed need)
         {
             var trade = _boundTradeState;
-            if (!need.WantsSell || trade == null || !trade.AtBerth || trade.IsOnPad || trade.HasPassage || trade.GetHoldCommodityQuantity(need.CommoditySlug) <= 0) return false;
+            if (!need.WantsSell || trade == null || !trade.AtBerth || trade.IsOnPad || trade.HasPassage || need.Aboard(trade) <= 0) return false;
             string here = TacSimTradeAndShipState.VenueNamed(trade.ShipDockedPort, out _);
             string sold = !string.IsNullOrEmpty(step.Objective?.SalePort) ? step.Objective.SalePort : InferStationPortFromRoomEntry(step.RoomEntry);
             return here.Length > 0 && here == sold && (trade.ActiveVenue.Length == 0 || TacSimTradeAndShipState.VenueNamed(trade.ActiveVenue, out _) == here);
@@ -1149,10 +1238,8 @@ namespace TacSim.UI
         {
             need = default;
             if (q == null) return false;
-            for (int cIdx = 0; cIdx < q.Checkpoints.Count; cIdx++)
+            foreach (var cp in StepsToTradeFor(q))
             {
-                var cp = q.Checkpoints[cIdx];
-                if (cp.Checked || cp.LiveReady) continue;
                 if (TryExtractTradeNeedFromCheckpoint(q.Title, cp, out need))
                     return true;
             }
@@ -1189,10 +1276,8 @@ namespace TacSim.UI
             }
 
             var qNeeds = new List<QuestTradeNeed>(4);
-            for (int cIdx = 0; cIdx < q.Checkpoints.Count; cIdx++)
+            foreach (var cp in StepsToTradeFor(q))
             {
-                var cp = q.Checkpoints[cIdx];
-                if (cp.Checked || cp.LiveReady) continue;
                 if (TryExtractTradeNeedFromCheckpoint(q.Title, cp, out var extracted))
                     qNeeds.Add(extracted);
             }
@@ -1221,7 +1306,7 @@ namespace TacSim.UI
             int primaryIdx = 0;
             for (int i = 0; i < qNeeds.Count; i++)
             {
-                int curI = _boundTradeState.GetHoldCommodityQuantity(qNeeds[i].CommoditySlug);
+                int curI = qNeeds[i].Aboard(_boundTradeState);
                 int tgtI = Mathf.Max(1, qNeeds[i].TargetQuantity);
                 if (curI < tgtI)
                 {
@@ -1231,7 +1316,7 @@ namespace TacSim.UI
             }
 
             var need = qNeeds[primaryIdx];
-            int current = _boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug);
+            int current = need.Aboard(_boundTradeState);
             int target = Mathf.Max(1, need.TargetQuantity);
             string unit = string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase)
                 ? "t"
@@ -1252,7 +1337,7 @@ namespace TacSim.UI
                     var ex = qNeeds[i];
                     // The metals to buy and the metals to deliver are the same load.
                     if (i == primaryIdx || ex.CommoditySlug == qNeeds[primaryIdx].CommoditySlug) continue;
-                    int exCur = _boundTradeState.GetHoldCommodityQuantity(ex.CommoditySlug);
+                    int exCur = ex.Aboard(_boundTradeState);
                     int exTgt = Mathf.Max(1, ex.TargetQuantity);
                     string exUnit = string.Equals(ex.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase)
                         ? "t"
@@ -1301,7 +1386,8 @@ namespace TacSim.UI
             bool wantsSell = TryGetFirstTradeNeedForQuest(q, out var destNeed) && destNeed.WantsSell;
             // Nobody has to fly to the port where they are, to sell there or to turn the quest in.
             bool allMet = q.Checkpoints.All(cp => cp.Checked || cp.LiveReady);
-            if ((allMet || (!isSurfaceMining && wantsSell)) && IsQuestAtDestinationPort(q))
+            bool staysHere = allMet || IsSaleSettling(q) || TacSimQuestProgress.IsWorks(NextStepOf(q));
+            if ((staysHere || (!isSurfaceMining && wantsSell)) && IsQuestAtDestinationPort(q))
                 return false;
             string destLabel = dest.PortLabel;
             string destPortId = dest.PortId;
@@ -1320,10 +1406,11 @@ namespace TacSim.UI
             string cargoSeg = string.Empty;
             if (TryGetFirstTradeNeedForQuest(q, out var need) &&
                 !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
+                !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase) &&
+                !need.IsBoughtElsewhere(_boundTradeState))
             {
                 int target = Mathf.Max(1, need.TargetQuantity);
-                int have = _boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug);
+                int have = need.Aboard(_boundTradeState);
                 if (have < target)
                 {
                     cargoOk = false;
@@ -1402,7 +1489,7 @@ namespace TacSim.UI
             bool isTradeHold = hasHold &&
                                (holdSum.StartsWith("[HOLD]", StringComparison.Ordinal) ||
                                 holdSum.StartsWith("[HOLD READY]", StringComparison.Ordinal));
-            if (isTradeHold && !holdReady && hasTradeNeed && tradeNeed.WantsBuy)
+            if (isTradeHold && !holdReady && hasTradeNeed && tradeNeed.WantsBuy && !tradeNeed.IsBoughtElsewhere(_boundTradeState))
             {
                 kind = NpcQuestQuickActionKind.ExchangeBuy;
                 return true;
@@ -1439,8 +1526,17 @@ namespace TacSim.UI
         {
             badge = string.Empty;
             colorHex = "#FFDD55";
-            if (cp == null || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId) || cp.Checked || cp.LiveReady)
-                return false;
+            if (cp == null || cp.Checked || cp.LiveReady) return false;
+            string count = TacSimQuestProgress.Count(cp);
+            if (count.Length > 0)
+            {
+                // The server counts what is done. Only where to go on is the client's to add.
+                bool trades = TryExtractTradeNeedFromCheckpoint(string.Empty, cp, out var counted) && cp.Progress.Pending == 0 && _boundTradeState != null;
+                bool isLoaded = trades && cp.Progress.Stage == "sell" && _boundTradeState.GetHoldCommodityQuantity(counted.CommoditySlug) >= counted.TargetQuantity;
+                badge = trades && SellsHere(cp, counted) ? $"{count} [SELL HERE]" : isLoaded ? $"{count} [LOADED -> SAIL]" : count;
+                return true;
+            }
+            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId)) return false;
 
             string idLow = (cp.Id ?? string.Empty).ToLowerInvariant();
             string titleLow = (cp.Title ?? string.Empty).ToLowerInvariant();
@@ -1527,12 +1623,18 @@ namespace TacSim.UI
         private PortSectionView _orders = PortSectionView.Loading;
         /// <summary>Whether a quest has something to buy that is not recorded yet.</summary>
         private bool _buysForQuest;
+        private readonly PortFeedPane _worksFeed = new PortFeedPane(TacSimBayDesk.Feed, "orders");
+        private PortSectionView _works = PortSectionView.Loading;
+        private float _worksReadAt;
+        /// <summary>Whether the next step of a quest is an order at the works.</summary>
+        private bool _worksForQuest;
 
         internal void FollowFeeds(PortFeedStore feeds)
         {
             _ordersFeed.Follow(_buysForQuest, feeds);
-            if (!_waitsForRig || Time.unscaledTime < _nextRigLineAt) return;
-            _nextRigLineAt = Time.unscaledTime + 1f;
+            _worksFeed.Follow(_worksForQuest, feeds);
+            if (!_countsDown || Time.unscaledTime < _nextCountAt) return;
+            _nextCountAt = Time.unscaledTime + 1f;
             SyncStructuredTrackerCard();
             TellPadAct();
         }
@@ -1540,10 +1642,16 @@ namespace TacSim.UI
         internal void ReadFeeds()
         {
             var view = _ordersFeed.View("my_orders");
-            if (ReferenceEquals(view, _orders)) return;
-            _orders = view;
+            var works = _worksFeed.View("orders");
+            if (ReferenceEquals(view, _orders) && ReferenceEquals(works, _works)) return;
+            if (!ReferenceEquals(works, _works)) _worksReadAt = Time.unscaledTime;
+            (_orders, _works) = (view, works);
             HandleBoundTradeStateChanged();
         }
+
+        /// <summary>What to do now for the open step, when that is an order at the works, or nothing. Plain text.</summary>
+        private string WorksWords(MushQuestCheckpoint step) =>
+            TacSimQuestProgress.IsWorks(step) ? TacSimQuestProgress.WorksWords(step, TacSimQuestProgress.OrdersFor(step, _works), Time.unscaledTime - _worksReadAt) : string.Empty;
 
         public static string InferStationPortFromRoomEntry(string roomEntry)
         {
@@ -1634,6 +1742,7 @@ namespace TacSim.UI
         {
             targetCompartment = string.Empty;
             var active = GetTrackedActiveQuest();
+            if (active != null && IsSaleSettling(active)) return false;
             if (TryGetPadAct(active, out var padAct))
             {
                 targetCompartment = padAct.AtHelm ? "bridge" : "bay";
@@ -1650,7 +1759,7 @@ namespace TacSim.UI
                     (!miningBlocking || active.ReadyToFinish || active.CanFinishNow))
                 {
                     string targetPort = null;
-                    if (TryGetMinimapObjective(out string objRoom, out _, out _))
+                    if (!TryGetPortToBuyAt(active, out _) && TryGetMinimapObjective(out string objRoom, out _, out _))
                     {
                         targetPort = InferStationPortFromRoomEntry(objRoom);
                         if (!string.IsNullOrEmpty(targetPort) &&
@@ -1793,6 +1902,10 @@ namespace TacSim.UI
             _trackerDetailText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _trackerDetailText.verticalOverflow = VerticalWrapMode.Truncate;
             SetRect(_trackerDetailText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 28f), new Vector2(-10f, -6f));
+
+            _trackerReadyBtn = CreateSmallButton(_trackerBody.transform, "READY", new Color(0.16f, 0.46f, 0.30f), GoHandIn, out _trackerReadyLbl);
+            SetRect(_trackerReadyBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), Vector2.one, new Vector2(6f, -34f), new Vector2(-6f, -4f));
+            _trackerReadyBtn.gameObject.SetActive(false);
 
             _trackerActionBtn = CreateSmallButton(_trackerBody.transform, "DIALOG", new Color(0.56f, 0.40f, 0.12f), TriggerTrackerQuickAction, out _trackerActionLbl);
             SetRect(_trackerActionBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(6f, 5f), new Vector2(102f, 24f));
@@ -1971,7 +2084,9 @@ namespace TacSim.UI
         {
             if (panel == null) return;
             LatestPanel = panel;
-            _buysForQuest = panel.Active.Any(q => q.Checkpoints.Any(cp => !cp.Checked && !cp.LiveReady &&
+            _worksForQuest = panel.Active.Exists(q => TacSimQuestProgress.IsWorks(NextStepOf(q)));
+            // A server that counts says itself what is on its way.
+            _buysForQuest = panel.Active.Any(q => q.Checkpoints.Any(cp => !cp.Checked && !cp.LiveReady && cp.Progress == null &&
                 TryExtractTradeNeedFromCheckpoint(q.Title, cp, out var need) && need.WantsBuy && !need.WantsSell));
             MarkRigOut(panel);
             _twice.Disarm();
@@ -2321,10 +2436,8 @@ namespace TacSim.UI
             for (int qIdx = 0; qIdx < ordered.Count; qIdx++)
             {
                 var q = ordered[qIdx];
-                for (int cIdx = 0; cIdx < q.Checkpoints.Count; cIdx++)
+                foreach (var cp in StepsToTradeFor(q))
                 {
-                    var cp = q.Checkpoints[cIdx];
-                    if (cp.Checked || cp.LiveReady) continue;
                     if (!TryExtractTradeNeedFromCheckpoint(q.Title, cp, out var extracted))
                         continue;
                     string key = $"{extracted.CommoditySlug}|{(extracted.WantsBuy ? 1 : 0)}|{(extracted.WantsSell ? 1 : 0)}";
@@ -2373,7 +2486,7 @@ namespace TacSim.UI
                 bool buySatisfied = trade != null &&
                                     n.WantsBuy &&
                                     !n.WantsSell &&
-                                    trade.GetHoldCommodityQuantity(n.CommoditySlug) >= Mathf.Max(1, n.TargetQuantity);
+                                    n.StillNeeded(trade) == 0;
                 if (!buySatisfied)
                     pool.Add(n);
             }
@@ -2388,7 +2501,7 @@ namespace TacSim.UI
                     bool onBook = false;
                     for (int j = 0; j < trade.Listings.Count; j++)
                     {
-                        if (pool[i].MatchesListing(trade.Listings[j]))
+                        if (pool[i].MatchesListing(trade.Listings[j], trade))
                         {
                             onBook = true;
                             break;
@@ -2405,7 +2518,7 @@ namespace TacSim.UI
             if (trade != null &&
                 picked.WantsBuy &&
                 picked.WantsSell &&
-                trade.GetHoldCommodityQuantity(picked.CommoditySlug) >= Mathf.Max(1, picked.TargetQuantity))
+                picked.Aboard(trade) >= Mathf.Max(1, picked.TargetQuantity))
             {
                 picked = new QuestTradeNeed(
                     picked.QuestTitle,
@@ -2415,7 +2528,8 @@ namespace TacSim.UI
                     wantsBuy: false,
                     wantsSell: true,
                     roomEntry: picked.RoomEntry,
-                    roomName: picked.RoomName);
+                    roomName: picked.RoomName,
+                    step: picked.Step);
             }
 
             need = picked;
@@ -2429,10 +2543,13 @@ namespace TacSim.UI
             if (cp.Objective != null)
             {
                 bool hauls = cp.Objective.Kind == "trade";
-                bool buys = hauls || cp.Objective.Kind == "market_purchase";
+                bool buys = (hauls && cp.Progress?.Stage != "sell") || cp.Objective.Kind == "market_purchase";
                 bool sells = hauls || cp.Objective.Kind == "market_sale";
                 if (!buys && !sells) return false;
-                need = new QuestTradeNeed(questTitle, cp.Title, cp.Objective.Commodity, cp.Objective.Quantity, buys, sells, cp.RoomEntry, cp.RoomName);
+                // Of a sale that the server counts only the rest is wanted, and nothing while the payment for that is on its way.
+                int wanted = buys ? cp.Objective.Quantity : cp.Progress?.Left ?? cp.Objective.Quantity;
+                if (wanted == 0) return false;
+                need = new QuestTradeNeed(questTitle, cp.Title, cp.Objective.Commodity, wanted, buys, sells, cp.RoomEntry, cp.RoomName, cp);
                 return true;
             }
             string idLow = (cp.Id ?? string.Empty).ToLowerInvariant();
@@ -2501,7 +2618,7 @@ namespace TacSim.UI
             if (qty <= 0) qty = ExtractLeadingPositiveInt(cp.Instructions);
             if (qty <= 0) qty = 1;
 
-            need = new QuestTradeNeed(questTitle, cp.Title, matchedSlug, qty, wantsBuy, wantsSell, cp.RoomEntry, cp.RoomName);
+            need = new QuestTradeNeed(questTitle, cp.Title, matchedSlug, qty, wantsBuy, wantsSell, cp.RoomEntry, cp.RoomName, cp);
             return true;
         }
 
@@ -2666,6 +2783,14 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>The port where the goods of the next step are to be bought first, when the ship lies at another one and has none to sell there.</summary>
+        private bool TryGetPortToBuyAt(MushActiveQuest q, out string port)
+        {
+            var next = NextStepOf(q);
+            port = next?.Objective?.Origin;
+            return TryExtractTradeNeedFromCheckpoint(string.Empty, next, out var need) && need.IsBoughtElsewhere(_boundTradeState) && !SellsHere(next, need);
+        }
+
         private bool TryGetDestinationPortForQuest(MushActiveQuest q, out QuestDestinationHint hint)
         {
             hint = default;
@@ -2681,6 +2806,15 @@ namespace TacSim.UI
             if (mines && site.Length > 0)
             {
                 hint = new QuestDestinationHint(q.Title, site, TacSimReference.PortName(site));
+                return true;
+            }
+            // The text of such a step also names where its goods can come from, so its port is the server's.
+            var next = NextStepOf(q)?.Objective;
+            string market = next?.Kind == TacSimQuestProgress.WorksStep ? next.Market : next?.Kind == "market_sale" ? next.SalePort : TryGetPortToBuyAt(q, out string origin) ? origin : string.Empty;
+            var port = Array.Find(KnownDestinations, known => known.portId == market);
+            if (port.portId != null)
+            {
+                hint = new QuestDestinationHint(q.Title, port.portId, port.portLabel);
                 return true;
             }
             string[] cmdPrefixes = { "+ship/plan ", "+ship/order depart ", "+ship/undock " };
@@ -2999,15 +3133,13 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(bound) || string.Equals(bound, portSlug, StringComparison.OrdinalIgnoreCase)) return false;
 
             // Require any non-consumable trade cargo (metals, industrial_parts, carbon_ore) to be loaded first.
-            for (int i = 0; i < active.Checkpoints.Count; i++)
+            foreach (var cp in StepsToTradeFor(active))
             {
-                var cp = active.Checkpoints[i];
-                if (cp == null || cp.Checked || cp.LiveReady) continue;
                 if (TryExtractTradeNeedFromCheckpoint(active.Title, cp, out var need) &&
                     !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (_boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug) < Mathf.Max(1, need.TargetQuantity))
+                    if (need.Aboard(_boundTradeState) < Mathf.Max(1, need.TargetQuantity) && !need.IsBoughtElsewhere(_boundTradeState))
                         return false;
                     break;
                 }
@@ -3052,15 +3184,13 @@ namespace TacSim.UI
             if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId)) return false;
             if (TryGetSaleHere(active, out var sale) && !string.IsNullOrEmpty(sale.RoomEntry))
             {
-                roomEntry = sale.RoomEntry;
+                roomEntry = RoomOf(sale, sale.RoomEntry);
                 return true;
             }
 
             var needs = new List<QuestTradeNeed>(4);
-            for (int i = 0; i < active.Checkpoints.Count; i++)
+            foreach (var cp in StepsToTradeFor(active))
             {
-                var cp = active.Checkpoints[i];
-                if (cp.Checked || cp.LiveReady) continue;
                 if (TryExtractTradeNeedFromCheckpoint(active.Title, cp, out var extracted))
                     needs.Add(extracted);
             }
@@ -3078,8 +3208,7 @@ namespace TacSim.UI
             {
                 for (int i = 0; i < needs.Count; i++)
                 {
-                    int have = _boundTradeState.GetHoldCommodityQuantity(needs[i].CommoditySlug);
-                    if (have < Mathf.Max(1, needs[i].TargetQuantity))
+                    if (needs[i].StillNeeded(_boundTradeState) > 0)
                     {
                         string target = needs[i].ResolveVenueRoomEntry();
                         if (!string.IsNullOrEmpty(target))
@@ -3118,13 +3247,14 @@ namespace TacSim.UI
             var active = GetTrackedActiveQuest();
             if (active != null)
             {
+                if (IsSaleSettling(active)) return currentRoomHasOffer;
                 isTurnIn = !QuestNeedsRigRecovery(active) && (active.ReadyToFinish || active.CanFinishNow);
                 if (!isTurnIn && TryGetStowageObjectiveRoom(active, out string clearRoom))
                 {
                     roomEntry = clearRoom;
                     return true;
                 }
-                roomEntry = active.NextRoomEntry ?? string.Empty;
+                roomEntry = WayOf(active);
                 if (string.IsNullOrEmpty(roomEntry))
                 {
                     for (int i = 0; i < active.Checkpoints.Count; i++)
@@ -3314,11 +3444,11 @@ namespace TacSim.UI
             Rigs.Clear();
             _padActTold = string.Empty;
             _shownRoomEntry = string.Empty;
-            _waitsForRig = false;
+            _countsDown = false;
             TacSimRecoverRig.Slot = null;
             LatestPanel = null;
             _tourStepWaits = _trackedByHand = false;
-            _buysForQuest = false;
+            _buysForQuest = _worksForQuest = false;
             RoomMarkers = _marks = Array.Empty<MushNpcQuestMarker>();
             _marksRoomId = string.Empty;
             _shownRoomId = null;
@@ -3449,13 +3579,15 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// A command goes out, from whichever window has the button. The quest that it accepts is one that the player picked. When it
-        /// turns a quest in and the same person has another quest after it, that offer opens by itself.
+        /// A command goes out, from whichever window has the button. The quest that it accepts is one that the player picked, but it
+        /// does not take the tracker from a step of the tour that is under way. When the command turns a quest in and the same person has another quest after it, that offer opens by itself.
         /// </summary>
         public void NoteSent(string command)
         {
             var offer = LatestPanel?.Available.Find(available => available.AcceptCmd.Length > 0 && available.AcceptCmd == command);
-            if (offer != null) TrackByHand(offer.Key);
+            var tracked = GetTrackedActiveQuest();
+            bool onTour = tracked != null && IsOfTour(tracked.Category, tracked.Key);
+            if (offer != null && (!onTour || IsOfTour(offer.Category, offer.Key))) TrackByHand(offer.Key);
             var quest = LatestPanel?.Active.Find(active => active.FinishCmd.Length > 0 && active.FinishCmd == command);
             if (quest != null && quest.Key != _pendingChainCompletedQuestKey) ChainAfter(quest, quest.TurnInId);
         }
@@ -3613,6 +3745,13 @@ namespace TacSim.UI
             return $"Ship Hold: {cargoT}t cargo | {tankT}t propellant | {provD}d provisions";
         }
 
+        /// <summary>What to do now at the works, under the open step that asks for it.</summary>
+        private void AppendWorksLine(StringBuilder sb, MushActiveQuest quest, MushQuestCheckpoint step)
+        {
+            string words = step == NextStepOf(quest) ? WorksWords(step) : string.Empty;
+            if (words.Length > 0) sb.Append($"<color=#FFDD44>  Next: {MushProtocol.EscapeUnityRichText(words)}</color>\n");
+        }
+
         /// <summary>The card cuts off what does not fit, so this stands at its top.</summary>
         private void AppendOffersHere(StringBuilder sb)
         {
@@ -3629,6 +3768,38 @@ namespace TacSim.UI
             sb.Append($"<color=#55EE99><b>[?] {words}</b></color>\n");
         }
 
+        /// <summary>
+        /// The quests besides the tracked one that wait for a person in another room, the steps of the tour first. A quest that is
+        /// done is never out of sight.
+        /// </summary>
+        private List<MushActiveQuest> ReadyElsewhere()
+        {
+            var tracked = GetTrackedActiveQuest();
+            return LatestPanel.Active.Where(quest => quest != tracked && !quest.CanFinishNow && !QuestNeedsRigRecovery(quest) &&
+                    (quest.ReadyToFinish || (quest.Checkpoints.Count > 0 && NextStepOf(quest) == null)))
+                .OrderBy(quest => IsOfTour(quest.Category, quest.Key) ? 0 : 1).ToList();
+        }
+
+        /// <summary>The line over the card that names such a quest. The card's text begins below it.</summary>
+        private void SyncReadyLine()
+        {
+            if (_trackerReadyBtn == null) return;
+            var ready = ReadyElsewhere();
+            _trackerReadyBtn.gameObject.SetActive(ready.Count > 0);
+            _trackerDetailText.rectTransform.offsetMax = new Vector2(-10f, ready.Count > 0 ? -38f : -6f);
+            if (ready.Count > 0)
+                _trackerReadyLbl.text = $"Ready to hand in: {ready[0].Title} ({ready[0].TurnInName}){(ready.Count > 1 ? $" and {ready.Count - 1} more" : string.Empty)}";
+        }
+
+        /// <summary>The player takes up the quest that waits to be handed in, and the way leads to who takes it.</summary>
+        private void GoHandIn()
+        {
+            var ready = ReadyElsewhere();
+            if (ready.Count == 0) return;
+            TrackQuest(ready[0].Key);
+            TriggerTrackerWayfinder();
+        }
+
         /// <summary>The offer in this room that the tracker shows without a quest to track. The next step of the tour comes before any other.</summary>
         private MushAvailableQuest GetOfferToTrack()
         {
@@ -3638,8 +3809,10 @@ namespace TacSim.UI
 
         private void SyncStructuredTrackerCard()
         {
-            _waitsForRig = false;
-            if (_manualPinActive || LatestPanel == null) return;
+            _countsDown = false;
+            if (LatestPanel == null) return;
+            SyncReadyLine();
+            if (_manualPinActive) return;
             bool hasTour = TryGetGuidedTourProgress(out int tourDone, out int tourTotal, out _, out bool tourAllDone);
             var active = GetTrackedActiveQuest();
             if (_trackerCycleBtn != null) _trackerCycleBtn.gameObject.SetActive(HasOtherToTrack);
@@ -3648,7 +3821,11 @@ namespace TacSim.UI
                 int done = 0;
                 var sb = new StringBuilder(192);
                 string inTheWay = OpenStepIsBlockedBy(active);
-                string nextStep = inTheWay.Length > 0 ? inTheWay : active.NextStep;
+                string works = WorksWords(NextStepOf(active));
+                string nextStep = inTheWay.Length > 0 ? inTheWay
+                    : works.Length > 0 ? works
+                    : IsSaleSettling(active) ? TacSimQuestProgress.Count(OpenSteps(active).First(TacSimQuestProgress.IsSaleSettling))
+                    : active.NextStep;
                 AppendOffersHere(sb);
                 for (int i = 0; i < active.Checkpoints.Count; i++)
                 {
@@ -3665,7 +3842,7 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(nextStep))
                     sb.Append("<color=#77DDFF>Next:</color> ").Append(MushProtocol.EscapeUnityRichText(nextStep)).Append('\n');
                 bool onPad = TryGetPadAct(active, out var padAct);
-                _waitsForRig = onPad && padAct.Step == TacSimPadStep.Wait;
+                _countsDown = (onPad && padAct.Step == TacSimPadStep.Wait) || NextStepOf(active)?.Progress?.Stage == "working";
                 if (onPad && padAct.Words.Length > 0)
                     sb.Append("<color=#FFDD44>").Append(MushProtocol.EscapeUnityRichText(padAct.Words)).Append("</color>\n");
                 bool needsRigRecovery = false;
@@ -3749,10 +3926,10 @@ namespace TacSim.UI
                         else if (active.CanFinishNow) _trackerActionLbl.text = "COMPLETE [?]";
                         else if (active.CanCheckNow)
                             _trackerActionLbl.text = active.TurnInHere ? "VERIFY & TURN IN" : "VERIFY OBJECTIVE";
-                        else if (FitOutHere(active, out string fitOut)) _trackerActionLbl.text = fitOut;
+                        else if (DeskHere(active, out string deskLabel, out _)) _trackerActionLbl.text = deskLabel;
                         else if (!string.IsNullOrEmpty(activeRouteCmd))
                             _trackerActionLbl.text = FormatTrackerRouteButtonLabel(activeRouteCmd, _trackerRouteHops);
-                        else if (!string.IsNullOrEmpty(active.NextRoomEntry)) _trackerActionLbl.text = "WAYFINDER";
+                        else if (WayOf(active).Length > 0) _trackerActionLbl.text = "WAYFINDER";
                         else _trackerActionLbl.text = "OPEN DIALOG";
                     }
                 }
@@ -3877,14 +4054,14 @@ namespace TacSim.UI
 
         public string ResolveObjectiveRoomEntry(MushActiveQuest active)
         {
-            if (active == null) return string.Empty;
+            if (active == null || IsSaleSettling(active)) return string.Empty;
             if (!active.ReadyToFinish && !active.CanFinishNow &&
                 TryGetStowageObjectiveRoom(active, out string clearRoom))
             {
                 return clearRoom;
             }
             if (!string.IsNullOrEmpty(active.NextRoomEntry))
-                return active.NextRoomEntry;
+                return WayOf(active);
             for (int i = 0; i < active.Checkpoints.Count; i++)
             {
                 if (!active.Checkpoints[i].Checked && !string.IsNullOrEmpty(active.Checkpoints[i].RoomEntry))
@@ -3948,9 +4125,9 @@ namespace TacSim.UI
                     OnCommandRequested?.Invoke(active.CheckCmd);
                     return;
                 }
-                if (FitOutHere(active, out _))
+                if (DeskHere(active, out _, out string deskCommand))
                 {
-                    OnCommandRequested?.Invoke(OpenFitOut);
+                    OnCommandRequested?.Invoke(deskCommand);
                     return;
                 }
                 if (!IsTrackerRouteSuppressed(_trackerRouteCommand))
@@ -3958,9 +4135,9 @@ namespace TacSim.UI
                     OnCommandRequested?.Invoke(_trackerRouteCommand);
                     return;
                 }
-                if (!string.IsNullOrEmpty(active.NextRoomEntry))
+                if (WayOf(active).Length > 0)
                 {
-                    OnWayfinderRoomRequested?.Invoke(active.NextRoomEntry);
+                    OnWayfinderRoomRequested?.Invoke(WayOf(active));
                     return;
                 }
                 OpenQuestDialogByKey(active.Key);
@@ -4013,9 +4190,9 @@ namespace TacSim.UI
         public void TriggerDialogWayfinder()
         {
             var active = FindActiveByKey(DialogQuestKey);
-            if (active != null && !string.IsNullOrEmpty(active.NextRoomEntry))
+            if (active != null && WayOf(active).Length > 0)
             {
-                OnWayfinderRoomRequested?.Invoke(active.NextRoomEntry);
+                OnWayfinderRoomRequested?.Invoke(WayOf(active));
                 CloseQuestDialog();
                 return;
             }
@@ -4324,6 +4501,13 @@ namespace TacSim.UI
                 command = "+tv/lease";
                 return true;
             }
+            if (TacSimQuestProgress.IsWorks(pending) && (_boundTradeState == null || IsQuestAtDestinationPort(active)))
+            {
+                bool orders = pending.Progress?.Stage == "order";
+                label = orders ? "Order at the Works" : "Works Orders";
+                command = orders ? $"+works/order {pending.Objective.Recipe} {Math.Max(1, pending.Progress.Left)}" : "+works";
+                return true;
+            }
             bool surveys = TryGetSurfaceMiningStatusForQuest(active, out var miningStatus);
             if (surveys && miningStatus.HasMineStep && !miningStatus.MineDone)
             {
@@ -4498,18 +4682,16 @@ namespace TacSim.UI
                 bool atDestPort = hasDestPort &&
                     !string.IsNullOrEmpty(curPort) &&
                     string.Equals(curPort, planDest.PortId, StringComparison.OrdinalIgnoreCase);
-                for (int i = 0; i < active.Checkpoints.Count; i++)
+                foreach (var cp in StepsToTradeFor(active))
                 {
-                    var cp = active.Checkpoints[i];
-                    if (cp == null || cp.Checked || cp.LiveReady) continue;
                     if (TryExtractTradeNeedFromCheckpoint(active.Title, cp, out var need) &&
                         need.WantsSell &&
                         !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
                         !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (_boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug) < Mathf.Max(1, need.TargetQuantity))
+                        if (need.Aboard(_boundTradeState) < Mathf.Max(1, need.TargetQuantity))
                         {
-                            if (need.WantsBuy)
+                            if (need.WantsBuy && !need.IsBoughtElsewhere(_boundTradeState))
                             {
                                 label = "Buy Cargo (+market/list)";
                                 command = "+market/list";
@@ -4702,6 +4884,7 @@ namespace TacSim.UI
                         if (!string.IsNullOrEmpty(cp.RoomName))
                             sb.Append(" <color=#77DDFF>(").Append(MushProtocol.EscapeUnityRichText(cp.RoomName)).Append(")</color>");
                         sb.Append('\n');
+                        AppendWorksLine(sb, active, cp);
                         if (!string.IsNullOrEmpty(cp.DetailText))
                             sb.Append("<color=#66EEAA>  ").Append(MushProtocol.EscapeUnityRichText(cp.DetailText)).Append("</color>\n");
                         else
@@ -4747,7 +4930,7 @@ namespace TacSim.UI
                         _dlgPrimaryLbl.text = active.TurnInHere ? "VERIFY & TURN IN" : "VERIFY OBJECTIVE";
                     else _dlgPrimaryLbl.text = "TRACK ON HUD";
                 }
-                if (_dlgWayfinderBtn != null) _dlgWayfinderBtn.gameObject.SetActive(!string.IsNullOrEmpty(active.NextRoomEntry));
+                if (_dlgWayfinderBtn != null) _dlgWayfinderBtn.gameObject.SetActive(WayOf(active).Length > 0);
                 if (_dlgAbandonBtn != null) _dlgAbandonBtn.gameObject.SetActive(true);
                 if (_dlgAbandonLbl != null)
                     _dlgAbandonLbl.text = _twice.IsArmed(active.AbandonCmd, active.Title) ? "CONFIRM ABANDON" : "ABANDON QUEST";
@@ -4814,9 +4997,9 @@ namespace TacSim.UI
             if (ActiveQuestSubTab == "active" && LatestPanel.Active.Count > 0)
             {
                 var active = LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count];
-                if (!string.IsNullOrEmpty(active.NextRoomEntry))
+                if (WayOf(active).Length > 0)
                 {
-                    OnWayfinderRoomRequested?.Invoke(active.NextRoomEntry);
+                    OnWayfinderRoomRequested?.Invoke(WayOf(active));
                     SetOpen(false);
                 }
             }
@@ -5024,6 +5207,7 @@ namespace TacSim.UI
                             if (!string.IsNullOrEmpty(cp.RoomName))
                                 sb.Append($" <color=#77DDFF>({MushProtocol.EscapeUnityRichText(cp.RoomName)})</color>");
                             sb.Append('\n');
+                            AppendWorksLine(sb, q, cp);
                             if (!string.IsNullOrEmpty(cp.DetailText))
                                 sb.Append($"<color=#66EEAA>  {MushProtocol.EscapeUnityRichText(cp.DetailText)}</color>\n");
                             else
@@ -5069,7 +5253,7 @@ namespace TacSim.UI
                             if (hasSuggested && _qPrefillLbl != null)
                                 _qPrefillLbl.text = sugLbl.ToUpperInvariant();
                         }
-                        if (_qWayfinderBtn != null) _qWayfinderBtn.gameObject.SetActive(!string.IsNullOrEmpty(q.NextRoomEntry));
+                        if (_qWayfinderBtn != null) _qWayfinderBtn.gameObject.SetActive(WayOf(q).Length > 0);
                         if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(true);
                         if (_qAbandonLbl != null) _qAbandonLbl.text = _twice.IsArmed(q.AbandonCmd, q.Title) ? "CONFIRM ABANDON" : "ABANDON QUEST";
                     }
