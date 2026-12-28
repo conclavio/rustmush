@@ -107,7 +107,7 @@ namespace TacSim.UI
             {
                 var now = clock == "ic" ? frame["now_ic"] : clock == "utc" ? frame["now_utc"] : JsonNode.Null;
                 if (!at.IsNumber || !now.IsNumber || at.AsLong() <= now.AsLong()) return;
-                left.Add((at.AsLong() - now.AsLong()) / (clock == "ic" ? TacSimVoidOffer.IcRate : 1.0) + PassedSeconds);
+                left.Add((at.AsLong() - now.AsLong()) / (clock == "ic" ? TacSimIcRate.Now : 1.0) + PassedSeconds);
             }
             foreach (var row in Array(section["rows"]) ?? new List<JsonNode> { section })
             {

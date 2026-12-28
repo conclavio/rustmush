@@ -139,7 +139,7 @@ namespace TacSim.UI
                 if ((row.Str("state") == "open" || row.Bool("is_open")) && row["expires_utc"].IsNumber) times.Add(row.Long("expires_utc") - frame.Long("now_utc"));
                 string clock = row["due"].Str("clock");
                 if (clock == "utc") times.Add(row["due"].Long("at") - frame.Long("now_utc") + 60);
-                else if (clock == "ic") times.Add((row["due"].Long("at") - frame.Long("now_ic")) / IcRate + 60);
+                else if (clock == "ic") times.Add((row["due"].Long("at") - frame.Long("now_ic")) / TacSimIcRate.Now + 60);
             }
             times.RemoveAll(seconds => seconds <= 0);
             return times.Count > 0 ? times.Min() + 1 : (double?)null;
@@ -148,9 +148,6 @@ namespace TacSim.UI
         /// <summary>The goods in `my_orders` that are paid for and may be aboard, and whose purchase has not settled.</summary>
         public static IEnumerable<string> SettlingGoods(JsonNode orders) =>
             TacSimFeedWords.Rows(orders).Where(row => row.Str("state") == "paid").Select(row => QuestTradeNeed.NormalizeGoodSlug(row.Str("good")));
-
-        /// <summary>The game's clock runs this much faster than the real one.</summary>
-        private const double IcRate = 24.0;
 
         private static JsonNode RowOf(JsonNode list, string good) =>
             TacSimFeedWords.Rows(list).Find(row => string.Equals(row.Str("good"), good, StringComparison.OrdinalIgnoreCase)) ?? JsonNode.Null;

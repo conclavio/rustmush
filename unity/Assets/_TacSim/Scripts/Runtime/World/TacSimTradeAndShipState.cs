@@ -983,13 +983,12 @@ namespace TacSim.World
             $"{verb} {destPort.Trim()}{(string.IsNullOrEmpty(via) ? string.Empty : $" via={via}")}{(throttle < 1000 ? $" throttle={throttle}" : string.Empty)}";
 
         /// <summary>
-        /// Wave 170: Formats IC transit seconds into compact wall-clock duration at the given IC ratio (default 24:1).
+        /// Wave 170: Formats IC transit seconds into compact wall-clock duration at the rate of the game.
         /// </summary>
-        public static string FormatRealTransitDuration(double icSeconds, double icRate = 24.0)
+        public static string FormatRealTransitDuration(double icSeconds)
         {
             if (double.IsNaN(icSeconds) || icSeconds <= 0.0) return string.Empty;
-            double rate = icRate > 0.0 ? icRate : 24.0;
-            int realSec = Math.Max(60, (int)Math.Round(icSeconds / rate, MidpointRounding.AwayFromZero));
+            int realSec = Math.Max(60, (int)Math.Round(icSeconds / TacSimIcRate.Now, MidpointRounding.AwayFromZero));
             int totalMin = (int)Math.Round(realSec / 60.0, MidpointRounding.AwayFromZero);
             int hours = totalMin / 60;
             int mins = totalMin % 60;

@@ -32,7 +32,7 @@ namespace TacSim.UI
         /// <summary>The real seconds from an answer until the offer of a seat runs out.</summary>
         private static double? SecondsLeft(JsonNode row, JsonNode frame) =>
             row["expires_ic"].IsNumber && frame["now_ic"].IsNumber
-                ? (row.Long("expires_ic") - frame.Long("now_ic")) / (double)TacSimVoidOffer.IcRate
+                ? (row.Long("expires_ic") - frame.Long("now_ic")) / TacSimIcRate.Now
                 : (double?)null;
 
         /// <param name="act">What can be done with the seat. The lock of a roster keeps one whose offer has run out.</param>

@@ -103,12 +103,12 @@ namespace TacSim.UI
             else if (held.IsNull) lines.Add($"Past {at}.");
             else
             {
-                double? left = SecondsTo(held["since_ic"], frame["now_ic"], TacSimVoidOffer.IcRate, passed);
+                double? left = SecondsTo(held["since_ic"], frame["now_ic"], TacSimIcRate.Now, passed);
                 string ago = left == null ? $"at an {Unknown} time" : $"{TacSimSquadFeeds.Span((long)-left.Value)} ago";
                 lines.Add($"<color=#FFCC66>Stopped at {at} by {Of(held, "by_name")}, {ago}.</color>");
             }
             // Nobody knows the hour of a journey that is held.
-            string When(JsonNode moment) => InTime(SecondsTo(moment, frame["now_ic"], TacSimVoidOffer.IcRate, passed));
+            string When(JsonNode moment) => InTime(SecondsTo(moment, frame["now_ic"], TacSimIcRate.Now, passed));
             var next = row["next"];
             if (!row.ContainsKey("next")) lines.Add($"Next: {Unknown}");
             else if (!next.IsNull) lines.Add($"Next is {Of(next, "name")}{(held.IsNull ? $", {When(next["due_ic"])}" : string.Empty)}.");
