@@ -1304,15 +1304,16 @@ pub(crate) fn next_depart_targets(
     // Doc 54 unit DP.2: where the hour gives way she may spend what she will have then: a full tank or
     // locker when a `fill` stands before the departure, else what is aboard and what the orders buy.
     let asked = aim.asked(w, due.max(w.now()));
-    let spend_of = |asked: AskedPassage, filled: bool| {
-        let will_have = |good: &CanonicalId, bought: u64| match cover_from(orders, from, good) {
-            Cover::Units(_) if !filled => aboard_good(readings, good).saturating_add(bought),
-            Cover::Fill | Cover::Units(_) => limit_of(planner.goods, readings, good),
-        };
-        let tank = will_have(&stores.propellant, bought.0).saturating_sub(held);
+    let spend_of = |asked: AskedPassage, (tank, locker): (bool, bool)| {
+        let will_have =
+            |good: &CanonicalId, bought: u64, filled: bool| match cover_from(orders, from, good) {
+                Cover::Units(_) if !filled => aboard_good(readings, good).saturating_add(bought),
+                Cover::Fill | Cover::Units(_) => limit_of(planner.goods, readings, good),
+            };
+        let tank = will_have(&stores.propellant, bought.0, tank).saturating_sub(held);
         let spend = Spend {
             burn_t: asked.fuel_t.map_or(tank, |fuel| fuel.min(tank)),
-            crew_days: will_have(&stores.provisions, bought.1),
+            crew_days: will_have(&stores.provisions, bought.1, locker),
         };
         (asked, spend)
     };
@@ -1347,7 +1348,7 @@ pub(crate) fn next_depart_targets(
             crate::port::chart::PLAN_WINDOW_DAYS,
         )
     };
-    let sized = |filled: bool| {
+    let sized = |filled: (bool, bool)| {
         let aimed = asked.map(|asked| spend_of(asked, filled));
         passage_targets(
             planner.goods,
@@ -1368,12 +1369,15 @@ pub(crate) fn next_depart_targets(
             home_routes.is_some().then_some(&home),
         )
     };
-    let targets = match sized(false) {
-        // Nothing flies on that: what she lacks, and the money for it, are of a ship that is filled.
-        Err(FillError::Plan(PlanError::FuelTooLittle { .. } | PlanError::StoresTooFew { .. })) => {
-            sized(true)
+    // Where nothing flies on that, what she lacks, and the money for it, are of a ship with the store
+    // that is short filled. The other store is still what she will have.
+    let mut filled = (false, false);
+    let targets = loop {
+        match sized(filled) {
+            Err(FillError::Plan(PlanError::FuelTooLittle { .. })) if !filled.0 => filled.0 = true,
+            Err(FillError::Plan(PlanError::StoresTooFew { .. })) if !filled.1 => filled.1 = true,
+            sized => break sized,
         }
-        sized => sized,
     }
     .map_err(|e| TargetError::Fill(e, port.clone()))?;
     Ok(Some(DepartTargets {

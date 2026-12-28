@@ -219,6 +219,32 @@ fn an_empty_tank_lacks_what_the_hour_takes() {
     assert_eq!(voyage(&rig.tw, hull).and_then(|v| v.pending), None);
 }
 
+/// **With fuel enough and an almost empty locker she lacks stores only** (C3): the passage that her fuel gives
+/// her is later than the hour, and no more fuel is asked for it, by the draft or by a buy before it.
+#[test]
+fn an_empty_locker_lacks_no_fuel() {
+    let (mut rig, pilot, _) = ready(8, 1);
+    let said = order(&mut rig, pilot, "check depart stickney arrive=+5h");
+    let (_, lacks) = said.split_once("she lacks ").expect(&said);
+    let (lacks, _) = lacks.split_once('.').expect(&said);
+    assert!(lacks.contains("crew-day"), "{said}");
+    assert!(!lacks.contains("reaction mass"), "{said}");
+    assert!(!said.contains("buy propellant"), "{said}");
+    assert!(said.contains("buy provisions fill"), "{said}");
+
+    let (mut rig, pilot, row) = ready(0, 1);
+    let hull = ObjId(row.hull);
+    let _ = order(&mut rig, pilot, "buy propellant 8");
+    let _ = order(&mut rig, pilot, "depart stickney arrive=+5h");
+    let _ = drive(&mut rig, 6);
+    let log = log_texts(&rig.tw, hull);
+    assert_eq!(
+        order_state(&rig.tw, hull, 1),
+        Some(OrderState::Done),
+        "{log:?}"
+    );
+}
+
 /// **With a full hold she sails for every hour about the soonest** (C1): the `fill` before the departure settles there too.
 #[test]
 fn a_fill_buys_for_an_hour_just_before_the_soonest() {
