@@ -328,7 +328,7 @@ export const nextUnmet = (quest: ActiveQuestView): QuestCheckpointView | null =>
   quest.checkpoints.find((cp) => !cp.checked && !cp.liveReady) ?? null;
 
 /** Whether the next step waits for a payment to settle. Until then nothing leads the player away. */
-const isQuestSettling = (quest: ActiveQuestView): boolean => {
+export const isQuestSettling = (quest: ActiveQuestView): boolean => {
   const step = nextUnmet(quest);
   return step !== null && isSettling(step);
 };
@@ -590,17 +590,17 @@ export function findSecondaryReadyTurnIn(
 
 /**
  * The other quests that only wait to be handed in, wherever the player is: a side quest must not hide the last step of the
- * tour. Not those that a button of the tracker turns in right here.
+ * tour. Not those that a button of the tracker turns in right here. `trackedKey` is that of the quest on the tracker, and
+ * none between two steps of the tour.
  */
 export function findReadyToHandIn(
   active: readonly ActiveQuestView[],
-  trackedKey: string | null | undefined,
+  trackedKey: string | undefined,
   stowage?: Parameters<typeof findAllSecondaryReadyTurnIns>[2],
 ): ActiveQuestView[] {
-  const tracked = orderedActiveQuests(active, trackedKey ?? null)[0];
   return active.filter(
     (item) =>
-      item.key !== tracked?.key &&
+      item.key !== trackedKey &&
       !item.canFinishNow &&
       (item.readyToFinish || (item.checkpoints.length > 0 && nextUnmet(item) === null)) &&
       formatQuestHoldReadinessSummary(item, stowage)?.tag !== "[RECOVER RIG FIRST]",
@@ -1701,6 +1701,7 @@ export function extractActiveTradeNeeds(
       // A trade that has begun to sell has bought all of it.
       const agreed = cp.progress ? cp.progress.have + cp.progress.pending : 0;
       const isSelling = agreed > 0 && countsSales(cp);
+      const isPaying = isSettling(cp);
       const wantsBuy = cp.objective
         ? cp.objective.kind !== "market_sale" && !isSelling
         : idLow.startsWith("buy_") ||
@@ -1729,8 +1730,9 @@ export function extractActiveTradeNeeds(
       );
       const asked =
         cp.objective?.quantity || extractLeadingPositiveInt(cp.title) || extractLeadingPositiveInt(cp.instructions) || 1;
-      const qty = isSelling ? asked - agreed : asked;
-      if (qty <= 0) continue;
+      // What is bought and settled is aboard, and the hold counts it. What still settles is not to be bought again.
+      const qty = asked - (isSelling ? agreed : isPaying ? cp.progress!.pending : 0);
+      if (qty <= 0 || (isPaying && agreed >= asked)) continue;
       out.push({
         questTitle: q.title,
         checkpointTitle: cp.title,

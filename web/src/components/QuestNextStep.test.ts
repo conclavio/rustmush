@@ -12,14 +12,18 @@ import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
 import {
   evaluateCheckpointLiveBadge,
+  extractActiveTradeNeeds,
   GUIDED_TOUR_KEYS,
   resolveQuestPreflightDestination,
   resolveQuestShipTargetCompartment,
+  TOUR_NEXT,
 } from "$lib/stores/quests.svelte";
 import { parseNeighborhoodPack } from "$lib/tacsim/spatial";
+import QuestDialogModal from "./QuestDialogModal.svelte";
 import QuestTrackerPanel from "./QuestTrackerPanel.svelte";
 import RoomBand from "./RoomBand.svelte";
 import TacsimPortModals from "./TacsimPortModals.svelte";
+import TacsimSceneDeck from "./TacsimSceneDeck.svelte";
 
 type Row = Record<string, unknown>;
 
@@ -102,6 +106,56 @@ it("a sale whose payment settles is no sale to do again", async () => {
   expect(text()).toContain("[12/20 sold] [SELL HERE]");
   expect(text()).toContain("INDUSTRIAL PARTS: 8/8 u");
   expect(way()).not.toBeNull();
+});
+
+it("the quest log names no other counter while a payment settles", async () => {
+  stand(EXCHANGE);
+  const names = { next_room_name: "Co-op Chandlery" };
+  quests([{ ...returnLoad({ have: 0, need: 20, pending: 20, stage: "sell" }), ...names }]);
+  server.app.quests.openLog("active");
+  render(QuestDialogModal, { props: { app: server.app, onCmd: () => {} } });
+  await pass();
+  const next = () => document.querySelector(".next-line")!.textContent;
+  expect(next()).toBe("Next: Sold, payment settling...");
+  quests([{ ...returnLoad({ have: 0, need: 20, pending: 0, stage: "sell" }), ...names }]);
+  await pass();
+  expect(next()).toContain("Co-op Chandlery");
+});
+
+it("a purchase whose payment settles is not to be made again", async () => {
+  stand(EXCHANGE);
+  const buying = (have: number, pending: number): Row => ({
+    key: "side.metals", title: "Metals", category: "optional", next_step: "Buy 20 tonnes of metals", next_room_entry: EXCHANGE,
+    checkpoints: [
+      {
+        id: "buy_metals", title: "Buy 20 tonnes of metals", instructions: "", room_entry: EXCHANGE,
+        objective: { kind: "market_purchase", market: "ceres", commodity: "metals", quantity: 20 }, progress: { have, need: 20, pending },
+      },
+      {
+        id: "deliver_metals", title: "Deliver 20 tonnes of metals", instructions: "", room_entry: "room.p07_receiving",
+        objective: { kind: "trade", origin: "ceres", destination: "stickney", commodity: "metals", quantity: 20 },
+        progress: { have, need: 20, pending, stage: "buy" },
+      },
+    ],
+  });
+  const wants = () => extractActiveTradeNeeds(server.app.quests.active, null).filter((need) => need.wantsBuy).map((need) => need.targetQuantity);
+  tracker();
+  quests([buying(0, 0)]);
+  await pass();
+  expect(text()).toMatch(/METALS: \d+\/20/);
+  expect(wants()).toEqual([20, 20]);
+  // All of it is agreed, also when a part of it is aboard.
+  for (const [have, pending] of [[0, 20], [15, 5]] as const) {
+    hold(have, "metals");
+    quests([buying(have, pending)]);
+    await pass();
+    expect(text()).toContain("Next: Bought, payment settling...");
+    expect(text()).not.toContain("METALS:");
+    expect(wants()).toEqual([]);
+  }
+  // Ten are aboard and five on their way: five are left to buy.
+  quests([buying(10, 5)]);
+  expect(wants()).toEqual([15, 15]);
 });
 
 it("an older server is read as before", async () => {
@@ -189,6 +243,25 @@ it("an order at the works says what to do now, and its button opens the works de
   expect(server.commands).toEqual([]);
 });
 
+it("the bar of a counter room has the button of the works in gold", async () => {
+  hold(0);
+  render(TacsimSceneDeck, { props: { app: server.app, onCmd: (line: string) => server.app.press(line) } });
+  for (const room of [EXCHANGE, CHANDLERY]) {
+    const ambient = { atlas: { pack: FREEPORT, entry: room, surface: "station" } };
+    server.deliver("room", { id: ID[room], name: room, desc: [], contents: [], exits: [], ambient });
+    quests([works({ have: 0, need: 5, pending: 0, stage: "order" })]);
+    await pass();
+    expect(screen.getByRole("button", { name: /\[Q\] Open the Works/ }), room).toBeTruthy();
+    quests([SIDE]);
+    await pass();
+    expect(text(), room).not.toContain("Open the Works");
+  }
+  quests([works({ have: 0, need: 5, pending: 0, stage: "order" })]);
+  await pass();
+  screen.getByRole("button", { name: /\[Q\] Open the Works/ }).click();
+  expect(server.app.tacsim.wantsDesk).toBe("works");
+});
+
 it("the works of another port are a voyage away, and those of this one a walk", async () => {
   hold(0);
   stand(EXCHANGE);
@@ -235,4 +308,12 @@ it("a side quest does not take the tracker from the tour, nor hide what waits to
   quests([ready, SIDE], { ...done, available: [second] });
   quests([ready, SIDE, { ...SIDE, key: "side.second" }], done);
   expect(store.trackedQuest?.key).toBe("side.second");
+
+  // Between two steps of the tour the tracker is on none of them, and hides none that is done.
+  const errand = { ...SIDE, turn_in_name: "Wren", checkpoints: [{ id: "look", title: "Look around", live_ready: true }] };
+  quests([errand], done);
+  store.track(TOUR_NEXT);
+  await pass();
+  expect(store.trackedQuest).toBeNull();
+  expect(text()).toContain("Ready to hand in: An Errand (Wren)");
 });

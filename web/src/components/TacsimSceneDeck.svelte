@@ -861,6 +861,7 @@
       padStep,
       wantsLicense: cmdLow === "+license/buy",
       wantsRig: cmdLow === "+tv/lease",
+      wantsWorks: cmdLow === "+works",
       planSite: sug && cmdLow.startsWith("+ship/plan") ? sug : null,
       needsOriginRestock,
       dockedAtStationPort,
