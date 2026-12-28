@@ -1850,7 +1850,7 @@ export function extractActiveDestinationPort(
       if (cp.checked || cp.liveReady) continue;
       hasPendingCheckpoint = true;
       if (stepKind(cp) === "works") {
-        const portId = cp.objective?.market || "ceres";
+        const portId = cp.objective!.market;
         return { questTitle: q.title, portId, portLabel: portRef(portId)?.name ?? portId };
       }
       const text = `${cp.instructions} ${cp.title} ${q.nextInstructions}`.toLowerCase();

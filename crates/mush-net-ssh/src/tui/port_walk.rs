@@ -47,8 +47,8 @@ use super::passage::{Destination, Passages, departure_style};
 use super::port_feeds::PortSections;
 use super::quests::{
     GUIDED_TOUR_KEYS, LICENSE_COMMAND, QuestDestinationHint, QuestMarker, QuestSuggestedAction,
-    QuestSurfaceMiningStatus, QuestTradeNeed, infer_station_port_from_room_entry, port_label,
-    recover_rig_command, tour_step,
+    QuestSurfaceMiningStatus, QuestTradeNeed, WORKS_COMMAND, infer_station_port_from_room_entry,
+    port_label, recover_rig_command, tour_step,
 };
 use super::render::wrap_spans;
 use super::second_press::SecondPress;
@@ -5799,6 +5799,8 @@ impl PortWalkState {
             if act.command == LICENSE_COMMAND {
                 // The desk of the Co-op has the terms, and sells the license with two presses.
                 out.open_treasury = true;
+            } else if act.command == WORKS_COMMAND {
+                out.open_list = Some((ExchangeTab::Works, None));
             } else {
                 // The server says the terms, and the line waits for the player's Enter.
                 out.commands.push(act.command.clone());

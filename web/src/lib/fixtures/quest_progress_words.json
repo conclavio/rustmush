@@ -35,6 +35,7 @@
       },
       "now": "Bring 40 t of metal ore to the works"
     },
+    { "name": "to supply more than one good", "recipe": "fittings", "progress": { "have": 0, "need": 2, "pending": 2, "stage": "supply" }, "now": "Bring 10 t of structural alloys and 2 t of carbon ore to the works" },
     { "name": "at work, with nothing read", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 5, "stage": "working" }, "now": "The works is busy" },
     {
       "name": "at work", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 5, "stage": "working" },

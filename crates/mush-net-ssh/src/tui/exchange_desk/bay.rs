@@ -9,7 +9,7 @@
 use super::super::desk::UNKNOWN_LIST;
 use super::*;
 
-pub(super) const INDUSTRY_FEED: &str = "port.industry";
+pub(in crate::tui) const INDUSTRY_FEED: &str = "port.industry";
 const NOT_SAID_HOW_MUCH: &str = "The server did not say how much it is.";
 const AT_RISK: &str = "At your risk: the claim on her is open, and a failed claim repays nothing.";
 

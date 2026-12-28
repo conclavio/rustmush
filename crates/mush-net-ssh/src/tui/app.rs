@@ -44,6 +44,7 @@ mod marks;
 mod offers;
 mod overlays;
 pub(crate) mod people;
+mod quest_way;
 mod voyage;
 
 use super::action_bar::{
@@ -74,8 +75,8 @@ use super::port_walk::{
 use super::quests::{
     ActiveQuest, LEASE_COMMAND, LICENSE_COMMAND, MARKS_FEED, MINING_SITES, QUESTS_FEED,
     QuestMarker, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction, QuestOverlayState,
-    QuestTab, QuestsSnapshot, guided_step_badge, hold_readiness_style, is_guided_quest,
-    parse_frame as parse_quests_frame, port_label, render_quest_overlay_full,
+    QuestTab, QuestsSnapshot, WORKS_COMMAND, guided_step_badge, hold_readiness_style,
+    is_guided_quest, parse_frame as parse_quests_frame, port_label, render_quest_overlay_full,
     render_quest_sheet_lines_full, render_quest_tracker_lines_full,
 };
 use super::render::{
@@ -2765,7 +2766,7 @@ impl TuiApp {
 
     /// The bars of the rigs run on by themselves: each second while there is one, they are drawn anew.
     fn follow_rigs(&mut self, now: i64) -> bool {
-        !self.quests_snap.ship.at_work().is_empty()
+        (!self.quests_snap.ship.at_work().is_empty() || self.works_line().is_some())
             && std::mem::replace(&mut self.rigs_drawn, now) != now
     }
 
@@ -2795,6 +2796,7 @@ impl TuiApp {
             self.port_feeds
                 .show("Drawer", self.port_walk.drawer_shows());
             self.port_feeds.show("Quest", self.port_walk.quest_shows());
+            self.port_feeds.show("Works", self.works_shows());
             self.port_feeds
                 .show("Voyage", self.port_walk.voyage_shows());
             let ports = self.passage_ports();
@@ -4457,7 +4459,7 @@ impl TuiApp {
                 stowage.as_ref(),
             ) {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
-                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd),
+                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd, r),
                 QuestOverlayAction::Submit(cmd) => {
                     // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
@@ -4600,7 +4602,9 @@ impl TuiApp {
         }
         let opens = out.open_list.is_some() || out.open_treasury || out.open_jobs.is_some();
         let room = opens && self.room_for_a_desk();
-        if let Some((tab, good)) = out.open_list.filter(|_| room) {
+        if let Some((ExchangeTab::Works, _)) = out.open_list {
+            self.open_works(r);
+        } else if let Some((tab, good)) = out.open_list.filter(|_| room) {
             let row = good.map(|good| exchange_desk::row_of_good(&good));
             let out = self.exchange_desk.open_on_row(tab, row);
             self.desk_outcome(out, r);
@@ -4709,7 +4713,7 @@ impl TuiApp {
                 stowage.as_ref(),
             ) {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
-                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd),
+                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd, r),
                 QuestOverlayAction::Submit(cmd) => {
                     // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
@@ -6359,8 +6363,11 @@ impl TuiApp {
         self.line.set(text);
     }
 
-    /// Puts the next command of a quest in the box, or says what its rig does instead.
-    fn prefill_from_quests(&mut self, cmd: &str) {
+    /// Puts the next command of a quest in the box, or says what its rig does instead. The works have a desk for it.
+    fn prefill_from_quests(&mut self, cmd: &str, r: &mut InputResult) {
+        if cmd == WORKS_COMMAND {
+            return self.open_works(r);
+        }
         if let Some(why) = self.rig_busy(cmd) {
             self.push_local_line(&why);
             return;
@@ -6683,13 +6690,8 @@ impl TuiApp {
             .observe_quest_guidance(trade_needs.first().cloned(), dest_port);
         self.port_walk.observe_quest_trade_needs(trade_needs);
         let stowage = self.port_walk.quest_stowage_telemetry();
-        self.port_walk.observe_quest_objective_room(
-            self.quests_snap.active_objective_room_with_stowage(
-                tracked,
-                stowage.as_ref(),
-                self.port_walk.current_port_slug(),
-            ),
-        );
+        self.port_walk
+            .observe_quest_objective_room(self.quest_room(tracked, stowage.as_ref()));
         self.port_walk.observe_quest_ship_target(
             self.quests_snap
                 .active_ship_target_compartment_for_location_with_stowage(
@@ -6708,7 +6710,7 @@ impl TuiApp {
             .as_ref()
             .and_then(|s| s.active.first())
             .and_then(QuestsSnapshot::suggested_action_for)
-            .filter(|act| [LICENSE_COMMAND, LEASE_COMMAND].contains(&act.command.as_str()));
+            .filter(|act| self.does_from_the_walk(act));
         self.port_walk.observe_quest_fit_out(fit_out);
         self.port_walk.observe_rig_out(
             self.quests_snap.rig_to_recover(),
@@ -10703,11 +10705,15 @@ impl TuiApp {
             stowage.as_ref(),
             cur_port,
         );
+        let next = lines
+            .iter()
+            .position(|line| line.to_string().starts_with("Next: "));
+        if let Some((words, line)) = self.works_line().zip(next.and_then(|at| lines.get_mut(at))) {
+            line.spans.truncate(1);
+            line.push_span(words);
+        }
         // What stands in the way of the next step comes right behind it.
         if let Some(words) = self.port_walk.quest_in_the_way() {
-            let next = lines
-                .iter()
-                .position(|line| line.to_string().starts_with("Next: "));
             let bold = Style::new().add_modifier(Modifier::BOLD);
             let words = Line::styled(words, bold.fg(Color::LightYellow));
             lines.insert(next.map_or(0, |at| at + 1), words);
@@ -11278,6 +11284,7 @@ mod tests {
     mod offer_bar;
     mod pad;
     mod picture_clicks;
+    mod quest_way;
     mod recover_rig;
     mod rig_bars;
     mod sticky_prefill;
