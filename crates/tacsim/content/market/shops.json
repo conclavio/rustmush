@@ -84,7 +84,7 @@
         "id": "instruments",
         "name": "Instruments",
         "keeper": "npc.okafor_thistlewood",
-        "rooms": ["exchange", "receiving"],
+        "rooms": ["exchange", "receiving", "clearing"],
         "goods": ["instrument_boards", "strategic_ore"]
       },
       {
@@ -107,7 +107,7 @@
         "id": "reserve",
         "name": "Fuel and stores",
         "keeper": "npc.abiodun_fleck",
-        "rooms": ["receiving", "commissary"],
+        "rooms": ["receiving", "commissary", "harbourmaster"],
         "goods": ["propellant", "provisions", "volatiles", "carbon_feedstock"]
       },
       {
@@ -132,7 +132,7 @@
         "id": "company",
         "name": "Company sales",
         "keeper": "npc.marangoni_teague",
-        "rooms": ["exchange", "yard", "receiving"],
+        "rooms": ["exchange", "yard", "receiving", "dockmaster"],
         "goods": ["carbon_feedstock", "volatiles", "propellant", "carbon_ore", "ice_ore"]
       },
       {

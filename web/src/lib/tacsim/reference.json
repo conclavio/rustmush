@@ -2427,7 +2427,8 @@
           "parts": false,
           "rooms": [
             "room.d07_receiving",
-            "room.d09_commissary"
+            "room.d09_commissary",
+            "room.d05_harbourmaster"
           ]
         },
         {
@@ -2727,7 +2728,8 @@
           "parts": false,
           "rooms": [
             "room.l07_exchange",
-            "room.l08_receiving"
+            "room.l08_receiving",
+            "room.l06_clearing"
           ]
         },
         {
@@ -3382,7 +3384,8 @@
           "rooms": [
             "room.t07_exchange",
             "room.t11_bunkering",
-            "room.t08_receiving"
+            "room.t08_receiving",
+            "room.t05_dockmaster"
           ]
         },
         {

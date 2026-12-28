@@ -126,15 +126,11 @@ fn the_shipped_shops_cover_every_good_and_each_has_a_room_and_a_keeper() {
             })
             .collect();
         assert_eq!(shops, rows, "{venue}");
+        // The port's map records the room of a role that an ask or a bid names, and each of those rooms
+        // keeps a board.
+        let counters: BTreeSet<_> = shops_of(def).iter().flat_map(|s| &s.rooms).collect();
+        assert_eq!(counters, boards, "{venue}");
         for shop in shops_of(def) {
-            for role in &shop.rooms {
-                // The port's map records the room of a role that an ask or a bid names.
-                assert!(
-                    boards.contains(role),
-                    "{venue} {}: {role} has a board",
-                    shop.id
-                );
-            }
             let keeper = casts
                 .iter()
                 .map(|cast| &cast["entries"][shop.keeper.as_str()]["def"])
