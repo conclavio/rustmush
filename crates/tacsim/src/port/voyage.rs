@@ -2034,7 +2034,7 @@ pub(crate) fn plan_space_undock_on(
         basis.depart_ic,
     )?;
     if !explicit_throttle
-        && plan.burn_t > basis.tank
+        && plan.burn_t > basis.free_tank()
         && basis.spec.drive.throttle_permille
             > crate::port::passage::MIN_EXPEDITION_THROTTLE_PERMILLE
     {
@@ -2071,7 +2071,7 @@ pub(crate) fn plan_space_undock_on(
                 basis.depart_ic,
             ) {
                 plan = econ_plan;
-                if plan.burn_t <= basis.tank {
+                if plan.burn_t <= basis.free_tank() {
                     break;
                 }
             }

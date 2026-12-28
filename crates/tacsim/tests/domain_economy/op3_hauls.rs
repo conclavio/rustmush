@@ -1069,6 +1069,15 @@ async fn dp2_a_departure_burns_no_fuel_that_a_haul_has_aboard() {
     assert_eq!(bare["tank_short_t"], burn - 20, "{bare}");
     let late = ask(serde_json::json!({ "to": "stickney", "fuel": 20 }));
     assert_eq!(late["can_depart"], true, "{late}");
+    // For a place in open space the server chooses the throttle, by what she may burn: with 28 t of her
+    // own not the full one, which takes more, and less than the 58 t in the tank.
+    crate::driving_rig::seed_hold(&mut rig, &row, "propellant", 8, 0x0b45);
+    let mut ask = |params: serde_json::Value| {
+        crate::support::pull_feed(&mut rig.tw, hauler, feed, params)["passage"].clone()
+    };
+    let space = ask(serde_json::json!({ "to": "europa" }));
+    assert_eq!(space["can_depart"], true, "{space}");
+    assert!(space["throttle_permille"].as_u64() < Some(1_000), "{space}");
     let flown = file_and_launch(
         &mut rig,
         hauler,
