@@ -3005,6 +3005,33 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
             })
             .expect("port.trade reply panel")
     };
+    // The sample is a page of the board as the clients' own tests know it, without the bids for the
+    // goods of the lode test: those are counted in cases, and they alone would fill the page.
+    let goods = store(&rig.tw).goods().expect("the goods table").clone();
+    let in_cases = |good: &str| {
+        goods
+            .goods
+            .iter()
+            .any(|row| row.id.as_str() == good && row.ledger_unit == "case")
+    };
+    let cases: Vec<_> = ceres_map(&rig.tw)
+        .vendors
+        .values()
+        .flat_map(|vendor| vendor.bids.clone())
+        .filter(|(good, _)| {
+            goods
+                .good(good)
+                .is_some_and(|good| good.ledger_unit == "case")
+        })
+        .map(|(_, bid)| mush_market::ListingId(bid.listing))
+        .collect();
+    assert_eq!(cases.len(), 22);
+    for listing in cases {
+        crate::support::with_ctx(&mut rig.tw, |ctx| {
+            mush_market::withdraw_listing(ctx, listing)
+        })
+        .expect("the bid is withdrawn");
+    }
     let first = query_trade(&mut rig.tw, who);
     let ask_id = first["listings"]
         .as_array()
@@ -3021,6 +3048,9 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
     let quoted = run(&mut rig.tw, who, &format!("+market/quote #{ask_id}=2"));
     assert!(quoted.contains("Quote #"), "the quote stands: {quoted}");
     let mut frame = query_trade(&mut rig.tw, who);
+    if let Some(prices) = frame["market_bulletins"]["by_good"].as_object_mut() {
+        prices.retain(|good, _| !in_cases(good));
+    }
     assert!(
         frame["open_quotes"]
             .as_array()

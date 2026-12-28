@@ -4,7 +4,7 @@
 
 use super::*;
 
-use tacsim::port::tv::{MINE_HOLE_CHANGED, PLAN_PREVIEW_TAIL_LODE};
+use tacsim::port::tv::MINE_HOLE_CHANGED;
 use tacsim::surface::geology::BodyGeology;
 use tacsim::surface::lode::{Core, Echo, Hole, Lode, LodeTrial, Strength};
 
@@ -343,7 +343,8 @@ fn a_rich_and_a_fair_pocket_with_one_echo_read_the_same() {
             plan.contains("A plan digs plain ore. It crushes what it passes."),
             "{plan}"
         );
-        assert!(PLAN_PREVIEW_TAIL_LODE.contains("It crushes what it passes."));
+        // Hours of work would tell how much lies there. The plan's own bound is the one figure.
+        assert_eq!(plan.matches(" IC h").count(), 1, "{plan}");
         lines.push(same(&plan, at));
         let status = run(&mut rig.tw, pilot, "+tv");
         let here = status
