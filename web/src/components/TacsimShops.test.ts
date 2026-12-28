@@ -234,6 +234,15 @@ it("has a row in every shop of every port", async () => {
   }
 });
 
+it("opens the shop of the good that the history leads to", async () => {
+  await open(DOCKMASTER, "stores");
+  await press("24-Week History");
+  await pass();
+  await press(/^(Buy on|View) Exchange$/);
+  expect(title()).toBe("ICE AND FUEL (ROSALIND QURESHI-MBEKI)");
+  expect(rows().asks).toEqual(["volatiles"]);
+});
+
 it("keeps the whole board for what is not about one shop", async () => {
   await open(DOCKMASTER, "arms");
   const { asks, bids }: PortTradeSnapshot = server.app.tacsim.trade;

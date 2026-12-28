@@ -75,6 +75,7 @@
   import { departPorts, FLEET_FEED, planEndsAt, sailingPlan, stoppedText, whyNotFiled } from "$lib/tacsim/sailingPlan";
   import { jobFacts, JOBS_FEED, opensJobs, rosterFacts } from "$lib/tacsim/jobsDesk";
   import { CONSTANTS, PORT_IDS, portRef, PORTS, withGoodNames } from "$lib/tacsim/reference";
+  import { canonicalCargoGoodSlug } from "$lib/tacsim/trade";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
     buildArbitrageLoopCommands,
@@ -988,6 +989,11 @@
     exchangeShowSpreads = false;
     exchangeQuickFilter = preferInHold ? "in_hold" : "all";
     exchangeSearchQuery = goodSlug;
+    // The rows of a shop alone could hide the good.
+    const { asks, bids } = app.tacsim.trade;
+    const isGood = (row: PortListingRow): boolean =>
+      canonicalCargoGoodSlug(row.goodId) === goodSlug || canonicalCargoGoodSlug(row.itemName) === goodSlug;
+    setShop((preferInHold ? bids : [...asks, ...bids]).find(isGood)?.shop ?? null);
   }
   const hasKnownTradeBalance = $derived(
     Boolean(
