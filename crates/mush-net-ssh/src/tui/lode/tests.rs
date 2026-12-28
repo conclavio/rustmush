@@ -5,7 +5,7 @@ use serde_json::json;
 use super::super::recorded_server::sample;
 use super::*;
 
-/// The web reads the same sample. The server's own frame takes its place.
+/// The server's own frame, which its test `the_sample_of_the_echoes_is_the_servers` writes. The web reads it too.
 fn frame() -> Value {
     sample("../site/site_map_echoes.json")
 }
@@ -23,27 +23,32 @@ fn words(rig: &Value, key: &str) -> Vec<String> {
 fn a_rig_shows_its_mix_its_find_and_the_next_core() {
     let mut frame = frame();
     let rig = &mut frame["site"]["rigs"][0];
-    let next = "+tv/1 mine metals at=G71:7 go";
+    let next = "+tv/1 mine metals at=N241:5 go";
     assert_eq!(
         words(rig, next),
         [
-            "1 case flight recorder, 2 cases sky silver, 4 t metal ore, 2 cases cobalt bloom and 3 more, about 3012 cr",
-            "FLIGHT RECORDER",
-            "Lander, 2169.",
-            "Both tanks dry. Ahuna in sight. We can see the bright salt from here.",
-            "Richer below, if the core holds: 25 in 100 come up crushed.",
-            "m: go deeper (25 in 100 crushed)",
+            "1 case sealed crate, 3 t metal ore, 4 cases penny copper, 10 cases star iron and 1 more, about 823 cr",
+            "SEALED CRATE",
+            "Painted by hand across the lid: HAPPY BIRTHDAY, WHOEVER IS STILL HERE.",
+            "Something slides when you tilt it.",
+            "About the same below, if the core holds: 82 in 100 come up crushed.",
+            "m: go deeper (82 in 100 crushed)",
         ]
     );
     // The key drills with another rig, or for the ore of a quest.
     for other in ["+tv/2 mine go", "+tv/1 mine carbon go"] {
         let last = words(rig, other).pop();
-        let said = format!("{next}: go deeper (25 in 100 crushed)");
+        let said = format!("{next}: go deeper (82 in 100 crushed)");
         assert_eq!(last, Some(said));
     }
+    // A last core of 1 t cannot be crushed, and the drill gives no clear sign of it.
+    rig["ask"]["sign"] = json!("none");
+    let last = words(rig, next).pop();
+    let said = "m: go deeper (82 in 100 full cores crushed)";
+    assert_eq!(last.as_deref(), Some(said));
     rig["ask"]["yes"] = Value::Null;
     let last = words(rig, next).pop().expect("a line");
-    assert!(last.starts_with("Richer below"), "{last}");
+    assert!(last.starts_with("About the same below"), "{last}");
     let empty = json!({ "slot": 1, "contents": [], "hopper_worth_cr": 0, "ask": null });
     assert!(words(&empty, next).is_empty());
 }
@@ -52,14 +57,15 @@ fn a_rig_shows_its_mix_its_find_and_the_next_core() {
 fn the_order_to_drill_is_the_next_core_or_the_ore_of_the_quest() {
     let mut frame = frame();
     let order = |frame: &Value, wants| drill_order(Some(frame), 1, wants);
-    let next = Some("+tv/1 mine metals at=G71:7 go".to_owned());
+    let next = Some("+tv/1 mine metals at=N241:5 go".to_owned());
     assert_eq!(order(&frame, None), next);
     // The quest wants the very ore that the drill asks about: the order still names the hole and its depth.
     assert_eq!(order(&frame, Some("metals")), next);
     // The pocket with carbon is not the one under the rig.
     assert_eq!(order(&frame, Some("carbon")), next);
     let readings = frame["site"]["readings"].as_array_mut().expect("readings");
-    let mut here = readings[1].clone();
+    let here = readings.iter().find(|row| row["target"] == "N241");
+    let mut here = here.expect("the pocket under the rig").clone();
     here["family"] = json!("carbon");
     readings.push(here);
     let carbon = Some("+tv/1 mine carbon go".to_owned());
@@ -129,7 +135,7 @@ fn the_drill_slot_of_the_bar_takes_the_next_core() {
         let bar = bar.expect("a bar");
         bar.slot(3).expect("slot 3").command.clone()
     };
-    let next = "+tv/1 mine metals at=G71:7 go";
+    let next = "+tv/1 mine metals at=N241:5 go";
     assert_eq!(
         order(Some(next)),
         ActionSlotCommand::Prefill(next.to_owned())

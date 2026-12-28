@@ -375,7 +375,7 @@ fn every_shop_of_every_port_opens_on_a_row() {
             opened += 1;
         }
     }
-    assert_eq!(opened, 18);
+    assert_eq!(opened, 19);
 }
 
 #[test]
@@ -384,9 +384,9 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
     let plant = "tacsim.part.plant.light_mk1";
     let rows = full["listings"].as_array_mut().expect("rows");
     rows.push(row(12, "bid", plant, Some("arms")));
-    let stowage = &mut full["ship"]["stowage"];
+    let sample = full["ship"]["stowage"]["items"][0].clone();
     let lot = |good: &str, qty: i64, loose: i64, bid: Value| {
-        let mut lot = stowage["items"][0].clone();
+        let mut lot = sample.clone();
         lot["good"] = good.into();
         lot["label"] = good.into();
         lot["qty"] = qty.into();
@@ -402,7 +402,7 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
         lot("ice_ore", 50, 10, bid(7, 99, 3_500)),
         lot("carbon_ore", 8, 0, bid(4, 99, 3_500)),
     ]);
-    stowage["items"] = items;
+    full["ship"]["stowage"]["items"] = items;
     let mut st = at(DOCKMASTER, &full);
     open(&mut st);
     assert_eq!(st.shop.as_deref(), Some("arms"));
@@ -436,6 +436,29 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
     let mut st = at(DOCKMASTER, &full);
     st.open_trade_subtab(2, &[], &mut Vec::new());
     says(&st, &["sell the 3 lots that sell here for 5750.00 cr"]);
+
+    // A find is in no row, count or total of it, and sells by its own row.
+    let find = lot("star_window", 1, 1, bid(13, 1, 250_000));
+    let ore = lot("star_iron_ore", 10, 10, bid(14, 400, 400));
+    full["ship"]["stowage"]["items"] = json!([find, ore]);
+    let mut st = at(DOCKMASTER, &full);
+    st.open_trade_subtab(2, &[], &mut Vec::new());
+    says(
+        &st,
+        &["sell the 1 lot that sells here, but no find, for 40.00 cr"],
+    );
+    full["ship"]["stowage"]["items"]
+        .as_array_mut()
+        .expect("the hold")
+        .pop();
+    let mut st = at(DOCKMASTER, &full);
+    st.open_trade_subtab(2, &[], &mut Vec::new());
+    let _ = press(&mut st, Key::Char('v'));
+    says(
+        &st,
+        &["[SELL] Only a find sells here. Sell it on its own row."],
+    );
+    assert!(!st.hold_sale.is_on());
 
     let mut empty = at(DOCKMASTER, &board());
     empty.open_trade_subtab(2, &[], &mut Vec::new());

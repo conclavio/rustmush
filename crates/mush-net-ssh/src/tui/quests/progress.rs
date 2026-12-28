@@ -46,7 +46,7 @@ pub struct WorksFacts<'a> {
 }
 
 /// The recipes and goods of the server, as every client reads them.
-fn reference() -> &'static Value {
+pub(in super::super) fn reference() -> &'static Value {
     static READ: OnceLock<Value> = OnceLock::new();
     READ.get_or_init(|| {
         let text = include_str!("../../../../../web/src/lib/tacsim/reference.json");

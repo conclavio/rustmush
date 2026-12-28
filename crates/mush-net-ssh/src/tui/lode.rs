@@ -9,6 +9,14 @@ use serde_json::Value;
 
 use super::backend::sanitize_control_sequences as sanitize;
 use super::full_hold::amount;
+use super::quests::reference;
+use super::trade_desk::normalize_good_code;
+
+/// Whether the server marks a good as a find: a thing to keep or to sell by itself, and not with the rest of a hold.
+#[must_use]
+pub fn is_find(good: &str) -> bool {
+    reference()["goods"][normalize_good_code(good).as_str()]["is_find"] == true
+}
 
 /// How an echo is drawn: in the color of its group, an odd one bold. None for a reading that is no echo.
 #[must_use]
@@ -75,9 +83,14 @@ pub fn rig_lines(rig: &Value, key: Option<&str>) -> Vec<Line<'static>> {
         lines.push(Line::from(format!("    {}", sanitize(text))));
         if let Some(yes) = rig["ask"]["yes"].as_str().map(sanitize) {
             let by = if key == Some(yes.as_str()) { "m" } else { &yes };
+            // With no clear sign the next core can be a last one of 1 t, which nothing crushes.
+            let of = match rig["ask"]["sign"].as_str() {
+                Some("none") => "100 full cores",
+                _ => "100",
+            };
             let words = match rig["ask"]["crush_pct"].as_i64().unwrap_or(0) {
                 0 => format!("    {by}: go deeper"),
-                risk => format!("    {by}: go deeper ({risk} in 100 crushed)"),
+                risk => format!("    {by}: go deeper ({risk} in {of} crushed)"),
             };
             lines.push(Line::styled(words, bold(Color::Green)));
         }

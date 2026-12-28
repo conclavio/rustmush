@@ -163,6 +163,19 @@ fn the_rest_is_not_sold_at_another_port_or_after_a_new_login() {
 }
 
 /// The board is not on the screen over a text screen, so the key does not wait for it.
+/// The hold keeps a find, which sells by its own row.
+#[test]
+fn a_find_is_not_sold_with_the_rest() {
+    const FIND: (&str, i64, i64) = ("star_window", 1, 13);
+    let mut server = sells(&[FIND, ORE, ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
+    changes(&mut server, &[FIND, ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
+    changes(&mut server, &[FIND]);
+    assert_eq!(sent(&mut server), [""; 0]);
+    says(&mut server, "The sale of the hold is over.");
+}
+
 #[test]
 fn the_key_sells_again_when_the_sale_is_over() {
     let mut server = sells(&[ORE]);

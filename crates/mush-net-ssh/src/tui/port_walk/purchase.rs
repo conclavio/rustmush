@@ -4,6 +4,7 @@
 use super::super::full_hold::{
     BOUGHT_BEFORE, BidHere, NOT_RECORDED, Purchase, SoldHere, amount, in_the_way,
 };
+use super::super::lode::is_find;
 use super::super::port_feeds::PortSections;
 use super::super::quests::{infer_station_port_from_room_entry, normalize_good_slug};
 use super::super::trade_desk::{StowageItemDetail, normalize_good_code};
@@ -304,7 +305,8 @@ impl PortWalkState {
         ));
     }
 
-    /// Every lot of the hold that a funded bid of this port takes, in whatever shop, and how much of it.
+    /// Every lot of the hold that a funded bid of this port takes, in whatever shop, and how much of it. A find is none:
+    /// it sells by its own row.
     fn sellable_lots(&self) -> Vec<(&StowageItemDetail, &BidHere, i64)> {
         // The bid of the hold counts one part, and its row on the board all that it still buys.
         let wanted = |bid: &BidHere| {
@@ -317,10 +319,16 @@ impl PortWalkState {
         };
         self.stowage_details
             .iter()
+            .filter(|item| !is_find(&item.good))
             .filter_map(|item| Some((item, item.bid_here.as_ref()?)))
             .map(|(item, bid)| (item, bid, sold(item, bid)))
             .filter(|(_, _, qty)| *qty > 0)
             .collect()
+    }
+
+    fn a_find_sells_here(&self) -> bool {
+        let mut rows = self.stowage_details.iter();
+        rows.any(|item| item.bid_here.is_some() && is_find(&item.good))
     }
 
     /// `sell all 3 lots here for 4200.00 cr`, or `None` when nothing of the hold sells here.
@@ -333,17 +341,29 @@ impl PortWalkState {
             ""
         };
         let total = up_to.to_owned() + &format_credits(lots.iter().map(paid).sum());
+        let but = if self.a_find_sells_here() {
+            ", but no find,"
+        } else {
+            ""
+        };
         match lots.len() {
             0 => None,
-            1 => Some(format!("sell the 1 lot that sells here for {total}")),
-            count => Some(format!("sell the {count} lots that sell here for {total}")),
+            1 => Some(format!("sell the 1 lot that sells here{but} for {total}")),
+            count => Some(format!(
+                "sell the {count} lots that sell here{but} for {total}"
+            )),
         }
     }
 
     /// The first press says the lots and the total, and the second one sells them all.
     pub(super) fn sell_every_lot(&mut self, now: Instant) {
         let Some(terms) = self.sells_here() else {
-            self.push_drawer_log("[SELL] Nothing in the hold sells here.".to_owned());
+            let why = if self.a_find_sells_here() {
+                "[SELL] Only a find sells here. Sell it on its own row."
+            } else {
+                "[SELL] Nothing in the hold sells here."
+            };
+            self.push_drawer_log(why.to_owned());
             return;
         };
         let (mut sales, mut said) = (Vec::new(), Vec::new());
