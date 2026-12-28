@@ -29,6 +29,7 @@ export interface HopperGood {
 
 /** What the drill says of the next core. `yes` is the order for it, or null when the rig cannot take it now. */
 export interface DrillAsk {
+  readonly sign: string;
   readonly text: string;
   readonly crushPct: number;
   readonly yes: string | null;
@@ -63,7 +64,7 @@ export function readContents(v: unknown): HopperGood[] | null {
 export function readAsk(v: unknown): DrillAsk | null {
   const row = rowOf(v);
   const text = strOf(row?.["text"]);
-  return row && text ? { text, crushPct: numOf(row["crush_pct"]), yes: strOf(row["yes"]) || null } : null;
+  return row && text ? { sign: strOf(row["sign"]), text, crushPct: numOf(row["crush_pct"]), yes: strOf(row["yes"]) || null } : null;
 }
 
 export function readFind(v: unknown): DrillFind | null {
@@ -89,8 +90,14 @@ export function hopperWords(contents: readonly HopperGood[]): string {
   return more > 0 ? `${words} and ${more} more` : words;
 }
 
-/** The button that takes the next core names its risk. */
-export const deeperLabel = (ask: DrillAsk): string => (ask.crushPct > 0 ? `Go deeper (${ask.crushPct} in 100 crushed)` : "Go deeper");
+/**
+ * The button that takes the next core names its risk. With no clear sign that core can be a last one of 1 t, which nothing
+ * crushes, so the number is that of full cores, as in the sentence of the server.
+ */
+export function deeperLabel(ask: DrillAsk): string {
+  if (ask.crushPct === 0) return "Go deeper";
+  return `Go deeper (${ask.crushPct} in ${ask.sign === "none" ? "100 full cores" : "100"} crushed)`;
+}
 
 /**
  * What a rig has brought up that the player has not been told of. What a rig holds when it is first heard of, as at login,

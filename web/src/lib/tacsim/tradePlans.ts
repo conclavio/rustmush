@@ -557,6 +557,9 @@ export function computeSellableCargoOffers(
   );
 }
 
+/** A find is sold by itself, and never with the rest of the hold. */
+export const isFindOffer = (offer: SellableCargoOffer): boolean => goodRef(canonicalCargoGoodSlug(offer.bid.goodId))?.is_find === true;
+
 export interface RouteSupplyTopUpItem {
   slug: "propellant" | "provisions";
   haveQty: number;
@@ -2815,14 +2818,15 @@ export interface ExchangeHoldLiquidationSummary {
 /**
  * Wave MO: Evaluates all locally sellable cargo lots together — computing total bulk liquidation
  * revenue, realized net P/L against paid cost basis (treating mined ore as zero cost), and flagging
- * any lot where another port's live Daily Bulletin bid pays at least 15% more (Hold-Back Alert).
+ * any lot where another port's live Daily Bulletin bid pays at least 15% more (Hold-Back Alert). Finds are left out.
  */
 export function evaluateExchangeHoldLiquidation(
-  offers: readonly SellableCargoOffer[],
+  allOffers: readonly SellableCargoOffer[],
   trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
   stowage: StowageSnapshot | null | undefined,
 ): ExchangeHoldLiquidationSummary | null {
-  if (!offers || offers.length === 0) return null;
+  const offers = allOffers.filter((offer) => !isFindOffer(offer));
+  if (offers.length === 0) return null;
 
   const costBySlug = new Map<string, { costedQty: number; totalCostMinor: number }>();
   for (const line of stowage?.cargoLines ?? []) {
@@ -2885,7 +2889,7 @@ export function evaluateExchangeHoldLiquidation(
   }
 
   return {
-    offers: [...offers],
+    offers,
     totalLotCount: offers.length,
     totalSellTonnes,
     totalGrossMinor,

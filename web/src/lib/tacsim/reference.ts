@@ -25,6 +25,8 @@ export interface GoodRef {
   readonly reference_minor: number;
   /** How many rounds a unit of ammunition holds. */
   readonly rounds_per_unit: number | null;
+  /** What a drill stopped on that is no ore: a thing to keep or to sell by itself. */
+  readonly is_find: boolean;
 }
 
 export interface RecipeRef {

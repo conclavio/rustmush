@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type DrillFind, type HopperGood, LodeNews, readAsk, readContents, readFind, readHint } from "./lode";
+import { deeperLabel, type DrillFind, type HopperGood, LodeNews, readAsk, readContents, readFind, readHint } from "./lode";
 
 const find = (id: string): DrillFind => ({ id, good: "recorder", title: "FLIGHT RECORDER", lines: [] });
 const it1 = (good: string, qty: number, worthCr: number, prize = true): HopperGood => ({ good, label: good, unit: "case", qty, worthCr, prize });
@@ -30,6 +30,14 @@ describe("the news of a rig", () => {
 });
 
 describe("what a frame says of a core", () => {
+  it("has a risk on the button that is no more than what the sentence says", () => {
+    const label = (sign: string, crush_pct: number) => deeperLabel(readAsk({ sign, crush_pct, text: "...", yes: null })!);
+    expect(label("same", 82)).toBe("Go deeper (82 in 100 crushed)");
+    // With no clear sign it can be a last core of 1 t, which nothing crushes.
+    expect(label("none", 82)).toBe("Go deeper (82 in 100 full cores crushed)");
+    expect(label("none", 0)).toBe("Go deeper");
+  });
+
   it("is nothing where the server does not say it", () => {
     expect([readHint(undefined), readContents(undefined), readAsk(null), readFind(null)]).toEqual([null, null, null, null]);
     expect(readContents([])).toEqual([]);

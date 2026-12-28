@@ -248,6 +248,7 @@
     computeDockedTurnaroundPlan,
     computeMaxFitQuantity,
     evaluateExchangeHoldLiquidation,
+    isFindOffer,
     computeRouteSupplyTopUps,
     computeSellableCargoOffers,
     type BulletinCommoditySpreadRow,
@@ -2039,6 +2040,8 @@
     if (!holdSellsHere || refitClearActions.length > 0) return [];
     return computeSellableCargoOffers(trade.bids, st);
   });
+  /** The best two lots, and then every find, for Sell All leaves those out. */
+  const stripOffers = $derived([...sellableCargoOffers.filter((offer) => !isFindOffer(offer)).slice(0, 2), ...sellableCargoOffers.filter(isFindOffer)]);
   const holdLiquidation = $derived.by(() =>
     evaluateExchangeHoldLiquidation(sellableCargoOffers, trade, st),
   );
@@ -3403,15 +3406,15 @@
             </div>
           {/if}
 
-          {#if sellableCargoOffers.length > 0}
+          {#if stripOffers.length > 0}
             <div class="quest-banner sell-payday" role="status" aria-label="sell cargo payday">
               <div class="qb-text">
                 <span class="qtag">[SELL CARGO]</span>
                 <strong>
-                  {amount(sellableCargoOffers[0]!.sellQty, sellableCargoOffers[0]!.unit)} {sellableCargoOffers[0]!.bid.itemName} → {sellableCargoOffers[0]!.bid.vendorName}
+                  {amount(stripOffers[0]!.sellQty, stripOffers[0]!.unit)} {stripOffers[0]!.bid.itemName} → {stripOffers[0]!.bid.vendorName}
                 </strong>
                 <span class="muted">
-                  +{(sellableCargoOffers[0]!.grossMinor / 100).toFixed(2)}cr ({sellableCargoOffers[0]!.bid.unitPriceText}){#if !sellableCargoOffers[0]!.sellAll}{" "}· {sellableCargoOffers[0]!.sellQty} of {amount(sellableCargoOffers[0]!.heldQty, sellableCargoOffers[0]!.unit)} aboard{/if}
+                  +{(stripOffers[0]!.grossMinor / 100).toFixed(2)}cr ({stripOffers[0]!.bid.unitPriceText}){#if !stripOffers[0]!.sellAll}{" "}· {stripOffers[0]!.sellQty} of {amount(stripOffers[0]!.heldQty, stripOffers[0]!.unit)} aboard{/if}
                 </span>
                 {#if holdLiquidation?.hasCostBasis}
                   <span
@@ -3467,7 +3470,7 @@
                     {/if}
                   </button>
                 {/if}
-                {#each sellableCargoOffers.slice(0, 2) as offer (offer.bid.listingId)}
+                {#each stripOffers as offer (offer.bid.listingId)}
                   <button
                     type="button"
                     class="qbtn-gold"

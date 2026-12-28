@@ -6226,6 +6226,40 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r2.unmount();
   });
 
+  it("leaves finds out of Sell All, and gives each find its own Sell", async () => {
+    const onCmd = vi.fn();
+    const line = (good: string, label: string, qty: number, unit: string) => ({ good, label, qty, movableQty: qty, unit, massKg: 100 * qty });
+    const bid = (listingId: number, goodId: string, itemName: string, unit: string, unitPriceMinor: number) => ({
+      listingId, side: "bid" as const, goodId, itemName, vendorName: "Freeport Exchange", venue: "ceres", quantity: 50, unit, unitPriceMinor, unitPriceText: "", funded: true,
+    });
+    const app = makeApp(new QuestsStore(), "trade", {
+      cargoKg: 3_400, cargoMaxKg: 100_000, cargoL: 1_000, cargoMaxL: 120_000, propellantKg: 50_000, propellantMaxKg: 80_000, provisionsCrewDays: 30, provisionsMaxCrewDays: 120,
+      cargoLines: [
+        line("star_window", "star window", 1, "case"),
+        line("survey_rover", "lost survey rover", 1, "case"),
+        line("star_iron_ore", "star iron", 10, "case"),
+        line("metal_ore", "metal ore", 3, "t"),
+      ],
+    });
+    app.tacsim.goodsById = buildFallbackGoodsTable();
+    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port" });
+    app.tacsim.trade.bids = [
+      bid(801, "star_window", "star window", "case", 250_000),
+      bid(802, "survey_rover", "lost survey rover", "case", 30_000),
+      bid(803, "star_iron_ore", "star iron", "case", 400),
+      bid(804, "metal_ore", "metal ore", "t", 7_000),
+    ];
+    render(TacsimPortModals, { props: { app, onCmd } });
+    const strip = within(screen.getByRole("status", { name: "sell cargo payday" }));
+    await fireEvent.click(strip.getByRole("button", { name: "Sell All 2 Lots (+250cr)" }));
+    await fireEvent.click(strip.getByRole("button", { name: "Confirm Sell All (2)" }));
+    expect(app.tacsim.startBatch).toHaveBeenCalledExactlyOnceWith(["+market/sell 804=all", "+market/sell 803=all"], onCmd);
+    await fireEvent.click(strip.getByRole("button", { name: /^Sell 1 case star window/ }));
+    expect(onCmd).toHaveBeenLastCalledWith("+market/sell 801=all");
+    await fireEvent.click(strip.getByRole("button", { name: /^Sell 1 case lost survey rover/ }));
+    expect(onCmd).toHaveBeenLastCalledWith("+market/sell 802=all");
+  });
+
   it("Wave MP: Multi-Port Bulletin Spread Matrix finds two-leg Round-Trip Trade Loops (A -> B -> A) and queues both legs", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
