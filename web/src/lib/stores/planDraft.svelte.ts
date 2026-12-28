@@ -8,6 +8,7 @@
 
 import type { Departing } from "../tacsim/departure";
 import { forecastWords } from "../tacsim/forecast";
+import { inOwnTime } from "../tacsim/ownTime";
 import { asRow, listOf, numberIn, said, type Row } from "../tacsim/worldFeeds";
 
 export const PLAN_FEED = "port.plan";
@@ -68,7 +69,8 @@ export function planAnswer(raw: unknown): PlanAnswer | null {
   if (schema["id"] !== PLAN_FEED || schema["version"] !== 1) return null;
   const orders = listOf(frame["orders"]) ?? [];
   const refused = numberIn(frame["refused_count"]);
-  const whole = said(frame["refused_text"] ?? "");
+  const own = (line: string): string => inOwnTime(line, numberIn(frame["now_utc"]) ?? 0);
+  const whole = own(said(frame["refused_text"] ?? ""));
   const filed = frame["filed"] === true;
   const good = !whole && refused === 0;
   // An act that this client does not know is asked about too.
@@ -86,8 +88,8 @@ export function planAnswer(raw: unknown): PlanAnswer | null {
     leaves,
     summary: whole || (good ? doesWords(frame, { filed, spends, departs, leaves }) : `${refused ?? "Some"} of ${orders.length} orders are refused, so none is filed.`),
     rows: orders.map((row) => {
-      const why = said(row["refused_text"] ?? "");
-      const words = said(row["summary"] ?? "") || said(row["typed_text"]);
+      const why = own(said(row["refused_text"] ?? ""));
+      const words = own(said(row["summary"] ?? "")) || said(row["typed_text"]);
       return { head: `${said(row["number"])}. ${words}`, note: why || (row["forecast"] ? forecastWords(row) : ""), refused: why !== "" };
     }),
     rev: numberIn(frame["rev"]),
@@ -98,15 +100,27 @@ export function planAnswer(raw: unknown): PlanAnswer | null {
 function leavesFor(what: Row, first: boolean): PlanAnswer["leaves"] {
   const to = asRow(what["to"]);
   if (typeof to["venue"] !== "string") return null;
+  const arrive = arriveFor(what);
+  const fuel = numberIn(what["fuel_t"]);
   return {
     to: to["venue"],
     via: typeof what["via"] === "string" ? what["via"] : null,
     throttle: numberIn(what["throttle_permille"]),
+    ...(arrive === null ? {} : { arrive }),
+    ...(fuel === null ? {} : { fuel }),
     hasHour: what["when"] !== "now",
     filed: true,
     name: said(to["port_name"]),
     first,
   };
+}
+
+/** When a filed departure is to be there, as `arrive=` takes it for the passage that is shown. See `voyageOf`. */
+function arriveFor(what: Row): string | null {
+  const [after, at, leaves] = [numberIn(what["arrive_after_utc_secs"]), numberIn(what["arrive_utc"]), numberIn(what["not_before_utc"])];
+  const span = after ?? (at !== null && leaves !== null ? at - leaves : null);
+  if (span !== null) return `+${Math.max(1, Math.round(span / 60))}m`;
+  return at === null ? null : new Date(at * 1_000).toISOString().slice(11, 16);
 }
 
 function doesWords(frame: Row, { filed, spends, departs, leaves }: Pick<PlanAnswer, "filed" | "spends" | "departs" | "leaves">): string {

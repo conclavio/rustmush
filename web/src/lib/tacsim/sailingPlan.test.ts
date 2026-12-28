@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buy, depart, filedPlan, sampledHulls, sell, step } from "../fixtures/hulls";
 import { planProfit } from "./planProfit";
@@ -36,6 +36,23 @@ function said(plan: SailingPlan): unknown {
 describe("the words of the plan", () => {
   it.each(cases)("$name", ({ sample: file, set, drop, says }) => {
     expect(said(sailingPlan(sampledHulls(file, set, drop)))).toEqual(says);
+  });
+});
+
+describe("the hours of a filed order", () => {
+  afterEach(() => void vi.restoreAllMocks());
+
+  it("are the player's own, with UTC in brackets", () => {
+    vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(420);
+    const set = {
+      "/now_utc": 1_798_280_940,
+      "/hulls/rows/0/orders_plan/steps/rows/2/summary": "depart for Ceres Freeport at 11:18 UTC today, to be there by 05:10 UTC tomorrow",
+      "/hulls/rows/0/orders_plan/next_due/text": "order 3, departure for Ceres Freeport, 11:18 UTC today.",
+    };
+    const plan = sailingPlan(sampledHulls("port_fleet_plan", set));
+    const summary = "depart for Ceres Freeport at 04:18 (11:18 UTC) today, to be there by 22:10 (05:10 UTC) today";
+    expect(plan.steps[2]).toMatchObject({ head: `3. ${summary}`, strikeNames: `strikes "${summary}"` });
+    expect(plan.nextDue).toBe("Next due: order 3, departure for Ceres Freeport, 04:18 (11:18 UTC) today.");
   });
 });
 
