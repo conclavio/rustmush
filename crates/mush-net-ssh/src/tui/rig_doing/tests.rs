@@ -143,17 +143,19 @@ fn the_rate_is_what_the_server_says_and_24_until_then() {
     let mut clock = GameClock::default();
     assert_eq!(clock.rate(), 24);
     clock.read_frame(&json!({ "now_ic": 5_000, "ic_rate": 24 }), 100);
-    // Up to the frame that says so it ran at the rate of before, and it does not jump.
     clock.read_frame(&json!({ "now_ic": 5_240, "ic_rate": 100 }), 110);
     assert_eq!((clock.at(110), clock.rate()), (Some(5_240), 100));
     assert_eq!(clock.at(111), Some(5_340));
     // A frame that says nothing of the rate changes none.
     clock.read_frame(&json!({ "now_ic": 5_340 }), 111);
     assert_eq!(clock.rate(), 100);
-    // One that came late brings the new rate, and does not set the clock back.
-    clock.read_frame(&json!({ "now_ic": 5_300, "ic_rate": 24 }), 111);
-    assert_eq!(clock.at(111), Some(5_340));
-    assert_eq!(clock.at(112), Some(5_364));
+    // Staff lowered the rate one second after that frame. The clock ran on at 100 for 39 seconds more, and goes back.
+    clock.read_frame(&json!({ "now_ic": 6_376, "ic_rate": 24 }), 151);
+    assert_eq!(clock.at(151), Some(6_376));
+    assert_eq!(clock.at(152), Some(6_400));
+    // At the same rate one that came late does not set it back.
+    clock.read_frame(&json!({ "now_ic": 6_352, "ic_rate": 24 }), 152);
+    assert_eq!(clock.at(152), Some(6_400));
 }
 
 /// Staff let the clock run ahead at the same rate: each frame is taken over, and none sets it back.

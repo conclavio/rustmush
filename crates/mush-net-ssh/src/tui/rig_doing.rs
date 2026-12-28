@@ -225,11 +225,13 @@ impl GameClock {
     /// Reads what a feed says of the time. What a rig does has begun.
     pub fn read_frame(&mut self, frame: &Value, now: i64) {
         if let Some(ic) = frame["now_ic"].as_i64() {
-            self.read(ic, now);
-            if let Some(rate) = told_rate(frame) {
-                // Up to now it ran at the rate of before.
-                self.read = self.at(now).map(|ic| (ic, now));
-                self.rate = rate;
+            match told_rate(frame) {
+                // Nobody knows when the rate changed, so what the clock ran on since the last reading may be wrong.
+                Some(rate) if rate != self.rate => {
+                    self.read = Some((ic, now));
+                    self.rate = rate;
+                }
+                _ => self.read(ic, now),
             }
         }
         if let Some(ic) = frame["rig"]["doing"]["started_ic"].as_i64() {
