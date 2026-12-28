@@ -2003,6 +2003,9 @@ pub enum MarketFilter {
     Tag(SmolStr),
     /// Only this market.
     Market(MarketId),
+    /// The whole board of this market as `+market/list` prints it: without the goods that its gate
+    /// lists in their own shop only ([`crate::VenueGate::own_list`]).
+    Board(MarketId),
     /// Only the goods of this shop of this market.
     Shop(MarketId, SmolStr),
     /// A filter the actor may not use, or one this server does not know.
@@ -2040,6 +2043,11 @@ impl MarketFilter {
         match self {
             MarketFilter::Nothing => false,
             MarketFilter::Market(m) => l.market == *m,
+            MarketFilter::Board(m) => {
+                l.market == *m
+                    && !crate::module::venue_gate(w)
+                        .is_some_and(|gate| gate.own_list(w, m, &l.catalog))
+            }
             MarketFilter::Shop(m, shop) => {
                 l.market == *m
                     && crate::module::venue_gate(w)

@@ -302,7 +302,8 @@ pub(crate) fn visible_here(
 /// Read one [`BoardPage`] of at most `rows` listings.
 ///
 /// Doc 18 §4.3 (cut IC7): with no filter, a composition's presence gate names the venue of the
-/// room the actor stands in, and the page is that venue's board. No gate, or a room in no venue,
+/// room the actor stands in, and the page is that venue's board, without the goods that it lists in
+/// their own shop only ([`MarketFilter::Board`]). No gate, or a room in no venue,
 /// is every board they may read.
 ///
 /// Q-53-10: another venue's board is read through its gate's remote view, and of its live listings
@@ -313,9 +314,9 @@ pub(crate) fn board_page(
     rows: usize,
     after: Option<ListingId>,
 ) -> BoardPage {
-    let filter = filter.or_else(|| gate_venue(ctx).map(MarketFilter::Market));
+    let filter = filter.or_else(|| gate_venue(ctx).map(MarketFilter::Board));
     let mut lines: Vec<String> = match &filter {
-        Some(MarketFilter::Market(venue)) if after.is_none() => {
+        Some(MarketFilter::Market(venue) | MarketFilter::Board(venue)) if after.is_none() => {
             remote_board(ctx, venue, None).unwrap_or_default()
         }
         _ => Vec::new(),

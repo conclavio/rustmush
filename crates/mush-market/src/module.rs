@@ -246,6 +246,17 @@ pub trait VenueGate: Send + Sync + std::fmt::Debug {
     ) -> bool {
         false
     }
+    /// **Whether `venue` lists `good` in its own shop only** (`+market/list shop=<id>`), and not on
+    /// the whole board: many small rows that would push the others off its pages. It is a matter of
+    /// where a row is printed. Every other read and every trade of it is as before. Default: no.
+    fn own_list(
+        &self,
+        _w: &mush_core::World,
+        _venue: &crate::MarketId,
+        _good: &mush_economy::CatalogRef,
+    ) -> bool {
+        false
+    }
     /// The line that names the shops of `venue`, which ends `+market/list`. Default: none.
     fn shops_line(&self, _w: &mush_core::World, _venue: &crate::MarketId) -> Option<String> {
         None

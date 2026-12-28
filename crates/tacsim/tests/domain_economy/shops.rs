@@ -39,7 +39,13 @@ const ARMORER: &str = "npc.zabala_quinn";
 const ROWS: [(&str, &[(&str, usize)]); 6] = [
     (
         "ceres",
-        &[("metals", 7), ("ice", 3), ("stores", 2), ("arms", 17)],
+        &[
+            ("metals", 7),
+            ("ice", 3),
+            ("stores", 2),
+            ("arms", 17),
+            ("assay", 22),
+        ],
     ),
     (
         "stickney",
@@ -275,11 +281,13 @@ fn the_feed_the_list_and_the_boards_agree_with_the_table() {
             "Margit Søndergaard-Achebe",
             "Rosalind Qureshi-Mbeki",
             "Dov Akintola",
-            "Ines Zabala-Quinn"
+            "Ines Zabala-Quinn",
+            "Matthias Kalu"
         ]
     );
     let shops_line = "Shops here: metals, ice (Exchange Hall), stores (Co-op Chandlery), arms \
-                      (Dockmaster's Office). One shop: +market/list shop=arms";
+                      (Dockmaster's Office), assay (Registry & Co-op Desk). One shop: +market/list \
+                      shop=arms. Minerals and finds are not on this list: +market/list shop=assay";
     let whole = run(&mut rig.tw, reader, "+market/list");
     assert_eq!(whole.lines().last(), Some(shops_line), "{whole}");
     assert!(whole.contains("(more: +market/list after="), "{whole}");
@@ -359,6 +367,72 @@ fn sell(rig: &mut Rig, who: ObjId, good: &str) -> String {
     said
 }
 
+/// **The minerals push nothing off a first page.** The whole list prints none of them, and its last line
+/// says where they are. The first page of the feed has the rows of the other goods that it would have
+/// without them, the minerals beside those. No row is lost: the shop's own list has all 22.
+#[test]
+fn the_minerals_push_no_other_good_off_the_first_page() {
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 1);
+    let exchange = station_room(&rig.tw, CERES, "room.c07_exchange");
+    teleport(&mut rig.tw, reader, exchange);
+    let numbers = |said: &str| -> Vec<u64> {
+        let listed = said.lines().filter_map(|line| line.strip_prefix('#'));
+        listed
+            .filter_map(|line| line.split_whitespace().next()?.parse().ok())
+            .collect()
+    };
+    let (rows, _) = board(&mut rig, reader);
+    let of = |mineral: bool| -> Vec<u64> {
+        rows.iter()
+            .filter(|row| (row["shop"] == "assay") == mineral)
+            .filter_map(|row| row["id"].as_u64())
+            .collect()
+    };
+    let (minerals, others) = (of(true), of(false));
+    assert_eq!((minerals.len(), others.len()), (22, 29));
+    let ids: BTreeSet<_> = rows.iter().map(|row| row["id"].as_u64()).collect();
+    assert_eq!(ids.len(), rows.len(), "no row comes twice");
+
+    let page = pull_feed(
+        &mut rig.tw,
+        reader,
+        "port.trade",
+        json!({ "sections": ["listings"] }),
+    );
+    let first: Vec<u64> = page["listings"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter(|row| row["shop"] != "assay")
+        .filter_map(|row| row["id"].as_u64())
+        .collect();
+    assert_eq!(first, others[..mush_market::MARKET_PAGE]);
+    assert_eq!(page["next_after"].as_u64(), first.last().copied());
+
+    let list = run(&mut rig.tw, reader, "+market/list");
+    assert_eq!(numbers(&list), others[..mush_market::MARKET_PAGE], "{list}");
+    let mut own = Vec::new();
+    let mut line = "+market/list shop=assay".to_owned();
+    loop {
+        let said = run(&mut rig.tw, reader, &line);
+        own.extend(numbers(&said));
+        let Some(more) = said.lines().find_map(|line| line.strip_prefix("(more: ")) else {
+            break;
+        };
+        line = more.trim_end_matches(')').to_owned();
+    }
+    assert_eq!(own, minerals);
+
+    let registry = station_room(&rig.tw, CERES, "room.c05_registry");
+    teleport(&mut rig.tw, reader, registry);
+    let lines = look(&mut rig, reader);
+    assert_eq!(lines.len(), 22);
+    let copper = "  wanted, penny copper: 17.00cr/case, 200 cases more (Freeport Exchange; signed \
+                  Matthias Kalu).";
+    assert!(lines.iter().any(|line| line == copper), "{lines:#?}");
+}
+
 #[test]
 fn every_room_trades_every_good_and_the_keeper_of_the_shop_signs() {
     const CANNON: &str = "tacsim.part.weapon.cannon_105";
@@ -366,7 +440,11 @@ fn every_room_trades_every_good_and_the_keeper_of_the_shop_signs() {
     let (captain, hull) = prospector(&mut rig, "Captain", 1, "Salt Moth");
     let _ = crate::in5_production::mint(&mut rig, captain);
     let hold = hold_vault_of(&rig.tw, &hull);
-    for (n, good) in [(1, "structural_alloys"), (2, "ice_ore")] {
+    for (n, good) in [
+        (1, "structural_alloys"),
+        (2, "ice_ore"),
+        (3, "amber_tar_ore"),
+    ] {
         seed_pool(&mut rig, hold, good, 2, LotId(9_900 + n));
     }
     seed_part_at(
@@ -400,6 +478,7 @@ fn every_room_trades_every_good_and_the_keeper_of_the_shop_signs() {
             "Margit Søndergaard-Achebe countersigns.",
         ),
         ("ice_ore", "Rosalind Qureshi-Mbeki countersigns."),
+        ("amber_tar_ore", "Matthias Kalu countersigns."),
         (CANNON, "Ines Zabala-Quinn countersigns."),
     ] {
         let said = sell(&mut rig, captain, good);
@@ -593,8 +672,11 @@ fn a_kept_world_has_the_shops_at_once_and_takes_the_armorer_without_moving_a_thi
         GOD,
         &format!("@atlas/pack plan {CAST_CERES_PACK}"),
     );
-    assert_eq!(plan.matches("npc.").count(), 1, "{plan}");
-    assert!(plan.contains(ARMORER), "{plan}");
+    // One new person, and a sentence more about the buyer of minerals.
+    assert_eq!(plan.matches("npc.").count(), 2, "{plan}");
+    for line in ["create   npc.zabala_quinn", "update   npc.kalu"] {
+        assert!(plan.contains(line), "{plan}");
+    }
     let fingerprint = plan
         .split("@atlas/pack apply ")
         .nth(1)
@@ -606,7 +688,7 @@ fn a_kept_world_has_the_shops_at_once_and_takes_the_armorer_without_moving_a_thi
         &format!("@atlas/pack apply {fingerprint}"),
     );
     assert!(
-        applied.contains("1 created, 0 updated, 0 retired"),
+        applied.contains("1 created, 1 updated, 0 retired"),
         "{applied}"
     );
     assert!(drain(&mut rig.tw).is_empty(), "the apply stages nothing");

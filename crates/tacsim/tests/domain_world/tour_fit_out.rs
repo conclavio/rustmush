@@ -425,7 +425,10 @@ fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
 #[test]
 fn the_mining_step_is_done_on_the_trial_site_too() {
     for order in ["+tv/1 mine carbon 1 go", "+tv/1 mine go"] {
-        the_mining_step(stocked_on(Roster { lode: true }, true, Packs::Shipped), order);
+        the_mining_step(
+            stocked_on(Roster { lode: true }, true, Packs::Shipped),
+            order,
+        );
     }
 }
 

@@ -54,7 +54,7 @@ use smol_str::SmolStr;
 
 use crate::definitions::content::LANE_PACK;
 use crate::port::apply::{credit_scale, minor_of};
-use crate::port::board::{group_thousands, house_name, label_of, money, unit_of};
+use crate::port::board::{group_thousands, house_name, label_of, money, unit_of, units_of};
 use crate::port::coop::{EnrolmentStatus, name_of, programme_port, trust_lease_on};
 use crate::port::def::PortDef;
 use crate::port::map::{PortMap, PortMapState};
@@ -63,11 +63,11 @@ use crate::port::shops::signatory_of;
 use crate::store::{TacsimStore, put_enrolment};
 
 /// The sale line for an enrolled hold (doc 18 §6, adapted; owner item O1). `{qty}`,
-/// `{unit}`, `{label}`, `{house}`, `{price}`, `{gross}`, `{share}`, `{net}`,
+/// `{units}` (the unit beside the number), `{unit}`, `{label}`, `{house}`, `{price}`, `{gross}`, `{share}`, `{net}`,
 /// `{signatory}`.
-pub const SALE_LINE: &str = "Sold {qty} {unit} of {label} to {house} at {price}/{unit}: {gross}; Co-op share {share}; you receive {net} when the goods are in. {signatory} countersigns.";
+pub const SALE_LINE: &str = "Sold {qty} {units} of {label} to {house} at {price}/{unit}: {gross}; Co-op share {share}; you receive {net} when the goods are in. {signatory} countersigns.";
 /// The sale line for a hold off the programme (no share).
-pub const SALE_LINE_NO_SHARE: &str = "Sold {qty} {unit} of {label} to {house} at {price}/{unit}: {gross}; you receive {gross} when the goods are in. {signatory} countersigns.";
+pub const SALE_LINE_NO_SHARE: &str = "Sold {qty} {units} of {label} to {house} at {price}/{unit}: {gross}; you receive {gross} when the goods are in. {signatory} countersigns.";
 /// A live charter whose enrolment cannot be read: refused before any contract.
 pub const SALE_BOOKS_DARK: &str =
     "The Co-op's books for your charter cannot be read right now, so nothing was sold.";
@@ -343,9 +343,15 @@ fn coop_proceeds(w: &World, sale: &SaleTerms<'_>) -> Result<Proceeds, ProceedsRe
         });
     };
     let goods = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
-    let (label, unit) = goods.map_or_else(
-        || (sale.commodity.to_string(), String::new()),
-        |g| (label_of(g, sale.commodity), unit_of(g, sale.commodity)),
+    let (label, unit, units) = goods.map_or_else(
+        || (sale.commodity.to_string(), String::new(), String::new()),
+        |g| {
+            (
+                label_of(g, sale.commodity),
+                unit_of(g, sale.commodity),
+                units_of(g, sale.commodity, sale.quantity),
+            )
+        },
     );
     let vendor = house.def.vendors.iter().find(|v| v.org == house.org);
     let bid = vendor.and_then(|v| v.bids.iter().find(|b| &b.good == sale.commodity));
@@ -356,6 +362,7 @@ fn coop_proceeds(w: &World, sale: &SaleTerms<'_>) -> Result<Proceeds, ProceedsRe
     let fill = |template: &str| {
         template
             .replace("{qty}", &qty)
+            .replace("{units}", &units)
             .replace("{unit}", &unit)
             .replace("{label}", &label)
             .replace("{house}", &house_label)

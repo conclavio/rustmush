@@ -223,7 +223,7 @@
       "def": {
         "name": "Matthias Kalu",
         "profile": {
-          "background": "The Co-op's dispatcher.",
+          "background": "The Co-op's dispatcher, who buys minerals by the case and whatever a drill finds.",
           "enabled": false,
           "persona": ""
         },
@@ -527,7 +527,7 @@
     }
   },
   "manifest": {
-    "digest": "7b3fedd1125ac8beb2b3d1b8ff3b50b7c61683a73830d95969284ed6551768e2",
+    "digest": "2fa6efdcb4300100976aac7b63138a64f2c4ede49d4373413040173375a67500",
     "id": "tacsim.cast.ceres_freeport",
     "kind": "campaign_seed",
     "requires": [

@@ -69,12 +69,12 @@ pub(crate) fn load_words(w: &World, goods: &BTreeMap<CanonicalId, u64>) -> Strin
 /// `"{q} t of {good label}"`, or `"{q} cases of …"` of a good counted in cases.
 fn good_words(w: &World, good: &CanonicalId, qty: u64) -> String {
     let table = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
-    table.and_then(|table| table.good(good)).map_or_else(
+    table.map_or_else(
         || format!("{qty} t of {good}"),
-        |def| match def.ledger_unit.as_str() {
-            "t" => format!("{qty} t of {}", def.label),
-            unit if qty == 1 => format!("1 {unit} of {}", def.label),
-            unit => format!("{qty} {unit}s of {}", def.label),
+        |table| {
+            let unit = crate::port::board::units_of(table, good, qty);
+            let label = crate::port::board::label_of(table, good);
+            format!("{qty} {unit} of {label}")
         },
     )
 }

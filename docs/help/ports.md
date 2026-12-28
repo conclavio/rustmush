@@ -69,7 +69,8 @@ Titan's lanes fit a Dray's tank only throttled (`help trade`).
 
 You walk it by its exit words. From Arrivals:
 
-  registry      the Registry & Co-op desk, where you sign with the Co-op
+  registry      the Registry & Co-op desk, where you sign with the Co-op and sell
+                minerals and finds
   concourse     the Freeport Concourse, the public hall
   exchange      (from the concourse) the Freeport Exchange: metal concentrate
                 and water ice for sale, and Freeport Works buying alloy
@@ -214,9 +215,12 @@ reaction mass to the farm on the job board at Ceres (`+market/jobs haul`), and
 ## The boards
 
 A port has a shop for each trade, with a keeper and a counter: at Ceres, metals and
-ore and the ice and fuel in the Exchange Hall, ship's stores in the Chandlery, and
-arms and parts in the Dockmaster's Office. `+market/list` ends with the shops of the
-port and their rooms, and `+market/list shop=<id>` lists one of them.
+ore and the ice and fuel in the Exchange Hall, ship's stores in the Chandlery, arms
+and parts in the Dockmaster's Office, and minerals and finds at the Registry & Co-op
+desk. `+market/list` ends with the shops of the port and their rooms, and
+`+market/list shop=<id>` lists one of them. Minerals and finds stand only in their own
+list, `+market/list shop=assay`: Matthias Kalu pays for the 18 minerals and the four
+finds that a drill brings up at Ahuna Flank (`help mining`).
 
 Every trading room has a board, and `look` reads it: the goods of the shops with a
 counter in that room. Each line is one house's offer — the price, how much is left,

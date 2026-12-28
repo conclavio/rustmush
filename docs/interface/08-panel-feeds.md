@@ -2496,6 +2496,8 @@ used to read out of them:
 - **Times.** An open quote's `expires_at` does not say its clock. It is UTC.
 - **Lists.** They are plain arrays, and `listings` comes in pages. Send `next_after` back as the
   parameter `after` for the next one.
+- **Pages.** A page has the next 20 rows of the port. The rows of a shop with a list of its own, the
+  minerals and finds of Ceres, come beside those, so a page can be longer. `next_after` is right for both.
 - **Shops.** `shops` comes with `listings`: the shops of the port where the player stands, in the order to
   show them, and `[]` aboard, on a pad and away from every port. A shop is a view over the goods of the
   port. `shop` of a row is the `id` of the one that deals in its good, whoever posted the row, and null when

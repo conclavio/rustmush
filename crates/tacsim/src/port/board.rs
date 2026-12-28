@@ -96,6 +96,15 @@ pub(crate) fn unit_of(goods: &GoodsTable, good: &CanonicalId) -> String {
     }
 }
 
+/// [`unit_of`] beside the number `qty`: a good counted in cases is `1 case` and `2 cases`.
+pub(crate) fn units_of(goods: &GoodsTable, good: &CanonicalId, qty: u64) -> String {
+    let mut unit = unit_of(goods, good);
+    if unit == "case" && qty != 1 {
+        unit.push('s');
+    }
+    unit
+}
+
 /// A good's label, else its id.
 pub(crate) fn label_of(goods: &GoodsTable, good: &CanonicalId) -> String {
     goods
@@ -267,8 +276,9 @@ fn port_lines(
                         .listing(id)
                         .map_or_else(String::new, |l| money(w, l.price));
                     format!(
-                        "  {label}: {price}/{unit}, {} {unit} left ({house}; signed {signatory}).",
-                        group_thousands(quantity)
+                        "  {label}: {price}/{unit}, {} {} left ({house}; signed {signatory}).",
+                        group_thousands(quantity),
+                        units_of(goods, &ask.good, quantity)
                     )
                 }
                 None => {
@@ -309,9 +319,10 @@ fn port_lines(
             let line = match live {
                 Some(listing) if listing.quantity > 0 && funds_one(w, market, listing.id) => {
                     format!(
-                        "  wanted, {label}: {}/{unit}, {} {unit} more ({house}; signed {signatory}).",
+                        "  wanted, {label}: {}/{unit}, {} {} more ({house}; signed {signatory}).",
                         money(w, listing.price),
-                        group_thousands(listing.quantity)
+                        group_thousands(listing.quantity),
+                        units_of(goods, &bid.good, listing.quantity)
                     )
                 }
                 _ => format!("  wanted, {label}: not buying ({house})."),

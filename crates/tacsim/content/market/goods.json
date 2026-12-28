@@ -764,7 +764,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 40 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 32,
+      "reference_major": 40,
       "note": "A pink skin on gray rock. The pink is the part they pay for."
     },
     {
@@ -777,7 +777,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 40 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 265,
+      "reference_major": 300,
       "prize": true,
       "note": "Silver in wires, grown in the dark. It turns black by the time you dock."
     },
@@ -791,7 +791,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 40 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 14,
+      "reference_major": 8,
       "note": "Black sand, full of rare earths and a little thorium. It crawls toward your tools."
     },
     {
@@ -804,7 +804,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 40 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 36,
+      "reference_major": 22,
       "note": "Gold that grew as threads. A case of it looks like a nest."
     },
     {
@@ -817,7 +817,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 40 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 290,
+      "reference_major": 1500,
       "prize": true,
       "note": "Gray beads, heavier than they have any right to be."
     },
@@ -870,7 +870,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 90 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 37,
+      "reference_major": 42,
       "note": "A frost that stays when the ice is gone. Every battery on Ceres started as this."
     },
     {
@@ -883,7 +883,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 90 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 270,
+      "reference_major": 350,
       "prize": true,
       "note": "Colors that move when you do. Keep it cold, or it is only a stone."
     },
@@ -936,7 +936,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 110 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 36,
+      "reference_major": 42,
       "note": "Pale knots in black clay. Growers ask for it by name."
     },
     {
@@ -949,7 +949,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 110 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 275,
+      "reference_major": 500,
       "prize": true,
       "note": "Not for rings. It is for cutting what nothing else cuts."
     },
@@ -963,7 +963,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 40 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 90,
+      "reference_major": 300,
       "is_find": true,
       "note": "Small, stubborn, and still under orders."
     },
@@ -977,7 +977,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 40 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 150,
+      "reference_major": 500,
       "is_find": true,
       "note": "Nobody has opened it. Nobody has claimed it. Both could still happen."
     },
@@ -991,7 +991,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 40 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 600,
+      "reference_major": 2000,
       "is_find": true,
       "note": "Orange once. The last voice in it has waited a long time."
     },
@@ -1005,7 +1005,7 @@
       "measures": { "si.mass_kg": 100, "si.volume_l": 40 },
       "stowage": "stow.ore",
       "consumable": null,
-      "reference_major": 750,
+      "reference_major": 2500,
       "is_find": true,
       "note": "It has no use at all. People stop talking when it is lit."
     }

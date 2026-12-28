@@ -701,21 +701,6 @@ fn look_in(tw: &mut TestWorld, who: ObjId, room: ObjId) -> String {
     run(tw, who, "look")
 }
 
-/// `lines` without the bids for the goods of the lode test, which are counted in cases.
-fn without_cases(tw: &TestWorld, lines: Vec<String>) -> Vec<String> {
-    let goods = store(tw).goods().expect("the goods table");
-    let cases: Vec<String> = goods
-        .goods
-        .iter()
-        .filter(|good| good.ledger_unit == "case")
-        .map(|good| format!("  wanted, {}: ", good.label))
-        .collect();
-    lines
-        .into_iter()
-        .filter(|line| !cases.iter().any(|case| line.starts_with(case)))
-        .collect()
-}
-
 /// Every page of `+market/list` as `who` reads it.
 fn whole_list(tw: &mut TestWorld, who: ObjId) -> String {
     let mut list = run(tw, who, "+market/list");
@@ -1506,9 +1491,6 @@ fn ic8_the_board_counts_down_to_sold_out() {
     // alloy bid and (doc 20 cut SM.5) the four ore intakes; doc 39 cut IN.11: Freeport Works'
     // strategic-ore ask.
     let lines = board(&out);
-    // The lode test: and a bid for each of its 22 goods, among those of its house.
-    assert_eq!(lines.len(), 32, "{out}");
-    let lines = without_cases(&rig.tw, lines);
     assert_eq!(lines.len(), 10, "{out}");
     assert!(
         lines[1].starts_with("  water ice: 100.00cr/t, 9,600 t left (Occator"),
@@ -1593,8 +1575,8 @@ fn ic8_the_board_counts_down_to_sold_out() {
         "{out}"
     );
     // A room with no board shows none.
-    let c05 = station_room(&rig.tw, "ceres_port", "room.c05_registry");
-    let out = look_in(&mut rig.tw, pilot, c05);
+    let c04 = station_room(&rig.tw, "ceres_port", "room.c04_concourse");
+    let out = look_in(&mut rig.tw, pilot, c04);
     assert!(!out.contains(tacsim::port::board::BOARD_HEADING), "{out}");
 }
 
@@ -1637,15 +1619,15 @@ fn an_older_lane_has_its_shops_without_what_it_lacks() {
         asked["after"] = frame["next_after"].clone();
     };
     assert_eq!(unsold, ["instrument_boards"]);
-    assert_eq!(shops.as_array().map(Vec::len), Some(4), "{shops}");
+    assert_eq!(shops.as_array().map(Vec::len), Some(5), "{shops}");
     assert_eq!(shops[0]["keeper_name"], "Margit Søndergaard-Achebe");
     let arms = &shops[3];
     assert_eq!(arms["rooms"], serde_json::json!([]), "{arms}");
     assert_eq!(arms["is_here"], false);
     assert!(arms["keeper_name"].is_null(), "{arms}");
     let listed = run(&mut rig.tw, reader, "+market/list");
-    let shops = "Shops here: metals, ice (Exchange Hall), stores (Co-op Chandlery), arms. One \
-                 shop: +market/list shop=arms";
+    let shops = "Shops here: metals, ice (Exchange Hall), stores (Co-op Chandlery), arms, \
+                 assay. One shop: +market/list shop=arms";
     assert_eq!(listed.lines().last(), Some(shops), "{listed}");
 }
 
@@ -2269,7 +2251,7 @@ fn ic8_wanted_bids_are_posted_and_render_not_buying_when_unfunded() {
     assert!(list.contains(&format!("{row} — not buying")), "{list}");
     // The boards before the capital settles and before any tick (fixer T10).
     let out = run(&mut rig.tw, who, "look");
-    let lines = without_cases(&rig.tw, board(&out));
+    let lines = board(&out);
     assert_eq!(
         lines,
         vec![

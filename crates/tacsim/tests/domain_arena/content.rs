@@ -3881,16 +3881,16 @@ fn ic2_the_goods_table_is_pinned() {
             ("rust_cake_ore", "rust cake", "metals", 40, 1, ""),
             ("star_iron_ore", "star iron", "metals", 40, 4, ""),
             ("penny_copper_ore", "penny copper", "metals", 40, 17, ""),
-            ("cobalt_bloom_ore", "cobalt bloom", "metals", 40, 32, ""),
-            ("sky_silver_ore", "sky silver", "metals", 40, 265, "prize"),
-            ("magnet_sand_ore", "magnet sand", "metals", 40, 14, ""),
-            ("wire_gold_ore", "wire gold", "metals", 40, 36, ""),
+            ("cobalt_bloom_ore", "cobalt bloom", "metals", 40, 40, ""),
+            ("sky_silver_ore", "sky silver", "metals", 40, 300, "prize"),
+            ("magnet_sand_ore", "magnet sand", "metals", 40, 8, ""),
+            ("wire_gold_ore", "wire gold", "metals", 40, 22, ""),
             (
                 "iridium_shot_ore",
                 "iridium shot",
                 "metals",
                 40,
-                290,
+                1500,
                 "prize"
             ),
             ("soda_streak_ore", "soda streak", "volatiles", 90, 6, ""),
@@ -3903,8 +3903,8 @@ fn ic2_the_goods_table_is_pinned() {
                 22,
                 ""
             ),
-            ("lithium_rime_ore", "lithium rime", "volatiles", 90, 37, ""),
-            ("ice_opal_ore", "ice opal", "volatiles", 90, 270, "prize"),
+            ("lithium_rime_ore", "lithium rime", "volatiles", 90, 42, ""),
+            ("ice_opal_ore", "ice opal", "volatiles", 90, 350, "prize"),
             ("boot_clay_ore", "boot clay", "carbon_feedstock", 110, 5, ""),
             (
                 "lamp_shale_ore",
@@ -3927,7 +3927,7 @@ fn ic2_the_goods_table_is_pinned() {
                 "bone phosphate",
                 "carbon_feedstock",
                 110,
-                36,
+                42,
                 ""
             ),
             (
@@ -3935,7 +3935,7 @@ fn ic2_the_goods_table_is_pinned() {
                 "black diamond",
                 "carbon_feedstock",
                 110,
-                275,
+                500,
                 "prize"
             ),
             (
@@ -3943,19 +3943,19 @@ fn ic2_the_goods_table_is_pinned() {
                 "lost survey rover",
                 "metals",
                 40,
-                90,
+                300,
                 "find"
             ),
-            ("sealed_crate", "sealed crate", "metals", 40, 150, "find"),
+            ("sealed_crate", "sealed crate", "metals", 40, 500, "find"),
             (
                 "flight_recorder",
                 "flight recorder",
                 "metals",
                 40,
-                600,
+                2000,
                 "find"
             ),
-            ("star_window", "star window", "metals", 40, 750, "find"),
+            ("star_window", "star window", "metals", 40, 2500, "find"),
         ]
     );
     // Doc 36 cut GC.7 (Q-36-36): every shipped ammunition but beam charge is exactly one

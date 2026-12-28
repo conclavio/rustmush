@@ -1880,9 +1880,10 @@ the port shops of PT12. A world at version 8 takes version 10 at once: its plan 
 quest, `quest.dov_milling`, changes five and retires none. A quest that a player has
 accepted keeps its old text, which is still true.
 
-The lane is at version 56 since doc 53 unit CL.13b: Stickney Yards makes and sells
-decoy canisters. The relay pack moved with it, and none of its entries changed.
-Plan and apply both, in this order:
+The lane is at version 57 since the lode test: Ceres bids for 18 minerals and four finds
+([how to switch the trial on](#the-trial-at-ahuna-flank-lode-test)). Version 56 is doc 53 unit
+CL.13b: Stickney Yards makes and sells decoy canisters. The relay pack moved with each, and none of
+its entries changed. Plan and apply both, in this order:
 
 1. `tacsim.lane.ceres_phobos`
 2. `tacsim.relay.luna_ceres` (after the packs above, if the world has not taken them)
@@ -1896,8 +1897,8 @@ and need no apply (`crates/tacsim/content/market/shops.json`). Until staff apply
 arms and parts has no keeper, Dov Akintola signs for its rounds as before, and no client shows the armorer.
 
 1. Note what `@econ/census`, `@industry/census` and `@tacsim/port status` say.
-2. `@atlas/pack plan tacsim.cast.ceres_freeport`. It must create one entry, `npc.zabala_quinn`, and
-   change and retire none.
+2. `@atlas/pack plan tacsim.cast.ceres_freeport`. It must create one entry, `npc.zabala_quinn`, change one,
+   `npc.kalu` (one sentence of his background: he buys the minerals and finds), and retire none.
 3. `@atlas/pack apply <fingerprint>`.
 4. Look into the Dockmaster's Office. The armorer stands there, and `+market/list shop=arms` lists their
    rows.
@@ -1913,12 +1914,46 @@ Do not deploy a build of main that has CL.13 (b44a8274d) and lacks CL.13b. Its b
 name no good for a decoy rearm, and a build with CL.13b cannot read such a record: the ship
 is held until staff repair it. No deployed world ran one by 2026-12-24.
 
+### The trial at Ahuna Flank (lode test)
+
+At one site a sounding tells echoes, and a rig takes one core at a time (`help mining`). It is off by
+default. The goods, the shop `assay` and the odds come with the server; the bids are in the lane pack.
+
+**On:**
+
+1. Deploy the server and the Unity client of the same commit. An older client does not know the new goods.
+2. Apply `tacsim.cast.ceres_freeport`, then `tacsim.lane.ceres_phobos`, then `tacsim.relay.luna_ceres`, as
+   above. A restart does not apply a pack. The 22 bids follow within some minutes of game ticks.
+   `+market/list shop=assay` at Ceres lists them, and `@tacsim/port status` must not name one as missing.
+3. Put this into the server's config, and restart:
+
+   ```toml
+   [tacsim.surface]
+   trial_site = "ahuna_port"
+   ```
+
+4. Sound at Ahuna Flank. The answer must name an echo and no class. If it names a class, the log has one
+   error with the reason: a table that fails its checks leaves the site as every other one.
+
+**To tune the odds** without a build, copy `crates/tacsim/content/surface/lode_ahuna.json` to the box, set
+`trial_table = "<path>"` beside `trial_site`, change the copy, and restart. A new table changes what lies
+in the holes that nobody emptied, and never their tonnes. Prices and intakes are in the lane pack. Each core
+writes one line to the log, `a core of the lode test`, with the depth, the sign, the grade and the worth.
+
+**Off:** remove both keys and restart. A core in flight ends as plain ore. Leave the packs as they are, so
+that players can sell what they hold.
+
+**Back to an older server** needs three things first. Remove both keys, since an older server refuses a config
+with a key that it does not know. Unload every hopper and land every ship: an older server cannot read an
+unload of more than 8 goods or a voyage with more than 16. And a hold that sold more than 128 times within a
+real day has a longer ring of markers than an older server reads.
+
 ### Applied-marker retention (doc 18 cut IC14)
 
 A sale settles on the inventory module's applied-marker mirror, and the marker is
 also the move's replay guard across a reboot. Retention is a **bound, not a
 closure**. Each source endpoint (a hold, a storefront) keeps at least its newest 32
-markers and every marker younger than a real day, at most 128; a full ring of
+markers and every marker younger than a real day, at most 512; a full ring of
 markers all younger than a day refuses the next move out of that endpoint ("this
 endpoint has recorded too many moves in the last day to record another; try again
 later") rather than drop a guard. The mirror still holds 4,096 markers and still
