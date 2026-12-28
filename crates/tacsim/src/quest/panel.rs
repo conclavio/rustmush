@@ -376,6 +376,7 @@ const GUIDED_MINING: &str = "tacsim.quests.guided_onboarding/quest.guide_06_surf
 /// the `!` marks and the graphical `available` offer list until a pilot has
 /// finished the guided step that teaches what it asks for, and when the guided
 /// fit-out should: a pilot who holds or has done the mining step is past it.
+/// Rosalind's readings, which the tour has too, are only for a pilot who has left it.
 /// Direct CLI `+quest/offer` commands remain available for experienced pilots
 /// and integration suites.
 pub(super) fn suppressed_for_new_player_focus(def: &QuestDef, own: &[QuestRecord]) -> bool {
@@ -393,8 +394,10 @@ pub(super) fn suppressed_for_new_player_focus(def: &QuestDef, own: &[QuestRecord
     let after = match def.key.as_str() {
         // The same enrollment as the first guided step.
         "tacsim.quests.first_steps/quest.oduya_first_hull" => GUIDED_METALS,
-        // The tour has the same scan and sounding: this is for a pilot who does without it.
-        "tacsim.quests.first_steps/quest.qureshi_first_readings" => return on_the_tour,
+        // The tour has the same scan and sounding: this is for a pilot who took it up and left it.
+        "tacsim.quests.first_steps/quest.qureshi_first_readings" => {
+            return on_the_tour || !own.iter().any(|r| r.definition.is_guided());
+        }
         // The guided steps go on until the ore is sold.
         "tacsim.quests.survey_work/quest.qureshi_signed_work" if on_the_tour => GUIDED_ORE_SALE,
         // The passage needs a ship.
@@ -1171,8 +1174,8 @@ mod tests {
                 );
             }
         }
-        // Rosalind's two are for a pilot who does without the tour, and the second one also for one
-        // who has sold the ore of it.
+        // Rosalind's readings are for a pilot who took up the tour and left it, and not for a new one.
+        // Her commission is also for one who has sold the ore of the tour.
         let readings = make_def(
             "tacsim.quests.first_steps/quest.qureshi_first_readings",
             None,
@@ -1185,7 +1188,7 @@ mod tests {
             at: left.accepted.clone(),
         });
         for (rows, hidden) in [
-            (&[][..], [false, false]),
+            (&[][..], [true, false]),
             (std::slice::from_ref(&left), [false, false]),
             (&own[..1], [true, true]),
             (&own[..2], [true, false]),

@@ -124,9 +124,9 @@ number.
 
 A new pilot has a guided series of quests, and four optional offers at Ceres stay
 off the marks and the clients' lists until it has gone far enough. Rosalind's
-readings stay off them while you are on the series, and her commission until you
-finish the guided ore sale. Ilse's waits until
-you finish the guided metals run. Ma's favor
+readings are on them only if you took up the series and abandoned its first step.
+While you are on the series, her commission stays off them until you finish the
+guided ore sale. Ilse's waits until you finish the guided metals run. Ma's favor
 about Nadia's passage waits until you enroll in the Co-op. `+quest/offer` shows
 what somebody has for you at any time, and you can accept it.
 
