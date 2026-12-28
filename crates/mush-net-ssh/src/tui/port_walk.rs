@@ -9680,6 +9680,7 @@ impl PortWalkState {
                     )));
                     push_preflight(&mut lines);
                 }
+                let mut place_at = lines.len();
                 lines.extend(self.departure_lines(inner_w));
                 // The port that the keys act on keeps its row.
                 let free = main_budget.saturating_sub(lines.len() + 1);
@@ -9692,9 +9693,13 @@ impl PortWalkState {
                     frame.render_widget(Line::raw(more), edge);
                     legs.truncate(free);
                 }
+                place_at += legs.len();
                 lines.splice(legs_at..legs_at, legs);
-                let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 let ordered = self.sailing_ports();
+                // The ports before and after the one that the keys act on keep their rows too.
+                let free = main_budget.saturating_sub(lines.len() + ordered.len().min(3));
+                lines.splice(place_at..place_at, self.place_lines(inner_w, free));
+                let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 let current = self.sail_to();
                 let cur_pos = ordered
                     .iter()
@@ -9706,10 +9711,12 @@ impl PortWalkState {
                         venue: code,
                         name,
                         is_site,
+                        about,
                     } = &ordered[pos];
-                    let desc = match (self.clears_for(code), *is_site) {
-                        (false, _) => "a later leg",
-                        (_, true) => "mining site",
+                    let desc = match (self.clears_for(code), about, *is_site) {
+                        (false, ..) => "a later leg",
+                        (_, Some(place), _) => &place.kind,
+                        (_, None, true) => "mining site",
                         _ => "port",
                     };
                     let sel = pos == cur_pos;

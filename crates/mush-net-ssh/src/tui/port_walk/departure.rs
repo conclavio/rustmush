@@ -172,6 +172,7 @@ impl PortWalkState {
                         venue: venue.to_owned(),
                         name: name.to_owned(),
                         is_site: false,
+                        about: None,
                     });
                 }
             }
@@ -309,6 +310,23 @@ impl PortWalkState {
         } else {
             "She can clear for no port from here."
         }
+    }
+
+    /// What the port that the tab is on is, and why one goes there, in at most `rows` rows. Where not all of it has
+    /// room, the reason to go is left out first.
+    pub(in crate::tui) fn place_lines(&self, width: usize, rows: usize) -> Vec<Line<'static>> {
+        let Some(place) = self.sail_to().and_then(|port| port.about) else {
+            return Vec::new();
+        };
+        let wrapped = |text| wrap_spans(&[Span::raw(text)], width);
+        let (mut lines, why) = (wrapped(place.about), wrapped(place.why));
+        if lines.len() > rows {
+            return Vec::new();
+        }
+        if lines.len() + why.len() <= rows {
+            lines.extend(why);
+        }
+        lines.into_iter().map(Line::from).collect()
     }
 
     /// What the tab says of the voyage to the port that it is on.
