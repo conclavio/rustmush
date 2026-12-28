@@ -252,6 +252,31 @@ fn the_arrivals_are_for_the_weight_that_she_leaves_with() {
     );
 }
 
+/// **The figures hold for every minute about the soonest arrival** (C7): an hour that is kept takes no less
+/// than the next one, and what she is short of for the first of them is enough once it is aboard.
+#[test]
+fn an_hour_just_before_the_soonest_takes_what_it_says() {
+    let (mut rig, pilot, row) = at_the_live_rate(5, 60);
+    let hold = hold_vault(&rig.tw, &row);
+    let bare = passage(&mut rig, pilot, json!({ "to": "luna" }));
+    let soonest = figure(&bare["soonest"], "total_ic_secs") / 24 / 60;
+    let ask = |minutes: i64| json!({ "to": "luna", "arrive": format!("+{minutes}m") });
+    let mut kept: Vec<(i64, i64)> = Vec::new();
+    for minutes in soonest - 6..=soonest + 4 {
+        if let Some(burn) = passage(&mut rig, pilot, ask(minutes))["burn_t"].as_i64() {
+            kept.push((minutes, burn));
+        }
+    }
+    assert!(kept.len() >= 4, "{soonest}: {kept:?}");
+    assert!(kept.is_sorted_by(|a, b| a.1 >= b.1), "{soonest}: {kept:?}");
+    let (first, burn) = kept[0];
+    let more = u64::try_from(burn - 5).expect("more than is aboard");
+    seed_pool(&mut rig, hold, "propellant", more, LotId(960));
+    let after = passage(&mut rig, pilot, ask(first));
+    assert_eq!(figure(&after, "burn_t"), burn, "{kept:?}: {after}");
+    assert_eq!(after["tank_short_t"], 0, "{after}");
+}
+
 /// Each refusal has its words, and the query, the plan and the departure say the same. Nothing is filed.
 #[test]
 fn what_cannot_be_kept_is_refused_in_one_line() {

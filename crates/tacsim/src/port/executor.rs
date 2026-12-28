@@ -70,6 +70,9 @@ use crate::store::{TacsimStore, put_orders, put_voyage};
 
 /// How many fixed-point passes `fill` makes before it gives up (D-18-41).
 pub const FILL_ITERATIONS: u32 = 6;
+/// The same for a passage with an hour or a limit of fuel (doc 54 unit DP.2). Near the soonest arrival
+/// each tonne aboard takes much of the coast away, so the need climbs a tonne or two at a time.
+const AIMED_FILL_ITERATIONS: u32 = 40;
 /// The first re-stage of a market leg (lead ruling L6): since doc 18 cut IC14 row 6
 /// (lead ruling L21) one market sweep and a half — `mush_market::SWEEP_PERIOD_SECS` +
 /// 30 = 90 s, asserted by a test — not the sweep period itself. At 60 s it equalled the
@@ -450,7 +453,7 @@ pub enum FillError {
     /// The planner refused.
     #[error("the passage cannot be planned: {0}")]
     Plan(PlanError),
-    /// No fixed point within [`FILL_ITERATIONS`].
+    /// No fixed point within [`FILL_ITERATIONS`], or more for a passage that names its hour or fuel.
     #[error("the burn and the stores did not settle")]
     NoFixedPoint,
     /// The tank cannot carry the target.
@@ -555,7 +558,7 @@ fn settle(
         .ok_or(FillError::Core(CoreError::Overflow))?;
     // What is kept is part of any need, so the least fixed point is not under it.
     let (mut t, mut p) = (load.0.max(kept.0), load.1.max(kept.1));
-    for iteration in 1..=FILL_ITERATIONS {
+    for iteration in 1..=AIMED_FILL_ITERATIONS {
         let payload_kg = t
             .checked_mul(mass_p)
             .and_then(|kg| kg.checked_add(p.checked_mul(mass_v)?))
@@ -576,6 +579,9 @@ fn settle(
                 plan: planned,
                 iterations: iteration,
             });
+        }
+        if planned.asked.is_none() && iteration >= FILL_ITERATIONS {
+            break;
         }
         (t, p) = next;
     }
@@ -4738,6 +4744,85 @@ mod tests {
                 huge
             ),
             Err(FillError::TankTooSmall { need: 90, room: 80 })
+        );
+    }
+
+    /// **A `fill` for a named hour settles, however near the soonest arrival it is**: there each tonne
+    /// aboard takes much of the coast away, and the need climbs for more passes than a bare flight has.
+    #[test]
+    fn a_fill_for_any_hour_about_the_soonest_settles() {
+        let goods = goods();
+        let pack = crate::pack::load_pack(crate::definitions::content::LANE_JSON).expect("lane");
+        let sky = Sky::from_pack(
+            &pack,
+            &crate::EphemerisConfig {
+                rate: 1_000,
+                ..crate::EphemerisConfig::default()
+            },
+        );
+        let sky_rev = sky.revision().expect("a revision");
+        let catalog = crate::definitions::Catalog::build_fielded(&[], crate::NS).expect("catalog");
+        let (_, spec) = hull_spec_of(&catalog, &goods, &cid(crate::definitions::content::DRAY))
+            .expect("the Dray's spec");
+        let routes = [cid("ceres_stickney_direct"), cid("ceres_stickney")];
+        let from = 74_298_800_000;
+        let mut most = 0;
+        for cargo_t in [0, 40, 80, 100] {
+            let cargo = BTreeMap::from([(cid("metals"), cargo_t)]);
+            let fill = |arrive_ic: Option<i64>, spend: Option<Spend>| {
+                let asked = AskedPassage {
+                    arrive_ic,
+                    fuel_t: arrive_ic.is_none().then_some(1_000),
+                };
+                fill_targets(
+                    &goods,
+                    &readings(&[("propellant", 5)]),
+                    &cargo,
+                    0,
+                    5,
+                    0,
+                    1,
+                    spec.allowance_kg,
+                    |payload| {
+                        choose_route_aimed(
+                            &sky,
+                            &sky_rev,
+                            &pack,
+                            &routes,
+                            &spec.drive,
+                            spec.dry_kg,
+                            payload,
+                            1,
+                            from,
+                            None,
+                            asked,
+                            spend,
+                        )
+                    },
+                )
+            };
+            let soonest = fill(None, None).expect("the soonest settles").plan.total_s;
+            for minutes in -30..=10 {
+                let at = from + soonest + minutes * 24 * 60;
+                let full = Spend {
+                    burn_t: 80,
+                    crew_days: 120,
+                };
+                let queued = fill(Some(at), Some(full));
+                most = most.max(queued.expect("a queued fill settles").iterations);
+                let asked = fill(Some(at), None);
+                assert!(
+                    matches!(
+                        asked,
+                        Ok(_) | Err(FillError::Plan(PlanError::TooSoon { .. }))
+                    ),
+                    "{cargo_t} t, {minutes} min: {asked:?}"
+                );
+            }
+        }
+        assert!(
+            (FILL_ITERATIONS + 1..=AIMED_FILL_ITERATIONS / 2).contains(&most),
+            "{most} passes"
         );
     }
 
