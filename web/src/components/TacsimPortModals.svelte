@@ -225,7 +225,7 @@
   } from "$lib/tacsim/economy";
   import { amount, type BidHere, buyBlock, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
   import { holdSoldHere, purchaseUnrecorded, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
-  import { questShop, shopOfRoom, shopPlace, shopsKeptBy, shopTitle, stapleAsk } from "$lib/tacsim/shops";
+  import { foldLine, isFolded, questShop, shopOfRoom, shopPlace, shopsKeptBy, shopTitle, stapleAsk } from "$lib/tacsim/shops";
   import {
     buildSimAiClassCommand,
     buildSimMindProfileCommand,
@@ -761,7 +761,7 @@
   const shops = $derived(app.tacsim.trade.shops ?? []);
   const openShop = $derived(app.tacsim.activeModal === "trade" ? (shops.find((shop) => shop.id === shopId) ?? null) : null);
   const lastShop = $derived(shops.find((shop) => shop.id === lastShopId) ?? null);
-  const inShop = (row: PortListingRow): boolean => openShop === null || row.shop === openShop.id;
+  const inShop = (row: PortListingRow): boolean => (openShop === null ? !isFolded(row, shops, aboardSlugs) : row.shop === openShop.id);
   /** Behind a row of the whole port: its shop and where that is. */
   function placeOf(row: PortListingRow): string {
     const shop = openShop ? undefined : shops.find(({ id }) => id === row.shop);
@@ -2088,6 +2088,15 @@
     : `${openShop.name} ${does} nothing here now.`;
   const filteredAsks = $derived(orderedAsks.filter((r) => passesFilter(r, st, false)));
   const filteredBids = $derived(orderedBids.filter((r) => passesFilter(r, sellStock, true)));
+  /** In place of the bids that the whole port does not list: their shops, each with the line for it. */
+  const foldedShops = $derived.by(() => {
+    if (openShop) return [];
+    const folded = trade.bids.filter((row) => isFolded(row, shops, aboardSlugs) && passesFilter(row, sellStock, true));
+    return shops
+      .map((shop) => ({ shop, count: folded.filter((row) => row.shop === shop.id).length }))
+      .filter(({ count }) => count > 0)
+      .map(({ shop, count }) => ({ shop, line: foldLine(shop, count, filteredBids.some((row) => row.shop === shop.id), trade.hasMore) }));
+  });
   /** What the filter hides, in words, or null. */
   const hiddenByFilter = $derived.by((): string | null => {
     const asks = orderedAsks.length - filteredAsks.length;
@@ -4614,7 +4623,9 @@
                 {#if activeSellFromVaultId}
                   <p class="muted">{HOUSE_NEEDS_HOLD_HINT}. A player's own bid takes them from the locker.</p>
                 {/if}
-                {#if filteredBids.length === 0}
+                {#if filteredBids.length === 0 && foldedShops.length > 0}
+                  <!-- The lines behind the list stand for the bids. -->
+                {:else if filteredBids.length === 0}
                   {#if hasExchangeFilterActive && orderedBids.length > 0}
                     <p class="muted">No standing bids match current filter.</p>
                   {:else}
@@ -4733,6 +4744,12 @@
                     {/each}
                   </div>
                 {/if}
+                {#each foldedShops as { shop, line } (shop.id)}
+                  <p class="act-row" role="note" aria-label={`bids of ${shop.name}`}>
+                    {line}
+                    <button type="button" class="ghost sm" onclick={() => setShop(shop.id)}>Open {shop.name}</button>
+                  </p>
+                {/each}
               </section>
             </div>
 

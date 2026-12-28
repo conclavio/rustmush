@@ -88,6 +88,40 @@ it("shows the rows of the open shop alone, and in the whole port where each row 
   expect(text()).not.toContain("· Ship's stores, Co-op Chandlery");
 });
 
+it("has one line in the whole port for the minerals that are not aboard, and its button opens their shop", async () => {
+  const [sample] = frame()["listings"] as Json[];
+  const bid = (id: number, good: string, shop: string) => ({ ...sample, id, side: "bid", good, good_label: good, shop });
+  frame()["listings"] = [
+    bid(9, "metal_ore", "metals"),
+    bid(8, "rust_cake_ore", "assay"),
+    bid(7, "star_iron_ore", "assay"),
+    bid(6, "smelling_salt_ore", "assay"),
+  ];
+  frame()["next_after"] = null;
+  const line = () => screen.queryByLabelText("bids of Minerals and finds")?.textContent!.replace(/\s+/g, " ").trim();
+  await open(EXCHANGE, null);
+  expect(rows().bids).toEqual(["metal_ore"]);
+  expect(line()).toBe("Minerals and finds: 3 bids at the Registry & Co-op Desk Open Minerals and finds");
+  // What the filter hides of the rest is not counted, and no filter says that the folded bids are hidden.
+  await press("In Hold");
+  expect(line()).toBeUndefined();
+  expect(text()).toContain("1 bid to sell to is hidden.");
+  await press("All");
+  await press("Open Minerals and finds");
+  expect(title()).toBe("MINERALS AND FINDS (MATTHIAS KALU)");
+  expect(rows().bids).toEqual(["rust_cake_ore", "star_iron_ore", "smelling_salt_ore"]);
+  expect(line()).toBeUndefined();
+
+  const [item] = ((frame()["ship"] as Json)["stowage"] as Json)["items"] as Json[];
+  Object.assign(item!, { good: "smelling_salt_ore", label: "smelling salt", unit: "case", qty: 5 });
+  server.change("port.trade/ship");
+  await pass();
+  expect(rows().bids).toEqual(["smelling_salt_ore", "rust_cake_ore", "star_iron_ore"]);
+  await press("Whole Port");
+  expect(rows().bids).toEqual(["smelling_salt_ore", "metal_ore"]);
+  expect(line()).toContain("Minerals and finds: 2 more bids at the Registry & Co-op Desk");
+});
+
 it("opens on the shop of the quest's good, else on the one whose room this is, else on the whole port", async () => {
   const opened = async (room: string) => {
     server.app.tacsim.closeModal();
