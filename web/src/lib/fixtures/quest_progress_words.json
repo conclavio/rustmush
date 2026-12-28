@@ -1,0 +1,72 @@
+{
+  "description": "How far a step of a quest has come, in the words of every client (plan PT9). `counts` is what stands beside the step, and `now` what the player does now: null leaves the words of the server. `orders` is the section of `port.industry`, answered at `answered_ic` and read at `now_ic`.",
+  "steps": [
+    { "name": "a purchase that has begun", "kind": "market_purchase", "progress": { "have": 25, "need": 60, "pending": 0, "stage": null }, "counts": "25/60 bought", "now": null },
+    { "name": "a purchase that settles", "kind": "market_purchase", "progress": { "have": 0, "need": 60, "pending": 60, "stage": null }, "counts": "Bought, payment settling...", "now": "Bought, payment settling..." },
+    { "name": "a sale before the first load", "kind": "market_sale", "progress": { "have": 0, "need": 16, "pending": 0, "stage": null }, "counts": "0/16 sold", "now": null },
+    { "name": "a sale that settles", "kind": "market_sale", "progress": { "have": 0, "need": 20, "pending": 20, "stage": null }, "counts": "Sold, payment settling...", "now": "Sold, payment settling..." },
+    { "name": "a part of a sale that settles", "kind": "market_sale", "progress": { "have": 5, "need": 20, "pending": 7, "stage": null }, "counts": "12/20 sold, payment settling...", "now": "12/20 sold, payment settling..." },
+    { "name": "a trade that still buys", "kind": "trade", "progress": { "have": 12, "need": 20, "pending": 0, "stage": "buy" }, "counts": "12/20 bought", "now": null },
+    { "name": "a trade that sells", "kind": "trade", "progress": { "have": 12, "need": 20, "pending": 0, "stage": "sell" }, "counts": "12/20 sold", "now": null },
+    { "name": "a trade that waits for its payment", "kind": "trade", "progress": { "have": 0, "need": 20, "pending": 20, "stage": "sell" }, "counts": "Sold, payment settling...", "now": "Sold, payment settling..." },
+    { "name": "ore from the ground", "kind": "surface_mine", "progress": { "have": 3, "need": 5, "pending": 0, "stage": null }, "counts": "3/5 mined", "now": null },
+    { "name": "a step that counts nothing", "kind": "ship_refit", "progress": null, "counts": null, "now": null },
+    { "name": "a sale on an older server", "kind": "market_sale", "progress": null, "counts": null, "now": null }
+  ],
+  "works": [
+    { "name": "to order", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 0, "stage": "order" }, "now": "Order 5 runs of metal ore milling" },
+    { "name": "to order the rest", "recipe": "structural_alloys", "progress": { "have": 1, "need": 4, "pending": 2, "stage": "order" }, "now": "Order 1 run of alloy refining" },
+    { "name": "to supply, with nothing read", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 5, "stage": "supply" }, "now": "Bring 50 t of metal ore to the works" },
+    {
+      "name": "to supply what the bill still lacks", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 5, "stage": "supply" },
+      "orders": { "rows": [{ "recipe": "metals", "quantity": 5, "phase": "booked", "closed": null, "bill": [{ "good": "metal_ore", "shortfall": 18 }] }] },
+      "now": "Bring 18 t of metal ore to the works"
+    },
+    {
+      "name": "to supply, beside an order for an organization, another recipe and an order that is over", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 5, "stage": "supply" },
+      "orders": {
+        "rows": [
+          { "recipe": "metals", "quantity": 5, "phase": "booked", "closed": null, "beneficiary": { "kind": "organization" }, "bill": [{ "good": "metal_ore", "shortfall": 1 }] },
+          { "recipe": "fittings", "quantity": 5, "phase": "booked", "closed": null, "bill": [{ "good": "carbon_ore", "shortfall": 2 }] },
+          { "recipe": "metals", "quantity": 5, "phase": "canceled", "closed": "canceled", "bill": [{ "good": "metal_ore", "shortfall": 3 }] },
+          { "recipe": "metals", "quantity": 5, "phase": "booked", "closed": null, "bill": [{ "good": "metal_ore", "shortfall": 40 }] },
+          { "recipe": "metals", "quantity": 5, "phase": "booked", "closed": null, "bill": [{ "good": "metal_ore", "shortfall": 50 }] }
+        ]
+      },
+      "now": "Bring 40 t of metal ore to the works"
+    },
+    { "name": "to supply more than one good", "recipe": "fittings", "progress": { "have": 0, "need": 2, "pending": 2, "stage": "supply" }, "now": "Bring 10 t of structural alloys and 2 t of carbon ore to the works" },
+    { "name": "at work, with nothing read", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 5, "stage": "working" }, "now": "The works is busy" },
+    {
+      "name": "at work", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 5, "stage": "working" },
+      "orders": { "rows": [{ "recipe": "metals", "quantity": 5, "phase": "running", "closed": null, "progress_units": 9, "total_units": 10 }] },
+      "answered_ic": 100000, "now_ic": 102592, "now": "The works is busy: ready in 0:42"
+    },
+    {
+      "name": "at work, and the time that was reckoned is over", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 5, "stage": "working" },
+      "orders": { "rows": [{ "recipe": "metals", "quantity": 5, "phase": "running", "closed": null, "progress_units": 9, "total_units": 10 }] },
+      "answered_ic": 100000, "now_ic": 103600, "now": "The works is busy"
+    },
+    {
+      "name": "in the queue for a slot", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 5, "stage": "working" },
+      "orders": { "rows": [{ "recipe": "metals", "quantity": 5, "phase": "supplied", "closed": null, "progress_units": null, "total_units": null }] },
+      "answered_ic": 100000, "now_ic": 100000, "now": "The works is busy"
+    },
+    { "name": "to collect, with nothing read", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 5, "stage": "collect" }, "now": "Collect 20 t of metals" },
+    {
+      "name": "to collect one of two orders", "recipe": "structural_alloys", "progress": { "have": 0, "need": 4, "pending": 4, "stage": "collect" },
+      "orders": {
+        "rows": [
+          { "recipe": "structural_alloys", "quantity": 1, "phase": "running", "closed": null, "progress_units": 1, "total_units": 9 },
+          { "recipe": "structural_alloys", "quantity": 3, "phase": "delivered", "closed": null }
+        ]
+      },
+      "now": "Collect 12 t of structural alloys"
+    },
+    { "name": "a recipe that the client does not know", "recipe": "new_thing", "progress": { "have": 0, "need": 2, "pending": 0, "stage": "order" }, "now": "Order 2 runs of new thing" },
+    { "name": "to supply one", "recipe": "new_thing", "progress": { "have": 0, "need": 2, "pending": 2, "stage": "supply" }, "now": "Bring what the order still needs to the works" },
+    { "name": "to collect one", "recipe": "new_thing", "progress": { "have": 0, "need": 2, "pending": 2, "stage": "collect" }, "now": "Collect what the works made" },
+    { "name": "at a stage that the client does not know", "recipe": "metals", "progress": { "have": 0, "need": 5, "pending": 5, "stage": null }, "now": null },
+    { "name": "on an older server", "recipe": "metals", "progress": null, "now": null }
+  ]
+}

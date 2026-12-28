@@ -72,6 +72,14 @@ pub enum Prerequisite {
     Completed {
         quest: String,
     },
+    /// One of these is completed.
+    AnyOf {
+        quests: Vec<String>,
+    },
+    /// This one is neither completed nor under way.
+    NotCompleted {
+        quest: String,
+    },
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +90,29 @@ pub struct QuestChoice {
 impl Prerequisite {
     fn is_paid_passage(&self) -> bool {
         *self == Self::PaidPassage
+    }
+    /// The quests of which a completed one opens this, and is its receipt. Empty when none is needed.
+    pub(crate) fn follows(&self) -> &[String] {
+        match self {
+            Self::Completed { quest } => std::slice::from_ref(quest),
+            Self::AnyOf { quests } => quests,
+            Self::PaidPassage | Self::Open | Self::NotCompleted { .. } => &[],
+        }
+    }
+    fn check(&self, own: &str) -> Result<(), String> {
+        let named = match self {
+            Self::NotCompleted { quest } => std::slice::from_ref(quest),
+            _ => self.follows(),
+        };
+        let distinct: BTreeSet<&String> = named.iter().collect();
+        if matches!(self, Self::AnyOf { quests } if quests.is_empty())
+            || named.len() > MAX_QUESTS_PER_NPC
+            || distinct.len() != named.len()
+            || named.iter().any(|quest| !source(quest) || quest == own)
+        {
+            return Err("invalid quest prerequisite".into());
+        }
+        Ok(())
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +140,13 @@ pub enum Objective {
         market: String,
         commodity: String,
         quantity: u64,
+    },
+    /// Runs of a recipe at the works of a port, which the player ordered for themselves and collected.
+    /// Orders add up.
+    WorksOrder {
+        market: String,
+        recipe: String,
+        runs: u64,
     },
     ShipRefit {
         unit: String,
@@ -182,6 +220,16 @@ impl Objective {
                     && canonical(commodity, 64)
                     && *quantity > 0
                     && *quantity <= i64::MAX as u64
+            }
+            Self::WorksOrder {
+                market,
+                recipe,
+                runs,
+            } => {
+                canonical(market, 64)
+                    && canonical(recipe, 64)
+                    && *runs > 0
+                    && *runs <= i64::MAX as u64
             }
             Self::ShipRefit { unit } => canonical(unit, 128),
             Self::SurfaceMine {
@@ -281,11 +329,7 @@ impl QuestDef {
         {
             return Err("invalid quest turn-in destination".into());
         }
-        if let Prerequisite::Completed { quest } = &self.prerequisite
-            && (!source(quest) || quest == &self.key)
-        {
-            return Err("invalid completed quest prerequisite".into());
-        }
+        self.prerequisite.check(&self.key)?;
         if let Some(choice) = &self.choice
             && (self.prerequisite == Prerequisite::PaidPassage
                 || !source(&choice.group)
@@ -535,14 +579,20 @@ impl QuestRecord {
                     return Err("quest passage does not match its receipt".into());
                 }
             }
-            (Prerequisite::Open | Prerequisite::Completed { .. }, None)
-                if self.key.actor == Some(self.actor) && self.key.booking.is_none() => {}
+            (
+                Prerequisite::Open
+                | Prerequisite::Completed { .. }
+                | Prerequisite::AnyOf { .. }
+                | Prerequisite::NotCompleted { .. },
+                None,
+            ) if self.key.actor == Some(self.actor) && self.key.booking.is_none() => {}
             _ => return Err("quest prerequisite does not match its identity".into()),
         }
-        match (&self.definition.prerequisite, &self.prerequisite_receipt) {
-            (Prerequisite::Completed { quest }, Some(key)) => {
+        let follows = self.definition.prerequisite.follows();
+        match &self.prerequisite_receipt {
+            Some(key) if !follows.is_empty() => {
                 key.check()?;
-                if &key.source != quest
+                if !follows.contains(&key.source)
                     || key == &self.key
                     || key.actor.is_some_and(|actor| actor != self.actor)
                 {
@@ -551,10 +601,8 @@ impl QuestRecord {
                     );
                 }
             }
-            (Prerequisite::Completed { .. }, None) | (_, Some(_)) => {
-                return Err("quest prerequisite receipt is missing or unexpected".into());
-            }
-            (_, None) => {}
+            None if follows.is_empty() => {}
+            _ => return Err("quest prerequisite receipt is missing or unexpected".into()),
         }
         let abandoned = self
             .closed
@@ -998,6 +1046,60 @@ pub(super) mod tests {
             )
             .is_err()
         );
+        Ok(())
+    }
+
+    /// **Either of two quests can open a third, and one quest can keep another shut**: what the content
+    /// says is what is saved, an old row reads as it did, and a receipt is of a quest that opened it.
+    #[test]
+    fn a_prerequisite_can_name_several_quests_or_one_that_is_not_done() -> TestResult {
+        let any = serde_json::json!({"any_of": {"quests": ["pack/quest.a", "pack/quest.b"]}});
+        let not = serde_json::json!({"not_completed": {"quest": "pack/quest.a"}});
+        let one = serde_json::json!({"completed": {"quest": "pack/quest.a"}});
+        for (value, follows) in [(&any, 2), (&not, 0), (&one, 1)] {
+            let read: Prerequisite = serde_json::from_value(value.clone())?;
+            check_eq!(read.follows().len(), follows);
+            check_eq!(&serde_json::to_value(read)?, value);
+        }
+
+        let before = record();
+        let of = |prerequisite: &serde_json::Value, receipt: Option<&str>| {
+            let mut row = before.clone();
+            row.key.booking = None;
+            row.key.actor = Some(row.actor);
+            row.passage = None;
+            row.definition.prerequisite = serde_json::from_value(prerequisite.clone()).unwrap();
+            row.prerequisite_receipt = receipt.map(|source| QuestKey {
+                source: source.into(),
+                booking: None,
+                actor: Some(row.actor),
+            });
+            row.check().is_ok()
+        };
+        for (prerequisite, receipt, stands) in [
+            (&any, Some("pack/quest.a"), true),
+            (&any, Some("pack/quest.b"), true),
+            (&any, Some("pack/quest.c"), false),
+            (&any, None, false),
+            (&not, None, true),
+            (&not, Some("pack/quest.a"), false),
+        ] {
+            check!(
+                of(prerequisite, receipt) == stands,
+                "{prerequisite} {receipt:?}"
+            );
+        }
+        for wrong in [
+            serde_json::json!({"any_of": {"quests": []}}),
+            serde_json::json!({"any_of": {"quests": ["pack/quest.a", "pack/quest.a"]}}),
+            serde_json::json!({"any_of": {"quests": [before.definition.key]}}),
+            serde_json::json!({"not_completed": {"quest": before.definition.key}}),
+            serde_json::json!({"not_completed": {"quest": "no quest"}}),
+        ] {
+            let mut definition = before.definition.clone();
+            definition.prerequisite = serde_json::from_value(wrong.clone())?;
+            check!(definition.check().is_err(), "{wrong}");
+        }
         Ok(())
     }
 

@@ -24,7 +24,12 @@ use super::port_walk::QuestExitBreadcrumb;
 use super::render::clean;
 use super::second_press::SecondPress;
 
+mod milestones;
+mod progress;
 mod tour;
+
+pub use milestones::{QuestMilestone, QuestMilestoneKind, QuestMilestoneTracker};
+pub use progress::{StepProgress, WorksFacts};
 
 /// Panel feed id carrying structured quest state.
 pub const QUESTS_FEED: &str = "tacsim.quests";
@@ -52,6 +57,10 @@ pub struct QuestObjective {
     pub mode: String,
     pub commodity: String,
     pub quantity: i64,
+    /// The port of a purchase, a sale or an order at the works.
+    pub market: String,
+    /// What the works make.
+    pub recipe: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +75,10 @@ pub struct QuestCheckpoint {
     pub detail_text: Option<String>,
     /// `None` from a server that does not send it: then the words of the step decide.
     pub objective: Option<QuestObjective>,
+    /// How far the step has come. `None` for one that counts nothing, and from an older server.
+    pub progress: Option<StepProgress>,
+    /// The ids of the other rooms of that port where the step can be done too.
+    pub also_rooms: Vec<String>,
 }
 
 /// What a step asks for.
@@ -79,6 +92,7 @@ enum StepKind {
     Sound,
     Mine,
     Trade,
+    Works,
     Other,
 }
 
@@ -95,6 +109,7 @@ impl StepKind {
                 "survey" => Self::Scan,
                 "surface_mine" => Self::Mine,
                 "market_purchase" | "market_sale" | "trade" => Self::Trade,
+                "works_order" => Self::Works,
                 _ => Self::Other,
             };
         }
@@ -635,363 +650,6 @@ pub fn tour_step(step: usize) -> String {
     format!("{step}/{}", GUIDED_TOUR_KEYS.len())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QuestMilestoneKind {
-    Accepted,
-    Checkpoint,
-    RecoverRig,
-    Ready,
-    Completed,
-    Abandoned,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct QuestMilestone {
-    pub kind: QuestMilestoneKind,
-    pub title: String,
-    pub detail: Option<String>,
-    pub step: Option<usize>,
-    pub tour_all_done: bool,
-    pub restartable: bool,
-}
-
-impl QuestMilestone {
-    #[must_use]
-    pub fn notice_text(&self) -> String {
-        let step_tag = self
-            .step
-            .map(|n| format!(" [Step {n}/{}]", GUIDED_TOUR_KEYS.len()))
-            .unwrap_or_default();
-        match self.kind {
-            QuestMilestoneKind::Accepted => format!("[QUEST]{step_tag} Accepted: {}", self.title),
-            QuestMilestoneKind::Checkpoint => {
-                let step = self.detail.as_deref().unwrap_or(&self.title);
-                format!("[QUEST]{step_tag} Objective Complete: {step}")
-            }
-            QuestMilestoneKind::RecoverRig => {
-                let cmd = self.detail.as_deref().unwrap_or(recover_rig_command(None));
-                format!(
-                    "[QUEST]{step_tag} Recover Rig First [!]: {} ({cmd})",
-                    self.title
-                )
-            }
-            QuestMilestoneKind::Ready => match self.detail.as_deref() {
-                Some(who) if !who.is_empty() => {
-                    format!(
-                        "[QUEST]{step_tag} Ready to turn in: {} -> {who}",
-                        self.title
-                    )
-                }
-                _ => format!("[QUEST]{step_tag} Ready to turn in: {}", self.title),
-            },
-            QuestMilestoneKind::Completed => {
-                if self.tour_all_done {
-                    format!(
-                        "[QUEST] ★ Corridor Captain ({}) — Guided Tour Complete: {} · Try +market/jobs",
-                        tour_step(GUIDED_TOUR_KEYS.len()),
-                        self.title
-                    )
-                } else if let Some(next_hint) = self.detail.as_deref().filter(|s| !s.is_empty()) {
-                    format!("[QUEST]{step_tag} Completed: {} · {next_hint}", self.title)
-                } else {
-                    format!("[QUEST]{step_tag} Completed: {}", self.title)
-                }
-            }
-            QuestMilestoneKind::Abandoned => {
-                if let Some(where_hint) = self.detail.as_deref().filter(|s| !s.is_empty()) {
-                    format!(
-                        "[QUEST]{step_tag} Abandoned (restart with {where_hint}): {}",
-                        self.title
-                    )
-                } else if self.restartable {
-                    format!(
-                        "[QUEST]{step_tag} Abandoned (restartable anytime): {}",
-                        self.title
-                    )
-                } else {
-                    format!("[QUEST]{step_tag} Abandoned: {}", self.title)
-                }
-            }
-        }
-    }
-}
-
-/// Tracks genuine post-hydration quest state transitions (accepted, checkpoint complete,
-/// ready to turn in, completed + mastery, abandoned) so initial login/reconnect
-/// keyframes never spam duplicate notices.
-#[derive(Clone, Debug, Default)]
-pub struct QuestMilestoneTracker {
-    hydrated: bool,
-    seen_active: HashSet<String>,
-    seen_active_meta: BTreeMap<String, (String, bool, String)>,
-    seen_recover_rig: HashSet<String>,
-    seen_ready: HashSet<String>,
-    seen_checkpoints: HashSet<String>,
-    seen_completed: HashSet<String>,
-    seen_tour_all_done: bool,
-}
-
-impl QuestMilestoneTracker {
-    pub fn reset(&mut self) {
-        self.hydrated = false;
-        self.seen_active.clear();
-        self.seen_active_meta.clear();
-        self.seen_recover_rig.clear();
-        self.seen_ready.clear();
-        self.seen_checkpoints.clear();
-        self.seen_completed.clear();
-        self.seen_tour_all_done = false;
-    }
-
-    pub fn observe(&mut self, snap: &QuestsSnapshot) -> Vec<QuestMilestone> {
-        self.observe_with_stowage(snap, None)
-    }
-
-    pub fn observe_with_stowage(
-        &mut self,
-        snap: &QuestsSnapshot,
-        stowage: Option<&QuestStowageTelemetry>,
-    ) -> Vec<QuestMilestone> {
-        let mut out = Vec::new();
-        let current_active_keys: HashSet<&str> =
-            snap.active.iter().map(|q| q.key.as_str()).collect();
-        let current_completed_keys: HashSet<&str> =
-            snap.completed.iter().map(|c| c.key.as_str()).collect();
-        let tour_all_done = snap.guided_tour_progress().is_some_and(|p| p.all_done);
-        let newly_mastered = tour_all_done && !self.seen_tour_all_done;
-        let step_of = |key: &str| {
-            GUIDED_TOUR_KEYS
-                .iter()
-                .position(|&k| k == key)
-                .map(|idx| idx + 1)
-        };
-        let needs_recovery = |q: &ActiveQuest| -> bool {
-            stowage
-                .and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st))
-                .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
-        };
-
-        if self.hydrated {
-            for q in &snap.active {
-                let was_active = self.seen_active.contains(&q.key);
-                let needs_rec = needs_recovery(q);
-                let is_ready = (q.ready_to_finish || q.can_finish_now) && !needs_rec;
-                let became_ready = is_ready && !self.seen_ready.contains(&q.key);
-                let became_recover = needs_rec && !self.seen_recover_rig.contains(&q.key);
-                let step = step_of(&q.key);
-                if !was_active {
-                    out.push(QuestMilestone {
-                        kind: QuestMilestoneKind::Accepted,
-                        title: q.title.clone(),
-                        detail: None,
-                        step,
-                        tour_all_done: false,
-                        restartable: false,
-                    });
-                } else if became_recover {
-                    out.push(QuestMilestone {
-                        kind: QuestMilestoneKind::RecoverRig,
-                        title: q.title.clone(),
-                        detail: Some(recover_rig_command(q.rig_out).to_string()),
-                        step,
-                        tour_all_done: false,
-                        restartable: false,
-                    });
-                } else if !became_ready {
-                    for cp in &q.checkpoints {
-                        if !(cp.checked || cp.live_ready) {
-                            continue;
-                        }
-                        let cp_id = if cp.id.is_empty() { &cp.title } else { &cp.id };
-                        let cp_key = format!("{}:{cp_id}", q.key);
-                        if !self.seen_checkpoints.contains(&cp_key) {
-                            out.push(QuestMilestone {
-                                kind: QuestMilestoneKind::Checkpoint,
-                                title: q.title.clone(),
-                                detail: Some(cp.title.clone()),
-                                step,
-                                tour_all_done: false,
-                                restartable: false,
-                            });
-                        }
-                    }
-                }
-                if became_ready {
-                    let turn_in_detail = if q.turn_in_name.is_empty() {
-                        None
-                    } else if q.next_room_name.is_empty() {
-                        Some(q.turn_in_name.clone())
-                    } else {
-                        Some(format!("{} ({})", q.turn_in_name, q.next_room_name))
-                    };
-                    out.push(QuestMilestone {
-                        kind: QuestMilestoneKind::Ready,
-                        title: q.title.clone(),
-                        detail: turn_in_detail,
-                        step,
-                        tour_all_done: false,
-                        restartable: false,
-                    });
-                }
-            }
-            for (prev_key, (prev_title, prev_restartable, prev_giver)) in &self.seen_active_meta {
-                if !current_active_keys.contains(prev_key.as_str())
-                    && !current_completed_keys.contains(prev_key.as_str())
-                {
-                    let guided_meta = GUIDED_TOUR_ROADMAP_META
-                        .iter()
-                        .find(|m| m.0 == prev_key.as_str());
-                    let restartable = *prev_restartable || guided_meta.is_some();
-                    let restart_detail = if !restartable {
-                        None
-                    } else if let Some(meta) = guided_meta {
-                        Some(format!("{} in {}", meta.2, meta.4))
-                    } else if !prev_giver.is_empty() {
-                        Some(prev_giver.clone())
-                    } else {
-                        None
-                    };
-                    out.push(QuestMilestone {
-                        kind: QuestMilestoneKind::Abandoned,
-                        title: prev_title.clone(),
-                        detail: restart_detail,
-                        step: step_of(prev_key),
-                        tour_all_done: false,
-                        restartable,
-                    });
-                }
-            }
-            for c in &snap.completed {
-                if !self.seen_completed.contains(&c.key) {
-                    let is_mastery = newly_mastered && GUIDED_TOUR_KEYS.contains(&c.key.as_str());
-                    let next_detail = if is_mastery {
-                        None
-                    } else {
-                        GUIDED_TOUR_KEYS
-                            .iter()
-                            .position(|&k| k == c.key.as_str())
-                            .and_then(|idx| {
-                                let next_meta = GUIDED_TOUR_ROADMAP_META.get(idx + 1)?;
-                                if snap.tour_step_done(next_meta.0)
-                                    || current_active_keys.contains(next_meta.0)
-                                {
-                                    return None;
-                                }
-                                let next_step = idx + 2;
-                                let offered_here =
-                                    snap.available.iter().any(|av| av.key == next_meta.0);
-                                Some(if offered_here {
-                                    format!(
-                                        "Next ({next_step}/{}): Speak with {} here",
-                                        GUIDED_TOUR_KEYS.len(),
-                                        next_meta.2
-                                    )
-                                } else {
-                                    format!(
-                                        "Next ({next_step}/{}): {} in {}",
-                                        GUIDED_TOUR_KEYS.len(),
-                                        next_meta.2,
-                                        next_meta.4
-                                    )
-                                })
-                            })
-                    };
-                    out.push(QuestMilestone {
-                        kind: QuestMilestoneKind::Completed,
-                        title: c.title.clone(),
-                        detail: next_detail,
-                        step: step_of(&c.key),
-                        tour_all_done: is_mastery,
-                        restartable: false,
-                    });
-                }
-            }
-        }
-        self.hydrated = true;
-        self.seen_active.clear();
-        self.seen_active_meta.clear();
-        self.seen_recover_rig.clear();
-        self.seen_ready.clear();
-        self.seen_checkpoints.clear();
-        for q in &snap.active {
-            self.seen_active.insert(q.key.clone());
-            self.seen_active_meta.insert(
-                q.key.clone(),
-                (q.title.clone(), q.allow_restart, q.giver_name.clone()),
-            );
-            let needs_rec = needs_recovery(q);
-            if needs_rec {
-                self.seen_recover_rig.insert(q.key.clone());
-            } else if q.ready_to_finish || q.can_finish_now {
-                self.seen_ready.insert(q.key.clone());
-            }
-            for cp in &q.checkpoints {
-                if cp.checked || cp.live_ready {
-                    let cp_id = if cp.id.is_empty() { &cp.title } else { &cp.id };
-                    self.seen_checkpoints.insert(format!("{}:{cp_id}", q.key));
-                }
-            }
-        }
-        self.seen_completed.clear();
-        for c in &snap.completed {
-            self.seen_completed.insert(c.key.clone());
-        }
-        self.seen_tour_all_done = tour_all_done;
-        out
-    }
-
-    /// Re-evaluates deferred Step 4 readiness when live ship stowage updates (e.g. after
-    /// the recover command puts `1t carbon_ore` into the hold), firing the deferred `Ready`
-    /// milestone immediately without waiting for another quest keyframe.
-    pub fn observe_stowage(
-        &mut self,
-        snap: &QuestsSnapshot,
-        stowage: Option<&QuestStowageTelemetry>,
-    ) -> Vec<QuestMilestone> {
-        let mut out = Vec::new();
-        let Some(st) = stowage else {
-            return out;
-        };
-        if !self.hydrated || snap.active.is_empty() {
-            return out;
-        }
-        let step_of = |key: &str| {
-            GUIDED_TOUR_KEYS
-                .iter()
-                .position(|&k| k == key)
-                .map(|idx| idx + 1)
-        };
-        for q in &snap.active {
-            let needs_rec = QuestsSnapshot::hold_readiness_line_for(q, st)
-                .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
-            if needs_rec {
-                self.seen_recover_rig.insert(q.key.clone());
-            } else {
-                self.seen_recover_rig.remove(&q.key);
-                if (q.ready_to_finish || q.can_finish_now) && !self.seen_ready.contains(&q.key) {
-                    self.seen_ready.insert(q.key.clone());
-                    let turn_in_detail = if q.turn_in_name.is_empty() {
-                        None
-                    } else if q.next_room_name.is_empty() {
-                        Some(q.turn_in_name.clone())
-                    } else {
-                        Some(format!("{} ({})", q.turn_in_name, q.next_room_name))
-                    };
-                    out.push(QuestMilestone {
-                        kind: QuestMilestoneKind::Ready,
-                        title: q.title.clone(),
-                        detail: turn_in_detail,
-                        step: step_of(&q.key),
-                        tour_all_done: false,
-                        restartable: false,
-                    });
-                }
-            }
-        }
-        out
-    }
-}
-
 const KNOWN_TRADE_COMMODITIES: [(&str, &[&str]); 10] = [
     (
         "industrial_parts",
@@ -1029,6 +687,8 @@ pub(super) const NO_RIG: &str =
 /// The commands that show the terms of the license, and of the lease of a rig. Each is paid with `go`.
 pub const LICENSE_COMMAND: &str = "+license/buy";
 pub const LEASE_COMMAND: &str = "+tv/lease";
+/// The works, whose desk the key of a quest opens.
+pub const WORKS_COMMAND: &str = "+works";
 
 /// The name of a port by its venue word.
 #[must_use]
@@ -1311,6 +971,10 @@ impl QuestsSnapshot {
                 if cp.checked || cp.live_ready {
                     continue;
                 }
+                // What comes after an order at the works needs what it makes.
+                if StepKind::of(Some(cp), "") == StepKind::Works {
+                    break;
+                }
                 let id_low = cp.id.to_ascii_lowercase();
                 let title_low = cp.title.to_ascii_lowercase();
                 let instr_low = cp.instructions.to_ascii_lowercase();
@@ -1348,7 +1012,12 @@ impl QuestsSnapshot {
                     || title_low.contains("deliver ")
                     || title_low.contains("haul ")
                     || instr_low.contains("+market/sell");
-                let wants_buy = kind.map_or(wants_buy, |kind| kind != "market_sale");
+                // A trade that has begun to sell has bought all of it.
+                let agreed = cp.progress.as_ref().map_or(0, StepProgress::agreed);
+                let sells = cp.counts_sales();
+                let is_selling = sells && agreed > 0;
+                let is_paying = cp.is_settling();
+                let wants_buy = kind.map_or(wants_buy, |kind| kind != "market_sale") && !is_selling;
                 let wants_sell = kind.map_or(wants_sell, |kind| kind != "market_purchase");
                 if !wants_buy && !wants_sell {
                     continue;
@@ -1367,6 +1036,18 @@ impl QuestsSnapshot {
                     .or_else(|| extract_leading_positive_i64(&cp.title))
                     .or_else(|| extract_leading_positive_i64(&cp.instructions))
                     .unwrap_or(1);
+                // What is bought and settled is aboard, and the hold counts it. What still settles is not to be
+                // bought again.
+                let covered = match &cp.progress {
+                    _ if is_selling => agreed,
+                    Some(progress) if is_paying => progress.pending,
+                    _ => 0,
+                };
+                let is_covered = is_paying && agreed >= target_quantity;
+                let target_quantity = target_quantity - covered;
+                if target_quantity <= 0 || is_covered {
+                    continue;
+                }
                 out.push(QuestTradeNeed {
                     quest_title: q.title.clone(),
                     checkpoint_title: cp.title.clone(),
@@ -1374,7 +1055,10 @@ impl QuestsSnapshot {
                     target_quantity,
                     wants_buy,
                     wants_sell,
-                    buy_step_missing: kind == Some("trade") && !has_buy_step,
+                    // Once the server counts the sales, it has counted the purchase.
+                    buy_step_missing: kind == Some("trade")
+                        && !has_buy_step
+                        && !(sells && cp.progress.is_some()),
                     room_entry: cp.room_entry.clone(),
                     room_name: cp.room_name.clone(),
                 });
@@ -1397,6 +1081,9 @@ impl QuestsSnapshot {
         tracked_key: Option<&str>,
     ) -> Option<QuestDestinationHint> {
         for q in self.ordered_active(tracked_key) {
+            if q.is_settling() {
+                return None;
+            }
             if let Some(mining) = Self::mining_of(q)
                 && !mining.ground_work_done()
             {
@@ -1416,6 +1103,14 @@ impl QuestsSnapshot {
                     continue;
                 }
                 has_pending_cp = true;
+                if StepKind::of(Some(cp), "") == StepKind::Works {
+                    let port = cp.objective.as_ref().map_or("", |it| it.market.as_str());
+                    return Some(QuestDestinationHint {
+                        quest_title: q.title.clone(),
+                        port_id: port.to_owned(),
+                        port_label: port_label(port).unwrap_or(port).to_owned(),
+                    });
+                }
                 let combined = format!("{} {}", cp.instructions, cp.title).to_ascii_lowercase();
                 for prefix in ["+ship/plan ", "+ship/order depart ", "+ship/undock "] {
                     if let Some(pos) = combined.find(prefix) {
@@ -1591,6 +1286,9 @@ impl QuestsSnapshot {
         port: Option<&str>,
     ) -> Option<(String, bool)> {
         if let Some(q) = self.ordered_active(tracked_key).into_iter().next() {
+            if q.is_settling() {
+                return None;
+            }
             let is_turn_in = q.ready_to_finish || q.can_finish_now;
             if let Some(room) = stowage.and_then(|st| Self::sale_room(q, st, port)) {
                 return Some((room, false));
@@ -1750,6 +1448,10 @@ impl QuestsSnapshot {
             .and_then(|s| s.surface_mining_status(tracked_key));
         if let Some(pad) = mining.as_ref().and_then(|it| it.pad.as_ref()) {
             return Some(if pad.home { "bridge" } else { "bay" });
+        }
+        let quest = tracked_snap.as_ref().and_then(|s| s.active.first());
+        if quest.is_some_and(ActiveQuest::is_settling) {
+            return None;
         }
         let docked_station = if settled_pad {
             None
@@ -2150,6 +1852,9 @@ impl QuestsSnapshot {
             .checkpoints
             .iter()
             .find(|cp| !cp.checked && !cp.live_ready);
+        if q.is_settling() {
+            return None;
+        }
         let kind = StepKind::of(pending, &q.next_step);
         if kind == StepKind::Refit {
             if let Some(st) = stowage {
@@ -2176,6 +1881,7 @@ impl QuestsSnapshot {
             StepKind::Enroll => return act("Enroll Co-op", "+coop/enroll "),
             StepKind::License => return act("Buy License", LICENSE_COMMAND),
             StepKind::Rig => return act("Lease Rig", LEASE_COMMAND),
+            StepKind::Works => return Self::works_action(q, current_port),
             _ => {}
         }
         if let Some(st) = stowage
@@ -2501,7 +2207,7 @@ impl QuestsSnapshot {
         if let Some(dest) = single.active_destination_port(Some(&q.key)) {
             let is_surface_mining = single.surface_mining_status(Some(&q.key)).is_some();
             let needs = single.active_trade_needs(Some(&q.key));
-            let wants_sell = needs.iter().any(|n| n.wants_sell);
+            let wants_sell = needs.iter().any(|n| n.wants_sell) || q.works_step().is_some();
             let at_dest = current_port
                 .and_then(Self::normalize_origin_restock_port)
                 .is_some_and(|p| p == dest.port_id);
@@ -2554,6 +2260,28 @@ impl QuestsSnapshot {
     /// that the server has recorded.
     #[must_use]
     pub fn checkpoint_live_badge(
+        cp: &QuestCheckpoint,
+        st: &QuestStowageTelemetry,
+        port: Option<&str>,
+    ) -> Option<(String, Color)> {
+        let aboard = Self::aboard_badge(cp, st, port);
+        let Some(count) = cp.progress_words() else {
+            return aboard;
+        };
+        // The server's count goes before what is aboard, for goods aboard may not count. Before the first
+        // sale the hold says more.
+        let aboard = aboard.filter(|_| cp.counts_sales() && !cp.is_settling());
+        let have = cp.progress.as_ref().map_or(0, |it| it.have);
+        let text = match aboard {
+            Some(aboard) if have == 0 => return Some(aboard),
+            Some((aboard, _)) if aboard == SELL_HERE => format!("[{count}] {aboard}"),
+            _ => format!("[{count}]"),
+        };
+        Some((text, Color::Yellow))
+    }
+
+    /// What is aboard for a step.
+    fn aboard_badge(
         cp: &QuestCheckpoint,
         st: &QuestStowageTelemetry,
         port: Option<&str>,
@@ -2627,10 +2355,10 @@ impl QuestsSnapshot {
             }
         };
         if have >= target {
-            let lbl = match (need.wants_buy && need.wants_sell, need.is_sold_at(port)) {
-                (false, _) => "[STOWED]",
-                (true, true) => "[SELL HERE]",
-                (true, false) => "[LOADED -> SAIL]",
+            let lbl = match (need.is_sold_at(port), need.wants_buy && need.wants_sell) {
+                (true, _) => SELL_HERE,
+                (false, true) => "[LOADED -> SAIL]",
+                (false, false) => "[STOWED]",
             };
             Some((lbl.to_string(), Color::Yellow))
         } else if have > 0 {
@@ -2856,6 +2584,8 @@ fn parse_markers_value(raw: Option<&Value>) -> Vec<QuestMarker> {
     out
 }
 
+const SELL_HERE: &str = "[SELL HERE]";
+
 fn parse_checkpoints(raw: Option<&Value>) -> Vec<QuestCheckpoint> {
     let Some(arr) = raw.and_then(Value::as_array) else {
         return Vec::new();
@@ -2877,8 +2607,17 @@ fn parse_checkpoints(raw: Option<&Value>) -> Vec<QuestCheckpoint> {
                     mode: str_field(it, "mode"),
                     commodity: normalize_good_slug(&str_field(it, "commodity")),
                     quantity: it.get("quantity").and_then(Value::as_i64).unwrap_or(0),
+                    market: str_field(it, "market"),
+                    recipe: str_field(it, "recipe"),
                 })
                 .filter(|it| !it.kind.is_empty()),
+            progress: StepProgress::read(&cp["progress"]),
+            also_rooms: cp["also_rooms"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|room| room.as_str().map(clean))
+                .collect(),
         })
         .collect()
 }
@@ -2985,6 +2724,7 @@ pub fn parse_frame(data: &Value) -> QuestsSnapshot {
                     if key.is_empty() {
                         return None;
                     }
+                    let checkpoints = parse_checkpoints(item.get("checkpoints"));
                     Some(ActiveQuest {
                         key,
                         title: str_field(item, "title"),
@@ -2996,7 +2736,7 @@ pub fn parse_frame(data: &Value) -> QuestsSnapshot {
                         turn_in_here: bool_field(item, "turn_in_here"),
                         allow_restart: bool_field(item, "allow_restart"),
                         ready_to_finish: bool_field(item, "ready_to_finish"),
-                        next_step: str_field(item, "next_step"),
+                        next_step: progress::next_step(str_field(item, "next_step"), &checkpoints),
                         next_room_entry: str_field(item, "next_room_entry"),
                         next_room_name: str_field(item, "next_room_name"),
                         can_check_now: bool_field(item, "can_check_now"),
@@ -3006,7 +2746,7 @@ pub fn parse_frame(data: &Value) -> QuestsSnapshot {
                         check_cmd: str_field(item, "check_cmd"),
                         finish_cmd: str_field(item, "finish_cmd"),
                         abandon_cmd: str_field(item, "abandon_cmd"),
-                        checkpoints: parse_checkpoints(item.get("checkpoints")),
+                        checkpoints,
                     })
                 })
                 .collect()
@@ -3141,7 +2881,7 @@ impl QuestOverlayState {
                 .or_else(|| {
                     snap.active
                         .iter()
-                        .position(|q| q.can_check_now || q.ready_to_finish)
+                        .position(|q| q.can_check_now || q.is_done())
                 })
                 .or_else(|| {
                     self.tracked_key
@@ -3296,7 +3036,9 @@ impl QuestOverlayState {
         let is_active = |snap: &QuestsSnapshot, key: &str| snap.active.iter().any(|q| q.key == key);
         let mut offers = before.available.iter();
         let accepted = offers.find(|o| is_active(snap, &o.key) && !is_active(before, &o.key));
-        if let Some(offer) = accepted {
+        // But a side quest does not take the tracker from a step of the tour.
+        let is_on_tour = !moved && self.tour_key.is_some() && self.tour_key == self.tracked_key;
+        if let Some(offer) = accepted.filter(|_| !is_on_tour) {
             self.tracked_key = Some(offer.key.clone());
         } else if moved || !still_active {
             self.tracked_key = snap.default_tracked_key().map(ToOwned::to_owned);
@@ -3496,12 +3238,8 @@ fn ready_here_line(
     tracked: &str,
     stowage: Option<&QuestStowageTelemetry>,
 ) -> Option<Line<'static>> {
-    let recovers = |q: &ActiveQuest| {
-        stowage
-            .and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st))
-            .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
-    };
-    let ready = |q: &&ActiveQuest| q.key != tracked && q.can_finish_now && !recovers(q);
+    let ready =
+        |q: &&ActiveQuest| q.key != tracked && q.can_finish_now && !progress::recovers(q, stowage);
     let ready: Vec<_> = snap.active.iter().filter(ready).collect();
     let text = match ready.as_slice() {
         [] => return None,
@@ -3573,6 +3311,9 @@ pub fn render_quest_tracker_lines_full(
 
     if let Some(q) = tracked {
         lines.extend(next_step_line(q));
+        // The rail cuts its last lines, and a quest that is done is not to be missed.
+        lines.extend(ready_here_line(snap, &q.key, stowage));
+        lines.extend(progress::ready_to_hand_in_line(snap, tracked_key, stowage));
         let step_badge = guided_step_badge(&q.key);
         let hold_info = stowage.and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
         let needs_rig_recovery = hold_info
@@ -3672,7 +3413,6 @@ pub fn render_quest_tracker_lines_full(
                 Span::styled(route_text, Style::default().fg(route_col)),
             ]));
         }
-        lines.extend(ready_here_line(snap, &q.key, stowage));
         if let Some(offers) = offers_here_line(snap, tracked_key) {
             // The rail cuts its last lines, and the next step of the tour is not to be missed.
             let is_tour = snap
@@ -3729,6 +3469,7 @@ pub fn render_quest_tracker_lines_full(
         .filter(|_| snap.next_guided_offer().is_none())
     {
         lines.extend(ready_here_line(snap, "", stowage));
+        lines.extend(progress::ready_to_hand_in_line(snap, tracked_key, stowage));
         if let Some(ref t) = tour {
             lines.push(Line::from(Span::styled(
                 format!("Tour {} {}/{}", t.progress_bar(), t.completed, t.total),
@@ -3763,6 +3504,7 @@ pub fn render_quest_tracker_lines_full(
         )));
     } else if let Some(next) = snap.next_guided_offer() {
         lines.extend(ready_here_line(snap, "", stowage));
+        lines.extend(progress::ready_to_hand_in_line(snap, tracked_key, stowage));
         if let Some(ref t) = tour {
             lines.push(Line::from(Span::styled(
                 format!("Tour {} {}/{}", t.progress_bar(), t.completed, t.total),

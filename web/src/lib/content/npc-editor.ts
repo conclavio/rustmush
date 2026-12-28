@@ -112,6 +112,12 @@ export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
+/** Every quest that a prerequisite names, however it does so. */
+export function namedQuests(prerequisite: unknown): string[] {
+  if (typeof prerequisite === "string") return prerequisite.includes("quest.") ? [prerequisite] : [];
+  return prerequisite && typeof prerequisite === "object" ? Object.values(prerequisite).flatMap(namedQuests) : [];
+}
+
 /** Every pack that the people and quests of `entries` name. */
 function neededPacks(entries: Record<string, unknown>): Set<string> {
   const needed = new Set<string>();
@@ -125,8 +131,10 @@ function neededPacks(entries: Record<string, unknown>): Set<string> {
     if (entry.kind !== "quest") continue;
     need(def.npc_pack);
     need(def.turn_in_npc_pack);
-    const quest = asRecord(asRecord(def.prerequisite).completed).quest;
-    if (typeof quest === "string" && quest.includes("/")) need(quest.split("/")[0]);
+    // Only a quest that must be completed binds its pack, as in the server's own rule. `any_of` and
+    // `not_completed` do not: two packs may name each other's quests so, and neither can load first.
+    const after = asRecord(asRecord(def.prerequisite).completed).quest;
+    if (typeof after === "string" && after.includes("/")) need(after.split("/")[0]);
     for (const step of Array.isArray(def.checkpoints) ? def.checkpoints : []) {
       need(asRecord(step).room_pack);
       need(asRecord(asRecord(step).objective).npc_pack);

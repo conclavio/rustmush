@@ -1328,7 +1328,7 @@ namespace TacSim.World
         private string _chartAskedFor = string.Empty;
 
         /// <summary>The port where the ship is docked, or else the port here.</summary>
-        private string PlanningPort => VenueNamed(!string.IsNullOrEmpty(ShipDockedPort) ? ShipDockedPort : ActiveVenue, out _);
+        public string PlanningPort => VenueNamed(!string.IsNullOrEmpty(ShipDockedPort) ? ShipDockedPort : ActiveVenue, out _);
 
         /// <summary>
         /// Whether this port clears a ship for `venue`, as the sky chart says. It says nothing while it is of another port.

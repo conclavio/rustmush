@@ -2802,6 +2802,7 @@ pub(crate) fn put_works(ctx: &mut Ctx<'_>, contract: &crate::port::works::WorksC
         );
     }
     crate::port_industry_feed::order_changed(ctx.w, contract);
+    crate::quest::panel::own_business_changed(ctx.w, contract.requester);
     let value = match serde_json::to_value(contract) {
         Ok(value) => value,
         Err(error) => {

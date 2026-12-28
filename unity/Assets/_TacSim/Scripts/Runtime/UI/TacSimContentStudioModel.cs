@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using System.Text;
 using TacSim.Core;
@@ -1557,6 +1558,8 @@ namespace TacSim.UI
         public string NpcPack = "neighborhood.ceres_freeport";
         public string Npc = "npc.akintola";
         public string Mode = "scan";
+        public string Recipe = "metals";
+        public int Runs = 1;
     }
 
     public sealed class StudioQuestCheckpoint
@@ -1578,8 +1581,22 @@ namespace TacSim.UI
         public string TurnInNpc = string.Empty;
         public string TurnInNpcPack = string.Empty;
         public string TurnInDestination = string.Empty;
-        public string PrerequisiteKind = "open"; // "open" | "completed" | "paid_passage"
+        /// <summary>`open`, `completed`, `paid_passage`, or a kind that this editor only shows and keeps as it is: `any_of`, `not_completed`.</summary>
+        public string PrerequisiteKind = "open";
+        /// <summary>The quest that it names, or all of them with a comma between.</summary>
         public string PrerequisiteQuest = string.Empty;
+        /// <summary>The whole prerequisite of such another kind, as the document has it.</summary>
+        internal JsonNode OtherPrerequisite;
+
+        /// <summary>The quests that the prerequisite names. An empty name is one that is missing.</summary>
+        internal string[] NamedQuests =>
+            PrerequisiteKind == "open" || PrerequisiteKind == "paid_passage"
+                ? Array.Empty<string>()
+                : Array.ConvertAll((PrerequisiteQuest ?? string.Empty).Split(','), name => name.Trim());
+
+        /// <summary>The quests after which this one opens: the one, or any of them.</summary>
+        internal IEnumerable<string> OpensAfter =>
+            PrerequisiteKind == "completed" || PrerequisiteKind == "any_of" ? NamedQuests.Where(name => name.Length > 0) : Array.Empty<string>();
         public string ChoiceGroup = string.Empty;
         public string ChoicePath = string.Empty;
         public string Category = string.Empty;
@@ -1702,6 +1719,7 @@ namespace TacSim.UI
             "trade",
             "market_purchase",
             "market_sale",
+            "works_order",
             "ship_refit",
             "surface_mine",
             "passenger",
@@ -2510,6 +2528,7 @@ namespace TacSim.UI
                 TurnInDestination = source.TurnInDestination,
                 PrerequisiteKind = source.PrerequisiteKind,
                 PrerequisiteQuest = source.PrerequisiteQuest,
+                OtherPrerequisite = source.OtherPrerequisite,
                 ChoiceGroup = source.ChoiceGroup,
                 ChoicePath = source.ChoicePath,
                 Category = source.Category,
@@ -2543,6 +2562,8 @@ namespace TacSim.UI
                         NpcPack = cp.Objective.NpcPack,
                         Npc = cp.Objective.Npc,
                         Mode = cp.Objective.Mode,
+                        Recipe = cp.Objective.Recipe,
+                        Runs = cp.Objective.Runs,
                     },
                 });
             }
@@ -2967,6 +2988,7 @@ namespace TacSim.UI
 
                 string prereqKind = "open";
                 string prereqQuest = string.Empty;
+                JsonNode otherPrereq = null;
                 var prereq = def["prerequisite"];
                 // The server's default is the paid passage, so a quest without the field has that gate.
                 if (!def.ContainsKey("prerequisite") || string.Equals(prereq.AsString(), "paid_passage", StringComparison.Ordinal))
@@ -2982,6 +3004,12 @@ namespace TacSim.UI
                         prereqQuest = q;
                     }
                 }
+                else if (prereq.IsObject)
+                {
+                    otherPrereq = prereq;
+                    prereqKind = prereq.AsObject().Keys.FirstOrDefault() ?? "open";
+                    prereqQuest = string.Join(", ", QuestsIn(prereq));
+                }
 
                 var choice = def["choice"];
                 var model = new StudioQuestModel
@@ -2994,6 +3022,7 @@ namespace TacSim.UI
                     TurnInDestination = def.Str("turn_in_destination", string.Empty),
                     PrerequisiteKind = prereqKind,
                     PrerequisiteQuest = prereqQuest,
+                    OtherPrerequisite = otherPrereq,
                     ChoiceGroup = choice.IsObject ? choice.Str("group", string.Empty) : string.Empty,
                     ChoicePath = choice.IsObject ? choice.Str("path", string.Empty) : string.Empty,
                     Category = def.Str("category", string.Empty),
@@ -3025,6 +3054,8 @@ namespace TacSim.UI
                             NpcPack = objNode.IsObject ? objNode.Str("npc_pack", "neighborhood.ceres_freeport") : "neighborhood.ceres_freeport",
                             Npc = objNode.IsObject ? objNode.Str("npc", "npc.akintola") : "npc.akintola",
                             Mode = objNode.IsObject && string.Equals(objNode.Str("mode", "scan"), "sound", StringComparison.Ordinal) ? "sound" : "scan",
+                            Recipe = objNode.IsObject ? objNode.Str("recipe", "metals") : "metals",
+                            Runs = objNode.IsObject ? objNode.Int("runs", 1) : 1,
                         };
                         model.Checkpoints.Add(new StudioQuestCheckpoint
                         {
@@ -3043,6 +3074,13 @@ namespace TacSim.UI
             return result;
         }
 
+        /// <summary>Every quest that a prerequisite names, however it does so.</summary>
+        private static IEnumerable<string> QuestsIn(JsonNode node)
+        {
+            if (node.Kind == JsonKind.String) return node.AsString().Contains("quest.") ? new[] { node.AsString() } : Array.Empty<string>();
+            return node.IsObject ? node.AsObject().Values.SelectMany(QuestsIn) : node.AsArray()?.SelectMany(QuestsIn) ?? Array.Empty<string>();
+        }
+
         public static List<StudioQuestDagEdge> BuildQuestDagEdges(string packId, IReadOnlyList<StudioQuestModel> quests)
         {
             var edges = new List<StudioQuestDagEdge>();
@@ -3051,10 +3089,8 @@ namespace TacSim.UI
             for (int i = 0; i < quests.Count; i++)
             {
                 var q = quests[i];
-                if (string.Equals(q.PrerequisiteKind, "completed", StringComparison.Ordinal) &&
-                    !string.IsNullOrWhiteSpace(q.PrerequisiteQuest))
+                foreach (string src in q.OpensAfter)
                 {
-                    string src = q.PrerequisiteQuest.Trim();
                     bool crossPack = src.Contains("/") && !src.StartsWith(prefix, StringComparison.Ordinal);
                     edges.Add(new StudioQuestDagEdge
                     {
@@ -3089,6 +3125,10 @@ namespace TacSim.UI
                 comp["quest"] = JsonNode.FromString(quest.PrerequisiteQuest.Trim());
                 pre["completed"] = comp;
                 def["prerequisite"] = pre;
+            }
+            else if (quest.OtherPrerequisite != null && quest.PrerequisiteKind != "open" && quest.PrerequisiteKind != "completed" && quest.PrerequisiteKind != "paid_passage")
+            {
+                def["prerequisite"] = quest.OtherPrerequisite.Clone();
             }
             else if (!string.Equals(quest.PrerequisiteKind, "paid_passage", StringComparison.Ordinal))
             {
@@ -3185,6 +3225,11 @@ namespace TacSim.UI
                     node["market"] = JsonNode.FromString(string.IsNullOrEmpty(obj.Market) ? "ceres" : obj.Market);
                     node["commodity"] = JsonNode.FromString(obj.Commodity ?? "provisions");
                     node["quantity"] = JsonNode.FromLong(Math.Max(1, obj.Quantity));
+                    break;
+                case "works_order":
+                    node["market"] = JsonNode.FromString(string.IsNullOrEmpty(obj.Market) ? "ceres" : obj.Market);
+                    node["recipe"] = JsonNode.FromString(obj.Recipe ?? "metals");
+                    node["runs"] = JsonNode.FromLong(Math.Max(1, obj.Runs));
                     break;
                 case "ship_refit":
                     node["unit"] = JsonNode.FromString(string.IsNullOrEmpty(obj.Unit) ? "tacsim.unit.dray_p" : obj.Unit);

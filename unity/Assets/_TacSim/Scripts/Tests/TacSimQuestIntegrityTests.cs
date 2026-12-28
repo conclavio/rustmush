@@ -147,6 +147,52 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AnOrderAtTheWorks_IsWrittenBackAndChecked()
+        {
+            var doc = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.quests.sample""},""entries"":{""quest.milling"":{""kind"":""quest"",""def"":{""npc"":""npc.akintola"",""title"":""Mill"",""prerequisite"":""open"",
+                ""checkpoints"":[{""id"":""mill"",""title"":""Mill"",""room_pack"":""neighborhood.ceres_freeport"",""room_entry"":""room.c08_chandlery"",""instructions"":""Order."",
+                    ""objective"":{""kind"":""works_order"",""market"":""ceres"",""recipe"":""metals"",""runs"":5}}]}}}}");
+            var quest = TacSimContentStudioModel.ExtractQuestModels(doc)[0];
+            CollectionAssert.Contains(TacSimContentStudioModel.ValidObjectiveKinds, quest.Checkpoints[0].Objective.Kind);
+            bool Finds(string code) => TacSimQuestIntegrityModel.AuditPack(new List<StudioQuestModel> { quest }, null, "tacsim.quests.sample").Findings.Exists(found => found.Code == code);
+            Assert.IsFalse(Finds("UNKNOWN_WORKS_RECIPE") || Finds("INVALID_WORKS_RUNS"));
+            quest.Checkpoints[0].Objective.Runs = 4;
+            quest.Checkpoints[0].Objective.Recipe = "structural_alloys";
+            var written = TacSimContentStudioModel.ApplyQuestModelToDoc(doc, quest)["entries"]["quest.milling"]["def"]["checkpoints"][0]["objective"];
+            Assert.AreEqual(("works_order", "ceres", "structural_alloys", 4), (written.Str("kind"), written.Str("market"), written.Str("recipe"), written.Int("runs")));
+            quest.Checkpoints[0].Objective.Recipe = "no_such_recipe";
+            quest.Checkpoints[0].Objective.Runs = 0;
+            Assert.IsTrue(Finds("UNKNOWN_WORKS_RECIPE") && Finds("INVALID_WORKS_RUNS"));
+        }
+
+        /// <summary>The editor has no form for these kinds. It shows them, checks the quests that they name, and never writes over them.</summary>
+        [TestCase(@"{""any_of"":{""quests"":[""tacsim.quests.sample/quest.first"",""tacsim.quests.tour/quest.mining""]}}", "any_of")]
+        [TestCase(@"{""not_completed"":{""quest"":""tacsim.quests.sample/quest.first""}}", "not_completed")]
+        public void APrerequisiteOfAnotherKind_IsKeptAndChecked(string prerequisite, string kind)
+        {
+            var doc = JsonNode.Parse($@"{{""manifest"":{{""id"":""tacsim.quests.sample""}},""entries"":{{""quest.next"":{{""kind"":""quest"",""def"":{{""npc"":""npc.akintola"",""title"":""Next"",""prerequisite"":{prerequisite},""checkpoints"":[]}}}}}}}}");
+            var quest = TacSimContentStudioModel.ExtractQuestModels(doc)[0];
+            Assert.AreEqual(kind, quest.PrerequisiteKind);
+            StringAssert.StartsWith("tacsim.quests.sample/quest.first", quest.PrerequisiteQuest);
+            quest.Title = "Another title";
+            JsonNode Written(StudioQuestModel model) => TacSimContentStudioModel.ApplyQuestModelToDoc(doc, model)["entries"]["quest.next"]["def"];
+            Assert.AreEqual(("Another title", prerequisite), (Written(quest).Str("title"), Written(quest)["prerequisite"].ToJson()));
+
+            var findings = TacSimQuestIntegrityModel.AuditPack(new List<StudioQuestModel> { quest }, null, "tacsim.quests.sample").Findings;
+            Assert.AreEqual(1, findings.FindAll(found => found.Code == "MISSING_PREREQUISITE_QUEST").Count);
+            // It opens after either of two quests, and after none of those that must not be done.
+            int after = kind == "any_of" ? 2 : 0;
+            var both = new List<StudioQuestModel> { quest, new StudioQuestModel { EntryId = "quest.first" } };
+            Assert.AreEqual(after, TacSimContentStudioModel.BuildQuestDagEdges("tacsim.quests.sample", both).Count);
+            Assert.AreEqual(after, TacSimQuestNpcGraphModel.BuildQuestDagLayout("tacsim.quests.sample", both, null).Edges.Count);
+            var ready = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(both, null, "tacsim.quests.sample");
+            Assert.AreEqual((1, after / 2), (ready.RootQuestCount, ready.ChainedQuestCount));
+
+            quest.PrerequisiteKind = "open";
+            Assert.AreEqual("open", Written(quest).Str("prerequisite"));
+        }
+
+        [Test]
         public void NpcDialogueSim_AttachesSharedLorePoolsAndHonorsExtraTierBudget()
         {
             var npc = new StudioNpcModel

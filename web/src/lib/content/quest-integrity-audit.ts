@@ -1,9 +1,12 @@
 // Quest pack audit: choice groups, room details, commodity links, and the mends for
 // the few faults that have one right answer. The scores here are advice; the server judges a pack.
 import type { JsonValue } from "../proto";
+import { WORKS_RECIPES } from "../tacsim/reference";
 import type { CatalogData } from "./store";
 import {
   extractQuestModels,
+  opensAfter,
+  prerequisiteQuests,
   QUEST_BOUNDS,
   type QuestEditorModel,
   utf8ByteLength,
@@ -135,14 +138,13 @@ export function auditQuestPack(
         message: `Turn-in NPC '${q.turnInNpc}' was not found in catalog cast.`,
       });
     }
-    if (q.prerequisiteKind === "completed") {
-      const pre = q.prerequisiteQuest.trim();
+    for (const pre of prerequisiteQuests(q)) {
       if (!pre) {
         findings.push({
           severity: "error",
           code: "EMPTY_PREREQUISITE_QUEST",
           questId: q.entryId,
-          message: `Quest '${q.title}' has prerequisite kind 'completed' with no target quest.`,
+          message: `Quest '${q.title}' has prerequisite kind '${q.prerequisiteKind}' with no target quest.`,
         });
       } else {
         const slashIdx = pre.indexOf("/");
@@ -183,7 +185,7 @@ export function auditQuestPack(
               questId: q.entryId,
               message: `Quest '${q.entryId}' requires missing intra-pack prerequisite '${pre}'.`,
             });
-          } else if (localTarget && localQuestIds.has(localTarget)) {
+          } else if (q.prerequisiteKind === "completed" && localTarget && localQuestIds.has(localTarget)) {
             localPrereqParent.set(q.entryId, localTarget);
           }
         }
@@ -355,6 +357,27 @@ export function auditQuestPack(
             questId: q.entryId,
             checkpointId: cp.id,
             message: `Commodity objective on '${cp.id}' requires positive quantity.`,
+          });
+        }
+      }
+      if (cp.objective.kind === "works_order") {
+        const { recipe = "metals", runs = 1 } = cp.objective;
+        if (!WORKS_RECIPES.some(([id]) => id === recipe)) {
+          findings.push({
+            severity: "error",
+            code: "UNKNOWN_WORKS_RECIPE",
+            questId: q.entryId,
+            checkpointId: cp.id,
+            message: `Works order objective references unknown recipe '${recipe}'.`,
+          });
+        }
+        if (runs <= 0) {
+          findings.push({
+            severity: "error",
+            code: "INVALID_WORKS_RUNS",
+            questId: q.entryId,
+            checkpointId: cp.id,
+            message: `Works order objective on '${cp.id}' requires a positive number of runs.`,
           });
         }
       }
@@ -579,8 +602,8 @@ export function analyzeQuestPackCampaignReadiness(
   const objectiveKindsSet = new Set<string>();
 
   for (const q of quests) {
-    if (q.prerequisiteKind === "open") rootQuestCount++;
-    else if (q.prerequisiteKind === "completed") chainedQuestCount++;
+    if (q.prerequisiteKind === "open" || q.prerequisiteKind === "not_completed") rootQuestCount++;
+    else if (opensAfter(q).length > 0) chainedQuestCount++;
     if (q.choiceGroup.trim()) choiceQuestCount++;
     totalCheckpoints += q.checkpoints.length;
     for (const cp of q.checkpoints) {
@@ -828,6 +851,7 @@ function classifyQuestObjectivePillar(kind: string): QuestActivityPillar {
   }
   if (
     kind === "surface_mine" ||
+    kind === "works_order" ||
     kind === "ship_refit" ||
     kind === "prospecting_license" ||
     kind === "rig_aboard"
@@ -976,7 +1000,7 @@ export function auditCatalogQuestCoverage(
       if (kind === "trade" || kind === "passenger" || kind === "paid_passage") {
         touchPortToken(cp.objective?.origin, e.qualifiedId, giverId);
         touchPortToken(cp.objective?.destination, e.qualifiedId, giverId);
-      } else if (kind === "market_purchase" || kind === "market_sale") {
+      } else if (kind === "market_purchase" || kind === "market_sale" || kind === "works_order") {
         touchPortToken(cp.objective?.market, e.qualifiedId, giverId);
       } else if (kind === "ship_refit") {
         touchPortToken(cp.objective?.destination, e.qualifiedId, giverId);
@@ -1001,25 +1025,27 @@ export function auditCatalogQuestCoverage(
 
   for (const e of entries) {
     const q = e.quest;
-    if (q.prerequisiteKind !== "completed") continue;
-    const pre = (q.prerequisiteQuest ?? "").trim();
-    if (!pre) continue;
-    const slashIdx = pre.indexOf("/");
-    const prePack = slashIdx >= 0 ? pre.slice(0, slashIdx).trim() : e.packId;
-    const preEntry = slashIdx >= 0 ? pre.slice(slashIdx + 1).trim() : pre;
-    const targetKey = prePack ? `${prePack}/${preEntry}` : preEntry;
-    if (allQualifiedIds.has(targetKey)) {
-      parentMap.set(e.qualifiedId, targetKey);
-      if (prePack !== e.packId) {
-        crossPackEdgeCount += 1;
+    const opens = opensAfter(q);
+    for (const pre of prerequisiteQuests(q)) {
+      if (!pre) continue;
+      const slashIdx = pre.indexOf("/");
+      const prePack = slashIdx >= 0 ? pre.slice(0, slashIdx).trim() : e.packId;
+      const preEntry = slashIdx >= 0 ? pre.slice(slashIdx + 1).trim() : pre;
+      const targetKey = prePack ? `${prePack}/${preEntry}` : preEntry;
+      if (allQualifiedIds.has(targetKey)) {
+        // One of several that is missing or goes round in a circle still leaves the others.
+        if (opens.length === 1) parentMap.set(e.qualifiedId, targetKey);
+        if (opens.includes(pre) && prePack !== e.packId) {
+          crossPackEdgeCount += 1;
+        }
+      } else if (!prePack || packIdsPresent.has(prePack)) {
+        findings.push({
+          severity: "error",
+          code: "BROKEN_SUITE_PREREQUISITE",
+          targetId: e.qualifiedId,
+          message: `Quest '${e.qualifiedId}' requires missing suite prerequisite '${targetKey}'.`,
+        });
       }
-    } else if (!prePack || packIdsPresent.has(prePack)) {
-      findings.push({
-        severity: "error",
-        code: "BROKEN_SUITE_PREREQUISITE",
-        targetId: e.qualifiedId,
-        message: `Quest '${e.qualifiedId}' requires missing suite prerequisite '${targetKey}'.`,
-      });
     }
   }
 

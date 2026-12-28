@@ -566,19 +566,40 @@ pub(crate) fn allow_escrow_buy(actor: ObjId, escrow: u64) -> EscrowBuyScope {
 
 /// Whether `vault` is an open works/yard contract escrow whose facility stands at `venue`.
 fn escrow_at_venue(w: &World, venue: &mush_market::MarketId, vault: VaultId) -> bool {
-    let Ok(Some(c)) = open_contract(w, vault.0) else {
-        return false;
-    };
-    let Some(facility) = facility_record(w, c.facility) else {
-        return false;
-    };
-    let Some(entry) = port_of(w, &facility) else {
-        return false;
-    };
-    crate::port::market::ports(w)
+    matches!(open_contract(w, vault.0), Ok(Some(c)) if stands_at(w, &c, venue.as_str()))
+}
+
+/// Whether the facility of `c` stands at the port whose venue is `venue`.
+fn stands_at(w: &World, c: &WorksContract, venue: &str) -> bool {
+    facility_record(w, c.facility)
+        .and_then(|facility| port_of(w, &facility))
+        .and_then(|entry| port_def(w, &entry))
+        .is_some_and(|def| def.venue.as_str() == venue)
+}
+
+/// **The orders of `recipe` that `actor` booked for themselves at the works of the port `venue` since
+/// `since_ic`**, by number, the open ones first and then the closed ones. One for an organization is not
+/// one, and neither is a yard's.
+pub(crate) fn own_orders<'w>(
+    w: &'w World,
+    actor: ObjId,
+    venue: &str,
+    recipe: &str,
+    since_ic: i64,
+) -> Vec<&'w WorksContract> {
+    let party = PrincipalId::Object(actor);
+    w.module_state::<TacsimStore>()
         .into_iter()
-        .find(|(port, ..)| *port == entry)
-        .is_some_and(|(_, def, _)| def.venue.as_str() == venue.as_str())
+        .flat_map(|store| store.works.of(&party, true))
+        .filter(|c| {
+            c.front == Front::Works
+                && c.requester == actor
+                && c.beneficiary == party
+                && c.recipe.as_str() == recipe
+                && c.booked_ic >= since_ic
+                && stands_at(w, c, venue)
+        })
+        .collect()
 }
 
 /// Whether `PortVenueGate::admit` permits `actor` to target works escrow `vault` at `venue`

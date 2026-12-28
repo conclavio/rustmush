@@ -23,7 +23,7 @@ const DAY: i64 = 86_400;
 pub(super) type Group = (String, Vec<BayLine>);
 
 /// An order is closed by the time that the yard hands its hull over.
-fn every_order() -> Params {
+pub(in crate::tui) fn every_order() -> Params {
     Params::from_iter([("include_closed".to_owned(), Value::from(true))])
 }
 

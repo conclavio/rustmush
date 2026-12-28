@@ -29,6 +29,17 @@ pub struct RigDoing {
 
 const FINISHING: &str = "finishing";
 
+/// The real time until the clock of the game shows `due_ic`, as `1:10` or `1 h 05 m`. Empty once it has passed.
+#[must_use]
+pub fn clock_left(due_ic: i64, now_ic: i64) -> String {
+    let left = due_ic.saturating_sub(now_ic).max(0);
+    match left.saturating_add(IC_RATE - 1) / IC_RATE {
+        0 => String::new(),
+        secs if secs < 3_600 => format!("{}:{:02}", secs / 60, secs % 60),
+        secs => format!("{} h {:02} m", secs / 3_600, secs % 3_600 / 60),
+    }
+}
+
 impl RigDoing {
     /// Reads the `rig` of a `tv.status` or a row of `site.rigs`. None when the rig does nothing.
     #[must_use]
@@ -76,16 +87,12 @@ impl RigDoing {
         words
     }
 
-    /// The real time that is left, as `1:10` or `1 h 05 m`, or that the server has yet to say what is next.
+    /// The real time that is left, or that the server has yet to say what is next.
     fn left(&self, now_ic: Option<i64>) -> String {
-        let Some(now_ic) = now_ic else {
-            return String::new();
-        };
-        let left = self.due_ic.saturating_sub(now_ic).max(0);
-        match (left + IC_RATE - 1) / IC_RATE {
-            0 => FINISHING.to_owned(),
-            secs if secs < 3_600 => format!("{}:{:02}", secs / 60, secs % 60),
-            secs => format!("{} h {:02} m", secs / 3_600, secs % 3_600 / 60),
+        match now_ic.map(|now_ic| clock_left(self.due_ic, now_ic)) {
+            None => String::new(),
+            Some(over) if over.is_empty() => FINISHING.to_owned(),
+            Some(left) => left,
         }
     }
 
