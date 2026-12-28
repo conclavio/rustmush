@@ -441,10 +441,10 @@ A server can run a trial at Ahuna Flank. While it runs, a sounding there tells a
 echo and not a class: `C117 metals: strong metallic echo, deep`. On every other
 site, and while no trial runs, nothing changes.
 
-Metallic and heavy are metal ore (1 pocket in 10 is heavy), briny is ice ore and
+Metallic and heavy are metal ore (1 pocket in 3 is heavy), briny is ice ore and
 dark is carbon ore. Shallow is a pocket of 3 to 6 t, deep is 12 t and more, and no
-word is between the two. An odd echo, 1 pocket in 25, matches nothing: 29 in 100 are
-a find, 10 are the best ground there is from that depth down, and 61 are only a slab
+word is between the two. An odd echo, 1 pocket in 25, matches nothing: 10 in 100 are
+a find, 15 are the best ground there is from that depth down, and 75 are only a slab
 of rock. On the map `!` is a strong echo, `;` a faint one and `*` an odd one.
 
 `+tv/1 mine go` takes one core of 2 or 3 t there, in 720 IC s on any ground, and
@@ -457,20 +457,26 @@ is, in 100 pockets:
 | Faint | 74 | 19 | 6 | 1 or less |
 | Strong | 57 | 27 | 14 | 2 |
 
-From 2 t down the ground is a grade better in 95 of 100 cores, and from 5 t down in
-50. After each core the drill tells what lies below, and what it says is always
-true: richer, the same or leaner, in 68 of 100 cores. In the others it gives no clear
+Rich ground has that prize in 75 of 100 cores when it is metallic, 40 heavy, 63 briny
+and 50 dark. The rarer it is, the more it is worth. Any core may also bring up a find:
+something that somebody lost there long ago.
+
+From 2 t down the ground of a core is a grade better every time, and from 5 t down in
+40 of 100. After each core the drill tells what lies below, and what it says is always
+true: richer, the same or leaner, in 70 of 100 cores. In the others it gives no clear
 sign. When something hard rings on the bit, it is a find about one time in two.
 
-The deeper you go, the hotter the drill: from 2 t it crushes 47 cores in 100, from
+The deeper you go, the hotter the drill: from 2 t it crushes 53 cores in 100, from
 5 t 82 and from 8 t 92. A crushed core is ten cases of the cheapest mineral. A find
 is never crushed. A last core of 1 t is all plain ore: it has no cases, nothing in it
 can be crushed, and the drill gives no clear sign of it. To go deeper, type the
 order that the question ends with; to leave, do anything else. The rig waits 28 IC
 days for your answer. A quest that wants one ore has it cored first when you name none.
 
-A plan digs plain ore, as everywhere, and crushes what it passes. Ceres buys all of
-it at the Exchange Hall, each house its own trade.
+A plan digs plain ore, as everywhere, and crushes what it passes.
+
+At Ceres, Matthias Kalu buys every mineral and every find at the Registry & Co-op
+desk: `+market/list shop=assay`. The plain ore goes to the Exchange Hall as before.
 
 ## Still to come
 

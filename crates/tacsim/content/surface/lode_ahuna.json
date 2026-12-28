@@ -2,8 +2,8 @@
   "version": 1,
   "site": "ahuna_port",
   "core": {"secs":720,"tonnes":[2,3],"room_t":3,"cases":10},
-  "echo": {"strong_pm":380,"heavy_pm":100,"odd_pm":40,"shallow_max_t":6,"deep_min_t":12},
-  "odd": {"find_pm":290,"nest_pm":100,"slab_pm":610,"depth_t":[2,6]},
+  "echo": {"strong_pm":380,"heavy_pm":333,"odd_pm":40,"shallow_max_t":6,"deep_min_t":12},
+  "odd": {"find_pm":100,"nest_pm":150,"slab_pm":750,"depth_t":[2,6]},
   "quality_pm": {
     "faint": {"plain":600,"mixed":300,"veined":60,"lode":40},
     "strong": {"plain":420,"mixed":320,"veined":120,"lode":140}
@@ -14,21 +14,22 @@
     "veined": [40,470,480,10],
     "lode": [0,400,500,100]
   },
-  "one_grade_better_pm": {"from_2t":950,"from_5t":500},
+  "one_grade_better_pm": {"from_2t":1000,"from_5t":400},
   "cases_by_rank": {
     "dull": [7,3,0,0,0],
     "fair": [3,5,2,0,0],
-    "good": [0,3,5,2,0],
+    "good": [0,3,4,3,0],
     "rich": [0,2,3,4,1]
   },
+  "best_case_pm": {"metallic":750,"heavy":400,"briny":630,"dark":500},
   "heat": [
     {"from_t":0,"word":"cool","crush_pm":0},
-    {"from_t":2,"word":"warm","crush_pm":470},
+    {"from_t":2,"word":"warm","crush_pm":530},
     {"from_t":5,"word":"hot","crush_pm":820},
     {"from_t":8,"word":"very hot","crush_pm":920}
   ],
-  "find_pm": {"from_0t":26,"from_5t":36},
-  "sign": {"tell_pm":680,"ring_find_pm":700,"ring_other_pm":30},
+  "find_pm": {"from_0t":38,"from_5t":58},
+  "sign": {"tell_pm":700,"ring_find_pm":700,"ring_other_pm":30},
   "groups": {
     "metallic": ["rust_cake_ore","star_iron_ore","penny_copper_ore","cobalt_bloom_ore","sky_silver_ore"],
     "heavy": ["rust_cake_ore","star_iron_ore","magnet_sand_ore","wire_gold_ore","iridium_shot_ore"],
@@ -50,7 +51,7 @@
     {
       "id": "survey_rover",
       "title": "LOST SURVEY ROVER",
-      "share_pm": 340,
+      "share_pm": 400,
       "great": false,
       "stories": [
         [
@@ -90,7 +91,7 @@
     {
       "id": "sealed_crate",
       "title": "SEALED CRATE",
-      "share_pm": 390,
+      "share_pm": 400,
       "great": false,
       "stories": [
         [
@@ -128,7 +129,7 @@
     {
       "id": "flight_recorder",
       "title": "FLIGHT RECORDER",
-      "share_pm": 160,
+      "share_pm": 120,
       "great": true,
       "stories": [
         [
@@ -172,7 +173,7 @@
     {
       "id": "star_window",
       "title": "STAR WINDOW",
-      "share_pm": 110,
+      "share_pm": 80,
       "great": true,
       "stories": [
         [

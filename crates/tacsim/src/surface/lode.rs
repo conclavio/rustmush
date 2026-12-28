@@ -55,6 +55,7 @@ struct Table {
     grade_pm: ByQuality<[u16; 4]>,
     one_grade_better_pm: BTreeMap<String, u16>,
     cases_by_rank: ByGrade,
+    best_case_pm: BestCase,
     heat: Vec<HeatRow>,
     find_pm: BTreeMap<String, u16>,
     sign: SignRule,
@@ -117,6 +118,17 @@ struct ByGrade {
     rich: [u8; 5],
 }
 
+/// How often the cases of a group's best mineral are in a core whose grade has them, in 1000. In the
+/// others they are cases of the mineral below it.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BestCase {
+    metallic: u16,
+    heavy: u16,
+    briny: u16,
+    dark: u16,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HeatRow {
@@ -173,7 +185,7 @@ struct Find {
 pub enum Group {
     /// Metal ore.
     Metallic,
-    /// One metal pocket in ten, and strategic ore.
+    /// Some metal pockets (`echo.heavy_pm`), and strategic ore.
     Heavy,
     /// Ice ore.
     Briny,
@@ -350,6 +362,8 @@ pub struct Core {
     pub grade: Grade,
     /// The drill crushed its cases.
     pub crushed: bool,
+    /// Its rich ground has the group's best mineral.
+    best: bool,
     /// What lay in it that is no ore: an index of the table's finds.
     find: Option<usize>,
     /// The draw that picks the find's story.
@@ -533,6 +547,10 @@ impl Lode {
             table.echo.strong_pm,
             table.echo.heavy_pm,
             table.echo.odd_pm,
+            table.best_case_pm.metallic,
+            table.best_case_pm.heavy,
+            table.best_case_pm.briny,
+            table.best_case_pm.dark,
             table.sign.tell_pm,
             table.sign.ring_find_pm,
             table.sign.ring_other_pm,
@@ -573,7 +591,7 @@ impl Lode {
         }
         let cases = u64::from(table.core.cases);
         for grade in Grade::ALL {
-            let sum: u64 = self.ranks(grade).iter().map(|n| u64::from(*n)).sum();
+            let sum: u64 = self.of_grade(grade).iter().map(|n| u64::from(*n)).sum();
             if sum != cases || cases == 0 {
                 return Err(format!("{} ground is not {cases} cases", grade.word()));
             }
@@ -686,13 +704,23 @@ impl Lode {
     }
 
     /// The cases of each rank in a core of `grade`, cheapest first.
-    fn ranks(&self, grade: Grade) -> [u8; 5] {
+    fn of_grade(&self, grade: Grade) -> [u8; 5] {
         let rows = &self.table.cases_by_rank;
         match grade {
             Grade::Dull => rows.dull,
             Grade::Fair => rows.fair,
             Grade::Good => rows.good,
             Grade::Rich => rows.rich,
+        }
+    }
+
+    /// The cases of each rank in the ground of `core`, cheapest first, before any crushing.
+    fn ranks(&self, core: &Core) -> [u8; 5] {
+        let [first, second, third, fourth, best] = self.of_grade(core.grade);
+        if core.best {
+            [first, second, third, fourth, best]
+        } else {
+            [first, second, third, fourth.saturating_add(best), 0]
         }
     }
 
@@ -707,6 +735,17 @@ impl Lode {
         }
     }
 
+    /// The group of a pocket, by its family and the draw that makes some metal ore heavy.
+    fn group(&self, family: OreFamily, heavy: u64) -> Group {
+        match family {
+            OreFamily::Metals if hit(heavy, self.table.echo.heavy_pm) => Group::Heavy,
+            OreFamily::Metals => Group::Metallic,
+            OreFamily::StrategicElements => Group::Heavy,
+            OreFamily::Volatiles => Group::Briny,
+            OreFamily::CarbonFeedstock => Group::Dark,
+        }
+    }
+
     /// **The echo of one family of a pocket**; `None` when it holds none.
     #[must_use]
     pub fn echo(&self, hole: &Hole<'_>) -> Option<Echo> {
@@ -717,13 +756,7 @@ impl Lode {
         let [odd, ..] = hole.draw(DRAW_ODD, 0);
         let [strong, heavy, ..] = hole.draw(DRAW_ECHO, 0);
         Some(Echo {
-            group: match hole.family {
-                OreFamily::Metals if hit(heavy, rule.heavy_pm) => Group::Heavy,
-                OreFamily::Metals => Group::Metallic,
-                OreFamily::StrategicElements => Group::Heavy,
-                OreFamily::Volatiles => Group::Briny,
-                OreFamily::CarbonFeedstock => Group::Dark,
-            },
+            group: self.group(hole.family, heavy),
             strength: if hit(odd, rule.odd_pm) {
                 Strength::Odd
             } else if hit(strong, rule.strong_pm) {
@@ -753,7 +786,13 @@ impl Lode {
         let table = &self.table;
         let tonnes = u32::from(hole.tonnes);
         let [odd, odd_kind, odd_depth, _] = hole.draw(DRAW_ODD, 0);
-        let [strong, _, quality, _] = hole.draw(DRAW_ECHO, 0);
+        let [strong, heavy, quality, _] = hole.draw(DRAW_ECHO, 0);
+        let best_pm = match self.group(hole.family, heavy) {
+            Group::Metallic => table.best_case_pm.metallic,
+            Group::Heavy => table.best_case_pm.heavy,
+            Group::Briny => table.best_case_pm.briny,
+            Group::Dark => table.best_case_pm.dark,
+        };
         // The tonne that the odd thing lies in, never the last one: so its core is 2 t or more.
         let odd_at = hit(odd, table.echo.odd_pm)
             .then(|| uniform(table.odd.depth_t, odd_depth).min(tonnes.saturating_sub(2)));
@@ -770,7 +809,7 @@ impl Lode {
         let mut cores: Vec<Core> = Vec::new();
         while from_t < tonnes {
             let [size, grade, better, find] = hole.draw(DRAW_CORE, from_t);
-            let [which, crush, story, _] = hole.draw(DRAW_FATE, from_t);
+            let [which, crush, story, best] = hole.draw(DRAW_FATE, from_t);
             let lifts = uniform(table.core.tonnes, size).min(tonnes.saturating_sub(from_t));
             let end = from_t.saturating_add(lifts);
             let here = odd_at.is_some_and(|at| from_t <= at && at < end);
@@ -803,6 +842,7 @@ impl Lode {
                 tonnes: lifts,
                 grade: found,
                 crushed: lifts >= 2 && !is_find && !slab && hit(crush, hot.saturating_mul(10)),
+                best: hit(best, best_pm),
                 find: is_find.then(|| pick(&self.find_shares, which)),
                 story,
                 odd: match kind {
@@ -856,7 +896,7 @@ impl Lode {
         let mut ranks = if core.crushed {
             [self.table.core.cases, 0, 0, 0, 0]
         } else {
-            self.ranks(core.grade)
+            self.ranks(core)
         };
         let find = core.find.and_then(|index| self.table.finds.get(index));
         if find.is_some()
@@ -940,7 +980,7 @@ impl Lode {
         let minerals = self.minerals(group);
         let lost: Vec<String> = minerals
             .iter()
-            .zip(self.ranks(core.grade))
+            .zip(self.ranks(core))
             .skip(1)
             .filter(|(_, qty)| *qty > 0)
             .map(|(id, _)| label(id))

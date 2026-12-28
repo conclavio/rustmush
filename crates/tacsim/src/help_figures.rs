@@ -963,9 +963,20 @@ fn the_trial_at_ahuna_tells_its_own_odds() {
         faint,
         strong,
         format!(
-            "From 2 t down the ground is a grade better in {} of 100 cores, and from 5 t down in {}.",
-            in_100("/one_grade_better_pm/from_2t"),
+            "From 2 t down the ground of a core is a grade better {}, and from 5 t down in {} of 100.",
+            match in_100("/one_grade_better_pm/from_2t") {
+                100 => "every time".to_owned(),
+                n => format!("in {n} of 100"),
+            },
             in_100("/one_grade_better_pm/from_5t")
+        ),
+        format!(
+            "Rich ground has that prize in {} of 100 cores when it is metallic, {} heavy, {} briny and \
+             {} dark",
+            in_100("/best_case_pm/metallic"),
+            in_100("/best_case_pm/heavy"),
+            in_100("/best_case_pm/briny"),
+            in_100("/best_case_pm/dark")
         ),
         format!(
             "richer, the same or leaner, in {} of 100 cores",

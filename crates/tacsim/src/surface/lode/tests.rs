@@ -161,6 +161,37 @@ fn the_drill_never_lies() -> R {
     Ok(())
 }
 
+/// Rich ground has the best mineral of its group as often as the table says, and one more case of the
+/// mineral below it where it has not. A crushed core names only what was there.
+#[test]
+fn the_best_mineral_is_as_rare_as_the_table_says() -> R {
+    let mut table: Value = serde_json::from_str(LODE_JSON)?;
+    table["best_case_pm"] = json!({ "metallic": 1_000, "heavy": 1_000, "briny": 0, "dark": 0 });
+    let goods = goods_table()?;
+    let lode = Lode::load(&trial(Some(table.to_string())), &goods, ROOM_T)?;
+    let (mut with, mut without) = (0, 0);
+    each(|_, hole| {
+        let group = lode.echo(hole).ok_or("an echo")?.group;
+        let has = matches!(group, Group::Metallic | Group::Heavy);
+        let [.., fourth, best] = lode.minerals(group);
+        for mut core in lode.cores(hole) {
+            if core.grade != Grade::Rich || core.tonnes < 2 {
+                continue;
+            }
+            core.crushed = false;
+            let cases: BTreeMap<_, _> = lode.cases(&core, group).into_iter().collect();
+            check_eq!(cases.get(best), has.then_some(&1));
+            check_eq!(cases.get(fourth), Some(&if has { 4 } else { 5 }));
+            let lost = lode.crushed_text(&core, group, &|good| good.to_string());
+            check_eq!(lost.contains(best.as_str()), has);
+            *if has { &mut with } else { &mut without } += 1;
+        }
+        Ok(())
+    })?;
+    check!(with > 0 && without > 0);
+    Ok(())
+}
+
 /// The echo tells the group, how loud and how deep, and of the tonnes nothing but the depth word.
 #[test]
 fn an_echo_tells_no_class() -> R {
@@ -217,10 +248,15 @@ fn the_ground_of_a_test_key_is_pinned() -> R {
         text.push(lode.echo(&hole).ok_or("an echo")?.text());
         text.extend(lode.cores(&hole).iter().map(|core| {
             format!(
-                "{}+{} {}{}{} {}",
+                "{}+{} {}{}{}{} {}",
                 core.from_t,
                 core.tonnes,
                 core.grade.word(),
+                if core.grade == Grade::Rich && core.best {
+                    " best"
+                } else {
+                    ""
+                },
                 if core.crushed { " crushed" } else { "" },
                 lode.find_of(core)
                     .map_or_else(String::new, |(good, ..)| format!(" {good}")),
@@ -239,12 +275,12 @@ fn the_ground_of_a_test_key_is_pinned() -> R {
             "11+2 good crushed -",
             "faint briny echo",
             "0+3 fair richer",
-            "3+2 rich crushed leaner",
+            "3+2 rich best crushed leaner",
             "5+2 dull -",
             "strong dark echo, deep",
             "0+2 dull none",
             "2+3 fair crushed leaner",
-            "5+2 dull richer",
+            "5+2 dull sealed_crate richer",
             "7+2 fair crushed same",
             "9+3 fair crushed same",
             "12+2 fair crushed same",
@@ -287,6 +323,10 @@ fn a_wrong_table_is_refused_whole() -> R {
     )?;
     case(&|t| t["grade_pm"]["lode"][0] = json!(1), "adds up to")?;
     case(&|t| t["echo"]["odd_pm"] = json!(1_001), "at most 1000")?;
+    case(
+        &|t| t["best_case_pm"]["heavy"] = json!(1_001),
+        "at most 1000",
+    )?;
     case(&|t| t["heat"][1]["crush_pm"] = json!(475), "whole number")?;
     case(&|t| t["core"]["tonnes"] = json!([2, 4]), "up to its room")?;
     case(&|t| t["core"]["secs"] = json!(0), "IC seconds")?;
@@ -336,7 +376,7 @@ fn the_question_tells_the_odds() -> R {
     let lode = shipped()?;
     check_eq!(
         lode.question(Sign::Richer, false, 2),
-        "Richer below, if the core holds: 47 in 100 come up crushed."
+        "Richer below, if the core holds: 53 in 100 come up crushed."
     );
     check_eq!(
         lode.question(Sign::None, true, 8),
@@ -348,8 +388,8 @@ fn the_question_tells_the_odds() -> R {
         [
             ("cool", 0),
             ("cool", 0),
-            ("warm", 47),
-            ("warm", 47),
+            ("warm", 53),
+            ("warm", 53),
             ("hot", 82),
             ("hot", 82),
             ("very hot", 92),
