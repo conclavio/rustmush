@@ -103,12 +103,17 @@ impl PortWalkState {
             .iter()
             .any(|bid| bid.shop.as_ref() == Some(&shop.id));
         let more = if is_more { " more" } else { "" };
-        let bids = if count == 1 { "bid" } else { "bids" };
+        let unread = self.trade_next_after.is_some();
+        let plus = if unread { "+" } else { "" };
+        let bids = if count == 1 && !unread { "bid" } else { "bids" };
         let place = match shop.rooms.first() {
             Some((_, room)) if !room.is_empty() => format!(" at the {room}"),
             _ => String::new(),
         };
-        format!("{}: {count}{more} {bids}{place}  (Enter: open)", shop.name)
+        format!(
+            "{}: {count}{plus}{more} {bids}{place}  (Enter: open)",
+            shop.name
+        )
     }
 
     /// The asks of the open shop, which stand first among all: see [`Self::sort_trade_listings`].
