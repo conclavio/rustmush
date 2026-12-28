@@ -127,11 +127,15 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     )
 }
 
+/// Whether `who` is a player, on or not.
+pub(crate) fn is_player(w: &World, who: ObjId) -> bool {
+    w.get(who)
+        .is_some_and(|object| object.kind == ObjKind::Player)
+}
+
 /// Whether `who` is a player who is on.
 fn is_reader(w: &World, who: ObjId) -> bool {
-    w.is_connected(who)
-        && w.get(who)
-            .is_some_and(|object| object.kind == ObjKind::Player)
+    w.is_connected(who) && is_player(w, who)
 }
 
 /// The rows of the rooms next to `here`, where `reader` stands: the people whom they would see there. It

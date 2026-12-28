@@ -229,7 +229,14 @@ The server pushes `panel.changed`. It carries no data. It says which sections ch
 
 The header of an answer carries `revisions` too, with the number of each section in it. The answers
 of the port feeds, of `home`, `atlas.travel`, `campaign` and `build` have `started_utc` as well, and those of `party` do not. They were read together
-with the data. These sections have a number:
+with the data.
+
+**Every number goes up at once** when staff have skipped the game's clock ahead or changed its rate:
+every countdown on the screen is wrong then. Ask again for what you show. While the clock still runs
+ahead, a frame has a `now_ic` that is far past what you counted from the last one: take it, and never
+count from it backward.
+
+These sections have a number:
 
 | Section | Its number goes up when |
 | --- | --- |
