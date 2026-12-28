@@ -352,3 +352,28 @@ fn it_asks_when_the_players_ship_docks_or_leaves() {
         assert_eq!(server.commands, [""; 0]);
     }
 }
+
+#[test]
+fn it_goes_by_the_rate_that_the_server_says() {
+    let mut server = desk();
+    frame(&mut server)["ic_rate"] = json!(48);
+    again(&mut server, |held| {
+        held["operation"]["opens_ic"] = json!(made() + 48 * 7_300);
+        held["operation"]["declared_ic"] = json!(made() - 1);
+    });
+    shows(&mut server, &["about 2 real hours, and closes in"]);
+    // The clock of the game goes on by it too.
+    server.app.set_clock(|| made() + 1);
+    shows(&mut server, &["Declared 49s ago (IC)."]);
+
+    server.asked.clear();
+    again(&mut server, |held| {
+        held["operation"]["opens_ic"] = json!(made() + 480)
+    });
+    server.app.set_clock(|| made() + 69);
+    server.pass(ANSWERED);
+    assert_eq!(server.asked.len(), 0);
+    server.app.set_clock(|| made() + 70);
+    server.pass(ANSWERED * 3);
+    assert_eq!(server.asked.len(), 1);
+}

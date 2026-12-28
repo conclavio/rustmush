@@ -44,7 +44,7 @@ fn the_words_are_those_of_the_other_clients() {
 
 #[test]
 fn the_time_is_real_time_and_ends_as_finishing() {
-    let left = |due: i64, now| act("scan", due).time_left(now);
+    let left = |due: i64, now| act("scan", due).time_left(now, 24);
     assert_eq!(left(24 * 70, Some(0)), "1:10 left");
     assert_eq!(left(24 * 5, Some(1)), "0:05 left");
     assert_eq!(left(24 * 3_599, Some(0)), "59:59 left");
@@ -52,8 +52,10 @@ fn the_time_is_real_time_and_ends_as_finishing() {
     assert_eq!(left(24 * 70, None), "");
     assert_eq!(left(24, Some(24)), "finishing");
     assert_eq!(left(24, Some(9_000)), "finishing");
-    assert_eq!(act("mine", 24 * 70).busy_words(Some(0)), "Mining, 1:10");
-    assert_eq!(act("mine", 24 * 70).busy_words(None), "Mining");
+    // By the rate that the server says.
+    assert_eq!(act("scan", 24 * 70).time_left(Some(0), 48), "0:35 left");
+    assert_eq!(act("mine", 24 * 70).busy_words(Some(0), 24), "Mining, 1:10");
+    assert_eq!(act("mine", 24 * 70).busy_words(None, 24), "Mining");
     let done = |now| act("scan", 600).done_of(now, 40);
     assert_eq!(
         [None, Some(-9), Some(300), Some(600), Some(9_000)].map(done),
@@ -128,4 +130,44 @@ fn the_clock_runs_on_and_a_late_reading_does_not_set_it_back() {
     // Somebody set the clock back.
     clock.read(50, 110);
     assert_eq!(clock.at(110), Some(50));
+}
+
+#[test]
+fn the_rate_is_what_the_server_says_and_24_until_then() {
+    assert_eq!(ic_rate(&json!({ "now_ic": 5_000 })), 24);
+    assert_eq!(ic_rate(&json!({ "ic_rate": 100 })), 100);
+    for none in [json!(0), json!(-24), json!("100"), Value::Null] {
+        assert_eq!(ic_rate(&json!({ "ic_rate": none })), 24);
+    }
+
+    let mut clock = GameClock::default();
+    assert_eq!(clock.rate(), 24);
+    clock.read_frame(&json!({ "now_ic": 5_000, "ic_rate": 24 }), 100);
+    // Up to the frame that says so it ran at the rate of before, and it does not jump.
+    clock.read_frame(&json!({ "now_ic": 5_240, "ic_rate": 100 }), 110);
+    assert_eq!((clock.at(110), clock.rate()), (Some(5_240), 100));
+    assert_eq!(clock.at(111), Some(5_340));
+    // A frame that says nothing of the rate changes none.
+    clock.read_frame(&json!({ "now_ic": 5_340 }), 111);
+    assert_eq!(clock.rate(), 100);
+    // One that came late brings the new rate, and does not set the clock back.
+    clock.read_frame(&json!({ "now_ic": 5_300, "ic_rate": 24 }), 111);
+    assert_eq!(clock.at(111), Some(5_340));
+    assert_eq!(clock.at(112), Some(5_364));
+}
+
+/// Staff let the clock run ahead at the same rate: each frame is taken over, and none sets it back.
+#[test]
+fn a_clock_that_runs_ahead_is_followed_and_never_goes_back() {
+    let mut clock = GameClock::default();
+    let mut last = 0;
+    for second in 0..20 {
+        let told = 5_000 + second * 3_600;
+        clock.read_frame(&json!({ "now_ic": told, "ic_rate": 24 }), 100 + second);
+        assert_eq!(clock.at(100 + second), Some(told));
+        assert!(told > last);
+        last = told;
+    }
+    // The skip is over.
+    assert_eq!(clock.at(129), Some(last + 10 * 24));
 }

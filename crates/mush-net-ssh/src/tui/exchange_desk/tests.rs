@@ -724,3 +724,20 @@ fn a_charge_from_before_the_answer_is_not_asked_for_again() {
     server.pass(ANSWERED);
     assert_eq!(asked(&mut server), [Value::Null; 0]);
 }
+
+#[test]
+fn a_charge_falls_due_by_the_rate_that_the_server_says() {
+    let mut server = at_the_sample();
+    let frame = finance(&mut server);
+    frame["now_utc"] = json!(292_589);
+    frame["now_ic"] = json!(292_589);
+    frame["ic_rate"] = json!(48);
+    frame["obligations"]["rows"][0]["due"]["at"] = json!(292_589 + 100 * 48);
+    desk(&mut server, b"5");
+    server.app.set_clock(|| 292_589 + 159);
+    server.pass(ANSWERED);
+    assert_eq!(asked(&mut server), [Value::Null; 0]);
+    server.app.set_clock(|| 292_589 + 160);
+    server.pass(ANSWERED * 3);
+    assert_eq!(asked(&mut server), [json!(["credit", "obligations"])]);
+}
