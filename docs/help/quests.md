@@ -322,6 +322,8 @@ checkpoint objectives use these source shapes:
 {"kind": "coop_enrolment"}
 {"kind": "trade", "origin": "stickney", "destination": "ceres", "commodity": "industrial_parts", "quantity": 1}
 {"kind": "market_purchase", "market": "ceres", "commodity": "propellant", "quantity": 74}
+{"kind": "market_sale", "market": "ceres", "commodity": "structural_alloys", "quantity": 16}
+{"kind": "works_order", "market": "ceres", "recipe": "metals", "runs": 5}
 {"kind": "passenger", "npc_pack": "tacsim.passengers.ceres", "npc": "npc.nadia_okafor_sato"}
 {"kind": "contact", "npc_pack": "neighborhood.ceres_freeport", "npc": "npc.akintola"}
 {"kind": "paid_passage", "npc_pack": "tacsim.passengers.ceres", "npc": "npc.nadia_okafor_sato", "origin": "ceres", "destination": "stickney"}
@@ -345,6 +347,9 @@ A `trade` objective adds up purchases at the origin and later sales at the
 destination, all of one hold. A sale counts only as far as the goods were bought
 and paid for before it. A sale back at the origin takes away from what was
 bought.
+A `works_order` objective adds up the runs of one recipe that the player ordered
+for themselves at the works of that port after acceptance, and collected. A
+canceled order counts for nothing, and neither does one for an organization.
 A `prospecting_license` objective is met while the player's own license is in
 force or in its grace. A `rig_aboard` objective is met by a leased or owned rig
 in the bay of the player's own ship. It must carry a scanner and a drill, its

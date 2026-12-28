@@ -86,6 +86,11 @@ enum SourceObjective {
         commodity: String,
         quantity: u64,
     },
+    WorksOrder {
+        market: String,
+        recipe: String,
+        runs: u64,
+    },
     ShipRefit {
         unit: String,
     },
@@ -369,6 +374,15 @@ fn checkpoint(w: &World, pack: &Pack, source: SourceCheckpoint) -> Result<Checkp
             market,
             commodity,
             quantity,
+        },
+        SourceObjective::WorksOrder {
+            market,
+            recipe,
+            runs,
+        } => Objective::WorksOrder {
+            market,
+            recipe,
+            runs,
         },
         SourceObjective::ShipRefit { unit } => Objective::ShipRefit { unit },
         SourceObjective::SurfaceMine {

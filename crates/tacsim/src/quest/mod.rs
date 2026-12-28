@@ -7,8 +7,10 @@ pub(crate) mod evidence;
 pub(crate) mod model;
 pub mod packs;
 pub(crate) mod panel;
+mod progress;
 pub(crate) mod registration;
 pub(crate) mod store;
+pub(crate) mod works;
 
 use mush_core::{AttrFlags, Ctx, Flags, GOD, HookReadContext, ObjId, ObjKind, World};
 

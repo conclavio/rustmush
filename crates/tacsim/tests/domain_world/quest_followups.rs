@@ -1250,6 +1250,16 @@ fn the_metals_run_shows_the_purchase_and_ends_while_the_pilot_is_away() {
     let check = format!("+quest/check #{}={METALS}", ilse.0);
     let shown = shown_to(&mut rig, actor);
     assert_eq!(shown["checkpoints"][0]["live_ready"], false, "{shown}");
+    // The step that buys and the one that carries both show the 35 t.
+    let numbers = |shown: &Value| {
+        [0, 1].map(|step| {
+            let progress = &shown["checkpoints"][step]["progress"];
+            ["have", "need", "pending", "stage"].map(|key| progress[key].clone())
+        })
+    };
+    let of = |have: u64, stage: Value| [json!(have), json!(60), json!(0), stage];
+    let (none, buy_stage, sell_stage) = (Value::Null, json!("buy"), json!("sell"));
+    assert_eq!(numbers(&shown), [of(35, none.clone()), of(35, buy_stage)]);
     let (out, queued) = command(&mut rig, actor, &check);
     assert!(
         queued.is_empty()
@@ -1262,6 +1272,7 @@ fn the_metals_run_shows_the_purchase_and_ends_while_the_pilot_is_away() {
     assert_eq!(shown["checkpoints"][0]["live_ready"], true, "{shown}");
     assert_eq!(shown["checkpoints"][1]["live_ready"], false, "{shown}");
     assert_eq!(shown["next_step"], shown["checkpoints"][1]["title"]);
+    assert_eq!(numbers(&shown), [of(60, none.clone()), of(0, sell_stage)]);
     step(&mut rig, actor, ilse, METALS, "check");
     pump(&mut rig);
 
@@ -1307,6 +1318,7 @@ fn the_metals_run_shows_the_purchase_and_ends_while_the_pilot_is_away() {
     pump(&mut rig);
     let shown = shown_to(&mut rig, actor);
     assert_eq!(shown["checkpoints"][1]["live_ready"], true, "{shown}");
+    assert_eq!(numbers(&shown), [of(60, none.clone()), of(60, none)]);
     step(&mut rig, actor, ilse, METALS, "check");
     pump(&mut rig);
     let jonas = mush_atlas::travel::latched_object(

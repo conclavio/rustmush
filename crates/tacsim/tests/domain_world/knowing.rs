@@ -52,6 +52,9 @@ mod onboarding_trade;
 #[path = "quest_followups.rs"]
 mod quest_followups;
 
+#[path = "quest_progress.rs"]
+mod quest_progress;
+
 #[path = "tour_fit_out.rs"]
 mod tour_fit_out;
 
@@ -193,6 +196,21 @@ struct Rig {
     oracle: Arc<MapOracle>,
     store: HashMap<SmolStr, mush_core::ModuleBootData>,
     typed: BTreeMap<(SmolStr, SmolStr), serde_json::Value>,
+}
+
+impl crate::works_rig::WorksRig for Rig {
+    fn tw(&mut self) -> &mut TestWorld {
+        &mut self.tw
+    }
+    fn land(&mut self, submit: &AuthoritativeSubmit) -> Result<(), String> {
+        land(self, submit)
+    }
+    fn keep(&mut self, ops: Vec<mush_core::ModuleOp>) {
+        keep(self, ops);
+    }
+    fn token() -> [u8; 16] {
+        next_token()
+    }
 }
 
 fn no_refused_writes(tw: &TestWorld) {

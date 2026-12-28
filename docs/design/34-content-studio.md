@@ -334,6 +334,7 @@ The **Port / Station selector** is hydrated from `tacsim.lane.ceres_phobos` (v15
     - `paid_passage { npc_pack, npc, origin, destination }`
     - `survey { mode: "scan" | "sound" }`
     - `market_purchase { market, commodity, quantity }` and `market_sale { market, commodity, quantity }`
+    - `works_order { market, recipe, runs }`
     - `ship_refit { unit }`
     - `surface_mine { commodity, quantity }`
     - `prospecting_license` and `rig_aboard`, which take no other field

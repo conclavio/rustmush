@@ -110,6 +110,13 @@ pub enum Objective {
         commodity: String,
         quantity: u64,
     },
+    /// Runs of a recipe at the works of a port, which the player ordered for themselves and collected.
+    /// Orders add up.
+    WorksOrder {
+        market: String,
+        recipe: String,
+        runs: u64,
+    },
     ShipRefit {
         unit: String,
     },
@@ -182,6 +189,16 @@ impl Objective {
                     && canonical(commodity, 64)
                     && *quantity > 0
                     && *quantity <= i64::MAX as u64
+            }
+            Self::WorksOrder {
+                market,
+                recipe,
+                runs,
+            } => {
+                canonical(market, 64)
+                    && canonical(recipe, 64)
+                    && *runs > 0
+                    && *runs <= i64::MAX as u64
             }
             Self::ShipRefit { unit } => canonical(unit, 128),
             Self::SurfaceMine {

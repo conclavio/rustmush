@@ -22,6 +22,7 @@ use smol_str::SmolStr;
 
 use super::evidence::{ObjectiveProof, SurveyEvidenceBook, checkpoint_live_ready};
 use super::model::{Checkpoint, Objective, QuestDef, QuestIndexKey, QuestKey, QuestRecord};
+use super::progress::Progress;
 use super::{QuestReads, check_place, checked_anywhere, close_world, commands, evidence, store};
 use crate::port::families::PortHandles;
 use crate::port::passenger::store::{Booking, BookingKey};
@@ -37,6 +38,18 @@ const MAX_FINGERPRINT_ACTORS: usize = 8_192;
 struct QuestPanelState {
     feed: PanelFeedHandle,
     fingerprints: BTreeMap<ObjId, u64>,
+    /// Players whose deals or orders changed since the last frame.
+    due: BTreeSet<ObjId>,
+}
+
+/// **A deal or an order of `player` changed**: their steps that count one are looked at again when the
+/// next write lands, and not only at the next port tick.
+pub(crate) fn own_business_changed(w: &mut World, player: ObjId) {
+    if w.is_connected(player)
+        && let Some(state) = w.module_state_mut::<QuestPanelState>()
+    {
+        state.due.insert(player);
+    }
 }
 
 /// Register the `"tacsim.quests"` panel feed, query handler, and live push observers (`Moved`, `ActionStateChanged`).
@@ -45,6 +58,7 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     reg.state(QuestPanelState {
         feed,
         fingerprints: BTreeMap::new(),
+        due: BTreeSet::new(),
     });
     reg.query_handler(QUESTS_FEED, Arc::new(QuestsQuery))?;
     reg.subscribe(
@@ -67,6 +81,27 @@ struct QuestSnapshot {
     aboard: Vec<ObjectiveProof>,
     /// What the step to do says of goods that were bought too early for it, by the quest and the step.
     early: Vec<(QuestKey, String, String)>,
+    /// How far each step of a quest under way is that counts something, by the quest and the step.
+    progress: Vec<(QuestKey, String, Progress)>,
+}
+
+/// The [`Progress`] of every step of the quests under way.
+fn progress_for(
+    ctx: &impl QuestReads,
+    rows: &[QuestRecord],
+    book: Option<&SurveyEvidenceBook>,
+    aboard: &[ObjectiveProof],
+) -> Vec<(QuestKey, String, Progress)> {
+    let mut found = Vec::new();
+    for row in rows.iter().filter(|row| row.is_active()) {
+        for (idx, step) in row.definition.checkpoints.iter().enumerate() {
+            let recorded = idx < row.checks.len();
+            if let Some(progress) = Progress::of(ctx, row, step, recorded, book, aboard) {
+                found.push((row.key.clone(), step.id.clone(), progress));
+            }
+        }
+    }
+    found
 }
 
 /// The notes on goods aboard that a quest under way does not count ([`evidence::bought_too_early`]).
@@ -92,6 +127,48 @@ impl QuestSnapshot {
             None => step.instructions.clone(),
         }
     }
+
+    /// How far `step` of `row` is, `None` when it counts nothing or the record cannot be read here.
+    fn progress(&self, row: &QuestRecord, step: &Checkpoint) -> Option<Progress> {
+        let mut of_step = self.progress.iter();
+        of_step
+            .find(|(key, id, _)| *key == row.key && *id == step.id)
+            .map(|(_, _, progress)| *progress)
+    }
+}
+
+/// **The other rooms where `step` can be done**: a trade counter of the port where its goods are sold, or
+/// a counter of the works where its order is made. The commands work in every public room of a port.
+fn also_rooms(w: &World, step: &Checkpoint) -> Vec<String> {
+    let (venue, sold) = match &step.objective {
+        Objective::MarketSale {
+            market, commodity, ..
+        } => (market, Some(commodity)),
+        Objective::Trade {
+            destination,
+            commodity,
+            ..
+        } => (destination, Some(commodity)),
+        Objective::WorksOrder { market, .. } => (market, None),
+        _ => return Vec::new(),
+    };
+    let port = mush_market::MarketId::new(venue.as_str())
+        .and_then(|venue| crate::port::market::port_of_venue(w, &venue));
+    let Some((def, _)) = port else {
+        return Vec::new();
+    };
+    let served = match sold {
+        Some(good) => {
+            let mut bids = def.vendors.iter().flat_map(|vendor| &vendor.bids);
+            bids.any(|bid| bid.good.as_str() == good)
+        }
+        None => def.works.is_some(),
+    };
+    let rooms = crate::port::market::port_rooms(w, def).into_iter();
+    rooms
+        .filter(|room| served && *room != step.room)
+        .map(|room| format!("#{}", room.0))
+        .collect()
 }
 
 fn aboard_for(ctx: &impl QuestReads, actor: ObjId, rows: &[QuestRecord]) -> Vec<ObjectiveProof> {
@@ -158,8 +235,10 @@ fn read_snapshot_from_hook(ctx: &HookReadContext<'_>, actor: ObjId) -> QuestSnap
             commissions.push(row.clone());
         }
     }
+    let aboard = aboard_for(ctx, actor, &own_rows);
     QuestSnapshot {
-        aboard: aboard_for(ctx, actor, &own_rows),
+        progress: progress_for(ctx, &own_rows, survey_book.as_ref(), &aboard),
+        aboard,
         early: early_for(ctx, &own_rows),
         own_rows,
         survey_book,
@@ -184,8 +263,10 @@ fn read_snapshot_from_ctx(ctx: &Ctx<'_>, actor: ObjId) -> QuestSnapshot {
             .map(<[SurveyRecord]>::to_vec)
             .unwrap_or_default()
     });
+    let aboard = aboard_for(ctx, actor, &own_rows);
     QuestSnapshot {
-        aboard: aboard_for(ctx, actor, &own_rows),
+        progress: progress_for(ctx, &own_rows, survey_book.as_ref(), &aboard),
+        aboard,
         early: early_for(ctx, &own_rows),
         own_rows,
         survey_book,
@@ -210,6 +291,7 @@ fn fallback_snapshot(w: &World, actor: ObjId) -> QuestSnapshot {
         commissions,
         aboard: Vec::new(),
         early: Vec::new(),
+        progress: Vec::new(),
     }
 }
 
@@ -417,6 +499,8 @@ fn build_quests_payload(
                     go_to_taker = anywhere;
                 }
             }
+            let progress = snap.progress(row, cp);
+            progress.hash(&mut fp_hasher);
             checkpoints_json.push(json!({
                 "id": cp.id,
                 "title": cp.title,
@@ -424,6 +508,8 @@ fn build_quests_payload(
                 "objective": objective_json(&cp.objective),
                 "room_entry": cp.room_entry,
                 "room_name": cp_room_name,
+                "also_rooms": also_rooms(w, cp),
+                "progress": progress,
                 "checked": checked,
                 "live_ready": live_ready,
                 "detail_text": recorded.map(|c| c.detail_text.as_str()),
@@ -698,6 +784,14 @@ pub(crate) fn push_connected_if_changed(ctx: &mut Ctx<'_>) {
     }
 }
 
+/// Send a frame to those whose deals or orders changed, when it says something new.
+fn push_due(ctx: &mut Ctx<'_>) {
+    let state = ctx.w.module_state_mut::<QuestPanelState>();
+    for player in state.map_or_else(BTreeSet::new, |state| std::mem::take(&mut state.due)) {
+        push_actor(ctx, player, false, true);
+    }
+}
+
 fn push_on_quest_state_changed(ctx: &mut Ctx<'_>) {
     let connected: Vec<ObjId> = ctx.w.connected().collect();
     let connected_set: BTreeSet<ObjId> = connected.iter().copied().collect();
@@ -731,6 +825,7 @@ impl WorldObserver for QuestPushObserver {
             {
                 push_on_quest_state_changed(ctx);
             }
+            WorldEvent::ActionStateChanged { .. } => push_due(ctx),
             _ => {}
         }
     }
@@ -1218,6 +1313,7 @@ mod tests {
             commissions: Vec::new(),
             aboard: Vec::new(),
             early: Vec::new(),
+            progress: Vec::new(),
         };
         let (payload, _) = build_quests_payload(&w, player, &snap_before, Vec::new());
         let cps = payload["active"][0]["checkpoints"].as_array().unwrap();
@@ -1243,6 +1339,7 @@ mod tests {
             commissions: Vec::new(),
             aboard: Vec::new(),
             early: Vec::new(),
+            progress: Vec::new(),
         };
         let (payload, _) = build_quests_payload(&w, player, &snap_after, Vec::new());
         let cps = payload["active"][0]["checkpoints"].as_array().unwrap();
