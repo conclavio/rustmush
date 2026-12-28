@@ -213,11 +213,17 @@ reaction mass to the farm on the job board at Ceres (`+market/jobs haul`), and
 
 ## The boards
 
-Every trading room has a board, and `look` reads it. Each line is one house's
-offer — the price, how much is left, the house and the clerk who signs for it —
-or one house's bid: a wanted line, with the price it pays and how much more it
-will take. `+market/list` in a port shows that port's listings, each with the
-number you quote it by. Any public room of the port trades on its board:
+A port has a shop for each trade, with a keeper and a counter: at Ceres, metals and
+ore and the ice and fuel in the Exchange Hall, ship's stores in the Chandlery, and
+arms and parts in the Dockmaster's Office. `+market/list` ends with the shops of the
+port and their rooms, and `+market/list shop=<id>` lists one of them.
+
+Every trading room has a board, and `look` reads it: the goods of the shops with a
+counter in that room. Each line is one house's offer — the price, how much is left,
+the house and the clerk who signs for it — or one house's bid: a wanted line, with
+the price it pays and how much more it will take. `+market/list` in a port shows
+that port's listings, each with the number you quote it by. You need not walk to a
+shop to trade there. Any public room of the port trades on its board:
 `+market/buy <good> <amount>` buys by name, then `+market/buy go`.
 
 Stock is finite and every tonne of it is on record. A line counts down as it

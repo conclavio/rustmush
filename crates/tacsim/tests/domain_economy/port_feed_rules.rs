@@ -627,6 +627,7 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_the_old_ones() {
             "port_name",
             "schema",
             "ship",
+            "shops",
             "simulator",
             "venue",
         ]
@@ -650,7 +651,7 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_the_old_ones() {
     ];
     for (section, sent) in [
         ("", &[][..]),
-        ("listings", &["listings", "next_after"]),
+        ("listings", &["listings", "next_after", "shops"]),
         ("open_quotes", &["open_quotes"]),
         ("market_bulletins", &["market_bulletins"]),
         ("ship", &["ship"]),

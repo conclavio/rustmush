@@ -6,73 +6,73 @@
     "docked_count": 11,
     "docked_hulls": [
       {
-        "id": "#411",
+        "id": "#412",
         "mark": "FPC-D-0401",
         "name": "Salt Moth",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#430",
+        "id": "#431",
         "mark": "FPC-D-0402",
         "name": "Cold Comfort",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#449",
+        "id": "#450",
         "mark": "FPC-D-0403",
         "name": "Ninth Ledger",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#468",
+        "id": "#469",
         "mark": "FPC-D-0404",
         "name": "Patience Wen",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#487",
+        "id": "#488",
         "mark": "FPC-D-0405",
         "name": "Kirkwood Lamp",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#506",
+        "id": "#507",
         "mark": "FPC-D-0406",
         "name": "Long Division",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#525",
+        "id": "#526",
         "mark": "FPC-D-0407",
         "name": "Dry Season",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#544",
+        "id": "#545",
         "mark": "FPC-D-0408",
         "name": "Tally Ho",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#810",
+        "id": "#811",
         "mark": "TMA-LF-01",
         "name": "Tycho heavy lifter",
         "unit": "tacsim.unit.tycho_lifter"
       },
       {
-        "id": "#833",
+        "id": "#834",
         "mark": "VCC-01",
         "name": "Dray-class bulk hauler",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#869",
+        "id": "#870",
         "mark": "VCC-03",
         "name": "Dray-class bulk hauler",
         "unit": "tacsim.unit.dray"
       }
     ],
-    "own_hull": "#411",
+    "own_hull": "#412",
     "own_hull_docked_here": true,
     "own_hull_name": "Salt Moth",
     "port_entry": "ceres_port"
@@ -91,6 +91,7 @@
       "is_private": false,
       "net_unit_minor": null,
       "price_text": "800.00cr",
+      "shop": "metals",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 80000,
@@ -109,6 +110,7 @@
       "is_private": false,
       "net_unit_minor": null,
       "price_text": "60.00cr",
+      "shop": "metals",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 6000,
@@ -127,6 +129,7 @@
       "is_private": false,
       "net_unit_minor": null,
       "price_text": "1500.00cr",
+      "shop": "arms",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 150000,
@@ -145,6 +148,7 @@
       "is_private": false,
       "net_unit_minor": null,
       "price_text": "150.00cr",
+      "shop": "arms",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 15000,
@@ -163,6 +167,7 @@
       "is_private": false,
       "net_unit_minor": null,
       "price_text": "25.00cr",
+      "shop": "arms",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 2500,
@@ -181,6 +186,7 @@
       "is_private": false,
       "net_unit_minor": null,
       "price_text": "12.00cr",
+      "shop": "arms",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 1200,
@@ -199,6 +205,7 @@
       "is_private": false,
       "net_unit_minor": null,
       "price_text": "10.00cr",
+      "shop": "stores",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 1000,
@@ -217,6 +224,7 @@
       "is_private": false,
       "net_unit_minor": null,
       "price_text": "40.00cr",
+      "shop": "ice",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 4000,
@@ -235,6 +243,7 @@
       "is_private": false,
       "net_unit_minor": null,
       "price_text": "100.00cr",
+      "shop": "ice",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 10000,
@@ -253,6 +262,7 @@
       "is_private": false,
       "net_unit_minor": null,
       "price_text": "200.00cr",
+      "shop": "metals",
       "side": "ask",
       "supply_kind": "stock",
       "unit_price_minor": 20000,
@@ -271,6 +281,7 @@
       "is_private": false,
       "net_unit_minor": 60000,
       "price_text": "600.00cr",
+      "shop": "stores",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 60000,
@@ -289,6 +300,7 @@
       "is_private": false,
       "net_unit_minor": 1800000,
       "price_text": "18000.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1800000,
@@ -307,6 +319,7 @@
       "is_private": false,
       "net_unit_minor": 1560000,
       "price_text": "15600.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1560000,
@@ -325,6 +338,7 @@
       "is_private": false,
       "net_unit_minor": 1320000,
       "price_text": "13200.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1320000,
@@ -343,6 +357,7 @@
       "is_private": false,
       "net_unit_minor": 300000,
       "price_text": "3000.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 300000,
@@ -361,6 +376,7 @@
       "is_private": false,
       "net_unit_minor": 1200000,
       "price_text": "12000.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1200000,
@@ -379,6 +395,7 @@
       "is_private": false,
       "net_unit_minor": 1440000,
       "price_text": "14400.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1440000,
@@ -397,6 +414,7 @@
       "is_private": false,
       "net_unit_minor": 1080000,
       "price_text": "10800.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 1080000,
@@ -415,6 +433,7 @@
       "is_private": false,
       "net_unit_minor": 540000,
       "price_text": "5400.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 540000,
@@ -433,6 +452,7 @@
       "is_private": false,
       "net_unit_minor": 150000,
       "price_text": "1500.00cr",
+      "shop": "arms",
       "side": "bid",
       "supply_kind": "wanted",
       "unit_price_minor": 150000,
@@ -1674,7 +1694,7 @@
     "buyout_text": "90000.00cr",
     "class": "Dray",
     "docked": true,
-    "hull_id": "#411",
+    "hull_id": "#412",
     "hull_name": "Salt Moth",
     "mark": "FPC-D-0401",
     "port": "ceres_port",
@@ -1721,6 +1741,69 @@
     "unit": "tacsim.unit.dray",
     "voyage": null
   },
+  "shops": [
+    {
+      "id": "metals",
+      "is_here": false,
+      "keeper_id": "#327",
+      "keeper_name": "Margit Søndergaard-Achebe",
+      "name": "Metals and ore",
+      "rooms": [
+        {
+          "room_entry": "room.c07_exchange",
+          "room_id": "#107",
+          "room_name": "Exchange Hall"
+        }
+      ]
+    },
+    {
+      "id": "ice",
+      "is_here": false,
+      "keeper_id": "#326",
+      "keeper_name": "Rosalind Qureshi-Mbeki",
+      "name": "Ice and fuel",
+      "rooms": [
+        {
+          "room_entry": "room.c07_exchange",
+          "room_id": "#107",
+          "room_name": "Exchange Hall"
+        },
+        {
+          "room_entry": "room.c08_chandlery",
+          "room_id": "#108",
+          "room_name": "Co-op Chandlery"
+        }
+      ]
+    },
+    {
+      "id": "stores",
+      "is_here": false,
+      "keeper_id": "#317",
+      "keeper_name": "Dov Akintola",
+      "name": "Ship's stores",
+      "rooms": [
+        {
+          "room_entry": "room.c08_chandlery",
+          "room_id": "#108",
+          "room_name": "Co-op Chandlery"
+        }
+      ]
+    },
+    {
+      "id": "arms",
+      "is_here": false,
+      "keeper_id": "#330",
+      "keeper_name": "Ines Zabala-Quinn",
+      "name": "Arms and parts",
+      "rooms": [
+        {
+          "room_entry": "room.c14_dockmaster",
+          "room_id": "#111",
+          "room_name": "Dockmaster's Office"
+        }
+      ]
+    }
+  ],
   "simulator": null,
   "venue": "ceres"
 }

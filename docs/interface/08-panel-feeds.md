@@ -2460,6 +2460,15 @@ used to read out of them:
 - **Times.** An open quote's `expires_at` does not say its clock. It is UTC.
 - **Lists.** They are plain arrays, and `listings` comes in pages. Send `next_after` back as the
   parameter `after` for the next one.
+- **Shops.** `shops` comes with `listings`: the shops of the port where the player stands, in the order to
+  show them, and `[]` aboard, on a pad and away from every port. A shop is a view over the goods of the
+  port. `shop` of a row is the `id` of the one that deals in its good, whoever posted the row, and null when
+  none does. A shop has its `name`, `keeper_id` and `keeper_name`, its `rooms` (`room_id`, `room_entry`, the
+  entry of the station's pack, and `room_name`), the keeper's first, and `is_here`, whether the player
+  stands in one of them. The keeper is null while this world does not have that person. **No shop refuses a
+  trade:** every row can be traded from any room of the port, so `is_here` is for the look of a window and
+  not for a button. An answer without `shops` is from an older server, which has none. The shops of every port
+  are also in the clients' reference data, under `ports.<venue>.shops`, with the goods of each.
 - **Size.** A frame that is too large is refused, not cut.
 - **A bid's quantity.** `available_qty` of a bid is what its buyer takes and can pay for now, the
   `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. `wanted_qty` is

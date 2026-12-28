@@ -485,6 +485,7 @@ fn ports(lane: &Value) -> Table {
                 "orgs": orgs,
                 "asks": asks,
                 "bids": bids,
+                "shops": shops(def),
                 "exports": exports,
                 "mills": mills,
                 "facilities": facilities,
@@ -495,6 +496,46 @@ fn ports(lane: &Value) -> Table {
         );
     }
     table
+}
+
+/// The shops of a port: the terminals and the titles of a client, before any feed answers.
+fn shops(port: &Value) -> Vec<Value> {
+    let area = text(port, "/area");
+    let casts: Vec<Value> = crate::definitions::content::CAST_SOURCES
+        .iter()
+        .map(|(_, cast)| serde_json::from_str(cast).expect("the cast is JSON"))
+        .collect();
+    let keeper_name = |keeper: &str| {
+        let keepers = casts.iter().flat_map(|cast| defs(cast, "npc"));
+        let mut here = keepers.filter(|(id, def)| *id == keeper && text(def, "/room_pack") == area);
+        here.next().map(|(_, def)| def["name"].clone())
+    };
+    rows(
+        &content!("market/shops.json"),
+        &format!("/ports/{}", text(port, "/venue")),
+    )
+    .iter()
+    .map(|shop| {
+        let rooms: Vec<&str> = rows(shop, "/rooms")
+            .iter()
+            .map(|role| text(port, &format!("/rooms/{}", role.as_str().expect("a role"))))
+            .map(|room| {
+                room.strip_prefix(area)
+                    .expect("in the area")
+                    .trim_start_matches('.')
+            })
+            .collect();
+        json!({
+            "id": shop["id"],
+            "name": shop["name"],
+            "keeper": shop["keeper"],
+            "keeper_name": keeper_name(text(shop, "/keeper")),
+            "rooms": rooms,
+            "goods": shop["goods"],
+            "parts": shop.get("parts").unwrap_or(&json!(false)),
+        })
+    })
+    .collect()
 }
 
 fn relay_packs() -> Value {

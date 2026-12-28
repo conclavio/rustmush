@@ -205,6 +205,8 @@ mod sale;
 mod salvage_recover_cl48;
 #[path = "domain_economy/security_t1b_port.rs"]
 mod security_t1b_port;
+#[path = "domain_economy/shops.rs"]
+mod shops;
 #[path = "domain_economy/sites.rs"]
 mod sites;
 #[path = "domain_economy/stations.rs"]

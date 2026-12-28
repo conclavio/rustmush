@@ -5,14 +5,17 @@ use mush_market::{ListingId, MARKET_PAGE, MarketFilter, MarketStore, Supply};
 use serde_json::{Value, json};
 
 use super::format_price;
+use crate::port::def::PortDef;
+use crate::port::shops::shop_of;
 use crate::store::TacsimStore;
 
-/// One page of what `actor` may trade at `venue`, and where the next page starts.
+/// One page of what `actor` may trade at `venue`, whose port is `def`, and where the next page starts.
 pub(super) fn build_listings_json(
     w: &World,
     store: &TacsimStore,
     actor: ObjId,
     venue: Option<&mush_market::MarketId>,
+    def: Option<&PortDef>,
     after: Option<u64>,
 ) -> (Vec<Value>, Option<u64>) {
     let Some((market_store, venue)) = w.module_state::<MarketStore>().zip(venue) else {
@@ -72,6 +75,9 @@ pub(super) fn build_listings_json(
             "grade": grade,
             "good": good_code,
             "good_label": good_label,
+            "shop": def
+                .and_then(|def| shop_of(def, &good_code))
+                .map(|shop| shop.id.as_str()),
             "vendor_name": seller_display,
             "is_personal": l.is_personal(),
             "funded": available_qty > 0,
