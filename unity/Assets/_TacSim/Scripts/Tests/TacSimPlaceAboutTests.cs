@@ -127,7 +127,15 @@ namespace TacSim.Tests
             Assert.LessOrEqual(output.offsetMax.y, below.Last().offsetMin.y);
             if (!told) Assert.AreEqual(quest ? -250f : -218f, output.offsetMax.y, "an older server has the desk as it was");
             // The tab is 452 high.
-            Assert.GreaterOrEqual(452f + output.offsetMax.y + Named("SailingTextScrollViewport").offsetMax.y, 80f, "the text of the port shows");
+            var answers = Named("SailingTextScrollViewport");
+            float Room() => 452f + output.offsetMax.y + answers.offsetMax.y;
+            Assert.GreaterOrEqual(Room(), 80f, "some lines of the answers show");
+            Assert.Greater(answers.GetComponent<ScrollRect>().scrollSensitivity, 20f, "the wheel moves it as it moves the other texts");
+
+            // The text of Aitken takes three lines of 14, and the departure with its reason up to two of 16.
+            chips.Single(chip => Words(chip).Contains("Aitken")).onClick.Invoke();
+            Assert.GreaterOrEqual(Room(), told ? 3f * 14f + 2f * 16f + 16f : 80f, "the departure shows under the text of the port");
+            Assert.GreaterOrEqual(-Named("SailingOrdersCardsPanel").offsetMin.y, 55f, "a row of the plan shows with its buttons");
         }
 
         [Test]

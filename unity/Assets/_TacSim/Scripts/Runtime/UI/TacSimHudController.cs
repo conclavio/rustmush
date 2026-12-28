@@ -293,6 +293,10 @@ namespace TacSim.UI
         /// <summary>The voyage as it is on the sailing desk.</summary>
         private TacSimPassage SailPassage => _boundTradeState.Passages.To(SailTo);
 
+        /// <summary>The text of the place over the figures of that voyage. Null for a place without one, and while she is under way.</summary>
+        private TacSimPlaceAbout SailAbout =>
+            _boundTradeState == null || _boundTradeState.HasPassage ? null : _boundTradeState.Passages.Ports?.Find(at => at.Venue == SailTo)?.About;
+
         private List<(string Venue, string Name)> LegPorts =>
             SailingPlan.DepartPorts(_boundTradeState?.HasActiveVoyage == true, _boundTradeState?.Passages.Ports);
         /// <summary>Where the departure of the leg builder goes: the port of the desk, until the player picks another one.</summary>
@@ -3182,6 +3186,7 @@ namespace TacSim.UI
             sailScroll.horizontal = false;
             sailScroll.vertical = true;
             sailScroll.movementType = ScrollRect.MovementType.Clamped;
+            sailScroll.scrollSensitivity = TacSimEconomyPanels.ScrollSpeed;
 
             EconomyPanels = new TacSimEconomyPanels(
                 _uiFont,
@@ -10142,7 +10147,7 @@ namespace TacSim.UI
             }
             else
             {
-                if (port?.About != null) sb.Append($"<size=12>{port.About.Markup}</size>");
+                if (SailAbout is TacSimPlaceAbout about) sb.Append($"<size=12>{about.Markup}</size>");
                 sb.AppendLine(TacSimQuestJournal.DepartureMarkup(_boundTradeState, destCode, passage));
                 if (passage.DutyText.Length > 0) sb.AppendLine($"Duty about {MushProtocol.EscapeUnityRichText(passage.DutyText)}");
             }
@@ -10449,7 +10454,10 @@ namespace TacSim.UI
         private void LayOutSailingOutput()
         {
             if (_sailingTextScrollViewportRect == null) return;
-            const float AnswersHeight = 80f;
+            // Under the text of a place, three lines show: the departure with why she cannot leave, and one more.
+            float answersHeight = SailAbout is TacSimPlaceAbout about
+                ? Math.Max(80f, 14f * (TacSimSocialAndMailModal.LinesOf(about.About, 160) + TacSimSocialAndMailModal.LinesOf(about.Why, 160)) + 48f)
+                : 80f;
             _sailingOutputViewportRect.offsetMax = new Vector2(0f, (IsSailingLegPreviewVisible ? -218f : -182f) + _sailingRowsShift);
             // The window has a fixed size, and the other two are stretched in it.
             float Span(RectTransform rect) => rect.offsetMax.y - rect.offsetMin.y;
@@ -10457,7 +10465,7 @@ namespace TacSim.UI
             float height = 8f;
             foreach (RectTransform row in _sailingOrderCardsContent)
                 if (row.gameObject.activeSelf) height += row.sizeDelta.y + 4f;
-            height = Math.Min(height, room - 12f - AnswersHeight);
+            height = Math.Min(height, room - 12f - answersHeight);
             _sailingOrdersCardsRt.offsetMin = new Vector2(8f, -(height + 6f));
             _sailingTextScrollViewportRect.offsetMax = new Vector2(0f, -(height + 12f));
         }
