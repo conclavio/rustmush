@@ -439,7 +439,7 @@
       {
         "about": {
           "about": "The lower slope of Ahuna Mons, an ice volcano four kilometers high and the only mountain of its kind on Ceres. It was built by salty slush in place of lava, and bright salt still streaks its sides.",
-          "kind": "Mining ground on an ice volcano, Ceres",
+          "kind": "Mining ground, ice volcano",
           "why": "Open ground where what came up from deep below lies within reach of a drill."
         },
         "body": "ceres",
@@ -466,7 +466,7 @@
       {
         "about": {
           "about": "The oldest diggings on Ceres, five kilometers from the Freeport's lights. Anyone with a license may dig, and everyone has: much of the ore is gone.",
-          "kind": "Mining ground, beside the Freeport",
+          "kind": "Mining ground, Freeport",
           "why": "Close, open to all and never claimed: good ground to learn on."
         },
         "body": "ceres",

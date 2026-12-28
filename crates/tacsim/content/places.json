@@ -35,7 +35,7 @@
     "why": "The tank farm buys reaction mass. The Freeport takes no duty on Belt cargo sold here; if the Republic holds the place, it does."
   },
   "freeport_commons": {
-    "kind": "Mining ground, beside the Freeport",
+    "kind": "Mining ground, Freeport",
     "about": "The oldest diggings on Ceres, five kilometers from the Freeport's lights. Anyone with a license may dig, and everyone has: much of the ore is gone.",
     "why": "Close, open to all and never claimed: good ground to learn on."
   },
@@ -45,7 +45,7 @@
     "why": "Stony, open ground with room to stake a claim."
   },
   "ahuna_flank": {
-    "kind": "Mining ground on an ice volcano, Ceres",
+    "kind": "Mining ground, ice volcano",
     "about": "The lower slope of Ahuna Mons, an ice volcano four kilometers high and the only mountain of its kind on Ceres. It was built by salty slush in place of lava, and bright salt still streaks its sides.",
     "why": "Open ground where what came up from deep below lies within reach of a drill."
   },

@@ -56,7 +56,7 @@ pickets watch the approaches. A stop on the way between Ceres and Mars.
 `+chart/ground` has the Registry's survey of each one, who holds it and the
 passage there.
 
-**Freeport Commons** (`commons`): Mining ground, beside the Freeport. The
+**Freeport Commons** (`commons`): Mining ground, Freeport. The
 oldest diggings on Ceres, five kilometers from the Freeport's lights. Anyone
 with a license may dig, and everyone has: much of the ore is gone. Close, open
 to all and never claimed: good ground to learn on.
@@ -66,7 +66,7 @@ largest crater on Ceres, almost 300 kilometers wide. A thin gray dust lies over
 ground so hard that it rings under the drill. Stony, open ground with room to
 stake a claim.
 
-**Ahuna Flank** (`ahuna`): Mining ground on an ice volcano, Ceres. The lower
+**Ahuna Flank** (`ahuna`): Mining ground, ice volcano. The lower
 slope of Ahuna Mons, an ice volcano four kilometers high and the only mountain
 of its kind on Ceres. It was built by salty slush in place of lava, and bright
 salt still streaks its sides. Open ground where what came up from deep below

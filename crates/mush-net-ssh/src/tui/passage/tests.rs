@@ -259,7 +259,7 @@ fn the_sailing_tab_says_what_each_port_is_and_why_one_goes_to_the_one_that_it_is
     for row in [
         "> Ceres Freeport      Orbital port over the Moon",
         "  Isidis Concession   port",
-        "  Ahuna Flank         Mining ground on an ice volcano, Ceres",
+        "  Ahuna Flank         Mining ground, ice volcano",
     ] {
         assert!(screen.contains(row), "{row:?} is not on\n{screen}");
     }
