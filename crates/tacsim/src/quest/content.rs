@@ -666,21 +666,35 @@ impl EntryApplier for QuestApplier {
         existing: Option<ObjId>,
         _placed: &BTreeMap<CanonicalId, ObjId>,
     ) -> Result<(), String> {
-        if existing.is_some_and(|npc| ctx.w.get(npc).is_some()) {
-            return Err(format!(
-                "{id}: a live quest role cannot be removed through a content pack"
-            ));
-        }
-        Ok(())
+        let Some(npc) = existing else {
+            return Ok(());
+        };
+        role_catalog(ctx.w, npc)
+            .map(drop)
+            .map_err(|error| format!("{id}: {error}"))
     }
+    /// The giver offers the quest no more. An accepted copy keeps its own terms, so it can still be
+    /// finished or abandoned.
     fn retire(
         &self,
-        _ctx: &mut Ctx<'_>,
-        _pack: &CanonicalId,
-        _id: &CanonicalId,
-        _existing: Option<ObjId>,
+        ctx: &mut Ctx<'_>,
+        pack: &CanonicalId,
+        id: &CanonicalId,
+        existing: Option<ObjId>,
     ) -> Result<(), String> {
-        Ok(())
+        let Some(npc) = existing.filter(|npc| ctx.w.attr(*npc, ATTR).is_some()) else {
+            return Ok(());
+        };
+        let mut catalog = role_catalog(ctx.w, npc)?;
+        let key = format!("{pack}/{id}");
+        catalog.retain(|definition| definition.key != key);
+        if catalog.is_empty() {
+            ctx.w.remove_attr(npc, ATTR)
+        } else {
+            ctx.w.set_attr(npc, ATTR, catalog_attr(catalog)?)
+        }
+        .map(drop)
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -1054,11 +1068,6 @@ mod tests {
             stored.introduction,
             "Revised invitation for future acceptances."
         );
-        assert!(
-            applier
-                .retire_check(&ctx, pack.manifest().id(), &role, Some(npc), &placed)
-                .is_err()
-        );
         let stranger = ctx
             .w
             .create(ObjKind::Npc, "Someone else", GOD, Some(room))
@@ -1096,6 +1105,25 @@ mod tests {
                 .find(|definition| definition.key == other_role.key),
             Some(&other_role)
         );
+
+        // A pack that has the quest no more takes that one off its giver, and not another pack's.
+        applier
+            .retire_check(&ctx, pack.manifest().id(), &role, Some(npc), &placed)
+            .unwrap();
+        applier
+            .retire(&mut ctx, pack.manifest().id(), &role, Some(npc))
+            .unwrap();
+        assert_eq!(role_catalog(ctx.w, npc).unwrap(), [other_role]);
+        applier
+            .retire(
+                &mut ctx,
+                &id("another_pack"),
+                &id("quest.another"),
+                Some(npc),
+            )
+            .unwrap();
+        assert!(ctx.w.attr(npc, ATTR).is_none());
+        assert_eq!(ctx.w.get(npc).unwrap().location, Some(elsewhere));
     }
 
     #[test]

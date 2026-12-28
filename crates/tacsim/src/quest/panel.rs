@@ -387,14 +387,16 @@ pub(super) fn suppressed_for_new_player_focus(def: &QuestDef, own: &[QuestRecord
     if def.is_guided() {
         return false;
     }
+    let on_the_tour = own
+        .iter()
+        .any(|r| r.definition.is_guided() && r.closed.is_none());
     let after = match def.key.as_str() {
         // The same enrollment as the first guided step.
         "tacsim.quests.first_steps/quest.oduya_first_hull" => GUIDED_METALS,
-        // Its fittings are bought at Stickney, where the first guided freight run goes.
-        "tacsim.quests.first_steps/quest.dov_fittings" => GUIDED_METALS,
-        // The guided steps teach the rig's instruments until the ore is sold.
-        "tacsim.quests.first_steps/quest.qureshi_first_readings"
-        | "tacsim.quests.survey_work/quest.qureshi_signed_work" => GUIDED_ORE_SALE,
+        // The tour has the same scan and sounding: this is for a pilot who does without it.
+        "tacsim.quests.first_steps/quest.qureshi_first_readings" => return on_the_tour,
+        // The guided steps go on until the ore is sold.
+        "tacsim.quests.survey_work/quest.qureshi_signed_work" if on_the_tour => GUIDED_ORE_SALE,
         // The passage needs a ship.
         "tacsim.quests.safe_passage/quest.ma_safe_passage" => GUIDED_ENROLL,
         _ => return false,
@@ -1158,10 +1160,7 @@ mod tests {
         for (quest, waits_for) in [
             ("tacsim.quests.first_steps/quest.ma_connections", 0),
             ("tacsim.quests.safe_passage/quest.ma_safe_passage", 1),
-            ("tacsim.quests.first_steps/quest.qureshi_first_readings", 2),
-            ("tacsim.quests.survey_work/quest.qureshi_signed_work", 2),
             ("tacsim.quests.first_steps/quest.oduya_first_hull", 3),
-            ("tacsim.quests.first_steps/quest.dov_fittings", 3),
         ] {
             let def = make_def(quest, None);
             for (steps, rows) in (0..=own.len()).map(|n| (n, own.get(..n).unwrap())) {
@@ -1171,6 +1170,28 @@ mod tests {
                     "{quest} after {steps}"
                 );
             }
+        }
+        // Rosalind's two are for a pilot who does without the tour, and the second one also for one
+        // who has sold the ore of it.
+        let readings = make_def(
+            "tacsim.quests.first_steps/quest.qureshi_first_readings",
+            None,
+        );
+        let signed = make_def("tacsim.quests.survey_work/quest.qureshi_signed_work", None);
+        let mut left = done(GUIDED_ENROLL);
+        left.completed = None;
+        left.closed = Some(ClosedQuest {
+            kind: ClosureKind::Abandoned,
+            at: left.accepted.clone(),
+        });
+        for (rows, hidden) in [
+            (&[][..], [false, false]),
+            (std::slice::from_ref(&left), [false, false]),
+            (&own[..1], [true, true]),
+            (&own[..2], [true, false]),
+        ] {
+            let found = [&readings, &signed].map(|def| suppressed_for_new_player_focus(def, rows));
+            assert_eq!(found, hidden, "{} rows", rows.len());
         }
         let guided = make_def(GUIDED_ENROLL, Some("guided"));
         assert!(!suppressed_for_new_player_focus(&guided, &[]));

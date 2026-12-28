@@ -121,7 +121,8 @@ fn assert_locked(rig: &mut Rig, actor: ObjId, npc: ObjId, source: &str) {
 
 #[test]
 fn completed_receipt_unlocks_private_choices_and_abandon_preserves_the_selection() {
-    let (mut rig, actor, npc, booking) = passengers::paid_arrival_at_ceres();
+    let before = stocked_with_packs(true, Packs::BeforeTheMilling);
+    let (mut rig, actor, npc, booking) = passengers::paid_arrival_at_ceres_from(before);
     for source in [TRADE, SURVEY] {
         let out = offer(&mut rig, actor, npc, source);
         assert!(
@@ -239,9 +240,12 @@ fn completed_receipt_unlocks_private_choices_and_abandon_preserves_the_selection
     no_refused_writes(&rig.tw);
 }
 
+/// Leila offers the trade no more. A captain who chose it before can still finish it, and the world
+/// takes the pack that is shipped now on the way.
 #[test]
 fn declining_one_path_allows_the_other_and_real_trade_rewards_only_once() {
-    let (mut rig, actor, npc, booking) = owned_arrival(false);
+    let before = stocked_with_packs(true, Packs::BeforeTheMilling);
+    let (mut rig, actor, npc, booking) = owned_arrival(before, false);
     complete_first(&mut rig, actor, npc, booking);
     let survey = acceptance(&offer(&mut rig, actor, npc, SURVEY));
     let decline = survey.replacen("+quest/accept", "+quest/decline", 1);
@@ -255,6 +259,12 @@ fn declining_one_path_allows_the_other_and_real_trade_rewards_only_once() {
     pump(&mut rig);
     refused(&mut rig, actor, &survey);
     accept(&mut rig, actor, npc, TRADE);
+    quest_milling::take_shipped(&mut rig, tacsim::quest::packs::LEILA_PACK, (0, 1, 1));
+    let kept = definition_of(&rig, npc, "quest.leila_survey");
+    assert!(kept.get("choice").is_none(), "{kept}");
+    let offered = rig.tw.world().attr(npc, "quest:definition").unwrap();
+    let offered = offered.as_json().unwrap().to_string();
+    assert!(!offered.contains("quest.leila_trade"), "{offered}");
     assert_eq!(effects(&rig, npc, actor), (20, 10, 2));
     let hull = tacsim::port::coop::helm_of(rig.tw.world(), actor)
         .expect("the purchased hull stays under its owner's command after restart")
@@ -349,8 +359,7 @@ fn declining_one_path_allows_the_other_and_real_trade_rewards_only_once() {
 /// Buy out the hull through the real settlement path before sailing, so the
 /// Co-op's ordinary seven-day dormancy recall is not this fixture's clock.
 /// Refit before loading cargo (provisions and propellant may stay aboard during refit).
-fn owned_arrival(prospecting: bool) -> (Rig, ObjId, ObjId, u64) {
-    let mut rig = stocked();
+fn owned_arrival(mut rig: Rig, prospecting: bool) -> (Rig, ObjId, ObjId, u64) {
     let (actor, hull) = if prospecting {
         prospector(&mut rig, "SurveyingCaptain", 832, "Survey Passage")
     } else {
@@ -426,7 +435,7 @@ fn owned_arrival(prospecting: bool) -> (Rig, ObjId, ObjId, u64) {
 
 #[test]
 fn survey_path_uses_fresh_real_readings_and_keeps_qureshis_starter_independent() {
-    let (mut rig, actor, npc, booking) = owned_arrival(true);
+    let (mut rig, actor, npc, booking) = owned_arrival(stocked(), true);
     complete_first(&mut rig, actor, npc, booking);
     accept(&mut rig, actor, npc, SURVEY);
     let qureshi = giver(&rig.tw, "quest.qureshi_first_readings");
@@ -465,7 +474,7 @@ fn survey_path_uses_fresh_real_readings_and_keeps_qureshis_starter_independent()
     step(&mut rig, actor, npc, SURVEY, "check");
     let row = progress(&mut rig, SURVEY, actor, None).unwrap();
     assert_eq!(row["checks"].as_array().unwrap().len(), 2);
-    assert_eq!(row["definition"]["choice"]["path"], "survey");
+    assert!(row["definition"].get("choice").is_none(), "{row}");
     onboarding_quests::step(&mut rig, actor, qureshi, "check");
     onboarding_quests::step(&mut rig, actor, qureshi, "finish");
     visit(&mut rig, actor, npc);
@@ -636,7 +645,7 @@ fn unavailable_traveller_and_absent_giver_do_not_trap_an_accepted_quest() {
 #[test]
 fn adding_followups_preserves_a_completed_historical_single_quest_and_its_passenger() {
     let (mut rig, actor, npc, booking) =
-        passengers::paid_arrival_at_ceres_from(stocked_with_passenger(true, true));
+        passengers::paid_arrival_at_ceres_from(stocked_with_packs(true, Packs::PassengerV1));
     // Load the current catalog, which must wait for the explicitly approved
     // passenger v1 -> v3 upgrade before it can seed the later quest pack.
     rig = reboot(rig, &[actor]);
@@ -726,14 +735,11 @@ fn adding_followups_preserves_a_completed_historical_single_quest_and_its_passen
         Some(&memories)
     );
     assert_eq!(effects(&rig, npc, actor), (20, 10, 2));
-    for source in [TRADE, SURVEY] {
-        let offered = offer(&mut rig, actor, npc, source);
-        assert!(
-            offered.contains("+quest/accept "),
-            "the old completion unlocks the new work: {offered}"
-        );
-    }
-    assert!(progress(&mut rig, TRADE, actor, None).is_none());
+    let offered = offer(&mut rig, actor, npc, SURVEY);
+    assert!(
+        offered.contains("+quest/accept "),
+        "the old completion unlocks the new work: {offered}"
+    );
     assert!(progress(&mut rig, SURVEY, actor, None).is_none());
     no_refused_writes(&rig.tw);
 }
@@ -1040,9 +1046,9 @@ fn shown_to(rig: &mut Rig, actor: ObjId) -> Value {
     support::pull_feed(&mut rig.tw, actor, "tacsim.quests", json!({}))["active"][0].clone()
 }
 
-/// A pilot with money whose ship is chartered, back from the first step of the tour with Ilse, who
-/// offers them `next` at once.
-fn enrolled(name: &str, seed: i64, next: &str) -> (Rig, ObjId, HullRow, ObjId) {
+/// A pilot with money whose ship is chartered, back from the first step of the tour with Ilse. Whoever
+/// gives `next` offers it to them at once.
+pub(super) fn enrolled(name: &str, seed: i64, next: &str) -> (Rig, ObjId, HullRow, ObjId) {
     const STEP1: &str = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
     let mut rig = stocked();
     let (actor, hull) = passengers::charter(&mut rig, name, seed, "Full Tank");
@@ -1072,10 +1078,27 @@ fn enrolled(name: &str, seed: i64, next: &str) -> (Rig, ObjId, HullRow, ObjId) {
     step(&mut rig, actor, ilse, STEP1, "finish");
     pump(&mut rig);
 
-    amend(&mut rig, ilse, next, |terms| {
+    let (_, entry) = next.split_once('/').unwrap();
+    let npc = giver(&rig.tw, entry);
+    amend(&mut rig, npc, next, |terms| {
         terms["prerequisite"] = json!({"completed": {"quest": STEP1}});
     });
     (rig, actor, hull, ilse)
+}
+
+/// `actor` closes their client.
+pub(super) fn log_off(rig: &mut Rig, actor: ObjId) {
+    let theirs = (1..=64).find(|conn| rig.tw.engine().actor_of(*conn) == Some(actor));
+    let down = mush_core::Inbound::ConnDown {
+        conn: theirs.expect("the pilot's connection"),
+        actor,
+        reason: mush_core::DisconnectKind::Quit,
+    };
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    for inbound in [down, mush_core::Inbound::SessionGone { actor }] {
+        rig.tw.engine_mut().step(inbound, &mut out, &mut fx);
+    }
+    assert!(!rig.tw.world().is_connected(actor), "logged off");
 }
 
 /// **A step of the tour that a receipt proves is recorded wherever the player stands** (playtest of
@@ -1289,17 +1312,7 @@ fn the_metals_run_shows_the_purchase_and_ends_while_the_pilot_is_away() {
     let (out, queued) = command(&mut rig, actor, &format!("+ship/order file {line}"));
     assert!(out.contains("Filed together: orders 1 to 2."), "{out}");
     land_quietly(&mut rig, &queued);
-    let theirs = (1..=64).find(|conn| rig.tw.engine().actor_of(*conn) == Some(actor));
-    let down = mush_core::Inbound::ConnDown {
-        conn: theirs.expect("the pilot's connection"),
-        actor,
-        reason: mush_core::DisconnectKind::Quit,
-    };
-    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
-    for inbound in [down, mush_core::Inbound::SessionGone { actor }] {
-        rig.tw.engine_mut().step(inbound, &mut out, &mut fx);
-    }
-    assert!(!rig.tw.world().is_connected(actor), "logged off");
+    log_off(&mut rig, actor);
 
     let hull = ObjId(hull.hull);
     let sailed = (0..40).find_map(|_| {

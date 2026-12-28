@@ -243,7 +243,10 @@ pub(crate) fn transition_allowed(
             .passage
             .as_ref()
             .is_some_and(|passage| paid(w, passage, next.actor, next.npc, &next.definition)),
-        Prerequisite::Open | Prerequisite::Completed { .. } => {
+        Prerequisite::Open
+        | Prerequisite::Completed { .. }
+        | Prerequisite::AnyOf { .. }
+        | Prerequisite::NotCompleted { .. } => {
             next.passage.is_some() || next.key.actor != Some(next.actor)
         }
     } {

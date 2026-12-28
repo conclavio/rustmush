@@ -1,16 +1,16 @@
 {
   "manifest": {
     "id": "tacsim.quests.guided_onboarding",
-    "version": 8,
+    "version": 9,
     "kind": "campaign_seed",
-    "digest": "4b6c46b029b84e1704243ef74692a62e2af576dd61a74081b46a0d9092bd067e",
+    "digest": "e729bfbe37d19ed346cbee43a1f19162fbef6020f50124452dc7ed5fb0a53e67",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
       { "id": "neighborhood.stickney_yards", "version": 5 }
     ]
   },
   "brief": {
-    "prose": "An optional eight-part guided onboarding chain beginning at Port Watch Arrivals on Ceres Freeport. Maren Halvorsen welcomes new arrivals and walks them step by step through Co-op enrollment, refitting the Dray for surface mining, fitting out with a license, a rig, stores and fuel, scanning and mining carbon ore at a landing site on Ceres, selling it at the Exchange, provisioning and fueling for the corridor, trading metals down to Stickney Yards, and hauling fittings back to Ceres. Every activity remains open without taking these quests, and any guided quest can be abandoned and accepted again later."
+    "prose": "An optional eight-part guided onboarding chain beginning at Port Watch Arrivals on Ceres Freeport. Maren Halvorsen welcomes new arrivals and walks them step by step through Co-op enrollment, refitting the Dray for surface mining, fitting out with a license, a rig, stores and fuel, scanning and mining carbon ore at a landing site on Ceres, selling it at the Exchange, provisioning and fueling for the corridor, trading metals down to Stickney Yards, and hauling fittings back to Ceres. Every activity remains open without taking these quests, and any guided quest can be abandoned and accepted again later. A captain who has finished the tour is offered one more optional job, by Dov Akintola: to have their own ore milled and refined at the Freeport Works."
   },
   "entries": {
     "npc.maren_halvorsen": {
@@ -387,7 +387,7 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Complete (8/8) + Full Corridor Captain recognition (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
         "title": "A Return Load for Ceres",
-        "introduction": "Never fly home with an empty hold. Stickney Yards sells yard fittings (industrial parts, 520 cr/t, 2.3 m³/t) that the Co-op Chandlery back on Ceres bids 600 cr/t for. Accept this first: only what you buy after that counts. Then buy 20 tonnes of yard fittings here at Stickney (10,400 cr, 46 m³), which leaves you the cash for the fuel home, haul them to Ceres Freeport, sell them to Dov Akintola at the Co-op Chandlery, and check in with Ilse Oduya-Brandt. So small a load pays for part of its fuel only; carry more when you have the cash. The way back is as long as the way out: file it and log off.",
+        "introduction": "Never fly home with an empty hold. Stickney Yards sells yard fittings (industrial parts, 520 cr/t, 2.3 m³/t) that the Co-op Chandlery back on Ceres bids 600 cr/t for. Accept this first: only what you buy after that counts. Then buy 20 tonnes of yard fittings here at Stickney (10,400 cr, 46 m³), which leaves you the cash for the fuel home, haul them to Ceres Freeport, sell them to the Co-op's bid at any trade counter there, and check in with Ilse Oduya-Brandt. So small a load pays for part of its fuel only; carry more when you have the cash. The way back is as long as the way out: file it and log off.",
         "destination": "stickney",
         "checkpoints": [
           {
@@ -395,7 +395,7 @@
             "title": "Haul 20 tonnes of yard fittings (industrial parts) from Stickney back to Ceres",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "At Stickney's Service Counter or Materials Exchange, interact with Wren Castillo-Haugen or the Exchange terminal to buy 20 tonnes of yard fittings, crated (or run +market/buy industrial_parts 20 go). Accept this quest first: only what you buy after that counts. From then on purchases add up, and so do sales, from the one ship. Read +ship/plan ceres and top up propellant and provisions to its figures. Board your ship and depart with +ship/undock ceres, or file the whole run: +ship/order file buy propellant fill; depart ceres; sell industrial_parts all. Then log off aboard. By hand, sell your 20 tonnes of yard fittings to Dov Akintola at the Co-op Chandlery (room.c08_chandlery, +market/sell). Go ashore (+ship/leave), verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
+            "instructions": "At Stickney's Service Counter or Materials Exchange, interact with Wren Castillo-Haugen or the Exchange terminal to buy 20 tonnes of yard fittings, crated (or run +market/buy industrial_parts 20 go). Accept this quest first: only what you buy after that counts. From then on purchases add up, and so do sales, from the one ship. Read +ship/plan ceres and top up propellant and provisions to its figures. Board your ship and depart with +ship/undock ceres, or file the whole run: +ship/order file buy propellant fill; depart ceres; sell industrial_parts all. Then log off aboard. By hand, go ashore (+ship/leave) and sell your 20 tonnes of yard fittings at any trade counter on Ceres, for example in the Exchange Hall or at the Co-op Chandlery (+market/sell). Verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
             "objective": {
               "kind": "trade",
               "origin": "stickney",
@@ -405,7 +405,65 @@
             }
           }
         ],
-        "completion": "A clean two-way corridor loop: metals outbound, crated fittings home. You have mastered Co-op charters, Dray-P refits, surface scanning, sounding and mining, ship logistics and freight in both directions. The entire solar corridor is now yours to chart."
+        "completion": "A clean two-way corridor loop: metals outbound, crated fittings home. You have mastered Co-op charters, Dray-P refits, surface scanning, sounding and mining, ship logistics and freight in both directions. The entire solar corridor is now yours to chart. If you want more for your ore, see Dov Akintola in the Co-op Chandlery."
+      }
+    },
+    "quest.dov_milling": {
+      "kind": "quest",
+      "def": {
+        "npc": "npc.akintola",
+        "npc_pack": "neighborhood.ceres_freeport",
+        "prerequisite": {
+          "completed": {
+            "quest": "tacsim.quests.guided_onboarding/quest.guide_04_return_haul"
+          }
+        },
+        "reward_summary": "The profit on your own ore (+10 trust, +5 disposition with Dov Akintola)",
+        "title": "Make Your Ore Worth More",
+        "introduction": "You sold your first ore as it came out of the ground. The Exchange pays about 70 cr a tonne for metal ore. Freeport Works, here on Ceres, mills that ore into metals (the board calls them metal concentrate) and refines the metals into structural alloy, and the Exchange buys the alloy at about 520 cr a tonne. So 50 tonnes of metal ore bring you about 3,060 cr as they are, or about 5,800 cr as 16 tonnes of alloy: that is with the Co-op's share and the fees of the works, about 2,030 cr, taken off. No long haul and no fuel for one. The works goes on while you are logged off. You need the ore first: dig it at Ahuna Flank as before, in as many trips as you like. If you gave your rig back, lease one again in the Exchange Hall (+tv/lease go), and see with +license whether your license still runs. Refine all the metals: nobody on Ceres buys them, and a small load does not pay for a flight. Accept this first: only orders and sales after that count.",
+        "destination": "ceres",
+        "checkpoints": [
+          {
+            "id": "mill_ore",
+            "title": "Have 50 tonnes of metal ore milled at the Freeport Works",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c08_chandlery",
+            "instructions": "Bring 50 tonnes of metal ore to Ceres in your ship. At any public counter, such as this one, type +works/order metals 5. The answer has the number of your order. The works holds a booking fee of 847 cr and gives it back when the order is done. With your ship docked here, +works/deliver <order>=all brings in the ore. If you have less, deliver what you have and the rest later, or order fewer runs: 10 tonnes make one run, and orders add up. The work starts when all the ore of the order is in and one of the two slots is free. It costs 441 cr and takes about half an hour. Log off if you like. +works says when it is ready. Then +works/collect <order> puts 20 tonnes of metals into your docked ship. Record it here with +quest/check Dov, now or together with the next steps.",
+            "objective": {
+              "kind": "works_order",
+              "market": "ceres",
+              "recipe": "metals",
+              "runs": 5
+            }
+          },
+          {
+            "id": "refine_metals",
+            "title": "Have the 20 tonnes of metals refined into structural alloy",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c08_chandlery",
+            "instructions": "Type +works/order structural_alloys 4, and bring in the metals from your docked ship with +works/deliver <order>=all. The booking fee is held and given back as before. This work costs 1,588 cr and takes about an hour and a half, and it goes on while you are logged off. Then +works/collect <order> puts 16 tonnes of structural alloy into your docked ship. Record it here with +quest/check Dov, now or together with the sale.",
+            "objective": {
+              "kind": "works_order",
+              "market": "ceres",
+              "recipe": "structural_alloys",
+              "runs": 4
+            }
+          },
+          {
+            "id": "sell_alloy",
+            "title": "Sell 16 tonnes of structural alloy on Ceres",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c08_chandlery",
+            "instructions": "With your ship docked here, go to any trade counter on Ceres, this one too. +market/list has the Exchange's bid for structural alloy, marked wanted, with its number. The list has more than one page, and its last lines say how to see the next. Sell with +market/sell <number>=16, or in one click at the terminal. Sales add up. When the payment has settled, come back here: +quest/check Dov, then +quest/finish Dov.",
+            "objective": {
+              "kind": "market_sale",
+              "market": "ceres",
+              "commodity": "structural_alloys",
+              "quantity": 16
+            }
+          }
+        ],
+        "completion": "The captain had their own ore milled and refined at the Freeport Works, and sold the alloy for far more than the ore. I told them what else is there: the same works makes fittings and ship parts to order, and +works shows them all. And when they have the money, the Co-op sells them their ship for the buyout on their papers, which +coop/statement shows."
       }
     }
   }

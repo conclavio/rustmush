@@ -1,16 +1,16 @@
 {
   "manifest": {
     "id": "tacsim.quests.survey_work",
-    "version": 3,
+    "version": 4,
     "kind": "campaign_seed",
-    "digest": "2d8c174fb4672963a435b47459e6456ba1dc1c335aa6f9825e959758ac29a154",
+    "digest": "44df970767fdaf32650e49cbde310cab3cd0ff5e627f37c3f6fc837613689190",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
-      { "id": "tacsim.quests.first_steps", "version": 3 }
+      { "id": "tacsim.quests.first_steps", "version": 4 }
     ]
   },
   "brief": {
-    "prose": "After the captain completes Wide first, then close, Qureshi offers an optional follow-up about real paid survey work. Any available commission can count; the finite shared board, funding, sounding coverage, payment and standing keep their ordinary rules. The quest verifies fresh completion and payment before recording its separate once-only personal relationship bonus. It never allocates a commission or discloses the captain's chart."
+    "prose": "After the captain completes Wide first, then close, or the mining step of the guided tour, Qureshi offers an optional follow-up about real paid survey work. Any available commission can count; the finite shared board, funding, sounding coverage, payment and standing keep their ordinary rules. The quest verifies fresh completion and payment before recording its separate once-only personal relationship bonus. It never allocates a commission or discloses the captain's chart."
   },
   "entries": {
     "quest.qureshi_signed_work": {
@@ -18,7 +18,14 @@
       "def": {
         "npc": "npc.qureshi",
         "npc_pack": "neighborhood.ceres_freeport",
-        "prerequisite": { "completed": { "quest": "tacsim.quests.first_steps/quest.qureshi_first_readings" } },
+        "prerequisite": {
+          "any_of": {
+            "quests": [
+              "tacsim.quests.first_steps/quest.qureshi_first_readings",
+              "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"
+            ]
+          }
+        },
         "title": "Work worth signing",
         "introduction": "You have tried the broad reading and the closer one. A commission asks a different question: can someone depend on you to finish the whole block? If that work suits your plans, look at Occator's board and choose any available commission. I will be here to hear how it went. Take this invitation before you finish the block; work already underway can count. The board is shared, and this conversation reserves nothing. You can take commissions without my invitation, too.",
         "destination": "ceres",

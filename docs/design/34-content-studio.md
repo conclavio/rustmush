@@ -318,7 +318,7 @@ The **Port / Station selector** is hydrated from `tacsim.lane.ceres_phobos` (v15
 ### 3.2 Deliverable 2 (Slice CS.2): Quest Studio (`quests/*.json` & Mixed Packs)
 
 - **Quest Pack & Cross-Pack DAG View**:
-  - Visualizes both **intra-pack quest chains** (`prerequisite: "open"` | `"paid_passage"` | `"completed:<pack>/<quest>"`, plus `choice: { group, path }` branches) **and** **cross-pack `manifest.requires` pins** (e.g., `tacsim.quests.survey_work` requiring `tacsim.quests.first_steps`, and `passengers/stickney.json` embedding `quest.leila_second_reading` with default `prerequisite: "paid_passage"`).
+  - Visualizes both **intra-pack quest chains** (`prerequisite: "open"` | `"paid_passage"` | `{ completed: { quest } }` | `{ any_of: { quests } }` | `{ not_completed: { quest } }`, plus `choice: { group, path }` branches) **and** **cross-pack `manifest.requires` pins** (e.g., `tacsim.quests.survey_work` requiring `tacsim.quests.first_steps`, and `passengers/stickney.json` embedding `quest.leila_second_reading` with default `prerequisite: "paid_passage"`).
 - **Giver NPC Picker & Profile Bridge**:
   - Lists all 57+ NPCs across `cast/*`, `crew/*`, and `passengers/*`, showing their current quest count against `MAX_QUESTS_PER_NPC = 8` and whether their `profile.interfaces` includes `"quest"` and `command_refs` includes `"+quest"`.
   - If staff attach a quest to a station NPC whose profile lacks `"quest"` in `interfaces`, a warning pill offers a one-click patch to that NPC's card in `cast/<station>.json`.
