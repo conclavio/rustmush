@@ -119,6 +119,7 @@ const OBJECTIVE_MINUTES: Record<string, number> = {
   market_sale: 2.5,
   rig_aboard: 2.5,
   ship_refit: 3.0,
+  works_order: 3.0,
   trade: 3.5,
   passenger: 4.5,
   paid_passage: 5.0,
@@ -788,6 +789,7 @@ function classifyObjectiveActivity(kind: string): QuestActivityBucket {
     case "trade":
     case "market_purchase":
     case "market_sale":
+    case "works_order":
     case "passenger":
     case "paid_passage":
       return "trade";

@@ -188,6 +188,8 @@ export const MARKET_PORT_IDS: readonly PortId[] = PORT_IDS.filter((id) => PORTS[
 export const goodRef = (slug: string): GoodRef | undefined => (GOODS as Readonly<Record<string, GoodRef>>)[slug];
 /** A line that names goods by their ids, such as `5 metals + 1 carbon_ore`, with the catalog's names. */
 export const withGoodNames = (line: string): string => line.replace(/[a-z][\w.]*/g, (word) => goodRef(word)?.label ?? word);
+/** What the works make, by the id of the recipe. */
+export const WORKS_RECIPES: readonly [string, RecipeRef][] = Object.entries(RECIPES).filter(([, { shop }]) => shop === "works");
 /** The row of any port or site, or undefined. */
 export const portRef = (id: string): PortRef | undefined => (PORTS as Readonly<Record<string, PortRef>>)[id];
 

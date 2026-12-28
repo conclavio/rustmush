@@ -3,6 +3,7 @@
 import type { JsonValue } from "../proto";
 import {
   mergeEdit,
+  namedQuests,
   nextUniqueEntryId,
   reconcileRequires,
   utf8ByteLength,
@@ -33,6 +34,7 @@ export const OBJECTIVE_KINDS = [
   "trade",
   "market_purchase",
   "market_sale",
+  "works_order",
   "ship_refit",
   "surface_mine",
   "passenger",
@@ -56,6 +58,8 @@ export interface QuestObjectiveModel {
   npcPack: string;
   npc: string;
   mode: "scan" | "sound";
+  recipe?: string;
+  runs?: number;
 }
 
 export interface QuestCheckpointModel {
@@ -75,8 +79,12 @@ export interface QuestEditorModel {
   turnInNpc?: string;
   turnInNpcPack?: string;
   turnInDestination?: string;
-  prerequisiteKind: "open" | "completed" | "paid_passage";
+  /** `open`, `completed`, `paid_passage`, or a kind of the server that this editor only shows and keeps as it is. */
+  prerequisiteKind: string;
+  /** The quest that it names, or all of them with a comma between. */
   prerequisiteQuest: string;
+  /** The whole prerequisite of such another kind, as the document has it. */
+  otherPrerequisite?: JsonValue;
   choiceGroup: string;
   choicePath: string;
   category?: string;
@@ -88,6 +96,13 @@ export interface QuestEditorModel {
   completion: string;
   checkpoints: QuestCheckpointModel[];
 }
+
+/** The kinds of prerequisite that this editor sets. */
+const SET_HERE = ["open", "completed", "paid_passage"];
+
+/** The quests that the prerequisite of a quest names. An empty name is one that is missing. */
+export const prerequisiteQuests = ({ prerequisiteKind, prerequisiteQuest }: QuestEditorModel): string[] =>
+  prerequisiteKind === "open" || prerequisiteKind === "paid_passage" ? [] : prerequisiteQuest.split(",").map((name) => name.trim());
 
 export interface QuestDagEdge {
   from: string;
@@ -128,6 +143,8 @@ function parseObjective(raw: unknown): QuestObjectiveModel {
         : "neighborhood.ceres_freeport",
     npc: typeof obj.npc === "string" ? obj.npc : "npc.akintola",
     mode: obj.mode === "sound" ? "sound" : "scan",
+    recipe: typeof obj.recipe === "string" ? obj.recipe : "metals",
+    runs: typeof obj.runs === "number" && Number.isFinite(obj.runs) ? Math.round(obj.runs) : 1,
   };
 }
 
@@ -165,6 +182,13 @@ function serializeObjective(
         kind: "market_sale",
         market: obj.market || "ceres",
         quantity: safeQty,
+      };
+    case "works_order":
+      return {
+        kind: "works_order",
+        market: obj.market || "ceres",
+        recipe: obj.recipe || "metals",
+        runs: Math.max(1, Math.round(obj.runs ?? 1)),
       };
     case "ship_refit":
       return {
@@ -219,8 +243,9 @@ export function extractQuestModels(doc: JsonValue | null): QuestEditorModel[] {
     if (entry.kind !== "quest") continue;
     const def = asRecord(entry.def);
 
-    let prerequisiteKind: "open" | "completed" | "paid_passage" = "open";
+    let prerequisiteKind = "open";
     let prerequisiteQuest = "";
+    let otherPrerequisite: JsonValue | undefined;
     // The server's default is the paid passage, so a quest without the field has that gate.
     if (def.prerequisite === undefined || def.prerequisite === "paid_passage") {
       prerequisiteKind = "paid_passage";
@@ -230,6 +255,10 @@ export function extractQuestModels(doc: JsonValue | null): QuestEditorModel[] {
       if (typeof completed.quest === "string") {
         prerequisiteKind = "completed";
         prerequisiteQuest = completed.quest;
+      } else {
+        otherPrerequisite = def.prerequisite as JsonValue;
+        prerequisiteKind = Object.keys(preObj)[0] ?? "open";
+        prerequisiteQuest = namedQuests(preObj).join(", ");
       }
     }
 
@@ -269,6 +298,7 @@ export function extractQuestModels(doc: JsonValue | null): QuestEditorModel[] {
           : "",
       prerequisiteKind,
       prerequisiteQuest,
+      ...(otherPrerequisite === undefined ? {} : { otherPrerequisite }),
       choiceGroup: typeof choiceObj.group === "string" ? choiceObj.group : "",
       choicePath: typeof choiceObj.path === "string" ? choiceObj.path : "",
       category: typeof def.category === "string" ? def.category : "",
@@ -333,7 +363,9 @@ function renderQuestEntry(model: QuestEditorModel, selfPackId: string): Record<s
     npc: model.npc,
     title: model.title,
   };
-  if (model.prerequisiteKind !== "paid_passage") {
+  if (model.otherPrerequisite !== undefined && !SET_HERE.includes(model.prerequisiteKind)) {
+    questDef.prerequisite = model.otherPrerequisite;
+  } else if (model.prerequisiteKind !== "paid_passage") {
     questDef.prerequisite =
       model.prerequisiteKind === "completed" && model.prerequisiteQuest.trim()
         ? { completed: { quest: model.prerequisiteQuest.trim() } }

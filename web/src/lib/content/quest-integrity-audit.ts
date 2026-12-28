@@ -1,9 +1,11 @@
 // Quest pack audit: choice groups, room details, commodity links, and the mends for
 // the few faults that have one right answer. The scores here are advice; the server judges a pack.
 import type { JsonValue } from "../proto";
+import { WORKS_RECIPES } from "../tacsim/reference";
 import type { CatalogData } from "./store";
 import {
   extractQuestModels,
+  prerequisiteQuests,
   QUEST_BOUNDS,
   type QuestEditorModel,
   utf8ByteLength,
@@ -135,8 +137,7 @@ export function auditQuestPack(
         message: `Turn-in NPC '${q.turnInNpc}' was not found in catalog cast.`,
       });
     }
-    if (q.prerequisiteKind === "completed") {
-      const pre = q.prerequisiteQuest.trim();
+    for (const pre of prerequisiteQuests(q)) {
       if (!pre) {
         findings.push({
           severity: "error",
@@ -183,7 +184,7 @@ export function auditQuestPack(
               questId: q.entryId,
               message: `Quest '${q.entryId}' requires missing intra-pack prerequisite '${pre}'.`,
             });
-          } else if (localTarget && localQuestIds.has(localTarget)) {
+          } else if (q.prerequisiteKind === "completed" && localTarget && localQuestIds.has(localTarget)) {
             localPrereqParent.set(q.entryId, localTarget);
           }
         }
@@ -355,6 +356,27 @@ export function auditQuestPack(
             questId: q.entryId,
             checkpointId: cp.id,
             message: `Commodity objective on '${cp.id}' requires positive quantity.`,
+          });
+        }
+      }
+      if (cp.objective.kind === "works_order") {
+        const { recipe = "metals", runs = 1 } = cp.objective;
+        if (!WORKS_RECIPES.some(([id]) => id === recipe)) {
+          findings.push({
+            severity: "error",
+            code: "UNKNOWN_WORKS_RECIPE",
+            questId: q.entryId,
+            checkpointId: cp.id,
+            message: `Works order objective references unknown recipe '${recipe}'.`,
+          });
+        }
+        if (runs <= 0) {
+          findings.push({
+            severity: "error",
+            code: "INVALID_WORKS_RUNS",
+            questId: q.entryId,
+            checkpointId: cp.id,
+            message: `Works order objective on '${cp.id}' requires a positive number of runs.`,
           });
         }
       }
@@ -828,6 +850,7 @@ function classifyQuestObjectivePillar(kind: string): QuestActivityPillar {
   }
   if (
     kind === "surface_mine" ||
+    kind === "works_order" ||
     kind === "ship_refit" ||
     kind === "prospecting_license" ||
     kind === "rig_aboard"
@@ -976,7 +999,7 @@ export function auditCatalogQuestCoverage(
       if (kind === "trade" || kind === "passenger" || kind === "paid_passage") {
         touchPortToken(cp.objective?.origin, e.qualifiedId, giverId);
         touchPortToken(cp.objective?.destination, e.qualifiedId, giverId);
-      } else if (kind === "market_purchase" || kind === "market_sale") {
+      } else if (kind === "market_purchase" || kind === "market_sale" || kind === "works_order") {
         touchPortToken(cp.objective?.market, e.qualifiedId, giverId);
       } else if (kind === "ship_refit") {
         touchPortToken(cp.objective?.destination, e.qualifiedId, giverId);
