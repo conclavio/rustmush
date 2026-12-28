@@ -243,7 +243,7 @@ for (const entry of Object.values(
 )) {
   if (entry.kind === "port") CLEARED[entry.def.venue] = Object.keys(entry.def.routes);
 }
-/** The passages from Ceres in the chart that the server's own test writes: Stickney is 5 crew-days away, and Vesta. */
+/** The passages from Ceres in the chart that the server's own test writes: Stickney is 6 crew-days away, and Vesta 7. */
 const FROM_CERES = {
   port: "ceres",
   to: Object.fromEntries(
@@ -2733,10 +2733,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(paxShort.missingProvisionsDays).toBe(2);
     expect(paxShort.buyProvisionsPreviewCommand).toBe("+market/buy provisions 2");
 
-    // With 10d provisions at Ceres -> Nadia ready to board: two people take 5 each.
+    // With 12d provisions at Ceres -> Nadia ready to board: two people take 6 each.
     const paxReady = buildPassengerBerthEconomicsAdvisor({
       venueId: "ceres", clearedVenues: CLEARED.ceres,
-      stowage: { provisionsCrewDays: 10 },
+      stowage: { provisionsCrewDays: 12 },
       passages: FROM_CERES,
     });
     expect(paxReady.status).toBe("local_traveler_ready");
@@ -3137,10 +3137,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     });
     expect(corridors.rows).toHaveLength(9);
     expect(corridors.status).toBe("stores_core_ready");
-    expect(corridors.soloClearedCount).toBe(7); // all but Vesta and Stickney, 5 days each
-    expect(corridors.rows[0]).toMatchObject({ toPort: "rheasilvia", transitDaysTenths: 47, soloProvisionsNeededDays: 5, twoCrewExceedsDrayLocker: false });
-    expect(corridors.advisoryNote).toContain("The longest now is Rheasilvia Commons: 4.7d one way");
-    expect(buildInterplanetaryCorridorMatrixPlanner({ stowage: { provisionsCrewDays: 5 }, passages: FROM_CERES }).status).toBe("stores_deep_ready");
+    expect(corridors.soloClearedCount).toBe(6); // all but Vesta, Stickney and Luna, 7, 6 and 5 days
+    expect(corridors.rows[0]).toMatchObject({ toPort: "rheasilvia", transitDaysTenths: 61, soloProvisionsNeededDays: 7, twoCrewExceedsDrayLocker: false });
+    expect(corridors.advisoryNote).toContain("The longest now is Rheasilvia Commons: 6.1d one way");
+    expect(buildInterplanetaryCorridorMatrixPlanner({ stowage: { provisionsCrewDays: 7 }, passages: FROM_CERES }).status).toBe("stores_deep_ready");
     const far = { port: "luna", to: { titan: { secs: 6_000_000, soloDays: 70 } } };
     expect(buildInterplanetaryCorridorMatrixPlanner({ stowage: { provisionsCrewDays: 5 }, passages: far })).toMatchObject({
       status: "stores_low", rows: [{ twoCrewExceedsDrayLocker: true }],
@@ -3197,8 +3197,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const atCeres = buildCorridorPassengerDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres, passages: FROM_CERES });
     expect(atCeres.status).toBe("local_traveler_available");
     expect(atCeres.localTraveler?.name).toBe("Nadia Okafor-Sato");
-    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(25_000); // 300 - 50 = 250cr
-    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(45_000); // 500 - 50 = 450cr
+    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(24_000); // 300 - 60 = 240cr
+    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(44_000); // 500 - 60 = 440cr
     expect(atCeres.roundTripMaxFareMinor).toBe(100_000); // both fares, 1,000cr
     expect(atCeres.planPassageLegCommand).toBe("+ship/plan stickney");
 

@@ -4545,10 +4545,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
 
-    // 1. Live sky.chart route fuel/stores preflight warns when fuel (12t) < 50t and stores (3d) < 5d
+    // 1. Live sky.chart route fuel/stores preflight warns when fuel (12t) < 66t and stores (3d) < 6d
     const preflightPill = screen.getByRole("status", { name: "live route fuel preflight" });
-    expect(preflightPill.textContent).toContain("Fuel 12/50 t (38 t short)");
-    expect(preflightPill.textContent).toContain("Provisions 3/5 d (2 d short)");
+    expect(preflightPill.textContent).toContain("Fuel 12/66 t (54 t short)");
+    expect(preflightPill.textContent).toContain("Provisions 3/6 d (3 d short)");
     await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (Refuel)" }));
     expect(sent).toContain("+ship/leave");
 
@@ -4868,17 +4868,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #42=50 go max=200000"))).toBe(true);
 
-    // 2. Exchange modal shows live sky.chart Route Top-Up banner (20t vs 50t direct Stickney burn -> +30t)
+    // 2. Exchange modal shows live sky.chart Route Top-Up banner (20t vs 66t Stickney burn with a full hold -> +46t)
     app.tacsim.openModal("trade");
     await tick();
     const banner = screen.getByRole("status", { name: "route supply top-up" });
-    expect(banner.textContent).toContain("Top Up +30t Fuel");
+    expect(banner.textContent).toContain("Top Up +46t Fuel");
     for (const press of [1, 2]) {
-      await fireEvent.click(screen.getByRole("button", { name: /Top Up \+30t Fuel/i }));
-      expect(socket.sent.some((raw) => raw.includes("+market/buy #42=30"))).toBe(press === 2);
+      await fireEvent.click(screen.getByRole("button", { name: /Top Up \+46t Fuel/i }));
+      expect(socket.sent.some((raw) => raw.includes("+market/buy #42=46"))).toBe(press === 2);
     }
     await tick();
-    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=30 go max=120000"))).toBe(true);
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=46 go max=184000"))).toBe(true);
 
     // 3. Full 80/80t tank suppresses impossible buy button and shows Fuel tank full
     app.tacsim.observePortTrade({
@@ -5571,8 +5571,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(document.querySelectorAll(".dest-card").length).toBeGreaterThan(2);
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
     expect(preflight.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
-    expect(preflight.textContent).toContain("Fuel 20/50 t (30 t short)");
-    expect(preflight.textContent).toContain("Provisions 3/5 d (2 d short)");
+    expect(preflight.textContent).toContain("Fuel 20/66 t (46 t short)");
+    expect(preflight.textContent).toContain("Provisions 3/6 d (3 d short)");
 
     // She is short, so the server would refuse her, and the button says why
     const routeGroup = screen.getByRole("group", { name: "corridor routing mode" });
@@ -5583,7 +5583,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(undock(/Clear & Undock/i).title).toBe("The tank is short.");
 
     // Once she has what it takes, both buttons go by the way that is picked
-    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, propellantKg: 60_000, provisionsCrewDays: 10 };
+    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, propellantKg: 70_000, provisionsCrewDays: 10 };
     await fireEvent.click(screen.getByRole("button", { name: /Via Kirkwood Depot/i }));
     await tick();
     await fireEvent.click(undock(/Clear & Undock \(\+ship\/undock stickney via=kirkwood_depot\)/i));
@@ -5655,7 +5655,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(plan!.destLabel).toBe("Stickney Yards");
     expect(computeProfitableCorridorLoad("ceres", [ceresAsk], goods, baseStow, 100000, 120000, stickneyBulletins)).toBeNull();
 
-    // 2. Live Exchange modal with sky_chart.json reserves 1200cr for +30t Stickney fuel and offers Load 20 Metals once live bulletins arrive
+    // 2. Live Exchange modal with sky_chart.json reserves 1840cr for +46t Stickney fuel and offers Load 16 Metals once live bulletins arrive
     let ws: FakeSocket | null = null;
     const app = new GameApp({
       url: "ws://test/ws",
@@ -5758,15 +5758,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const profitBanner = screen.getByRole("status", { name: "profitable corridor cargo loader" });
     expect(profitBanner.textContent).toContain("[BULLETIN TRADE]");
-    expect(profitBanner.textContent).toContain("20 Metals → Stickney Yards");
-    expect(profitBanner.textContent).toContain("Est. +1600cr profit");
-    expect(profitBanner.textContent).toContain("reserving 1200cr for fuel/stores");
+    expect(profitBanner.textContent).toContain("16 Metals → Stickney Yards");
+    expect(profitBanner.textContent).toContain("Est. +1280cr profit");
+    expect(profitBanner.textContent).toContain("reserving 1840cr for fuel/stores");
 
-    const loadBtn = screen.getByRole("button", { name: /Load 20 Metals \(4000\.00cr\)/i });
+    const loadBtn = screen.getByRole("button", { name: /Load 16 Metals \(3200\.00cr\)/i });
     await fireEvent.click(loadBtn);
     await fireEvent.click(loadBtn);
     await tick();
-    expect(socket.sent.some((raw) => raw.includes("+market/buy #201=20 go max=400000"))).toBe(true);
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #201=16 go max=320000"))).toBe(true);
 
     // 3. Step 2 Refit Dray-P suppresses [CORRIDOR CARGO]
     socket.deliver(

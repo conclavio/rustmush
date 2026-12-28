@@ -215,7 +215,7 @@ describe("the picture", () => {
 describe("the tables", () => {
   it("names the kind of the ship that a passage is figured for", () => {
     const shipped = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"));
-    expect(routeLines(parseChartFrame(shipped)!.chart)[0]).toContain("0 t aboard an empty Dray-class bulk hauler: burn");
+    expect(routeLines(parseChartFrame(shipped)!.chart)[0]).toContain("100 t aboard Dray-class bulk hauler: burn");
   });
 
   it("prints the heading, the sky, the passages and the window", () => {
