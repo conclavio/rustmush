@@ -51,9 +51,10 @@ fn hopper_words(contents: &[Value]) -> String {
     }
 }
 
-/// The rows below a rig: the mix in its hopper, what it found, and what the drill says of the next core.
+/// The rows below a rig: the mix in its hopper, what it found, and what the drill says of the next core. `key` is the order
+/// that the key `m` gives: where it is not the next core of this rig, the row says the order for that.
 #[must_use]
-pub fn rig_lines(rig: &Value) -> Vec<Line<'static>> {
+pub fn rig_lines(rig: &Value, key: Option<&str>) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let mix = contents(rig);
     if !mix.is_empty() {
@@ -72,10 +73,11 @@ pub fn rig_lines(rig: &Value) -> Vec<Line<'static>> {
     }
     if let Some(text) = rig["ask"]["text"].as_str() {
         lines.push(Line::from(format!("    {}", sanitize(text))));
-        if rig["ask"]["yes"].is_string() {
+        if let Some(yes) = rig["ask"]["yes"].as_str().map(sanitize) {
+            let by = if key == Some(yes.as_str()) { "m" } else { &yes };
             let words = match rig["ask"]["crush_pct"].as_i64().unwrap_or(0) {
-                0 => "    m: go deeper".to_owned(),
-                risk => format!("    m: go deeper ({risk} in 100 crushed)"),
+                0 => format!("    {by}: go deeper"),
+                risk => format!("    {by}: go deeper ({risk} in 100 crushed)"),
             };
             lines.push(Line::styled(words, bold(Color::Green)));
         }
@@ -84,7 +86,8 @@ pub fn rig_lines(rig: &Value) -> Vec<Line<'static>> {
 }
 
 /// The order to drill that a key gives at a site with echoes: the ore that the tracked quest `wants`, when the pocket under
-/// the rig has it, and else the core that the drill asks about. None at another site.
+/// the rig has it, and else the core that the drill asks about. The next core of that same ore is the one that the drill asks
+/// about. None at another site.
 #[must_use]
 pub fn drill_order(frame: Option<&Value>, slot: u8, wants: Option<&str>) -> Option<String> {
     let site = &frame?["site"];
@@ -107,15 +110,13 @@ pub fn drill_order(frame: Option<&Value>, slot: u8, wants: Option<&str>) -> Opti
                 })
         })
     };
-    if let Some(family) = wants.filter(has) {
+    let yes = rig.and_then(|rig| rig["ask"]["yes"].as_str());
+    let asks = |family: &str| yes.is_some_and(|yes| yes.contains(&format!(" mine {family} at=")));
+    if let Some(family) = wants.filter(|it| !asks(it)).filter(has) {
         return Some(format!("+tv/{slot} mine {family} go"));
     }
-    let yes = rig.and_then(|rig| rig["ask"]["yes"].as_str());
     Some(yes.map_or_else(|| format!("+tv/{slot} mine go"), sanitize))
 }
-
-/// From this worth on, a case of a mineral is news. A tonne of ore is none.
-const PRIZE_CR: i64 = 200;
 
 /// **What a rig has brought up that the player has not been told of.** What a rig holds when it is first heard of, as at login,
 /// is no news. A rig is named by the caller: a `site.map` has its mark, and a `tv.status` its own number.
@@ -156,7 +157,7 @@ impl LodeNews {
         Some(format!("Rig {} brought up a find: {title}", rig["slot"]))
     }
 
-    /// The best mineral that is new in a hopper. A find has its own news.
+    /// The best mineral that is new in a hopper, of those that the server marks as a `prize`.
     fn prize(&mut self, name: &str, rig: &Value) -> Option<String> {
         rig["contents"].as_array()?;
         let read = |good: &Value| Some((good["good"].as_str()?.to_owned(), good["qty"].as_i64()?));
@@ -164,16 +165,12 @@ impl LodeNews {
         let before = self.held.insert(name.to_owned(), now)?;
         contents(rig).iter().find_map(|good| {
             let (id, qty) = read(good)?;
-            let worth = good["worth_cr"].as_i64()?;
             let more = qty - before.get(&id).copied().unwrap_or(0);
-            let unit = sanitize(good["unit"].as_str().unwrap_or_default());
-            if more <= 0
-                || unit == "t"
-                || worth < PRIZE_CR.saturating_mul(qty)
-                || rig["find"]["good"].as_str() == Some(id.as_str())
-            {
+            if more <= 0 || good["prize"] != true {
                 return None;
             }
+            let worth = good["worth_cr"].as_i64()?;
+            let unit = sanitize(good["unit"].as_str().unwrap_or_default());
             let worth = worth.saturating_mul(more) / qty;
             Some(format!(
                 "Rig {} brought up {} {}, about {worth} cr",

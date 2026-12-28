@@ -10,8 +10,9 @@ fn frame() -> Value {
     sample("../site/site_map_echoes.json")
 }
 
-fn words(rig: &Value) -> Vec<String> {
-    let lines = rig_lines(rig);
+/// The rows while the key `m` gives `key`.
+fn words(rig: &Value, key: &str) -> Vec<String> {
+    let lines = rig_lines(rig, Some(key));
     lines
         .iter()
         .map(|line| line.to_string().trim().to_owned())
@@ -22,8 +23,9 @@ fn words(rig: &Value) -> Vec<String> {
 fn a_rig_shows_its_mix_its_find_and_the_next_core() {
     let mut frame = frame();
     let rig = &mut frame["site"]["rigs"][0];
+    let next = "+tv/1 mine metals at=G71:7 go";
     assert_eq!(
-        words(rig),
+        words(rig, next),
         [
             "1 case flight recorder, 2 cases sky silver, 4 t metal ore, 2 cases cobalt bloom and 3 more, about 3012 cr",
             "FLIGHT RECORDER",
@@ -33,12 +35,17 @@ fn a_rig_shows_its_mix_its_find_and_the_next_core() {
             "m: go deeper (25 in 100 crushed)",
         ]
     );
+    // The key drills with another rig, or for the ore of a quest.
+    for other in ["+tv/2 mine go", "+tv/1 mine carbon go"] {
+        let last = words(rig, other).pop();
+        let said = format!("{next}: go deeper (25 in 100 crushed)");
+        assert_eq!(last, Some(said));
+    }
     rig["ask"]["yes"] = Value::Null;
-    let last = words(rig).pop().expect("a line");
+    let last = words(rig, next).pop().expect("a line");
     assert!(last.starts_with("Richer below"), "{last}");
-    assert!(
-        words(&json!({ "slot": 1, "contents": [], "hopper_worth_cr": 0, "ask": null })).is_empty()
-    );
+    let empty = json!({ "slot": 1, "contents": [], "hopper_worth_cr": 0, "ask": null });
+    assert!(words(&empty, next).is_empty());
 }
 
 #[test]
@@ -47,6 +54,8 @@ fn the_order_to_drill_is_the_next_core_or_the_ore_of_the_quest() {
     let order = |frame: &Value, wants| drill_order(Some(frame), 1, wants);
     let next = Some("+tv/1 mine metals at=G71:7 go".to_owned());
     assert_eq!(order(&frame, None), next);
+    // The quest wants the very ore that the drill asks about: the order still names the hole and its depth.
+    assert_eq!(order(&frame, Some("metals")), next);
     // The pocket with carbon is not the one under the rig.
     assert_eq!(order(&frame, Some("carbon")), next);
     let readings = frame["site"]["readings"].as_array_mut().expect("readings");
@@ -78,21 +87,19 @@ fn a_find_is_told_once_and_not_at_login() {
 #[test]
 fn a_rare_mineral_is_told_when_it_is_new() {
     let mut news = LodeNews::default();
-    let mut told = |good: &str, unit: &str, qty: i64, worth: i64| {
-        let row =
-            json!({ "good": good, "label": good, "unit": unit, "qty": qty, "worth_cr": worth });
-        let rig = json!({ "mark": "TV-01", "slot": 1, "contents": [row], "find": { "id": "1", "good": "recorder" } });
+    let mut told = |good: &str, prize: bool, qty: i64, worth: i64| {
+        let row = json!({ "good": good, "label": good, "unit": "case", "qty": qty, "worth_cr": worth, "prize": prize });
+        let rig = json!({ "mark": "TV-01", "slot": 1, "contents": [row] });
         news.site(&json!({ "site": { "rigs": [rig] } }))
     };
-    assert!(told("silver", "case", 1, 200).is_empty());
+    assert!(told("silver", true, 1, 160).is_empty());
     assert_eq!(
-        told("silver", "case", 3, 600),
-        ["Rig 1 brought up 2 cases silver, about 400 cr"]
+        told("silver", true, 3, 480),
+        ["Rig 1 brought up 2 cases silver, about 320 cr"]
     );
-    assert!(told("silver", "case", 3, 600).is_empty());
-    assert!(told("cobalt", "case", 9, 540).is_empty());
-    assert!(told("strategic", "t", 4, 3_280).is_empty());
-    assert!(told("recorder", "case", 1, 2_000).is_empty());
+    assert!(told("silver", true, 3, 480).is_empty());
+    // The server says what is a prize, not the price.
+    assert!(told("wire gold", false, 2, 480).is_empty());
 }
 
 #[test]

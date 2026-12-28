@@ -83,9 +83,10 @@ use super::render::{
     QuarryQuestContext, RenderCtx, SITE_MAP_FEED, TV_STATUS_FEED, chart_transit_bar,
     dim_span_owned, floor_line, legend_line, render_backlog_rows, render_channels_rows,
     render_chart_table_rows_with_quest_context, render_cockpit_notices_rows, render_event,
-    render_event_with_quest_context, render_quarry_side_rows_with_quest_context, render_rolls_rows,
-    render_sheet_rows, render_vitals_rows, status_line, tab_strip_with_hits, vitals_line,
-    wrap_spans, wrap_spans_count,
+    render_event_with_quest_context, render_quarry_rigs_rows_with_key,
+    render_quarry_side_rows_with_quest_context, render_rolls_rows, render_sheet_rows,
+    render_vitals_rows, status_line, tab_strip_with_hits, vitals_line, wrap_spans,
+    wrap_spans_count,
 };
 use super::replay::{Document, Live, Picture, REPLAY_DOCUMENT_SHAPE, REPLAY_GRID_SHAPE};
 use super::rig_doing::{self, GameClock};
@@ -4047,6 +4048,15 @@ impl TuiApp {
         )
     }
 
+    /// What the key to mine fills in for the rig in `slot`. During a run the key that began it ends it.
+    fn mine_key_order(&self, slot: u8) -> String {
+        if self.quests_snap.ship.mines(slot) {
+            return format!("+tv/{slot} mine stop");
+        }
+        self.drill_order(slot)
+            .unwrap_or_else(|| format!("+tv/{slot} mine"))
+    }
+
     fn push_local_line(&mut self, text: &str) {
         let now = self.now();
         self.push_entry(Entry {
@@ -5718,13 +5728,7 @@ impl TuiApp {
             // box; nothing is sent.
             KeyAction::PrefillRig(act) => {
                 let line = match self.quarry_rig() {
-                    // During a run the key that began it ends it.
-                    Some(n) if act == "mine" && self.quests_snap.ship.mines(n) => {
-                        format!("+tv/{n} mine stop")
-                    }
-                    Some(n) if act == "mine" => self
-                        .drill_order(n)
-                        .unwrap_or_else(|| format!("+tv/{n} mine")),
+                    Some(n) if act == "mine" => self.mine_key_order(n),
                     Some(n) => format!("+tv/{n} {act}"),
                     None => format!("+tv {act}"),
                 };
@@ -8436,6 +8440,11 @@ impl TuiApp {
             PaneContent::Scrollback | PaneContent::Who => PaneRows::default(),
             PaneContent::Panel { feed, render } => {
                 let feed = self.resolve_feed(feed);
+                if feed == SITE_MAP_FEED && spec.id == PaneId("rigs") {
+                    let data = self.panels.get(feed).unwrap_or(&Value::Null);
+                    let key = self.quarry_rig().map(|slot| self.mine_key_order(slot));
+                    return render_quarry_rigs_rows_with_key(data, &ctx, key.as_deref());
+                }
                 if feed == SITE_MAP_FEED && spec.id == PaneId("readings") {
                     let data = self.panels.get(feed).unwrap_or(&Value::Null);
                     let tracked = self.quests_overlay.tracked_key.as_deref();

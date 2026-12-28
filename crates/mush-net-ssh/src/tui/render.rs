@@ -5901,6 +5901,15 @@ fn quarry_text(frame: &Value, pointer: &str) -> Option<String> {
 /// line, under a rig working a plan its author's plan line (`plan.text`, doc 20 cut SM.11); then
 /// the hold's line, dim. No frame or a reason frame: a sentence.
 pub fn render_quarry_rigs_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
+    render_quarry_rigs_rows_with_key(data, ctx, None)
+}
+
+/// The rigs pane, with the order that the key `m` gives now.
+pub fn render_quarry_rigs_rows_with_key(
+    data: &Value,
+    ctx: &RenderCtx<'_>,
+    key: Option<&str>,
+) -> PaneRows {
     if data.is_null() {
         return PaneRows::one(QUARRY_NO_MAP);
     }
@@ -5939,7 +5948,11 @@ pub fn render_quarry_rigs_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         if let Some(run) = quarry_text(rig, "/run/text") {
             rows.push(PaneRow::plain(Line::from(format!("    {run}"))));
         }
-        rows.extend(super::lode::rig_lines(rig).into_iter().map(PaneRow::plain));
+        rows.extend(
+            super::lode::rig_lines(rig, key)
+                .into_iter()
+                .map(PaneRow::plain),
+        );
         if let Some(queued) = rig.get("queued").and_then(Value::as_str) {
             rows.push(PaneRow::plain(Line::from(format!("    {}", clean(queued)))));
         }
