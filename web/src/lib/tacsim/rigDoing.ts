@@ -56,14 +56,17 @@ export function doingWords(doing: RigDoing): string {
 
 const FINISHING = "finishing";
 
-/** The real time that is left, as `1:10` or `1 h 05 m`, or that the server has yet to say what is next. */
-function left(doing: RigDoing, nowIc: number | null): string {
-  if (nowIc === null) return "";
-  const secs = Math.ceil((doing.dueIc - nowIc) / IC_RATE);
+/** The real time until the clock of the game shows `dueIc`, as `1:10` or `1 h 05 m`. Empty when nobody has said, and once it has passed. */
+export function clockLeft(dueIc: number | null, nowIc: number | null): string {
+  if (dueIc === null || nowIc === null) return "";
+  const secs = Math.ceil((dueIc - nowIc) / IC_RATE);
   const two = (n: number): string => String(n).padStart(2, "0");
-  if (secs <= 0) return FINISHING;
+  if (secs <= 0) return "";
   return secs < 3_600 ? `${Math.floor(secs / 60)}:${two(secs % 60)}` : `${Math.floor(secs / 3_600)} h ${two(Math.floor((secs % 3_600) / 60))} m`;
 }
+
+/** The time that is left, or that the server has yet to say what is next. */
+const left = (doing: RigDoing, nowIc: number | null): string => (nowIc === null ? "" : clockLeft(doing.dueIc, nowIc) || FINISHING);
 
 export function timeLeft(doing: RigDoing, nowIc: number | null): string {
   const time = left(doing, nowIc);

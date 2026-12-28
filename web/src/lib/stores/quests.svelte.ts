@@ -8,6 +8,7 @@ import type { SiteBlock } from "../quarry";
 import { padStep, type PadStep, type QuestShip, type RigWork, type ShipRig } from "../tacsim/pad";
 import { busyWords, GameClock, isRefused, readDoing, type RigDoing, rigOrdered } from "../tacsim/rigDoing";
 import type { Passage } from "../tacsim/passage";
+import { countsSales, isSettling, progressWords, readProgress, type StepProgress, stepWords } from "../tacsim/questProgress";
 import { portRef } from "../tacsim/reference";
 
 export const QUESTS_FEED = "tacsim.quests";
@@ -40,6 +41,10 @@ export interface QuestObjective {
   mode: string;
   commodity: string;
   quantity: number;
+  /** The port of a purchase, a sale or an order at the works. */
+  market: string;
+  /** What the works make, and how often. */
+  recipe: string;
 }
 
 export interface QuestCheckpointView {
@@ -53,6 +58,10 @@ export interface QuestCheckpointView {
   detailText: string | null;
   /** Null or absent from a server that does not send it: then the words of the step decide. */
   objective?: QuestObjective | null;
+  /** How far the step has come. Null or absent for one that counts nothing, and from an older server. */
+  progress?: StepProgress | null;
+  /** The ids of the other rooms of that port where the step can be done too. */
+  alsoRooms?: string[];
 }
 
 export interface ActiveQuestView {
@@ -279,7 +288,7 @@ export interface QuestCheckpointLiveBadge {
   label: string;
 }
 
-type StepKind = "enroll" | "refit" | "license" | "rig" | "scan" | "sound" | "mine" | "trade" | "other";
+type StepKind = "enroll" | "refit" | "license" | "rig" | "scan" | "sound" | "mine" | "trade" | "works" | "other";
 
 const OBJECTIVE_KINDS: Readonly<Record<string, StepKind>> = {
   coop_enrolment: "enroll",
@@ -290,6 +299,7 @@ const OBJECTIVE_KINDS: Readonly<Record<string, StepKind>> = {
   market_purchase: "trade",
   market_sale: "trade",
   trade: "trade",
+  works_order: "works",
 };
 
 /** What a step asks for. The server's objective says so. Without one, the words of the step do. */
@@ -314,8 +324,20 @@ function stepKind(
 }
 
 /** The first step that is neither recorded nor met. */
-const nextUnmet = (quest: ActiveQuestView): QuestCheckpointView | null =>
+export const nextUnmet = (quest: ActiveQuestView): QuestCheckpointView | null =>
   quest.checkpoints.find((cp) => !cp.checked && !cp.liveReady) ?? null;
+
+/** Whether the next step waits for a payment to settle. Until then nothing leads the player away. */
+const isQuestSettling = (quest: ActiveQuestView): boolean => {
+  const step = nextUnmet(quest);
+  return step !== null && isSettling(step);
+};
+
+/** The next step when it is an order at the works. */
+export function worksStep(quest: ActiveQuestView | null): QuestCheckpointView | null {
+  const step = quest && nextUnmet(quest);
+  return step && stepKind(step) === "works" ? step : null;
+}
 
 /**
  * Evaluate a live per-checkpoint stowage/refit badge for an unchecked checkpoint row in
@@ -334,6 +356,21 @@ export function evaluateCheckpointLiveBadge(
     | null
     | undefined,
   currentPort: string | null = null,
+): QuestCheckpointLiveBadge | null {
+  const aboard = aboardBadge(cp, stowage, currentPort);
+  const count = progressWords(cp);
+  if (count === null) return aboard;
+  // The server's count goes before what is aboard, for goods aboard may not count. Before the first sale the hold says more.
+  const isAboard = countsSales(cp) && !isSettling(cp) && aboard !== null;
+  if (isAboard && !cp.progress?.have) return aboard;
+  return { kind: "progress", label: isAboard && aboard.kind === "ready" ? `[${count}] ${aboard.label}` : `[${count}]` };
+}
+
+/** What is aboard for a step. */
+function aboardBadge(
+  cp: QuestCheckpointView,
+  stowage: Parameters<typeof evaluateCheckpointLiveBadge>[1],
+  currentPort: string | null,
 ): QuestCheckpointLiveBadge | null {
   if (!stowage || cp.checked || cp.liveReady) return null;
   const textLow = `${cp.id} ${cp.title} ${cp.instructions}`.toLowerCase();
@@ -401,8 +438,8 @@ export function evaluateCheckpointLiveBadge(
   });
   if (!readiness) return null;
   if (readiness.ready) {
-    if (!need.wantsBuy || !need.wantsSell) return { kind: "ready", label: "[STOWED]" };
-    return { kind: "ready", label: isSoldAt(need, currentPort) ? "[SELL HERE]" : "[LOADED -> SAIL]" };
+    if (isSoldAt(need, currentPort)) return { kind: "ready", label: "[SELL HERE]" };
+    return { kind: "ready", label: need.wantsBuy && need.wantsSell ? "[LOADED -> SAIL]" : "[STOWED]" };
   }
   if (readiness.currentQty > 0) {
     return {
@@ -551,6 +588,33 @@ export function findSecondaryReadyTurnIn(
   return findAllSecondaryReadyTurnIns(active, trackedKey, stowage)[0] ?? null;
 }
 
+/**
+ * The other quests that only wait to be handed in, wherever the player is: a side quest must not hide the last step of the
+ * tour. Not those that a button of the tracker turns in right here.
+ */
+export function findReadyToHandIn(
+  active: readonly ActiveQuestView[],
+  trackedKey: string | null | undefined,
+  stowage?: Parameters<typeof findAllSecondaryReadyTurnIns>[2],
+): ActiveQuestView[] {
+  const tracked = orderedActiveQuests(active, trackedKey ?? null)[0];
+  return active.filter(
+    (item) =>
+      item.key !== tracked?.key &&
+      !item.canFinishNow &&
+      (item.readyToFinish || (item.checkpoints.length > 0 && nextUnmet(item) === null)) &&
+      formatQuestHoldReadinessSummary(item, stowage)?.tag !== "[RECOVER RIG FIRST]",
+  );
+}
+
+/** `Ready to hand in: A Return Load for Ceres (Ilse Oduya-Brandt)` */
+export function readyToHandInWords(ready: readonly ActiveQuestView[]): string {
+  const [first, ...more] = ready;
+  if (!first) return "";
+  const whom = first.turnInName ? ` (${first.turnInName})` : "";
+  return `Ready to hand in: ${first.title}${whom}${more.length > 0 ? ` and ${more.length} more` : ""}`;
+}
+
 /** What a card says of a departure: the server's answer for the ship (unit CL.34), and the cargo that the quest wants. */
 export interface DepartureCheck {
   /** `[CARGO MISSING]`, or the tag of the passage. */
@@ -652,7 +716,7 @@ export function resolveQuestPreflightDestination(
   currentPort?: string | null,
   settledPad = false,
 ): QuestDestinationHint | null {
-  if (!quest) return null;
+  if (!quest || isQuestSettling(quest)) return null;
   const work = extractActiveSurfaceMiningStatus([quest], quest.key);
   // Until a room has said where she is, only a port says that she lies at a station.
   if (work && !groundWorkDone(work) && (settledPad || (!quest.ship && !currentPort))) return null;
@@ -664,7 +728,7 @@ export function resolveQuestPreflightDestination(
     if (
       !settledPad &&
       !isSurfaceMining &&
-      sells &&
+      (sells || worksStep(quest) !== null) &&
       portNorm !== null &&
       portNorm === dest.portId
     ) {
@@ -989,6 +1053,30 @@ export function resolveStowageObjectiveRoom(
   return null;
 }
 
+/**
+ * The room that the tracked quest leads to next, or that of the next step of the tour. `here` is the room where the player
+ * stands, for a way: it is right when the step can be done there too. Null while a payment settles.
+ */
+export function questRoom(
+  active: readonly ActiveQuestView[],
+  trackedKey: string | null,
+  stowage: Parameters<typeof resolveStowageObjectiveRoom>[2],
+  currentPort: string | null | undefined,
+  here: { entry: string | null | undefined; id: string } | null,
+  nextGuidedOffer: GuidedTourRoadmapStep | null = null,
+): string | null {
+  const quest = orderedActiveQuests(active, trackedKey)[0];
+  if (quest && isQuestSettling(quest)) return null;
+  const open = quest?.checkpoints.filter((cp) => !cp.checked && !cp.liveReady) ?? [];
+  const room =
+    resolveStowageObjectiveRoom(active, trackedKey, stowage, currentPort, nextGuidedOffer) ||
+    quest?.nextRoomEntry ||
+    open.find((cp) => cp.roomEntry)?.roomEntry ||
+    (!quest && nextGuidedOffer?.giverRoomEntry) ||
+    null;
+  return here?.entry && open.some((cp) => cp.roomEntry === room && cp.alsoRooms?.includes(here.id)) ? here.entry : room;
+}
+
 export interface QuestDestinationHint {
   questTitle: string;
   portId: string;
@@ -1057,9 +1145,18 @@ export interface QuestSuggestedAction {
   command: string;
 }
 
-/** The window that buys the license or leases the rig with two presses, so that nobody has to type it. */
-export const windowOf = (act: QuestSuggestedAction | null): string | null =>
-  act?.command === "+license/buy" || act?.command === "+tv/lease" ? "ui:open_rig" : null;
+/** The window that does the act with two presses, so that nobody has to type it. */
+export function windowOf(act: QuestSuggestedAction | null): string | null {
+  switch (act?.command) {
+    case "+license/buy":
+    case "+tv/lease":
+      return "ui:open_rig";
+    case "+works":
+      return "ui:open_works";
+    default:
+      return null;
+  }
+}
 
 export const GUIDED_TOUR_ROADMAP_META: ReadonlyArray<{
   readonly key: string;
@@ -1356,6 +1453,7 @@ export function extractQuestSuggestedAction(
     return null;
   }
   const pending = nextUnmet(quest);
+  if (pending && isSettling(pending)) return null;
   const kind = stepKind(pending, quest.nextStep);
 
   if (kind === "refit") {
@@ -1372,6 +1470,13 @@ export function extractQuestSuggestedAction(
   }
   if (kind === "license") return { label: "Buy License", command: "+license/buy" };
   if (kind === "rig") return { label: "Lease Rig", command: "+tv/lease" };
+  if (kind === "works") {
+    const to = extractActiveDestinationPort([quest], quest.key);
+    const isAway = quest.ship ? quest.ship.at !== "station" : false;
+    return to && (isAway || (currentPort && !currentPort.toLowerCase().includes(to.portId)))
+      ? { label: `Plan ${to.portLabel}`, command: `+ship/plan ${to.portId}` }
+      : { label: "Open the Works", command: "+works" };
+  }
   const preMining = extractActiveSurfaceMiningStatus([quest], quest.key);
   if (preMining && !preMining.mineDone && stowage && currentPort) {
     const restock = resolveOriginPortRestockNeed([quest], quest.key, stowage, currentPort);
@@ -1568,6 +1673,8 @@ export function extractActiveTradeNeeds(
     const seen = new Set<string>();
     for (const cp of q.checkpoints) {
       if (cp.checked || cp.liveReady) continue;
+      // What comes after an order at the works needs what it makes.
+      if (stepKind(cp) === "works") break;
       const idLow = cp.id.toLowerCase();
       const titleLow = cp.title.toLowerCase();
       const instrLow = cp.instructions.toLowerCase();
@@ -1591,8 +1698,11 @@ export function extractActiveTradeNeeds(
       }
       if (!slug) continue;
 
+      // A trade that has begun to sell has bought all of it.
+      const agreed = cp.progress ? cp.progress.have + cp.progress.pending : 0;
+      const isSelling = agreed > 0 && countsSales(cp);
       const wantsBuy = cp.objective
-        ? cp.objective.kind !== "market_sale"
+        ? cp.objective.kind !== "market_sale" && !isSelling
         : idLow.startsWith("buy_") ||
         idLow.startsWith("deliver_") ||
         idLow.startsWith("return_") ||
@@ -1617,8 +1727,10 @@ export function extractActiveTradeNeeds(
       const hasBuyStep = q.checkpoints.some(
         ({ objective }) => objective?.kind === "market_purchase" && normalizeGoodSlug(objective.commodity) === slug,
       );
-      const qty =
+      const asked =
         cp.objective?.quantity || extractLeadingPositiveInt(cp.title) || extractLeadingPositiveInt(cp.instructions) || 1;
+      const qty = isSelling ? asked - agreed : asked;
+      if (qty <= 0) continue;
       out.push({
         questTitle: q.title,
         checkpointTitle: cp.title,
@@ -1626,7 +1738,8 @@ export function extractActiveTradeNeeds(
         targetQuantity: qty,
         wantsBuy,
         wantsSell,
-        ...(cp.objective?.kind === "trade" && !hasBuyStep ? { buyStepMissing: true } : {}),
+        // Once the server counts the sales, it has counted the purchase.
+        ...(cp.objective?.kind === "trade" && !hasBuyStep && !(cp.progress && countsSales(cp)) ? { buyStepMissing: true } : {}),
         roomEntry: cp.roomEntry || undefined,
         roomName: cp.roomName || undefined,
       });
@@ -1736,6 +1849,10 @@ export function extractActiveDestinationPort(
     for (const cp of q.checkpoints) {
       if (cp.checked || cp.liveReady) continue;
       hasPendingCheckpoint = true;
+      if (stepKind(cp) === "works") {
+        const portId = cp.objective?.market || "ceres";
+        return { questTitle: q.title, portId, portLabel: portRef(portId)?.name ?? portId };
+      }
       const text = `${cp.instructions} ${cp.title} ${q.nextInstructions}`.toLowerCase();
       // Prioritize explicit `+ship/plan <port>` or `+ship/order depart <port>` commands first
       const cmdMatch = /\+ship\/(?:plan|order\s+depart|undock)\s+([a-z0-9_]+)/i.exec(text);
@@ -1853,6 +1970,7 @@ export function resolveQuestShipTargetCompartment(
   const trackedOnly = tracked ? [tracked] : [];
   const pad = tracked && questPadStep(tracked);
   if (pad) return pad.home ? "bridge" : "bay";
+  if (tracked && isQuestSettling(tracked)) return null;
   const mining = tracked ? extractActiveSurfaceMiningStatus(trackedOnly, tracked.key) : null;
   const dockedNorm = dockedPortId?.trim().toLowerCase() ?? "";
   if (dockedNorm && !settledPad && tracked) {
@@ -2150,7 +2268,9 @@ export function sortRoomQuestMarkers(
 function parseObjective(raw: unknown): QuestObjective | null {
   const o = asObj(raw);
   const kind = asStr(o?.["kind"]);
-  return o && kind ? { kind, mode: asStr(o["mode"]), commodity: asStr(o["commodity"]), quantity: asNum(o["quantity"]) } : null;
+  if (!o || !kind) return null;
+  const words = { mode: asStr(o["mode"]), commodity: asStr(o["commodity"]), market: asStr(o["market"]), recipe: asStr(o["recipe"]) };
+  return { kind, quantity: asNum(o["quantity"]), ...words };
 }
 
 function parseCheckpoints(raw: unknown): QuestCheckpointView[] {
@@ -2169,6 +2289,8 @@ function parseCheckpoints(raw: unknown): QuestCheckpointView[] {
       liveReady: asBool(o["live_ready"]),
       detailText: typeof o["detail_text"] === "string" ? o["detail_text"] : null,
       objective: parseObjective(o["objective"]),
+      progress: readProgress(o["progress"]),
+      alsoRooms: Array.isArray(o["also_rooms"]) ? o["also_rooms"].filter((room) => typeof room === "string") : [],
     });
   }
   return out;
@@ -2182,6 +2304,10 @@ function parseActive(raw: unknown): ActiveQuestView[] {
     if (!o) continue;
     const key = asStr(o["key"]);
     if (!key) continue;
+    const checkpoints = parseCheckpoints(o["checkpoints"]);
+    const nextStep = asStr(o["next_step"]);
+    // The server sends the title of the step to do. Where it counts that step, the count says better what to do now.
+    const step = checkpoints.find((cp) => !cp.checked && !cp.liveReady);
     out.push({
       key,
       title: asStr(o["title"], key),
@@ -2195,7 +2321,7 @@ function parseActive(raw: unknown): ActiveQuestView[] {
       turnInHere: asBool(o["turn_in_here"]),
       allowRestart: asBool(o["allow_restart"]),
       readyToFinish: asBool(o["ready_to_finish"]),
-      nextStep: asStr(o["next_step"]),
+      nextStep: (step && step.title === nextStep && stepWords(step)) || nextStep,
       nextInstructions: asStr(o["next_instructions"]),
       nextRoomEntry: asStr(o["next_room_entry"]),
       nextRoomName: asStr(o["next_room_name"]),
@@ -2205,7 +2331,7 @@ function parseActive(raw: unknown): ActiveQuestView[] {
       checkCmd: asStr(o["check_cmd"]),
       finishCmd: asStr(o["finish_cmd"]),
       abandonCmd: asStr(o["abandon_cmd"]),
-      checkpoints: parseCheckpoints(o["checkpoints"]),
+      checkpoints,
     });
   }
   return out;
@@ -2727,9 +2853,10 @@ export class QuestsStore {
     this.completed = nextCompleted;
 
     // Whoever turns a step of the tour in goes on with the tour. Else what the player picked stays, and an offer that
-    // they accepted, from whichever window, is such a pick.
+    // they accepted, from whichever window, is such a pick, unless they are on a step of the tour.
     const tourKey = guidedOf(this.active)?.key ?? null;
-    if (accepted) {
+    const isOnTour = tourKey !== null && tourKey === this.#tourKey && tourKey === this.trackedKey;
+    if (accepted && !isOnTour) {
       this.trackedKey = accepted.key;
     } else if (tourKey !== this.#tourKey || !this.active.some((q) => q.key === this.trackedKey)) {
       this.trackedKey = pickDefaultTrackedKey(this.active, this.available, this.completed);
