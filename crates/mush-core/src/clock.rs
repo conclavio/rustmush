@@ -580,6 +580,7 @@ impl WorldTimeline {
             until_ic_unix: from.saturating_add(ic_secs),
         };
         self.skip = Some(skip);
+        self.renew_checkpoint(real_unix);
         Ok(skip)
     }
 
@@ -611,17 +612,28 @@ impl WorldTimeline {
         );
         if left <= more {
             self.skip = None;
+            self.renew_checkpoint(real_unix);
         }
         self.skip.is_none()
     }
 
-    /// End the skip where the clock is now.
+    /// End the skip where the clock is at `real_unix`.
     ///
     /// # Errors
     ///
     /// When none runs.
-    pub fn stop_skip(&mut self) -> Result<WorldClockSkip, WorldTimelineError> {
-        self.skip.take().ok_or(WorldTimelineError::NoSkip)
+    pub fn stop_skip(&mut self, real_unix: i64) -> Result<WorldClockSkip, WorldTimelineError> {
+        let skip = self.skip.take().ok_or(WorldTimelineError::NoSkip)?;
+        self.renew_checkpoint(real_unix);
+        Ok(skip)
+    }
+
+    /// Where a skip begins or ends its state is written, and that write lands after the checkpoint
+    /// of its batch: it must hold no older one. A world without a checkpoint gets none.
+    fn renew_checkpoint(&mut self, real_unix: i64) {
+        if self.checkpoint.is_some() {
+            self.record_checkpoint(real_unix);
+        }
     }
 
     /// Refuse what cannot be done to a clock that is frozen or skips ahead.
@@ -1204,7 +1216,7 @@ impl crate::cmd::Ctx<'_> {
     /// When none runs, and for a state that does not encode.
     pub fn stop_world_time_skip(&mut self) -> Result<WorldClockSkip, WorldTimelineChangeError> {
         let mut next = self.w.world_timeline().clone();
-        let skip = next.stop_skip()?;
+        let skip = next.stop_skip(self.w.now())?;
         let state_op = world_timeline_state_op(&next)?;
         self.persist_engine_owned(state_op);
         self.w.set_world_timeline(next);
@@ -2061,7 +2073,7 @@ mod tests {
             let refused = Err(WorldTimelineError::SkipOutOfBand { ic_secs });
             assert_eq!(timeline.start_skip(1_000, ic_secs), refused);
         }
-        assert_eq!(timeline.stop_skip(), Err(WorldTimelineError::NoSkip));
+        assert_eq!(timeline.stop_skip(1_000), Err(WorldTimelineError::NoSkip));
         let mut frozen = timeline.clone();
         frozen.freeze_deliberate(1_000).unwrap();
         let refused = Err(WorldTimelineError::ClockFrozen);
@@ -2082,7 +2094,7 @@ mod tests {
         assert_eq!(timeline.append(epoch), Err(running));
         timeline.step_skip(1_001);
         let here = timeline.stamp_at(1_001).at;
-        timeline.stop_skip().unwrap();
+        timeline.stop_skip(1_001).unwrap();
         assert_eq!(timeline.stamp_at(1_001).at, here, "stopped where it was");
         assert!(timeline.next_rate_epoch(1_002, 48).is_ok());
     }

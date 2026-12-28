@@ -1,5 +1,7 @@
 #![cfg(test)]
 
+mod skip_restart;
+
 use super::*;
 
 /// The store-less lens these projection assertions have always been taken
@@ -12874,6 +12876,48 @@ async fn w_clock_periodic_checkpoint_advances_the_persisted_real_unix_and_holds_
     assert_eq!(persisted_real_unix(&store, clock).await, Some(1_350));
 }
 
+/// The loop's foot-of-loop flush, with what it handed the writer applied
+/// to the store; `None` when nothing was dirty.
+async fn flush_to_store(
+    engine: &mut Engine,
+    store: &mush_store::InMemoryStore,
+    serial: &mut u64,
+) -> Option<mush_store::WriteBatch> {
+    let (writer, mut writer_rx) = persist::test_store_writer_channel(Arc::new(Metrics::new()));
+    let mut health = StoreHealth::new();
+    let metrics = Metrics::new();
+    let mut retained = RetainedSeals::new();
+    let high_water = AtomicU64::new(0);
+    let persistence_integrity = PersistenceIntegrityLatch::new();
+    let outcome = flush_dirty(
+        engine,
+        &writer,
+        serial,
+        true,
+        &mut health,
+        &metrics,
+        &mut retained,
+        &high_water,
+        &crate::quarantine::QuarantineSpool::in_memory(),
+        &persistence_integrity,
+    )
+    .await;
+    match outcome {
+        FlushOutcome::Clean => None,
+        FlushOutcome::Queued { .. } => {
+            let StoreJob::Write { batch, .. } = writer_rx.try_recv().unwrap() else {
+                panic!("a queued flush hands the writer a write job");
+            };
+            store.write(batch.clone()).await.unwrap();
+            Some(batch)
+        }
+        FlushOutcome::Refused(detail) | FlushOutcome::Rejected(detail) => {
+            panic!("the flush must queue: {detail}")
+        }
+        FlushOutcome::WriterGone => panic!("the flush must queue: writer gone"),
+    }
+}
+
 /// The batch rider (`W-clock` / `Q-R4`): an authoritative batch carries the
 /// checkpoint of its own second ahead of the writes it covers, so the persisted
 /// checkpoint is never earlier than an IC stamp the store holds, and a restart
@@ -12890,47 +12934,6 @@ async fn w_clock_a_batch_carries_the_checkpoint_of_its_second_so_a_restart_never
     };
     use mush_store::{InMemoryStore, WriteBatch};
 
-    /// The loop's foot-of-loop flush, with what it handed the writer applied
-    /// to the store; `None` when nothing was dirty.
-    async fn flush_to_store(
-        engine: &mut Engine,
-        store: &InMemoryStore,
-        serial: &mut u64,
-    ) -> Option<WriteBatch> {
-        let (writer, mut writer_rx) = persist::test_store_writer_channel(Arc::new(Metrics::new()));
-        let mut health = StoreHealth::new();
-        let metrics = Metrics::new();
-        let mut retained = RetainedSeals::new();
-        let high_water = AtomicU64::new(0);
-        let persistence_integrity = PersistenceIntegrityLatch::new();
-        let outcome = flush_dirty(
-            engine,
-            &writer,
-            serial,
-            true,
-            &mut health,
-            &metrics,
-            &mut retained,
-            &high_water,
-            &crate::quarantine::QuarantineSpool::in_memory(),
-            &persistence_integrity,
-        )
-        .await;
-        match outcome {
-            FlushOutcome::Clean => None,
-            FlushOutcome::Queued { .. } => {
-                let StoreJob::Write { batch, .. } = writer_rx.try_recv().unwrap() else {
-                    panic!("a queued flush hands the writer a write job");
-                };
-                store.write(batch.clone()).await.unwrap();
-                Some(batch)
-            }
-            FlushOutcome::Refused(detail) | FlushOutcome::Rejected(detail) => {
-                panic!("the flush must queue: {detail}")
-            }
-            FlushOutcome::WriterGone => panic!("the flush must queue: writer gone"),
-        }
-    }
     /// Positions of the timeline state ops in a batch's module ops.
     fn timeline_ops(batch: &WriteBatch) -> Vec<usize> {
         batch
@@ -13058,73 +13061,6 @@ async fn w_clock_a_batch_carries_the_checkpoint_of_its_second_so_a_restart_never
             .map(|cp| cp.real_unix),
         Some(1_007)
     );
-}
-
-/// **A skip and a restart in its middle**: a step moves the clock inside a second whose checkpoint is
-/// written already, so the batch that follows the step carries another. The store never holds a write
-/// from after its checkpoint, the clock goes on from there, and the skip is over.
-#[tokio::test]
-async fn a_restart_in_the_middle_of_a_skip_goes_on_from_the_last_write() {
-    use crate::timeline::{OutagePolicy, apply_boot_outage_policy, hydrate_world_timeline};
-    use mush_store::{InMemoryStore, WriteBatch};
-
-    let store = InMemoryStore::new();
-    let clock = mush_core::GameClock {
-        ic_ratio: 24,
-        epoch_offset: 0,
-    };
-    let mut world = World::new_minimal();
-    hydrate_world_timeline(&mut world, &store, clock)
-        .await
-        .unwrap();
-    apply_boot_outage_policy(&mut world, &store, 1_000, OutagePolicy::default())
-        .await
-        .unwrap();
-    let mut engine = Engine::new(world, base_registry());
-    engine.set_now(1_000);
-    let mut timeline = engine.world.world_timeline().clone();
-    timeline.start_skip(1_000, 86_400).unwrap();
-    engine.world.set_world_timeline(timeline);
-
-    engine.set_now(1_001);
-    let write = |engine: &mut Engine| world_clock_checkpoint_rider(engine);
-    let first = write(&mut engine).expect("the second's checkpoint");
-    assert!(write(&mut engine).is_none(), "one is enough");
-    let (mut out, mut fx) = (Outbox::new(), Effects::new());
-    engine.fire_due(1_001_000, &mut out, &mut fx);
-    let stamp = engine.world.world_ic_now().at;
-    assert_eq!(stamp, 24_000 + 3_600);
-    let second = write(&mut engine).expect("another after the step");
-    assert!(write(&mut engine).is_none(), "one a step");
-    for (serial, op) in [(1, first), (2, second)] {
-        let batch = WriteBatch {
-            serial,
-            module_ops: vec![op],
-            durable: true,
-            ..WriteBatch::default()
-        };
-        store.write(batch).await.unwrap();
-    }
-
-    // The same second, a short stop and a long one.
-    for (boot, frozen) in [(1_001, false), (1_015, false), (1_100, true)] {
-        let mut booted = World::new_minimal();
-        hydrate_world_timeline(&mut booted, &store, clock)
-            .await
-            .unwrap();
-        let store = InMemoryStore::new();
-        apply_boot_outage_policy(&mut booted, &store, boot, OutagePolicy::default())
-            .await
-            .unwrap();
-        assert_eq!(booted.world_ic_now().at, stamp, "boot at {boot}");
-        assert_eq!(booted.world_timeline().skip(), None);
-        let mut engine = Engine::new(booted, base_registry());
-        engine.set_now(boot + 1);
-        engine.fire_due((boot + 1) * 1_000, &mut out, &mut fx);
-        let next = stamp + if frozen { 0 } else { 24 };
-        assert_eq!(engine.world.world_ic_now().at, next, "boot at {boot}");
-        assert_eq!(engine.world.game_clock().ic_unix(boot + 1), next);
-    }
 }
 
 /// 27a WC-1: the K3 prepared-action lane carries no module ops, so the
