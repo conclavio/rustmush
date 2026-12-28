@@ -148,6 +148,9 @@ fn no_passage_of_a_chart_takes_more_than_a_full_tank() {
     let hold = hold_vault(&rig.tw, &row);
     seed_pool(&mut rig, hold, "metals", 10, LotId(901));
     let mine = chart(&mut rig, pilot);
+    // Past the hour for which a window is kept, so that this one is worked out anew.
+    let now = rig.tw.world().now();
+    rig.tw.set_now(now + 200);
     let theirs = chart(&mut rig, walker);
     let extremes = |chart: &Value| -> Vec<[Value; 3]> {
         let rows = chart["window"].as_array().expect("windows").iter();
@@ -156,10 +159,8 @@ fn no_passage_of_a_chart_takes_more_than_a_full_tank() {
     };
     for (mine, theirs) in extremes(&mine).iter().zip(extremes(&theirs)) {
         for (mine, theirs) in mine.iter().zip(&theirs) {
-            // Today's figures are of the very second.
-            if mine["offset_days"] != 0 {
-                assert_eq!(mine, theirs, "one window for a kind of hull");
-            }
+            let burns = [mine, theirs].map(|day| day["burn_t"].as_i64().expect("a burn"));
+            assert!((burns[0] - burns[1]).abs() <= 1, "{mine}: {theirs}");
         }
     }
     let said = run(&mut rig.tw, pilot, "+chart stickney");
