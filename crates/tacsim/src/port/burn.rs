@@ -1179,6 +1179,7 @@ mod tests {
                 t0: 1_000,
                 t1: 1_060,
                 ascent_mps,
+                coast_s: 0,
             };
             let legs = vec![leg];
             let drive = spec.drive.clone().at_throttle(throttle);
@@ -1195,6 +1196,7 @@ mod tests {
                 crew_days: crew,
                 throttle_permille: throttle,
                 landed_crew_days: 0,
+                asked: None,
             };
             let pending = PendingVoyage {
                 seq: 1,

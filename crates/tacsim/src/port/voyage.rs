@@ -5144,6 +5144,7 @@ mod tests {
             t0: depart,
             t1: depart + 110_305,
             ascent_mps: 0,
+            coast_s: 0,
         };
         let b = crate::port::families::LegPlan {
             to: id("stickney_yards"),
@@ -5153,6 +5154,7 @@ mod tests {
             t0: a.t1,
             t1: a.t1 + 1_683_834,
             ascent_mps: 0,
+            coast_s: 0,
         };
         let total = b.t1 - depart;
         PendingVoyage {
@@ -5176,6 +5178,7 @@ mod tests {
                 crew_days: 21,
                 throttle_permille: 1_000,
                 landed_crew_days: 0,
+                asked: None,
             },
             order: None,
             attempt: 1,

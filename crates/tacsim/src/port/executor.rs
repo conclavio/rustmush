@@ -4423,6 +4423,7 @@ mod tests {
             crew_days,
             throttle_permille: 1_000,
             landed_crew_days: 0,
+            asked: None,
         }
     }
 

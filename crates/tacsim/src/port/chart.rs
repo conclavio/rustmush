@@ -545,6 +545,7 @@ pub(crate) fn direct_at(
         t0: depart_ic,
         t1: depart_ic.checked_add(i64::from(secs))?,
         ascent_mps: 0,
+        coast_s: 0,
     };
     let burn = passage_burn(&v.spec.drive, v.spec.dry_kg, payload_kg, &[leg]).ok()?;
     Some((dist, secs, burn))
@@ -1112,12 +1113,14 @@ mod tests {
                 t0: 0,
                 t1: total_s,
                 ascent_mps: 0,
+                coast_s: 0,
             }],
             total_s,
             burn_t,
             crew_days: 1,
             throttle_permille: 1_000,
             landed_crew_days: 0,
+            asked: None,
         }
     }
 

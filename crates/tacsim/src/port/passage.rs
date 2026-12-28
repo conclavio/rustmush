@@ -33,6 +33,9 @@
 //!   Both in whole tonnes, rounded up. [`crew_days`] is D-18-30's one rule;
 //!   [`payload_kg`] is the payload the planner, `+ship/plan`, `+ship/undock` and
 //!   the burn's prepare all sum the same way (lead ruling L12).
+//! - [`choose_route_aimed`] is the coast (doc 54 unit DP.2): a flip leg given more time than it
+//!   needs burns, coasts and brakes, and `Δv` counts the burning seconds alone. A captain who names
+//!   no hour and no fuel never comes here.
 //! - [`choose_route`] plans every route a port lists for a destination, keeps
 //!   the best under a [`RoutePolicy`] — the fastest (`total_s`, the queue's) or
 //!   the cheapest (`burn_t`), ties to the earlier listing (D-18-47, D-19-13) —
@@ -54,7 +57,7 @@ use crate::pack::{PackEntry, RouteEntry, RulesPack};
 use crate::sky::{PosKm, Sky};
 
 pub use crate::definitions::logistics::DriveLaw;
-pub use crate::port::families::{LegPlan, PassagePlan};
+pub use crate::port::families::{AskedPassage, LegPlan, PassagePlan};
 
 /// How many fixed-point passes [`plan_passage`] makes per leg (§4.4; five since
 /// doc 19 cut A.2, D-19-11: a flip leg's seconds grow with the square root of
@@ -63,6 +66,16 @@ pub const INTERCEPT_PASSES: usize = 5;
 
 /// Seconds in one IC day: the crew-day rule's divisor (D-18-30).
 pub const DAY_SECS: u32 = 86_400;
+
+/// The latest arrival that a search for the fuel at hand tries, IC seconds after the departure
+/// (doc 54 unit DP.2): 24 IC days, which are 24 real hours at the live rate.
+pub const MAX_COAST_SEARCH_S: i64 = 24 * DAY_SECS as i64;
+/// The step of that search.
+const COAST_STEP_S: i64 = 6 * 3_600;
+/// How often a coasting passage of several legs shares its time out again, while it searches.
+const SEARCH_PASSES: usize = 4;
+/// And for the passage that she flies.
+const FINAL_PASSES: usize = 16;
 
 /// Standard gravity, metres per second squared: what a milli-g is a thousandth of.
 pub const G0_MPS2: f64 = 9.806_65;
@@ -201,6 +214,48 @@ pub enum PlanError {
     NoRouteVia {
         /// The waypoint.
         via: String,
+    },
+    /// Doc 54 unit DP.2: no route is there by the hour that was named.
+    #[error("the soonest arrival is at IC second {soonest_ic}, after the one named")]
+    TooSoon {
+        /// The arrival asked for, IC seconds.
+        arrive_ic: i64,
+        /// The soonest one.
+        soonest_ic: i64,
+        /// What that one burns, tonnes.
+        burn_t: u64,
+    },
+    /// The hour that was named takes more fuel than was named with it.
+    #[error("the hour named takes {burn_t} t, more than the {fuel_t} t named")]
+    OverFuel {
+        /// The arrival asked for, IC seconds.
+        arrive_ic: i64,
+        /// What it burns, tonnes.
+        burn_t: u64,
+        /// The most that she may burn.
+        fuel_t: u64,
+    },
+    /// No arrival within [`MAX_COAST_SEARCH_S`] burns so little.
+    #[error("{fuel_t} t is too little; the least is {least_t} t")]
+    FuelTooLittle {
+        /// The most that she may burn, tonnes.
+        fuel_t: u64,
+        /// The least that a passage of the search burned.
+        least_t: u64,
+    },
+    /// There is fuel for a passage, and it outlasts the stores.
+    #[error("the passage needs {crew_days} crew-days; there are {have}")]
+    StoresTooFew {
+        /// What the soonest passage on the fuel needs.
+        crew_days: u32,
+        /// What there is.
+        have: u64,
+    },
+    /// A hop between two places on one body takes one time, so no hour or fuel can be named for it.
+    #[error("the hop has one time, {total_s} s")]
+    OneTime {
+        /// The time, IC seconds.
+        total_s: i64,
     },
     /// The sky could not state its revision.
     #[error("the sky cannot state its revision")]
@@ -689,6 +744,8 @@ pub fn leg_distance_km(
     b: &CanonicalId,
     tb: i64,
 ) -> Option<u64> {
+    #[cfg(test)]
+    tests::MEASURED.with(|n| n.set(n.get() + 1));
     if let (Some(pa), Some(pb)) = (sky.parent_of(a), sky.parent_of(b))
         && pa == pb
     {
@@ -877,6 +934,7 @@ pub(crate) fn plan_passage_with_rev(
             t0,
             t1,
             ascent_mps: ascent,
+            coast_s: 0,
         });
         from = to;
         from_place = &leg.to;
@@ -901,6 +959,7 @@ pub(crate) fn plan_passage_with_rev(
         crew_days: crew,
         throttle_permille: drive.throttle_permille,
         landed_crew_days: 0,
+        asked: None,
     };
     plan.check().map_err(|_| PlanError::Overflow)?;
     Ok(plan)
@@ -932,6 +991,27 @@ pub(crate) fn waypoints_of<'p>(
 /// Whether a listed route calls at `via` before its destination.
 fn calls_at(pack: &RulesPack, route: &CanonicalId, via: &CanonicalId) -> bool {
     waypoints_of(pack, route).any(|place| place == via)
+}
+
+/// The listed `routes` that call at `via`, or all of them without one.
+fn considered<'r>(
+    pack: &RulesPack,
+    routes: &'r [CanonicalId],
+    via: Option<&CanonicalId>,
+) -> Result<Vec<&'r CanonicalId>, PlanError> {
+    let Some(via) = via else {
+        return Ok(routes.iter().collect());
+    };
+    let calling: Vec<&CanonicalId> = routes
+        .iter()
+        .filter(|route| calls_at(pack, route, via))
+        .collect();
+    if calling.is_empty() {
+        return Err(PlanError::NoRouteVia {
+            via: via.to_string(),
+        });
+    }
+    Ok(calling)
 }
 
 /// **Choose a route to a destination** (D-18-47; D-19-13): plan each listed
@@ -980,23 +1060,8 @@ pub(crate) fn choose_route_with_rev(
     policy: RoutePolicy,
     via: Option<&CanonicalId>,
 ) -> Result<PassagePlan, PlanError> {
-    let considered: Vec<&CanonicalId> = match via {
-        Some(via) => {
-            let calling: Vec<&CanonicalId> = routes
-                .iter()
-                .filter(|route| calls_at(pack, route, via))
-                .collect();
-            if calling.is_empty() {
-                return Err(PlanError::NoRouteVia {
-                    via: via.to_string(),
-                });
-            }
-            calling
-        }
-        None => routes.iter().collect(),
-    };
     let mut best: Option<PassagePlan> = None;
-    for route in considered {
+    for route in considered(pack, routes, via)? {
         let plan = plan_passage_with_rev(
             sky, sky_rev, pack, route, drive, dry_kg, payload_kg, occupants, depart_ic,
         )?;
@@ -1014,6 +1079,358 @@ pub(crate) fn choose_route_with_rev(
     best.ok_or_else(|| PlanError::UnknownRoute {
         route: "(none listed)".to_owned(),
     })
+}
+
+/// **What a passage may spend** (doc 54 unit DP.2): given by the caller, since a `fill` may spend a
+/// full tank and the departure what is aboard and free.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spend {
+    /// The most reaction mass, tonnes.
+    pub burn_t: u64,
+    /// The most stores, crew-days.
+    pub crew_days: u64,
+}
+
+/// **The passage that a captain asked for** (doc 54 unit DP.2): [`choose_route`] with an hour or a
+/// limit of fuel `asked`. The plan records what was asked.
+///
+/// - **An hour**: of the routes that are there by it, the one that burns least at that very second,
+///   ties to the fewer crew-days and then to the earlier listing.
+/// - **Fuel alone**: the soonest arrival that burns no more.
+///
+/// Without `spend` the hour stands, and what does not keep it is refused. With it, for a queued
+/// departure, the hour gives way: the latest arrival at or before it that both stores allow, else the
+/// soonest that both allow. She is refused only when none does.
+///
+/// # Errors
+///
+/// [`choose_route`]'s, and [`PlanError::TooSoon`], [`PlanError::OverFuel`],
+/// [`PlanError::FuelTooLittle`], [`PlanError::StoresTooFew`] and [`PlanError::OneTime`].
+#[allow(clippy::too_many_arguments)] // the planner's inputs, kept whole
+pub fn choose_route_aimed(
+    sky: &Sky,
+    sky_rev: &DefinitionDigest,
+    pack: &RulesPack,
+    routes: &[CanonicalId],
+    drive: &HullDrive,
+    dry_kg: u64,
+    payload_kg: u64,
+    occupants: u32,
+    depart_ic: i64,
+    via: Option<&CanonicalId>,
+    asked: AskedPassage,
+    spend: Option<Spend>,
+) -> Result<PassagePlan, PlanError> {
+    let mut ways: Vec<Way<'_>> = Vec::new();
+    for route in considered(pack, routes, via)? {
+        let soonest = plan_passage_with_rev(
+            sky, sky_rev, pack, route, drive, dry_kg, payload_kg, occupants, depart_ic,
+        )?;
+        let from = match pack.entry(route) {
+            Some(PackEntry::Route(entry)) => body_of(sky, pack, &entry.from)?,
+            _ => return Err(PlanError::Overflow),
+        };
+        ways.push(Way {
+            sky,
+            drive,
+            dry_kg,
+            payload_kg,
+            occupants,
+            from,
+            soonest,
+        });
+    }
+    let plan = aimed(&ways, asked, spend)?;
+    Ok(PassagePlan {
+        asked: Some(asked),
+        ..plan
+    })
+}
+
+/// [`choose_route_aimed`] over the ways that are considered.
+fn aimed(
+    ways: &[Way<'_>],
+    asked: AskedPassage,
+    spend: Option<Spend>,
+) -> Result<PassagePlan, PlanError> {
+    let soonest = ways
+        .iter()
+        .map(|way| &way.soonest)
+        .min_by_key(|plan| plan.total_s)
+        .ok_or_else(|| PlanError::UnknownRoute {
+            route: "(none listed)".to_owned(),
+        })?;
+    if !ways.iter().any(Way::can_coast) {
+        return match spend {
+            Some(_) => Ok(soonest.clone()),
+            None => Err(PlanError::OneTime {
+                total_s: soonest.total_s,
+            }),
+        };
+    }
+    let fits = |plan: &PassagePlan| {
+        spend.is_none_or(|most| {
+            plan.burn_t <= most.burn_t && u64::from(plan.crew_days) <= most.crew_days
+        })
+    };
+    if let Some(arrive_ic) = asked.arrive_ic {
+        let total_s = arrive_ic.saturating_sub(soonest.depart_ic);
+        let mut by_hour: Vec<PassagePlan> = Vec::new();
+        for way in ways {
+            by_hour.extend(way.at(total_s, FINAL_PASSES)?);
+        }
+        let least = by_hour
+            .iter()
+            .filter(|plan| fits(plan))
+            .min_by_key(|plan| (plan.burn_t, plan.crew_days));
+        match (least, spend) {
+            (Some(plan), Some(_)) => return Ok(plan.clone()),
+            (Some(plan), None) => {
+                return match asked.fuel_t {
+                    Some(fuel_t) if plan.burn_t > fuel_t => Err(PlanError::OverFuel {
+                        arrive_ic,
+                        burn_t: plan.burn_t,
+                        fuel_t,
+                    }),
+                    _ => Ok(plan.clone()),
+                };
+            }
+            (None, None) => {
+                return Err(PlanError::TooSoon {
+                    arrive_ic,
+                    soonest_ic: soonest.depart_ic.saturating_add(soonest.total_s),
+                    burn_t: soonest.burn_t,
+                });
+            }
+            (None, Some(most)) => {
+                // An earlier arrival takes fewer stores and more fuel, so it is looked for only where
+                // the fuel is there.
+                let mut best: Option<PassagePlan> = None;
+                if by_hour.iter().any(|plan| plan.burn_t <= most.burn_t) {
+                    for way in ways {
+                        if let Some(plan) = way.latest_within(total_s, &fits)?
+                            && best.as_ref().is_none_or(|b| plan.total_s > b.total_s)
+                        {
+                            best = Some(plan);
+                        }
+                    }
+                }
+                if let Some(plan) = best {
+                    return Ok(plan);
+                }
+            }
+        }
+    }
+    soonest_within(
+        ways,
+        spend.unwrap_or(Spend {
+            burn_t: asked.fuel_t.unwrap_or(u64::MAX),
+            crew_days: u64::MAX,
+        }),
+    )
+}
+
+/// The soonest arrival over `ways` that spends no more than `most`. The burn need not fall with every
+/// later hour, since the bodies move, so steps of [`COAST_STEP_S`] look for the first hour that is
+/// cheap enough, and the last step is then halved.
+fn soonest_within(ways: &[Way<'_>], most: Spend) -> Result<PassagePlan, PlanError> {
+    let mut best: Option<PassagePlan> = None;
+    let mut least_t = u64::MAX;
+    let mut days: Option<u32> = None;
+    for way in ways {
+        let sooner = |total_s: i64| best.as_ref().is_none_or(|plan| total_s < plan.total_s);
+        let mut found = (way.soonest.burn_t <= most.burn_t).then(|| way.soonest.clone());
+        least_t = least_t.min(way.soonest.burn_t);
+        let mut low = way.soonest.total_s;
+        while found.is_none() && sooner(low) {
+            let step = low.saturating_add(COAST_STEP_S);
+            if step > MAX_COAST_SEARCH_S {
+                break;
+            }
+            let burn = way.at(step, SEARCH_PASSES)?.map(|plan| plan.burn_t);
+            least_t = least_t.min(burn.unwrap_or(u64::MAX));
+            if burn.is_some_and(|burn_t| burn_t <= most.burn_t) {
+                let cheap = |plan: &PassagePlan| plan.burn_t <= most.burn_t;
+                found = way.edge(step, low, &cheap)?;
+            }
+            low = step;
+        }
+        let Some(plan) = found else {
+            continue;
+        };
+        if u64::from(plan.crew_days) > most.crew_days {
+            days = Some(days.map_or(plan.crew_days, |least| least.min(plan.crew_days)));
+        } else if sooner(plan.total_s) {
+            best = Some(plan);
+        }
+    }
+    best.ok_or(match days {
+        Some(crew_days) => PlanError::StoresTooFew {
+            crew_days,
+            have: most.crew_days,
+        },
+        None => PlanError::FuelTooLittle {
+            fuel_t: most.burn_t,
+            least_t,
+        },
+    })
+}
+
+/// One listed route for one load and departure, with its soonest passage.
+struct Way<'a> {
+    sky: &'a Sky,
+    drive: &'a HullDrive,
+    dry_kg: u64,
+    payload_kg: u64,
+    occupants: u32,
+    /// The body that she leaves.
+    from: CanonicalId,
+    soonest: PassagePlan,
+}
+
+impl Way<'_> {
+    /// Whether some leg has a distance to coast over.
+    fn can_coast(&self) -> bool {
+        matches!(self.drive.law, DriveLaw::Flip { .. })
+            && self.soonest.legs.iter().any(|leg| leg.dist_km > 0)
+    }
+
+    /// **The passage that takes `total_s` exactly, on the least fuel**: every leg with a distance is
+    /// stretched by one factor, and the distances are measured again at the new instants, at most
+    /// `passes` times. `None` when it cannot be flown so fast. The soonest passage is itself.
+    ///
+    /// A leg of `T` seconds that needs `Tmin = 2√(d / a)` coasts `⌊√(T² − Tmin²)⌋` of them, frozen here.
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    fn at(&self, total_s: i64, passes: usize) -> Result<Option<PassagePlan>, PlanError> {
+        if total_s == self.soonest.total_s {
+            return Ok(Some(self.soonest.clone()));
+        }
+        if total_s < self.soonest.total_s || !self.can_coast() {
+            return Ok(None);
+        }
+        let accel = flip_accel_mps2(self.drive, self.dry_kg, self.payload_kg)
+            .filter(|a| *a > 0.0 && a.is_finite())
+            .ok_or(PlanError::Overflow)?;
+        let least_s = |dist_km: u64| 2.0 * (dist_km as f64 * 1_000.0 / accel).sqrt();
+        let mut legs = self.soonest.legs.clone();
+        let hops_s: i64 = legs
+            .iter()
+            .filter(|leg| leg.dist_km == 0)
+            .map(|leg| i64::from(leg.secs))
+            .sum();
+        let shared_s = total_s.saturating_sub(hops_s);
+        let mut seen: Vec<u32> = Vec::new();
+        for _ in 0..passes {
+            let sum_s: f64 = legs.iter().map(|leg| least_s(leg.dist_km)).sum();
+            let mut rest_s = shared_s;
+            let mut t0 = self.soonest.depart_ic;
+            let last = legs.iter().rposition(|leg| leg.dist_km > 0);
+            for (index, leg) in legs.iter_mut().enumerate() {
+                if leg.dist_km > 0 {
+                    let share = shared_s as f64 * least_s(leg.dist_km) / sum_s;
+                    let secs = if Some(index) == last {
+                        rest_s
+                    } else {
+                        share.floor() as i64
+                    };
+                    rest_s = rest_s.saturating_sub(secs);
+                    leg.secs = u32::try_from(secs).map_err(|_| PlanError::Overflow)?;
+                }
+                leg.t0 = t0;
+                leg.t1 = t0
+                    .checked_add(i64::from(leg.secs))
+                    .ok_or(PlanError::Overflow)?;
+                t0 = leg.t1;
+            }
+            let secs: Vec<u32> = legs.iter().map(|leg| leg.secs).collect();
+            if secs == seen {
+                break;
+            }
+            seen = secs;
+            let mut from = &self.from;
+            for leg in &mut legs {
+                if leg.dist_km > 0 {
+                    leg.dist_km = leg_distance_km(self.sky, from, leg.t0, &leg.body, leg.t1)
+                        .ok_or_else(|| PlanError::UnknownBody {
+                            place: leg.to.to_string(),
+                        })?
+                        .max(1);
+                }
+                from = &leg.body;
+            }
+        }
+        for leg in legs.iter_mut().filter(|leg| leg.dist_km > 0) {
+            let (secs, least_s) = (f64::from(leg.secs), least_s(leg.dist_km));
+            if secs < least_s {
+                return Ok(None);
+            }
+            let coast_s = (secs * secs - least_s * least_s).sqrt().floor() as u32;
+            leg.coast_s = coast_s.min(leg.secs.saturating_sub(1));
+        }
+        let plan = PassagePlan {
+            total_s,
+            burn_t: passage_burn(self.drive, self.dry_kg, self.payload_kg, &legs)?,
+            crew_days: crew_days(self.occupants, &legs)?,
+            legs,
+            ..self.soonest.clone()
+        };
+        plan.check().map_err(|_| PlanError::Overflow)?;
+        Ok(Some(plan))
+    }
+
+    /// The last passage that `fits` between `good`, which does, and `bad`, which does not: halved to
+    /// one second, and flown with every pass. Where those tell another tale, the next that `fits`
+    /// towards `good`.
+    fn edge(
+        &self,
+        good: i64,
+        bad: i64,
+        fits: &dyn Fn(&PassagePlan) -> bool,
+    ) -> Result<Option<PassagePlan>, PlanError> {
+        let (mut near, mut far) = (good, bad);
+        while near.abs_diff(far) > 1 {
+            let mid = near.midpoint(far);
+            if self.at(mid, SEARCH_PASSES)?.as_ref().is_some_and(fits) {
+                near = mid;
+            } else {
+                far = mid;
+            }
+        }
+        let back = (good - bad).signum();
+        let mut off = 0_i64;
+        loop {
+            let total_s = near.saturating_add(back.saturating_mul(off));
+            let plan = self.at(total_s, FINAL_PASSES)?;
+            if plan.as_ref().is_some_and(fits) {
+                return Ok(plan);
+            }
+            if off > COAST_STEP_S {
+                return Ok(None);
+            }
+            off = off.saturating_mul(2).max(1);
+        }
+    }
+
+    /// The latest passage of less than `total_s` that `fits`, in steps back from it.
+    fn latest_within(
+        &self,
+        total_s: i64,
+        fits: &dyn Fn(&PassagePlan) -> bool,
+    ) -> Result<Option<PassagePlan>, PlanError> {
+        let mut high = total_s;
+        while high > self.soonest.total_s {
+            let step = high.saturating_sub(COAST_STEP_S).max(self.soonest.total_s);
+            if self.at(step, SEARCH_PASSES)?.as_ref().is_some_and(fits) {
+                return self.edge(step, high, fits);
+            }
+            high = step;
+        }
+        Ok(None)
+    }
 }
 
 /// Resolve a pack location's body or a sky body id directly (`SF.R4`, `D-35-6`).
@@ -1228,6 +1645,7 @@ pub(crate) fn plan_passage_from_place(
         t0: depart_ic,
         t1,
         ascent_mps,
+        coast_s: 0,
     };
     let legs = vec![leg];
     let total_s = i64::from(secs);
@@ -1247,6 +1665,7 @@ pub(crate) fn plan_passage_from_place(
         crew_days: crew,
         throttle_permille: drive.throttle_permille,
         landed_crew_days: 0,
+        asked: None,
     };
     plan.check().map_err(|_| PlanError::Overflow)?;
     Ok(plan)
@@ -1431,9 +1850,9 @@ pub fn remaining_dv_mps_for_propellant(
 pub struct FlipProfile {
     /// The acceleration at this load and throttle, m/s².
     pub accel_mps2: f64,
-    /// `Σ a·t` over the legs, m/s.
+    /// `Σ a·t` over the seconds of the legs that she burns, m/s.
     pub dv_mps: f64,
-    /// `√(d·a)` of the longest leg, m/s.
+    /// The highest speed on any leg, m/s: `√(d·a)`, or half its burn at `a` where she coasts.
     pub peak_mps: f64,
 }
 
@@ -1456,8 +1875,13 @@ pub fn flip_profile(
         if leg.dist_km == 0 {
             continue;
         }
-        dv += a * f64::from(leg.secs);
-        peak = peak.max((leg.dist_km as f64 * 1_000.0 * a).sqrt());
+        let burn_s = f64::from(leg.secs.saturating_sub(leg.coast_s));
+        dv += a * burn_s;
+        peak = peak.max(if leg.coast_s > 0 {
+            a * burn_s / 2.0
+        } else {
+            (leg.dist_km as f64 * 1_000.0 * a).sqrt()
+        });
     }
     Some(FlipProfile {
         accel_mps2: a,
@@ -1476,14 +1900,15 @@ pub struct PassageMotion {
     pub leg: usize,
     /// How much of that leg she has made, `0.0..=1.0`.
     pub made: f64,
-    /// What her drive gives, permille: the throttle of the plan under the flip law, and 0 for a
-    /// coast.
+    /// What her drive gives, permille: the throttle of the plan while she burns, and 0 while she
+    /// coasts.
     pub thrust_permille: u32,
 }
 
 /// **The motion of `plan`, `elapsed_s` after its departure**: [`leg_seconds`] read the other way.
 /// That law makes a flip leg `T = 2√(d / a)` long, so she gains `a = 4d / T²` until `T / 2` and loses
-/// it again after, and has made all of `d` just as the leg ends. A coast leg has one speed. `None`
+/// it again after, and has made all of `d` just as the leg ends. Where the leg coasts, the two burns stand
+/// at its ends with one speed between them. A leg under the coast law has one speed. `None`
 /// for a plan without a leg.
 #[must_use]
 #[allow(clippy::cast_precision_loss)]
@@ -1497,7 +1922,23 @@ pub fn motion_at(plan: &PassagePlan, elapsed_s: i64) -> Option<PassageMotion> {
     let flown = (at.saturating_sub(leg.t0) as f64 / span).clamp(0.0, 1.0);
     let mean_mps = leg.dist_km as f64 * 1_000.0 / span;
     let left = 1.0 - flown;
-    let (speed_mps, made, thrust_permille) = if plan.law.as_str() == "flip" {
+    let (speed_mps, made, thrust_permille) = if plan.law.as_str() == "flip" && leg.coast_s > 0 {
+        let burn_s = f64::from(leg.secs.saturating_sub(leg.coast_s)) / 2.0;
+        let cruise_s = span - burn_s;
+        // Her share of the way from the nearer end, with `s` seconds flown from it.
+        let ramp = |s: f64| s * s / (2.0 * burn_s) / cruise_s;
+        let (from_start_s, to_end_s) = (flown * span, left * span);
+        let cruise_mps = leg.dist_km as f64 * 1_000.0 / cruise_s;
+        if from_start_s < burn_s {
+            let speed_mps = cruise_mps * from_start_s / burn_s;
+            (speed_mps, ramp(from_start_s), plan.throttle_permille)
+        } else if to_end_s <= burn_s {
+            let speed_mps = cruise_mps * to_end_s / burn_s;
+            (speed_mps, 1.0 - ramp(to_end_s), plan.throttle_permille)
+        } else {
+            (cruise_mps, (from_start_s - burn_s / 2.0) / cruise_s, 0)
+        }
+    } else if plan.law.as_str() == "flip" {
         let made = if flown <= 0.5 {
             2.0 * flown * flown
         } else {
@@ -1683,8 +2124,16 @@ pub fn carried_kg(
 }
 
 #[cfg(test)]
+mod coast_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        /// How often [`leg_distance_km`] was asked on this thread.
+        pub(super) static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
 
     fn cid(s: &str) -> CanonicalId {
         CanonicalId::new(s).expect("a canonical id")
@@ -1699,6 +2148,7 @@ mod tests {
             t0: 0,
             t1: i64::from(secs),
             ascent_mps: 0,
+            coast_s: 0,
         }
     }
 
@@ -1830,6 +2280,7 @@ mod tests {
             crew_days: 1,
             throttle_permille: 700,
             landed_crew_days: 0,
+            asked: None,
         };
         plan.check().expect("a plan");
         let at = |plan: &PassagePlan, t: i64| motion_at(plan, t).expect("a motion");
@@ -1881,6 +2332,7 @@ mod tests {
                 t0: 0,
                 t1: i64::from(secs),
                 ascent_mps: 0,
+                coast_s: 0,
             }];
             (
                 secs,
@@ -1912,6 +2364,7 @@ mod tests {
             t0: 0,
             t1: i64::from(secs),
             ascent_mps: 0,
+            coast_s: 0,
         }];
         let thrifty = passage_burn(&slow, 240_000, 142_188, &legs).expect("burns");
         assert!(thrifty < near_t && secs > near_s, "{thrifty} t in {secs} s");
@@ -2014,6 +2467,7 @@ mod tests {
         // kilograms, burned as a whole tonne; without the ascent it burns nothing.
         let hop = |ascent: u32| LegPlan {
             ascent_mps: ascent,
+            coast_s: 0,
             ..leg(5_322)
         };
         assert_eq!(passage_burn(&drive, 240_000, 86_580, &[hop(360)]), Ok(1));
