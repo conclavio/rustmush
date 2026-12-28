@@ -63,7 +63,10 @@ impl PortWalkState {
         let mut strip = self.place.line(now);
         if let Some(voyage) = self.place.on_passage() {
             let permille = self.place.progress_permille(now);
-            let phase = super::super::trade_desk::burn_phase_label(permille);
+            let phase =
+                super::super::trade_desk::flight_words(&voyage.phases, permille, self.ic_rate);
+            let phase = phase
+                .unwrap_or_else(|| super::super::trade_desk::burn_phase_label(permille).to_owned());
             strip.push_str(&format!(" · {phase} {}%", permille / 10));
             let payout = self.bulletins.as_ref().and_then(|bulletins| {
                 super::super::trade_desk::estimate_hold_payout_at_port(

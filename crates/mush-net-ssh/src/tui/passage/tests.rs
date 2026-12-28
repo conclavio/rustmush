@@ -44,6 +44,7 @@ impl Passages {
         };
         let ports: Vec<_> = KNOWN_DESTINATIONS.iter().map(port).collect();
         Passages {
+            aimed: None,
             to: ports
                 .iter()
                 .map(|port| (port.venue.clone(), passage.clone()))
@@ -53,14 +54,19 @@ impl Passages {
     }
 }
 
-fn cases() -> Vec<Value> {
+/// The part `key` of the words of all three clients.
+pub fn shared(key: &str) -> Vec<Value> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../web/src/lib/fixtures/passage.json"
     );
     let text = std::fs::read_to_string(path).expect("the cases");
     let file: Value = serde_json::from_str(&text).expect("the cases");
-    file["cases"].as_array().expect("a list").clone()
+    file[key].as_array().expect("a list").clone()
+}
+
+fn cases() -> Vec<Value> {
+    shared("cases")
 }
 
 fn frame(case: &Value) -> Value {
@@ -115,6 +121,220 @@ fn it_says_the_words_that_every_client_says() {
         (silent.tag.as_str(), silent.reason.as_str()),
         ("[UNKNOWN]", "The server did not answer.")
     );
+}
+
+#[test]
+fn each_arrival_and_what_a_later_one_saves_have_the_words_that_every_client_says() {
+    for case in shared("choices") {
+        let name = &case["name"];
+        let frame = frame(&case);
+        let now = case["now_utc"].as_i64().expect("a time");
+        let passage = Passage::of(&frame);
+        let rows: Vec<_> = passage.arrivals.iter().map(|row| row.words(now)).collect();
+        assert_eq!(json!(rows), case["rows"], "{name}");
+        for saves in case["saves"].as_array().expect("a list") {
+            let said = match saves[0].as_u64() {
+                None => passage.saves.clone(),
+                Some(at) => {
+                    let row = &frame["passage"]["arrivals"][usize::try_from(at).expect("a row")];
+                    let number = |key: &str| row[key].as_i64();
+                    let (secs, burn) = (number("total_ic_secs"), number("burn_t"));
+                    saves_words(&passage.arrivals, secs, burn, 24)
+                }
+            };
+            assert_eq!(json!(said), saves[1], "{name}: {}", saves[0]);
+        }
+    }
+    let later = shared("later_arrivals");
+    let named: Vec<_> = later.iter().map(|pair| pair[0].clone()).collect();
+    assert_eq!(json!(named), json!(arrivals::LATER_ARRIVALS));
+    for pair in later.iter().chain(&shared("spans")) {
+        let arrive = pair[0].as_str().expect("a span");
+        assert_eq!(json!(arrivals::arrival_name(arrive)), pair[1]);
+    }
+}
+
+/// The Sailing tab on Stickney, which a ship with little fuel can reach at six times. `can_depart` is the server's
+/// word for the arrival that was asked for.
+fn coasting_ship(can_depart: bool) -> RecordedServer {
+    let mut server = RecordedServer::new();
+    without_a_plan(&mut server);
+    let mut soonest = sample("port_passage_coast.json");
+    soonest["passage"]["asked"] = Value::Null;
+    soonest["params"] = json!({ "to": "stickney" });
+    soonest["destinations"]
+        .as_array_mut()
+        .expect("the ports")
+        .retain(|port| port["is_site"] == false);
+    let mut coasts = soonest.clone();
+    coasts["params"]["arrive"] = json!("+8h");
+    coasts["passage"]["can_depart"] = json!(can_depart);
+    server.frames.insert(PASSAGE_FEED.to_owned(), soonest);
+    server.named.insert("arrive", coasts);
+    let _ = sailing_tab(&mut server);
+    server.press(b"j");
+    answered(&mut server);
+    server
+}
+
+fn answered(server: &mut RecordedServer) -> String {
+    let _ = server.screen();
+    server.pass(ANSWERED);
+    server.screen()
+}
+
+#[test]
+fn the_sailing_tab_steps_through_the_arrivals_and_leaves_for_the_one_that_is_chosen() {
+    let mut server = coasting_ship(true);
+    let screen = server.screen();
+    assert!(screen.contains("> Stickney Yards"), "{screen}");
+    assert!(
+        screen.contains("Arrival: Soonest: 42 t, 4 d, there "),
+        "{screen}"
+    );
+    assert!(screen.contains(" UTC"), "{screen}");
+    server.press(b"a");
+    let screen = answered(&mut server);
+    assert!(
+        screen.contains("Arrival: 4 h: 21 t, 4 d, there "),
+        "{screen}"
+    );
+    server.press(b"aa");
+    let screen = answered(&mut server);
+    assert!(
+        screen.contains("Arrival: 8 h: 9 t, 8 d, there "),
+        "{screen}"
+    );
+    let saves = "Two hours more saves 2 t of fuel.";
+    assert!(unbroken(&screen).contains(saves), "{screen}");
+    let wants = json!({ "to": "stickney", "arrive": "+8h" });
+    assert!(asked(&server).contains(&wants), "{:?}", asked(&server));
+    server.press(b"u");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    let screen = server.screen();
+    assert!(
+        screen.contains("+ship/undock stickney arrive=+8h"),
+        "{screen}"
+    );
+    server.press(b"u");
+    assert_eq!(server.commands, ["+ship/undock stickney arrive=+8h"]);
+    // The next one is the soonest again.
+    let screen = answered(&mut server);
+    assert!(screen.contains("Arrival: Soonest: "), "{screen}");
+}
+
+#[test]
+fn a_filed_or_plotted_departure_has_the_arrival_and_the_next_one_is_the_soonest() {
+    let mut server = coasting_ship(false);
+    server.press(b"a");
+    let _ = answered(&mut server);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["+ship/order depart stickney arrive=+4h"]);
+    server.commands.clear();
+    server.press(b"r\r");
+    assert_eq!(server.commands, ["+ship/plan stickney"]);
+    server.commands.clear();
+    server.press(b"a\r");
+    assert_eq!(server.commands, ["+ship/plan stickney arrive=+4h"]);
+    // Another port takes the soonest too, and so does the way back to this one.
+    server.commands.clear();
+    server.press(b"kj\r");
+    assert_eq!(server.commands, ["+ship/plan stickney"]);
+}
+
+/// An arrival that she cannot keep holds her at the berth, though the soonest would not.
+#[test]
+fn she_leaves_only_when_the_server_lets_her_for_the_arrival_that_is_chosen() {
+    let mut server = coasting_ship(false);
+    let soonest = server.frames.get_mut(PASSAGE_FEED).expect("a frame");
+    soonest["passage"]["can_depart"] = json!(true);
+    server.change(&["port.trade/ship"]);
+    server.pass(ANSWERED);
+    let screen = answered(&mut server);
+    assert!(screen.contains("[READY TO LEAVE]"), "{screen}");
+    server.press(b"a");
+    let screen = answered(&mut server);
+    assert!(screen.contains("[FUEL SHORT]"), "{screen}");
+    server.press(b"u");
+    server.press(b"u");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+}
+
+/// Behind another departure, a filed one leaves with a load that nobody knows. One that is only plotted leaves now.
+#[test]
+fn an_arrival_behind_another_departure_has_no_figures() {
+    let plan = RecordedServer::new().frames["port.fleet"].clone();
+    let mut server = coasting_ship(true);
+    server.press(b"a");
+    server.frames.insert("port.fleet".to_owned(), plan);
+    server.change(&["port.fleet/hulls"]);
+    server.pass(ANSWERED);
+    let screen = answered(&mut server);
+    assert!(screen.contains("Arrival: 4 h  (a: next"), "{screen}");
+    assert!(!screen.contains("more saves"), "{screen}");
+    server.press(b"r");
+    let screen = server.screen();
+    assert!(screen.contains("Arrival: 4 h: 21 t"), "{screen}");
+}
+
+#[test]
+fn an_hour_is_written_in_utc_and_any_other_text_is_refused() {
+    let mut server = coasting_ship(true);
+    server.press(b"r");
+    server.press(b"h7:xq1");
+    let screen = server.screen();
+    assert!(screen.contains("There at (HH:MM, UTC): 7:1_"), "{screen}");
+    server.press(b"\x7f\r");
+    let screen = server.screen();
+    assert!(
+        screen.contains("Write the hour as HH:MM, in UTC"),
+        "{screen}"
+    );
+    server.press(b"10\r");
+    let screen = answered(&mut server);
+    assert!(screen.contains("Arrival: There at 07:10 UTC"), "{screen}");
+    let wants = json!({ "to": "stickney", "arrive": "07:10" });
+    assert!(asked(&server).contains(&wants), "{:?}", asked(&server));
+    server.press(b"\r");
+    assert_eq!(server.commands, ["+ship/plan stickney arrive=07:10"]);
+    // The one after a written hour is the soonest.
+    server.press(b"a");
+    let screen = answered(&mut server);
+    assert!(screen.contains("Arrival: Soonest: "), "{screen}");
+}
+
+#[test]
+fn a_passage_with_one_time_has_nothing_to_choose() {
+    let mut server = RecordedServer::new();
+    without_a_plan(&mut server);
+    let screen = sailing_tab(&mut server);
+    assert!(!screen.contains("Arrival:"), "{screen}");
+    server.press(b"ah");
+    let screen = server.screen();
+    assert!(
+        screen.contains("There is one arrival at Ceres Freeport"),
+        "{screen}"
+    );
+    server.press(b"r\r");
+    assert_eq!(server.commands, ["+ship/plan ceres"]);
+}
+
+/// Nobody knows the load that she will have then.
+#[test]
+fn a_later_leg_has_the_same_choices_without_figures() {
+    let mut server = RecordedServer::new();
+    let _ = sailing_tab(&mut server);
+    for _ in 0..20 {
+        server.press(b"j");
+        if server.screen().contains("> Stickney Yards") {
+            break;
+        }
+    }
+    server.press(b"aa");
+    let screen = server.screen();
+    assert!(screen.contains("Arrival: 6 h  (a: next"), "{screen}");
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["+ship/order depart stickney arrive=+6h"]);
 }
 
 /// The loaded ship of 53a B-574: 42 t of fuel, and a voyage to Ceres that takes 59 t.
@@ -433,7 +653,7 @@ fn a_plan_that_was_not_read_again_gives_no_figures() {
 #[test]
 fn it_asks_again_when_the_ship_or_the_money_has_changed_and_waits_when_it_asks_too_often() {
     let mut server = loaded_ship();
-    let show = Passages::shows(&["ceres".to_owned()], false);
+    let show = Passages::shows(&["ceres".to_owned()], None, false);
     server.app.port_feeds.show("test", show);
     server.pass(ANSWERED);
     for (section, times) in [
@@ -456,7 +676,7 @@ fn it_asks_again_when_the_ship_or_the_money_has_changed_and_waits_when_it_asks_t
     server.change(&["port.trade/ship"]);
     server.pass(ANSWERED);
     let read = |server: &RecordedServer| {
-        Passages::read(&server.app.port_feeds, &["ceres".to_owned()])
+        Passages::read(&server.app.port_feeds, &["ceres".to_owned()], None)
             .to("ceres")
             .tag
     };
@@ -474,7 +694,7 @@ fn it_asks_again_when_the_ship_or_the_money_has_changed_and_waits_when_it_asks_t
 /// The server with one passage on the screen, and the frame with which it says to wait for `secs`.
 fn one_passage(secs: i64) -> (RecordedServer, Value) {
     let mut server = loaded_ship();
-    let show = Passages::shows(&["ceres".to_owned()], false);
+    let show = Passages::shows(&["ceres".to_owned()], None, false);
     server.app.port_feeds.show("test", show);
     let mut wait = server.frames[PASSAGE_FEED].clone();
     wait["passage"] = Value::Null;
@@ -488,7 +708,7 @@ fn held(server: &RecordedServer) -> (String, bool, Option<Trouble>) {
     let view = server
         .app
         .port_feeds
-        .view(PASSAGE_FEED, PASSAGE[0], &params("ceres"));
+        .view(PASSAGE_FEED, PASSAGE[0], &params("ceres", ""));
     let SectionView::Data(section) = view else {
         panic!("{view:?}");
     };
@@ -757,7 +977,7 @@ fn the_quest_on_the_card_is_asked_about_though_another_one_is_tracked() {
     let screen = server.screen();
     assert!(!screen.contains("The server was asked"), "{screen}");
     // Nobody asks about this port, so nothing says that the server was asked.
-    let not_asked = Passages::read(&server.app.port_feeds, &[]).to("titan");
+    let not_asked = Passages::read(&server.app.port_feeds, &[], None).to("titan");
     assert_eq!(
         (not_asked.tag.as_str(), not_asked.reason.as_str()),
         ("[UNKNOWN]", "")

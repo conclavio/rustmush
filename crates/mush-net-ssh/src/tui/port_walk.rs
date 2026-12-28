@@ -24,6 +24,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::{Value, json};
 
+mod arrival;
 mod coop;
 mod departure;
 mod feeds;
@@ -52,7 +53,7 @@ use super::quests::{
     QuestSurfaceMiningStatus, QuestTradeNeed, WORKS_COMMAND, infer_station_port_from_room_entry,
     port_label, recover_rig_command, tour_step,
 };
-use super::render::wrap_spans;
+use super::render::{CHART_FEED, wrap_spans};
 use super::second_press::SecondPress;
 use purchase::supply_of;
 
@@ -1149,6 +1150,9 @@ pub struct PortWalkState {
     supply_details: Vec<super::trade_desk::StowageItemDetail>,
     locker: Option<super::trade_desk::LockerState>,
     bulletins: Option<super::trade_desk::MarketBulletinState>,
+    flights: super::trade_desk::FullHoldFlights,
+    /// How many seconds the clock of the game goes in a real one, as the last answer of the port said.
+    ic_rate: i64,
     /// Where the ship is that the player is aboard, or ashore the one that they command.
     place: super::voyage_strip::ShipPlace,
     /// The ship that the player is aboard, as her room names her.
@@ -1202,6 +1206,8 @@ pub struct PortWalkState {
     custom_trade_qty: Option<i64>,
     /// The port that the player picked on the Sailing tab, by its venue word.
     picked_port: Option<String>,
+    /// When she is to be there.
+    arrival: arrival::ArrivalChoice,
     passages: Passages,
     /// Whether a test answers for the server.
     #[cfg(test)]
@@ -1321,6 +1327,8 @@ impl PortWalkState {
             supply_details: Vec::new(),
             locker: None,
             bulletins: None,
+            flights: super::trade_desk::FullHoldFlights::default(),
+            ic_rate: super::rig_doing::ic_rate(&Value::Null),
             place: super::voyage_strip::ShipPlace::default(),
             aboard_hull_id: None,
             last_trade_snapshot: None,
@@ -1360,6 +1368,7 @@ impl PortWalkState {
             qty_preset_idx: 1, // default 5 units
             custom_trade_qty: None,
             picked_port: None,
+            arrival: arrival::ArrivalChoice::default(),
             passages: Passages::default(),
             #[cfg(test)]
             hops: true,
@@ -1602,6 +1611,7 @@ impl PortWalkState {
         self.open_drawer(PortDrawerKind::Trade, manifest_panels, queries);
         self.show_whole_board();
         self.trade_subtab = subtab.min(3);
+        self.ask_flights(manifest_panels, queries);
         self.cursor_row = 0;
     }
 
@@ -1610,20 +1620,46 @@ impl PortWalkState {
         std::mem::take(&mut self.trade_delta_toasts)
     }
 
-    /// Multi-port ore payout alert for the Quarry screen from daily market bulletins (Wave LV).
+    /// What each port pays for the ore aboard, for the Quarry screen, from daily market bulletins (Wave LV).
     #[must_use]
-    pub fn best_ore_payout_hint(&self) -> Option<String> {
-        let bulletins = self.bulletins.as_ref()?;
-        let (_port_id, port_name, best_minor, delta_minor) =
-            super::trade_desk::best_ore_payout_port(&self.stowage_details, bulletins)?;
-        let best_txt = super::trade_desk::format_minor_credits(best_minor);
-        if delta_minor > 0 {
-            let delta_txt = super::trade_desk::format_minor_credits(delta_minor);
-            Some(format!(
-                "Best Ore Port: {port_name} ~{best_txt} (+{delta_txt} vs next)"
-            ))
-        } else {
-            Some(format!("Best Ore Port: {port_name} ~{best_txt}"))
+    pub fn ore_payout_lines(&self) -> Vec<String> {
+        let Some(bulletins) = &self.bulletins else {
+            return Vec::new();
+        };
+        let from = self.place.port_name.as_deref().unwrap_or_default();
+        super::trade_desk::ore_payouts(&self.stowage_details, bulletins, from, &self.flights)
+            .into_iter()
+            .map(|port| {
+                let pays = super::trade_desk::format_minor_credits(port.minor);
+                let flight = self.flight_words(port.flight_ic_secs);
+                format!("{}: {pays}, {flight}", port.port_name)
+            })
+            .collect()
+    }
+
+    /// How long a flight takes by the player's own clock.
+    fn flight_words(&self, ic_secs: Option<i64>) -> String {
+        ic_secs.map_or_else(
+            || "time unknown".to_owned(),
+            |secs| super::passage::real_time(secs, self.ic_rate),
+        )
+    }
+
+    /// How many seconds the clock of the game goes in a real one.
+    #[must_use]
+    pub fn ic_rate(&self) -> i64 {
+        self.ic_rate
+    }
+
+    /// A frame of the solar chart has come.
+    pub fn observe_chart(&mut self, frame: &Value) {
+        self.flights = super::trade_desk::FullHoldFlights::read(frame);
+    }
+
+    /// The list of the goods that another port buys has the flights of the solar chart.
+    fn ask_flights(&self, manifest_panels: &[String], out: &mut Vec<(String, Value)>) {
+        if self.trade_subtab == 3 && manifest_panels.iter().any(|p| p == CHART_FEED) {
+            out.push((CHART_FEED.to_owned(), json!({})));
         }
     }
 
@@ -3629,6 +3665,7 @@ impl PortWalkState {
             return false;
         };
         let mut visual_changed = false;
+        self.ic_rate = super::rig_doing::ic_rate(data);
         let venue_before = self.current_venue.clone();
         let picked = self.picked_listing();
         let desks = self.shop_desks();
@@ -6296,6 +6333,10 @@ impl PortWalkState {
             return out;
         }
 
+        if kind == PortDrawerKind::Sailing && self.takes_hour_key(&key) {
+            return out;
+        }
+
         // Clear any pending drawer confirmation arm unless the user presses the confirming key.
         let keep_arm = matches!(
             (kind, &key),
@@ -6372,6 +6413,7 @@ impl PortWalkState {
                         self.cursor_row = 0;
                         // The list is of the goods of every shop.
                         self.set_shop(None);
+                        self.ask_flights(manifest_panels, &mut out.queries);
                     }
                     Key::Char('v' | 'V') if self.trade_subtab <= 1 => {
                         self.let_go_of_the_first();
@@ -6650,6 +6692,8 @@ impl PortWalkState {
                     }
                 }
                 Key::Char('u') => self.undock(now, &mut out),
+                Key::Char('a') => self.step_arrival(),
+                Key::Char('h') => self.write_hour(),
                 Key::Char('o') => Self::open_plan(&mut out),
                 Key::Char('p') => self.act_on_plan("Pause", &mut out),
                 Key::Char('P') => self.resume_plan(now, &mut out),
@@ -6691,10 +6735,10 @@ impl PortWalkState {
                 Key::Enter if self.queue_depart => self.file_departure(now, &mut out),
                 Key::Enter => {
                     self.let_go_of_the_first();
-                    if let Some(Destination { venue, name, .. }) = self.sail_to() {
-                        let cmd = format!("+ship/plan {venue}");
+                    if let Some(port) = self.sail_to() {
+                        let cmd = format!("+ship/plan {}", self.port_words(&port));
                         out.commands.push(cmd.clone());
-                        self.push_drawer_log(format!("[Sailing] {name}: {cmd}"));
+                        self.push_drawer_log(format!("[Sailing] {}: {cmd}", port.name));
                     } else {
                         self.push_drawer_log(format!("[Sailing] {}", self.no_port()));
                     }
@@ -7023,6 +7067,7 @@ impl PortWalkState {
                 b,
                 self.current_venue.as_deref(),
                 self.credits_minor.unwrap_or(0),
+                &self.flights,
                 12,
             )
         })
@@ -9194,7 +9239,7 @@ impl PortWalkState {
                     lines.push(Line::from(Span::styled(
                         truncate_str(
                             &format!(
-                                "Daily Bulletin Arbitrage ({age}h old) — Enter: queue the buy order"
+                                "Daily Bulletin Arbitrage ({age}h old), before fuel — Enter: queue the buy order"
                             ),
                             inner_w,
                         ),
@@ -9227,12 +9272,13 @@ impl PortWalkState {
                                 let (good, _, _) = self.lookup_goods_meta(&opp.good);
                                 let (good_w, port_w) = (14 + name_room / 2, 14 + name_room / 2);
                                 let row = format!(
-                                    "{mark}{:<good_w$} -> {:<port_w$} +{} (+{}%) est:{}",
+                                    "{mark}{:<good_w$} -> {:<port_w$} +{} (+{}%) est:+{} {}",
                                     truncate_str(&good, good_w),
                                     truncate_str(&opp.sell_port_name, port_w),
                                     super::trade_desk::format_minor_credits(opp.spread_minor),
                                     opp.spread_pct,
                                     super::trade_desk::format_minor_credits(opp.est_profit_minor),
+                                    self.flight_words(opp.flight_ic_secs),
                                 );
                                 lines.push(Line::from(Span::styled(
                                     truncate_str(&row, inner_w),

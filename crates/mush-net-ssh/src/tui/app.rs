@@ -3432,6 +3432,9 @@ impl TuiApp {
                 // a start, a due step, a tell — so the quarry, when it is the screen, pulls the
                 // site map again (never `body.ground`, which no act moves). Anywhere else the
                 // keyframe is stored and asks nothing.
+                if feed.as_str() == CHART_FEED && *kind == PanelFrameKind::Keyframe {
+                    self.port_walk.observe_chart(data);
+                }
                 if feed.as_str() == TV_STATUS_FEED && *kind == PanelFrameKind::Keyframe {
                     self.quests_snap
                         .observe_ship(|it| it.observe_rig_status(data));
@@ -8454,7 +8457,7 @@ impl TuiApp {
                         .as_ref()
                         .zip(stowage.as_ref())
                         .and_then(|(m, st)| m.ore_stowed(st.commodity_qty(&m.target_ore_slug)));
-                    let ore_payout = self.port_walk.best_ore_payout_hint();
+                    let ore_payouts = self.port_walk.ore_payout_lines();
                     return render_quarry_side_rows_with_quest_context(
                         data,
                         &ctx,
@@ -8464,7 +8467,7 @@ impl TuiApp {
                             step_badge: &step_badge,
                             ore_stowed,
                             show_pipeline: true,
-                            ore_payout_hint: ore_payout.as_deref(),
+                            ore_payouts: &ore_payouts,
                         },
                     );
                 }
@@ -10085,10 +10088,9 @@ impl TuiApp {
         } else {
             None
         };
-        let voyage_transit_line = self
-            .port_walk
-            .ship_place()
-            .and_then(|place| chart_transit_bar(place, Instant::now(), ctx.utf8));
+        let voyage_transit_line = self.port_walk.ship_place().and_then(|place| {
+            chart_transit_bar(place, self.port_walk.ic_rate(), Instant::now(), ctx.utf8)
+        });
         render_chart_table_rows_with_quest_context(
             data,
             ctx,
