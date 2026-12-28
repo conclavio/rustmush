@@ -48,7 +48,7 @@ use tacsim::port::tv::{
     ACT_FAILED, DUMP_EMPTY, MINE_CLAIMED, MINE_FORFEIT, QUEUED_LINE, RECOVER_THEN,
     RECOVER_THEN_PART, RECOVERED, RECOVERED_UNLOADING, TV_NOT_ABOARD, UNLOAD_NO_FIT,
     UNLOAD_NO_ROOM, UNLOAD_NO_STOCK, UNLOAD_NOT_SITE, UNLOAD_OUT, UNLOAD_PREVIEW, UNLOAD_STAYS,
-    UNLOAD_UNDER_WAY, UNLOAD_USAGE, UNLOADED, UNLOADED_NONE, ore_words,
+    UNLOAD_UNDER_WAY, UNLOAD_USAGE, UNLOADED, UNLOADED_NONE,
 };
 use tacsim::port::voyage::{HOPPER_LOADED, HOPPER_LOADED_AWAY, TV_BUSY};
 use tacsim::port::{HullRow, PortHandles, PortMap, PortMapState, Ticket, TicketId, room_key};
@@ -1601,11 +1601,11 @@ fn sm8_the_hand_unload_whole_and_in_part() {
         UNLOAD_NO_STOCK
             .replace("{n}", "1")
             .replace("{fit}", "1")
-            .replace("{ore}", &ore_words("ice_ore"))
+            .replace("{load}", &words(&rig.tw, &[("ice_ore", 1)]))
     );
     assert_eq!(
         out.trim(),
-        "Rig 1's hopper holds only 1 t of ice ore: +tv/1 unload 1, or +tv/1 unload with no number."
+        "Rig 1's hopper holds only 1 t of ice ore, run-of-mine: +tv/1 unload 1, or +tv/1 unload with no number."
     );
     assert!(queued.is_empty());
     for bad in ["+tv/1 unload 0", "+tv/1 unload x"] {
@@ -1645,7 +1645,7 @@ fn sm8_the_hand_unload_whole_and_in_part() {
             .replace("{q}", "2")
             .replace("{n}", "1")
             .replace("{fit}", "1")
-            .replace("{ore}", &ore_words("metal_ore"))
+            .replace("{load}", &words(&rig.tw, &[("metal_ore", 1)]))
     );
     assert!(queued.is_empty());
     // The hold full: the first good fits not at all — UNLOAD_NO_ROOM, never "can unload 0 t".

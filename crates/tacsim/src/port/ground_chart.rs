@@ -452,6 +452,9 @@ pub(crate) fn ground_frame(
                     let barren = Some(Word::Barren.name());
                     (Some("barren".to_owned()), [None, barren, barren], false)
                 }
+                BestReading::Echo(text, family) => {
+                    (Some(text), [Some(family_param(family)), None, None], false)
+                }
                 BestReading::Pocket(text, grade) | BestReading::Field(text, grade) => {
                     (Some(text), Grade::words(Some(grade)), false)
                 }

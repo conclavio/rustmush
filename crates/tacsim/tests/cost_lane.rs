@@ -4173,9 +4173,9 @@ fn at(doc: &Value, path: &str) -> String {
 
 /// **A full hopper ring holds the queued unload and never fails it** (doc 20a §5.3.10's always-run
 /// pin; the brief's L9.3; SM.11's held start): a rig recovered to its bay with two goods in its
-/// hopper, its two-good queued unload standing, the hopper's ring empty; in the same gap 127
-/// marked moves out of the hopper through the inventory's own marked move — the first two stamped
-/// a day less a hundred real seconds back, the rest now — so the ring holds 127 and admits the
+/// hopper, its two-good queued unload standing, the hopper's ring empty; in the same gap one
+/// marked move less than the ring's cap out of the hopper through the inventory's own marked move — the first two stamped
+/// a day less a hundred real seconds back, the rest now — so the ring is one short of full and admits the
 /// unload's two markers only once the first two age, at the hundredth second. Fires 1–99: no
 /// unload start, no landing, no `MarkersFull`, `WHY_MARKERS_QUEUED` told once, at least one hold
 /// decision (`markers_held`). Then the queued start goes with no further hold, the unload lands by
@@ -4205,18 +4205,26 @@ fn sm12c_a_full_hopper_ring_holds_the_queued_unload_and_never_fails() {
     let hold = hold_vault(&rig.tw, &row);
     let ring = marker_ring(&mut rig.tw, hop).map_or(0, |ring| ring.len());
     assert_eq!(ring, 0, "the hopper's ring is empty before the fill");
-    // 127 marked moves in the same gap: the hopper topped up first, so its load is unchanged.
-    fill(&mut rig, tv, "metal_ore", 127, 8_963);
+    // The marked moves in the same gap: the hopper topped up first, so its load is unchanged.
+    let cap = mush_inventory::MAX_MARKER_RING;
+    let moves = u64::try_from(cap - 1).expect("the cap fits");
+    fill(&mut rig, tv, "metal_ore", moves, 8_963);
     let t0 = rig.tw.world().now();
     let aged = t0 - mush_inventory::MARKER_RETENTION_SECS + 100;
     aged_markers(&mut rig, (hop, hold), "metal_ore", 2, (aged, "pin-aged"));
-    aged_markers(&mut rig, (hop, hold), "metal_ore", 125, (t0, "pin-young"));
-    // The seam's 127 t landed in the hold; staff take them back out (a plain debit, no marker),
+    aged_markers(
+        &mut rig,
+        (hop, hold),
+        "metal_ore",
+        moves - 2,
+        (t0, "pin-young"),
+    );
+    // What the seam moved landed in the hold; staff take them back out (a plain debit, no marker),
     // so the hold keeps the room the queued unload's split reads.
-    debit_pool(&mut rig, hold, "metal_ore", 127);
+    debit_pool(&mut rig, hold, "metal_ore", moves);
     assert_eq!(
         marker_ring(&mut rig.tw, hop).map_or(0, |ring| ring.len()),
-        127
+        cap - 1
     );
     assert_eq!(pool(&mut rig.tw, hop, "metal_ore"), 3, "the load unchanged");
     let ring = marker_ring(&mut rig.tw, hop).expect("the ring");
@@ -4295,8 +4303,8 @@ fn sm12c_a_full_hopper_ring_holds_the_queued_unload_and_never_fails() {
     );
     assert_eq!(
         marker_ring(&mut rig.tw, hop).map_or(0, |ring| ring.len()),
-        127,
-        "127 - 2 aged + 2 new"
+        cap - 1,
+        "two aged out, two new in"
     );
     assert_eq!(pool(&mut rig.tw, hop, "metal_ore"), 0);
     assert_eq!(pool(&mut rig.tw, hop, "ice_ore"), 0);
@@ -4316,12 +4324,12 @@ const UNLOAD_KEEP_S: i64 = 3_600;
 /// **A hopper ring of hour-old markers still unloads its queue** (doc 20 cut SM.12c, decision
 /// (c)'s acceptance; the brief's L12 (c)): the ring pin's rig — a rig recovered to its bay with two
 /// goods in its hopper and its two-good queued unload standing — with the hopper's ring filled to
-/// its cap of 128 by marked moves kept the unload's hour (`transfer_many_marked_keeping`) and
+/// its cap by marked moves kept the unload's hour (`transfer_many_marked_keeping`) and
 /// stamped two real hours back. The same walls at the default horizon would hold the start (a day
 /// is not past); kept, the ring admits the unload's two markers at once. Every fire: no hold
 /// (`markers_held` 0), `WHY_MARKERS_QUEUED` never told; the queued start goes at the tick's first
 /// decision (fire 1, no back-off), the unload lands, and its finish's two entries
-/// carry the hour (each push evicting its eight aged entries from the front: 128 → 114). A hand
+/// carry the hour (each push evicting its eight aged entries from the front). A hand
 /// unload never consults `admits` and would pass with the gap; the queued start is the one that
 /// reads the ring.
 #[test]
@@ -4350,7 +4358,7 @@ fn sm12c_a_hopper_ring_of_hour_old_markers_still_unloads_its_queue() {
         marker_ring(&mut rig.tw, hop).map_or(0, |ring| ring.len()),
         0
     );
-    // 128 kept marked moves stamped two real hours back: the hopper topped up first, the hold
+    // A cap of kept marked moves stamped two real hours back: the hopper topped up first, the hold
     // emptied after, so the load and the hold's room are unchanged.
     let cap = u64::try_from(mush_inventory::MAX_MARKER_RING).expect("the cap fits");
     fill(&mut rig, tv, "metal_ore", cap, 8_973);
@@ -7323,7 +7331,7 @@ fn sm12c_cost_lane_cohort_over_an_ic_month() {
                 ring_max = ring_max.max(ring.len());
                 let fill = ring_fill.entry(tv.0).or_insert(0);
                 *fill = (*fill).max(ring.len());
-                let headroom = (0..=128)
+                let headroom = (0..=mush_inventory::MAX_MARKER_RING)
                     .take_while(|n| ring.admits(*n, now_wall))
                     .last()
                     .unwrap_or(0);

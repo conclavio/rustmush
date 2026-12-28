@@ -291,12 +291,19 @@ async fn cl48_an_organizations_storefront_and_a_persons_facility_keep_their_vaul
     // it buys, its bid stands in the way, and a house that only sells has its listings.
     let buying = storefront(&rig, CERES, HOUSE);
     stays_open(&mut rig, GOD, buying, CLOSE_BID);
-    let selling = port_map(&rig.tw, CERES)
+    // Freeport Works only sells once its bids for the dark minerals are withdrawn.
+    let works = port_map(&rig.tw, CERES)
         .vendors
-        .into_values()
-        .find(|row| row.bids.is_empty())
-        .map(|row| VaultId(row.vault))
-        .expect("a house that only sells");
+        .get(&cid("freeport_works"))
+        .cloned()
+        .expect("Freeport Works");
+    for bid in works.bids.values() {
+        crate::support::with_ctx(&mut rig.tw, |ctx| {
+            mush_market::withdraw_listing(ctx, mush_market::ListingId(bid.listing))
+        })
+        .expect("the bid is withdrawn");
+    }
+    let selling = VaultId(works.vault);
     let sold: Vec<_> = market(&rig)
         .live_listings()
         .filter_map(|listing| match market(&rig).lot_matter(listing) {

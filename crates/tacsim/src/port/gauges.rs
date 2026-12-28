@@ -325,9 +325,9 @@ fn load_cell_lines(
     for good in accepted(goods, comp) {
         let qty = contents.get(&good.id).copied().unwrap_or(0);
         // Doc 39 cut IN.1: a part is listed only when one is aboard; thirteen zero lines would
-        // bury the bulk goods the line is for.
-        let part = good.class == crate::definitions::GoodClass::Part;
-        if qty == 0 && part {
+        // bury the bulk goods the line is for. The lode test: nor a good that is counted in cases.
+        let small = good.class == crate::definitions::GoodClass::Part || good.ledger_unit == "case";
+        if qty == 0 && small {
             continue;
         }
         let mut parts: Vec<String> = Vec::with_capacity(comp.limits.len());
@@ -339,7 +339,7 @@ fn load_cell_lines(
                     measure: measure.clone(),
                 })?;
             let value = qty.checked_mul(per_unit).ok_or(CapacityError::Overflow)?;
-            parts.push(if part && measure.as_str() == MASS_KG {
+            parts.push(if small && measure.as_str() == MASS_KG {
                 format!("{} t", part_tonnes(value))
             } else {
                 render_load(goods, measure, value)

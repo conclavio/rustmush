@@ -866,7 +866,7 @@ fn backing_off(state: &SurfaceTickState, key: ActKey) -> bool {
 /// live for the rig's lessee, with no act, run or queued unload, outside its back-off and its
 /// cached wait of the same `seq` (`Busy` is never cached), ordered by `(last.at_ic or the filing,
 /// tv)`; **plan untold** — [`plan_untold`]; **idle** — an open excursion, nothing in flight, no
-/// live plan for the lessee, `idle_since + IDLE_PARK_IC_SECS ≤ now`, outside its back-off and the
+/// live plan for the lessee, [`RigRecord::idle_due`]` ≤ now`, outside its back-off and the
 /// stranded retry, ordered by its idle instant.
 #[allow(clippy::too_many_lines)] // one reason after another, then the order and the cap
 pub(crate) fn candidates(
@@ -979,10 +979,9 @@ pub(crate) fn candidates(
                         plan.notes.last().map_or(plan.filed_ic, |note| note.at_ic)
                     })
                 });
-            let idle_since = record.idle_since();
-            let idle_at = idle_since
+            let idle_at = record
+                .idle_due()
                 .filter(|_| quiet && live.is_none() && record.excursion.is_some())
-                .and_then(|since| since.checked_add(crate::surface::plan::IDLE_PARK_IC_SECS))
                 .filter(|due| *due <= now)
                 .filter(|_| {
                     state
@@ -2740,7 +2739,11 @@ fn tell(
         .or(rec.hull)
         // Doc 20 cut SM.12b: the one lessee reader (`yard::rig_lease`).
         .or_else(|| crate::port::yard::rig_lease(w, record.tv).map(|lease| lease.hull));
+    // A core of the lode test has lines of its own. A find waits for a pilot who is offline.
+    let core = crate::surface::lode::words::told(w, &*ctx, record, last);
+    let found = core.as_ref().is_some_and(|core| core.found);
     let line = match (&last.result, &last.span, last.arrived, &last.mined) {
+        _ if core.is_some() => core.map(|core| core.text).unwrap_or_default(),
         // Doc 20 cut SM.7 (§1 beat 8's line; the brief's 3.8): a mining cycle's line.
         (_, _, _, Some(mined)) => mine_line(ctx, handles, record.tv, last, mined),
         (ActResult::Done, Some(span), _, None) => reading_block(ctx, handles, record, last, span),
@@ -2783,7 +2786,15 @@ fn tell(
     rec.state = state_for(w, record, hull, Some(stored_state));
     let written = write_projection(ctx, &rec);
     // Doc 20 cut SM.11 (lead ruling 7): the notice budget — offline, only a trip-level line.
-    crate::port_tick::notify_budget(ctx, last.operator, &line, level_of(last));
+    if found {
+        // Line by line: a queued notice is one short line.
+        for line in line.lines() {
+            let level = crate::port_tick::NoticeLevel::Trip;
+            crate::port_tick::notify_budget(ctx, last.operator, line, level);
+        }
+    } else {
+        crate::port_tick::notify_budget(ctx, last.operator, &line, level_of(last));
+    }
     if let Some((site, ramp)) = wants {
         crate::surface::want_home(ctx.w, &site, ramp);
     }
@@ -4068,6 +4079,7 @@ mod tests {
             last: None,
             run: Some(Run {
                 side: 256,
+                core_from_t: None,
                 ordinal: 3,
                 operator: ObjId(7),
                 hull: ObjId(8),
@@ -4291,6 +4303,7 @@ mod tests {
                 tonnes: 2,
                 blind: false,
                 end: None,
+                core_from_t: None,
             }),
             by: None,
         });

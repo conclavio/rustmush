@@ -55,27 +55,33 @@ pub(super) fn hopper_contents(
     Ok(out)
 }
 
-/// `{load}`: `"{q} t of {good label}"` per good, joined as a list ([`and_list`]: `a`, `a and b`,
-/// `a, b and c`). The SM.8 lead's pre-commit round, item 5: goods v3's labels carry commas
+/// `{load}`: each good's [`good_words`], joined as a list ([`and_list`]: `a`, `a and b`, `a, b and c`). The SM.8 lead's pre-commit round, item 5: goods v3's labels carry commas
 /// ("ice ore, run-of-mine"), so a plain `", "` join read two ores as four words.
 #[must_use]
 pub(crate) fn load_words(w: &World, goods: &BTreeMap<CanonicalId, u64>) -> String {
-    let table = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
     let words: Vec<String> = goods
         .iter()
-        .map(|(good, qty)| {
-            let label = table
-                .and_then(|table| table.good(good))
-                .map_or_else(|| good.to_string(), |def| def.label.clone());
-            format!("{qty} t of {label}")
-        })
+        .map(|(good, qty)| good_words(w, good, *qty))
         .collect();
     and_list(&words)
 }
 
+/// `"{q} t of {good label}"`, or `"{q} cases of …"` of a good counted in cases.
+fn good_words(w: &World, good: &CanonicalId, qty: u64) -> String {
+    let table = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
+    table.and_then(|table| table.good(good)).map_or_else(
+        || format!("{qty} t of {good}"),
+        |def| match def.ledger_unit.as_str() {
+            "t" => format!("{qty} t of {}", def.label),
+            unit if qty == 1 => format!("1 {unit} of {}", def.label),
+            unit => format!("{qty} {unit}s of {}", def.label),
+        },
+    )
+}
+
 /// `a`, `a and b`, `a, b and c` — the goods a load line names (the cockpit's `join_names` shape);
 /// empty for none.
-pub(super) fn and_list(words: &[String]) -> String {
+pub(crate) fn and_list(words: &[String]) -> String {
     match words {
         [] => String::new(),
         [one] => one.clone(),
@@ -923,22 +929,21 @@ pub(crate) fn unload_cmd(
         Ok(split) => split,
         Err(Short { fit: 0, .. }) => return Err(no_room()),
         Err(Short { fit, bound }) => {
-            let first = hopper.keys().next().cloned().ok_or_else(dark)?;
-            // SM.7's `{ore}` (`ore_words`: `metal ore`), the mining lines' own word.
-            let ore = tv::ore_words(first.as_str());
+            let first = hopper.keys().next().ok_or_else(dark)?;
+            let load = good_words(w, first, fit);
             // The lead's pre-commit round, item 4: the line names the term that bound the fit
             // — the hopper's own stock, or the hold's room.
             let refusal = match bound {
                 ShortBound::Stock => Refusal::UnloadNoStock {
                     n: rig.slot,
                     fit,
-                    ore,
+                    load,
                 },
                 ShortBound::Room => Refusal::UnloadNoFit {
                     n: rig.slot,
                     q: qty.unwrap_or(0),
                     fit,
-                    ore,
+                    load,
                 },
             };
             return Err(CmdError::msg(refusal.line()));
@@ -2031,7 +2036,7 @@ pub(super) fn richest_read(
 /// frame alone: `mine_plan` keeps no rig record in its own frame (the M7 stack-size lint; doc 23
 /// cut S.4b-1's cursor grew the record past the threshold there). `Err(())` when the record
 /// cannot be read.
-fn runs_on(
+pub(crate) fn runs_on(
     reads: &dyn SurfaceReads,
     other: ObjId,
     site: &CanonicalId,
@@ -2041,6 +2046,42 @@ fn runs_on(
     Ok(found
         .and_then(|record| record.run)
         .is_some_and(|run| run.site == *site && run.pocket == pocket))
+}
+
+/// **The room left in a rig's hopper that holds `contents`**, per measure: its compartments as one.
+/// `None` when the unit or a good does not read.
+pub(crate) fn hopper_room(
+    w: &World,
+    tv: ObjId,
+    goods: &crate::definitions::GoodsTable,
+    contents: &BTreeMap<CanonicalId, u64>,
+) -> Option<Load> {
+    let comps = tv::hopper_compartments(w, tv, tv::pool_unit(w).as_ref())?;
+    let mut merged = crate::port::capacity::Compartment {
+        id: CanonicalId::new("hopper").ok()?,
+        accepts: std::collections::BTreeSet::new(),
+        limits: BTreeMap::new(),
+    };
+    for comp in comps {
+        merged.accepts.extend(comp.accepts);
+        for (measure, limit) in comp.limits {
+            let slot = merged.limits.entry(measure).or_insert(0);
+            *slot = slot.saturating_add(limit);
+        }
+    }
+    let load = crate::port::capacity::load(goods, &merged, contents).ok()?;
+    Some(
+        merged
+            .limits
+            .iter()
+            .map(|(measure, limit)| {
+                (
+                    measure.clone(),
+                    limit.saturating_sub(load.get(measure).copied().unwrap_or(0)),
+                )
+            })
+            .collect(),
+    )
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // one ordered gate list
@@ -2163,6 +2204,12 @@ pub(crate) fn mine_plan(
         .map_or_else(String::new, |word| format!(" {word}"));
     let ore_of = |family: OreFamily| tv::ore_words(crate::surface::opening::ore_good(family));
     let classes = crate::surface::reading::read_r2(&truth);
+    // The lode test: a hand takes one core at its site. An unread pocket keeps the blind path below
+    // word for word, so nothing it says depends on what lies there.
+    let core = site.lode.as_ref().filter(|_| choice.core);
+    let echoes = core
+        .filter(|_| read)
+        .and_then(|_| site.echoes((px, py), &truth));
     let family = if read {
         if let Some(named) = choice.family {
             if by_family(classes, named) == Word::Barren {
@@ -2172,6 +2219,10 @@ pub(crate) fn mine_plan(
                 });
             }
             named
+        } else if let Some(echoes) = echoes {
+            let wanted = crate::quest::store::wanted_ore(w, actor);
+            core_family(&echoes, wanted, &drawn_of, &truth)
+                .ok_or_else(|| Refusal::AllBarren { addr: addr.clone() })?
         } else {
             let mut best: Option<((u32, u8), OreFamily)> = None;
             for family in OreFamily::ALL {
@@ -2204,7 +2255,13 @@ pub(crate) fn mine_plan(
             })
             .unwrap_or(OreFamily::Metals)
     };
-    let blind = !read;
+    let blind = !read || core.is_some();
+    let drawn = drawn_of(family);
+    if let Some((hole, depth_t)) = &choice.at
+        && !(read && *depth_t == drawn && hole.eq_ignore_ascii_case(&addr))
+    {
+        return Err(Refusal::HoleChanged);
+    }
     let also: Vec<(OreFamily, Word)> = if blind {
         Vec::new()
     } else {
@@ -2216,7 +2273,7 @@ pub(crate) fn mine_plan(
             .collect()
     };
     // 8b. The public pit (blind only): one clause, never a refusal.
-    let pit = if blind {
+    let pit = if !read {
         crate::port::site_map::pit_at(reads, &stand.site, &ground, (px, py))
     } else {
         None
@@ -2224,8 +2281,14 @@ pub(crate) fn mine_plan(
     // 9. The truth, server-side.
     let class = by_family(classes, family);
     let pocket_t = by_family(truth.tonnes, family);
-    let class_t = u8::try_from(class_yield(drill, class)).map_err(|_| dark())?;
-    let drawn = drawn_of(family);
+    // A core lifts its own tonnes, which are drawn with the ground and not with the class.
+    let lifts = match core {
+        Some(_) => site
+            .core_at((px, py), family, drawn)
+            .map_or(0, |(_, core, _)| core.tonnes),
+        None => class_yield(drill, class),
+    };
+    let class_t = u8::try_from(lifts).map_err(|_| dark())?;
     let deposit = deposits
         .iter()
         .find(|(f, _)| *f == family)
@@ -2281,32 +2344,7 @@ pub(crate) fn mine_plan(
             dark()
         },
     )?;
-    let hopper_room = {
-        let comps = tv::hopper_compartments(w, rig.tv, pool_unit.as_ref()).ok_or_else(dark)?;
-        let mut merged = crate::port::capacity::Compartment {
-            id: CanonicalId::new("hopper").map_err(|_| dark())?,
-            accepts: std::collections::BTreeSet::new(),
-            limits: BTreeMap::new(),
-        };
-        for comp in comps {
-            merged.accepts.extend(comp.accepts);
-            for (measure, limit) in comp.limits {
-                let slot = merged.limits.entry(measure).or_insert(0);
-                *slot = slot.saturating_add(limit);
-            }
-        }
-        let load = crate::port::capacity::load(goods, &merged, &contents).map_err(|_| dark())?;
-        merged
-            .limits
-            .iter()
-            .map(|(measure, limit)| {
-                (
-                    measure.clone(),
-                    limit.saturating_sub(load.get(measure).copied().unwrap_or(0)),
-                )
-            })
-            .collect::<Load>()
-    };
+    let hopper_room = hopper_room(w, rig.tv, goods, &contents).ok_or_else(dark)?;
     let mass = CanonicalId::new(crate::definitions::logistics::MASS_KG).map_err(|_| dark())?;
     let hopper_cap_kg = tv::hopper_compartments(w, rig.tv, pool_unit.as_ref())
         .map(|comps| {
@@ -2335,10 +2373,29 @@ pub(crate) fn mine_plan(
             good_def.per_unit(measure).ok_or_else(dark)?,
         ));
     }
+    let zero = |bound: Bound| match bound {
+        Bound::Hopper => Refusal::HopperFull {
+            n,
+            hopper: tv::hopper_text(hopper_before_kg, hopper_cap_kg),
+        },
+        Bound::Hold => Refusal::HoldFull { name: name.clone() },
+        Bound::WorkedOut | Bound::Cap => Refusal::WorkedOut {
+            addr: addr.clone(),
+            ore: ore_of(family),
+        },
+    };
     let (yields, reserve_t, cycles): (Vec<u32>, Vec<u32>, u8) = if blind {
-        let room = blind_room_t(drill);
-        if fit(&[room], &per_unit, &hopper_room, &hold_room).0 == 0 {
-            return Err(Refusal::BlindRoom { room });
+        if read && class_t == 0 {
+            return Err(zero(Bound::WorkedOut));
+        }
+        let room = core.map_or_else(|| blind_room_t(drill), |lode| lode.room_t());
+        let (fits, bound) = fit(&[room], &per_unit, &hopper_room, &hold_room);
+        if fits == 0 {
+            return Err(if read {
+                zero(bound)
+            } else {
+                Refusal::BlindRoom { room }
+            });
         }
         (Vec::new(), vec![room], 1)
     } else {
@@ -2346,22 +2403,10 @@ pub(crate) fn mine_plan(
             u32::from(class_t),
             u32::from(pocket_t).saturating_sub(drawn),
         );
-        let ore = ore_of(family);
         if all.is_empty() {
-            return Err(Refusal::WorkedOut { addr, ore });
+            return Err(zero(Bound::WorkedOut));
         }
         let (n_fit, bound) = fit(&all, &per_unit, &hopper_room, &hold_room);
-        let zero = |bound: Bound| match bound {
-            Bound::Hopper => Refusal::HopperFull {
-                n,
-                hopper: tv::hopper_text(hopper_before_kg, hopper_cap_kg),
-            },
-            Bound::Hold => Refusal::HoldFull { name: name.clone() },
-            Bound::WorkedOut | Bound::Cap => Refusal::WorkedOut {
-                addr: addr.clone(),
-                ore: ore.clone(),
-            },
-        };
         let cycles = match choice.cycles {
             Some(m) if m <= n_fit => m,
             Some(_) | None if n_fit == 0 => return Err(zero(bound)),
@@ -2400,7 +2445,7 @@ pub(crate) fn mine_plan(
         ));
     }
     // 11. The chart's body caps (blind: the core adds the block to the row).
-    if blind {
+    if !read {
         let mut rows = Vec::new();
         for other in chart::body_sites(w, &site.spec.body) {
             if let Some(found) = reads.chart(actor, &other).map_err(|_| dark())? {
@@ -2413,7 +2458,10 @@ pub(crate) fn mine_plan(
             });
         }
     }
-    let secs = cycle_secs(drill, footing).ok_or_else(dark)?;
+    let secs = match core {
+        Some(lode) => lode.core_secs(),
+        None => cycle_secs(drill, footing).ok_or_else(dark)?,
+    };
     Ok(MinePlan {
         side: scheme.side(),
         site: stand.site.clone(),
@@ -2448,7 +2496,39 @@ pub(crate) fn mine_plan(
         hopper_after_kg,
         hopper_cap_kg,
         outstanding,
+        core_from_t: core.map(|_| drawn),
+        echo: echoes.and_then(|echoes| by_family(echoes, family)),
     })
+}
+
+/// **The family that a hand cores when it names none** in a pocket that it has read at the trial
+/// site: what a quest of theirs wants, else the one being drilled here, else the odd echo, else the
+/// strong one, else the usual order; one that is worked out comes last. Never by what the ground
+/// hides. `None` where every family is barren.
+pub(super) fn core_family(
+    echoes: &chart::Echoes,
+    wanted: Option<OreFamily>,
+    drawn_of: &dyn Fn(OreFamily) -> u32,
+    truth: &crate::surface::geology::PocketRow,
+) -> Option<OreFamily> {
+    OreFamily::ALL
+        .into_iter()
+        .filter_map(|family| {
+            let echo = by_family(*echoes, family)?;
+            let drawn = drawn_of(family);
+            Some((
+                (
+                    drawn < u32::from(by_family(truth.tonnes, family)),
+                    wanted == Some(family),
+                    drawn > 0,
+                    echo.strength,
+                    std::cmp::Reverse(family.code()),
+                ),
+                family,
+            ))
+        })
+        .max_by_key(|(rank, _)| *rank)
+        .map(|(_, family)| family)
 }
 
 /// **`+tv/<n> mine [family] [cycles] [go]`** (alias `drill`; doc 20 §1 beat 8, §6, §10; cut SM.7,
@@ -2528,6 +2608,8 @@ pub(crate) fn mine_cmd(
     )?;
     let n = rig.slot.to_string();
     let ore = tv::ore_words(plan.good.as_str());
+    let one_core = (plan.echo.is_some() && choice.cycles.is_some_and(|count| count > 1))
+        .then(|| tv::ONE_CORE.replace("{site}", &crate::surface::act::site_name(w, &plan.site)));
     let arg = if words.is_empty() {
         String::new()
     } else {
@@ -2539,7 +2621,29 @@ pub(crate) fn mine_cmd(
                 Some(real) => format!(", about {}", tv::span_words(real)),
                 None => String::new(),
             };
-        let line = if plan.blind {
+        let line = if let Some(echo) = plan.echo {
+            let heat = chart::site_context(w, &plan.site)
+                .ok()
+                .and_then(|site| Some(site.lode?.heat(plan.drawn).0.to_owned()))
+                .unwrap_or_default();
+            tv::CORE_PREVIEW
+                .replace("{n}", &n)
+                .replace("{mark}", &rig.mark)
+                .replace("{addr}", &plan.addr)
+                .replace("{ore}", &ore)
+                .replace("{echo}", &echo.text())
+                .replace("{secs}", &run_secs.to_string())
+                .replace("{real}", &real)
+                .replace(
+                    "{room}",
+                    &plan.reserve_t.first().copied().unwrap_or(0).to_string(),
+                )
+                .replace("{now}", &now.to_string())
+                .replace("{after}", &after.to_string())
+                .replace("{home}", &home.to_string())
+                .replace("{heat}", &heat)
+                .replace("{arg}", &arg)
+        } else if plan.blind {
             let pit = match plan.pit {
                 Some('v') => tv::PIT_WORKED,
                 Some(_) => tv::PIT_WORKED_OUT,
@@ -2608,7 +2712,9 @@ pub(crate) fn mine_cmd(
                 .replace("{also}", &also)
                 .replace("{arg}", &arg)
         };
-        crate::port::coop::say(ctx, line);
+        for line in one_core.into_iter().chain([line]) {
+            crate::port::coop::say(ctx, line);
+        }
         return Ok(());
     }
     // `go`: the order, then ONE submission as the actor.
@@ -2654,7 +2760,9 @@ pub(crate) fn mine_cmd(
         ),
         key,
     );
-    crate::port::coop::say(ctx, line);
+    for line in one_core.into_iter().chain([line]) {
+        crate::port::coop::say(ctx, line);
+    }
     Ok(())
 }
 
@@ -3047,9 +3155,10 @@ pub(crate) fn plan_cmd(
                 .replace("{ore}", &ore)
                 .replace("{real}", &real),
         ];
+        let trial = crate::surface::lode::words::is_trial(w, &facts.site);
         for (k, step) in compiled.steps.iter().enumerate() {
             let secs = compiled.step_secs.get(k).copied().unwrap_or(0);
-            let hours = if secs > 0 {
+            let hours = if secs > 0 && !trial {
                 tv::PLAN_STEP_HOURS.replace("{h}", &hours_up(secs).to_string())
             } else {
                 String::new()
@@ -3078,13 +3187,17 @@ pub(crate) fn plan_cmd(
             .map(|m| tv::PLAN_SHARED.replace("{m}", &m.to_string()))
             .collect();
         lines.push(
-            tv::PLAN_PREVIEW_TAIL
-                .replace("{name}", &facts.name)
-                .replace("{room}", &facts.room_t.to_string())
-                .replace("{shared}", &shared)
-                .replace("{hours}", &hours_up(compiled.est_secs).to_string())
-                .replace("{n}", &n)
-                .replace("{list}", &typed_list),
+            if trial {
+                tv::PLAN_PREVIEW_TAIL_LODE
+            } else {
+                tv::PLAN_PREVIEW_TAIL
+            }
+            .replace("{name}", &facts.name)
+            .replace("{room}", &facts.room_t.to_string())
+            .replace("{shared}", &shared)
+            .replace("{hours}", &hours_up(compiled.est_secs).to_string())
+            .replace("{n}", &n)
+            .replace("{list}", &typed_list),
         );
         for line in lines {
             crate::port::coop::say(ctx, line);

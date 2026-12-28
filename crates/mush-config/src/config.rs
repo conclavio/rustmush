@@ -153,6 +153,8 @@
 //! | `[tacsim.surface].registry_interlock` | `true` | doc 20 SM.10 (§9.4): the Registry interlock, phase 1's only claim enforcement; `false` is refused at boot (the lever is reserved for the fight, §17) |
 //! | `[tacsim.surface].black_box_max_lines` | `4096` | doc 23 S.1 (§7): the most lines one hull's black box holds (two per excursion); past it an append is refused and paged, never truncated; 1 to 1048576; provisional |
 //! | `[tacsim.surface].ore_reroll_ic_days` | `28` | doc 48 PL.10 (Q-48-61): the IC days after which a worked-out site deposit or cluster rock re-rolls its opened reserve (28 real hours at 24:1); `0` keeps ore finite; 0 to 365; provisional |
+//! | `[tacsim.surface].trial_site` | absent | the lode test: the port entry of the one site (`ahuna_port`) where a sounding tells echoes and a hand mines one core at a time; absent, every site mines alike. Cores in flight when it changes end the old way |
+//! | `[tacsim.surface].trial_table` | absent | the lode test: a file to read in place of the shipped `content/surface/lode_ahuna.json`, so its odds can be tuned with a restart and no build; one that fails its checks is an error in the log and leaves the site as every other |
 //! | `[game].starter_area` | `true` | S1: apply the shipped starter area (the lot, the OOC Area, the Staff Lobby) at a world's first boot; static content, no LLM call; never re-applied |
 //! | `[atlas].tile_max_cells` | `65536` | S1: the most cells one map tile holds; a larger footprint rasterizes coarser |
 //! | `[atlas].nearest_room_cells` | `8` | S4: cells a pose may stand off every footprint and still resolve to the nearest room |
@@ -997,6 +999,10 @@ pub struct TacsimSurfaceCfg {
     pub black_box_max_lines: u32,
     /// Doc 48 unit PL.10: the IC days after which a worked-out deposit re-rolls (0: never).
     pub ore_reroll_ic_days: u16,
+    /// The lode test's one site, by its port entry. `None` is off.
+    pub trial_site: Option<String>,
+    /// The lode test's own table; `None` reads the shipped one.
+    pub trial_table: Option<PathBuf>,
 }
 
 impl Default for TacsimSurfaceCfg {
@@ -1005,6 +1011,8 @@ impl Default for TacsimSurfaceCfg {
             registry_interlock: true,
             black_box_max_lines: 4_096,
             ore_reroll_ic_days: 28,
+            trial_site: None,
+            trial_table: None,
         }
     }
 }
@@ -3162,6 +3170,7 @@ ambient_active_secs = 120
         assert_eq!(defaulted.tacsim.surface.ore_reroll_ic_days, 28);
         let finite: Config = toml::from_str("[tacsim.surface]\nore_reroll_ic_days = 0").unwrap();
         assert_eq!(finite.tacsim.surface.ore_reroll_ic_days, 0);
+        assert_eq!(defaulted.tacsim.surface.trial_site, None);
         let off: Config = toml::from_str("[tacsim.surface]\nregistry_interlock = false").unwrap();
         assert!(!off.tacsim.surface.registry_interlock);
         assert!(

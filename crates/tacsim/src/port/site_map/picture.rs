@@ -36,8 +36,8 @@ use mush_core::{CanonicalId, ObjId, World};
 use serde_json::{Map, Value, json};
 
 use super::{
-    ClaimMark, OreFamily, Scanned, Sounded, SurfaceReads, Word, bearing_words, claim_edges_in,
-    claimed_blocks, pit_layer, pocket_cell, rank, reading_glyph, viewer_readings,
+    ClaimMark, OreFamily, Scanned, Sounded, SurfaceReads, bearing_words, claim_edges_in,
+    claimed_blocks, pit_layer, pocket_cell, rank, viewer_readings,
 };
 use crate::surface::address;
 use crate::surface::chart::{self, SitePeek};
@@ -163,6 +163,8 @@ pub(crate) struct CampaignLayer {
     pub claim_cells: Vec<(i64, i64)>,
     /// The public pits at their pockets' cells, `v`/`V`.
     pub pits: Vec<((i64, i64), char)>,
+    /// What each of them has given up so far.
+    pub drawn: super::Drawn,
     /// The viewer's sounded pockets.
     pub sounded: Vec<Sounded>,
     /// The viewer's scanned fields.
@@ -237,7 +239,8 @@ pub(crate) fn campaign_layer(
         .into_iter()
         .map(|(cell, _)| cell)
         .collect();
-    let pits = pit_layer(reads, inputs.entry, inputs.ground)
+    let (pits, drawn) = pit_layer(reads, inputs.entry, inputs.ground);
+    let pits = pits
         .into_iter()
         .map(|(pocket, glyph)| (pocket_cell(pocket), glyph))
         .collect();
@@ -287,6 +290,7 @@ pub(crate) fn campaign_layer(
         claimed,
         claim_cells,
         pits,
+        drawn,
         sounded,
         scanned,
         pad,
@@ -341,10 +345,10 @@ pub(crate) fn salvage_of(
 
 /// **A sounded pocket's glyph with no family chosen** (the cockpit's map, which has no family
 /// selector): the best of the pocket's four families by the map's own rank.
-fn best_glyph(classes: &[Word; 4]) -> char {
+fn best_glyph(sounded: &Sounded) -> char {
     OreFamily::ALL
         .into_iter()
-        .map(|family| reading_glyph(classes, family))
+        .map(|family| sounded.glyph(family))
         .max_by_key(|glyph| rank(*glyph))
         .unwrap_or('.')
 }
@@ -369,8 +373,8 @@ pub(crate) fn campaign_marks(
     marks.extend(layer.pits.iter().copied());
     marks.extend(layer.sounded.iter().map(|s| {
         let glyph = match family {
-            Some(family) => reading_glyph(&s.classes, family),
-            None => best_glyph(&s.classes),
+            Some(family) => s.glyph(family),
+            None => best_glyph(s),
         };
         (pocket_cell(s.pocket), glyph)
     }));
@@ -407,6 +411,9 @@ pub(crate) fn campaign_value(layer: &CampaignLayer, site_name: &str, from: (i64,
         ('1', "lean, 1 t a cycle"),
         ('+', "other family"),
         ('.', "barren"),
+        ('!', "strong echo"),
+        (';', "faint echo"),
+        ('*', "odd echo"),
         ('H', "hull"),
         (SALVAGE_GLYPH, SALVAGE_LABEL),
         (CRATE_GLYPH, CRATE_LABEL),

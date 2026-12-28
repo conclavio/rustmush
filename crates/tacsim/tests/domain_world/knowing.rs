@@ -142,7 +142,10 @@ fn cid(word: &str) -> CanonicalId {
 /// The composition: `commerce.rs`'s bare roster (no sheet, the test world's layer, the
 /// shipped game content).
 #[derive(Clone, Copy, Default)]
-struct Roster;
+struct Roster {
+    /// Ahuna Flank is the lode test's trial site.
+    lode: bool,
+}
 
 /// The packs that a world boots with.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -190,6 +193,10 @@ impl Roster {
         let game = tacsim::GameEconomyConfig::default();
         let cfg = TacsimConfig {
             enabled: true,
+            lode: self.lode.then(|| tacsim::surface::lode::LodeTrial {
+                site: AHUNA.to_owned(),
+                table: None,
+            }),
             ..TacsimConfig::default()
         };
         let (mut mods, inventory) = comp::domain_modules_with_economy(
@@ -277,17 +284,18 @@ fn boot_over(
     store: HashMap<SmolStr, mush_core::ModuleBootData>,
     keyed: bool,
 ) -> TestWorld {
-    boot_over_with_packs(world, store, keyed, Packs::Shipped)
+    boot_over_with_packs(Roster::default(), world, store, keyed, Packs::Shipped)
 }
 
 fn boot_over_with_packs(
+    roster: Roster,
     world: World,
     store: HashMap<SmolStr, mush_core::ModuleBootData>,
     keyed: bool,
     packs: Packs,
 ) -> TestWorld {
     let (_, registry) = mush_testkit::boot_world();
-    let mut engine = mush_core::Engine::with_modules(world, registry, Roster.modules(packs))
+    let mut engine = mush_core::Engine::with_modules(world, registry, roster.modules(packs))
         .expect("the roster composes");
     if keyed {
         assert!(tacsim::surface::install_geology(
@@ -310,8 +318,12 @@ fn stocked_with(keyed: bool) -> Rig {
 }
 
 fn stocked_with_packs(keyed: bool, packs: Packs) -> Rig {
+    stocked_on(Roster::default(), keyed, packs)
+}
+
+fn stocked_on(roster: Roster, keyed: bool, packs: Packs) -> Rig {
     let (world, _) = mush_testkit::boot_world();
-    let mut tw = boot_over_with_packs(world, HashMap::new(), keyed, packs);
+    let mut tw = boot_over_with_packs(roster, world, HashMap::new(), keyed, packs);
     with_offer_keys(&mut tw);
     let oracle = Arc::new(MapOracle::default());
     install_oracle(&mut tw, &oracle);

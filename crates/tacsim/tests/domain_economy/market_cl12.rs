@@ -758,16 +758,22 @@ fn b041_a_filter_reads_the_port_it_is_typed_in() {
     let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
     teleport(&mut rig.tw, who, exchange);
     let list = run(&mut rig.tw, who, "+market/list legal=legal");
-    let more = list
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("(more: "))
-        .unwrap_or_else(|| panic!("a second page: {list}"))
-        .trim_end_matches(')')
-        .to_owned();
-    assert!(more.ends_with(" legal=legal"), "{more}");
-    let rest = run(&mut rig.tw, who, &more);
-    assert!(rest.contains(&format!("#{oldest} ")), "{rest}");
-    assert!(!rest.contains("[stickney]"), "{rest}");
+    let more_of = |list: &str| {
+        list.lines()
+            .find_map(|line| line.trim().strip_prefix("(more: "))
+            .map(|more| more.trim_end_matches(')').to_owned())
+    };
+    let mut more = more_of(&list).unwrap_or_else(|| panic!("a second page: {list}"));
+    let last = loop {
+        assert!(more.ends_with(" legal=legal"), "{more}");
+        let rest = run(&mut rig.tw, who, &more);
+        assert!(!rest.contains("[stickney]"), "{rest}");
+        match more_of(&rest) {
+            Some(next) => more = next,
+            None => break rest,
+        }
+    };
+    assert!(last.contains(&format!("#{oldest} ")), "{last}");
 }
 
 /// **B-041: every verb reads another port's board the same way** (Q-53-10). `+market/show` and the

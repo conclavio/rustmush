@@ -65,6 +65,8 @@ pub const PLAN_BOUND_IC_SECS: i64 = 288 * 3_600;
 /// no live plan for this long is recovered by the tick as its operator. A code constant, never
 /// the captain's queue's bound.
 pub const IDLE_PARK_IC_SECS: i64 = 24 * 3_600;
+/// The idle return of a rig that waits for the answer to a question of the lode test.
+pub const CORE_WAIT_IC_SECS: i64 = 28 * 86_400;
 
 /// **The most addresses a plan names** (lead ruling 2): a Dray-P hold is 86 t (§11's Dray-P row)
 /// and a fair pocket holds at least 6 t (§11's Geology row), so 15 named pockets fill a hold; 16
@@ -1474,7 +1476,9 @@ pub(crate) fn fate_of(refusal: &Refusal) -> Fate {
         Refusal::DumpNotSite { .. } | Refusal::NoSpoil { .. } | Refusal::Empty { .. } => {
             Fate::Unreachable
         }
-        Refusal::Unplanned | Refusal::Moved | Refusal::MineChanged => Fate::Unreachable,
+        Refusal::Unplanned | Refusal::Moved | Refusal::MineChanged | Refusal::HoleChanged => {
+            Fate::Unreachable
+        }
         // Doc 20 cut SM.8: a plan never starts an unload (SM.8's queued unload is the tick's own,
         // and the plan waits on it).
         Refusal::UnloadUnderWay { .. }
@@ -2702,8 +2706,7 @@ fn decide_walk(
                     rig,
                     &MineChoice {
                         family: Some(family),
-                        word: None,
-                        cycles: None,
+                        ..MineChoice::default()
                     },
                     &drill,
                     Some(&rates),
@@ -3666,7 +3669,7 @@ mod tests {
     #[test]
     fn sm11_every_refusal_has_a_fate() {
         use crate::surface::act::{refusal_samples, refusal_words};
-        let fates: [(&str, Fate); 65] = [
+        let fates: [(&str, Fate); 66] = [
             ("tv_dark", Fate::Wait(PlanWait::Dark)),
             ("tv_unwired", Fate::Wait(PlanWait::Dark)),
             ("not_aboard", Fate::Wait(PlanWait::Ashore)),
@@ -3717,6 +3720,7 @@ mod tests {
             ("mine_forfeit", Fate::Park(PlanEnd::Lease { forfeit: true })),
             ("mine_ended", Fate::Park(PlanEnd::Lease { forfeit: false })),
             ("mine_changed", Fate::Unreachable),
+            ("hole_changed", Fate::Unreachable),
             ("unload_under_way", Fate::Unreachable),
             ("unload_not_site", Fate::Unreachable),
             ("unload_out", Fate::Unreachable),

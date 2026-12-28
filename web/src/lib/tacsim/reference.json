@@ -1258,8 +1258,30 @@
     "buyout_minor": 9000000,
     "dormancy_real_days": 7,
     "fixed_reference_minor": {
+      "amber_tar_ore": 1050,
+      "black_diamond_ore": 13750,
+      "bluewater_ice_ore": 1100,
+      "bone_phosphate_ore": 1800,
+      "boot_clay_ore": 250,
+      "cobalt_bloom_ore": 1600,
+      "flight_recorder": 30000,
+      "ice_opal_ore": 13500,
       "ice_ore": 1750,
-      "metal_ore": 3500
+      "iridium_shot_ore": 14500,
+      "lamp_shale_ore": 400,
+      "lithium_rime_ore": 1850,
+      "magnet_sand_ore": 700,
+      "metal_ore": 3500,
+      "penny_copper_ore": 850,
+      "rust_cake_ore": 50,
+      "sealed_crate": 7500,
+      "sky_silver_ore": 13250,
+      "smelling_salt_ore": 450,
+      "soda_streak_ore": 300,
+      "star_iron_ore": 200,
+      "star_window": 37500,
+      "survey_rover": 4500,
+      "wire_gold_ore": 1800
     },
     "hull_names": [
       "Slack Water",
@@ -1272,16 +1294,38 @@
       "Tally Ho"
     ],
     "reference_minor": {
+      "amber_tar_ore": 1050,
+      "black_diamond_ore": 13750,
+      "bluewater_ice_ore": 1100,
+      "bone_phosphate_ore": 1800,
+      "boot_clay_ore": 250,
       "carbon_feedstock": 25000,
       "carbon_ore": 6000,
+      "cobalt_bloom_ore": 1600,
+      "flight_recorder": 30000,
+      "ice_opal_ore": 13500,
       "ice_ore": 1750,
       "industrial_parts": 52000,
       "instrument_boards": 90000,
+      "iridium_shot_ore": 14500,
+      "lamp_shale_ore": 400,
+      "lithium_rime_ore": 1850,
+      "magnet_sand_ore": 700,
       "metal_ore": 3500,
       "metals": 20000,
+      "penny_copper_ore": 850,
+      "rust_cake_ore": 50,
+      "sealed_crate": 7500,
+      "sky_silver_ore": 13250,
+      "smelling_salt_ore": 450,
+      "soda_streak_ore": 300,
+      "star_iron_ore": 200,
+      "star_window": 37500,
       "strategic_ore": 80000,
       "structural_alloys": 45000,
-      "volatiles": 10000
+      "survey_rover": 4500,
+      "volatiles": 10000,
+      "wire_gold_ore": 1800
     },
     "registry_prefix": "FPC-D-04",
     "share_permille": 250,
@@ -1363,9 +1407,22 @@
     }
   ],
   "goods": {
+    "amber_tar_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "amber tar",
+      "mass_kg": 100,
+      "reference_minor": 2100,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 110
+    },
     "ammo_ap_30": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "30 mm AP rounds",
       "mass_kg": 1,
       "reference_minor": 1200,
@@ -1377,6 +1434,7 @@
     "ammo_ball_762": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "7.62 mm ball, boxed",
       "mass_kg": 3,
       "reference_minor": 2500,
@@ -1388,6 +1446,7 @@
     "ammo_he_105": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "105 mm HE rounds",
       "mass_kg": 21,
       "reference_minor": 15000,
@@ -1399,6 +1458,7 @@
     "ammo_missile": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "anti-armor missiles, canistered",
       "mass_kg": 50,
       "reference_minor": 150000,
@@ -1407,9 +1467,58 @@
       "unit": "round",
       "volume_l": 100
     },
+    "black_diamond_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "black diamond",
+      "mass_kg": 100,
+      "reference_minor": 27500,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 110
+    },
+    "bluewater_ice_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "bluewater ice",
+      "mass_kg": 100,
+      "reference_minor": 2200,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 90
+    },
+    "bone_phosphate_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "bone phosphate",
+      "mass_kg": 100,
+      "reference_minor": 3600,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 110
+    },
+    "boot_clay_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "boot clay",
+      "mass_kg": 100,
+      "reference_minor": 500,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 110
+    },
     "carbon_feedstock": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "carbon billet, pressed",
       "mass_kg": 1000,
       "reference_minor": 25000,
@@ -1421,6 +1530,7 @@
     "carbon_ore": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "carbon ore, run-of-mine",
       "mass_kg": 1000,
       "reference_minor": 5000,
@@ -1429,9 +1539,22 @@
       "unit": "t",
       "volume_l": 1200
     },
+    "cobalt_bloom_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "cobalt bloom",
+      "mass_kg": 100,
+      "reference_minor": 3200,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
+    },
     "decoy_canister": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "decoy canister, crated",
       "mass_kg": 350,
       "reference_minor": 300000,
@@ -1440,9 +1563,34 @@
       "unit": "canister",
       "volume_l": 500
     },
+    "flight_recorder": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": true,
+      "label": "flight recorder",
+      "mass_kg": 100,
+      "reference_minor": 60000,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
+    },
+    "ice_opal_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "ice opal",
+      "mass_kg": 100,
+      "reference_minor": 27000,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 90
+    },
     "ice_ore": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "ice ore, run-of-mine",
       "mass_kg": 1000,
       "reference_minor": 3500,
@@ -1454,6 +1602,7 @@
     "industrial_parts": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "yard fittings, crated",
       "mass_kg": 1000,
       "reference_minor": 40000,
@@ -1465,6 +1614,7 @@
     "instrument_boards": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "instrument boards, crated",
       "mass_kg": 1000,
       "reference_minor": 90000,
@@ -1473,9 +1623,58 @@
       "unit": "t",
       "volume_l": 2550
     },
+    "iridium_shot_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "iridium shot",
+      "mass_kg": 100,
+      "reference_minor": 29000,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
+    },
+    "lamp_shale_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "lamp shale",
+      "mass_kg": 100,
+      "reference_minor": 800,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 110
+    },
+    "lithium_rime_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "lithium rime",
+      "mass_kg": 100,
+      "reference_minor": 3700,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 90
+    },
+    "magnet_sand_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "magnet sand",
+      "mass_kg": 100,
+      "reference_minor": 1400,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
+    },
     "metal_ore": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "metal ore, run-of-mine",
       "mass_kg": 1000,
       "reference_minor": 7000,
@@ -1487,6 +1686,7 @@
     "metals": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "metal concentrate",
       "mass_kg": 1000,
       "reference_minor": 20000,
@@ -1498,6 +1698,7 @@
     "pd_box": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "point-defense rounds, boxed",
       "mass_kg": 80,
       "reference_minor": 25000,
@@ -1506,9 +1707,22 @@
       "unit": "box",
       "volume_l": 120
     },
+    "penny_copper_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "penny copper",
+      "mass_kg": 100,
+      "reference_minor": 1700,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
+    },
     "propellant": {
       "class": "trade",
       "consumable": true,
+      "is_find": false,
       "label": "reaction mass",
       "mass_kg": 1000,
       "reference_minor": 4000,
@@ -1520,6 +1734,7 @@
     "provisions": {
       "class": "ship_supply",
       "consumable": true,
+      "is_find": false,
       "label": "voyage provisions",
       "mass_kg": 4,
       "reference_minor": 1000,
@@ -1531,6 +1746,7 @@
     "relay_blank": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "relay blanks, crated",
       "mass_kg": 1200,
       "reference_minor": 200000,
@@ -1539,9 +1755,70 @@
       "unit": "each",
       "volume_l": 1500
     },
+    "rust_cake_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "rust cake",
+      "mass_kg": 100,
+      "reference_minor": 100,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
+    },
+    "sealed_crate": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": true,
+      "label": "sealed crate",
+      "mass_kg": 100,
+      "reference_minor": 15000,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
+    },
+    "sky_silver_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "sky silver",
+      "mass_kg": 100,
+      "reference_minor": 26500,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
+    },
+    "smelling_salt_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "smelling salt",
+      "mass_kg": 100,
+      "reference_minor": 900,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 90
+    },
+    "soda_streak_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "soda streak",
+      "mass_kg": 100,
+      "reference_minor": 600,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 90
+    },
     "spinal_round": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "spinal gun rounds",
       "mass_kg": 120,
       "reference_minor": 60000,
@@ -1550,9 +1827,34 @@
       "unit": "round",
       "volume_l": 150
     },
+    "star_iron_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "star iron",
+      "mass_kg": 100,
+      "reference_minor": 400,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
+    },
+    "star_window": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": true,
+      "label": "star window",
+      "mass_kg": 100,
+      "reference_minor": 75000,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
+    },
     "strategic_ore": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "strategic ore, run-of-mine",
       "mass_kg": 1000,
       "reference_minor": 60000,
@@ -1564,6 +1866,7 @@
     "structural_alloys": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "structural alloy stock",
       "mass_kg": 1000,
       "reference_minor": 40000,
@@ -1572,9 +1875,22 @@
       "unit": "t",
       "volume_l": 300
     },
+    "survey_rover": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": true,
+      "label": "lost survey rover",
+      "mass_kg": 100,
+      "reference_minor": 9000,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
+    },
     "tacsim.part.core.command": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "command core module",
       "mass_kg": 500,
       "reference_minor": 2500000,
@@ -1586,6 +1902,7 @@
     "tacsim.part.core.doctrine": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "doctrine core module",
       "mass_kg": 150,
       "reference_minor": 300000,
@@ -1597,6 +1914,7 @@
     "tacsim.part.core.line": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "line core module",
       "mass_kg": 250,
       "reference_minor": 800000,
@@ -1608,6 +1926,7 @@
     "tacsim.part.plant.hauler_mk1": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "hauler power plant",
       "mass_kg": 30000,
       "reference_minor": 3000000,
@@ -1619,6 +1938,7 @@
     "tacsim.part.plant.light_mk1": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "light power plant",
       "mass_kg": 300,
       "reference_minor": 500000,
@@ -1630,6 +1950,7 @@
     "tacsim.part.plant.vehicle_mk1": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "vehicle power plant",
       "mass_kg": 1800,
       "reference_minor": 2200000,
@@ -1641,6 +1962,7 @@
     "tacsim.part.plant.walker_mk1": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "walker power plant",
       "mass_kg": 2500,
       "reference_minor": 2600000,
@@ -1652,6 +1974,7 @@
     "tacsim.part.sensor.eccm_mk1": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "counter-jamming pod, mark 1",
       "mass_kg": 120,
       "reference_minor": 2000000,
@@ -1663,6 +1986,7 @@
     "tacsim.part.sensor.ecm_mk1": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "jamming pod, mark 1",
       "mass_kg": 160,
       "reference_minor": 2400000,
@@ -1674,6 +1998,7 @@
     "tacsim.part.sensor.thermal_mk1": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "thermal sight, mark 1",
       "mass_kg": 130,
       "reference_minor": 1800000,
@@ -1685,6 +2010,7 @@
     "tacsim.part.sensor.visual_mk1": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "visual sight, mark 1",
       "mass_kg": 90,
       "reference_minor": 900000,
@@ -1696,6 +2022,7 @@
     "tacsim.part.weapon.autocannon_30": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "30 mm autocannon mount",
       "mass_kg": 500,
       "reference_minor": 1200000,
@@ -1707,6 +2034,7 @@
     "tacsim.part.weapon.cannon_105": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "105 mm cannon mount",
       "mass_kg": 2400,
       "reference_minor": 2800000,
@@ -1718,6 +2046,7 @@
     "tacsim.part.weapon.laser_mk1": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "laser mount, mark 1",
       "mass_kg": 1200,
       "reference_minor": 3600000,
@@ -1729,6 +2058,7 @@
     "tacsim.part.weapon.mg_coax": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "coaxial machine gun",
       "mass_kg": 40,
       "reference_minor": 250000,
@@ -1740,6 +2070,7 @@
     "tacsim.part.weapon.missile_lr": {
       "class": "part",
       "consumable": false,
+      "is_find": false,
       "label": "long-range missile rack",
       "mass_kg": 800,
       "reference_minor": 1800000,
@@ -1751,6 +2082,7 @@
     "torpedo": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "space torpedoes, canistered",
       "mass_kg": 400,
       "reference_minor": 400000,
@@ -1762,6 +2094,7 @@
     "volatiles": {
       "class": "trade",
       "consumable": false,
+      "is_find": false,
       "label": "water ice",
       "mass_kg": 1000,
       "reference_minor": 10000,
@@ -1769,6 +2102,18 @@
       "stowage": "stow.bulk",
       "unit": "t",
       "volume_l": 1400
+    },
+    "wire_gold_ore": {
+      "class": "trade",
+      "consumable": false,
+      "is_find": false,
+      "label": "wire gold",
+      "mass_kg": 100,
+      "reference_minor": 3600,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "case",
+      "volume_l": 40
     }
   },
   "hauler": {
@@ -1930,6 +2275,70 @@
           "price_minor": 60000
         },
         {
+          "buyer": "Freeport Exchange",
+          "cap": 600,
+          "good": "rust_cake_ore",
+          "org": "freeport_exchange",
+          "per_ic_day": 120,
+          "price_minor": 100
+        },
+        {
+          "buyer": "Freeport Exchange",
+          "cap": 400,
+          "good": "star_iron_ore",
+          "org": "freeport_exchange",
+          "per_ic_day": 60,
+          "price_minor": 400
+        },
+        {
+          "buyer": "Freeport Exchange",
+          "cap": 200,
+          "good": "penny_copper_ore",
+          "org": "freeport_exchange",
+          "per_ic_day": 30,
+          "price_minor": 1700
+        },
+        {
+          "buyer": "Freeport Exchange",
+          "cap": 80,
+          "good": "cobalt_bloom_ore",
+          "org": "freeport_exchange",
+          "per_ic_day": 10,
+          "price_minor": 3200
+        },
+        {
+          "buyer": "Freeport Exchange",
+          "cap": 20,
+          "good": "sky_silver_ore",
+          "org": "freeport_exchange",
+          "per_ic_day": 2,
+          "price_minor": 26500
+        },
+        {
+          "buyer": "Freeport Exchange",
+          "cap": 200,
+          "good": "magnet_sand_ore",
+          "org": "freeport_exchange",
+          "per_ic_day": 30,
+          "price_minor": 1400
+        },
+        {
+          "buyer": "Freeport Exchange",
+          "cap": 40,
+          "good": "wire_gold_ore",
+          "org": "freeport_exchange",
+          "per_ic_day": 4,
+          "price_minor": 3600
+        },
+        {
+          "buyer": "Freeport Exchange",
+          "cap": 8,
+          "good": "iridium_shot_ore",
+          "org": "freeport_exchange",
+          "per_ic_day": 1,
+          "price_minor": 29000
+        },
+        {
           "buyer": "Occator Water & Propellant",
           "cap": 240,
           "good": "ice_ore",
@@ -2042,12 +2451,124 @@
           "price_minor": 1800000
         },
         {
+          "buyer": "Occator Water & Propellant",
+          "cap": 600,
+          "good": "soda_streak_ore",
+          "org": "occator",
+          "per_ic_day": 120,
+          "price_minor": 600
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 400,
+          "good": "smelling_salt_ore",
+          "org": "occator",
+          "per_ic_day": 60,
+          "price_minor": 900
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 200,
+          "good": "bluewater_ice_ore",
+          "org": "occator",
+          "per_ic_day": 30,
+          "price_minor": 2200
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 80,
+          "good": "lithium_rime_ore",
+          "org": "occator",
+          "per_ic_day": 10,
+          "price_minor": 3700
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 20,
+          "good": "ice_opal_ore",
+          "org": "occator",
+          "per_ic_day": 2,
+          "price_minor": 27000
+        },
+        {
           "buyer": "Belt Carriers' Cooperative",
           "cap": 5400,
           "good": "industrial_parts",
           "org": "coop",
           "per_ic_day": 0,
           "price_minor": 60000
+        },
+        {
+          "buyer": "Registry archive",
+          "cap": 8,
+          "good": "survey_rover",
+          "org": "coop",
+          "per_ic_day": 2,
+          "price_minor": 9000
+        },
+        {
+          "buyer": "Unclaimed freight",
+          "cap": 8,
+          "good": "sealed_crate",
+          "org": "coop",
+          "per_ic_day": 2,
+          "price_minor": 15000
+        },
+        {
+          "buyer": "Registry archive",
+          "cap": 4,
+          "good": "flight_recorder",
+          "org": "coop",
+          "per_ic_day": 1,
+          "price_minor": 60000
+        },
+        {
+          "buyer": "For the wall of the Slack Line",
+          "cap": 4,
+          "good": "star_window",
+          "org": "coop",
+          "per_ic_day": 1,
+          "price_minor": 75000
+        },
+        {
+          "buyer": "Freeport Works",
+          "cap": 600,
+          "good": "boot_clay_ore",
+          "org": "freeport_works",
+          "per_ic_day": 120,
+          "price_minor": 500
+        },
+        {
+          "buyer": "Freeport Works",
+          "cap": 400,
+          "good": "lamp_shale_ore",
+          "org": "freeport_works",
+          "per_ic_day": 60,
+          "price_minor": 800
+        },
+        {
+          "buyer": "Freeport Works",
+          "cap": 200,
+          "good": "amber_tar_ore",
+          "org": "freeport_works",
+          "per_ic_day": 30,
+          "price_minor": 2100
+        },
+        {
+          "buyer": "Freeport Works",
+          "cap": 80,
+          "good": "bone_phosphate_ore",
+          "org": "freeport_works",
+          "per_ic_day": 10,
+          "price_minor": 3600
+        },
+        {
+          "buyer": "Freeport Works",
+          "cap": 20,
+          "good": "black_diamond_ore",
+          "org": "freeport_works",
+          "per_ic_day": 2,
+          "price_minor": 27500
         }
       ],
       "body": "ceres",

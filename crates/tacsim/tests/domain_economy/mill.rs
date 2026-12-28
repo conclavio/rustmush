@@ -2774,6 +2774,8 @@ fn sm12a_only_the_mill_restocks() {
 /// **Doc 50 unit LW.5** (Q-50-44): given the enforcing authority's vault, `seize` credits it and
 /// the lots are relocated there, so a seizure is a transfer. The `.consume_products(` stays only
 /// as the fallback for a seizure with no authority to take its goods.
+/// **The lode test**: a core's `.debit(` of the ore in the ground and its one `.credit_many(` of
+/// what the ore was sorted into, in one bundle and of one weight: matter turned, never made.
 #[test]
 fn sm12a_only_the_clerk_the_foundry_and_the_mill_create_matter() {
     let files = production_files("tacsim/src");
@@ -2816,8 +2818,13 @@ fn sm12a_only_the_clerk_the_foundry_and_the_mill_create_matter() {
             // Doc 48 unit EX.9: a house's day of consumption.
             ("tacsim/src/port/consume.rs".to_owned(), 1),
             ("tacsim/src/port/mill.rs".to_owned(), 2),
+            ("tacsim/src/surface/act/providers.rs".to_owned(), 1),
             ("tacsim/src/surface/tow.rs".to_owned(), 3),
         ]
+    );
+    assert_eq!(
+        occurrences(&files, ".credit_many("),
+        vec![("tacsim/src/surface/act/providers.rs".to_owned(), 1)]
     );
     assert_eq!(
         occurrences(&files, ".seize(txn, endpoint, "),
