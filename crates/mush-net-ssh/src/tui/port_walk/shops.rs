@@ -238,20 +238,22 @@ impl PortWalkState {
             return Vec::new();
         }
         let bold = Style::new().add_modifier(Modifier::BOLD);
-        let title = match self.shop_named(self.shop.as_deref()) {
-            Some(shop) if shop.keeper_name.is_empty() => {
-                format!("{}  (o: whole port)", shop.name.to_uppercase())
+        let (shown, leads_to) = match self.shop_named(self.shop.as_deref()) {
+            Some(shop) if shop.keeper_name.is_empty() => (shop.name.clone(), Some("whole port")),
+            Some(shop) => {
+                let kept = format!("{} ({})", shop.name, shop.keeper_name);
+                (kept, Some("whole port"))
             }
-            Some(shop) => format!(
-                "{} ({})  (o: whole port)",
-                shop.name.to_uppercase(),
-                shop.keeper_name.to_uppercase()
-            ),
-            None => match self.shop_named(self.picked_shop().as_deref()) {
-                Some(shop) => format!("WHOLE PORT  (o: {})", shop.name),
-                None => "WHOLE PORT".to_owned(),
-            },
+            None => {
+                let picked = self.shop_named(self.picked_shop().as_deref());
+                (
+                    "Whole port".to_owned(),
+                    picked.map(|shop| shop.name.as_str()),
+                )
+            }
         };
+        let key = leads_to.map_or_else(String::new, |to| format!("  (o: {to})"));
+        let title = format!("{}{key}", shown.to_uppercase());
         let mut lines = vec![Line::styled(truncate_str(&title, width), bold)];
         if let Some((good, shop)) = self.quest_row()
             && !self.is_shown(Some(shop))
