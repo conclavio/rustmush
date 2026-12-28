@@ -30,7 +30,7 @@ export function amount(qty: number, unit: string): string {
 }
 
 /** A good without the note behind its name: `metal ore` of `metal ore, run-of-mine`. */
-const shortName = (label: string): string => label.split(",")[0]!.trim();
+export const shortName = (label: string): string => label.split(",")[0]!.trim();
 
 const shortBy = (minor: number): string =>
   `Short ${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: minor % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 })} cr`;
