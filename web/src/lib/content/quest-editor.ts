@@ -79,7 +79,7 @@ export interface QuestEditorModel {
   turnInNpc?: string;
   turnInNpcPack?: string;
   turnInDestination?: string;
-  /** `open`, `completed`, `paid_passage`, or a kind of the server that this editor only shows and keeps as it is. */
+  /** One of {@link PREREQUISITE_KINDS}, or a later kind of the server that this editor only shows and keeps as it is. */
   prerequisiteKind: string;
   /** The quest that it names, or all of them with a comma between. */
   prerequisiteQuest: string;
@@ -97,12 +97,30 @@ export interface QuestEditorModel {
   checkpoints: QuestCheckpointModel[];
 }
 
-/** The kinds of prerequisite that this editor sets. */
-const SET_HERE = ["open", "completed", "paid_passage"];
+/** The kinds of prerequisite that this editor sets, with what each means. */
+export const PREREQUISITE_KINDS: Readonly<Record<string, string>> = {
+  open: "open (always available)",
+  completed: "completed quest prerequisite",
+  any_of: "any one of several quests completed",
+  not_completed: "a quest neither completed nor under way",
+  paid_passage: "paid passage prerequisite",
+};
 
 /** The quests that the prerequisite of a quest names. An empty name is one that is missing. */
 export const prerequisiteQuests = ({ prerequisiteKind, prerequisiteQuest }: QuestEditorModel): string[] =>
   prerequisiteKind === "open" || prerequisiteKind === "paid_passage" ? [] : prerequisiteQuest.split(",").map((name) => name.trim());
+
+/** Those of them that open the quest once they are completed. */
+export const opensAfter = (quest: QuestEditorModel): string[] =>
+  quest.prerequisiteKind === "completed" || quest.prerequisiteKind === "any_of" ? prerequisiteQuests(quest).filter(Boolean) : [];
+
+/** A name that is still missing is written as missing, which the audit and the server refuse: never as a quest open to all. */
+function renderPrerequisite(model: QuestEditorModel): unknown {
+  const quests = prerequisiteQuests(model);
+  if (!(model.prerequisiteKind in PREREQUISITE_KINDS)) return model.otherPrerequisite ?? "open";
+  if (quests.length === 0) return "open";
+  return { [model.prerequisiteKind]: model.prerequisiteKind === "any_of" ? { quests } : { quest: quests.join(", ") } };
+}
 
 export interface QuestDagEdge {
   from: string;
@@ -251,15 +269,10 @@ export function extractQuestModels(doc: JsonValue | null): QuestEditorModel[] {
       prerequisiteKind = "paid_passage";
     } else if (typeof def.prerequisite === "object" && def.prerequisite !== null) {
       const preObj = asRecord(def.prerequisite);
-      const completed = asRecord(preObj.completed);
-      if (typeof completed.quest === "string") {
-        prerequisiteKind = "completed";
-        prerequisiteQuest = completed.quest;
-      } else {
-        otherPrerequisite = def.prerequisite as JsonValue;
-        prerequisiteKind = Object.keys(preObj)[0] ?? "open";
-        prerequisiteQuest = namedQuests(preObj).join(", ");
-      }
+      prerequisiteKind = Object.keys(preObj)[0] ?? "open";
+      const { quest, quests } = asRecord(preObj[prerequisiteKind]);
+      prerequisiteQuest = typeof quest === "string" ? quest : (Array.isArray(quests) ? quests : namedQuests(preObj)).join(", ");
+      if (!(prerequisiteKind in PREREQUISITE_KINDS)) otherPrerequisite = def.prerequisite as JsonValue;
     }
 
     const choiceObj = asRecord(def.choice);
@@ -324,8 +337,7 @@ export function buildQuestDagEdges(
 ): QuestDagEdge[] {
   const edges: QuestDagEdge[] = [];
   for (const q of quests) {
-    if (q.prerequisiteKind === "completed" && q.prerequisiteQuest.trim()) {
-      const ref = q.prerequisiteQuest.trim();
+    for (const ref of opensAfter(q)) {
       const crossPack = ref.includes("/") && !ref.startsWith(`${packId}/`);
       edges.push({
         from: ref,
@@ -363,14 +375,7 @@ function renderQuestEntry(model: QuestEditorModel, selfPackId: string): Record<s
     npc: model.npc,
     title: model.title,
   };
-  if (model.otherPrerequisite !== undefined && !SET_HERE.includes(model.prerequisiteKind)) {
-    questDef.prerequisite = model.otherPrerequisite;
-  } else if (model.prerequisiteKind !== "paid_passage") {
-    questDef.prerequisite =
-      model.prerequisiteKind === "completed" && model.prerequisiteQuest.trim()
-        ? { completed: { quest: model.prerequisiteQuest.trim() } }
-        : "open";
-  }
+  if (model.prerequisiteKind !== "paid_passage") questDef.prerequisite = renderPrerequisite(model);
   if (model.npcPack.trim() && model.npcPack.trim() !== selfPackId) {
     questDef.npc_pack = model.npcPack.trim();
   }

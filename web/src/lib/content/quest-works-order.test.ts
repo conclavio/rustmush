@@ -1,8 +1,8 @@
-// An order at the works in a quest pack, and a prerequisite that the editor has no form for (plan PT9).
+// An order at the works in a quest pack, and the prerequisites besides one completed quest (plan PT9).
 import { describe, expect, it } from "vitest";
 
 import { analyzeQuestPacing, simulateQuestCampaign } from "./npc-dialogue-sim";
-import { applyQuestModelToDoc, extractQuestModels } from "./quest-editor";
+import { applyQuestModelToDoc, buildQuestDagEdges, extractQuestModels } from "./quest-editor";
 import { auditCatalogQuestCoverage, auditQuestPack } from "./quest-integrity-audit";
 import { emptyCatalog } from "./store";
 
@@ -48,6 +48,36 @@ describe("an order at the works", () => {
     expect(JSON.stringify(report)).not.toContain("Activity pillar 'field_industry' has zero");
     expect(simulateQuestCampaign(PACK, quests).activityMix.trade).toBe(1);
     expect(analyzeQuestPacing(quests[0]!).objectiveMix).toEqual({ works_order: 1 });
+  });
+});
+
+describe("a prerequisite of several quests, or of one that is not done", () => {
+  const [readings, mining] = ["tacsim.quests.first_steps/quest.qureshi_first_readings", `${TOUR}/quest.guide_06_surface_mining`];
+  const anyOf = { any_of: { quests: [readings, mining] } };
+  const not = { not_completed: { quest: mining } };
+
+  it("is read and written as the server has it", () => {
+    for (const prerequisite of [anyOf, not]) expect(renamed(pack({ prerequisite })).entries["quest.mill"].def.prerequisite).toEqual(prerequisite);
+    const set = (prerequisiteKind: string, prerequisiteQuest: string) =>
+      renamed(pack(), { prerequisiteKind, prerequisiteQuest }).entries["quest.mill"].def.prerequisite;
+    expect(set("any_of", `${readings}, ${mining}`)).toEqual(anyOf);
+    expect(set("not_completed", mining)).toEqual(not);
+    // The author picks the kind first, and then types. The quest is not open to all meanwhile.
+    expect([set("completed", ""), set("any_of", `${readings}, `)]).toEqual([{ completed: { quest: "" } }, { any_of: { quests: [readings, ""] } }]);
+    expect(codes(pack({ prerequisite: { completed: { quest: "" } } }))).toEqual(["EMPTY_PREREQUISITE_QUEST"]);
+  });
+
+  it("is drawn from the quests that open it, and names none that is missing", () => {
+    const edges = (prerequisite: unknown) => buildQuestDagEdges(PACK, extractQuestModels(pack({ prerequisite }))).map(({ from }) => from);
+    expect([edges(anyOf), edges(not)]).toEqual([[readings, mining], []]);
+    const gone = `${PACK}/quest.gone`;
+    for (const prerequisite of [{ any_of: { quests: [gone, mining] } }, { not_completed: { quest: gone } }]) {
+      const doc = pack({ prerequisite });
+      expect(codes(doc)).toEqual(["MISSING_PREREQUISITE_QUEST"]);
+      const suite = auditCatalogQuestCoverage([{ packId: PACK, quests: extractQuestModels(doc) }], null);
+      expect(suite.findings.map(({ code }) => code)).toContain("BROKEN_SUITE_PREREQUISITE");
+    }
+    expect(codes(pack({ prerequisite: { any_of: { quests: [] } } }))).toEqual(["EMPTY_PREREQUISITE_QUEST"]);
   });
 });
 

@@ -5,6 +5,7 @@ import { WORKS_RECIPES } from "../tacsim/reference";
 import type { CatalogData } from "./store";
 import {
   extractQuestModels,
+  opensAfter,
   prerequisiteQuests,
   QUEST_BOUNDS,
   type QuestEditorModel,
@@ -143,7 +144,7 @@ export function auditQuestPack(
           severity: "error",
           code: "EMPTY_PREREQUISITE_QUEST",
           questId: q.entryId,
-          message: `Quest '${q.title}' has prerequisite kind 'completed' with no target quest.`,
+          message: `Quest '${q.title}' has prerequisite kind '${q.prerequisiteKind}' with no target quest.`,
         });
       } else {
         const slashIdx = pre.indexOf("/");
@@ -601,8 +602,8 @@ export function analyzeQuestPackCampaignReadiness(
   const objectiveKindsSet = new Set<string>();
 
   for (const q of quests) {
-    if (q.prerequisiteKind === "open") rootQuestCount++;
-    else if (q.prerequisiteKind === "completed") chainedQuestCount++;
+    if (q.prerequisiteKind === "open" || q.prerequisiteKind === "not_completed") rootQuestCount++;
+    else if (opensAfter(q).length > 0) chainedQuestCount++;
     if (q.choiceGroup.trim()) choiceQuestCount++;
     totalCheckpoints += q.checkpoints.length;
     for (const cp of q.checkpoints) {
@@ -1024,25 +1025,27 @@ export function auditCatalogQuestCoverage(
 
   for (const e of entries) {
     const q = e.quest;
-    if (q.prerequisiteKind !== "completed") continue;
-    const pre = (q.prerequisiteQuest ?? "").trim();
-    if (!pre) continue;
-    const slashIdx = pre.indexOf("/");
-    const prePack = slashIdx >= 0 ? pre.slice(0, slashIdx).trim() : e.packId;
-    const preEntry = slashIdx >= 0 ? pre.slice(slashIdx + 1).trim() : pre;
-    const targetKey = prePack ? `${prePack}/${preEntry}` : preEntry;
-    if (allQualifiedIds.has(targetKey)) {
-      parentMap.set(e.qualifiedId, targetKey);
-      if (prePack !== e.packId) {
-        crossPackEdgeCount += 1;
+    const opens = opensAfter(q);
+    for (const pre of prerequisiteQuests(q)) {
+      if (!pre) continue;
+      const slashIdx = pre.indexOf("/");
+      const prePack = slashIdx >= 0 ? pre.slice(0, slashIdx).trim() : e.packId;
+      const preEntry = slashIdx >= 0 ? pre.slice(slashIdx + 1).trim() : pre;
+      const targetKey = prePack ? `${prePack}/${preEntry}` : preEntry;
+      if (allQualifiedIds.has(targetKey)) {
+        // One of several that is missing or goes round in a circle still leaves the others.
+        if (opens.length === 1) parentMap.set(e.qualifiedId, targetKey);
+        if (opens.includes(pre) && prePack !== e.packId) {
+          crossPackEdgeCount += 1;
+        }
+      } else if (!prePack || packIdsPresent.has(prePack)) {
+        findings.push({
+          severity: "error",
+          code: "BROKEN_SUITE_PREREQUISITE",
+          targetId: e.qualifiedId,
+          message: `Quest '${e.qualifiedId}' requires missing suite prerequisite '${targetKey}'.`,
+        });
       }
-    } else if (!prePack || packIdsPresent.has(prePack)) {
-      findings.push({
-        severity: "error",
-        code: "BROKEN_SUITE_PREREQUISITE",
-        targetId: e.qualifiedId,
-        message: `Quest '${e.qualifiedId}' requires missing suite prerequisite '${targetKey}'.`,
-      });
     }
   }
 

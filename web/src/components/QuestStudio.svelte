@@ -22,6 +22,7 @@
     moveQuestCheckpoint,
     nextUniqueCheckpointId,
     OBJECTIVE_KINDS,
+    PREREQUISITE_KINDS,
     type ObjectiveKind,
     QUEST_BOUNDS,
     QUEST_TEMPLATES,
@@ -787,9 +788,9 @@
                   prerequisiteKind: (e.currentTarget as HTMLSelectElement).value,
                 })}
             >
-              <option value="open">open (always available)</option>
-              <option value="completed">completed quest prerequisite</option>
-              <option value="paid_passage">paid passage prerequisite</option>
+              {#each Object.entries(PREREQUISITE_KINDS) as [kind, label] (kind)}
+                <option value={kind}>{label}</option>
+              {/each}
               {#if activeQuest.otherPrerequisite !== undefined}
                 {@const [kind] = Object.keys(activeQuest.otherPrerequisite as object)}
                 <option value={kind}>{kind?.replaceAll("_", " ")} (kept as the file has it)</option>
@@ -797,9 +798,11 @@
             </select>
           </label>
 
-          {#if activeQuest.prerequisiteKind === "completed"}
+          {#if ["completed", "any_of", "not_completed"].includes(activeQuest.prerequisiteKind)}
             <label class="field-label">
-              <span>Required Quest Reference (`&lt;pack&gt;/quest.&lt;slug&gt;`)</span>
+              <span>
+                {activeQuest.prerequisiteKind === "any_of" ? "Quest References, with commas" : "Quest Reference"} (`&lt;pack&gt;/quest.&lt;slug&gt;`)
+              </span>
               <input
                 type="text"
                 placeholder="tacsim.quests.first_steps/quest.qureshi_first_readings"
