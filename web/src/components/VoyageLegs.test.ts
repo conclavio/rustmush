@@ -9,7 +9,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "$lib/fixtures/recordedServer";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
-import { formatVoyageRealCountdown, IC_RATE } from "$lib/tacsim/trade";
+import { icRate } from "$lib/tacsim/icRate.svelte";
+import { formatVoyageRealCountdown } from "$lib/tacsim/trade";
 
 type Frame = Record<string, unknown>;
 interface Leg {
@@ -55,7 +56,7 @@ it("shows every leg of her passage with the real time left, and sends no command
   await open(frame);
   expect(passage()).toContain(name);
   const [leg] = voyage.legs;
-  const left = (leg!.due_ic - (frame["now_ic"] as number)) / IC_RATE;
+  const left = (leg!.due_ic - (frame["now_ic"] as number)) / icRate();
   // The answer is some milliseconds old, so a second of it can have gone.
   const either = [left, left - 1].map((secs) => `Leg 1 to ${leg!.to_name}: arrives in ${formatVoyageRealCountdown(secs)}`);
   expect(either.some((words) => passage().includes(words)), passage()).toBe(true);
@@ -74,7 +75,7 @@ it("says why she stopped, and shows none for a ship at her berth", async () => {
 it("counts down, never calls a time ahead that has passed, and asks for her once then", async () => {
   const frame = sample("port_fleet_under_way.json");
   const leg = shipOf(frame).voyage.legs[0]!;
-  leg.due_ic = (frame["now_ic"] as number) + 100 * IC_RATE;
+  leg.due_ic = (frame["now_ic"] as number) + 100 * icRate();
   await open(frame);
   expect(passage()).toMatch(/arrives in 01:(39|40)/);
   await pass(50_000);
@@ -83,7 +84,7 @@ it("counts down, never calls a time ahead that has passed, and asks for her once
   expect(passage()).toContain("due now");
   expect(asks()).toBe(0);
   // The answer says the same of her: something may hold her, and her time is over by it.
-  server.frames["port.fleet"] = { ...server.frames["port.fleet"], now_ic: leg.due_ic + IC_RATE };
+  server.frames["port.fleet"] = { ...server.frames["port.fleet"], now_ic: leg.due_ic + icRate() };
   await pass(120_000);
   expect(asks()).toBe(1);
   expect(passage()).toContain("due now");
@@ -92,7 +93,7 @@ it("counts down, never calls a time ahead that has passed, and asks for her once
 
 it("does not ask again and again when the answer is lost", async () => {
   const frame = sample("port_fleet_under_way.json");
-  shipOf(frame).voyage.legs[0]!.due_ic = (frame["now_ic"] as number) + 10 * IC_RATE;
+  shipOf(frame).voyage.legs[0]!.due_ic = (frame["now_ic"] as number) + 10 * icRate();
   await open(frame);
   server.silent = true;
   await pass(300_000);

@@ -111,7 +111,7 @@ namespace TacSim.World
         public string LeavingWords(DateTime nowUtc, bool hasHour, bool atOnce)
         {
             if (ToName.Length == 0 || Time.Length == 0) return string.Empty;
-            var there = nowUtc.AddSeconds(IcSecs.Value / (double)TacSim.UI.TacSimVoidOffer.IcRate);
+            var there = nowUtc.AddSeconds(IcSecs.Value / TacSimIcRate.Now);
             int days = (there.Date - nowUtc.Date).Days;
             string day = days <= 0 ? "today" : days == 1 ? "tomorrow" : $"in {days} days";
             var takes = new List<string>();

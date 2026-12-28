@@ -1,6 +1,7 @@
 {
   "aboard_docked_port_name": null,
   "enabled": true,
+  "ic_rate": 24,
   "max_open_contracts": 16,
   "now_ic": 630,
   "now_utc": 630,

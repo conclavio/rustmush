@@ -698,7 +698,7 @@ mod tests {
             let named: BTreeSet<String> = sections.split_whitespace().map(str::to_owned).collect();
             let header = keys(json!({ "sections": [] }))?;
             for always in [
-                "schema", "enabled", "params", "now_ic", "now_utc", "port", "venue",
+                "schema", "enabled", "params", "now_ic", "now_utc", "ic_rate", "port", "venue",
             ] {
                 check!(header.contains(always), "{feed} sends {always}");
             }

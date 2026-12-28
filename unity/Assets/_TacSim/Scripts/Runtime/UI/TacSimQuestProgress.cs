@@ -117,7 +117,7 @@ namespace TacSim.UI
         /// <summary>The real seconds until the first running order is done, as the feed had it. The works does its work by the unit, so it is ready up to one unit sooner.</summary>
         private static double? SecondsLeft(List<JsonNode> orders)
         {
-            double unit = 86_400.0 / TacSimReference.Constant("work_units_per_day") / TacSimVoidOffer.IcRate;
+            double unit = 86_400.0 / TacSimReference.Constant("work_units_per_day") / TacSimIcRate.Now;
             return orders?.Where(order => order.Str("phase") == "running" && order["total_units"].AsLong() > 0)
                 .Select(order => (double?)((order.Long("total_units") - order.Long("progress_units")) * unit)).Min();
         }

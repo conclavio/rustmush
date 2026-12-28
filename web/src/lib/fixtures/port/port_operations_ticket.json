@@ -1,6 +1,7 @@
 {
   "aboard_docked_port_name": "Ahuna Flank",
   "enabled": true,
+  "ic_rate": 24,
   "now_ic": 5140,
   "now_utc": 5140,
   "params": {

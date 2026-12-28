@@ -1692,6 +1692,35 @@ fn sm11_a_plan_works_its_list_to_the_end() {
     no_refused_writes(&rig.tw);
 }
 
+/// **A plan works itself out while staff skip the clock ahead**, at one step of the skip a second, and
+/// brings home what it mined.
+#[test]
+fn a_plan_ends_inside_a_skip() {
+    let mut rig = stocked();
+    let (pilot, row, tv, a, b) = read_two(&mut rig);
+    set_rate(&mut rig.tw, 24);
+    let line = format!("+tv/1 plan {},{}", a.addr, b.addr);
+    let _ = file_plan(&mut rig, pilot, tv, &line);
+    let said = run(&mut rig.tw, GOD, "@tacsim/time skip=13 ic days go");
+    assert!(said.contains("clock ahead by 13.0 IC days"), "{said}");
+    let mut worked = 0;
+    while busy(&mut rig.tw, tv) {
+        assert!(rig.tw.world().world_timeline().skip().is_some());
+        let now = rig.tw.world().now() + 1;
+        rig.tw.set_now(now);
+        let _ = rig.tw.fire_due(now * 1_000);
+        let queued = drain(&mut rig.tw);
+        land_all(&mut rig, &queued);
+        worked += 1;
+    }
+    let plan = plan_of(&mut rig.tw, tv).expect("the plan");
+    assert!(matches!(plan.state, FillState::Ended { .. }), "{plan:?}");
+    assert!(plan.tally.tonnes > 0, "{worked} seconds: {plan:?}");
+    let hold = hold_vault(&rig.tw, &row);
+    let ore = pool(&mut rig.tw, hold, "metal_ore");
+    assert_eq!(ore, u64::from(plan.tally.tonnes));
+}
+
 /// **Each step of a plan is told when it begins**: after every fire, what the last `tv.status` said
 /// that the rig does is what its record holds, from the first mine to the unload and the end.
 #[test]

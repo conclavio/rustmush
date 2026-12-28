@@ -6,7 +6,7 @@
 import { fmtDuration } from "../render";
 import { gateButton } from "../stores/portFeeds.svelte";
 import { type Act, actOf, freeAct, offAct } from "./squadFeeds";
-import { IC_RATE } from "./trade";
+import { icRate } from "./icRate.svelte";
 import {
   buildInterceptCommand,
   buildInterceptReleaseCommand,
@@ -105,12 +105,12 @@ function roadLines(row: Row, frame: Row, passed: number): string[] {
   if (held === null) lines.push(`Past ${at}.`);
   else if (held === undefined) lines.push(`Past ${at}. Whether somebody stopped it: ${UNKNOWN}`);
   else {
-    const left = secondsTo(asRow(held)["since_ic"], frame["now_ic"], IC_RATE, passed);
+    const left = secondsTo(asRow(held)["since_ic"], frame["now_ic"], icRate(), passed);
     const ago = left === null ? `at an ${UNKNOWN} time` : `${fmtDuration(-left)} ago`;
     lines.push(`Stopped at ${at} by ${said(asRow(held)["by_name"], UNKNOWN)}, ${ago}.`);
   }
   // Nobody knows the hour of a journey that is held.
-  const when = (moment: unknown): string => inTime(secondsTo(moment, frame["now_ic"], IC_RATE, passed));
+  const when = (moment: unknown): string => inTime(secondsTo(moment, frame["now_ic"], icRate(), passed));
   if (row["next"] === undefined) lines.push(`Next: ${UNKNOWN}`);
   else if (row["next"] !== null) {
     const next = asRow(row["next"]);

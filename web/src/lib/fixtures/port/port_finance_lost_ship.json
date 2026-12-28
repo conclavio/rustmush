@@ -3,6 +3,7 @@
   "enabled": true,
   "history_period_ic_secs": 604800,
   "history_window_periods": 24,
+  "ic_rate": 24,
   "lots": {
     "record_unreadable": false,
     "rows": [

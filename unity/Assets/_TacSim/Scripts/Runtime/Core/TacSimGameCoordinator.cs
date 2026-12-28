@@ -1167,6 +1167,7 @@ namespace TacSim.Core
                 if (unread > 0)
                     Hud?.FloatingCallouts?.ShowCallout($"IC MAIL: {unread} UNREAD [O]", new Color(1f, 0.86f, 0.36f, 1f), 2.2f);
             };
+            _ws.OnGameTimeReceived += (ic, sentMs) => TradeState?.Rigs.Clock.Read(ic, sentMs);
             _ws.OnRoomReceived += HandleServerRoomView;
             _ws.OnNarrativeReceived += HandleServerNarrative;
             _ws.OnChannelReceived += HandleServerChannel;

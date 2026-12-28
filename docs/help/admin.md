@@ -60,6 +60,26 @@ The economy's two censuses (staff):
                     destroys matter. With a good, it also lists where
                     each lot of that good is.
 
+The game's clock (SIM_ADMIN or Royalty):
+
+  @tacsim/time skip=<span> [go]
+                    Let the clock run ahead, one IC hour a second, and
+                    then go on at its usual rate. The span is waiting
+                    time to save (90m, 6h, 2d) or game time (12 ic
+                    hours, 6 ic days), at most 30 IC days. Without "go"
+                    it only tells you what would happen: how long it
+                    takes, who is on, what comes due, and what runs out
+                    for players. Everybody who is on hears it begin and
+                    end. Players who are away lose that time too, so
+                    keep it for tests. It does not begin while a player
+                    is in a field, an encounter in space or a match, or
+                    while an escort is under way, and it ends when one
+                    of these begins.
+  @tacsim/time skip=stop
+                    End the skip where the clock is.
+  @tacsim/time show The clock's rate, and a skip or a freeze under way.
+                    help @tacsim has the rest.
+
 Server lifecycle:
 
   @dump             Trigger a background database snapshot (BGSAVE),

@@ -9328,9 +9328,9 @@ namespace TacSim.UI
             return plan;
         }
 
-        /// <summary>How long a Co-op ship may lie at a berth before the charter ends. An IC day is a real hour (24:1).</summary>
+        /// <summary>How long a Co-op ship may lie at a berth before the charter ends. It counts real days.</summary>
         private static readonly int CoopDormancyRealDays = Ref.Int("coop", "dormancy_real_days");
-        private static readonly int CoopDormancyIcDays = CoopDormancyRealDays * 24;
+        private static int CoopDormancyIcDays => TacSimTradeAndShipState.RoundHalfUpInt(CoopDormancyRealDays * TacSimIcRate.Now);
         private const long CoopForfeitWarnMinor = 50000L;
 
         public static CoopDormancyAndReleaseGuardPlan BuildCoopDormancyAndReleaseGuard(

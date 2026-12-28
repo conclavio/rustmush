@@ -129,6 +129,7 @@
   },
   "hull_id": "#430",
   "hull_name": "Dry Heron",
+  "ic_rate": 24,
   "now_ic": 5140,
   "now_utc": 5140,
   "params": {

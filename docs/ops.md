@@ -1082,6 +1082,38 @@ keep the cadence well under the threshold; the boot warns when it is not. A froz
 clock, deliberate (`@tacsim/time freeze`) or in a countdown, is never
 checkpointed, so a restart during a countdown restarts the countdown in full.
 
+**Skipping the clock ahead.** On a test world nobody has to sit out a voyage of six
+real hours: staff (SIM_ADMIN or Royalty) type `@tacsim/time skip=6h`, read what it
+would do, and type it again with `go`. The clock then runs one IC hour in a real
+second, so six hours of waiting take about two and a half minutes, and goes on at
+its usual rate. Voyages, work orders, rigs, daily charges and the ports' daily
+rounds all happen on the way, each on its day. The rate stays what it was, so no
+work order has to be restamped and the Co-op goes on enrolling: use this and not
+`rate=` to get through a wait. `help @tacsim` has the forms, and
+`@tacsim/time skip=stop` ends it early.
+
+- Use it on a test world, or with everybody on it asked. **It takes time from
+  players who are away**: their free storage, hauls, licenses, rig leases, berth
+  charges and wages run on by the whole span, while they had only minutes to act.
+  The preview counts the work orders and voyages that come due and four of those
+  windows, and lists who is on. It does not count everything that has a date.
+- What is dated in real time stays where it is: price quotes, contracts with a UTC
+  deadline, sessions, and the hours a sailing plan waits for.
+- It does not begin while a player is in a field, an encounter in space or a match,
+  and it ends when a player gets into one. A customs picket on a voyage is such an
+  encounter; type the skip again when it is over.
+- The same goes for an escort job that is under way, whoever posted it: from the
+  clearance of the ship until the escort is judged. The refusal names the ship. An
+  escort that clears first counts too, for the IC hour (two and a half minutes at
+  24:1) in which the ship can still join it. A job whose ships both lie at the berth
+  holds up nothing.
+- The works look at their orders every few real seconds, so an order is recorded as
+  delivered up to about ten IC hours late in a skip. Its free storage counts from
+  that later time.
+- A restart in its middle ends it. The clock goes on from the last checkpoint, and
+  the boot logs `the server stopped while staff skipped the clock ahead`.
+- Backups and the sweeps that compare the books run on real time and do not speed up.
+
 **Weather.** The weather module ticks a deterministic per-zone state machine
 (a Coarse module tick, default every 300s of real time) and persists one cell
 per opted-in zone (see Migrations / Key layout). Staff drive it with the
@@ -1836,7 +1868,8 @@ enrolment at any other rate on a production world. The rate is a global knob
 that moves contracts and cooldowns, so it is set **only on an owner-approved
 redeploy**: `@tacsim/time rate=24` on a kept world, or `IC_RATIO=24` (the
 `[game].ic_ratio` the deploy renders) on a fresh store. Never flip dev1's rate
-for a session.
+for a session: to get through a wait in a play test, skip the clock ahead (above,
+"Skipping the clock ahead").
 
 ### Kept worlds: the boot never upgrades a latched pack
 

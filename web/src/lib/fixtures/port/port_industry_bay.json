@@ -120,6 +120,7 @@
     "truncated": false
   },
   "enabled": true,
+  "ic_rate": 24,
   "max_open_contracts": 16,
   "now_ic": 0,
   "now_utc": 0,

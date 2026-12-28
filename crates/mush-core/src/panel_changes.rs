@@ -47,6 +47,10 @@ pub const PANEL_CHANGED_FEED: &str = "panel.changed";
 /// The tick that sends the frames, and how often it runs (provisional).
 const TICK: &str = "panel_changes";
 const TICK_PERIOD: Duration = Duration::from_secs(1);
+/// How often every section is told again while a skip of the clock runs, real seconds (provisional).
+/// A client asks for everything on its screen then. A player gets a passage once in two seconds after
+/// the first eight, so this leaves them five each time. A screen commonly shows one or two.
+const SKIP_PERIOD_SECS: i64 = 10;
 
 /// One registered section of a panel feed: it counts the section's changes for a reader, and reads
 /// the count back.
@@ -76,6 +80,26 @@ impl PanelSectionHandle {
     #[must_use]
     pub fn revision(&self, w: &World, reader: ObjId) -> u64 {
         revision(w, reader, &self.section)
+    }
+}
+
+/// Say that every section changed, to everybody who is on: the clock is not where their client counted
+/// it to be, so every time that it shows is wrong. It tells nobody of any row.
+pub(crate) fn mark_all(w: &mut World, reg: &Registry) {
+    w.panel_changes.all_marked_utc = w.now();
+    let readers: Vec<ObjId> = w.panel_changes.readers.keys().copied().collect();
+    for (section, _) in reg.panel_sections() {
+        let section = PanelSectionHandle::new(section.clone());
+        for reader in &readers {
+            section.mark(w, *reader);
+        }
+    }
+}
+
+/// [`mark_all`] while a skip runs, if the last time is [`SKIP_PERIOD_SECS`] ago.
+pub(crate) fn mark_all_in_skip(w: &mut World, reg: &Registry) {
+    if w.now().saturating_sub(w.panel_changes.all_marked_utc) >= SKIP_PERIOD_SECS {
+        mark_all(w, reg);
     }
 }
 
@@ -109,6 +133,8 @@ pub(crate) struct PanelChanges {
     due: BTreeSet<ObjId>,
     /// When it last looked at somebody, in Unix seconds.
     looked_utc: i64,
+    /// When [`mark_all`] last ran, in Unix seconds.
+    all_marked_utc: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -282,6 +308,8 @@ mod tests {
             self.query(context.world(), actor, params)
         }
     }
+
+    type Act = fn(&mut Ctx<'_>) -> Result<(), crate::clock::WorldTimelineChangeError>;
 
     struct Rig {
         engine: Engine,
@@ -457,6 +485,141 @@ mod tests {
         rig.mark(&work, ann);
         let both = json!({ "port.fleet/hulls": 2, "port.jobs/work": 2 });
         assert_eq!(rig.second(), [(ann, frame(START, &both))]);
+    }
+
+    /// **A skip steps before the ticks of its second**, for the calendar as for everybody else, and
+    /// however often the engine fires in one second. As it begins and ends, and after a change of the
+    /// rate, every section is told to everybody who is on, for the times on their screens are wrong.
+    #[test]
+    fn a_skip_and_a_new_rate_ask_every_client_to_read_again() {
+        #[derive(Clone, Default)]
+        struct Seen(Vec<(i64, i64)>);
+        let mut registry = Registry::new();
+        register(&mut registry).unwrap();
+        let mut toy = Registrar::new(&mut registry, "toy");
+        let hulls = toy.panel_section("port.fleet/hulls").unwrap();
+        let work = toy.panel_section("port.jobs/work").unwrap();
+        toy.state(Seen::default());
+        toy.tick(
+            "look",
+            TickCadence::Coarse(Duration::from_secs(1)),
+            Arc::new(|ctx: &mut Ctx<'_>, _: &str, _: Option<SceneId>| {
+                let calendar = ctx.w.game_clock().ic_unix(ctx.w.now());
+                let clock = ctx.world_ic_now().at;
+                if let Some(seen) = ctx.w.module_state_mut::<Seen>() {
+                    seen.0.push((clock, calendar));
+                }
+            }),
+        )
+        .unwrap();
+        for (name, act) in [
+            (
+                "+skip",
+                (|ctx| ctx.start_world_time_skip(7_200).map(drop)) as Act,
+            ),
+            ("+stop", |ctx| ctx.stop_world_time_skip().map(drop)),
+            ("+rate", |ctx| ctx.change_world_time_rate(24).map(drop)),
+        ] {
+            let spec = CommandSpec {
+                name: name.into(),
+                ..CommandSpec::default()
+            };
+            let handler = move |ctx: &mut Ctx<'_>| {
+                act(ctx).map_err(|error| crate::cmd::CmdError::msg(error.to_string()))
+            };
+            toy.command(spec, Arc::new(handler)).unwrap();
+        }
+        let mut rig = Rig::over(registry, hulls.clone(), work);
+        let (ann, ben) = (rig.ann, rig.ben);
+        rig.connect(1, ann);
+        rig.second();
+        let seen = |rig: &Rig| rig.engine.world.module_state::<Seen>().unwrap().0.clone();
+        let say = |rig: &mut Rig, line: &str| {
+            let line = line.into();
+            let (conn, actor) = (1, rig.ann);
+            rig.step(Inbound::Cmd { conn, actor, line });
+        };
+        let every = |n: u64| json!({ "port.fleet/hulls": n, "port.jobs/work": n });
+
+        say(&mut rig, "+skip");
+        assert_eq!(rig.second(), [(ann, frame(START, &every(1)))], "it began");
+        let _ = rig.fire();
+        assert_eq!(rig.second(), [(ann, frame(START, &every(2)))], "it ended");
+        assert_eq!(rig.second(), []);
+        let hours: Vec<i64> = [1, 3_601, 7_201, 7_202].map(|ic| ic + START).into();
+        let clocks: Vec<(i64, i64)> = hours.into_iter().map(|ic| (ic, ic)).collect();
+        assert_eq!(seen(&rig), clocks, "the clock and the calendar");
+
+        say(&mut rig, "+skip");
+        let _ = rig.second();
+        say(&mut rig, "+stop");
+        assert_eq!(rig.second(), [(ann, frame(START, &every(4)))]);
+        say(&mut rig, "+rate");
+        assert_eq!(rig.second(), [(ann, frame(START, &every(5)))]);
+        assert_eq!(hulls.revision(&rig.engine.world, ben), 0, "who is not on");
+        let clocks = seen(&rig);
+        assert!(clocks.is_sorted(), "{clocks:?}");
+    }
+
+    /// **A client's clock follows a skip**: it reads again with each frame, and what it holds is never
+    /// more than [`SKIP_PERIOD_SECS`] steps old.
+    #[test]
+    fn a_client_follows_the_clock_while_a_skip_runs() {
+        const STEPS: i64 = 34;
+        let mut rig = Rig::online();
+        let ann = rig.ann;
+        let mut timeline = rig.engine.world.world_timeline().clone();
+        timeline
+            .start_skip(START + 1, STEPS * crate::clock::SKIP_IC_SECS_PER_STEP)
+            .unwrap();
+        rig.engine.world.set_world_timeline(timeline);
+        mark_all(&mut rig.engine.world, &rig.engine.registry);
+        let mut held = START;
+        let mut asked = 0;
+        for second in 1..=STEPS {
+            let told = rig.second().iter().any(|(reader, _)| *reader == ann);
+            let clock = rig.engine.world.world_ic_now().at;
+            if told {
+                held = clock;
+                asked += 1;
+            }
+            let most = SKIP_PERIOD_SECS * crate::clock::SKIP_IC_SECS_PER_STEP;
+            assert!(clock - held < most, "second {second}: {held} of {clock}");
+        }
+        assert_eq!(rig.engine.world.world_timeline().skip(), None);
+        assert_eq!(
+            asked, 5,
+            "as it began, three times on the way, and at the end"
+        );
+    }
+
+    /// **What may not go on in a skip ends it before the step** of the second.
+    #[test]
+    fn a_module_ends_a_skip_before_its_step() {
+        #[derive(Clone, Default)]
+        struct Busy(bool);
+        let mut registry = Registry::new();
+        register(&mut registry).unwrap();
+        let mut toy = Registrar::new(&mut registry, "toy");
+        let hulls = toy.panel_section("port.fleet/hulls").unwrap();
+        let work = toy.panel_section("port.jobs/work").unwrap();
+        toy.state(Busy::default());
+        toy.before_skip_step(|ctx| {
+            if ctx.w.module_state::<Busy>().is_some_and(|busy| busy.0) {
+                ctx.stop_world_time_skip().unwrap();
+            }
+        });
+        let mut rig = Rig::over(registry, hulls, work);
+        let mut timeline = rig.engine.world.world_timeline().clone();
+        timeline.start_skip(START, 86_400).unwrap();
+        rig.engine.world.set_world_timeline(timeline);
+        rig.second();
+        let clock = rig.engine.world.world_ic_now().at;
+        assert_eq!(clock, START + 3_600, "nothing is in the way");
+        rig.engine.world.module_state_mut::<Busy>().unwrap().0 = true;
+        rig.second();
+        assert_eq!(rig.engine.world.world_ic_now().at, clock + 1);
+        assert_eq!(rig.engine.world.world_timeline().skip(), None);
     }
 
     /// The world loop sends while the clock is frozen, and the tick can follow it in the same

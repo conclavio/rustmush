@@ -43,6 +43,8 @@ pub struct WorksFacts<'a> {
     /// `now_ic` of that answer.
     pub answered_ic: Option<i64>,
     pub now_ic: Option<i64>,
+    /// How many seconds the clock of the game goes in a real one.
+    pub rate: i64,
 }
 
 /// The recipes and goods of the server, as every client reads them.
@@ -200,8 +202,11 @@ impl QuestCheckpoint {
                 format!("Bring {brings} to the works")
             }
             "working" => {
-                let due = facts.and_then(|it| ready_ic(&orders, it.answered_ic).zip(it.now_ic));
-                match due.map(|(due, now)| clock_left(due, now)) {
+                let left = facts.and_then(|it| {
+                    let (due, now) = ready_ic(&orders, it.answered_ic).zip(it.now_ic)?;
+                    Some(clock_left(due, now, it.rate))
+                });
+                match left {
                     Some(time) if !time.is_empty() => {
                         format!("The works is busy: ready in {time}")
                     }
@@ -418,6 +423,7 @@ mod tests {
                 orders,
                 answered_ic: case["answered_ic"].as_i64(),
                 now_ic: case["now_ic"].as_i64(),
+                rate: 24,
             });
             let said = step("works_order", &case, json!({})).step_words(facts);
             assert_eq!(said.as_deref(), case["now"].as_str(), "{}", case["name"]);

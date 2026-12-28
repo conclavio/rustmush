@@ -229,7 +229,15 @@ The server pushes `panel.changed`. It carries no data. It says which sections ch
 
 The header of an answer carries `revisions` too, with the number of each section in it. The answers
 of the port feeds, of `home`, `atlas.travel`, `campaign` and `build` have `started_utc` as well, and those of `party` do not. They were read together
-with the data. These sections have a number:
+with the data.
+
+**Every number goes up at once** when staff change the rate of the game's clock, when they begin to skip
+it ahead, every 10 seconds while it runs ahead, and when it stops: every countdown on the screen is wrong
+then. Ask again for what you show. While the clock still runs ahead, a frame has a `now_ic` that is far
+past what you counted from the last one: take it, and never count from it backward. It moves one IC hour
+a second, so what you count between two answers is up to ten IC hours behind.
+
+These sections have a number:
 
 | Section | Its number goes up when |
 | --- | --- |
@@ -502,6 +510,7 @@ Every frame starts with the same keys, whatever sections were asked for.
 | `revisions` | The number of each section in this answer, by the names of [`panel.changed`](#when-to-ask-again-panelchanged). It is 0 for a section that has not changed or has no number. |
 | `started_utc` | When the server began to count for this player, as in `panel.changed`. |
 | `now_ic`, `now_utc` | The two clocks when the frame was made. |
+| `ic_rate` | How many seconds of game time pass in one second of real time: 24 in play. Count down with it and do not write 24 into a client. It is the rate of the clock now, so take the last frame's. |
 | `port`, `venue`, `port_name` | The port the player stands in, or three nulls. |
 | `aboard_docked_port_name` | The name of the port, when the player is aboard a ship that is docked there. |
 

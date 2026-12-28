@@ -5209,7 +5209,8 @@ impl TuiApp {
     /// `Rig 1: Mining, 1:10.`
     fn rig_busy(&self, line: &str) -> Option<String> {
         let (slot, doing) = self.quests_snap.ship.busy_for(line)?;
-        let words = doing.busy_words(self.game_clock.at(self.now()));
+        let clock = &self.game_clock;
+        let words = doing.busy_words(clock.at(self.now()), clock.rate());
         Some(format!("Rig {slot}: {words}."))
     }
 
@@ -10648,7 +10649,15 @@ impl TuiApp {
         let [rest, bars] =
             Layout::vertical([Constraint::Min(0), Constraint::Length(rows)]).areas(area);
         let color = !matches!(self.caps.color, mush_proto::ColorDepth::None);
-        rig_doing::draw(frame, bars, &rigs, self.game_clock.at(self.now()), color);
+        let clock = &self.game_clock;
+        rig_doing::draw(
+            frame,
+            bars,
+            &rigs,
+            clock.at(self.now()),
+            clock.rate(),
+            color,
+        );
         rest
     }
 

@@ -377,6 +377,18 @@ pub fn all_aboard_crew_for_hull(w: &World, hull: ObjId) -> Vec<ObjId> {
     crew.into_iter().collect()
 }
 
+/// The hull of a player's in an encounter in space that is not over, the first there is: a picket or
+/// a fight, which runs on real time.
+pub(crate) fn encounter_of_a_player(w: &World) -> Option<ObjId> {
+    let book = w.module_state::<super::SpaceBubbleBook>()?;
+    let open = book.by_domain.values().filter(|b| !b.is_combat_clear());
+    let mut hulls = open.flat_map(|b| std::iter::once(b.hull).chain(b.carriers.keys().copied()));
+    hulls.find(|hull| {
+        let crew = all_aboard_crew_for_hull(w, *hull);
+        crew.iter().any(|who| crate::people::is_player(w, *who))
+    })
+}
+
 /// Return whether `actor` is the legal captain/principal of `hull` (Co-op charter holder,
 /// graduated title holder via [`crate::port::coop::helm_of`], or yard dispatcher).
 #[must_use]

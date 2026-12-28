@@ -733,7 +733,11 @@ export class GameApp {
 
   #wire(): void {
     const c = this.client;
-    c.onAny((env) => this.quests.clock.hear(env.ts));
+    c.onAny((env) => {
+      this.quests.clock.hear(env.ts);
+      const event = env.t === "reply" ? env.d.event : env;
+      if (event.t === "panel") this.quests.clock.readFrame(event.d.data, env.ts);
+    });
     c.on("hello", (env) => {
       this.#clearMinds();
       this.session.applyHello(env.d);

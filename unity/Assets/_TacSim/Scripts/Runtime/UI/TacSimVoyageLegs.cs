@@ -46,7 +46,7 @@ namespace TacSim.UI
             {
                 if (leg["is_done"].Kind != JsonKind.Bool) return "whether she has passed it is unknown";
                 if (leg.Bool("is_done")) return "passed";
-                return stopped ? "not reached" : TacSimVoyageStrip.ArrivesIn(TacSimTravelFeeds.SecondsTo(leg["due_ic"], frame["now_ic"], TacSimVoidOffer.IcRate, passed));
+                return stopped ? "not reached" : TacSimVoyageStrip.ArrivesIn(TacSimTravelFeeds.SecondsTo(leg["due_ic"], frame["now_ic"], TacSimIcRate.Now, passed));
             }
             for (int i = 0; i < (legs?.Count ?? 0); i++)
                 lines.Add(TacSimBayDesk.Line($"Leg {i + 1} to {TacSimBayDesk.Said(legs[i], "to_name")}: {Ends(legs[i])}"));
@@ -56,7 +56,7 @@ namespace TacSim.UI
         /// <summary>In how many seconds after the answer to ask again, or null when no leg has its end ahead.</summary>
         public static double? NextIn(JsonNode hulls, JsonNode frame) => Rows(hulls)
             .SelectMany(row => Rows(row["voyage"]["legs"]))
-            .Select(leg => TacSimTravelFeeds.SecondsTo(leg["due_ic"], frame["now_ic"], TacSimVoidOffer.IcRate, 0))
+            .Select(leg => TacSimTravelFeeds.SecondsTo(leg["due_ic"], frame["now_ic"], TacSimIcRate.Now, 0))
             .Select(left => left.HasValue ? Math.Floor(left.Value) : (double?)null).Where(left => left > 0).Min() + MovedOnSeconds;
 
         /// <summary>The same as cards, for the rows of the Sailing tab.</summary>

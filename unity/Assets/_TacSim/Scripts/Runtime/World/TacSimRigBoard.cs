@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using TacSim.Core;
-using TacSim.UI;
 
 namespace TacSim.World
 {
@@ -88,7 +87,7 @@ namespace TacSim.World
         private string Left(double? nowIc)
         {
             if (DueIc == null || nowIc == null) return string.Empty;
-            long secs = (long)Math.Ceiling((DueIc.Value - nowIc.Value) / TacSimVoidOffer.IcRate);
+            long secs = (long)Math.Ceiling((DueIc.Value - nowIc.Value) / TacSimIcRate.Now);
             return secs <= 0 ? Finishing : ClockText(secs);
         }
 
@@ -225,6 +224,7 @@ namespace TacSim.World
         /// </summary>
         public void ReadMap(JsonNode site, long sentMs)
         {
+            TacSimIcRate.Read(site["clock"]["rate"]);
             if (site["clock"]["now_ic"].IsNumber) Clock.Read(site["clock"].Double("now_ic", 0), sentMs);
             foreach (var row in site["rigs"].AsArray() ?? new List<JsonNode>())
             {

@@ -232,6 +232,7 @@ pub mod store;
 /// **Doc 20 cut SM.1** — surface mining's ground: the keyed geology function, the reading
 /// rule, the geology key's boot and pin, the site ground cache and `@geology`.
 pub mod surface;
+mod time_skip;
 /// Bounded Safe Conduct underwriting terms; owner services opt in separately.
 pub mod underwriting;
 

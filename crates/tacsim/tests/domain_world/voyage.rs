@@ -10317,7 +10317,8 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
     // and somebody with none reads nothing, staff or not.
     let told = crate::operations_gates::hints(&mut rig.tw);
     for who in told.keys() {
-        let counts = told[who].contains_key("salvage");
+        // The story changed the clock's rate once, which tells everybody of every section.
+        let counts = told[who]["salvage"] > 1;
         assert_eq!(counts, [pilot_a, pilot_b].contains(who), "{told:?}");
     }
     assert!([pilot_a, pilot_b].iter().all(|who| told.contains_key(who)));

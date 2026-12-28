@@ -7,11 +7,10 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::port_feeds::{Params, PortFeedStore, PortSections, Section, SectionView};
+use super::rig_doing::ic_rate;
 
 const FEED: &str = "port.operations";
 const SECTIONS: &[&str] = &["active_fields"];
-/// The game's clock runs this much faster than the real one.
-pub const IC_RATE: i64 = 24;
 
 /// What the request layer has to watch for it, whatever is on the screen.
 #[must_use]
@@ -73,7 +72,7 @@ fn has_run_out(section: &Section, now: i64) -> bool {
     let until = offer["until_ic"].as_i64().zip(header["now_ic"].as_i64());
     let until = until.zip(header["now_utc"].as_i64());
     until.is_some_and(|((until, now_ic), read)| {
-        now.saturating_sub(read).saturating_mul(IC_RATE) > until.saturating_sub(now_ic)
+        now.saturating_sub(read).saturating_mul(ic_rate(header)) > until.saturating_sub(now_ic)
     })
 }
 
@@ -145,6 +144,20 @@ mod tests {
         assert!(server.screen().contains(offer), "23 IC seconds are left");
         server.app.set_clock(|| 101);
         assert!(!server.screen().contains(offer));
+    }
+
+    #[test]
+    fn it_ends_by_the_rate_that_the_server_says() {
+        let mut server = offered();
+        server.frames.get_mut(FEED).unwrap()["ic_rate"] = json!(100);
+        server.change(OFFERED);
+        server.pass(ANSWERED);
+        let open = |server: &RecordedServer, now| {
+            let feeds = &server.app.port_feeds;
+            VoidOffer::default().open(feeds, now).is_some()
+        };
+        assert!(open(&server, 6), "600 IC seconds");
+        assert!(!open(&server, 7));
     }
 
     #[test]

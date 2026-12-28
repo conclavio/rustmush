@@ -2,6 +2,7 @@
   "can_declare": true,
   "declare_blocked_text": null,
   "enabled": true,
+  "ic_rate": 24,
   "live_count": 3,
   "max_live": 32,
   "muster": {

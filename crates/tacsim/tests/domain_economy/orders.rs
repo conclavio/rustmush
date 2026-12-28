@@ -896,7 +896,7 @@ fn vendor<'a>(doc: &'a mut serde_json::Value, entry: &str, org: &str) -> &'a mut
         .expect("the vendor")
 }
 
-fn disconnect(tw: &mut TestWorld, who: ObjId) {
+pub(crate) fn disconnect(tw: &mut TestWorld, who: ObjId) {
     let mut out = mush_core::Outbox::new();
     let mut fx = mush_core::Effects::new();
     let conns: Vec<u64> = (1..=64)
@@ -4876,6 +4876,8 @@ fn draft(rig: &mut Rig, who: ObjId, line: &str) -> (serde_json::Value, String) {
         _ => None,
     });
     let frame = frames.next().expect("an answer");
+    let rate = rig.tw.world().world_timeline().current().rate;
+    assert_eq!(frame["ic_rate"], rate, "{line}");
     assert!(frames.next().is_none(), "one answer: {line}");
     drop(frames);
     let said = said(&rig.tw, &events, who);

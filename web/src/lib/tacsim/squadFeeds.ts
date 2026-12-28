@@ -30,7 +30,8 @@ import {
   buildPartyLeaveCommand,
   buildPartyUninviteCommand,
 } from "./squadAndLog";
-import { formatMinorCredits, IC_RATE } from "./trade";
+import { icRate } from "./icRate.svelte";
+import { formatMinorCredits } from "./trade";
 import { buildSeatLeaveCommand } from "./travelSeatsOrders";
 import { asRow, listOf, numberIn, OPERATIONS_FEED, said, UNKNOWN, type Row } from "./worldFeeds";
 
@@ -526,7 +527,7 @@ export const rigTermTimes = (rigs: unknown, frame: Row): { expiresUtc: number | 
       if (ends == null || due == null || nowIc === null || nowUtc === null) return { expiresUtc: null };
       if (due > 0 && (since == null || !paid)) return { expiresUtc: null };
       const next = due > 0 ? ends + (due * (ends - since!)) / paid! : ends;
-      return { expiresUtc: nowUtc + (next - nowIc) / IC_RATE };
+      return { expiresUtc: nowUtc + (next - nowIc) / icRate() };
     });
 
 /** What a return comes to, or null when the server did not say all of it. */

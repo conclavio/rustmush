@@ -213,6 +213,8 @@ mod shops;
 mod sites;
 #[path = "domain_economy/stations.rs"]
 mod stations;
+#[path = "domain_economy/time_skip.rs"]
+mod time_skip;
 #[path = "domain_economy/tycho_house_rs6a.rs"]
 mod tycho_house_rs6a;
 #[path = "domain_economy/unloading.rs"]
