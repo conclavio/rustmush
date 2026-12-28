@@ -1,6 +1,7 @@
 // An order at the works in a quest pack, and the prerequisites besides one completed quest (plan PT9).
 import { describe, expect, it } from "vitest";
 
+import type { JsonValue } from "../proto";
 import { analyzeQuestPacing, simulateQuestCampaign } from "./npc-dialogue-sim";
 import { applyQuestModelToDoc, buildQuestDagEdges, extractQuestModels } from "./quest-editor";
 import { auditCatalogQuestCoverage, auditQuestPack } from "./quest-integrity-audit";
@@ -11,7 +12,7 @@ const FREEPORT = "neighborhood.ceres_freeport";
 const TOUR = "tacsim.quests.guided_onboarding";
 const objective = { kind: "works_order", market: "ceres", recipe: "metals", runs: 5 };
 
-function pack(over: Record<string, unknown> = {}, asks: unknown = objective) {
+function pack(over: Record<string, JsonValue> = {}, asks: JsonValue = objective) {
   const step = { id: "mill", title: "Mill it", room_pack: FREEPORT, room_entry: "room.c05_registry", instructions: "Order it.", objective: asks };
   const def = {
     npc: "npc.akintola", npc_pack: FREEPORT, prerequisite: "open", title: "Mill", destination: "ceres", introduction: "A", completion: "B",
@@ -68,10 +69,11 @@ describe("a prerequisite of several quests, or of one that is not done", () => {
   });
 
   it("is drawn from the quests that open it, and names none that is missing", () => {
-    const edges = (prerequisite: unknown) => buildQuestDagEdges(PACK, extractQuestModels(pack({ prerequisite }))).map(({ from }) => from);
+    const edges = (prerequisite: JsonValue) => buildQuestDagEdges(PACK, extractQuestModels(pack({ prerequisite }))).map(({ from }) => from);
     expect([edges(anyOf), edges(not)]).toEqual([[readings, mining], []]);
     const gone = `${PACK}/quest.gone`;
-    for (const prerequisite of [{ any_of: { quests: [gone, mining] } }, { not_completed: { quest: gone } }]) {
+    const broken: JsonValue[] = [{ any_of: { quests: [gone, mining] } }, { not_completed: { quest: gone } }];
+    for (const prerequisite of broken) {
       const doc = pack({ prerequisite });
       expect(codes(doc)).toEqual(["MISSING_PREREQUISITE_QUEST"]);
       const suite = auditCatalogQuestCoverage([{ packId: PACK, quests: extractQuestModels(doc) }], null);
