@@ -730,6 +730,12 @@ namespace TacSim.UI
 
         /// <summary>The most ports that the strip of the sailing desk has room for.</summary>
         private const int MostPortButtons = 16;
+        private const float PortStripHeight = 40f;
+        /// <summary>How many ports stand beside each other when each shows what it is under its name.</summary>
+        private const int PortsInRow = 5;
+        private RectTransform _sailingPortStripRect;
+        /// <summary>How far the rows under the ports lie below their usual place: for more rows of ports, and for the quest.</summary>
+        private float _sailingRowsShift;
         /// <summary>The ports on the strip, from the left. None while nobody has said which she can clear for.</summary>
         public IReadOnlyList<TacSimDestination> SailingPorts { get; private set; } = new List<TacSimDestination>();
 
@@ -2870,15 +2876,14 @@ namespace TacSim.UI
             // ---- TAB 2: SAILING PLAN & CORRIDOR ROUTE BUILDER ----
             _sailingTabBody = CreatePanel(_tradePanel.transform, "SailingTabBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -154f), Color.clear);
 
-            var portStrip = CreatePanel(_sailingTabBody.transform, "CorridorPortBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -40f), Vector2.zero, new Color(0.05f, 0.10f, 0.16f, 0.9f));
+            var portStrip = CreatePanel(_sailingTabBody.transform, "CorridorPortBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -PortStripHeight), Vector2.zero, new Color(0.05f, 0.10f, 0.16f, 0.9f));
+            _sailingPortStripRect = portStrip.GetComponent<RectTransform>();
             var pLbl = CreateText(portStrip.transform, "CORRIDOR PORT:", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.75f, 0.88f, 0.96f));
             SetRect(pLbl.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(12f, 0f), new Vector2(142f, 0f));
 
             // The ports that she can clear for share the strip right of the label, and a text shrinks to fit (best fit)
             // instead of overflowing.
             var portButtons = CreatePanel(portStrip.transform, "CorridorPortButtons", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(148f, 4f), new Vector2(-4f, -4f), Color.clear);
-            var portRow = portButtons.AddComponent<HorizontalLayoutGroup>();
-            portRow.spacing = 4f; portRow.childControlWidth = true; portRow.childControlHeight = true; portRow.childForceExpandWidth = true;
             for (int i = 0; i < MostPortButtons; i++)
             {
                 int idx = i;
@@ -7303,6 +7308,8 @@ namespace TacSim.UI
                 _boundTradeState.PreferredVia = null;
             }
             RefreshDestinationPortButtons();
+            // The text begins with what the port is, so it shows from its first line.
+            if (_sailingPlanOutputText != null) _sailingPlanOutputText.rectTransform.anchoredPosition = Vector2.zero;
             RefreshSailingOutputBox();
             EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
         }
@@ -7312,6 +7319,11 @@ namespace TacSim.UI
             SailingPorts = _boundTradeState?.Passages.Ports ?? new List<TacSimDestination>();
             int selected = SailingPortIndex(SailTo);
             HighlightedQuestPortIndex = TryResolveSailingQuestDestination(out var quest) ? SailingPortIndex(quest.PortId) : -1;
+            int count = Math.Min(SailingPorts.Count, _destPortImages.Count);
+            int rows = SailingPorts.Any(port => port.About != null) ? (count + PortsInRow - 1) / PortsInRow : 1;
+            int columns = rows > 1 ? PortsInRow : Math.Max(1, count);
+            const float Gap = 4f;
+            float height = rows > 1 ? 36f : PortStripHeight - 2f * Gap;
             for (int i = 0; i < _destPortImages.Count; i++)
             {
                 bool shown = i < SailingPorts.Count;
@@ -7320,8 +7332,34 @@ namespace TacSim.UI
                 _destPortImages[i].color = i == selected ? new Color(0.22f, 0.66f, 0.88f, 1f)
                     : i == HighlightedQuestPortIndex ? new Color(0.58f, 0.42f, 0.12f, 1f)
                     : new Color(0.13f, 0.24f, 0.35f, 0.92f);
-                _destPortTexts[i].text = (i == HighlightedQuestPortIndex ? "[Q] " : string.Empty) + SailingPorts[i].Name;
+                _destPortTexts[i].text = (i == HighlightedQuestPortIndex ? "[Q] " : string.Empty) + SailingPorts[i].Name
+                    + (SailingPorts[i].About != null ? $"\n{SailingPorts[i].About.Kind}" : string.Empty);
+                int column = i % columns;
+                float top = -(i / columns) * (height + Gap);
+                SetRect(_destPortImages[i].rectTransform, new Vector2(column / (float)columns, 1f), new Vector2((column + 1f) / columns, 1f),
+                    new Vector2(column * Gap / columns, top - height), new Vector2((column + 1f) * Gap / columns - Gap, top));
             }
+            LayOutSailingRows(rows * (height + Gap) + Gap);
+        }
+
+        /// <summary>The rows of the sailing desk lie under the strip of ports, which is higher when it has more rows of them.</summary>
+        private void LayOutSailingRows(float portStripHeight)
+        {
+            if (_sailingPortStripRect == null) return;
+            float grown = portStripHeight - PortStripHeight;
+            void Lay(RectTransform row, float top, float bottom, float shift)
+            {
+                row.offsetMin = new Vector2(0f, bottom + shift);
+                row.offsetMax = new Vector2(0f, top + shift);
+            }
+            Lay(_sailingPortStripRect, 0f, -portStripHeight, 0f);
+            Lay(_sailingQuestBanner.GetComponent<RectTransform>(), -44f, -72f, -grown);
+            _sailingRowsShift = -grown + (IsSailingQuestBannerVisible ? -32f : 0f);
+            Lay(_sailingOrderRow1Rect, -46f, -88f, _sailingRowsShift);
+            Lay(_sailingOrderRow2Rect, -94f, -136f, _sailingRowsShift);
+            Lay(_sailingOrderRow3Rect, -140f, -176f, _sailingRowsShift);
+            Lay(_sailingLegPreviewRect, -180f, -212f, _sailingRowsShift);
+            LayOutSailingOutput();
         }
 
         private bool TryResolveSailingQuestDestination(out QuestDestinationHint hint)
@@ -7711,29 +7749,6 @@ namespace TacSim.UI
                             : $"[QUEST] Destination: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}");
                 }
             }
-
-            float shift = hasDest ? -32f : 0f;
-            if (_sailingOrderRow1Rect != null)
-            {
-                _sailingOrderRow1Rect.offsetMin = new Vector2(0f, -88f + shift);
-                _sailingOrderRow1Rect.offsetMax = new Vector2(0f, -46f + shift);
-            }
-            if (_sailingOrderRow2Rect != null)
-            {
-                _sailingOrderRow2Rect.offsetMin = new Vector2(0f, -136f + shift);
-                _sailingOrderRow2Rect.offsetMax = new Vector2(0f, -94f + shift);
-            }
-            if (_sailingOrderRow3Rect != null)
-            {
-                _sailingOrderRow3Rect.offsetMin = new Vector2(0f, -176f + shift);
-                _sailingOrderRow3Rect.offsetMax = new Vector2(0f, -140f + shift);
-            }
-            if (_sailingLegPreviewRect != null)
-            {
-                _sailingLegPreviewRect.offsetMin = new Vector2(0f, -212f + shift);
-                _sailingLegPreviewRect.offsetMax = new Vector2(0f, -180f + shift);
-            }
-            LayOutSailingOutput();
 
             RefreshDestinationPortButtons();
         }
@@ -10127,6 +10142,7 @@ namespace TacSim.UI
             }
             else
             {
+                if (port?.About != null) sb.Append($"<size=12>{port.About.Markup}</size>");
                 sb.AppendLine(TacSimQuestJournal.DepartureMarkup(_boundTradeState, destCode, passage));
                 if (passage.DutyText.Length > 0) sb.AppendLine($"Duty about {MushProtocol.EscapeUnityRichText(passage.DutyText)}");
             }
@@ -10434,7 +10450,7 @@ namespace TacSim.UI
         {
             if (_sailingTextScrollViewportRect == null) return;
             const float AnswersHeight = 80f;
-            _sailingOutputViewportRect.offsetMax = new Vector2(0f, (IsSailingLegPreviewVisible ? -218f : -182f) + (IsSailingQuestBannerVisible ? -32f : 0f));
+            _sailingOutputViewportRect.offsetMax = new Vector2(0f, (IsSailingLegPreviewVisible ? -218f : -182f) + _sailingRowsShift);
             // The window has a fixed size, and the other two are stretched in it.
             float Span(RectTransform rect) => rect.offsetMax.y - rect.offsetMin.y;
             float room = Span(_tradePanel.GetComponent<RectTransform>()) + Span(_sailingTabBody.GetComponent<RectTransform>()) + Span(_sailingOutputViewportRect);

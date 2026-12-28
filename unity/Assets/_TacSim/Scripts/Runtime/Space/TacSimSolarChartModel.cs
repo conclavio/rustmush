@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using TacSim.Core;
+using TacSim.World;
 using UnityEngine;
 
 namespace TacSim.Space
@@ -14,6 +15,8 @@ namespace TacSim.Space
         public string Hull = string.Empty;
         public double PayloadKg;
         public int Occupants = 1;
+        /// <summary>What the port is where the ship lies, or null.</summary>
+        public TacSimPlaceAbout About;
     }
 
     public sealed class SolarChartBody
@@ -65,6 +68,8 @@ namespace TacSim.Space
         public SolarChartPassage Loaded;
         public SolarChartPassage Empty;
         public SolarChartDirect Direct;
+        /// <summary>What the port or site is, or null.</summary>
+        public TacSimPlaceAbout About;
     }
 
     public sealed class SolarChartWindowDay
@@ -138,7 +143,8 @@ namespace TacSim.Space
                     Body = v.Str("body", string.Empty),
                     Hull = v.Str("hull", string.Empty),
                     PayloadKg = v.Double("payload_kg", 0.0),
-                    Occupants = Math.Max(1, v.Int("occupants", 1))
+                    Occupants = Math.Max(1, v.Int("occupants", 1)),
+                    About = TacSimPlaceAbout.Of(v)
                 };
             }
 
@@ -213,7 +219,8 @@ namespace TacSim.Space
                         Venue = rn.Str("venue", string.Empty),
                         Body = rn.Str("body", string.Empty),
                         Loaded = ParsePassage(rn["loaded"]),
-                        Empty = ParsePassage(rn["empty"])
+                        Empty = ParsePassage(rn["empty"]),
+                        About = TacSimPlaceAbout.Of(rn)
                     };
 
                     JsonNode dir = rn["direct"];
