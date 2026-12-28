@@ -90,8 +90,9 @@ pub const MAX_EXCURSIONS_PER_OPERATOR: u32 = 4;
 pub const MAX_EXCURSIONS_PER_SITE: u32 = crate::surface::site_record::FIELD_MAX_UNITS;
 /// The most excursions the world holds (§8, §11 Caps).
 pub const MAX_EXCURSIONS_WORLD: u32 = 1_024;
-/// The most goods one dump freezes (a hopper accepts the four ores).
-pub const MAX_DUMP_GOODS: usize = 8;
+/// The most goods one dump or unload freezes: a hopper takes the four ores and the 22 goods that
+/// the lode test sorts them into, with room to spare.
+pub const MAX_DUMP_GOODS: usize = 32;
 /// The projection's log ring (§8: "a log ring of sixteen lines").
 pub const MAX_TV_LOG_LINES: usize = 16;
 /// The most bytes one log line keeps (cut on a char boundary).
@@ -4343,14 +4344,19 @@ mod tests {
                 "{how:?}"
             );
         }
-        let eight: Vec<(String, u64)> = (0..8).map(|n| (format!("good_{n}"), 1)).collect();
-        let eight: Vec<(&str, u64)> = eight.iter().map(|(g, q)| (g.as_str(), *q)).collect();
-        assert_eq!(with_act(unload_act(3, &eight, UnloadHow::Whole)), Ok(()));
-        let nine: Vec<(String, u64)> = (0..9).map(|n| (format!("good_{n}"), 1)).collect();
-        let nine: Vec<(&str, u64)> = nine.iter().map(|(g, q)| (g.as_str(), *q)).collect();
+        // The four ores and the 22 goods of the lode test fit in one act.
+        let kinds: Vec<(String, u64)> = (0..=MAX_DUMP_GOODS)
+            .map(|n| (format!("good_{n}"), 1))
+            .collect();
+        let kinds: Vec<(&str, u64)> = kinds.iter().map(|(g, q)| (g.as_str(), *q)).collect();
+        assert_eq!(MAX_DUMP_GOODS, 32);
+        assert_eq!(
+            with_act(unload_act(3, &kinds[..MAX_DUMP_GOODS], UnloadHow::Whole)),
+            Ok(())
+        );
         assert!(
-            with_act(unload_act(3, &nine, UnloadHow::Whole)).is_err(),
-            "nine"
+            with_act(unload_act(3, &kinds, UnloadHow::Whole)).is_err(),
+            "one kind too many"
         );
         assert!(
             with_act(unload_act(3, &[("metal_ore", 0)], UnloadHow::Whole)).is_err(),

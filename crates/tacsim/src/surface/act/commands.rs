@@ -55,8 +55,8 @@ pub(super) fn hopper_contents(
     Ok(out)
 }
 
-/// `{load}`: `"{q} t of {good label}"` per good, joined as a list ([`and_list`]: `a`, `a and b`,
-/// `a, b and c`). The SM.8 lead's pre-commit round, item 5: goods v3's labels carry commas
+/// `{load}`: `"{q} t of {good label}"` per good, or `"{q} cases of …"` of a good counted in cases,
+/// joined as a list ([`and_list`]: `a`, `a and b`, `a, b and c`). The SM.8 lead's pre-commit round, item 5: goods v3's labels carry commas
 /// ("ice ore, run-of-mine"), so a plain `", "` join read two ores as four words.
 #[must_use]
 pub(crate) fn load_words(w: &World, goods: &BTreeMap<CanonicalId, u64>) -> String {
@@ -64,10 +64,14 @@ pub(crate) fn load_words(w: &World, goods: &BTreeMap<CanonicalId, u64>) -> Strin
     let words: Vec<String> = goods
         .iter()
         .map(|(good, qty)| {
-            let label = table
-                .and_then(|table| table.good(good))
-                .map_or_else(|| good.to_string(), |def| def.label.clone());
-            format!("{qty} t of {label}")
+            table.and_then(|table| table.good(good)).map_or_else(
+                || format!("{qty} t of {good}"),
+                |def| match def.ledger_unit.as_str() {
+                    "t" => format!("{qty} t of {}", def.label),
+                    unit if *qty == 1 => format!("1 {unit} of {}", def.label),
+                    unit => format!("{qty} {unit}s of {}", def.label),
+                },
+            )
         })
         .collect();
     and_list(&words)
