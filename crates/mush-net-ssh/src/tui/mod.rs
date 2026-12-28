@@ -32,6 +32,7 @@ pub mod ground_tactics;
 pub mod helm;
 mod key_help;
 pub mod keys;
+mod lode;
 // 17g cut C3b: the market screen's request state and the legal-actions
 // panel's typed submit (`TuiApp`'s `market` desk).
 mod market;

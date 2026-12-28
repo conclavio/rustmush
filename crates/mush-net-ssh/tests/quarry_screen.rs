@@ -814,3 +814,26 @@ fn ud3b_a_designs_look_is_asked_for_once_and_installed() {
         Some("TUI probe")
     );
 }
+
+/// At a site with echoes `m` fills in the order for the next core, whole, and a find rings once, on any screen.
+#[test]
+fn the_drill_key_takes_the_next_core_and_a_find_rings() {
+    let echoes = json_of(include_str!(
+        "../../../web/src/lib/fixtures/site/site_map_echoes.json"
+    ));
+    let mut app = app_with(&BOTH);
+    let status = |find: &Value| {
+        let rig = json!({ "tv": 4711, "slot": 1, "state": "out", "doing": null, "find": find });
+        keyframe("tv.status", json!({ "rig": rig }))
+    };
+    let _ = app.apply_event(&status(&Value::Null));
+    assert_eq!(app.take_sound_bytes(), b"");
+    let _ = app.apply_event(&status(&echoes["site"]["rigs"][0]["find"]));
+    assert_eq!(app.take_sound_bytes(), b"\x07");
+    let _ = app.apply_event(&keyframe("site.map", echoes));
+    assert_eq!(app.take_sound_bytes(), b"", "the map has the same find");
+    assert!(frame_text(&mut app, 120, 56).contains("Rig 1 brought up a find: FLIGHT RECORDER"));
+    let _ = app.feed_input(b"\x1bq");
+    let _ = app.feed_input(b"m");
+    assert_eq!(app.input_text(), "+tv/1 mine metals at=G71:7 go");
+}

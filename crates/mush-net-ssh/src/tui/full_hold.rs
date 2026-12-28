@@ -46,7 +46,7 @@ pub fn amount(qty: i64, unit: &str) -> String {
     let name = unit_name(unit);
     let ending = match name.as_str() {
         _ if qty == 1 => "",
-        "crew-day" | "canister" | "round" => "s",
+        "crew-day" | "case" | "canister" | "round" => "s",
         "box" => "es",
         _ => "",
     };
