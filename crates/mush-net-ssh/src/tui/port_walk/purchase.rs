@@ -87,11 +87,14 @@ impl PortWalkState {
     /// Whether the open board reads its next page by itself. The rows behind a changed page do not count, and those of
     /// another shop than the open one do not either.
     pub(super) fn reads_on(&self) -> bool {
-        let asks = self.asks.iter().map(|ask| (ask.listing_id, &ask.shop));
-        let rows = asks.chain(self.bids.iter().map(|bid| (bid.listing_id, &bid.shop)));
-        let ids = rows
-            .filter(|(_, shop)| self.is_shown(shop.as_ref()))
-            .map(|(id, _)| id);
+        let asks = self
+            .asks
+            .iter()
+            .filter(|ask| self.is_shown(ask.shop.as_ref()));
+        let bids = self.bids.iter().filter(|bid| self.is_shown_bid(bid));
+        let ids = asks
+            .map(|ask| ask.listing_id)
+            .chain(bids.map(|bid| bid.listing_id));
         self.trade_next_after
             .map(listing_id)
             .is_some_and(|next| ids.filter(|&id| id >= next).count() < BOARD_READS)
@@ -131,6 +134,12 @@ impl PortWalkState {
             .iter()
             .map(|lot| lot.good_id.as_str())
             .collect();
+        let folded: HashSet<i64> = self
+            .bids
+            .iter()
+            .filter(|bid| !self.is_shown_bid(bid))
+            .map(|bid| bid.listing_id)
+            .collect();
         self.bids.sort_by_key(|b| {
             let sells = b.funded != Some(false) && aboard.contains(b.good_id.as_str());
             let place = match (asked(&b.good_id, &b.good_name, true), sells) {
@@ -138,7 +147,7 @@ impl PortWalkState {
                 (false, true) => 1,
                 (false, false) => 2,
             };
-            (!is_shown(&b.shop), place)
+            (folded.contains(&b.listing_id), place)
         });
         let row = picked.and_then(|id| match self.trade_subtab {
             0 => self.asks.iter().position(|ask| ask.listing_id == id),
@@ -251,8 +260,12 @@ impl PortWalkState {
         ));
     }
 
-    /// Sells into the picked bid.
+    /// Sells into the picked bid, or opens the shop of the row that stands for its bids.
     pub(super) fn execute_trade_sell(&mut self, out: &mut WalkKeyOutcome) {
+        if let Some(shop) = self.picked_fold() {
+            self.open_shop(shop);
+            return;
+        }
         let Some(bid) = self.shown_bids().get(self.cursor_row).cloned() else {
             return;
         };

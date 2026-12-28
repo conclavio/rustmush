@@ -16,6 +16,8 @@ pub(super) struct Shop {
     keeper_name: String,
     /// The entry and the name of each room. The first is the keeper's.
     rooms: Vec<(String, String)>,
+    /// Its list stands apart: of its bids the whole port has only those for what lies in the hold.
+    own_list: bool,
 }
 
 impl Shop {
@@ -30,6 +32,7 @@ impl Shop {
             rooms: rooms
                 .map(|room| (text(room, "room_entry"), text(room, "room_name")))
                 .collect(),
+            own_list: raw["own_list"] == true,
         })
     }
 
@@ -55,9 +58,57 @@ impl PortWalkState {
         self.shops.iter().find(|shop| Some(shop.id.as_str()) == id)
     }
 
-    /// Whether the open shop deals in a row of the board.
+    /// Whether the open shop deals in a row of the board. For a bid see [`Self::is_shown_bid`].
     pub(super) fn is_shown(&self, shop: Option<&String>) -> bool {
         self.shop.is_none() || self.shop.as_ref() == shop
+    }
+
+    /// Whether the board shows this bid as a row: of a shop whose list stands apart, the whole port shows only the
+    /// bids for what lies in the hold.
+    pub(super) fn is_shown_bid(&self, bid: &BidRow) -> bool {
+        let is_folded = self.shop.is_none()
+            && self
+                .shop_named(bid.shop.as_deref())
+                .is_some_and(|shop| shop.own_list)
+            && !self.cargo_lots.iter().any(|lot| lot.good_id == bid.good_id);
+        self.is_shown(bid.shop.as_ref()) && !is_folded
+    }
+
+    /// The shops with bids that the whole port does not show, each with how many. A row stands for them, behind the
+    /// bids.
+    pub(super) fn folded_shops(&self) -> Vec<(&Shop, usize)> {
+        let count = |shop: &Shop| {
+            let theirs = |bid: &&BidRow| bid.shop.as_ref() == Some(&shop.id);
+            let folded = self.bids.iter().filter(theirs);
+            folded.filter(|bid| !self.is_shown_bid(bid)).count()
+        };
+        let shops = self.shops.iter().filter(|_| self.shop.is_none());
+        shops
+            .map(|shop| (shop, count(shop)))
+            .filter(|(_, count)| *count > 0)
+            .collect()
+    }
+
+    /// The shop of the row that stands for its bids, when the cursor is on one.
+    pub(super) fn picked_fold(&self) -> Option<String> {
+        let at = self.cursor_row.checked_sub(self.shown_bids().len())?;
+        let folded = (self.trade_subtab == 1).then(|| self.folded_shops())?;
+        folded.get(at).map(|(shop, _)| shop.id.clone())
+    }
+
+    /// `Minerals and finds: 22 bids at the Registry & Co-op Desk  (Enter: open)`, or `20 more bids` with some shown.
+    pub(super) fn fold_line(&self, shop: &Shop, count: usize) -> String {
+        let is_more = self
+            .shown_bids()
+            .iter()
+            .any(|bid| bid.shop.as_ref() == Some(&shop.id));
+        let more = if is_more { " more" } else { "" };
+        let bids = if count == 1 { "bid" } else { "bids" };
+        let place = match shop.rooms.first() {
+            Some((_, room)) if !room.is_empty() => format!(" at the {room}"),
+            _ => String::new(),
+        };
+        format!("{}: {count}{more} {bids}{place}  (Enter: open)", shop.name)
     }
 
     /// The asks of the open shop, which stand first among all: see [`Self::sort_trade_listings`].
@@ -67,7 +118,7 @@ impl PortWalkState {
     }
 
     pub(super) fn shown_bids(&self) -> &[BidRow] {
-        let shown = |bid: &BidRow| self.is_shown(bid.shop.as_ref());
+        let shown = |bid: &BidRow| self.is_shown_bid(bid);
         &self.bids[..self.bids.partition_point(shown)]
     }
 
@@ -161,14 +212,21 @@ impl PortWalkState {
     /// Puts the cursor on a row of the whole board, and opens its shop when another one is open.
     pub(super) fn show_row(&mut self, tab: usize, at: usize) {
         let row = match tab {
-            0 => self.asks.get(at).map(|ask| (ask.listing_id, &ask.shop)),
-            _ => self.bids.get(at).map(|bid| (bid.listing_id, &bid.shop)),
+            0 => self
+                .asks
+                .get(at)
+                .map(|ask| (ask.listing_id, &ask.shop, self.is_shown(ask.shop.as_ref()))),
+            _ => self
+                .bids
+                .get(at)
+                .map(|bid| (bid.listing_id, &bid.shop, self.is_shown_bid(bid))),
         };
-        let Some((id, shop)) = row.map(|(id, shop)| (id, shop.clone())) else {
+        let Some((id, shop, is_shown)) = row.map(|(id, shop, shown)| (id, shop.clone(), shown))
+        else {
             return;
         };
         self.trade_subtab = tab;
-        if !self.is_shown(shop.as_ref()) {
+        if !is_shown {
             self.set_shop(shop);
         }
         let at = match tab {
@@ -187,7 +245,10 @@ impl PortWalkState {
     fn picked_shop(&self) -> Option<String> {
         match self.trade_subtab {
             0 => self.asks.get(self.cursor_row)?.shop.clone(),
-            1 => self.bids.get(self.cursor_row)?.shop.clone(),
+            1 => match self.shown_bids().get(self.cursor_row) {
+                Some(bid) => bid.shop.clone(),
+                None => self.picked_fold(),
+            },
             _ => None,
         }
     }

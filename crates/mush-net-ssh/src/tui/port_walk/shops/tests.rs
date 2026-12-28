@@ -178,6 +178,59 @@ fn no_key_trades_a_row_that_the_open_shop_does_not_show() {
     }
 }
 
+/// **The whole port stays short**: of the shop whose list stands apart it has the bids for what lies in the hold, and one
+/// row for the others, which opens the shop. There every bid stands, those for the hold first.
+#[test]
+fn the_bids_of_a_list_apart_are_one_row_of_the_whole_port() {
+    let mut frame = frame(&[
+        row(9, "bid", "metal_ore", Some("metals")),
+        row(8, "bid", "rust_cake_ore", Some("assay")),
+        row(7, "bid", "star_iron_ore", Some("assay")),
+        row(6, "bid", "smelling_salt_ore", Some("assay")),
+        row(5, "bid", "ice_ore", Some("ice")),
+    ]);
+    let hold = |frame: &mut Value, good: &str| {
+        frame["ship"]["stowage"]["items"][0]["good"] = good.into();
+    };
+    hold(&mut frame, "metals");
+    let mut st = at(EXCHANGE, &frame);
+    open(&mut st);
+    let _ = press(&mut st, Key::Right);
+    assert_eq!(ids(&st).1, [9, 5]);
+    let line = "Minerals and finds: 3 bids at the Registry & Co-op Desk  (Enter: open)";
+    says(&st, &["[1/2]", line]);
+    // Neither key of the row sells anything.
+    for key in [Key::Enter, Key::Char('o')] {
+        for _ in 0..4 {
+            let _ = press(&mut st, Key::Down);
+        }
+        says(&st, &[&format!("> {line}"), "(o: Minerals and finds)"]);
+        assert!(press(&mut st, key).commands.is_empty());
+        assert_eq!(st.shop.as_deref(), Some("assay"));
+        assert_eq!(ids(&st).1, [8, 7, 6]);
+        assert!(!drawn(&st).contains("3 bids at"));
+        st.set_shop(None);
+    }
+
+    hold(&mut frame, "smelling_salt_ore");
+    let _ = st.observe_port_trade(&frame, Instant::now());
+    assert_eq!(ids(&st).1, [6, 9, 5]);
+    says(
+        &st,
+        &[
+            "/3]",
+            "Minerals and finds: 2 more bids at the Registry & Co-op Desk",
+        ],
+    );
+    st.set_shop(Some("assay".into()));
+    assert_eq!(ids(&st).1, [6, 8, 7], "what is aboard stands first");
+
+    // Without a ship there is no hold, and nothing of it stays on the board.
+    st.set_shop(None);
+    st.reset_stowage();
+    assert_eq!(ids(&st).1, [9, 5]);
+}
+
 #[test]
 fn a_general_opener_goes_by_the_quest_and_then_by_the_room() {
     let shop = |room: &str, needs: Vec<QuestTradeNeed>| {
