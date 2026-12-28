@@ -173,9 +173,68 @@ fn a_draft_is_not_short_for_its_hour() {
     let said = order(&mut rig, pilot, "check depart stickney");
     assert!(said.contains("cannot leave for Stickney Yards"), "{said}");
     let (mut rig, pilot, _) = ready(1, 60);
-    let said = order(&mut rig, pilot, "check depart stickney arrive=+5h");
+    let said = order(&mut rig, pilot, "check depart stickney fuel=1");
     assert!(
         said.contains("1 t is too little for Stickney Yards"),
         "{said}"
     );
+}
+
+/// **With an almost empty tank a named hour is worked out for a ship that is filled** (C1): the draft says
+/// what she lacks for it and which line buys it, and the money for it is kept back from other buys.
+#[test]
+fn an_empty_tank_lacks_what_the_hour_takes() {
+    let (mut rig, pilot, row) = ready(1, 60);
+    let bare = order(&mut rig, pilot, "check depart stickney");
+    let late = order(&mut rig, pilot, "check depart stickney arrive=+8h");
+    let lacks = |said: &str| {
+        let (_, rest) = said.split_once("she lacks ").expect(said);
+        let tonnes = rest.split_whitespace().next().expect(said);
+        tonnes.parse::<u64>().expect(said)
+    };
+    assert!((2..lacks(&bare)).contains(&lacks(&late)), "{bare}\n{late}");
+    assert!(
+        late.contains(
+            "This buys it first: +ship/order file buy propellant fill; depart stickney arrive=+8h"
+        ),
+        "{late}"
+    );
+
+    let hull = ObjId(row.hull);
+    let mut affords = |line: &str| {
+        let _ = order(&mut rig, pilot, line);
+        let plan = run(&mut rig.tw, pilot, "+ship/plan");
+        let _ = order(&mut rig, pilot, "clear");
+        let told = plan
+            .lines()
+            .find(|l| l.starts_with("Affordable at this board"));
+        let told = told.unwrap_or_else(|| panic!("{plan}"));
+        let (_, rest) = told.split_once("reaction mass ").expect(told);
+        let tonnes = rest.split_whitespace().next().expect(told);
+        tonnes.parse::<u64>().expect(told)
+    };
+    let nothing_kept = affords("depart stickney fuel=1");
+    let kept = nothing_kept - affords("depart stickney arrive=+8h");
+    assert!(kept.abs_diff(lacks(&late)) <= 1, "{kept}: {late}");
+    assert_eq!(voyage(&rig.tw, hull).and_then(|v| v.pending), None);
+}
+
+/// **With a full hold she sails for every hour about the soonest** (C1): the `fill` before the departure settles there too.
+#[test]
+fn a_fill_buys_for_an_hour_just_before_the_soonest() {
+    let bought = |minutes: i64| {
+        let (mut rig, pilot, row) = ready(5, 60);
+        let hull = ObjId(row.hull);
+        let hold = hold_vault(&rig.tw, &row);
+        seed_pool(&mut rig, hold, "metals", 100, LotId(972));
+        let _ = order(&mut rig, pilot, "buy propellant fill");
+        let _ = order(&mut rig, pilot, &format!("depart luna arrive=+{minutes}m"));
+        sails(&mut rig, hull, 2)
+    };
+    // One minute is a minute of the soonest flight.
+    let soonest = bought(60).total_s / 24 / 60;
+    for minutes in soonest - 3..=soonest + 2 {
+        let plan = bought(minutes);
+        assert!(plan.burn_t > 5, "{minutes}: {plan:?}");
+    }
 }

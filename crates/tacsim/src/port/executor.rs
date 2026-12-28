@@ -1303,10 +1303,11 @@ pub(crate) fn next_depart_targets(
     let held = held_for_hauls(w, orders.hull, &stores.propellant);
     // Doc 54 unit DP.2: where the hour gives way she may spend what she will have then: a full tank or
     // locker when a `fill` stands before the departure, else what is aboard and what the orders buy.
-    let aimed = aim.asked(w, due.max(w.now())).map(|asked| {
+    let asked = aim.asked(w, due.max(w.now()));
+    let spend_of = |asked: AskedPassage, filled: bool| {
         let will_have = |good: &CanonicalId, bought: u64| match cover_from(orders, from, good) {
-            Cover::Fill => limit_of(planner.goods, readings, good),
-            Cover::Units(_) => aboard_good(readings, good).saturating_add(bought),
+            Cover::Units(_) if !filled => aboard_good(readings, good).saturating_add(bought),
+            Cover::Fill | Cover::Units(_) => limit_of(planner.goods, readings, good),
         };
         let tank = will_have(&stores.propellant, bought.0).saturating_sub(held);
         let spend = Spend {
@@ -1314,7 +1315,7 @@ pub(crate) fn next_depart_targets(
             crew_days: will_have(&stores.provisions, bought.1),
         };
         (asked, spend)
-    });
+    };
     // A departure for a site holds back the leg home as well (doc 20 cut SM.2, decision 7;
     // `SITE_TANK_SHORT`, `SITE_STORES_SHORT`), so a `fill` before one is sized for both. Doc 50b
     // item 1: so does a departure for a port that sells no reaction mass or no provisions (Isidis),
@@ -1346,24 +1347,34 @@ pub(crate) fn next_depart_targets(
             crate::port::chart::PLAN_WINDOW_DAYS,
         )
     };
-    let targets = passage_targets(
-        planner.goods,
-        readings,
-        (&cargo, 0),
-        (bought, held),
-        (occupants.max(1), planner.spec.allowance_kg),
-        |payload| {
-            planner.plan(
-                &routes,
-                payload,
-                occupants.max(1),
-                depart_ic,
-                &options,
-                aimed,
-            )
-        },
-        home_routes.is_some().then_some(&home),
-    )
+    let sized = |filled: bool| {
+        let aimed = asked.map(|asked| spend_of(asked, filled));
+        passage_targets(
+            planner.goods,
+            readings,
+            (&cargo, 0),
+            (bought, held),
+            (occupants.max(1), planner.spec.allowance_kg),
+            |payload| {
+                planner.plan(
+                    &routes,
+                    payload,
+                    occupants.max(1),
+                    depart_ic,
+                    &options,
+                    aimed,
+                )
+            },
+            home_routes.is_some().then_some(&home),
+        )
+    };
+    let targets = match sized(false) {
+        // Nothing flies on that: what she lacks, and the money for it, are of a ship that is filled.
+        Err(FillError::Plan(PlanError::FuelTooLittle { .. } | PlanError::StoresTooFew { .. })) => {
+            sized(true)
+        }
+        sized => sized,
+    }
     .map_err(|e| TargetError::Fill(e, port.clone()))?;
     Ok(Some(DepartTargets {
         to: to.clone(),
