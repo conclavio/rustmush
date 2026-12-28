@@ -117,6 +117,10 @@
             {
               "at": "/entries/npc.wen/def/profile/persona",
               "value": " Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.zabala_quinn/def/profile/persona",
+              "value": "level, exact, unhurried. Was a loader on a convoy escort and has counted rounds since; trusts a number that she has counted twice. Takes a mount apart while she talks, and asks what a captain expects to meet before she says a price. Does not brag about her goods and does not like people who do. Keeps a spare seal."
             }
           ]
         },

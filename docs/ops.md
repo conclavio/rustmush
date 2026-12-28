@@ -1879,6 +1879,25 @@ Plan and apply both, in this order:
 The good and its works recipe come with the server and need no apply. Until the lane is
 taken no port sells a canister, so a ship's spent decoys wait for one from a works.
 
+The cast of Ceres is at version 2 since the port shops (PT12): it has one more person, the armorer
+Ines Zabala-Quinn, at the counter of the Dockmaster's Office. The shops themselves come with the server
+and need no apply (`crates/tacsim/content/market/shops.json`). Until staff apply the cast, the shop of
+arms and parts has no keeper, Dov Akintola signs for its rounds as before, and no client shows the armorer.
+
+1. Note what `@econ/census`, `@industry/census` and `@tacsim/port status` say.
+2. `@atlas/pack plan tacsim.cast.ceres_freeport`. It must create one entry, `npc.zabala_quinn`, and
+   change and retire none.
+3. `@atlas/pack apply <fingerprint>`.
+4. Look into the Dockmaster's Office. The armorer stands there, and `+market/list shop=arms` lists their
+   rows.
+5. Read the three reports again. The apply moves no money, no stock and no listing, so the money drift is
+   zero, the balance of matter is the same, and the port has no new line that is not ready.
+
+**Never retire `tacsim.cast.ceres_freeport` to undo this**: that takes every person out of Ceres, among them
+those who sign for its houses. To take out the armorer alone, use `@destroy` on them by number. The shop
+stays open without a keeper, and Dov Akintola signs again. Going back to an older server needs no
+content step: it knows no shops, and leaves the cast and the armorer as they are.
+
 Do not deploy a build of main that has CL.13 (b44a8274d) and lacks CL.13b. Its bay records
 name no good for a decoy rearm, and a build with CL.13b cannot read such a record: the ship
 is held until staff repair it. No deployed world ran one by 2026-12-24.

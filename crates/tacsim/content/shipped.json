@@ -143,7 +143,7 @@
     "atlas/region.voltaire_anchorage.json": {"version":1,"digest":"98d9ceae7850a31f2124473952790cdfe526ee1f3ef65e060aff34870cc637f9"},
     "atlas/winter_valley.json": {"version":1,"digest":"9fa52657db62ee87412d452755fb7429a1cbed85565346a43d10575c9d530a5f"},
     "cast/aitken_highport.json": {"version":1,"digest":"cc318ebde7406b45165e13b17d863d8888c7733582f404ab14a8b2938e196289"},
-    "cast/ceres_freeport.json": {"version":1,"digest":"a8b6e6eb2be51700f2ca6a8c89482a9e125d6ce54be8c92ec9356bf9acebbe00"},
+    "cast/ceres_freeport.json": {"version":2,"digest":"7b3fedd1125ac8beb2b3d1b8ff3b50b7c61683a73830d95969284ed6551768e2","retired":[{"version":1,"digest":"a8b6e6eb2be51700f2ca6a8c89482a9e125d6ce54be8c92ec9356bf9acebbe00"}]},
     "cast/isidis_concession.json": {"version":1,"digest":"10acd6c5c5435f80ad2018307e80b5d848d6925fe643a6432d906b34adb54495"},
     "cast/ligeia_terminal.json": {"version":1,"digest":"bfc5d5b7d436150bd1276a29f62e63e63d9a43221196441d4cc3f016dd060a25"},
     "cast/stickney_yards.json": {"version":2,"digest":"74ee94ddf6167f69435a05908cba4797e5e9784b4c4e2aa80f23c197a083630d","retired":[{"version":1,"digest":"6ec16c00e8ae9d8e38c27b869880501b7e3ef2426a21392423eb1eed0137b1ce"}]},
