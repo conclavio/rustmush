@@ -90,7 +90,7 @@ namespace TacSim.World
         public readonly string Yes;
         /// <summary>
         /// The button that takes the next core names its risk. With no clear sign that core can be a last one of 1 t, which nothing
-        /// crushes, so the number is that of full cores, as in the sentence of the server.
+        /// crushes, so the number is the most it can be. The sentence of the server beside it speaks of full cores.
         /// </summary>
         public readonly string Label;
 
@@ -99,7 +99,7 @@ namespace TacSim.World
             Text = ask.Str("text", string.Empty);
             Yes = ask.Str("yes", string.Empty);
             int risk = ask.Int("crush_pct", 0);
-            Label = risk == 0 ? "GO DEEPER" : $"GO DEEPER · {risk}%{(ask.Str("sign") == "none" ? " OF FULL CORES" : string.Empty)}";
+            Label = risk == 0 ? "GO DEEPER" : $"GO DEEPER · {(ask.Str("sign") == "none" ? "UP TO " : string.Empty)}{risk}%";
         }
 
         internal static TacSimCoreAsk Read(JsonNode ask) => ask.IsObject ? new TacSimCoreAsk(ask) : null;

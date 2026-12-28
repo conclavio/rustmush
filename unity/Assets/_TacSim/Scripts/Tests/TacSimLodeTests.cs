@@ -94,12 +94,46 @@ namespace TacSim.Tests
             }
             Assert.AreEqual("GO DEEPER · 82%", Says("richer", 82));
             // With no clear sign it can be a last core of 1 t, which nothing crushes.
-            Assert.AreEqual("GO DEEPER · 82% OF FULL CORES", Says("none", 82));
+            Assert.AreEqual("GO DEEPER · UP TO 82%", Says("none", 82));
             Assert.AreEqual("GO DEEPER", Says("none", 0));
-            // The longest label breaks into lines, and only smaller letters let all of them stand on the button.
+        }
+
+        [Test]
+        public void TheLongestWordsOfTheDrillStandWholeOnItsButton_WithTheLettersOfTheClientAt150Percent()
+        {
+            OnTheGround();
+            var map = Echoes();
+            map["site"]["rigs"][0]["ask"]["sign"] = JsonNode.FromString("none");
+            Maps(map);
             var words = Ground.GetComponentsInChildren<Button>(true).Single(button => button.gameObject.name == "Btn_CORE / DRILL").GetComponentInChildren<Text>();
-            Assert.IsTrue(words.resizeTextForBestFit);
-            Assert.AreEqual((7, 12), (words.resizeTextMinSize, words.resizeTextMaxSize));
+            var bar = (RectTransform)words.transform.parent.parent;
+            var row = bar.GetComponent<HorizontalLayoutGroup>();
+            // The pill at the left takes its width first. It and the buttons share the rest of the row, also with the way home in it.
+            var pill = bar.GetComponentInChildren<LayoutElement>(true);
+            float rest = 1280f + bar.offsetMax.x - bar.offsetMin.x - row.padding.left - row.padding.right - row.spacing * (bar.childCount - 1) - pill.preferredWidth;
+            float high = bar.offsetMax.y - bar.offsetMin.y - row.padding.top - row.padding.bottom;
+            var label = words.rectTransform;
+            var room = new Vector2(rest / bar.childCount + label.offsetMax.x - label.offsetMin.x, high + label.offsetMax.y - label.offsetMin.y);
+
+            // The bold letters of the client's font, in thousandths of their size. A line is 1.15 high.
+            int Wide(char letter) => "GO".IndexOf(letter) >= 0 ? 778 : "CDRU".IndexOf(letter) >= 0 ? 722 : "EPS".IndexOf(letter) >= 0 ? 667 : "FLT".IndexOf(letter) >= 0 ? 611
+                : char.IsDigit(letter) ? 556 : letter == '%' ? 889 : letter == '·' ? 333 : letter == ' ' ? 278 : throw new ArgumentException(letter.ToString());
+            Vector2 Measure(string text, int size, float width)
+            {
+                float Length(string part) => part.Sum(Wide) * size / 1000f;
+                if (width <= 0f) return new Vector2(Length(text), size * 1.15f);
+                int lines = 1;
+                float at = 0f;
+                foreach (string word in text.Split(' '))
+                {
+                    if (at > 0f && at + Length(word) > width) { lines++; at = 0f; }
+                    at += Length(word + " ");
+                }
+                return new Vector2(width, lines * size * 1.15f);
+            }
+            Assert.AreEqual("GO DEEPER · UP TO 82%", words.text);
+            int given = TacSimButtonWords.SizeFor(words.text, words.fontSize, room, Measure);
+            Assert.LessOrEqual(Measure(words.text, given, room.x).y, room.y, $"letters of {given}, {room.x} wide");
         }
 
         [Test]
