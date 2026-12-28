@@ -8,6 +8,7 @@ use super::super::port_feeds::PortSections;
 use super::super::quests::{infer_station_port_from_room_entry, normalize_good_slug};
 use super::super::trade_desk::{StowageItemDetail, normalize_good_code};
 use super::super::voyage_strip::BerthState;
+use super::hold_sale::{HoldSale, Sale};
 use super::*;
 
 /// How many listings the board reads by itself while it is open. More come with a press.
@@ -38,6 +39,25 @@ fn sale_port(need: &QuestTradeNeed) -> Option<&'static str> {
     port.filter(|_| need.wants_sell)
 }
 
+fn is_part(item: &StowageItemDetail) -> bool {
+    item.good.contains("tacsim.part.")
+}
+
+/// What one sale into `bid` takes of a row, and the word for it: its loose units, or one part, for the server refuses
+/// `=all` of two or more.
+fn one_sale(item: &StowageItemDetail, bid: &BidHere) -> (i64, &'static str) {
+    if is_part(item) {
+        (1, "1")
+    } else {
+        (item.movable_qty.min(bid.qty), "all")
+    }
+}
+
+/// Whether some of `qty` may not sell: a port house buys no worn part, and its bid says only that one of them is sound.
+fn may_be_worn(item: &StowageItemDetail, qty: i64) -> bool {
+    is_part(item) && qty > 1
+}
+
 impl PortWalkState {
     /// Whether the player looks at the asks or the bids.
     pub(super) fn board_open(&self) -> bool {
@@ -47,22 +67,30 @@ impl PortWalkState {
     /// The board as it opens: on the asks, or on the quest's bid when only its sale at this port is left.
     pub(super) fn show_board(&mut self) {
         self.show_whole_board();
+        self.show_first_shop();
         self.show_quest_bid();
     }
 
-    /// The asks, with no filter. The tab that a key of another drawer picked is not kept.
+    /// The asks of the whole port, with no filter. The tab that a key of another drawer picked is not kept.
     pub(super) fn show_whole_board(&mut self) {
         self.trade_subtab = 0;
         self.trade_filter = super::super::trade_desk::TradeFilterKind::All;
         self.inv_category = super::super::trade_desk::InventoryCategoryFilter::All;
         self.locker_pane_right = false;
         self.cursor_row = 0;
+        self.quest_bid_due = false;
+        self.shop_due = false;
+        self.set_shop(None);
     }
 
-    /// Whether the open board reads its next page by itself. The rows behind a changed page do not count.
+    /// Whether the open board reads its next page by itself. The rows behind a changed page do not count, and those of
+    /// another shop than the open one do not either.
     pub(super) fn reads_on(&self) -> bool {
-        let asks = self.asks.iter().map(|ask| ask.listing_id);
-        let ids = asks.chain(self.bids.iter().map(|bid| bid.listing_id));
+        let asks = self.asks.iter().map(|ask| (ask.listing_id, &ask.shop));
+        let rows = asks.chain(self.bids.iter().map(|bid| (bid.listing_id, &bid.shop)));
+        let ids = rows
+            .filter(|(_, shop)| self.is_shown(shop.as_ref()))
+            .map(|(id, _)| id);
         self.trade_next_after
             .map(listing_id)
             .is_some_and(|next| ids.filter(|&id| id >= next).count() < BOARD_READS)
@@ -71,22 +99,32 @@ impl PortWalkState {
     /// The listing that the cursor stands on.
     pub(super) fn picked_listing(&self) -> Option<i64> {
         match self.trade_subtab {
-            0 => self.asks.get(self.cursor_row).map(|ask| ask.listing_id),
-            1 => self.bids.get(self.cursor_row).map(|bid| bid.listing_id),
+            0 => self
+                .shown_asks()
+                .get(self.cursor_row)
+                .map(|ask| ask.listing_id),
+            1 => self
+                .shown_bids()
+                .get(self.cursor_row)
+                .map(|bid| bid.listing_id),
             _ => None,
         }
     }
 
-    /// Puts the quest's row at the top of each list, and behind it the bids for what lies in the hold. The cursor stays
-    /// on `picked`, or the next key would trade another listing.
+    /// Puts the rows of the open shop at the top of each list, first of them the quest's, and behind it the bids for what
+    /// lies in the hold. The cursor stays on `picked`, or the next key would trade another listing.
     pub(super) fn sort_trade_listings(&mut self, picked: Option<i64>) {
         let need = self.effective_quest_trade_need();
         let asked = |id: &str, name: &str, is_bid: bool| {
             need.as_ref()
                 .is_some_and(|need| need.matches_listing(id, name, is_bid))
         };
-        self.asks
-            .sort_by_key(|a| !asked(&a.good_id, &a.good_name, false));
+        let open = self.shop.clone();
+        let is_shown = |shop: &Option<String>| open.is_none() || open == *shop;
+        self.asks.sort_by_key(|a| {
+            let is_quests = asked(&a.good_id, &a.good_name, false);
+            (!is_shown(&a.shop), !is_quests)
+        });
         let aboard: HashSet<&str> = self
             .cargo_lots
             .iter()
@@ -94,11 +132,12 @@ impl PortWalkState {
             .collect();
         self.bids.sort_by_key(|b| {
             let sells = b.funded != Some(false) && aboard.contains(b.good_id.as_str());
-            match (asked(&b.good_id, &b.good_name, true), sells) {
+            let place = match (asked(&b.good_id, &b.good_name, true), sells) {
                 (true, _) => 0,
                 (false, true) => 1,
                 (false, false) => 2,
-            }
+            };
+            (!is_shown(&b.shop), place)
         });
         let row = picked.and_then(|id| match self.trade_subtab {
             0 => self.asks.iter().position(|ask| ask.listing_id == id),
@@ -127,10 +166,10 @@ impl PortWalkState {
         let Some((item, bid)) = self.held_bid() else {
             return;
         };
-        // Parts sell one at a time: the server refuses `=all` of two or more.
-        let is_part = item.good.contains("tacsim.part.");
-        let word = if is_part { "1" } else { "all" };
-        let sold = if is_part { 1 } else { item.qty.min(bid.qty) };
+        if self.is_selling_hold() {
+            return;
+        }
+        let (sold, word) = one_sale(&item, &bid);
         out.commands
             .push(format!("+market/sell {}={word}", bid.listing));
         out.refresh_trade = true;
@@ -140,6 +179,204 @@ impl PortWalkState {
             item.label,
             bid.listing
         ));
+    }
+
+    /// Asks for the price of the picked ask, on the second press.
+    pub(super) fn execute_trade_buy(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
+        let Some(ask) = self.shown_asks().get(self.cursor_row).cloned() else {
+            return;
+        };
+        let (Some(stock), Some(price)) = (ask.quantity, ask.unit_price_minor) else {
+            self.push_drawer_log(format!(
+                "[BUY] The server did not say the price or the stock of #{}.",
+                ask.listing_id
+            ));
+            return;
+        };
+        if stock <= 0 {
+            self.push_drawer_log(format!("[BUY] #{} has no available stock.", ask.listing_id));
+            return;
+        }
+        let preset = self.active_trade_qty_setting();
+        let want_qty = if preset == 0 {
+            let Some(max_fit) = self.max_fit_for_ask(&ask) else {
+                self.push_drawer_log(
+                    "[BUY] Hold stowage unavailable; press r to refresh before using Max Fit."
+                        .to_string(),
+                );
+                return;
+            };
+            if ask.sold_whole {
+                stock
+            } else {
+                max_fit.max(1)
+            }
+        } else if ask.sold_whole {
+            stock
+        } else {
+            preset.min(stock)
+        };
+        if let Some(why) = self.purchase_of(&ask, want_qty).block() {
+            self.push_drawer_log(format!("[BUY] {why}."));
+            return;
+        }
+        let Some(authorized_total_minor) = price.checked_mul(want_qty) else {
+            self.push_drawer_log("[BUY] Quote total overflow; purchase halted.".to_string());
+            return;
+        };
+        // Canonical server syntax (`mush-market/src/commands.rs:700-711`): `+market/quote <id>=<qty>` (`C-20`).
+        let quote = format!("+market/quote {}={want_qty}", ask.listing_id);
+        let whole = if ask.sold_whole { "Sold whole: " } else { "" };
+        let total = format_credits(authorized_total_minor);
+        let terms = format!("{whole}{want_qty} x {} for {total}", ask.good_name);
+        if !self.confirms(&quote, &terms, spending::BOARD, now) {
+            return;
+        }
+        let prior_quote_ids = self.own_quotes.iter().map(|q| q.quote_id.clone()).collect();
+        self.pending_quote = Some(PendingQuote {
+            listing_id: ask.listing_id,
+            quantity: want_qty,
+            max_unit_price_minor: price,
+            authorized_total_minor,
+            prior_quote_ids,
+            created_at: now,
+        });
+        out.commands.push(quote);
+        out.refresh_trade = true;
+        self.push_drawer_log(format!(
+            "[QUOTE] Requesting {want_qty} x {} @ {}...",
+            ask.good_name,
+            format_credits(price)
+        ));
+    }
+
+    /// Sells into the picked bid.
+    pub(super) fn execute_trade_sell(&mut self, out: &mut WalkKeyOutcome) {
+        let Some(bid) = self.shown_bids().get(self.cursor_row).cloned() else {
+            return;
+        };
+        let Some(wanted) = bid.quantity_wanted else {
+            self.push_drawer_log(format!(
+                "[SELL] The server did not say how much #{} takes.",
+                bid.listing_id
+            ));
+            return;
+        };
+        if bid.funded == Some(false) || wanted <= 0 {
+            self.push_drawer_log(format!(
+                "[SELL] Bid #{} is not buying right now: the buyer cannot pay, or takes no more.",
+                bid.listing_id
+            ));
+            return;
+        }
+        if !self.stowage_loaded {
+            self.push_drawer_log(
+                "[SELL] Hold stowage unavailable; press r to refresh before selling.".to_string(),
+            );
+            return;
+        }
+        let held = self
+            .cargo_lots
+            .iter()
+            .filter(|c| c.good_id == bid.good_id)
+            .map(|c| c.quantity)
+            .sum::<i64>();
+        if held <= 0 {
+            self.push_drawer_log(format!("[SELL] Hold carries 0 units of {}.", bid.good_name));
+            return;
+        }
+        let preset = self.active_trade_qty_setting();
+        let sell_qty = if preset == 0 {
+            held.min(wanted)
+        } else {
+            preset.min(held).min(wanted)
+        };
+        if sell_qty <= 0 || self.is_selling_hold() {
+            return;
+        }
+        // Canonical server syntax (`mush-market/src/commands.rs:889-910`): `+market/sell <id>=<qty>` (`C-20`).
+        out.commands
+            .push(format!("+market/sell {}={sell_qty}", bid.listing_id));
+        out.refresh_trade = true;
+        self.push_drawer_log(format!(
+            "[SELL] Selling {sell_qty} x {} into bid #{}...",
+            bid.good_name, bid.listing_id
+        ));
+    }
+
+    /// Every lot of the hold that a funded bid of this port takes, in whatever shop, and how much of it.
+    fn sellable_lots(&self) -> Vec<(&StowageItemDetail, &BidHere, i64)> {
+        // The bid of the hold counts one part, and its row on the board all that it still buys.
+        let wanted = |bid: &BidHere| {
+            let row = self.bids.iter().find(|row| row.listing_id == bid.listing);
+            row.and_then(|row| row.quantity_wanted)
+        };
+        let sold = |item: &StowageItemDetail, bid: &BidHere| match wanted(bid) {
+            Some(wanted) if is_part(item) => item.qty.min(wanted.max(1)),
+            _ => one_sale(item, bid).0,
+        };
+        self.stowage_details
+            .iter()
+            .filter_map(|item| Some((item, item.bid_here.as_ref()?)))
+            .map(|(item, bid)| (item, bid, sold(item, bid)))
+            .filter(|(_, _, qty)| *qty > 0)
+            .collect()
+    }
+
+    /// `sell all 3 lots here for 4200.00 cr`, or `None` when nothing of the hold sells here.
+    pub(super) fn sells_here(&self) -> Option<String> {
+        let lots = self.sellable_lots();
+        let paid = |(_, bid, qty): &(_, &BidHere, i64)| bid.unit_price_minor.saturating_mul(*qty);
+        let up_to = if lots.iter().any(|(item, _, qty)| may_be_worn(item, *qty)) {
+            "up to "
+        } else {
+            ""
+        };
+        let total = up_to.to_owned() + &format_credits(lots.iter().map(paid).sum());
+        match lots.len() {
+            0 => None,
+            1 => Some(format!("sell the 1 lot that sells here for {total}")),
+            count => Some(format!("sell the {count} lots that sell here for {total}")),
+        }
+    }
+
+    /// The first press says the lots and the total, and the second one sells them all.
+    pub(super) fn sell_every_lot(&mut self, now: Instant) {
+        let Some(terms) = self.sells_here() else {
+            self.push_drawer_log("[SELL] Nothing in the hold sells here.".to_owned());
+            return;
+        };
+        let (mut sales, mut said) = (Vec::new(), Vec::new());
+        for (item, bid, qty) in self.sellable_lots() {
+            let sale = Sale {
+                good: item.good.clone(),
+                label: item.label.clone(),
+                listing: bid.listing,
+                command: format!("+market/sell {}={}", bid.listing, one_sale(item, bid).1),
+            };
+            let count = if is_part(item) { qty } else { 1 };
+            sales.extend((0..count).map(|_| sale.clone()));
+            let up_to = if may_be_worn(item, qty) { "up to " } else { "" };
+            said.push(format!(
+                "[SELL] {up_to}{} of {} for {up_to}{}",
+                amount(qty, &item.unit),
+                item.label,
+                format_credits(bid.unit_price_minor.saturating_mul(qty))
+            ));
+        }
+        let sends: Vec<_> = sales.iter().map(|sale| sale.command.as_str()).collect();
+        let sends = sends.join("\n");
+        let terms = format!("It will {terms}");
+        let is_armed = self.is_armed(&spending::press_of(&sends, &terms), now);
+        if !is_armed && !self.hold_sale.is_on() {
+            for lot in said {
+                self.push_drawer_log(lot);
+            }
+        }
+        // What this tab goes by is read with the hold. The board may not be on the screen.
+        if self.confirms(&sends, &terms, &["ship"], now) {
+            self.hold_sale = HoldSale::new(sales);
+        }
     }
 
     /// How many units of a good still fit: in the hold, the tank or the locker of stores. `None` when nobody has said.

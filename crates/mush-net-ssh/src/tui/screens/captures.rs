@@ -394,7 +394,11 @@ fn screens() -> Vec<Capture> {
 fn trade() -> Vec<Capture> {
     let silent = |it: &mut Stage| it.server.silent = true;
     let all = vec![
-        shot("trade-exchange", "strategic ore", |it| drawer(it, 0)),
+        // The tab opens on the shop with the quest's good, and `o` shows the whole port.
+        shot("trade-exchange", "strategic ore", |it| {
+            drawer(it, 0);
+            it.press(b"o");
+        }),
         shot("trade-exchange-loading", "(loading...)", |it| drawer(it, 0)).before(silent),
         shot(
             "trade-exchange-no-answer",
@@ -414,7 +418,7 @@ fn trade() -> Vec<Capture> {
         }),
         shot("trade-bids", "hold:0", |it| {
             drawer(it, 0);
-            it.press(b"l");
+            it.press(b"ol");
         }),
         shot("trade-other-ports", "Daily Bulletin Arbitrage", |it| {
             drawer(it, 0);
