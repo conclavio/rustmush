@@ -291,15 +291,6 @@ pub struct Watch {
     /// The same instant, real seconds.
     #[serde(default)]
     pub launch_wall: i64,
-    /// **How far behind her the escort set out**, IC seconds (below zero: ahead of her), where that is
-    /// more than [`together_ic`] and was still inside [`LAUNCH_GRACE_WALL_S`] of her launch: a skip
-    /// puts hours between two launches seconds apart. The two fly together at this distance.
-    #[serde(default, skip_serializing_if = "is_zero_i64")]
-    pub behind_ic: i64,
-    /// **What [`Self::journey_ic`] holds of the time that the escort lay docked** since her last
-    /// launch, IC seconds. It is taken out again if the escort sets out inside the grace.
-    #[serde(default, skip_serializing_if = "is_zero_i64")]
-    pub waited_ic: i64,
     /// Whether the protected hull lay docked at a port on the way at the last fire.
     #[serde(default)]
     pub between: bool,
@@ -591,10 +582,9 @@ impl FactProvider for EscortFactProvider {
 
 /// **Whether `escort` is near `protected` in space** (Q-48-46, provisional): `escort` is a
 /// space-capable ship hull, and both are in one bubble, or both on one passage (the same route,
-/// departed within [`together_ic`] of each other, or of the `behind_ic` that the escort set out
-/// behind or ahead of her ([`Watch::behind_ic`]), and neither held in a bubble the other is not in).
+/// departed within [`together_ic`], and neither held in a bubble the other is not in).
 #[must_use]
-pub fn near_in_space(w: &World, protected: ObjId, escort: ObjId, behind_ic: i64) -> bool {
+pub fn near_in_space(w: &World, protected: ObjId, escort: ObjId) -> bool {
     if crate::port::ship::hull_view(w, escort).is_none() {
         return false;
     }
@@ -612,62 +602,17 @@ pub fn near_in_space(w: &World, protected: ObjId, escort: ObjId, behind_ic: i64)
             return false;
         }
     }
-    gap_ic(w, protected, escort).is_some_and(|gap| (gap - behind_ic).abs() <= together_ic(w))
-}
-
-/// How long after `protected` the escort departed, IC seconds, if both fly one route.
-fn gap_ic(w: &World, protected: ObjId, escort: ObjId) -> Option<i64> {
-    let journeys = w.module_state::<mush_sim::JourneyBook>()?;
-    let (a, b) = (journeys.get(protected)?, journeys.get(escort)?);
-    (matches!(
-        b.state(),
-        mush_sim::JourneyState::Cruising | mush_sim::JourneyState::Arrived
-    ) && a.route() == b.route())
-    .then(|| b.departed().at - a.departed().at)
-}
-
-/// Note how far behind or ahead of the protected hull an escort set out ([`Watch::behind_ic`]), and
-/// take the wait for it out of the journey ([`Watch::waited_ic`]). One behind her had not set out at
-/// the last fire, so that fire is the one held to the grace. One ahead is judged as she launches.
-fn note_set_out(w: &World, job: &mut EscortJob, escort: ObjId) {
-    let (Journey::Passage { .. }, Some(watch)) = (&job.journey, job.watch.as_mut()) else {
-        return;
-    };
-    let Some(gap) = gap_ic(w, job.protected, escort) else {
-        return;
-    };
-    let in_grace = watch
-        .last_wall
-        .is_some_and(|last| last.saturating_sub(watch.launch_wall) <= LAUNCH_GRACE_WALL_S);
-    let launches = watch.last_wall == Some(watch.launch_wall);
-    let together = together_ic(w);
-    if (in_grace && gap > together)
-        || (launches && gap < -together && led_in_grace(w, job.protected, escort))
-    {
-        watch.behind_ic = gap;
-    }
-    if in_grace && (gap - watch.behind_ic).abs() <= together {
-        watch.journey_ic -= std::mem::take(&mut watch.waited_ic);
-    }
-}
-
-/// Whether an escort that is still under way set out at most [`LAUNCH_GRACE_WALL_S`] real seconds
-/// before `protected`. The timeline can give the real second of a departure in a skip too late, so
-/// the distance is held to what a skip makes of the grace as well.
-fn led_in_grace(w: &World, protected: ObjId, escort: ObjId) -> bool {
     let Some(journeys) = w.module_state::<mush_sim::JourneyBook>() else {
         return false;
     };
-    let (Some(hers), Some(its)) = (journeys.get(protected), journeys.get(escort)) else {
+    let (Some(a), Some(b)) = (journeys.get(protected), journeys.get(escort)) else {
         return false;
     };
-    let real = |journey: &mush_sim::CarrierJourney| w.world_timeline().real_at(journey.departed());
-    matches!(its.state(), mush_sim::JourneyState::Cruising)
-        && hers.departed().at - its.departed().at
-            <= LAUNCH_GRACE_WALL_S * mush_core::SKIP_IC_SECS_PER_STEP
-        && real(hers)
-            .zip(real(its))
-            .is_some_and(|(hers, its)| hers - its <= LAUNCH_GRACE_WALL_S)
+    matches!(
+        b.state(),
+        mush_sim::JourneyState::Cruising | mush_sim::JourneyState::Arrived
+    ) && a.route() == b.route()
+        && (a.departed().at - b.departed().at).abs() <= together_ic(w)
 }
 
 /// **Whether `escort` is near `protected` in a field**: both deployed in the one site.
@@ -803,13 +748,48 @@ fn journey_now(w: &World, job: &EscortJob) -> (bool, bool) {
     }
 }
 
+/// **An escort whose time runs**: her journey has begun and is not judged yet, or one of the two is
+/// [`setting_out`].
+pub(crate) fn under_way(w: &World) -> Option<&EscortJob> {
+    live_escorts(w).find(|job| match job.stage {
+        EscortStage::Watching => true,
+        EscortStage::Taken => journey_now(w, job).0 || setting_out(w, job),
+        EscortStage::Posted | EscortStage::Kept | EscortStage::Failed | EscortStage::Closed => {
+            false
+        }
+    })
+}
+
+/// Whether the protected hull or her escort has a departure from the port where she lies that the
+/// other can still join ([`together_ic`]). A cleared hull departs at the instant of the filing, though
+/// the port launches her some seconds later.
+fn setting_out(w: &World, job: &EscortJob) -> bool {
+    let Some(port) = super::docked_venue(w, job.protected) else {
+        return false;
+    };
+    let departure = |hull: ObjId| {
+        if let Some(pending) = crate::port::voyage::pending_of(w, hull) {
+            return Some((super::docked_venue(w, hull)?, pending.filed_ic));
+        }
+        let journey = w.module_state::<mush_sim::JourneyBook>()?.get(hull)?;
+        let from = journey.route().endpoints().0;
+        let (_, def) = crate::port::voyage::entry_of_host(w, from)
+            .filter(|_| journey.state().is_under_way())?;
+        let from = mush_market::MarketId::new(def.venue.as_str())?;
+        Some((from, journey.departed().at))
+    };
+    let joinable = w.world_ic_now().at.saturating_sub(together_ic(w));
+    [Some(job.protected), job.with]
+        .into_iter()
+        .flatten()
+        .filter_map(departure)
+        .any(|(from, at)| from == port && at >= joinable)
+}
+
 /// Whether the escort is near, by the journey's rule.
 fn near(w: &World, job: &EscortJob, escort: ObjId) -> bool {
     match &job.journey {
-        Journey::Passage { .. } => {
-            let behind_ic = job.watch.as_ref().map_or(0, |watch| watch.behind_ic);
-            near_in_space(w, job.protected, escort, behind_ic)
-        }
+        Journey::Passage { .. } => near_in_space(w, job.protected, escort),
         Journey::Field { site } => near_in_field(w, site, escort),
     }
 }
@@ -1135,20 +1115,21 @@ fn watch(ctx: &mut Ctx<'_>, job: &mut EscortJob, now: i64, live: bool) -> bool {
         if !running {
             return false;
         }
+        let initially_near = near(ctx.w, job, escort);
         job.stage = EscortStage::Watching;
         job.watch = Some(Watch {
             started_ic: now,
             last_ic: now,
+            journey_ic: 0,
+            near_ic: 0,
             launch_ic: now,
             launch_wall: wall,
+            between: false,
+            was_near: initially_near,
             last_wall: Some(wall),
-            ..Watch::default()
+            grace_wall_s: 0,
+            grace_ic: 0,
         });
-        note_set_out(ctx.w, job, escort);
-        let initially_near = near(ctx.w, job, escort);
-        if let Some(watch) = job.watch.as_mut() {
-            watch.was_near = initially_near;
-        }
         let line = TOLD_STARTED.replace("{job}", &job.job());
         tell_both(ctx, job, &line);
         return true;
@@ -1164,25 +1145,20 @@ fn watch(ctx: &mut Ctx<'_>, job: &mut EscortJob, now: i64, live: bool) -> bool {
         watch.between = true;
         return true;
     }
-    let relaunched = job.watch.as_ref().is_some_and(|watch| watch.between);
-    if relaunched && let Some(watch) = job.watch.as_mut() {
+    let actually_near = near(ctx.w, job, escort);
+    if let Some(watch) = job.watch.as_mut()
+        && watch.between
+    {
         watch.between = false;
         watch.launch_ic = now;
         watch.launch_wall = wall;
         watch.last_wall = Some(wall);
-        watch.behind_ic = 0;
-        watch.waited_ic = 0;
-    }
-    note_set_out(ctx.w, job, escort);
-    let actually_near = near(ctx.w, job, escort);
-    if relaunched && let Some(watch) = job.watch.as_mut() {
         // Require verified proximity on the new leg before linkdead grace applies to it.
         watch.was_near = actually_near;
     }
     let grace_started = raw_grace_started_wall(ctx.w, &job.journey, escort);
     let in_field = matches!(job.journey, Journey::Field { .. });
     let journey = job.journey.clone();
-    let docked = super::docked_venue(ctx.w, escort).is_some();
     let Some(watch) = job.watch.as_mut() else {
         return false;
     };
@@ -1190,9 +1166,6 @@ fn watch(ctx: &mut Ctx<'_>, job: &mut EscortJob, now: i64, live: bool) -> bool {
     let in_grace = advance_grace(&journey, watch, actually_near, grace_started, now, wall);
     let is_near = actually_near || in_grace;
     let dt = count(watch, now, is_near, in_field && ended);
-    if docked && !is_near {
-        watch.waited_ic = watch.waited_ic.saturating_add(dt);
-    }
     let permille = watch.permille();
     let grace_changed = prev_grace != (watch.was_near, watch.grace_wall_s, watch.grace_ic);
     let left_it = !ended && !in_grace && left_without_grace(ctx.w, job, escort);
@@ -1843,95 +1816,6 @@ pub(crate) mod tests {
         assert_eq!(together_ic_at(24), TOGETHER_IC);
         assert_eq!(together_ic_at(3_600), 3_600 * LAUNCH_GRACE_WALL_S);
         assert_eq!(together_ic_at(0), TOGETHER_IC);
-    }
-
-    /// **An escort that sets out inside the launch grace, behind her or ahead**, keeps that distance, in
-    /// a skip hours of the clock, and the wait for it is not held against it. One that set out
-    /// outside the grace is given nothing.
-    #[test]
-    fn an_escort_that_sets_out_inside_the_grace_keeps_its_distance() {
-        let id = |text| mush_core::CanonicalId::new(text).expect("an id");
-        let (hull, with) = (ObjId(10), ObjId(11));
-        let journey = |root: ObjId, at: i64| {
-            let leg = mush_sim::LegDef::new(ObjId(2), 86_400).expect("a leg");
-            let ends = (ObjId(1), ObjId(2));
-            let route = mush_sim::RouteDef::new(id("lane"), ends, vec![leg], id("drive"), 0);
-            let departed = mush_core::ClockStamp {
-                clock: mush_core::ClockRef::WorldIc { generation: 1 },
-                at,
-            };
-            mush_sim::CarrierJourney::new(
-                mush_sim::JourneyId(root.0.into()),
-                root,
-                route.expect("a route"),
-                mush_sim::SpatialParent::Interior {
-                    space: ObjId(2),
-                    slot: None,
-                },
-                departed.clone(),
-                departed,
-                0,
-                mush_sim::JourneyState::Cruising,
-                None,
-            )
-            .expect("a journey")
-        };
-        let mut w = World::new_minimal();
-        let epoch = mush_core::WorldTimelineEpoch {
-            real_anchor: 1_000,
-            ic_anchor: 50_000,
-            rate: 24,
-            generation: 1,
-        };
-        let mut timeline = mush_core::WorldTimeline::from_epochs(vec![epoch]).expect("one");
-        w.set_world_timeline(timeline.clone());
-        let sail = |w: &mut World, hers: i64, its: i64| {
-            let mut book = mush_sim::JourneyBook::default();
-            book.journeys.insert(hull, journey(hull, hers));
-            book.journeys.insert(with, journey(with, its));
-            w.module_state_insert(book);
-        };
-        let noted = |w: &World, since_launch: i64| {
-            let mut job = sample(1, EscortStage::Watching);
-            job.watch = Some(Watch {
-                launch_wall: 500,
-                last_wall: Some(500 + since_launch),
-                journey_ic: 50_000,
-                waited_ic: 18_000,
-                ..Watch::default()
-            });
-            note_set_out(w, &mut job, with);
-            let watch = job.watch.expect("the watch");
-            (watch.behind_ic, watch.journey_ic)
-        };
-        sail(&mut w, 100, 100 + 18_000);
-        assert_eq!(noted(&w, LAUNCH_GRACE_WALL_S), (18_000, 32_000));
-        assert_eq!(noted(&w, LAUNCH_GRACE_WALL_S + 1), (0, 50_000));
-
-        // Ahead of her at the plain rate: hours ahead is minutes of real time, and too early.
-        let hers = epoch.ic_anchor + 40 * 86_400;
-        sail(&mut w, hers, hers - 18_000);
-        assert_eq!(noted(&w, 0), (0, 50_000));
-        // In a skip the same distance is five real seconds.
-        let real = epoch.real_anchor + 1;
-        let _ = timeline.start_skip(real, 30 * 86_400).expect("a skip");
-        for second in 1..=100 {
-            let _ = timeline.step_skip(real + second);
-        }
-        let hers = timeline.stamp_at(real + 100).at;
-        w.set_world_timeline(timeline);
-        let farthest = LAUNCH_GRACE_WALL_S * mush_core::SKIP_IC_SECS_PER_STEP;
-        for (ahead, found) in [
-            (18_000, (-18_000, 32_000)),
-            (farthest, (-farthest, 32_000)),
-            (farthest + 1, (0, 50_000)),
-        ] {
-            sail(&mut w, hers, hers - ahead);
-            assert_eq!(noted(&w, 0), found);
-        }
-        // It is judged as she launches, not later.
-        sail(&mut w, hers, hers - 18_000);
-        assert_eq!(noted(&w, 5), (0, 50_000));
     }
 
     /// **Doc 48 cut EX.6**: the near share is per-mille of the journey, and 90% keeps it.

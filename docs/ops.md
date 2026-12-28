@@ -1102,6 +1102,14 @@ work order has to be restamped and the Co-op goes on enrolling: use this and not
 - It does not begin while a player is in a field, an encounter in space or a match,
   and it ends when a player gets into one. A customs picket on a voyage is such an
   encounter; type the skip again when it is over.
+- The same goes for an escort job that is under way, whoever posted it: from the
+  clearance of the ship until the escort is judged. The refusal names the ship. An
+  escort that clears first counts too, for the IC hour (two and a half minutes at
+  24:1) in which the ship can still join it. A job whose ships both lie at the berth
+  holds up nothing.
+- The works look at their orders every few real seconds, so an order is recorded as
+  delivered up to about ten IC hours late in a skip. Its free storage counts from
+  that later time.
 - A restart in its middle ends it. The clock goes on from the last checkpoint, and
   the boot logs `the server stopped while staff skipped the clock ahead`.
 - Backups and the sweeps that compare the books run on real time and do not speed up.

@@ -8,12 +8,13 @@
 //! lines when a skip begins and ends.
 //!
 //! **A fight runs on real time.** A skip does not begin while a player is in one, and ends when a
-//! player gets into one: a field's orders and supplies are dated by the clock that would jump.
+//! player gets into one: a field's orders and supplies are dated by the clock that would jump. The same
+//! goes for an escort that is under way: ship and escort set out seconds apart, which would be hours.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use mush_core::module::{ModError, Registrar, SceneId, TickCadence};
+use mush_core::module::{EventHook, HookPoint, ModError, Registrar, SceneId, TickCadence};
 use mush_core::{
     CivilDate, CmdError, Ctx, MAX_SKIP_IC_SECS, ObjId, SKIP_IC_SECS_PER_STEP, World,
     WorldTimelineChangeError, WorldTimelineError,
@@ -41,18 +42,34 @@ struct Begun {
     from_ic: i64,
 }
 
-/// Register the tick that tells of the end.
+/// Register what ends a skip early, the tick that tells of the end, and the line at a login.
 ///
 /// # Errors
 ///
 /// [`ModError`] if the name is taken.
 pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     reg.state(Skipping::default());
+    reg.before_skip_step(end_early);
+    reg.hook(HookPoint::Connected, Arc::new(LoginLine));
     reg.tick(
         TICK,
         TickCadence::Coarse(Duration::from_secs(1)),
-        Arc::new(|ctx: &mut Ctx<'_>, _: &str, _: Option<SceneId>| watch(ctx)),
+        Arc::new(|ctx: &mut Ctx<'_>, _: &str, _: Option<SceneId>| tell_of_the_end(ctx)),
     )
+}
+
+/// Whoever logs in while a skip runs has not heard it begin.
+struct LoginLine;
+
+impl EventHook for LoginLine {
+    fn connected(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
+        if let Some((left, takes)) = left(ctx.w) {
+            let line = format!(
+                "GAME: Staff move the game's clock ahead: {left} are left, which takes {takes}."
+            );
+            ctx.out.sys_to_actor(actor, "tacsim", line);
+        }
+    }
 }
 
 /// `@tacsim/time skip=<rhs>`.
@@ -72,10 +89,8 @@ pub(crate) fn command(ctx: &mut Ctx<'_>, rhs: Option<&str>) -> Result<(), CmdErr
     };
     let rate = i64::from(ctx.w.world_timeline().current().rate);
     let ic_secs = parse_span(span, rate).ok_or_else(|| CmdError::msg(USAGE))?;
-    if let Some(fight) = fight_with_a_player(ctx.w) {
-        return Err(CmdError::msg(format!(
-            "The clock cannot skip while a player is in {fight}."
-        )));
+    if let Some(why) = in_the_way(ctx.w) {
+        return Err(CmdError::msg(format!("The clock cannot skip now. {why}")));
     }
     let (now, real) = (ctx.w.world_ic_now().at, ctx.w.now());
     // The preview asks the rule that the start asks, on a copy.
@@ -134,36 +149,43 @@ pub(crate) fn command(ctx: &mut Ctx<'_>, rhs: Option<&str>) -> Result<(), CmdErr
 /// The line of `@tacsim/time show` while a skip runs.
 pub(crate) fn show_row(w: &World) -> Option<String> {
     let skip = w.world_timeline().skip()?;
-    let left = skip.until_ic_unix.saturating_sub(w.world_ic_now().at);
+    let (left, takes) = left(w)?;
     Some(format!(
-        "  skip: the clock runs ahead to {}; {} left, which takes {}",
+        "  skip: the clock runs ahead to {}; {left} left, which takes {takes}",
         CivilDate::from_ic_seconds(skip.until_ic_unix),
-        ic_text(left),
-        real_span(real_secs_of(left))
     ))
 }
 
-/// The tick: end a skip when a player gets into a fight, and tell of one that ended.
-fn watch(ctx: &mut Ctx<'_>) {
-    if ctx
-        .w
-        .module_state::<Skipping>()
-        .is_none_or(|skipping| skipping.0.is_none())
-    {
+/// How far the skip that runs still goes, and how long it takes.
+fn left(w: &World) -> Option<(String, String)> {
+    let until = w.world_timeline().skip()?.until_ic_unix;
+    let left = until.saturating_sub(w.world_ic_now().at);
+    Some((ic_text(left), real_span(real_secs_of(left))))
+}
+
+/// Before each step: end the skip when something has begun that it may not run through.
+fn end_early(ctx: &mut Ctx<'_>) {
+    let Some(why) = in_the_way(ctx.w) else {
         return;
+    };
+    match ctx.stop_world_time_skip() {
+        Ok(_) => end(ctx, Some(&why)),
+        Err(error) => tracing::error!(%error, %why, "the skip did not stop"),
     }
-    if ctx.w.world_timeline().skip().is_none() {
+}
+
+/// The tick: tell of a skip that came to its end by itself.
+fn tell_of_the_end(ctx: &mut Ctx<'_>) {
+    let skipping = ctx.w.module_state::<Skipping>();
+    if skipping.is_some_and(|skipping| skipping.0.is_some())
+        && ctx.w.world_timeline().skip().is_none()
+    {
         end(ctx, None);
-    } else if let Some(fight) = fight_with_a_player(ctx.w) {
-        match ctx.stop_world_time_skip() {
-            Ok(_) => end(ctx, Some(&fight)),
-            Err(error) => tracing::error!(%error, "the skip did not stop for a fight"),
-        }
     }
 }
 
 /// Tell everybody that the skip is over, and whoever began it how far it went.
-fn end(ctx: &mut Ctx<'_>, fight: Option<&str>) {
+fn end(ctx: &mut Ctx<'_>, early: Option<&str>) {
     let begun = ctx
         .w
         .module_state_mut::<Skipping>()
@@ -175,9 +197,7 @@ fn end(ctx: &mut Ctx<'_>, fight: Option<&str>) {
         &format!("GAME: The game's clock runs at its usual pace again. It is {date}."),
     );
     if let Some(Begun { by, from_ic }) = begun {
-        let why = fight.map_or(String::new(), |fight| {
-            format!(" It ended early: a player is in {fight}.")
-        });
+        let why = early.map_or(String::new(), |why| format!(" It ended early. {why}"));
         let passed = ic_text(now.saturating_sub(from_ic));
         let line = format!("Your skip is over: {passed} have passed.{why}");
         ctx.out.sys_to_actor(by, "tacsim", line);
@@ -367,6 +387,18 @@ fn player_windows(ctx: &Ctx<'_>) -> Vec<Ending> {
     ]
 }
 
+/// Why the clock may not skip now, as a sentence.
+fn in_the_way(w: &World) -> Option<String> {
+    if let Some(fight) = fight_with_a_player(w) {
+        return Some(format!("A player is in {fight}."));
+    }
+    let job = crate::services::escort::under_way(w)?;
+    Some(format!(
+        "The escort of the {} is under way.",
+        name_of(w, job.protected)
+    ))
+}
+
 /// The first fight that a player is in, by name: a field, an encounter in space or a match.
 fn fight_with_a_player(w: &World) -> Option<String> {
     let book = w.module_state::<crate::field::FieldBook>();
@@ -489,7 +521,7 @@ mod tests {
         host(&mut tw, field(ann)?)?;
         let said = say(&mut tw, "@tacsim/time skip=6h");
         check!(
-            said.contains("while a player is in the field on "),
+            said.contains("cannot skip now. A player is in the field on "),
             "{said}"
         );
         host(&mut tw, field(npc)?)?;
@@ -507,7 +539,7 @@ mod tests {
         seat(&mut tw, Some(npc))?;
         seat(&mut tw, Some(ann))?;
         let said = say(&mut tw, "@tacsim/time skip=6h go");
-        check!(said.contains("while a player is in match 9"), "{said}");
+        check!(said.contains("A player is in match 9."), "{said}");
         seat(&mut tw, None)?;
         let said = say(&mut tw, "@tacsim/time skip=6h go");
         check!(
@@ -527,10 +559,12 @@ mod tests {
         check_eq!(told, "");
         check!(tw.world().world_timeline().skip().is_some());
         seat(&mut tw, Some(ann))?;
-        let told = second(&mut tw) + second(&mut tw).as_str();
+        let clock = tw.world().world_ic_now().at;
+        let told = second(&mut tw);
+        check_eq!(tw.world().world_ic_now().at, clock + 24);
         check!(told.contains("Your skip is over: "), "{told}");
         check!(
-            told.contains("ended early: a player is in match 9."),
+            told.contains("ended early. A player is in match 9."),
             "{told}"
         );
         check_eq!(tw.world().world_timeline().skip(), None);

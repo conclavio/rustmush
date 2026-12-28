@@ -8,10 +8,11 @@
 
 use mush_core::{GOD, ObjId};
 use mush_economy::{EconomyStore, Obligation};
+use tacsim::services::escort::{self, EscortStage};
 
 use crate::driving_rig::{
-    Rig, board, file_and_launch, hold_pool, hold_vault_of, ic_now, lease_one, load, prospector,
-    run, seed_hold, set_rate, stocked, to_ic, world_rate,
+    Rig, board, command, file_and_launch, hold_pool, hold_vault_of, ic_now, land_quietly,
+    lease_one, load, prospector, run, seed_hold, set_rate, stocked, to_ic, world_rate,
 };
 use crate::ex4_charges::broke_owner;
 use crate::pl2_producers::{contract, mint, order_of, produce, pump, works, works_fire};
@@ -174,76 +175,122 @@ async fn the_preview_counts_what_runs_out_for_players() {
     assert!(preview.contains(counted), "{preview}");
 }
 
-/// **An escort that sets out seconds behind its ship while a skip runs is kept**: the hours that the
-/// clock went on before it set out are not held against it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_escort_that_sets_out_behind_its_ship_in_a_skip_is_kept() {
-    escorted_in_a_skip(25);
-}
-
-/// **An escort that sets out seconds ahead of its ship while a skip runs is kept** as well.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_escort_that_sets_out_ahead_of_its_ship_in_a_skip_is_kept() {
-    escorted_in_a_skip(-10);
-}
-
-/// An escort that sets out `behind` real seconds after its ship (below zero: before her) in a skip.
-/// Seconds apart are hours apart on the clock then. The skip stops in the middle of the passage and
-/// a second one brings them in.
-fn escorted_in_a_skip(behind: i64) {
-    use tacsim::services::escort::{EscortStage, TOGETHER_IC, escort_of, escorts};
-    let mut rig = stocked();
-    let (poster, row) = prospector(&mut rig, "Poster", 91, "Ward");
-    let (guard, guard_row) = prospector(&mut rig, "Guard", 92, "Sentry");
+/// Two ships at Ceres, and an escort of the first to Stickney that the second has taken: poster, ship,
+/// guard, escort and the job. Both are loaded and manned.
+fn escorted(rig: &mut Rig) -> (ObjId, ObjId, ObjId, ObjId, u64) {
+    let (poster, row) = prospector(rig, "Poster", 91, "Ward");
+    let (guard, guard_row) = prospector(rig, "Guard", 92, "Sentry");
     let (hull, with) = (ObjId(row.hull), ObjId(guard_row.hull));
     let line = format!("+escort/post #{} to=stickney fee=300 go", hull.0);
     let posted = run(&mut rig.tw, poster, &line);
     assert!(posted.contains("posted"), "{posted}");
-    let jobs = escorts(rig.tw.world());
+    let jobs = escort::escorts(rig.tw.world());
     let contract = jobs.iter().find(|j| j.poster == poster).expect("the job");
     let contract = contract.contract;
     let line = format!("+escort/accept {contract} with=#{} go", with.0);
     let took = run(&mut rig.tw, guard, &line);
     assert!(took.contains("You take escort"), "{took}");
-    let _ = pump(&mut rig);
+    let _ = pump(rig);
     set_rate(&mut rig.tw, 24);
-    load(&mut rig, &row, 60, 40, 9_401);
-    load(&mut rig, &guard_row, 60, 40, 9_501);
-    board(&mut rig, poster);
-    board(&mut rig, guard);
+    load(rig, &row, 60, 40, 9_401);
+    load(rig, &guard_row, 60, 40, 9_501);
+    board(rig, poster);
+    board(rig, guard);
+    (poster, hull, guard, with, contract)
+}
 
-    let said = run(&mut rig.tw, GOD, "@tacsim/time skip=6 ic days go");
+/// `who` clears for Stickney. The port launches the ship within some seconds.
+fn clear(rig: &mut Rig, who: ObjId) {
+    let (said, queued) = command(rig, who, "+ship/undock stickney");
+    assert!(said.contains("Clearance filed for "), "{said}");
+    land_quietly(rig, &queued);
+}
+
+fn under_way(rig: &Rig, hull: ObjId) -> bool {
+    let berth = tacsim::port::ship::berth_of(rig.tw.world(), hull);
+    matches!(berth, tacsim::port::ship::Berth::UnderWay)
+}
+
+const REFUSED: &str = "The clock cannot skip now. The escort of the Ward is under way.";
+
+fn preview(rig: &mut Rig) -> String {
+    run(&mut rig.tw, GOD, "@tacsim/time skip=6h")
+}
+
+/// **A skip and an escort under way exclude each other.** One that waits at the berth holds up no skip.
+/// When the ship launches, the skip ends before another hour goes by, so the escort that sets out some
+/// seconds after her flies with her and is paid. Once it is judged the clock may skip again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_skip_ends_when_an_escorted_ship_launches_and_waits_until_the_escort_is_judged() {
+    let mut rig = stocked();
+    let (poster, hull, guard, with, contract) = escorted(&mut rig);
+    let said = run(&mut rig.tw, GOD, "@tacsim/time skip=20 ic days go");
     assert!(said.contains("Staff move the game's clock ahead"), "{said}");
-    let mut launches = [(poster, hull), (guard, with)];
-    if behind < 0 {
-        launches.reverse();
-    }
-    let undock = "+ship/undock stickney";
-    let first = file_and_launch(&mut rig, launches[0].0, launches[0].1, undock);
-    for _ in 0..behind.abs() {
+    for _ in 0..3 {
         let _ = second(&mut rig, GOD);
     }
-    let last = file_and_launch(&mut rig, launches[1].0, launches[1].1, undock);
-    assert!(last.plan.depart_ic - first.plan.depart_ic >= behind.abs() * TOGETHER_IC);
-    let job = |rig: &Rig| escort_of(rig.tw.world(), contract).expect("the job");
-    for _ in 0..6 {
+    assert!(skips(&rig), "both lie at the berth");
+
+    clear(&mut rig, poster);
+    let hers = ic_now(&rig.tw);
+    let told = second(&mut rig, GOD);
+    assert!(!skips(&rig));
+    assert_eq!(ic_now(&rig.tw), hers + 24, "no hour went by");
+    assert!(
+        told.contains("It ended early. The escort of the Ward is under way."),
+        "{told}"
+    );
+    for _ in 0..12 {
         let _ = second(&mut rig, GOD);
     }
-    let _ = run(&mut rig.tw, GOD, "@tacsim/time skip=stop");
-    let mut after_a_while = || {
-        for _ in 0..12 {
-            let _ = second(&mut rig, GOD);
+    assert!(under_way(&rig, hull) && !under_way(&rig, with));
+    let said = preview(&mut rig);
+    assert!(said.contains(REFUSED), "{said}");
+    clear(&mut rig, guard);
+    for _ in 0..12 {
+        let _ = second(&mut rig, GOD);
+    }
+    assert!(under_way(&rig, with));
+
+    let job = |rig: &Rig| escort::escort_of(rig.tw.world(), contract).expect("the job");
+    for _ in 0..400 {
+        let next = ic_now(&rig.tw) + IC_HOUR;
+        let _ = to_ic(&mut rig, next);
+        if job(&rig).stage != EscortStage::Watching {
+            break;
         }
-        job(&rig).watch.expect("a watch")
-    };
-    let (before, after) = (after_a_while(), after_a_while());
-    let flown = after.journey_ic - before.journey_ic;
-    assert!(flown > 0, "{after:?}");
-    assert_eq!(after.near_ic - before.near_ic, flown, "{after:?}");
-    let _ = skip(&mut rig, "6 ic days", |_| {});
+        let said = preview(&mut rig);
+        assert!(said.contains(REFUSED), "{said}");
+    }
     let ended = job(&rig);
     let kept = matches!(ended.stage, EscortStage::Kept | EscortStage::Closed);
     assert!(kept && ended.why.is_none(), "{ended:?}");
+    let said = preview(&mut rig);
+    assert!(said.contains("saves 6 h 0 min"), "{said}");
+}
+
+/// **An escort that sets out ahead of its ship** ends a skip as well, or she could not leave together
+/// with it any more. When it is too late for that, the clock may skip.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_skip_ends_when_an_escort_sets_out_ahead_of_its_ship() {
+    let mut rig = stocked();
+    let (_, _, guard, with, contract) = escorted(&mut rig);
+    let _ = run(&mut rig.tw, GOD, "@tacsim/time skip=20 ic days go");
+    let _ = second(&mut rig, GOD);
+    clear(&mut rig, guard);
+    let its = ic_now(&rig.tw);
+    for _ in 0..12 {
+        let _ = second(&mut rig, GOD);
+        assert!(!skips(&rig));
+        let said = preview(&mut rig);
+        assert!(said.contains(REFUSED), "{said}");
+    }
+    assert!(under_way(&rig, with));
+    let _ = to_ic(&mut rig, its + escort::TOGETHER_IC + 60);
+    let job = escort::escort_of(rig.tw.world(), contract).expect("the job");
+    assert_eq!(job.stage, EscortStage::Taken);
+    let said = preview(&mut rig);
+    assert!(said.contains("saves 6 h 0 min"), "{said}");
 }
 
 /// What every account holds, and where every debt stands.
@@ -303,7 +350,15 @@ fn six_days_of_a_skip_charge_what_six_days_do() {
     }
 }
 
-/// **Who may, when not, and who hears of it.** A refusal changes nothing.
+/// `who` leaves the game and logs in again: what they hear then.
+fn back_again(rig: &mut Rig, who: ObjId) -> String {
+    crate::orders::disconnect(&mut rig.tw, who);
+    let events = rig.tw.connect(who);
+    rig.tw.seen_by(&events, who).join("\n")
+}
+
+/// **Who may, when not, and who hears of it.** A refusal changes nothing. Whoever logs in on the way is
+/// told what is left.
 #[test]
 fn a_skip_is_for_staff_and_is_told_to_everybody_once_at_each_end() {
     let mut rig = stocked();
@@ -345,6 +400,9 @@ fn a_skip_is_for_staff_and_is_told_to_everybody_once_at_each_end() {
     let shown = run(&mut rig.tw, GOD, "@tacsim/time show");
     assert!(shown.contains("skip: the clock runs ahead to "), "{shown}");
     assert!(shown.contains("; 5.9 IC days left"), "{shown}");
+    let said = back_again(&mut rig, ann);
+    let line = "clock ahead: 5.9 IC days are left, which takes 2 min.";
+    assert!(said.contains(line), "{said}");
     let here = ic_now(&rig.tw);
     let events = rig.tw.run(GOD, "@tacsim/time skip=stop");
     heard.push(rig.tw.seen_by(&events, ann).join("\n"));
@@ -356,6 +414,8 @@ fn a_skip_is_for_staff_and_is_told_to_everybody_once_at_each_end() {
     assert_eq!(ic_now(&rig.tw), here, "it stands where it was stopped");
     let _ = second(&mut rig, ann);
     assert_eq!(ic_now(&rig.tw), here + 24);
+    let said = back_again(&mut rig, ann);
+    assert!(!said.contains("clock ahead"), "{said}");
 
     // And one that runs to its end by itself.
     let events = rig.tw.run(GOD, "@tacsim/time skip=2 ic hours go");

@@ -72,7 +72,9 @@ The game's clock (SIM_ADMIN or Royalty):
                     for players. Everybody who is on hears it begin and
                     end. Players who are away lose that time too, so
                     keep it for tests. It does not begin while a player
-                    is in a field, an encounter in space or a match.
+                    is in a field, an encounter in space or a match, or
+                    while an escort is under way, and it ends when one
+                    of these begins.
   @tacsim/time skip=stop
                     End the skip where the clock is.
   @tacsim/time show The clock's rate, and a skip or a freeze under way.
