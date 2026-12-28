@@ -46,8 +46,8 @@ gives quests but has none for you says so when you ask, and says what a `$` or a
 `#` over them means. The talk window of a person marked `$` or `#` has a button
 for it; in the full-screen TUI it is `p` on the Talk page of the port drawer.
 
-In the 3D client a gold diamond hangs over the desk of a room while your quest
-needs that desk.
+In the 3D client a gold diamond hangs over the desk of a room while the quest
+you track needs that desk.
 
 Declining or abandoning is terminal for that quest and gives no reward or
 relationship penalty; only the guided series can be taken up again. Decline an unaccepted offer with its exact token; abandon
@@ -88,39 +88,59 @@ flies and sells without you (`help orders`).
 Each giver tells you the next step. You can abandon one of these and take it up
 again later, on the terms that the giver has then.
 
+## After the tour: make your ore worth more
+
+When the last step is done, Dov Akintola in the Co-op Chandlery has a job for
+you: `+quest/offer Dov`. It shows what the works at Ceres does for your own ore,
+and the profit is yours.
+
+1. Have 50 t of metal ore milled into 20 t of metals: `+works/order metals 5`,
+   `+works/deliver <order>=all`, and `+works/collect <order>` when it is ready.
+2. Have the 20 t of metals refined into 16 t of structural alloy:
+   `+works/order structural_alloys 4`, and the same two commands.
+3. Sell the 16 t at any trade counter on Ceres.
+
+You can do all of it at Dov's counter, with your ship docked at Ceres. The ore can
+come from several trips and go into several orders. Only what you order and sell
+after you took the job counts. The works goes on while you are logged off: the
+milling takes about half a real hour and the refining about an hour and a half.
+Collect within 28 real hours after an order is ready: after that the works charges
+847 cr an hour for storage, and keeps the goods when your account cannot pay.
+
+After the fees of the works and the Co-op's share you keep about 5,800 cr. The
+same ore, sold as it is, brings about 3,060 cr. If you gave your rig back, a new
+lease costs 1,400 cr, and a deposit of 5,000 cr that you get back; a new license, if
+yours has run out, costs 2,500 cr. The 5,800 cr do not have these taken off.
+`help works` has the commands.
+
 ## Independent invitations at Ceres
 
 | Giver and location | Invitation | What it verifies |
 | --- | --- | --- |
 | Ilse Oduya-Brandt, Registry & Co-op Desk | The papers behind a captain | Your own active Co-op enrollment, real charter and stake payment. |
-| Dov Akintola, Co-op Chandlery | A small useful cargo | A fresh purchase of at least one tonne of crated fittings (`industrial_parts`) at Stickney, then a delivered sale to the Ceres Co-op. |
 | Yusra "Ma" Petrossian, the Slack Line | Someone at the next table | Meeting Nadia Okafor-Sato in person and learning her public route. |
 | Rosalind Qureshi-Mbeki, Exchange Hall | Wide first, then close | A fresh ordinary surface scan and sounding on a real site. |
 
-At the respective desk or bar, use `+quest/offer Ilse`, `+quest/offer Dov`,
-`+quest/offer Yusra` or `+quest/offer Rosalind`. These first names work as object
+At the respective desk or bar, use `+quest/offer Ilse`, `+quest/offer Yusra` or
+`+quest/offer Rosalind`. Rosalind's is for a pilot who does without the mining step
+of the guided series: she does not offer it while you have that step, or after you
+have done it. These first names work as object
 name prefixes; the service also prints exact commands using the giver's object
 number.
 
-A new pilot has a guided series of quests, and five optional offers at Ceres stay
-off the marks and the clients' lists until it has gone far enough. Both of
-Rosalind's wait until you finish the guided ore sale. Ilse's and Dov's wait until
-you finish the guided metals run. Ma's favor
-about Nadia's passage waits until you enroll in the Co-op. Nothing is locked:
-`+quest/offer` shows them, and you can accept them, at any time.
+A new pilot has a guided series of quests, and four optional offers at Ceres stay
+off the marks and the clients' lists until it has gone far enough. Rosalind's
+readings are on them only if you took up the series and abandoned its first step.
+While you are on the series, her commission stays off them until you finish the
+guided ore sale. Ilse's waits until you finish the guided metals run. Ma's favor
+about Nadia's passage waits until you enroll in the Co-op. `+quest/offer` shows
+what somebody has for you at any time, and you can accept it.
 
 Ilse's invitation is a reason to read `+coop` and decide whether the First
 Captain program suits you. The Co-op stakes each account once; never enroll just
 to clear a journal entry. A current qualifying enrollment can already exist when
 you accept. `+coop/statement` reads your record, and `+quest/check Ilse` verifies
 it at her desk.
-
-Accept Dov's invitation before buying the fittings. At Stickney, `+market/list`,
-`+market/quote <listing>=1` and `+market/accept <quote>` make a real purchase.
-Plan fuel and provisions for the trip with `+ship/plan ceres`. At Ceres's
-Chandlery, inspect the live bid and use `+market/sell <listing>=1`; let delivery
-and payment finish before `+quest/check Dov`. Old cargo or an unaccepted quote
-does not prove this work. Prices and demand are live, so no profit is promised.
 
 Ma's introduction does not require booking a passage. Nadia initially sits in
 the Slack Line, south of the Freeport Concourse. `+passage Nadia` shows her
@@ -143,8 +163,9 @@ After any invitation's checks, return to its giver and use `+quest/finish`.
 
 ## Work worth signing
 
-After finishing **Wide first, then close**, Rosalind can offer a follow-up about
-completing paid survey work. At the Exchange, ask:
+After you finish **Wide first, then close** or the mining step of the guided series,
+Rosalind can offer a follow-up about completing paid survey work. At the Exchange,
+ask:
 
   +quest/offer Rosalind=tacsim.quests.survey_work/quest.qureshi_signed_work
 
@@ -234,27 +255,18 @@ your progress, even if they have the same name.
 ## Leila's next piece of work
 
 After you complete **A second reading**, meet Leila again at Ceres's Visiting
-Berth Gallery and use `+quest/offer Leila`. She offers two alternatives:
+Berth Gallery and use `+quest/offer Leila`. She offers **Two scales of looking**:
+after accepting, complete an ordinary surface scan and sounding, then acknowledge
+them at Rosalind's Exchange desk with
+`+quest/check Leila=tacsim.quests.leila_followup/quest.leila_survey`.
 
-- **A useful consignment**: after accepting, buy at least one tonne of fittings
-  at Stickney and complete its delivered sale to the Ceres Co-op. Acknowledge the
-  trade at Dov's Chandlery with
-  `+quest/check Leila=tacsim.quests.leila_followup/quest.leila_trade`.
-- **Two scales of looking**: after accepting, complete an ordinary surface scan
-  and sounding, then acknowledge each in order at Rosalind's Exchange desk with
-  `+quest/check Leila=tacsim.quests.leila_followup/quest.leila_survey`.
-
-These are Leila's invitations even though you record the work at another desk.
+This is Leila's invitation even though you record the work at another desk.
 Return to her to finish, using the same full quest key with `+quest/finish`.
-The trade has ordinary live prices and payment; the readings need no paid
-commission and disclose no private chart. Each path gives Leila its own account
-of the work you completed together.
+The readings need no paid commission and disclose no private chart.
 
-**Accepting either path permanently chooses it.** The other path closes, even
-if you later abandon the accepted work. Declining one offer before accepting
-does not choose a path, so the other can remain available. You may decline both
-or do neither. This choice affects only Leila's follow-up: Dov's and Rosalind's
-starter invitations, ordinary trade and ordinary surveying remain independent.
+Leila's trade with fittings and Dov's small cargo are offered no more. If you
+accepted one before, it is still in your journal: finish it on its own terms, or
+abandon it.
 
 ## Authoring a quest
 
@@ -276,6 +288,19 @@ For a follow-up, use an exact completed source key and, optionally, a choice:
 "prerequisite": {"completed": {"quest": "tacsim.passengers.stickney/quest.leila_second_reading"}},
 "choice": {"group": "tacsim.leila_next_work", "path": "trade"}
 ```
+
+Two more forms name other quests by their keys:
+
+```json
+"prerequisite": {"any_of": {"quests": ["pack.one/quest.a", "pack.two/quest.b"]}}
+"prerequisite": {"not_completed": {"quest": "pack.one/quest.a"}}
+```
+
+`any_of` opens the quest when one of up to eight others is completed, and that one
+is its receipt. `not_completed` opens it to anybody who has neither completed the
+other quest nor has it under way; somebody who abandoned or declined it counts as
+without it. What a player has accepted stays theirs either way. Neither form needs
+the packs that it names in `requires`.
 
 The prerequisite belongs to the current character's durable completed journal.
 Use a stable, namespaced group and distinct path identifiers for alternatives.
@@ -322,6 +347,8 @@ checkpoint objectives use these source shapes:
 {"kind": "coop_enrolment"}
 {"kind": "trade", "origin": "stickney", "destination": "ceres", "commodity": "industrial_parts", "quantity": 1}
 {"kind": "market_purchase", "market": "ceres", "commodity": "propellant", "quantity": 74}
+{"kind": "market_sale", "market": "ceres", "commodity": "structural_alloys", "quantity": 16}
+{"kind": "works_order", "market": "ceres", "recipe": "metals", "runs": 5}
 {"kind": "passenger", "npc_pack": "tacsim.passengers.ceres", "npc": "npc.nadia_okafor_sato"}
 {"kind": "contact", "npc_pack": "neighborhood.ceres_freeport", "npc": "npc.akintola"}
 {"kind": "paid_passage", "npc_pack": "tacsim.passengers.ceres", "npc": "npc.nadia_okafor_sato", "origin": "ceres", "destination": "stickney"}
@@ -345,6 +372,9 @@ A `trade` objective adds up purchases at the origin and later sales at the
 destination, all of one hold. A sale counts only as far as the goods were bought
 and paid for before it. A sale back at the origin takes away from what was
 bought.
+A `works_order` objective adds up the runs of one recipe that the player ordered
+for themselves at the works of that port after acceptance, and collected. A
+canceled order counts for nothing, and neither does one for an organization.
 A `prospecting_license` objective is met while the player's own license is in
 force or in its grace. A `rig_aboard` objective is met by a leased or owned rig
 in the bay of the player's own ship. It must carry a scanner and a drill, its
@@ -388,24 +418,26 @@ are refused rather than replaced.
 
 Revisions preserve the NPC's identity, location, memories and existing progress.
 Accepted work keeps its frozen definition; a source edit does not silently
-change the invitation already accepted. Rebinding a source to another NPC or
-retiring a live source is refused.
+change the invitation already accepted. Rebinding a source to another NPC is
+refused. A version of the pack without the quest takes the offer off its giver:
+nobody can accept it from then on, and accepted copies can still be finished or
+abandoned.
 Write `completion` as the giver's account of what actually happened; it becomes
 their verified work experience and is labeled as their account in the journal.
 
 The independent packs `tacsim.passengers.ceres@2` and
-`tacsim.quests.first_steps@3` require Ceres v4 and Stickney v5. New worlds load
+`tacsim.quests.first_steps@4` require Ceres v4 and Stickney v5. New worlds load
 them in dependency order. Existing worlds with those versions install them at
 boot; worlds with older station content wait for staff to plan and apply the
 dependency upgrades. No existing station pack is automatically upgraded.
-`tacsim.quests.leila_followup@3` separately requires Leila's passenger pack v3,
-Ceres v4 and Stickney v5. It adds two definitions to the same Leila without
+`tacsim.quests.leila_followup@4` separately requires Leila's passenger pack v3,
+Ceres v4 and Stickney v5. It adds one definition to the same Leila without
 replacing her earlier quest or resetting her journey.
 `tacsim.quests.port_connections@1` requires Ceres v4 and adds Ma's optional
 introductions without changing any station NPC's identity or ordinary services.
 `tacsim.quests.safe_passage@2` requires Ceres v4 and Nadia's passenger pack v2;
 it adds Ma's passage favor to her existing catalog.
-`tacsim.quests.survey_work@3` requires Ceres v4 and the first-steps pack v3;
+`tacsim.quests.survey_work@4` requires Ceres v4 and the first-steps pack v4;
 it adds Rosalind's paid-work follow-up without changing the commission board.
 
 See also: `help passengers`, `help npc`.

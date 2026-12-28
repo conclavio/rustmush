@@ -88,8 +88,11 @@ namespace TacSim.World
         {
             if (DueIc == null || nowIc == null) return string.Empty;
             long secs = (long)Math.Ceiling((DueIc.Value - nowIc.Value) / TacSimIcRate.Now);
-            return secs <= 0 ? Finishing : secs < 3600 ? $"{secs / 60}:{secs % 60:00}" : $"{secs / 3600} h {secs % 3600 / 60:00} m";
+            return secs <= 0 ? Finishing : ClockText(secs);
         }
+
+        /// <summary>`1:10` or `1 h 05 m`.</summary>
+        internal static string ClockText(long secs) => secs < 3600 ? $"{secs / 60}:{secs % 60:00}" : $"{secs / 3600} h {secs % 3600 / 60:00} m";
     }
 
     /// <summary>

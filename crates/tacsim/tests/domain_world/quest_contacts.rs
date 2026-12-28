@@ -66,7 +66,7 @@ fn two_real_introductions_need_no_trade_or_charter_and_reward_ma_once() {
     let actor = pilot(&mut rig, "NewFace", 851);
     let stranger = pilot(&mut rig, "OtherFace", 852);
     let ma = giver(&rig.tw, "quest.ma_connections");
-    let dov = giver(&rig.tw, "quest.dov_fittings");
+    let dov = giver(&rig.tw, "quest.dov_milling");
     let qureshi = giver(&rig.tw, "quest.qureshi_first_readings");
     let identities: Vec<_> = [ma, dov, qureshi]
         .into_iter()
@@ -146,7 +146,7 @@ fn contact_checks_require_the_bound_live_visible_person_and_invalidate_stale_act
     let mut rig = stocked();
     let actor = pilot(&mut rig, "NeedsAnIntroduction", 853);
     let ma = giver(&rig.tw, "quest.ma_connections");
-    let dov = giver(&rig.tw, "quest.dov_fittings");
+    let dov = giver(&rig.tw, "quest.dov_milling");
     let room = rig.tw.world().get(dov).unwrap().location.unwrap();
     let elsewhere = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
     accept(&mut rig, actor, ma);

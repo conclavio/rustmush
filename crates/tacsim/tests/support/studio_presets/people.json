@@ -315,14 +315,6 @@
               "value": "Confirm your own Co-op enrollment again"
             },
             {
-              "at": "/entries/quest.dov_fittings/def/title",
-              "value": "A small useful cargo again"
-            },
-            {
-              "at": "/entries/quest.dov_fittings/def/checkpoints/0/title",
-              "value": "Complete a Stickney-to-Ceres fittings trade again"
-            },
-            {
               "at": "/entries/quest.ma_connections/def/title",
               "value": "Someone at the next table again"
             },
@@ -411,6 +403,14 @@
             {
               "at": "/entries/quest.guide_04_return_haul/def/checkpoints/0/title",
               "value": "Haul 20 tonnes of yard fittings (industrial parts) from Stickney back to Ceres again"
+            },
+            {
+              "at": "/entries/quest.dov_milling/def/title",
+              "value": "Make Your Ore Worth More again"
+            },
+            {
+              "at": "/entries/quest.dov_milling/def/checkpoints/0/title",
+              "value": "Have 50 tonnes of metal ore milled at the Freeport Works again"
             }
           ]
         },
@@ -418,14 +418,6 @@
           "id": "tacsim.quests.leila_followup",
           "repo_path": "quests/leila_followup.json",
           "adds": [
-            {
-              "at": "/entries/quest.leila_trade/def/title",
-              "value": "A useful consignment again"
-            },
-            {
-              "at": "/entries/quest.leila_trade/def/checkpoints/0/title",
-              "value": "Account for the fittings trade at Dov's chandlery again"
-            },
             {
               "at": "/entries/quest.leila_survey/def/title",
               "value": "Two scales of looking again"

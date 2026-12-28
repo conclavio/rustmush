@@ -160,8 +160,8 @@ export class TacsimPortStore {
   focusedNpc = $state<{ id: string; name: string; bio: string; isNpc: boolean } | null>(null);
   detailModal = $state<{ title: string; body: string } | null>(null);
   modalLog = $state<string[]>([]);
-  /** The trade dialog opens on the Co-op's yard, where a refit is confirmed. */
-  wantsYard = false;
+  /** What the trade dialog opens on: the Co-op's yard, where a refit is confirmed, or the works desk. */
+  wantsDesk: "yard" | "works" | null = null;
   /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
   helpPage = $state.raw<{ title: string; body: string } | null>(null);
   /** The run of several acts that go out one by one. */
@@ -1262,8 +1262,8 @@ export class TacsimPortStore {
       this.openModal("trade");
       return;
     }
-    if (action === "ui:open_yard") {
-      this.wantsYard = true;
+    if (action === "ui:open_yard" || action === "ui:open_works") {
+      this.wantsDesk = action === "ui:open_yard" ? "yard" : "works";
       this.openModal("trade");
       return;
     }

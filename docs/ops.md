@@ -1894,6 +1894,13 @@ changed. Plan and apply all eleven, in this order:
 
 No person, booking or quest is touched. Until then the world runs as before.
 
+Four quest packs changed on 2026-12-28: `tacsim.quests.first_steps` 4,
+`tacsim.quests.leila_followup` 4, `tacsim.quests.survey_work` 4 and
+`tacsim.quests.guided_onboarding` 9. Plan and apply them in that order. The plans
+of the first two retire one quest each, Dov Akintola's fittings and Leila's trade:
+nobody can accept those from then on, and players who have accepted one can still
+finish or abandon it.
+
 The lane is at version 56 since doc 53 unit CL.13b: Stickney Yards makes and sells
 decoy canisters. The relay pack moved with it, and none of its entries changed.
 Plan and apply both, in this order:

@@ -72,7 +72,7 @@
   });
   const questDest = $derived.by(() => {
     if (app.quests?.activeDestinationPort) return app.quests.activeDestinationPort;
-    if (questMining?.mineDone) {
+    if (questMining?.mineDone && !app.quests?.settling) {
       const inferred = inferStationPortFromRoomEntry(app.quests?.trackedQuest?.nextRoomEntry) ?? "ceres";
       return {
         questTitle: questMining.questTitle,

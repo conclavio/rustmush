@@ -52,6 +52,12 @@ mod onboarding_trade;
 #[path = "quest_followups.rs"]
 mod quest_followups;
 
+#[path = "quest_milling.rs"]
+mod quest_milling;
+
+#[path = "quest_progress.rs"]
+mod quest_progress;
+
 #[path = "tour_fit_out.rs"]
 mod tour_fit_out;
 
@@ -138,8 +144,47 @@ fn cid(word: &str) -> CanonicalId {
 #[derive(Clone, Copy, Default)]
 struct Roster;
 
+/// The packs that a world boots with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Packs {
+    /// Those that are shipped.
+    Shipped,
+    /// The first version of Leila's passage, and nothing that follows it.
+    PassengerV1,
+    /// The quests before Dov Akintola's milling (2026-12-28): his fittings trade and the one of Leila.
+    BeforeTheMilling,
+}
+
+impl Packs {
+    fn list(self) -> Vec<mush_content::Pack> {
+        let mut packs =
+            tacsim::composition::boot_pack_list(true, true).expect("the boot packs verify");
+        let older: &[&str] = match self {
+            Self::Shipped => &[],
+            Self::PassengerV1 => {
+                // This old-binary fixture predates both passenger v2 and its later
+                // follow-ups; unlike production it has no dependency-upgrade wait.
+                packs.retain(|pack| {
+                    pack.manifest().id().as_str() != tacsim::quest::packs::LEILA_PACK
+                });
+                &[include_str!("../../content/passengers/stickney_v1.json")]
+            }
+            Self::BeforeTheMilling => &[
+                include_str!("../support/history/first_steps_v3.json"),
+                include_str!("../support/history/leila_followup_v3.json"),
+                include_str!("../support/history/survey_work_v3.json"),
+                include_str!("../support/history/guided_onboarding_v8.json"),
+            ],
+        };
+        for old in older {
+            support::put_older(&mut packs, serde_json::from_str(old).expect("an old pack"));
+        }
+        packs
+    }
+}
+
 impl Roster {
-    fn modules(self, passenger_v1: bool) -> Vec<Box<dyn mush_core::GameModule>> {
+    fn modules(self, packs: Packs) -> Vec<Box<dyn mush_core::GameModule>> {
         use tacsim::composition as comp;
 
         let game = tacsim::GameEconomyConfig::default();
@@ -154,13 +199,7 @@ impl Roster {
         );
         mods.push(comp::npc_module(comp::npc_agent_adapter()));
         mods.push(comp::tacsim_test_world_module_wired(cfg, true, inventory));
-        if passenger_v1 {
-            let mut packs = comp::boot_pack_list(true, true).expect("the boot packs verify");
-            // This old-binary fixture predates both passenger v2 and its later
-            // follow-ups; unlike production it has no dependency-upgrade wait.
-            packs.retain(|pack| pack.manifest().id().as_str() != tacsim::quest::packs::LEILA_PACK);
-            let old = include_str!("../../content/passengers/stickney_v1.json");
-            support::put_older(&mut packs, serde_json::from_str(old).expect("passenger v1"));
+        if packs != Packs::Shipped {
             let mut appliers = mush_content::Appliers::new();
             mush_atlas::register_appliers(&mut appliers).unwrap();
             mush_npc::content::register_appliers(&mut appliers).unwrap();
@@ -168,7 +207,7 @@ impl Roster {
             mods.push(Box::new(
                 mush_content::ContentModule::new()
                     .with_appliers(appliers)
-                    .with_boot_packs(packs),
+                    .with_boot_packs(packs.list()),
             ));
         } else {
             mods.push(comp::content_module_with(true, true).expect("the content module composes"));
@@ -193,6 +232,21 @@ struct Rig {
     oracle: Arc<MapOracle>,
     store: HashMap<SmolStr, mush_core::ModuleBootData>,
     typed: BTreeMap<(SmolStr, SmolStr), serde_json::Value>,
+}
+
+impl crate::works_rig::WorksRig for Rig {
+    fn tw(&mut self) -> &mut TestWorld {
+        &mut self.tw
+    }
+    fn land(&mut self, submit: &AuthoritativeSubmit) -> Result<(), String> {
+        land(self, submit)
+    }
+    fn keep(&mut self, ops: Vec<mush_core::ModuleOp>) {
+        keep(self, ops);
+    }
+    fn token() -> [u8; 16] {
+        next_token()
+    }
 }
 
 fn no_refused_writes(tw: &TestWorld) {
@@ -223,17 +277,17 @@ fn boot_over(
     store: HashMap<SmolStr, mush_core::ModuleBootData>,
     keyed: bool,
 ) -> TestWorld {
-    boot_over_with_passenger(world, store, keyed, false)
+    boot_over_with_packs(world, store, keyed, Packs::Shipped)
 }
 
-fn boot_over_with_passenger(
+fn boot_over_with_packs(
     world: World,
     store: HashMap<SmolStr, mush_core::ModuleBootData>,
     keyed: bool,
-    passenger_v1: bool,
+    packs: Packs,
 ) -> TestWorld {
     let (_, registry) = mush_testkit::boot_world();
-    let mut engine = mush_core::Engine::with_modules(world, registry, Roster.modules(passenger_v1))
+    let mut engine = mush_core::Engine::with_modules(world, registry, Roster.modules(packs))
         .expect("the roster composes");
     if keyed {
         assert!(tacsim::surface::install_geology(
@@ -252,12 +306,12 @@ fn boot_over_with_passenger(
 
 /// Boot (keyed or not), settle and stock every port, at world rate 1.
 fn stocked_with(keyed: bool) -> Rig {
-    stocked_with_passenger(keyed, false)
+    stocked_with_packs(keyed, Packs::Shipped)
 }
 
-fn stocked_with_passenger(keyed: bool, passenger_v1: bool) -> Rig {
+fn stocked_with_packs(keyed: bool, packs: Packs) -> Rig {
     let (world, _) = mush_testkit::boot_world();
-    let mut tw = boot_over_with_passenger(world, HashMap::new(), keyed, passenger_v1);
+    let mut tw = boot_over_with_packs(world, HashMap::new(), keyed, packs);
     with_offer_keys(&mut tw);
     let oracle = Arc::new(MapOracle::default());
     install_oracle(&mut tw, &oracle);

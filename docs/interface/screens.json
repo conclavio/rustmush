@@ -27,6 +27,7 @@
   { "id": "directory-operations", "title": "The directory of what the player has open", "group": "Main screen", "clients": { "web": "only the other clients have this window", "terminal": "the terminal has no directory window", "unity": true } },
   { "id": "quests-log", "title": "The quest log", "group": "Quests", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "quests-offer", "title": "A quest that a person offers", "group": "Quests", "clients": { "web": true, "terminal": true, "unity": true } },
+  { "id": "quests-tracker-works", "title": "The tracker of an order at the works, while another quest waits to be handed in", "group": "Quests", "clients": { "web": "only Unity has a picture of this state", "terminal": "only Unity has a picture of this state", "unity": true } },
   { "id": "sheet-pilot", "title": "The sheet of the pilot", "group": "Sheet and unit", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "sheet-ship", "title": "The sheet: ship and cargo", "group": "Sheet and unit", "clients": { "web": "part of cargo-hold here", "terminal": "part of cargo-hold here", "unity": true } },
   { "id": "sheet-space-fit", "title": "The sheet: what is mounted on the ship", "group": "Sheet and unit", "clients": { "web": "part of trade-bay here", "terminal": "part of trade-bay here", "unity": true } },

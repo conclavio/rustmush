@@ -69,6 +69,7 @@
     resolveQuestPreflightDestination,
     isMiningSite,
     tourStep,
+    worksStep,
   } from "$lib/stores/quests.svelte";
   import { departPorts, FLEET_FEED, planEndsAt, sailingPlan, stoppedText, whyNotFiled } from "$lib/tacsim/sailingPlan";
   import { jobFacts, JOBS_FEED, opensJobs, rosterFacts } from "$lib/tacsim/jobsDesk";
@@ -771,8 +772,9 @@
         tradeSubView = wantedTradeView ?? "book";
         rowQtyOverrides = {};
         showWholeBoard();
-        if (app.tacsim.wantsYard) void showYard();
-        app.tacsim.wantsYard = false;
+        if (app.tacsim.wantsDesk === "yard") void showYard();
+        else if (app.tacsim.wantsDesk === "works") void showWorks();
+        app.tacsim.wantsDesk = null;
       } else if (opened === "inventory") {
         selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
         invCategory = "all";
@@ -1150,6 +1152,15 @@
   function askQuote(recipe: string, quantity: number): void {
     if (!onIndustry) openTrade("industry");
     quoted = { recipe, quantity };
+    worksDeskCard?.scrollIntoView?.({ block: "start" });
+  }
+  /** Shows the works desk, with what the order of the tracked quest takes. */
+  async function showWorks(): Promise<void> {
+    openTrade("industry");
+    const { objective, progress } = worksStep(app.quests.trackedQuest) ?? {};
+    const runs = progress ? progress.need - progress.have - progress.pending : 0;
+    quoted = objective?.recipe && runs > 0 ? { recipe: objective.recipe, quantity: runs } : null;
+    await tick();
     worksDeskCard?.scrollIntoView?.({ block: "start" });
   }
   let yardCard = $state<HTMLElement | null>(null);

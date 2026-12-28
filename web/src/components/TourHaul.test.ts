@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 // Steps 7 and 8 of the guided tour, a haul to Stickney Yards and one back: what a pilot is shown and led to (plan PT8).
+import { readFileSync } from "node:fs";
+
 import { cleanup, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +10,10 @@ import { withOrders } from "$lib/fixtures/bridgeOrders";
 import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
 import { GUIDED_TOUR_KEYS, resolveStowageObjectiveRoom } from "$lib/stores/quests.svelte";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
+import ChartScreen from "./ChartScreen.svelte";
+import QuarryScreen from "./QuarryScreen.svelte";
 import QuestTrackerPanel from "./QuestTrackerPanel.svelte";
+import TacsimPortModals from "./TacsimPortModals.svelte";
 import TacsimSceneDeck from "./TacsimSceneDeck.svelte";
 
 type Row = Record<string, unknown>;
@@ -246,6 +251,77 @@ describe("at the port of sale", () => {
     const view = deck(server);
     await pass();
     expect(view.querySelector('[aria-label="voyage arrival handoff"]')).toBeNull();
+  });
+});
+
+describe("while a payment settles", () => {
+  const words = (view: Element, at: string) => view.querySelector(at)?.textContent?.replace(/\s+/g, " ") ?? null;
+  const CHIP = ".quest-dest-chip";
+  const CARD = '[aria-label="active quest destination"]';
+
+  function draw(server: RecordedServer) {
+    server.app.chart.applyKeyframe(JSON.parse(readFileSync("src/lib/fixtures/chart/sky_chart.json", "utf8")));
+    const props = { app: server.app, onCmd: (line: string) => server.app.press(line) };
+    return { helm: deck(server), chart: render(ChartScreen, { props }).container, quarry: render(QuarryScreen, { props }).container };
+  }
+
+  it("no screen calls the ship ready to sail with goods that are not aboard, nor shows the trade of another quest", async () => {
+    const server = new RecordedServer();
+    bridge(server, "ceres_port");
+    ship(server, { ...AT_STICKNEY, port: "ceres_port", port_name: "Ceres Freeport", stowage: hold(0) });
+    const metals = (pending: number): Row => ({
+      ...METALS,
+      checkpoints: (METALS["checkpoints"] as Row[]).map((step) => ({ ...step, progress: { have: 0, need: 60, pending, stage: "buy" } })),
+    });
+    const show = async (pending: number) => {
+      server.app.quests.applyFrame(frame([metals(pending), RETURN_LOAD]));
+      server.app.quests.track(STEP_7);
+      await pass();
+    };
+    const { helm, chart } = draw(server);
+    server.app.tacsim.openModal("trade");
+    render(TacsimPortModals, { props: { app: server.app, onCmd: () => {} } });
+    const trade = () => words(document.body, '[aria-label="active quest trade guidance"]');
+    await show(0);
+    expect(words(helm, CHIP)).toContain("[CARGO MISSING]");
+    expect(words(chart, CARD)).toContain("[CARGO MISSING]");
+    expect(trade()).toContain("60 × METALS");
+    await show(60);
+    expect(words(helm, CHIP)).toBeNull();
+    expect(words(chart, CARD)).toBeNull();
+    expect(trade()).toBeNull();
+    expect(server.app.quests.activeTradeNeeds).toEqual([]);
+    // Ten are not agreed yet, and those are asked for.
+    await show(50);
+    expect(trade()).toContain("10 × METALS");
+  });
+
+  it("nor does a mining quest lead home with ore that is sold", async () => {
+    const server = new RecordedServer();
+    bridge(server, "stickney_port");
+    ship(server, { ...AT_STICKNEY, stowage: { ...hold(0), items: [{ good: "carbon_ore", label: "Carbon ore", qty: 5, unit: "t", mass_kg: 5_000 }] } });
+    const ore = (pending: number): Row => ({
+      key: "side.ore", title: "Ore", category: "optional", next_step: "Sell 9 tonnes", next_room_entry: "room.c07_exchange",
+      checkpoints: [
+        { id: "mine", title: "Mine", instructions: "", checked: true, live_ready: true, objective: { ...objective, kind: "surface_mine", commodity: "carbon_ore", quantity: 9 } },
+        {
+          id: "sell", title: "Sell 9 tonnes", instructions: "", checked: false, live_ready: false,
+          objective: { ...objective, kind: "market_sale", commodity: "carbon_ore", quantity: 9 }, progress: { have: 0, need: 9, pending },
+        },
+      ],
+    });
+    const { helm, chart, quarry } = draw(server);
+    const home = () => {
+      // The row of the port itself is there for everybody.
+      server.app.paletteQuery("/");
+      const lines = server.app.paletteEntries.flatMap(({ questAction: act }) => (act?.key === "side.ore" ? [act.command] : []));
+      return [words(helm, CHIP) !== null, words(chart, CARD) !== null, /Return: Ceres/.test(quarry.textContent!), lines.includes("+ship/plan ceres")];
+    };
+    for (const [pending, leads] of [[0, true], [4, false]] as const) {
+      server.app.quests.applyFrame(frame([ore(pending)], { completed: [] }));
+      await pass();
+      expect(home()).toEqual([leads, leads, leads, leads]);
+    }
   });
 });
 

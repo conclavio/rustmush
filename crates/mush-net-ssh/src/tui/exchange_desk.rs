@@ -29,8 +29,10 @@ mod jobs;
 pub(super) mod offers;
 mod works;
 
+pub(super) use bay::INDUSTRY_FEED;
 pub use cores::{register_lines, register_shows};
 pub use jobs::{JobsDeskState, JobsTab};
+pub(super) use works::every_order;
 
 /// The Exchange desk.
 pub type ExchangeDeskState = DeskState<ExchangeTab>;

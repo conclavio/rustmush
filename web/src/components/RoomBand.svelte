@@ -23,7 +23,7 @@
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
     resolveQuestShipTargetCompartment,
-    resolveStowageObjectiveRoom,
+    questRoom,
     sortRoomQuestMarkers,
   } from "$lib/stores/quests.svelte";
 
@@ -139,19 +139,8 @@
       tacsim.ambient?.port ??
       tacsim.trade?.hullPort ??
       null;
-    const refitClearRoom = resolveStowageObjectiveRoom(
-      quests.active,
-      quests.trackedKey,
-      liveStowage,
-      currentPort,
-      nextOffer,
-    );
-    const targetEntry =
-      refitClearRoom ||
-      tracked?.nextRoomEntry ||
-      tracked?.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
-      nextOffer?.giverRoomEntry ||
-      null;
+    const here = { entry: currentEntry, id: quests.roomId };
+    const targetEntry = questRoom(quests.active, quests.trackedKey, liveStowage, currentPort, here, nextOffer);
     const needsOriginExchange = needsOriginPortProcurement(
       quests.active,
       quests.trackedKey,

@@ -7,8 +7,10 @@ pub(crate) mod evidence;
 pub(crate) mod model;
 pub mod packs;
 pub(crate) mod panel;
+mod progress;
 pub(crate) mod registration;
 pub(crate) mod store;
+pub(crate) mod works;
 
 use mush_core::{AttrFlags, Ctx, Flags, GOD, HookReadContext, ObjId, ObjKind, World};
 
@@ -241,7 +243,10 @@ pub(crate) fn transition_allowed(
             .passage
             .as_ref()
             .is_some_and(|passage| paid(w, passage, next.actor, next.npc, &next.definition)),
-        Prerequisite::Open | Prerequisite::Completed { .. } => {
+        Prerequisite::Open
+        | Prerequisite::Completed { .. }
+        | Prerequisite::AnyOf { .. }
+        | Prerequisite::NotCompleted { .. } => {
             next.passage.is_some() || next.key.actor != Some(next.actor)
         }
     } {
