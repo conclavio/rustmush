@@ -8462,7 +8462,7 @@ impl TuiApp {
                     && spec.id == PaneId("tables")
                     && let Some(data) = self.panels.get(feed)
                 {
-                    return self.render_chart_table_rows_with_context(data, &ctx);
+                    return self.render_chart_table_rows_with_context(data, &ctx, None);
                 }
                 match self.panels.get(feed) {
                     Some(data) => render(data, &ctx),
@@ -9743,6 +9743,12 @@ impl TuiApp {
                             pane: Some((w, h)),
                             ..ctx
                         },
+                        // This panel cuts its lines and does not scroll. At the helm Ctrl+G goes back to the room.
+                        Some(if self.active == CHART_SCREEN {
+                            "Ctrl+G"
+                        } else {
+                            "Ctrl+G, then Alt+c"
+                        }),
                     )
                 },
                 &comms,
@@ -9981,7 +9987,12 @@ impl TuiApp {
 
     /// Shared quest + underway transit-bar chart table renderer used by both
     /// text Screen `c` and Kitty `PictureKind::Chart`.
-    fn render_chart_table_rows_with_context(&self, data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
+    fn render_chart_table_rows_with_context(
+        &self,
+        data: &Value,
+        ctx: &RenderCtx<'_>,
+        places_keys: Option<&'static str>,
+    ) -> PaneRows {
         let tracked = self.quests_overlay.tracked_key.as_deref();
         let tracked_q = self.quests_snap.ordered_active(tracked).into_iter().next();
         let cur_port = data
@@ -10081,6 +10092,7 @@ impl TuiApp {
                 preflight_line,
                 ore_stowed,
                 voyage_transit_line,
+                places_keys,
             },
         )
     }

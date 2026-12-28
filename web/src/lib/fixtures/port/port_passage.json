@@ -3,6 +3,11 @@
   "ask_again_utc": null,
   "destinations": [
     {
+      "about": {
+        "about": "The Belt's great freight port, on the floor of Occator crater, whose bright spots are salt left behind by brine from below. Rich, busy and unarmed.",
+        "kind": "Belt trading port, Ceres",
+        "why": "Buy water ice and metal concentrate, sell what you mine, and pick up work from the Co-op."
+      },
       "is_site": false,
       "port": "ceres_port",
       "port_name": "Ceres Freeport",
@@ -15,6 +20,11 @@
       ]
     },
     {
+      "about": {
+        "about": "A landing field on the plains of Isidis, granted to the Belt by an old treaty that the Republic has never accepted. Hired guards hold the gate.",
+        "kind": "Treaty enclave on Mars",
+        "why": "The tank farm buys reaction mass. The Freeport takes no duty on Belt cargo sold here; if the Republic holds the place, it does."
+      },
       "is_site": false,
       "port": "isidis_port",
       "port_name": "Isidis Concession",
@@ -24,20 +34,25 @@
   ],
   "enabled": true,
   "from": {
+    "about": {
+      "about": "The Republic of Mars builds its ships here, in the rim of the largest crater on Phobos. Down is only a painted line: the moon holds almost nothing to the floor.",
+      "kind": "Shipyard on Phobos, Mars",
+      "why": "Kasei Metals buys water ice and metal concentrate and sells structural alloy. The yard sells fittings."
+    },
     "port": "stickney_port",
     "port_name": "Stickney Yards",
     "venue": "stickney"
   },
   "hull_id": "#449",
   "hull_name": "Passenger Moth",
-  "now_ic": 293027,
-  "now_utc": 293027,
+  "now_ic": 293089,
+  "now_utc": 293089,
   "params": {
     "to": "ceres",
     "via": "kirkwood"
   },
   "passage": {
-    "arrival_ic": 643805,
+    "arrival_ic": 643867,
     "burn_t": 51,
     "can_depart": true,
     "crew_days": 10,

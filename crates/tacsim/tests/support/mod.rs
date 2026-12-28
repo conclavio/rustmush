@@ -1434,6 +1434,16 @@ pub fn with_ctx<T>(tw: &mut TestWorld, f: impl FnOnce(&mut mush_core::Ctx<'_>) -
     f(&mut ctx)
 }
 
+/// What `content/places.json` says of the place of the lane's port entry `entry` (`ceres_port`).
+pub fn place_text(entry: &str) -> serde_json::Value {
+    let read = |text| serde_json::from_str::<serde_json::Value>(text).expect("the file reads");
+    let lane = read(tacsim::definitions::content::LANE_JSON);
+    let location = lane["entries"][entry]["def"]["location"].as_str();
+    let text = &read(include_str!("../../content/places.json"))[location.expect("a location")];
+    assert!(text["why"].is_string(), "{entry} has a text");
+    text.clone()
+}
+
 /// **Pull panel feed `name` as `actor`'s client does**: one query through the engine, so the feed
 /// reads the live typed records that a frame built by hand has not got.
 pub fn pull_feed(
