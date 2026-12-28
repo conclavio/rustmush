@@ -174,6 +174,53 @@ async fn the_preview_counts_what_runs_out_for_players() {
     assert!(preview.contains(counted), "{preview}");
 }
 
+/// **An escort that sets out behind its ship while a skip runs flies with her**: seconds apart are
+/// hours apart on the clock then, and the skip is over long before the passage is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_escort_that_sets_out_in_a_skip_flies_with_its_ship() {
+    use tacsim::services::escort::{TOGETHER_IC, escort_of, escorts};
+    let mut rig = stocked();
+    let (poster, row) = prospector(&mut rig, "Poster", 91, "Ward");
+    let (guard, guard_row) = prospector(&mut rig, "Guard", 92, "Sentry");
+    let (hull, with) = (ObjId(row.hull), ObjId(guard_row.hull));
+    let line = format!("+escort/post #{} to=stickney fee=300 go", hull.0);
+    let posted = run(&mut rig.tw, poster, &line);
+    assert!(posted.contains("posted"), "{posted}");
+    let jobs = escorts(rig.tw.world());
+    let contract = jobs.iter().find(|j| j.poster == poster).expect("the job");
+    let contract = contract.contract;
+    let line = format!("+escort/accept {contract} with=#{} go", with.0);
+    let took = run(&mut rig.tw, guard, &line);
+    assert!(took.contains("You take escort"), "{took}");
+    let _ = pump(&mut rig);
+    set_rate(&mut rig.tw, 24);
+    load(&mut rig, &row, 60, 40, 9_401);
+    load(&mut rig, &guard_row, 60, 40, 9_501);
+    board(&mut rig, poster);
+    board(&mut rig, guard);
+
+    let said = run(&mut rig.tw, GOD, "@tacsim/time skip=6 ic days go");
+    assert!(said.contains("Staff move the game's clock ahead"), "{said}");
+    let hers = file_and_launch(&mut rig, poster, hull, "+ship/undock stickney");
+    let watch = |rig: &Rig| escort_of(rig.tw.world(), contract).expect("the job").watch;
+    while watch(&rig).is_none() {
+        let _ = second(&mut rig, GOD);
+    }
+    let its = file_and_launch(&mut rig, guard, with, "+ship/undock stickney");
+    assert!(its.plan.depart_ic - hers.plan.depart_ic > TOGETHER_IC);
+    let _ = run(&mut rig.tw, GOD, "@tacsim/time skip=stop");
+    let mut after_a_while = || {
+        for _ in 0..12 {
+            let _ = second(&mut rig, GOD);
+        }
+        watch(&rig).expect("a watch")
+    };
+    let (before, after) = (after_a_while(), after_a_while());
+    let flown = after.journey_ic - before.journey_ic;
+    assert!(flown > 0, "{after:?}");
+    assert_eq!(after.near_ic - before.near_ic, flown, "{after:?}");
+}
+
 /// What every account holds, and where every debt stands.
 fn books(rig: &Rig) -> (Vec<(u64, i64)>, Vec<Obligation>) {
     let economy = rig.tw.world().module_state::<EconomyStore>();
