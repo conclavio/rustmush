@@ -98,7 +98,7 @@ namespace TacSim.UI
                 if (!string.IsNullOrWhiteSpace(q.TurnInNpc) && npcByEntry.Count > 0 && !npcByEntry.ContainsKey(q.TurnInNpc.Trim()))
                     rep.Findings.Add(new StudioQuestIntegrityFinding { IsError = true, Code = "MISSING_TURN_IN_NPC", QuestId = q.EntryId, Message = $"Turn-in NPC '{q.TurnInNpc}' not found in catalog." });
 
-                foreach (string pre in PrerequisiteQuests(q))
+                foreach (string pre in q.NamedQuests)
                 {
                     if (string.IsNullOrEmpty(pre))
                     {
@@ -322,12 +322,6 @@ namespace TacSim.UI
             return sb.ToString();
         }
 
-        /// <summary>The quests that the prerequisite of a quest names. An empty name is one that is missing.</summary>
-        private static string[] PrerequisiteQuests(StudioQuestModel quest) =>
-            quest.PrerequisiteKind == "open" || quest.PrerequisiteKind == "paid_passage"
-                ? Array.Empty<string>()
-                : Array.ConvertAll((quest.PrerequisiteQuest ?? string.Empty).Split(','), name => name.Trim());
-
         /// <summary>
         /// Mend the faults in one quest that the server refuses and that have one right answer:
         /// a blank or repeated checkpoint id, a prerequisite in this pack without its pack id,
@@ -423,7 +417,7 @@ namespace TacSim.UI
                 {
                     var q = quests[i];
                     if (q.PrerequisiteKind == "open") rep.RootQuestCount++;
-                    else if (q.PrerequisiteKind == "completed") rep.ChainedQuestCount++;
+                    else if (q.PrerequisiteKind == "completed" || q.PrerequisiteKind == "any_of") rep.ChainedQuestCount++;
                     if (!string.IsNullOrWhiteSpace(q.ChoiceGroup)) rep.ChoiceQuestCount++;
                     rep.TotalCheckpoints += q.Checkpoints.Count;
                     for (int c = 0; c < q.Checkpoints.Count; c++)

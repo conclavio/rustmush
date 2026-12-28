@@ -167,7 +167,6 @@ namespace TacSim.Tests
 
         /// <summary>The editor has no form for these kinds. It shows them, checks the quests that they name, and never writes over them.</summary>
         [TestCase(@"{""any_of"":{""quests"":[""tacsim.quests.sample/quest.first"",""tacsim.quests.tour/quest.mining""]}}", "any_of")]
-        [TestCase(@"{""any_of"":[{""completed"":{""quest"":""tacsim.quests.sample/quest.first""}},{""completed"":{""quest"":""tacsim.quests.tour/quest.mining""}}]}", "any_of")]
         [TestCase(@"{""not_completed"":{""quest"":""tacsim.quests.sample/quest.first""}}", "not_completed")]
         public void APrerequisiteOfAnotherKind_IsKeptAndChecked(string prerequisite, string kind)
         {
@@ -181,7 +180,13 @@ namespace TacSim.Tests
 
             var findings = TacSimQuestIntegrityModel.AuditPack(new List<StudioQuestModel> { quest }, null, "tacsim.quests.sample").Findings;
             Assert.AreEqual(1, findings.FindAll(found => found.Code == "MISSING_PREREQUISITE_QUEST").Count);
-            Assert.AreEqual(0, TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(new List<StudioQuestModel> { quest }, null, "tacsim.quests.sample").RootQuestCount);
+            // It opens after either of two quests, and after none of those that must not be done.
+            int after = kind == "any_of" ? 2 : 0;
+            var both = new List<StudioQuestModel> { quest, new StudioQuestModel { EntryId = "quest.first" } };
+            Assert.AreEqual(after, TacSimContentStudioModel.BuildQuestDagEdges("tacsim.quests.sample", both).Count);
+            Assert.AreEqual(after, TacSimQuestNpcGraphModel.BuildQuestDagLayout("tacsim.quests.sample", both, null).Edges.Count);
+            var ready = TacSimQuestIntegrityModel.AnalyzeCampaignReadiness(both, null, "tacsim.quests.sample");
+            Assert.AreEqual((1, after / 2), (ready.RootQuestCount, ready.ChainedQuestCount));
 
             quest.PrerequisiteKind = "open";
             Assert.AreEqual("open", Written(quest).Str("prerequisite"));

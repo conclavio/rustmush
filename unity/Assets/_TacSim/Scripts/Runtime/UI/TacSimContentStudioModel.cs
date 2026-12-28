@@ -1581,12 +1581,22 @@ namespace TacSim.UI
         public string TurnInNpc = string.Empty;
         public string TurnInNpcPack = string.Empty;
         public string TurnInDestination = string.Empty;
-        /// <summary>`open`, `completed`, `paid_passage`, or a kind of the server that this editor only shows and keeps as it is.</summary>
+        /// <summary>`open`, `completed`, `paid_passage`, or a kind that this editor only shows and keeps as it is: `any_of`, `not_completed`.</summary>
         public string PrerequisiteKind = "open";
         /// <summary>The quest that it names, or all of them with a comma between.</summary>
         public string PrerequisiteQuest = string.Empty;
         /// <summary>The whole prerequisite of such another kind, as the document has it.</summary>
         internal JsonNode OtherPrerequisite;
+
+        /// <summary>The quests that the prerequisite names. An empty name is one that is missing.</summary>
+        internal string[] NamedQuests =>
+            PrerequisiteKind == "open" || PrerequisiteKind == "paid_passage"
+                ? Array.Empty<string>()
+                : Array.ConvertAll((PrerequisiteQuest ?? string.Empty).Split(','), name => name.Trim());
+
+        /// <summary>The quests after which this one opens: the one, or any of them.</summary>
+        internal IEnumerable<string> OpensAfter =>
+            PrerequisiteKind == "completed" || PrerequisiteKind == "any_of" ? NamedQuests.Where(name => name.Length > 0) : Array.Empty<string>();
         public string ChoiceGroup = string.Empty;
         public string ChoicePath = string.Empty;
         public string Category = string.Empty;
@@ -2998,7 +3008,7 @@ namespace TacSim.UI
                 {
                     otherPrereq = prereq;
                     prereqKind = prereq.AsObject().Keys.FirstOrDefault() ?? "open";
-                    prereqQuest = string.Join(", ", NamedQuests(prereq));
+                    prereqQuest = string.Join(", ", QuestsIn(prereq));
                 }
 
                 var choice = def["choice"];
@@ -3065,10 +3075,10 @@ namespace TacSim.UI
         }
 
         /// <summary>Every quest that a prerequisite names, however it does so.</summary>
-        private static IEnumerable<string> NamedQuests(JsonNode node)
+        private static IEnumerable<string> QuestsIn(JsonNode node)
         {
             if (node.Kind == JsonKind.String) return node.AsString().Contains("quest.") ? new[] { node.AsString() } : Array.Empty<string>();
-            return node.IsObject ? node.AsObject().Values.SelectMany(NamedQuests) : node.AsArray()?.SelectMany(NamedQuests) ?? Array.Empty<string>();
+            return node.IsObject ? node.AsObject().Values.SelectMany(QuestsIn) : node.AsArray()?.SelectMany(QuestsIn) ?? Array.Empty<string>();
         }
 
         public static List<StudioQuestDagEdge> BuildQuestDagEdges(string packId, IReadOnlyList<StudioQuestModel> quests)
@@ -3079,10 +3089,8 @@ namespace TacSim.UI
             for (int i = 0; i < quests.Count; i++)
             {
                 var q = quests[i];
-                if (string.Equals(q.PrerequisiteKind, "completed", StringComparison.Ordinal) &&
-                    !string.IsNullOrWhiteSpace(q.PrerequisiteQuest))
+                foreach (string src in q.OpensAfter)
                 {
-                    string src = q.PrerequisiteQuest.Trim();
                     bool crossPack = src.Contains("/") && !src.StartsWith(prefix, StringComparison.Ordinal);
                     edges.Add(new StudioQuestDagEdge
                     {
