@@ -180,6 +180,16 @@ it("offers in the talk window only what the keeper's own shop trades", async () 
   await talk("ice");
   expect(offers().join()).toMatch(/fuel|reaction mass/i);
   expect(text()).not.toContain("Your quest's reaction mass is at");
+  server.app.tacsim.closeModal();
+  await tick();
+  server.app.tacsim.openNpcModal({ id: KEEPERS.arms, name: "Ines Zabala-Quinn", bio: "", isNpc: true });
+  await pass();
+  await press("Which rounds fit my rig?");
+  expect(server.commands.at(-1)).toBe("say Ines Zabala-Quinn, which rounds fit my rig?");
+  await press("Open shop: Arms and parts");
+  await pass();
+  expect(title()).toBe("ARMS AND PARTS (INES ZABALA-QUINN)");
+  await talk("ice");
   await press("Open shop: Ice and fuel");
   await pass();
   expect(title()).toBe("ICE AND FUEL (ROSALIND QURESHI-MBEKI)");
