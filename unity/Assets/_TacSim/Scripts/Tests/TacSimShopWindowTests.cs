@@ -82,13 +82,13 @@ namespace TacSim.Tests
 
         private void IsAt(string port, string hold = "", int tank = 20, int stores = 100) => Trade.ApplyPortTradeFeed(Frame(port, hold, tank, stores));
 
-        private void Wants(params (string Good, int Quantity)[] goods) => WantsOf("market_purchase", goods);
+        private void Wants(params (string Good, int Quantity)[] goods) => WantsOf("market_purchase", Trade.ActiveVenue, goods);
 
-        private void WantsOf(string kind, params (string Good, int Quantity)[] goods) => Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+        private void WantsOf(string kind, string port, params (string Good, int Quantity)[] goods) => Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
             $@"{{""schema"":1,""available"":[],""completed"":[],""active"":[{{""key"":""tacsim.quests.sample/quest.sample"",""title"":""A sample"",""category"":""optional"",
                 ""giver_id"":""{KeeperId(Rosalind)}"",""giver_name"":""{Rosalind}"",""turn_in_id"":""{KeeperId(Rosalind)}"",""turn_in_name"":""{Rosalind}"",""checkpoints"":[{string.Join(",", goods.Select(good =>
                 $@"{{""id"":""{good.Good}"",""title"":""Trade {good.Good}"",""instructions"":"""",""room_entry"":""{Exchange}"",""room_name"":""Exchange Hall"",""checked"":false,""live_ready"":false,
-                ""objective"":{{""kind"":""{kind}"",""market"":""{Trade.ActiveVenue}"",""commodity"":""{good.Good}"",""quantity"":{good.Quantity}}}}}"))}]}}]}}")));
+                ""objective"":{{""kind"":""{kind}"",""market"":""{port}"",""commodity"":""{good.Good}"",""quantity"":{good.Quantity}}}}}"))}]}}]}}")));
 
         private void StandsIn(string room, string pack = Ceres, params string[] people)
         {
@@ -302,6 +302,39 @@ namespace TacSim.Tests
             Assert.AreEqual("ice", Window.Shop);
             TalksTo(Rosalind);
             StringAssert.Contains("[QUEST BUY]", string.Join("|", Talk));
+        }
+
+        [TestCase("market_purchase", "provisions", "Bought at Ceres")]
+        [TestCase("market_sale", "metals", "Sold at Ceres")]
+        public void AStepOfAnotherPortLeadsToNoShopHere(string kind, string good, string where)
+        {
+            IsAt("stickney", stores: 0);
+            StandsIn("room.p01_arrivals", Stickney);
+            Assert.IsTrue(Trade.Listings.Exists(row => row.GoodCode == good && row.IsWantedBid == (kind == "market_sale")), "Stickney trades it");
+            WantsOf(kind, "stickney", (good, 30));
+            Assert.IsNotNull(Hud.PickShop());
+            WantsOf(kind, "ceres", (good, 30));
+            Assert.IsNull(Hud.PickShop());
+            Hud.OpenTradeAndSailingModal("PORT", openSailingTab: false, "rounds");
+            Assert.AreEqual(string.Empty, Strip);
+            Hud.ShowShop(null);
+            Assert.AreEqual(0, Hud.HighlightedQuestListingCount);
+            StringAssert.Contains(where, Named("ExchangeQuestNeedBanner").GetComponentInChildren<Text>().text);
+            TalksTo(Wren);
+            StringAssert.DoesNotContain("[Q] Open shop", string.Join("|", Talk));
+        }
+
+        [Test]
+        public void AKeeperOpensTheirShop_AfterTheWindowWasOpenAtAnotherPort()
+        {
+            IsAt("ceres");
+            Hud.OpenTradeAndSailingModal("PORT", openSailingTab: false);
+            Hud.TryCloseTopmostModal();
+            IsAt("stickney");
+            Wants(("industrial_parts", 5));
+            TalksTo(Wren);
+            Press("Open shop: Fittings and parts");
+            Assert.AreEqual(("parts", 15), (Window.Shop, Window.Rows));
         }
 
         [Test]

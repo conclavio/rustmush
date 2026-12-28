@@ -74,9 +74,17 @@ namespace TacSim.UI
         /// <summary>Whether this run has nothing to sell yet: its goods are to be bought first, at the port where it begins.</summary>
         public bool IsBoughtFirst(TacSimTradeAndShipState trade) => TacSimQuestProgress.IsBuying(Step) && Aboard(trade) == 0;
 
-        /// <summary>Whether goods of this run are still to be bought and the ship lies at another port than the one where it begins.</summary>
+        /// <summary>Whether this is a purchase or a sale that the server counts at one port only, and the board here is of another.</summary>
+        public bool CountsElsewhere(TacSimTradeAndShipState trade)
+        {
+            string kind = Step?.Objective?.Kind, here = trade?.ActiveVenue ?? string.Empty;
+            return (kind == "market_purchase" || kind == "market_sale") && Step.Objective.Market.Length > 0 && here.Length > 0 && here != Step.Objective.Market;
+        }
+
+        /// <summary>Whether goods are still to be bought, and at another port than this one.</summary>
         public bool IsBoughtElsewhere(TacSimTradeAndShipState trade)
         {
+            if (WantsBuy && CountsElsewhere(trade)) return true;
             if (!TacSimQuestProgress.IsBuying(Step) || Step.Progress.Left == 0 || string.IsNullOrEmpty(Step.Objective.Origin)) return false;
             string here = trade?.PlanningPort ?? string.Empty;
             return here.Length > 0 && here != Step.Objective.Origin;
@@ -169,7 +177,7 @@ namespace TacSim.UI
 
         public bool MatchesListing(MarketListingRow row, TacSimTradeAndShipState trade)
         {
-            if (row == null || string.IsNullOrEmpty(CommoditySlug)) return false;
+            if (row == null || string.IsNullOrEmpty(CommoditySlug) || CountsElsewhere(trade)) return false;
             bool sideMatch = row.IsWantedBid ? WantsSell && !IsBoughtFirst(trade) : WantsBuy && !IsBoughtElsewhere(trade);
             if (!sideMatch) return false;
 

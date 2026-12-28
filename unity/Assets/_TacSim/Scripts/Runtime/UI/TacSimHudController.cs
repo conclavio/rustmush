@@ -6770,10 +6770,11 @@ namespace TacSim.UI
             _tradePanel.SetActive(true);
             _tradePanel.transform.SetAsLastSibling();
             TakeShop(vendorHeader, shopId);
+            // First the board, which forgets the port where it was open before.
+            ShowBoard(defaultFilter);
             _presetPressedFor = null;
             if (suggestedQty > 0)
                 SelectCustomTradeQuantity(suggestedQty);
-            ShowBoard(defaultFilter);
             SwitchTradeTab(sailingTab: false);
             RefreshTradeTerminal();
             if (_listingsScrollRect != null)
@@ -9063,8 +9064,9 @@ namespace TacSim.UI
                             }
                         }
                         // The room of a run is where it sells, which is no place to buy its goods.
-                        bool boughtElsewhere = !hasListingMatch && questNeed.IsBoughtElsewhere(_boundTradeState);
-                        string missingDeskLabel = (!showSailJump && !boughtFirst && !boughtElsewhere && _boundTradeState.Listings.Count > 0 && !hasListingMatch)
+                        bool countsElsewhere = questNeed.CountsElsewhere(_boundTradeState);
+                        bool tradedElsewhere = !hasListingMatch && (countsElsewhere || questNeed.IsBoughtElsewhere(_boundTradeState));
+                        string missingDeskLabel = (!showSailJump && !boughtFirst && !tradedElsewhere && _boundTradeState.Listings.Count > 0 && !hasListingMatch)
                             ? questNeed.FormatVenueHint()
                             : string.Empty;
                         bool showMissingDeskWayfinder = !string.IsNullOrEmpty(missingDeskLabel);
@@ -9117,9 +9119,10 @@ namespace TacSim.UI
                         {
                             haulPart = $"  |  <color=#FFCC66>Not listed here — try {MushProtocol.EscapeUnityRichText(missingDeskLabel)}</color>";
                         }
-                        else if (boughtElsewhere)
+                        else if (tradedElsewhere)
                         {
-                            haulPart = $"  |  <color=#FFCC66>Bought at {MushProtocol.EscapeUnityRichText(TacSimReference.PortName(questNeed.Step.Objective.Origin))}</color>";
+                            var objective = questNeed.Step.Objective;
+                            haulPart = $"  |  <color=#FFCC66>{(questNeed.WantsBuy ? "Bought" : "Sold")} at {MushProtocol.EscapeUnityRichText(TacSimReference.PortName(countsElsewhere ? objective.Market : objective.Origin))}</color>";
                         }
                         string stepTag = ResolveActiveQuestStepTag();
                         string stepSuffix = string.IsNullOrEmpty(stepTag) ? string.Empty : $" <color=#FFDD44>{stepTag}</color>";
