@@ -36,6 +36,8 @@ interface MadeUpApp {
   needs?: Needs;
   /** The ports that she can clear for, when the test does not mean all of them. */
   clears?: readonly string[];
+  /** What the server says of the places. */
+  places?: Readonly<Record<string, unknown>>;
   tacsim?: {
     ambient?: { port?: string | null; settledPad?: boolean; ownStowage?: Hold | null; stowage?: Hold | null } | null;
     trade?: { stowage?: Hold; hullPort?: string | null; venueId?: string | null } | null;
@@ -94,6 +96,7 @@ export function answerPassages(app: MadeUpApp): void {
     const need = (to ? (app.needs ?? chartNeeds(app))[to] : null) ?? HOP;
     const tank = Math.floor((hold?.propellantKg ?? 0) / 1_000);
     const frame = passageFrame(to, need, tank, Math.floor(hold?.provisionsCrewDays ?? 0), from, app.clears);
+    for (const row of app.places ? (frame["destinations"] as Row[]) : []) row["about"] = app.places![row["venue"] as string] ?? null;
     return { state: "data", data: frame, frame, old: false, trouble: null };
   };
   Object.assign(feeds, { view });
