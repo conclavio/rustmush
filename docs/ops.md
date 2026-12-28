@@ -1829,6 +1829,16 @@ charter line. Once the sweep ends the lease, the return arm takes the hull back 
 she is docked at Ceres with an empty hold, and otherwise pages "a revoked hull is
 not back in the pool".
 
+### No way back once a ship coasts (doc 54 unit DP.2)
+
+A departure that names `arrive=` or `fuel=` writes new keys into the voyage, the
+burn ticket and the sailing plan (`coast_s`, `asked`, `arrive`, `fuel_t`). Those
+records refuse keys that they do not know. **A server from before the coast cannot
+read a world that holds such a ship or such an order**, not even after the ship has
+arrived, since her ticket stays. Take a backup before the redeploy that brings it
+(doc 52) if the world is to be kept. Worlds from before it read as they did, and a
+bare departure writes no new key.
+
 ### The play rate: the rate-24 deploy line
 
 Play runs at **24 IC seconds per real second**, and the Rate line refuses

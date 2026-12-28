@@ -86,29 +86,41 @@ itself, the stores — counts; the stores are crew-days for the souls aboard.
   +ship/plan <port> via=<place>           a route that calls at that place
                                           (Kirkwood Depot, for one)
 
-`+ship/undock` takes the same three. `+ship/plan` ends with a window line when the
+A bare departure is there as soon as she can be, under thrust all the way. Name
+an hour and she burns, shuts the drive off, coasts and brakes, on the least fuel
+that is there by then:
+
+  +ship/plan <port> arrive=+8h            there 8 hours after she leaves (+Nh or
+                                          +Nm, up to 24 hours)
+  +ship/plan <port> arrive=07:10          there at the next 07:10, in UTC
+  +ship/plan <port> fuel=30               the soonest arrival that burns 30 t at
+                                          most
+
+`arrive=` and `fuel=` go with `throttle=` and `via=`, not with `policy=`. Two
+hours more often save half the fuel: the Later: line of a bare plan says what
+some later arrivals burn. A longer passage takes more stores. A short hop on one
+body has one time.
+
+`+ship/undock` takes the same words. `+ship/plan` ends with a window line when the
 sky moves: the best departure in the next thirty IC days against today's.
 
-When the plan does not fit at the throttle you asked even with the tank and the
-locker filled to their limits, `+ship/plan` prints one more line after the
-stores, beginning Throttle:. It names the highest throttle that fits this load
-with both full, and that plan's burn, crew-days and passage — or it says that no
-throttle from 250 fits. Titan's lanes fit the tank only throttled (`help trade`).
+When the tank or the locker is short, `+ship/plan` prints one more line after the
+stores, beginning Arrival:. It names the `fuel=` that fits what is aboard, and
+when she is there on it, or it says how much she needs at least. So a captain with
+no money for fuel can still leave, and is there later. When the soonest flight
+takes more than a full tank holds, as to Titan, the line is of a full tank. When
+`+ship/undock` refuses for a short tank or locker, it ends with this line too.
 
 The line of the burn says how much fuel is short. The fuel that you still have to buy
 weighs too and is counted, so buying that much is enough.
 
-When full ones would do and what is aboard does not, the same line is about what
-is aboard: the highest throttle that needs no more, or, when there is none, how
-many tonnes and crew-days are missing at the throttle that comes nearest. So a
-captain with no money for fuel can still leave, only slower. When `+ship/undock`
-refuses for a short tank or locker, it ends with this line too. It is advice and
-changes nothing: pass the throttle yourself (`throttle=` on either). A sailing
-plan's departure waits and says only what it is short of; `+ship/plan` has the
-line under that order. To send her slower, put a new departure in its place, in
-this order, so that no later order runs at this port (`help orders`):
+The line is advice and changes nothing: pass `fuel=` or `arrive=` yourself. A
+sailing plan's departure that names neither waits and says only what it is short
+of; `+ship/plan` has the line under that order. To send her on what is aboard, put
+a new departure in its place, in this order, so that no later order runs at this
+port (`help orders`):
 
-  +ship/order depart <port> throttle=<permille>   filed last on the plan
+  +ship/order depart <port> fuel=<tonnes>         filed last on the plan
   +ship/order move <new>=<place>                  to the place, counted from 1, of
                                                   the departure that waits
   +ship/order del <old>                           strikes the one that waits
@@ -162,7 +174,7 @@ throttle it is held at — the least that lifts her. For a hull whose hold takes
 ore it prints a second leg home, with the hold full of ore: the departure does
 not hold that one back, but it is what to bunker for if you mean to come home
 full (from Rheasilvia a full Dray-P burns twelve tonnes more on the way home).
-For a site the Throttle: line
+For a site the line that says what fits begins Throttle: and
 counts that leg home too: it names the highest throttle from the site's landing
 floor at which the passage out and the leg home together fit the tank, or, when
 none does today, the first day in the next IC year (the 365 days `+chart
@@ -170,10 +182,8 @@ none does today, the first day in the next IC year (the 365 days `+chart
 only in its season); a refused
 `+ship/undock` for a site ends with the same line, and the sailing plan
 `+ship/plan` reads from the queue names a closed or short site's refusal as the
-departure would. On a pad the Throttle: line
-reads the tank and the locker as they stand, since nothing can be bought there:
-when the leg home overruns the tank at the throttle you asked, it names the
-highest that fits. On the pad the stores line counts down: one
+departure would. On a pad the Arrival: line
+reads the tank and the locker as they stand, since nothing can be bought there. On the pad the stores line counts down: one
 crew-day a soul for each IC day, charged when she lifts, and never below the
 stores for the leg home; once it reaches them the crew are on short rations.
 Nobody steps out onto a pad: the lock stays sealed until she docks. The crew
