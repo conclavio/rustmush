@@ -85,7 +85,19 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "directory-operations", At = "directory ActiveOps", Words = "ACTIVE WAYFINDER TRAIL", Go = Ways(Press("[N] NAV"), Press("ACTIVE OPS")) },
             new ScreenPicture { Id = "quests-log", At = "quests", Words = "GUIDED CORRIDOR TOUR", Go = Ways(Press("[J]")) },
             new ScreenPicture { Id = "quests-offer", At = "quest", Words = "REQUIREMENTS", Go = Ways(Press("[!] Yusra")) },
+            new ScreenPicture { Id = "quests-tracker-works", At = "StationWalk", Words = "Ready to hand in: A Return Load for Ceres (Ilse Oduya-Brandt)", Before = OrderAtTheWorks, Go = Ways(Press("▸")) },
         };
+
+        /// <summary>The last step of the tour is done, and the player goes on with an order that waits for its ore.</summary>
+        private static void OrderAtTheWorks(ScreenStage stage) => stage.Server.Frames["tacsim.quests"] = JsonNode.Parse(@"{""schema"":1,""available"":[],""completed"":[],""active"":[
+            {""key"":""tacsim.quests.guided_onboarding/quest.guide_04_return_haul"",""title"":""A Return Load for Ceres"",""category"":""guided"",""turn_in_name"":""Ilse Oduya-Brandt"",""ready_to_finish"":true,
+             ""next_step"":""Turn in to Ilse Oduya-Brandt"",""next_room_entry"":""room.c05_registry"",""next_room_name"":""Registry & Co-op Desk"",""checkpoints"":[{""id"":""haul"",""title"":""Haul 20 tonnes of yard fittings"",""checked"":true}]},
+            {""key"":""tacsim.quests.first_steps/quest.dov_milling"",""title"":""Make your ore worth more"",""category"":""optional"",""turn_in_name"":""Dov Akintola"",""next_step"":""Have 5 runs of metal ore milled"",
+             ""next_room_entry"":""room.c08_chandlery"",""next_room_name"":""Co-op Chandlery"",""checkpoints"":[
+             {""id"":""mill"",""title"":""Have 5 runs of metal ore milled at the Freeport Works"",""room_entry"":""room.c08_chandlery"",""checked"":false,""live_ready"":false,""also_rooms"":[],
+              ""progress"":{""have"":0,""need"":5,""pending"":5,""stage"":""supply""},""objective"":{""kind"":""works_order"",""market"":""ceres"",""recipe"":""metals"",""runs"":5}},
+             {""id"":""sell"",""title"":""Sell 16 t of structural alloy at Ceres"",""room_entry"":""room.c07_exchange"",""checked"":false,""live_ready"":false,""also_rooms"":[],
+              ""progress"":{""have"":0,""need"":16,""pending"":0,""stage"":null},""objective"":{""kind"":""market_sale"",""market"":""ceres"",""commodity"":""structural_alloys"",""quantity"":16}}]}]}");
 
         /// <summary>The player stands in the bay of their ship on a landing pad. One rig drills, and the other unloads.</summary>
         internal static void TwoRigsAtWork(ScreenStage stage)
