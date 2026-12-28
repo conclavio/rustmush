@@ -390,8 +390,10 @@ namespace TacSim.World
         /// <summary>The shop whose rows the Trade window lists, or null while it lists the whole port.</summary>
         public TacSimShop OpenShop => ShopNamed(OpenShopId);
         public TacSimShop ShopNamed(string id) => Shops.FirstOrDefault(shop => shop.Id == id);
-        /// <summary>The rows of one shop, or of the whole port for null.</summary>
-        public List<MarketListingRow> RowsOf(TacSimShop shop) => shop == null ? Listings : Listings.FindAll(row => row.Shop == shop.Id);
+        /// <summary>The rows of one shop, or of the whole port for null: that has none that <see cref="IsFolded"/>.</summary>
+        public List<MarketListingRow> RowsOf(TacSimShop shop) => Listings.FindAll(row => shop == null ? !IsFolded(row) : row.Shop == shop.Id);
+        /// <summary>Whether the whole port shows this row only as one of a number: a bid of a shop whose list stands apart, for goods that are not in the hold.</summary>
+        public bool IsFolded(MarketListingRow row) => row.IsWantedBid && ShopNamed(row.Shop)?.OwnList == true && UnitsOf(CargoLots, row.GoodCode, lot => lot.Quantity) <= 0;
         /// <summary>The rows that say where a good is traded: those of the board, and what the houses post while it is not read to its end.</summary>
         internal IEnumerable<MarketListingRow> RowsToFind() => NextAfterListingId.HasValue && Shops.Count > 0
             ? Listings.Concat(TacSimShops.PostedRows(ActiveVenue).Where(posted => !Listings.Exists(row => row.IsWantedBid == posted.IsWantedBid && row.GoodCode == posted.GoodCode)))

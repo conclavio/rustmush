@@ -18,7 +18,7 @@ namespace TacSim.Tests
     public sealed class TacSimShopWindowTests
     {
         private const string Ceres = "neighborhood.ceres_freeport", Stickney = "neighborhood.stickney_yards";
-        private const string Exchange = "room.c07_exchange", Chandlery = "room.c08_chandlery", Dockmaster = "room.c14_dockmaster", Arrivals = "room.c03_arrivals";
+        private const string Exchange = "room.c07_exchange", Chandlery = "room.c08_chandlery", Dockmaster = "room.c14_dockmaster", Registry = "room.c05_registry", Arrivals = "room.c03_arrivals";
         private const string Rosalind = "Rosalind Qureshi-Mbeki", Dov = "Dov Akintola", Margit = "Margit Søndergaard-Achebe", Ines = "Ines Zabala-Quinn", Wren = "Wren Castillo-Haugen";
         private const string Fuel = "propellant";
 
@@ -65,7 +65,7 @@ namespace TacSim.Tests
                     ""unit_price_minor"":{price},""net_unit_minor"":{price},""price_text"":""{price / 100}.00cr"",""vendor_name"":""A house"",""shop"":{(withShops ? Text(row.Shop) : "null")}}}";
             });
             var shops = TacSimReference.At("ports", port, "shops").AsArray().Select(shop => $@"{{""id"":{Text(shop.Str("id"))},""name"":{Text(shop.Str("name"))},
-                ""keeper_id"":""{KeeperId(shop.Str("keeper_name"))}"",""keeper_name"":{Text(shop.Str("keeper_name"))},""is_here"":false,
+                ""keeper_id"":""{KeeperId(shop.Str("keeper_name"))}"",""keeper_name"":{Text(shop.Str("keeper_name"))},""is_here"":false,""own_list"":{(shop.Bool("own_list") ? "true" : "false")},
                 ""rooms"":[{string.Join(",", shop["rooms"].AsArray().Select(room => $@"{{""room_id"":""#1"",""room_entry"":""{room.AsString()}"",""room_name"":""{RoomNames[room.AsString()]}""}}"))}]}}");
             return JsonNode.Parse($@"{{""enabled"":true,""venue"":""{port}"",""balance_minor"":10000000,""balance_text"":""100000.00cr"",""next_after"":null,""listings"":[{string.Join(",", rows)}]
                 {(withShops ? $@",""shops"":[{string.Join(",", shops)}]" : string.Empty)},
@@ -75,7 +75,7 @@ namespace TacSim.Tests
 
         private static readonly Dictionary<string, string> RoomNames = TacSimReference.MarketPortIds.SelectMany(port => TacSimReference.At("ports", port, "shops").AsArray())
             .SelectMany(shop => shop["rooms"].AsArray()).Select(room => room.AsString()).Distinct().ToDictionary(room => room, room =>
-                room == Exchange ? "Exchange Hall" : room == Chandlery ? "Co-op Chandlery" : room == Dockmaster ? "Dockmaster's Office" : room.Substring(9));
+                room == Exchange ? "Exchange Hall" : room == Chandlery ? "Co-op Chandlery" : room == Dockmaster ? "Dockmaster's Office" : room == Registry ? "Registry & Co-op Desk" : room.Substring(9));
 
         private static string Lot(string good, int tonnes) =>
             $@"{{""good"":""{good}"",""label"":""{good}"",""qty"":{tonnes},""movable_qty"":{tonnes},""unit"":""t"",""unit_mass_kg"":1000,""total_mass_kg"":{tonnes * 1000}}}";
@@ -173,14 +173,54 @@ namespace TacSim.Tests
 
             Assert.AreEqual("WHOLE PORT", Label(ShopButton));
             ShopButton.onClick.Invoke();
-            Assert.AreEqual(((string)null, "PORT EXCHANGE & SHIP LOGISTICS", 51), Window);
-            Assert.AreEqual("ALL (51)", Pill("All"));
+            Assert.AreEqual(((string)null, "PORT EXCHANGE & SHIP LOGISTICS", 29), Window);
+            Assert.AreEqual("ALL (29)", Pill("All"));
             Assert.IsTrue(Named("ExchangeFilter_Spreads").gameObject.activeSelf);
             Assert.IsTrue(Rows.Any(row => row.text.Contains("[A house · Ice and fuel, Exchange Hall]")), Rows[0].text);
 
             Assert.AreEqual("ARMS AND PARTS", Label(ShopButton));
             ShopButton.onClick.Invoke();
             Assert.AreEqual(("arms", 17), (Window.Shop, Window.Rows));
+        }
+
+        [Test]
+        public void TheWholePortHasOneLineForTheMineralsThatAreNotAboard_AndItsButtonOpensTheirShop()
+        {
+            string Line() => string.Join("|", Hud.ListingsScrollRectForTests.content.Cast<Transform>().Where(row => row.gameObject.activeSelf && row.name == "FoldedShopRow")
+                .Select(row => row.GetComponentsInChildren<Text>().First().text));
+            string Titles() => string.Join("|", Rows.Select(row => row.text));
+            IsAt("ceres");
+            Asks(TacSimShops.OpenWholePort);
+            Assert.AreEqual(29, Rows.Length);
+            Assert.AreEqual("Minerals and finds: 22 bids at the Registry & Co-op Desk", Line());
+            string sells = Pill("SellBids");
+            Named("ExchangeFilter_BuyAsks").GetComponent<Button>().onClick.Invoke();
+            Assert.AreEqual(string.Empty, Line(), "they are bids");
+            StringAssert.Contains(sells.Substring(6, sells.Length - 7) + " bids to sell to are hidden", Strip);
+
+            IsAt("ceres", string.Join(",", Lot("star_iron_ore", 10), Lot("smelling_salt_ore", 5)));
+            Asks(TacSimShops.OpenWholePort);
+            Assert.AreEqual(("ALL (31)", 31), (Pill("All"), Rows.Length));
+            StringAssert.Contains("STAR IRON", Rows[0].text + Rows[1].text);
+            StringAssert.Contains("SMELLING SALT", Rows[0].text + Rows[1].text);
+            StringAssert.DoesNotContain("RUST CAKE", Titles());
+            Assert.AreEqual("Minerals and finds: 20 more bids at the Registry & Co-op Desk", Line());
+
+            Press("OPEN SHOP");
+            Assert.AreEqual(("assay", 22, string.Empty), (Window.Shop, Window.Rows, Line()));
+            StringAssert.Contains("STAR IRON", Rows[0].text + Rows[1].text, "what is aboard stands first");
+            StringAssert.Contains("SMELLING SALT", Rows[0].text + Rows[1].text);
+        }
+
+        [Test]
+        public void AStripCountsCasesAsTheOtherClientsDo()
+        {
+            IsAt("ceres", Lot("star_iron_ore", 10).Replace(@"""unit"":""t""", @"""unit"":""case"""));
+            Asks(TacSimShops.OpenWholePort);
+            StringAssert.Contains("10 cases star iron", Named("ExchangeSellCargoBanner").GetComponentInChildren<Text>().text.ToLowerInvariant());
+            Assert.IsTrue(Buttons.Select(Label).Any(label => label.StartsWith("SELL 10 cases (+")), string.Join("|", Buttons.Select(Label)));
+            Assert.AreEqual("1 case|2 boxes|1 crew-day|0 crew-days|51 t", string.Join("|", TacSimFeedWords.Amount(1, "case"), TacSimFeedWords.Amount(2, "box"),
+                TacSimFeedWords.Amount(1, "crew_day"), TacSimFeedWords.Amount(0, "crew_day"), TacSimFeedWords.Amount(51, "t")));
         }
 
         [Test]
@@ -268,7 +308,7 @@ namespace TacSim.Tests
             Asks("ui:open_exchange");
             Assert.AreEqual("ice", Window.Shop);
             Asks(TacSimShops.OpenWholePort);
-            Assert.AreEqual(((string)null, 51), (Window.Shop, Window.Rows));
+            Assert.AreEqual(((string)null, 29), (Window.Shop, Window.Rows));
         }
 
         [Test]
