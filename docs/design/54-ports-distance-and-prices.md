@@ -745,6 +745,10 @@ Two notes on order:
 - **Before the first new port,** the theme of a station's walls and light should move from code (`StationWorldController.cs:775`) into its content
   file. Then each port can look its own way without a code change.
 
+**Backburner** (the owner, 2026-12-28; not a priority, and in no unit above):
+- **Weightless while she coasts.** With the drive off there is no "down". Aboard a coasting ship a captain floats through the rooms and does not walk;
+  the burn and the braking put their feet back on the deck. It needs the phase of the flight (DP.2) and a way to move through a ship without a floor.
+
 ## 11. What was not checked
 
 **The game was not run.** No figure in this document comes from a live server. The coast is new physics: no server figure for it exists. DP.2 must
