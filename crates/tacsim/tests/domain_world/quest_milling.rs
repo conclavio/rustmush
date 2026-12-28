@@ -60,7 +60,7 @@ fn a_running_world_takes_the_job_after_the_tour() {
         ("tacsim.quests.first_steps", (0, 1, 1)),
         ("tacsim.quests.leila_followup", (0, 1, 1)),
         ("tacsim.quests.survey_work", (0, 1, 0)),
-        ("tacsim.quests.guided_onboarding", (1, 1, 0)),
+        ("tacsim.quests.guided_onboarding", (1, 5, 0)),
     ] {
         take_shipped(&mut rig, pack, changes);
     }

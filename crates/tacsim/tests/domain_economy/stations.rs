@@ -2361,7 +2361,7 @@ fn a_running_world_takes_the_new_words_of_the_tour() {
     let objects = live_objects(&tw);
     let (plan, apply) = plan_and_apply(&mut tw, TOUR);
     assert!(
-        apply.contains(&format!("{TOUR}@{now}: 1 created, 4 updated, 0 retired")),
+        apply.contains(&format!("{TOUR}@{now}: 1 created, 5 updated, 0 retired")),
         "{plan}\n{apply}"
     );
     assert_eq!(live_objects(&tw), objects);

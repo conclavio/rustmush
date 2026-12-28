@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.quests.guided_onboarding",
-    "version": 9,
+    "version": 10,
     "kind": "campaign_seed",
-    "digest": "270c80dd23c798293d2952ea0eb5f55b812f05c2506c7a6b3b0f9aa256de8d92",
+    "digest": "75373d3e9262666c17470a2aebdda40f7078a2889fa557e740b3afe6811dc741",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
       { "id": "neighborhood.stickney_yards", "version": 5 }
@@ -155,7 +155,7 @@
             "title": "Have at least 10 provisions aboard",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "Buy 10 provisions from Dov Akintola in the Co-op Chandlery (+market/buy provisions 10 go, 100 cr). If your docked ship already holds 10, this step is met. Record it with +quest/check Rosalind.",
+            "instructions": "Buy 10 provisions from Dov Akintola at Ship's stores in the Co-op Chandlery (+market/buy provisions 10 go, 100 cr). If your docked ship already holds 10, this step is met. Record it with +quest/check Rosalind.",
             "objective": {
               "kind": "market_purchase",
               "market": "ceres",
@@ -168,7 +168,7 @@
             "title": "Have at least 5 tonnes of propellant aboard",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c07_exchange",
-            "instructions": "Buy 5 tonnes of propellant in the Exchange Hall (+market/buy propellant 5 go, 200 cr). If your docked ship already holds 5, this step is met. Record it with +quest/check Rosalind, then turn in with +quest/finish Rosalind.",
+            "instructions": "Buy 5 tonnes of propellant from Rosalind at Ice and fuel in the Exchange Hall (+market/buy propellant 5 go, 200 cr). Ice and fuel has a second counter in the Chandlery; at any other counter press WHOLE PORT. If your docked ship already holds 5, this step is met. Record it with +quest/check Rosalind, then turn in with +quest/finish Rosalind.",
             "objective": {
               "kind": "market_purchase",
               "market": "ceres",
@@ -252,7 +252,7 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Step 5/8 + First sale on the Exchange (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
         "title": "Deliver Your Mined Ore to Market",
-        "introduction": "Ore is worth nothing in the hold. The Exchange here at Ceres buys metal ore at about 70 cr a tonne, carbon ore at about 50 cr and ice ore at about 35 cr. Accept this first, then sell ALL that you dug: 1 tonne of carbon ore is enough for this job, but your next cargo needs the room. Then take the news to Ilse Oduya-Brandt at the Registry & Co-op Desk.",
+        "introduction": "Ore is worth nothing in the hold. In the Exchange Hall here, Margit at Metals and ore buys metal ore at about 70 cr a tonne and carbon ore at about 50 cr, and Rosalind at Ice and fuel buys ice ore at about 35 cr. Accept this first, then sell ALL that you dug: 1 tonne of carbon ore is enough for this job, but your next cargo needs the room. Then take the news to Ilse Oduya-Brandt at the Registry & Co-op Desk.",
         "destination": "ceres",
         "checkpoints": [
           {
@@ -260,7 +260,7 @@
             "title": "Sell at least 1 tonne of carbon ore at the Ceres Exchange",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c07_exchange",
-            "instructions": "With your ship docked at Ceres Freeport, see what ore is in her hold (+ship). In the Exchange Hall (room.c07_exchange), interact with the Exchange vendor or terminal to sell your carbon ore in one click (+market/sell). At least 1 tonne of it counts. Then sell the metal ore and the ice ore the same way: the Exchange buys all three, and you need the room next. Verify with +quest/check Rosalind, then turn in to Ilse at the Registry & Co-op Desk with +quest/finish Ilse.",
+            "instructions": "With your ship docked at Ceres Freeport, see what ore is in her hold (+ship). In the Exchange Hall (room.c07_exchange), sell your carbon ore to Margit at Metals and ore in one click (+market/sell). At least 1 tonne of it counts. Margit buys the metal ore too, and Rosalind at Ice and fuel the ice ore: you need the room next. SELL ALL, in either shop, sells all three ores at once. Verify with +quest/check Rosalind, then turn in to Ilse at the Registry & Co-op Desk with +quest/finish Ilse.",
             "objective": {
               "kind": "market_sale",
               "market": "ceres",
@@ -286,7 +286,7 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Step 6/8 + Corridor readiness (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
         "title": "Fill Up for the Long Haul",
-        "introduction": "Your hops to the surface took little. The next haul is far longer, and your ship cannot leave without stores and fuel for all of it. If a rig is still in your bay, hand it back in the Exchange Hall first (+tv/1 lease return go) for its 5,000 cr deposit. Then top up: 30 days of provisions from Dov Akintola in the Co-op Chandlery (at most 300 cr), and at least 74 tonnes of propellant in the Exchange Hall (at most 2,960 cr). That is enough for the next load at any time of the year. Buy no more than that now: your first cargo costs 12,000 cr. What is left aboard from your hops counts.",
+        "introduction": "Your hops to the surface took little. The next haul is far longer, and your ship cannot leave without stores and fuel for all of it. If a rig is still in your bay, hand it back in the Exchange Hall first (+tv/1 lease return go) for its 5,000 cr deposit. Then top up: 30 days of provisions from Dov Akintola at Ship's stores in the Co-op Chandlery (at most 300 cr), and at least 74 tonnes of propellant from Rosalind at Ice and fuel in the Exchange Hall (at most 2,960 cr). That is enough for the next load at any time of the year. Buy no more than that now: your first cargo costs 12,000 cr. What is left aboard from your hops counts.",
         "destination": "ceres",
         "checkpoints": [
           {
@@ -294,7 +294,7 @@
             "title": "Have at least 30 provisions aboard",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "Go to the Co-op Chandlery (room.c08_chandlery). Buy what is missing, up to 30, from Dov Akintola or at the Chandlery terminal in one click (or run +market/buy provisions 30 go for all of it). If your locker already holds 30, the step is met. Then verify with +quest/check Ilse.",
+            "instructions": "Go to the Co-op Chandlery (room.c08_chandlery). Buy what is missing, up to 30, from Dov Akintola at Ship's stores in one click (or run +market/buy provisions 30 go for all of it). If your locker already holds 30, the step is met. Then verify with +quest/check Ilse.",
             "objective": {
               "kind": "market_purchase",
               "market": "ceres",
@@ -307,7 +307,7 @@
             "title": "Have at least 74 tonnes of propellant aboard",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c07_exchange",
-            "instructions": "Go to the Exchange Hall (room.c07_exchange). Buy what is missing, up to 74 tonnes, from the Exchange vendor or terminal in one click (or run +market/buy propellant 74 go for all of it). The tank takes 80. The step is met as soon as your docked ship holds 74. Verify with +quest/check Ilse, then return to Ilse at the Registry & Co-op Desk for +quest/finish Ilse.",
+            "instructions": "Go to the Exchange Hall (room.c07_exchange). Buy what is missing, up to 74 tonnes, from Rosalind at Ice and fuel in one click (or run +market/buy propellant 74 go for all of it). Ice and fuel has a second counter in the Chandlery; at any other counter press WHOLE PORT. The tank takes 80. The step is met as soon as your docked ship holds 74. Verify with +quest/check Ilse, then return to Ilse at the Registry & Co-op Desk for +quest/finish Ilse.",
             "objective": {
               "kind": "market_purchase",
               "market": "ceres",
@@ -336,7 +336,7 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Step 7/8 + Stickney trade contact (+10 trust, +5 disposition with Jonas Achterberg-Nkemelu)",
         "title": "Metals Down the Corridor",
-        "introduction": "Time to fly your first profitable freight haul. Buy 60 tonnes of metals at Ceres Exchange Hall (12,000 cr; they sell at Stickney for about 16,800 cr, so you clear a profit after fuel and the Co-op lay), carry them to Stickney Yards, sell them to Kasei's bid at the Receiving Counter, and report to Jonas Achterberg-Nkemelu. Your hold must have 60 tonnes free, so sell all your ore here first. Purchases add up, and so do sales. This is a long haul: about 3 to 6 real hours, depending on where Mars is. Aboard your Dray, +ship/plan stickney gives today's figure. File your plan, then log off. The ship flies by herself and is there when you return.",
+        "introduction": "Time to fly your first profitable freight haul. Buy 60 tonnes of metals from Margit at Metals and ore in the Exchange Hall (12,000 cr; they sell at Stickney for about 16,800 cr, so you clear a profit after fuel and the Co-op lay), carry them to Stickney Yards, sell them at Metals, ice and fuel on the Receiving Counter, and report to its keeper, Jonas Achterberg-Nkemelu. Your hold must have 60 tonnes free, so sell all your ore here first. Purchases add up, and so do sales. This is a long haul: about 3 to 6 real hours, depending on where Mars is. Aboard your Dray, +ship/plan stickney gives today's figure. File your plan, then log off. The ship flies by herself and is there when you return.",
         "destination": "ceres",
         "checkpoints": [
           {
@@ -344,7 +344,7 @@
             "title": "Buy 60 tonnes of metals at Ceres Exchange Hall",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c07_exchange",
-            "instructions": "At Ceres Exchange Hall, interact with the Exchange vendor or terminal to buy at least 60 tonnes of metals (or run +market/buy metals 60 go). Purchases add up, so you can buy what fits now and the rest later, into the same ship. If the hold does not have 60 tonnes free, sell your ore to the Exchange first. Record it from anywhere with +quest/check Ilse, now or together with the delivery.",
+            "instructions": "At Ceres Exchange Hall, buy at least 60 tonnes of metals from Margit at Metals and ore (or run +market/buy metals 60 go). At another shop's counter press WHOLE PORT. Purchases add up, so you can buy what fits now and the rest later, into the same ship. If the hold does not have 60 tonnes free, sell your ore first. Record it from anywhere with +quest/check Ilse, now or together with the delivery.",
             "objective": {
               "kind": "market_purchase",
               "market": "ceres",
@@ -357,7 +357,7 @@
             "title": "Deliver 60 tonnes of metals to Stickney Yards and sell them",
             "room_pack": "neighborhood.stickney_yards",
             "room_entry": "room.p07_receiving",
-            "instructions": "Board your ship at the Berth Gallery and sit at the Bridge Helm. +ship/plan stickney shows the route and how long it takes today. Then file the whole run: +ship/order file depart stickney; sell metals all. Stay aboard and log off. The ship departs, docks at Stickney Yards and sells the metals in your name while you are away. To do it by hand, launch with +ship/undock stickney, and after docking sell the 60 tonnes at the Receiving Counter (room.p07_receiving, +market/sell). Sales add up. Only metals count that you bought for this job and sell from the ship that they went into. When you are back, go ashore (+ship/leave), verify with +quest/check Jonas, and turn in at the Receiving Counter with +quest/finish Jonas.",
+            "instructions": "Board your ship at the Berth Gallery and sit at the Bridge Helm. +ship/plan stickney shows the route and how long it takes today. Then file the whole run: +ship/order file depart stickney; sell metals all. Stay aboard and log off. The ship departs, docks at Stickney Yards and sells the metals in your name while you are away. To do it by hand, launch with +ship/undock stickney, and after docking sell the 60 tonnes to Jonas at Metals, ice and fuel (room.p07_receiving, +market/sell). Sales add up. Only metals count that you bought for this job and sell from the ship that they went into. When you are back, go ashore (+ship/leave), verify with +quest/check Jonas, and turn in at the Receiving Counter with +quest/finish Jonas.",
             "objective": {
               "kind": "trade",
               "origin": "ceres",
@@ -387,7 +387,7 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Complete (8/8) + Full Corridor Captain recognition (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
         "title": "A Return Load for Ceres",
-        "introduction": "Never fly home with an empty hold. Stickney Yards sells yard fittings (industrial parts, 520 cr/t, 2.3 m³/t) that the Co-op Chandlery back on Ceres bids 600 cr/t for. Accept this first: only what you buy after that counts. Then buy 20 tonnes of yard fittings here at Stickney (10,400 cr, 46 m³), which leaves you the cash for the fuel home, haul them to Ceres Freeport, sell them to the Co-op's bid at any trade counter there, and check in with Ilse Oduya-Brandt. So small a load pays for part of its fuel only; carry more when you have the cash. The way back is as long as the way out: file it and log off.",
+        "introduction": "Never fly home with an empty hold. Stickney Yards sells yard fittings (industrial parts, 520 cr/t, 2.3 m³/t) that Ship's stores in the Co-op Chandlery back on Ceres buys at 600 cr/t. Accept this first: only what you buy after that counts. Then buy 20 tonnes of yard fittings here at Stickney (10,400 cr, 46 m³), which leaves you the cash for the fuel home, haul them to Ceres Freeport, sell them to Dov Akintola at Ship's stores, and check in with Ilse Oduya-Brandt. So small a load pays for part of its fuel only; carry more when you have the cash. The way back is as long as the way out: file it and log off.",
         "destination": "stickney",
         "checkpoints": [
           {
@@ -395,7 +395,7 @@
             "title": "Haul 20 tonnes of yard fittings (industrial parts) from Stickney back to Ceres",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "At Stickney's Service Counter or Materials Exchange, interact with Wren Castillo-Haugen or the Exchange terminal to buy 20 tonnes of yard fittings, crated (or run +market/buy industrial_parts 20 go). Accept this quest first: only what you buy after that counts. From then on purchases add up, and so do sales, from the one ship. Read +ship/plan ceres and top up propellant and provisions to its figures. Board your ship and depart with +ship/undock ceres, or file the whole run: +ship/order file buy propellant fill; depart ceres; sell industrial_parts all. Then log off aboard. By hand, go ashore (+ship/leave) and sell your 20 tonnes of yard fittings at any trade counter on Ceres, for example in the Exchange Hall or at the Co-op Chandlery (+market/sell). Verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
+            "instructions": "At Stickney's Service Counter or Materials Exchange, buy 20 tonnes of yard fittings, crated, at Fittings and parts, which Wren Castillo-Haugen keeps (or run +market/buy industrial_parts 20 go). Accept this quest first: only what you buy after that counts. From then on purchases add up, and so do sales, from the one ship. Read +ship/plan ceres and top up propellant and provisions to its figures. Board your ship and depart with +ship/undock ceres, or file the whole run: +ship/order file buy propellant fill; depart ceres; sell industrial_parts all. Then log off aboard. By hand, go ashore (+ship/leave) and sell your 20 tonnes of yard fittings to Dov Akintola at Ship's stores in the Co-op Chandlery (+market/sell), or press WHOLE PORT at another counter. Verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
             "objective": {
               "kind": "trade",
               "origin": "stickney",
@@ -420,7 +420,7 @@
         },
         "reward_summary": "The profit on your own ore (+10 trust, +5 disposition with Dov Akintola)",
         "title": "Make Your Ore Worth More",
-        "introduction": "You sold your first ore as it came out of the ground. The Exchange pays about 70 cr a tonne for metal ore. Freeport Works, here on Ceres, mills that ore into metals (the board calls them metal concentrate) and refines the metals into structural alloy, and the Exchange buys the alloy at about 520 cr a tonne. So 50 tonnes of metal ore bring you about 3,060 cr as they are, or about 5,800 cr as 16 tonnes of alloy: that is with the Co-op's share and the fees of the works, about 2,030 cr, taken off. No long haul and no fuel for one. The works goes on while you are logged off, but do not leave a finished order there: storage is free for 28 real hours, and then costs 847 cr an hour. You need the ore first: dig it at Ahuna Flank as before, in as many trips as you like. If you gave your rig back, lease one again in the Exchange Hall (+tv/lease go): 1,400 cr, and a deposit of 5,000 cr that you get back. See with +license whether your license still runs: a new one costs 2,500 cr. The 5,800 cr do not have these costs taken off, so use the lease for more than one load. Refine all the metals: nobody on Ceres buys them, and a small load does not pay for a flight. Accept this first: only orders and sales after that count.",
+        "introduction": "You sold your first ore as it came out of the ground. Margit at Metals and ore pays about 70 cr a tonne for metal ore. Freeport Works, here on Ceres, mills that ore into metals (the board calls them metal concentrate) and refines the metals into structural alloy, and Margit buys the alloy at about 520 cr a tonne. So 50 tonnes of metal ore bring you about 3,060 cr as they are, or about 5,800 cr as 16 tonnes of alloy: that is with the Co-op's share and the fees of the works, about 2,030 cr, taken off. No long haul and no fuel for one. The works goes on while you are logged off, but do not leave a finished order there: storage is free for 28 real hours, and then costs 847 cr an hour. You need the ore first: dig it at Ahuna Flank as before, in as many trips as you like. If you gave your rig back, lease one again in the Exchange Hall (+tv/lease go): 1,400 cr, and a deposit of 5,000 cr that you get back. See with +license whether your license still runs: a new one costs 2,500 cr. The 5,800 cr do not have these costs taken off, so use the lease for more than one load. Refine all the metals: nobody on Ceres buys them, and a small load does not pay for a flight. Accept this first: only orders and sales after that count.",
         "destination": "ceres",
         "checkpoints": [
           {
@@ -454,7 +454,7 @@
             "title": "Sell 16 tonnes of structural alloy on Ceres",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "With your ship docked here, go to any trade counter on Ceres, this one too. +market/list has the Exchange's bid for structural alloy, marked wanted, with its number. The list has more than one page, and its last lines say how to see the next. Sell with +market/sell <number>=16, or in one click at the terminal. Sales add up. When the payment has settled, come back here: +quest/check Dov, then +quest/finish Dov.",
+            "instructions": "With your ship docked here, sell the alloy to Margit at Metals and ore in the Exchange Hall, or press WHOLE PORT at another counter, such as this one. +market/list has the bid for structural alloy, marked wanted, with its number. The list has more than one page, and its last lines say how to see the next. Sell with +market/sell <number>=16, or in one click at the terminal. Sales add up. When the payment has settled, come back here: +quest/check Dov, then +quest/finish Dov.",
             "objective": {
               "kind": "market_sale",
               "market": "ceres",
