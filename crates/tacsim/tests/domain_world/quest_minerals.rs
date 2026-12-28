@@ -3,7 +3,7 @@
 //! `domain_economy/mining_lode.rs`.
 
 use super::onboarding_quests::{giver, pump, visit};
-use super::quest_followups::{accept, offer, progress, step};
+use super::quest_followups::{accept, amend, enrolled, offer, progress, step};
 use super::quest_milling::take_shipped;
 use super::*;
 use serde_json::{Value, json};
@@ -90,5 +90,43 @@ fn the_favors_for_minerals_come_and_go_with_the_trial() {
     take_shipped(&mut rig, AHUNA_MINERALS_PACK, (2, 0, 0));
     assert!(offered(&mut rig, miner, ma, PHOSPHATE).0);
     assert!(!offered(&mut rig, miner, dov, SALT).0, "once is enough");
+    no_refused_writes(&rig.tw);
+}
+
+/// **A favor of the trial stands behind what its giver has anyway.** The last step of the tour sends the
+/// pilot to Dov for the milling: the mark over them and the first offer of the clients are that job.
+#[test]
+fn a_favor_for_the_trial_comes_after_the_other_offers_of_its_giver() {
+    const MILLING: &str = "tacsim.quests.guided_onboarding/quest.dov_milling";
+    const CONNECTIONS: &str = "tacsim.quests.first_steps/quest.ma_connections";
+    const ENROLLED: &str = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
+    // Their first step stands for the whole tour, which the milling and both favors wait for.
+    let (mut rig, actor, _, _) = enrolled("TourDone", 868, MILLING);
+    take_shipped(&mut rig, AHUNA_MINERALS_PACK, (2, 0, 0));
+    let dov = giver(&rig.tw, "quest.dov_milling");
+    let ma = giver(&rig.tw, "quest.ma_connections");
+    for (npc, favor, first, count) in [(dov, SALT, MILLING, 2), (ma, PHOSPHATE, CONNECTIONS, 4)] {
+        amend(&mut rig, npc, favor, |terms| {
+            terms["prerequisite"] = json!({"completed": {"quest": ENROLLED}});
+        });
+        visit(&mut rig, actor, npc);
+        pump(&mut rig);
+        let mark = mark_over(&mut rig.tw, actor, npc).expect("they have offers");
+        assert_eq!(
+            (&mark["marker"], &mark["quest_key"], &mark["count"]),
+            (&json!("available"), &json!(first), &json!(count)),
+            "{mark}"
+        );
+        let frame = support::pull_feed(&mut rig.tw, actor, "tacsim.quests", json!({}));
+        let theirs: Vec<_> = frame["available"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|quest| quest["giver_id"] == npc.to_string())
+            .map(|quest| quest["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(theirs.len(), count, "{theirs:?}");
+        assert_eq!((theirs[0], theirs[count - 1]), (first, favor));
+    }
     no_refused_writes(&rig.tw);
 }
