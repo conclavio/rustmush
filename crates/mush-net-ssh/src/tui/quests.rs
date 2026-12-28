@@ -1016,6 +1016,7 @@ impl QuestsSnapshot {
                 let agreed = cp.progress.as_ref().map_or(0, StepProgress::agreed);
                 let sells = cp.counts_sales();
                 let is_selling = sells && agreed > 0;
+                let is_paying = cp.is_settling();
                 let wants_buy = kind.map_or(wants_buy, |kind| kind != "market_sale") && !is_selling;
                 let wants_sell = kind.map_or(wants_sell, |kind| kind != "market_purchase");
                 if !wants_buy && !wants_sell {
@@ -1035,8 +1036,16 @@ impl QuestsSnapshot {
                     .or_else(|| extract_leading_positive_i64(&cp.title))
                     .or_else(|| extract_leading_positive_i64(&cp.instructions))
                     .unwrap_or(1);
-                let target_quantity = target_quantity - if is_selling { agreed } else { 0 };
-                if target_quantity <= 0 {
+                // What is bought and settled is aboard, and the hold counts it. What still settles is not to be
+                // bought again.
+                let covered = match &cp.progress {
+                    _ if is_selling => agreed,
+                    Some(progress) if is_paying => progress.pending,
+                    _ => 0,
+                };
+                let is_covered = is_paying && agreed >= target_quantity;
+                let target_quantity = target_quantity - covered;
+                if target_quantity <= 0 || is_covered {
                     continue;
                 }
                 out.push(QuestTradeNeed {
@@ -3302,6 +3311,9 @@ pub fn render_quest_tracker_lines_full(
 
     if let Some(q) = tracked {
         lines.extend(next_step_line(q));
+        // The rail cuts its last lines, and a quest that is done is not to be missed.
+        lines.extend(ready_here_line(snap, &q.key, stowage));
+        lines.extend(progress::ready_to_hand_in_line(snap, tracked_key, stowage));
         let step_badge = guided_step_badge(&q.key);
         let hold_info = stowage.and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
         let needs_rig_recovery = hold_info
@@ -3401,8 +3413,6 @@ pub fn render_quest_tracker_lines_full(
                 Span::styled(route_text, Style::default().fg(route_col)),
             ]));
         }
-        lines.extend(ready_here_line(snap, &q.key, stowage));
-        lines.extend(progress::ready_to_hand_in_line(snap, tracked_key, stowage));
         if let Some(offers) = offers_here_line(snap, tracked_key) {
             // The rail cuts its last lines, and the next step of the tour is not to be missed.
             let is_tour = snap

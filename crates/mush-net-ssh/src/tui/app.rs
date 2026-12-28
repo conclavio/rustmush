@@ -10660,15 +10660,17 @@ impl TuiApp {
             let areas = Layout::vertical(shares).split(column);
             let mut mins: Vec<u16> = in_slot.iter().map(|p| p.min_h + 2).collect();
             // The WHO pane takes from its neighbors the rows that the first two lines of the quest
-            // rail need, the next step and the title, under two people, a rule and the frame.
+            // rail need, the next step and the title, and what else is done, under two people, a rule
+            // and the frame.
             let spare = column.height.saturating_sub(mins.iter().sum());
             for (spec, min) in in_slot.iter().zip(&mut mins) {
                 if matches!(spec.content, PaneContent::Who) {
                     let width = usize::from(column.width.saturating_sub(2));
-                    let head: usize = self
-                        .quest_rail_lines()
+                    let lines = self.quest_rail_lines();
+                    let is_done = |line: &&Line<'_>| line.to_string().starts_with("[?] ");
+                    let head: usize = lines
                         .iter()
-                        .take(2)
+                        .take(2 + lines.iter().filter(is_done).count())
                         .map(|line| wrap_spans_count(&line.spans, width))
                         .sum();
                     let want = u16::try_from(head + 5).unwrap_or(u16::MAX);

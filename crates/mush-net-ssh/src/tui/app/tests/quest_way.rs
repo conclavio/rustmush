@@ -136,6 +136,47 @@ fn a_sale_whose_payment_settles_is_no_sale_to_do_again() {
 }
 
 #[test]
+fn a_purchase_whose_payment_settles_is_not_to_be_made_again() {
+    let mut app = app();
+    stand(&mut app, EXCHANGE);
+    let mut show = |have: i64, pending: i64| {
+        hold(&mut app, "metals", have);
+        let progress = json!({ "have": have, "need": 20, "pending": pending, "stage": "buy" });
+        let quest = json!({
+            "key": "side.metals", "title": "Metals", "next_step": "Buy 20 tonnes of metals",
+            "checkpoints": [
+                {
+                    "id": "buy_metals", "title": "Buy 20 tonnes of metals", "room_entry": EXCHANGE,
+                    "objective": { "kind": "market_purchase", "commodity": "metals", "quantity": 20 },
+                    "progress": progress,
+                },
+                {
+                    "id": "deliver_metals", "title": "Deliver 20 tonnes", "room_entry": "room.p07_receiving",
+                    "objective": { "kind": "trade", "commodity": "metals", "quantity": 20 }, "progress": progress,
+                },
+            ],
+        });
+        app.quests_overlay.tracked_key = Some("side.metals".to_owned());
+        quests(&mut app, &[quest], &[]);
+        let needs = app.quests_snap.active_trade_needs(Some("side.metals"));
+        let wants: Vec<_> = needs.iter().map(|need| need.target_quantity).collect();
+        (rail(&app), wants)
+    };
+    let (text, wants) = show(0, 0);
+    assert!(text.contains("METALS: 0/20"), "{text}");
+    assert_eq!(wants, [20, 20]);
+    // All of it is agreed, also when a part of it is aboard.
+    for (have, pending) in [(0, 20), (15, 5)] {
+        let (text, wants) = show(have, pending);
+        assert!(text.contains("Next: Bought, payment settling..."), "{text}");
+        assert!(!text.contains("METALS:"), "{text}");
+        assert!(wants.is_empty(), "{wants:?}");
+    }
+    // Ten are aboard and five on their way: five are left to buy.
+    assert_eq!(show(10, 5).1, [15, 15]);
+}
+
+#[test]
 fn every_counter_of_the_port_that_takes_the_goods_is_the_right_one() {
     let progress = json!({ "have": 0, "need": 20, "pending": 0, "stage": "sell" });
     // An older server names no other room.
@@ -256,6 +297,63 @@ fn an_order_at_the_works_says_what_to_do_now_and_its_key_opens_the_works_desk() 
     });
     assert!(asked, "what an order of five runs takes");
     assert!(server.commands.is_empty(), "{:?}", server.commands);
+}
+
+#[test]
+fn a_long_side_quest_leaves_what_waits_to_be_handed_in_on_the_screen() {
+    let mut app = app();
+    stand(&mut app, EXCHANGE);
+    let mut milling = works("order", 0);
+    let steps = milling["checkpoints"].as_array_mut().expect("steps");
+    steps.insert(1, steps[1].clone());
+    for (at, title) in [
+        "Have 50 t of metal ore milled at the Freeport Works",
+        "Have 20 t of metals made into structural alloy there",
+        "Sell 16 t of structural alloy at any counter of Ceres",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        milling["checkpoints"][at]["id"] = json!(format!("step_{at}"));
+        milling["checkpoints"][at]["title"] = json!(title);
+    }
+    milling["next_step"] = milling["checkpoints"][0]["title"].clone();
+    let mut ready = return_load(Value::Null, Value::Null);
+    ready["checkpoints"][0]["live_ready"] = json!(true);
+    let people = ["Wren", "Dov"].map(|name| WhoEntry {
+        name: name.into(),
+        alias: None,
+        idle_s: 1,
+        conn_s: 1,
+        location: None,
+        here: true,
+        doing: None,
+    });
+    app.apply_event(&OutputEvent::Who(people.to_vec()));
+    // It can be handed in at another counter, and then right here.
+    for (here, says) in [
+        (false, "Ready to hand in: A Return Load for Ceres"),
+        (true, "Ready here: A Return Load for Ceres"),
+    ] {
+        ready["can_finish_now"] = json!(here);
+        quests(&mut app, &[milling.clone(), ready.clone()], &[]);
+        app.quests_overlay.tracked_key = Some("quest.dov_milling".to_owned());
+        let drawn = frame_text(&mut app, 120, 40);
+        // The words of the rail, which is the right column.
+        let column = drawn.lines().map(|row| row.chars().skip(97).take(22));
+        let column: Vec<String> = column.map(Iterator::collect).collect();
+        let words: Vec<_> = column
+            .iter()
+            .flat_map(|row| row.split_whitespace())
+            .collect();
+        let words = words.join(" ");
+        assert!(words.contains(says), "{drawn}");
+        assert!(
+            words.contains("Next: Order 5 runs of metal ore milling"),
+            "{drawn}"
+        );
+        assert!(words.contains("[*] Make your ore"), "{drawn}");
+    }
 }
 
 #[test]
