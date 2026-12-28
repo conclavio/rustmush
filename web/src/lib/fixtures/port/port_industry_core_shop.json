@@ -95,6 +95,7 @@
     "work_under_way": null
   },
   "enabled": true,
+  "ic_rate": 24,
   "max_open_contracts": 16,
   "now_ic": 173244,
   "now_utc": 173244,

@@ -254,6 +254,7 @@
     "truncated": false
   },
   "enabled": true,
+  "ic_rate": 24,
   "now_ic": 2070,
   "now_utc": 460,
   "params": {

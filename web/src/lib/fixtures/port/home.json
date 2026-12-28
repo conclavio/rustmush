@@ -90,6 +90,7 @@
     "total": 3,
     "truncated": false
   },
+  "ic_rate": 24,
   "now_ic": 86760,
   "now_utc": 86760,
   "params": {
