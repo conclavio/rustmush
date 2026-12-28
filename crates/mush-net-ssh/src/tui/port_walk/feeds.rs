@@ -143,6 +143,10 @@ impl PortWalkState {
         if board || self.pending_quote.is_some() {
             shown.push(trade(&["open_quotes"]));
         }
+        // Each sale waits for the last one to show in the hold.
+        if self.hold_sale.is_on() {
+            shown.push(trade(&["ship"]));
+        }
         if board && let Some(after) = self.trade_page {
             shown.push(PortSections {
                 params: page_after(after),
@@ -245,6 +249,7 @@ impl PortWalkState {
         self.own_quotes.clear();
         self.pending_quote = None;
         self.spending = super::spending::Spending::default();
+        self.hold_sale = super::hold_sale::HoldSale::default();
         self.coop = super::coop::CoopTab::default();
         self.armed_drawer_action.disarm();
         self.bulletins = None;
@@ -255,6 +260,7 @@ impl PortWalkState {
 
     /// What belongs to the port where the player stood.
     pub(super) fn forget_port(&mut self) {
+        self.stop_hold_sale("You are no longer at the port.");
         self.asks.clear();
         self.bids.clear();
         self.shops.clear();

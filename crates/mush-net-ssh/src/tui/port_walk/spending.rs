@@ -96,6 +96,9 @@ impl PortWalkState {
             return false;
         }
         self.spending.key.press(now);
+        if self.is_selling_hold() {
+            return false;
+        }
         let quoted = self
             .pending_quote
             .as_ref()

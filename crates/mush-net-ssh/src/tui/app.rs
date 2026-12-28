@@ -2825,7 +2825,10 @@ impl TuiApp {
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
-        let counts = self.follow_voyage(now)
+        let sold = self.port_walk.follow_hold_sale(&mut self.port_feeds, now);
+        self.say_trade_deltas();
+        let counts = sold
+            | self.follow_voyage(now)
             | self.follow_legs(utc)
             | self.follow_match_clock(utc)
             | self.follow_rigs(utc);
@@ -2883,6 +2886,12 @@ impl TuiApp {
     fn forget_port_feeds(&mut self) {
         self.port_feeds.clear();
         self.port_walk.forget_port_trade();
+    }
+
+    fn say_trade_deltas(&mut self) {
+        for delta_msg in self.port_walk.drain_trade_deltas() {
+            self.push_local_line(&format!("[Trade] {delta_msg}"));
+        }
     }
 
     /// After an act in the drawer, and where the player stands somewhere else.
@@ -3249,9 +3258,7 @@ impl TuiApp {
                             self.quests_snap.observe_ship(|it| it.move_to(at));
                             queries.extend(self.pad_map_ask(false));
                         }
-                        for delta_msg in self.port_walk.drain_trade_deltas() {
-                            self.push_local_line(&format!("[Trade] {delta_msg}"));
-                        }
+                        self.say_trade_deltas();
                         self.sync_port_walk_quest_state();
                         let stowage = self.port_walk.quest_stowage_telemetry();
                         let milestones = self
@@ -3638,6 +3645,8 @@ impl TuiApp {
                 self.workshop.reset();
                 self.market.reset();
                 self.port_feeds.connected();
+                self.port_walk
+                    .stop_hold_sale("The connection to the game was lost.");
                 self.offers.connected();
                 self.quest_milestones.reset();
                 self.manifest.panels.clone_from(panels);

@@ -28,6 +28,7 @@ mod coop;
 mod departure;
 mod feeds;
 mod goods_meta;
+mod hold_sale;
 mod matches;
 mod plan;
 mod purchase;
@@ -1165,6 +1166,8 @@ pub struct PortWalkState {
     own_quotes: Vec<OwnQuoteRow>,
     pending_quote: Option<PendingQuote>,
     spending: spending::Spending,
+    /// The sale of the whole hold, while it is on.
+    hold_sale: hold_sale::HoldSale,
     coop: coop::CoopTab,
     content_asked: bool,
 
@@ -1331,6 +1334,7 @@ impl PortWalkState {
             own_quotes: Vec::new(),
             pending_quote: None,
             spending: spending::Spending::default(),
+            hold_sale: hold_sale::HoldSale::default(),
             coop: coop::CoopTab::default(),
             content_asked: false,
             self_avatar_tint: None,
@@ -6375,7 +6379,7 @@ impl PortWalkState {
                         self.cursor_row = 0;
                     }
                     Key::Char('v' | 'V') if self.trade_subtab == 2 => {
-                        self.sell_every_lot(now, &mut out);
+                        self.sell_every_lot(now);
                     }
                     Key::Char('m' | 'M') => {
                         self.custom_trade_qty = None;

@@ -381,27 +381,33 @@ fn every_shop_of_every_port_opens_on_a_row() {
 #[test]
 fn one_key_sells_every_lot_that_a_funded_bid_takes() {
     let mut full = board();
+    let plant = "tacsim.part.plant.light_mk1";
+    let rows = full["listings"].as_array_mut().expect("rows");
+    rows.push(row(12, "bid", plant, Some("arms")));
     let stowage = &mut full["ship"]["stowage"];
-    let lot = |good: &str, qty: i64, bid: Value| {
+    let lot = |good: &str, qty: i64, loose: i64, bid: Value| {
         let mut lot = stowage["items"][0].clone();
         lot["good"] = good.into();
         lot["label"] = good.into();
         lot["qty"] = qty.into();
+        lot["movable_qty"] = loose.into();
         lot["bid_here"] = bid;
         lot
     };
     let bid = |listing: i64, qty: i64, price: i64| json!({ "listing": listing, "qty": qty, "unit_price_minor": price, "price_text": "x" });
     let items = json!([
-        lot("metal_ore", 51, bid(5, 40, 7_000)),
-        lot("strategic_ore", 3, Value::Null),
-        lot("tacsim.part.plant.light_mk1", 2, bid(12, 4, 300_000)),
-        lot("ice_ore", 10, bid(7, 99, 3_500)),
+        lot("metal_ore", 51, 45, bid(5, 40, 7_000)),
+        lot("strategic_ore", 3, 3, Value::Null),
+        lot(plant, 2, 0, bid(12, 1, 300_000)),
+        lot("ice_ore", 50, 10, bid(7, 99, 3_500)),
+        lot("carbon_ore", 8, 0, bid(4, 99, 3_500)),
     ]);
     stowage["items"] = items;
     let mut st = at(DOCKMASTER, &full);
     open(&mut st);
     assert_eq!(st.shop.as_deref(), Some("arms"));
-    // 40 at 70 cr, 2 at 3,000 cr and 10 at 35 cr, in whatever shop.
+    // 40 at 70 cr, 2 at 3,000 cr and 10 at 35 cr, in whatever shop. The bid of the hold counts one part, and what is
+    // sealed or held does not sell.
     let sale = "sell the 3 lots that sell here for 9150.00 cr";
     says(&st, &[&format!(" i, v: {sale} | e: prices")]);
     let _ = press(&mut st, Key::Char('i'));
@@ -421,19 +427,15 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
     full["ship"]["stowage"]["items"][0]["bid_here"]["unit_price_minor"] = 6_000.into();
     let _ = st.observe_port_trade(&full, Instant::now());
     assert!(press(&mut st, Key::Char('v')).commands.is_empty());
-    assert_eq!(
-        press(&mut st, Key::Char('v')).commands,
-        [
-            "+market/sell 5=all",
-            "+market/sell 12=1",
-            "+market/sell 12=1",
-            "+market/sell 7=all"
-        ]
-    );
-    // It goes out once, until the game has answered.
-    let _ = press(&mut st, Key::Down);
+    assert!(!st.hold_sale.is_on());
     let _ = press(&mut st, Key::Char('v'));
-    assert!(press(&mut st, Key::Char('v')).commands.is_empty());
+    assert!(st.hold_sale.is_on());
+
+    // While the board has not said how many of a part the bid takes, one is sold.
+    full["listings"].as_array_mut().expect("rows").pop();
+    let mut st = at(DOCKMASTER, &full);
+    st.open_trade_subtab(2, &[], &mut Vec::new());
+    says(&st, &["sell the 3 lots that sell here for 5750.00 cr"]);
 
     let mut empty = at(DOCKMASTER, &board());
     empty.open_trade_subtab(2, &[], &mut Vec::new());

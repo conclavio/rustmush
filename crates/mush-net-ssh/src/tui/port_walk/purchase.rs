@@ -8,6 +8,7 @@ use super::super::port_feeds::PortSections;
 use super::super::quests::{infer_station_port_from_room_entry, normalize_good_slug};
 use super::super::trade_desk::{StowageItemDetail, normalize_good_code};
 use super::super::voyage_strip::BerthState;
+use super::hold_sale::{HoldSale, Sale};
 use super::*;
 
 /// How many listings the board reads by itself while it is open. More come with a press.
@@ -36,6 +37,20 @@ pub(super) fn supply_of(ask: &AskRow) -> Option<&'static str> {
 fn sale_port(need: &QuestTradeNeed) -> Option<&'static str> {
     let port = infer_station_port_from_room_entry(&need.room_entry);
     port.filter(|_| need.wants_sell)
+}
+
+fn is_part(item: &StowageItemDetail) -> bool {
+    item.good.contains("tacsim.part.")
+}
+
+/// What one sale into `bid` takes of a row, and the word for it: its loose units, or one part, for the server refuses
+/// `=all` of two or more.
+fn one_sale(item: &StowageItemDetail, bid: &BidHere) -> (i64, &'static str) {
+    if is_part(item) {
+        (1, "1")
+    } else {
+        (item.movable_qty.min(bid.qty), "all")
+    }
 }
 
 impl PortWalkState {
@@ -146,10 +161,10 @@ impl PortWalkState {
         let Some((item, bid)) = self.held_bid() else {
             return;
         };
-        // Parts sell one at a time: the server refuses `=all` of two or more.
-        let is_part = item.good.contains("tacsim.part.");
-        let word = if is_part { "1" } else { "all" };
-        let sold = if is_part { 1 } else { item.qty.min(bid.qty) };
+        if self.is_selling_hold() {
+            return;
+        }
+        let (sold, word) = one_sale(&item, &bid);
         out.commands
             .push(format!("+market/sell {}={word}", bid.listing));
         out.refresh_trade = true;
@@ -271,7 +286,7 @@ impl PortWalkState {
         } else {
             preset.min(held).min(wanted)
         };
-        if sell_qty <= 0 {
+        if sell_qty <= 0 || self.is_selling_hold() {
             return;
         }
         // Canonical server syntax (`mush-market/src/commands.rs:889-910`): `+market/sell <id>=<qty>` (`C-20`).
@@ -286,11 +301,20 @@ impl PortWalkState {
 
     /// Every lot of the hold that a funded bid of this port takes, in whatever shop, and how much of it.
     fn sellable_lots(&self) -> Vec<(&StowageItemDetail, &BidHere, i64)> {
-        let sold = |item: &StowageItemDetail, bid: &BidHere| item.qty.min(bid.qty);
+        // The bid of the hold counts one part, and its row on the board all that it still buys.
+        let wanted = |bid: &BidHere| {
+            let row = self.bids.iter().find(|row| row.listing_id == bid.listing);
+            row.and_then(|row| row.quantity_wanted)
+        };
+        let sold = |item: &StowageItemDetail, bid: &BidHere| match wanted(bid) {
+            Some(wanted) if is_part(item) => item.qty.min(wanted.max(1)),
+            _ => one_sale(item, bid).0,
+        };
         self.stowage_details
             .iter()
             .filter_map(|item| Some((item, item.bid_here.as_ref()?)))
             .map(|(item, bid)| (item, bid, sold(item, bid)))
+            .filter(|(_, _, qty)| *qty > 0)
             .collect()
     }
 
@@ -307,19 +331,20 @@ impl PortWalkState {
     }
 
     /// The first press says the lots and the total, and the second one sells them all.
-    pub(super) fn sell_every_lot(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
+    pub(super) fn sell_every_lot(&mut self, now: Instant) {
         let Some(terms) = self.sells_here() else {
             self.push_drawer_log("[SELL] Nothing in the hold sells here.".to_owned());
             return;
         };
-        let (mut commands, mut said) = (Vec::new(), Vec::new());
+        let (mut sales, mut said) = (Vec::new(), Vec::new());
         for (item, bid, qty) in self.sellable_lots() {
-            // Parts sell one at a time: the server refuses `=all` of two or more.
-            if item.good.contains("tacsim.part.") {
-                commands.extend((0..qty).map(|_| format!("+market/sell {}=1", bid.listing)));
-            } else {
-                commands.push(format!("+market/sell {}=all", bid.listing));
-            }
+            let sale = Sale {
+                good: item.good.clone(),
+                label: item.label.clone(),
+                command: format!("+market/sell {}={}", bid.listing, one_sale(item, bid).1),
+            };
+            let count = if is_part(item) { qty } else { 1 };
+            sales.extend((0..count).map(|_| sale.clone()));
             said.push(format!(
                 "[SELL] {} of {} for {}",
                 amount(qty, &item.unit),
@@ -327,17 +352,18 @@ impl PortWalkState {
                 format_credits(bid.unit_price_minor.saturating_mul(qty))
             ));
         }
-        let sends = commands.join("\n");
+        let sends: Vec<_> = sales.iter().map(|sale| sale.command.as_str()).collect();
+        let sends = sends.join("\n");
         let terms = format!("It will {terms}");
-        if !self.is_armed(&spending::press_of(&sends, &terms), now) {
+        let is_armed = self.is_armed(&spending::press_of(&sends, &terms), now);
+        if !is_armed && !self.hold_sale.is_on() {
             for lot in said {
                 self.push_drawer_log(lot);
             }
         }
-        if self.confirms(&sends, &terms, spending::BOARD, now) {
-            self.spending.went_out(spending::BOARD);
-            out.commands.extend(commands);
-            out.refresh_trade = true;
+        // What this tab goes by is read with the hold. The board may not be on the screen.
+        if self.confirms(&sends, &terms, &["ship"], now) {
+            self.hold_sale = HoldSale::new(sales);
         }
     }
 
