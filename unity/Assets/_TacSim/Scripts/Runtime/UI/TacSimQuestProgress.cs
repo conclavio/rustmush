@@ -66,8 +66,11 @@ namespace TacSim.UI
                     return $"Order {runs} {(runs == 1 ? "run" : "runs")} of {what}";
                 case "supply":
                     var lacks = Lacks(orders);
-                    if (lacks.Count == 0 && recipe != null) lacks = recipe.Inputs.Select(input => (input.Good, (long)input.Qty * progress.Pending)).ToList();
-                    return lacks.Count == 0 ? "Bring what the order still needs to the works" : $"Bring {string.Join(" and ", lacks.Select(good => Goods(good.Units, good.Good)))} to the works";
+                    // A part of the bill may be there. How much is missing is said only when the orders were read.
+                    string missing = lacks.Count > 0 ? string.Join(" and ", lacks.Select(good => Goods(good.Units, good.Good)))
+                        : recipe != null ? $"the rest of the {string.Join(" and ", recipe.Inputs.Select(input => input.Good.Replace('_', ' ')))}"
+                        : "what the order still needs";
+                    return $"Bring {missing} to the works";
                 case "working":
                     double? left = SecondsLeft(orders) - passed;
                     return left > 0 ? $"The works is busy: ready in {TacSimRigDoing.ClockText((long)Math.Ceiling(left.Value))}" : "The works is busy";
@@ -81,22 +84,24 @@ namespace TacSim.UI
 
         /// <summary>
         /// The player's own open orders of the step's recipe at the step's port, out of the answer of `port.industry`: the newest,
-        /// and no more of them than the quest waits for. Null while they were not read, or were read at another port, because an
-        /// order does not say at which other port its works is.
+        /// and no more of them than the quest waits for. Null while they were not read. Aboard and at another port an order does not
+        /// say at which port its works is, so they are the quest's only when they are exactly the runs that it waits for.
         /// </summary>
         public static List<JsonNode> OrdersFor(MushQuestCheckpoint step, PortSectionView view)
         {
-            if (view.Data == null || view.Frame.Str("venue") != step.Objective.Market) return null;
+            if (view.Data == null) return null;
+            bool isThere = view.Frame.Str("venue") == step.Objective.Market;
             long left = step.Progress?.Pending ?? 0;
-            return TacSimFeedWords.Rows(view.Data)
-                .Where(order => order.Str("recipe") == step.Objective.Recipe && order["closed"].IsNull && order.Bool("at_current_port", true) &&
-                    order.Bool("is_requester", true) && order["beneficiary"].Str("kind") != "organization")
-                .TakeWhile(order =>
-                {
-                    bool counts = left > 0;
-                    left -= order.Long("quantity");
-                    return counts;
-                }).ToList();
+            var own = TacSimFeedWords.Rows(view.Data)
+                .Where(order => order.Str("recipe") == step.Objective.Recipe && order["closed"].IsNull && order.Bool("at_current_port", true) == isThere &&
+                    order.Bool("is_requester", true) && order["beneficiary"].Str("kind") != "organization").ToList();
+            if (!isThere && own.Sum(order => order.Long("quantity")) != left) return null;
+            return own.TakeWhile(order =>
+            {
+                bool counts = left > 0;
+                left -= order.Long("quantity");
+                return counts;
+            }).ToList();
         }
 
         private static List<(string Good, long Units)> Lacks(List<JsonNode> orders) =>

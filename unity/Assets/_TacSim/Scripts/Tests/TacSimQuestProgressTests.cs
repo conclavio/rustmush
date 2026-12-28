@@ -247,7 +247,7 @@ namespace TacSim.Tests
 
         [TestCase("order", 0, 0, "Order 5 runs of metal ore milling")]
         [TestCase("order", 4, 0, "Order 1 run of metal ore milling")]
-        [TestCase("supply", 0, 5, "Bring 50 t of metal ore to the works")]
+        [TestCase("supply", 0, 5, "Bring the rest of the metal ore to the works")]
         [TestCase("working", 0, 5, "The works is busy")]
         [TestCase("collect", 0, 5, "Collect 20 t of metals")]
         public void TheTrackerSaysWhatToDoAtTheWorks(string stage, int have, int pending, string words)
@@ -353,8 +353,8 @@ namespace TacSim.Tests
 
     public sealed partial class TacSimPortFeedTests
     {
-        private static JsonNode WorksOrder(string phase, int quantity, int done, string recipe = "metals") => JsonNode.Parse($@"{{""id"":171,""recipe"":""{recipe}"",""quantity"":{quantity},""phase"":""{phase}"",""closed"":null,
-            ""front"":""works"",""at_current_port"":true,""is_requester"":true,""beneficiary"":{{""kind"":""object"",""id"":""#895"",""name"":""Captain""}},""progress_units"":{done},""total_units"":{quantity * 2},
+        private static JsonNode WorksOrder(string phase, int quantity, int done, string recipe = "metals", bool here = true) => JsonNode.Parse($@"{{""id"":171,""recipe"":""{recipe}"",""quantity"":{quantity},""phase"":""{phase}"",""closed"":null,
+            ""front"":""works"",""at_current_port"":{(here ? "true" : "false")},""is_requester"":true,""beneficiary"":{{""kind"":""object"",""id"":""#895"",""name"":""Captain""}},""progress_units"":{done},""total_units"":{quantity * 2},
             ""bill"":[{{""good"":""metal_ore"",""good_label"":""metal ore, run-of-mine"",""required"":{quantity * 10},""delivered"":{quantity * 10 - 30},""shortfall"":{(phase == "booked" ? 30 : 0)}}}]}}");
 
         private void HasWorks(string stage, params JsonNode[] orders)
@@ -394,6 +394,20 @@ namespace TacSim.Tests
             // Of two orders one is done.
             HasWorks("collect", WorksOrder("delivered", 2, 4), WorksOrder("running", 3, 1));
             StringAssert.Contains("Collect 8 t of metals", Journal.TrackerDetailSnapshot);
+        }
+
+        /// <summary>The player decides aboard how much ore to fetch.</summary>
+        [Test]
+        public void AwayFromTheWorks_WhatIsMissingIsStillKnown()
+        {
+            OpenClient();
+            _server.Frames["port.industry"]["venue"] = JsonNode.Null;
+            HasWorks("supply", WorksOrder("booked", 5, 0, here: false));
+            StringAssert.Contains("Bring 30 t of metal ore to the works", Journal.TrackerDetailSnapshot);
+
+            // Another order for the same goods: nobody says which of them is at the works of the quest.
+            HasWorks("supply", WorksOrder("booked", 5, 0, here: false), WorksOrder("booked", 2, 0, here: false));
+            StringAssert.Contains("Bring the rest of the metal ore to the works", Journal.TrackerDetailSnapshot);
         }
 
         [Test]
