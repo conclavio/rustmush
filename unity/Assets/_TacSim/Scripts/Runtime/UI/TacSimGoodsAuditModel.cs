@@ -99,7 +99,7 @@ namespace TacSim.UI
                         rep.TopHoldGoodLabel = label;
                         topHoldGoodId = id;
                     }
-                    if ((stow == "stow.bulk" || stow == "stow.ore") && gClass == "trade" && holdVal > 250000L)
+                    if (!IsCasesOrFind(g) && (stow == "stow.bulk" || stow == "stow.ore") && gClass == "trade" && holdVal > 250000L)
                         AddFinding(rep, "warning", "HIGH_HOLD_VALUE_OUTLIER", id, $"{label} fills Dray hold to {holdVal} cr.");
                 }
 
@@ -125,6 +125,11 @@ namespace TacSim.UI
             rep.EconomyScore = Math.Max(0, 100 - rep.ErrorCount * 15 - rep.WarningCount * 6);
             return rep;
         }
+
+        /// <summary>
+        /// A good counted in cases, or a find: a drill brings up a few of them, and nobody mills them or fills a hold.
+        /// </summary>
+        internal static bool IsCasesOrFind(JsonNode good) => good.Str("ledger_unit", string.Empty) == "case" || good.Bool("is_find");
 
         private static void AddFinding(StudioGoodsAuditReport rep, string sev, string code, string gid, string msg)
         {
@@ -482,7 +487,7 @@ namespace TacSim.UI
                     continue;
                 bool isMunitions = string.Equals(family, "munitions", StringComparison.Ordinal) ||
                     (g.ContainsKey("munitions") && !g["munitions"].IsNull);
-                if (isMunitions) continue;
+                if (isMunitions || IsCasesOrFind(g)) continue;
 
                 var measures = g["measures"];
                 double massKg = measures.IsObject ? measures.StrictDouble("si.mass_kg", 0.0) : 0.0;
