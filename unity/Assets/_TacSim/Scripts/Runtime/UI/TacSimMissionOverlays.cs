@@ -6821,8 +6821,11 @@ namespace TacSim.UI
                 recoverDone = false;
             }
 
+            // While the drill asks, its hole is not done.
+            bool isAsked = CoreAsk?.Yes.Length > 0;
+            drillDone &= !isAsked;
             // Without a map nobody can say that a pocket is far.
-            driveDone = drillDone || (soundDone && !(_surface.PocketMetres() > TacSimSiteReading.PocketMetres));
+            driveDone = drillDone || isAsked || (soundDone && !(_surface.PocketMetres() > TacSimSiteReading.PocketMetres));
             int nextStage = !scanDone ? 0 : (!soundDone ? 1 : (!driveDone ? 2 : (!drillDone ? 3 : (!recoverDone ? 4 : 5))));
             if (_questJournal != null && _questJournal.TryGetPadAct(out var padAct))
             {

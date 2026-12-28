@@ -56,7 +56,7 @@ namespace TacSim.Tests
             Maps(map);
             Assert.AreEqual("GO DEEPER · 25%", Drill);
             StringAssert.Contains("Richer below, if the core holds: 25 in 100 come up crushed.", Ground.SurfaceReadingsTextForTests);
-            StringAssert.Contains("4. DEEPER", Ground.SurfacePipelineSnapshot);
+            StringAssert.EndsWith("✓ 3. DRIVE -> ▸ 4. DEEPER -> 5. RECOVER", Ground.SurfacePipelineSnapshot);
             _sent.Clear();
             Assert.IsTrue(Ground.TriggerSurfaceActionSlot(2));
             CollectionAssert.AreEqual(new[] { "+tv/1 mine metals at=C117:7 go" }, _sent);
@@ -68,6 +68,7 @@ namespace TacSim.Tests
             Maps(map);
             StringAssert.Contains("Bring the rig in.", Ground.SurfaceReadingsTextForTests);
             Assert.IsFalse(Ground.IsSurfaceDrillInteractable);
+            StringAssert.EndsWith("▸ 5. RECOVER", Ground.SurfacePipelineSnapshot);
 
             // The next act of the rig ends the question.
             Told("null", "null");
@@ -159,6 +160,49 @@ namespace TacSim.Tests
             Assert.IsTrue(best.Echo.IsOdd);
             Color Glyph(char glyph) => TacSimTerrainDecoder.ColorForTerrain(TerrainCellClass.Regolith, "ceres", 0f, glyph);
             CollectionAssert.AllItemsAreUnique(new[] { Glyph('*'), Glyph('!'), Glyph(';'), Glyph(',') });
+        }
+
+        [Test]
+        public void AHoleThatIsDrilledComesAfterEveryEchoThatIsNot()
+        {
+            OnTheGround();
+            string Best(int odd, int strong, int faint)
+            {
+                var map = Echoes();
+                int[] drilled = { odd, strong, faint };
+                for (int i = 0; i < drilled.Length; i++) map["site"]["readings"][i]["hint"]["drilled_t"] = JsonNode.FromLong(drilled[i]);
+                Maps(map);
+                Assert.IsTrue(_coord.SurfaceStage.TryFindBestOreBeacon(out var best, out _, out _));
+                string name = best.Label.Substring(0, 4);
+                StringAssert.Contains($"Top: {name} ", Ground.SurfaceReadingPortfolioSnapshot);
+                return name;
+            }
+            Assert.AreEqual("C140", Best(0, 0, 0));
+            Assert.AreEqual("C117", Best(5, 0, 0));
+            Assert.AreEqual("C102", Best(5, 7, 0));
+
+            // The ore of a quest comes first, and there too the hole that is not drilled.
+            _coord.Hud.QuestJournal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.Mining, 0));
+            string family = _coord.SurfaceStage.QuestTargetFamily;
+            var quest = Echoes();
+            var readings = quest["site"]["readings"];
+            for (int i = 0; i < 3; i++) readings[i]["family"] = JsonNode.FromString(i == 0 ? "volatiles" : family);
+            Maps(quest);
+            Assert.IsTrue(_coord.SurfaceStage.TryFindBestOreBeacon(out var target, out _, out _));
+            Assert.IsTrue(target.IsQuestTarget);
+            StringAssert.StartsWith("C102", target.Label, "C117 is nearer, and it is drilled");
+        }
+
+        [TestCase("flight_recorder")]
+        [TestCase("flight_recorder_ore")]
+        [TestCase("survey_rover_ore")]
+        [TestCase("lost_survey_rover")]
+        public void AFindIsKnownWithTheEndingOfAnOre_AndWithout(string good)
+        {
+            Assert.IsTrue(TacSimLode.IsFind(good));
+            Assert.IsFalse(TacSimLode.IsTreasure(good));
+            Assert.IsTrue(TacSimLode.IsTreasure("sky_silver_ore"));
+            Assert.IsFalse(TacSimLode.IsFind("metal_ore"));
         }
 
         [Test]

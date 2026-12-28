@@ -13,12 +13,16 @@ namespace TacSim.World
     public static class TacSimLode
     {
         /// <summary>What is no ore. Nobody sells one of these by the way, with a whole hold.</summary>
-        private static readonly HashSet<string> Finds = new HashSet<string> { "lost_survey_rover", "sealed_crate", "flight_recorder", "star_window" };
+        private static readonly HashSet<string> Finds = new HashSet<string> { "lost_survey_rover", "survey_rover", "sealed_crate", "flight_recorder", "star_window" };
         /// <summary>The best mineral of each kind of ground.</summary>
-        private static readonly HashSet<string> Treasures = new HashSet<string> { "sky_silver_ore", "iridium_shot_ore", "ice_opal_ore", "black_diamond_ore" };
+        private static readonly HashSet<string> Treasures = new HashSet<string> { "sky_silver", "iridium_shot", "ice_opal", "black_diamond" };
 
-        public static bool IsFind(string good) => Finds.Contains(good ?? string.Empty);
-        public static bool IsTreasure(string good) => Treasures.Contains(good ?? string.Empty);
+        public static bool IsFind(string good) => Finds.Contains(Name(good));
+        public static bool IsTreasure(string good) => Treasures.Contains(Name(good));
+
+        /// <summary>The ids of the ores end in `_ore`, and those of the finds may.</summary>
+        private static string Name(string good) =>
+            good == null ? string.Empty : good.EndsWith("_ore", StringComparison.Ordinal) ? good.Substring(0, good.Length - 4) : good;
     }
 
     /// <summary>What a sounding heard of a pocket: the `hint` of a reading.</summary>
@@ -27,6 +31,8 @@ namespace TacSim.World
         public readonly string Group;
         public readonly bool IsOdd;
         public readonly bool IsStrong;
+        /// <summary>Somebody has drilled there. The server still lists the pocket when nothing is left in it.</summary>
+        public readonly bool IsDrilled;
 
         private TacSimEcho(JsonNode hint)
         {
@@ -34,10 +40,14 @@ namespace TacSim.World
             string strength = hint.Str("strength", string.Empty);
             IsOdd = strength == "odd";
             IsStrong = strength == "strong";
+            IsDrilled = hint.Int("drilled_t", 0) > 0;
         }
 
         /// <summary>Null of a reading that says a grade.</summary>
         public static TacSimEcho Read(JsonNode reading) => reading["hint"].IsObject ? new TacSimEcho(reading["hint"]) : null;
+
+        /// <summary>To drive to first. A hole that is drilled comes after every echo that is not.</summary>
+        public int Rank => IsDrilled ? 0 : IsOdd ? 3 : IsStrong ? 2 : 1;
 
         public string Word => IsOdd ? "Odd" : IsStrong ? "Strong" : "Faint";
 

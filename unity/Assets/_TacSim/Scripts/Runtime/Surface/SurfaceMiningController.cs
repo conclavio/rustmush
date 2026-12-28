@@ -392,8 +392,8 @@ namespace TacSim.Surface
             public readonly bool IsQuestTarget;
             /// <summary>What a sounding heard there, or null where it reads a grade.</summary>
             public readonly TacSimEcho Echo;
-            /// <summary>To drive to first, after the ore of a quest.</summary>
-            internal int Rank => Echo == null ? (IsRich ? 2 : 1) : Echo.IsOdd ? 3 : Echo.IsStrong ? 2 : 1;
+            /// <summary>To drive to first: the ore of a quest, and then the best.</summary>
+            internal int Rank => IsQuestTarget ? (Echo?.IsDrilled == true ? 4 : 5) : Echo?.Rank ?? (IsRich ? 2 : 1);
             public SurfaceOreBeaconPoint(Vector3 worldPos, string label, bool isRich, int siteCellX = -1, int siteCellY = -1, bool isQuestTarget = false, TacSimEcho echo = null)
             {
                 Echo = echo;
@@ -444,7 +444,7 @@ namespace TacSim.Surface
             {
                 var b = _oreBeacons[i];
                 if (b.SiteCellX < 0 || b.SiteCellY < 0) continue;
-                int rank = b.IsQuestTarget ? 4 : b.Rank;
+                int rank = b.Rank;
                 int dx = b.SiteCellX - AuthoritativeSiteCellX;
                 int dy = b.SiteCellY - AuthoritativeSiteCellY;
                 float distSq = dx * dx + dy * dy;
@@ -1480,7 +1480,7 @@ namespace TacSim.Surface
 
                 bool isQuest = IsQuestMatchingReading(r);
                 int gradeRank = grade == "rich" ? 4 : (grade == "fair" ? 3 : (grade == "lean" ? 2 : 1));
-                int echoRank = echo == null ? gradeRank : echo.IsOdd ? 6 : echo.IsStrong ? 5 : 1;
+                int echoRank = echo == null ? gradeRank : echo.Rank > 1 ? echo.Rank + 3 : echo.Rank;
                 int rank = (isQuest ? 10 : 0) + echoRank;
                 int distM = Math.Max(0, r.Int("m", 9999));
                 string dir = r.Str("dir", string.Empty).Trim();
