@@ -74,6 +74,14 @@ namespace TacSim.UI
         /// <summary>Whether this run has nothing to sell yet: its goods are to be bought first, at the port where it begins.</summary>
         public bool IsBoughtFirst(TacSimTradeAndShipState trade) => TacSimQuestProgress.IsBuying(Step) && Aboard(trade) == 0;
 
+        /// <summary>Whether goods of this run are still to be bought and the ship lies at another port than the one where it begins.</summary>
+        public bool IsBoughtElsewhere(TacSimTradeAndShipState trade)
+        {
+            if (!TacSimQuestProgress.IsBuying(Step) || Step.Progress.Left == 0 || string.IsNullOrEmpty(Step.Objective.Origin)) return false;
+            string here = trade?.PlanningPort ?? string.Empty;
+            return here.Length > 0 && here != Step.Objective.Origin;
+        }
+
         /// <summary>
         /// Whether the desk of a room is where this is traded, as far as the room of its step says. Goods for another port are bought
         /// at any desk of the port where the run begins, and sold at none. Aboard there is no such desk, and a step without a room of
@@ -162,7 +170,7 @@ namespace TacSim.UI
         public bool MatchesListing(MarketListingRow row, TacSimTradeAndShipState trade)
         {
             if (row == null || string.IsNullOrEmpty(CommoditySlug)) return false;
-            bool sideMatch = row.IsWantedBid ? WantsSell && !IsBoughtFirst(trade) : WantsBuy;
+            bool sideMatch = row.IsWantedBid ? WantsSell && !IsBoughtFirst(trade) : WantsBuy && !IsBoughtElsewhere(trade);
             if (!sideMatch) return false;
 
             string code = NormalizeGoodSlug(row.GoodCode);
@@ -1155,7 +1163,8 @@ namespace TacSim.UI
             QuestTradeNeed need = default;
             if (TryGetActiveTradeNeed(out need) &&
                 !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
+                !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase) &&
+                !need.IsBoughtElsewhere(trade))
             {
                 cargoRequired = true;
                 cargoNeedsBuy = need.WantsBuy;
@@ -1183,7 +1192,7 @@ namespace TacSim.UI
             if (tracked == null || tracked.ReadyToFinish || tracked.CanFinishNow) return false;
             QuestTradeNeed need = default;
             if (!TryGetFirstTradeNeedForQuest(tracked, out need)) return false;
-            if (!need.WantsBuy || TryGetSaleHere(tracked, out _)) return false;
+            if (!need.WantsBuy || need.IsBoughtElsewhere(trade) || TryGetSaleHere(tracked, out _)) return false;
             if (string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
             {
@@ -1397,7 +1406,8 @@ namespace TacSim.UI
             string cargoSeg = string.Empty;
             if (TryGetFirstTradeNeedForQuest(q, out var need) &&
                 !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
+                !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase) &&
+                !need.IsBoughtElsewhere(_boundTradeState))
             {
                 int target = Mathf.Max(1, need.TargetQuantity);
                 int have = need.Aboard(_boundTradeState);
@@ -1479,7 +1489,7 @@ namespace TacSim.UI
             bool isTradeHold = hasHold &&
                                (holdSum.StartsWith("[HOLD]", StringComparison.Ordinal) ||
                                 holdSum.StartsWith("[HOLD READY]", StringComparison.Ordinal));
-            if (isTradeHold && !holdReady && hasTradeNeed && tradeNeed.WantsBuy)
+            if (isTradeHold && !holdReady && hasTradeNeed && tradeNeed.WantsBuy && !tradeNeed.IsBoughtElsewhere(_boundTradeState))
             {
                 kind = NpcQuestQuickActionKind.ExchangeBuy;
                 return true;
@@ -1749,7 +1759,7 @@ namespace TacSim.UI
                     (!miningBlocking || active.ReadyToFinish || active.CanFinishNow))
                 {
                     string targetPort = null;
-                    if (TryGetMinimapObjective(out string objRoom, out _, out _))
+                    if (!TryGetPortToBuyAt(active, out _) && TryGetMinimapObjective(out string objRoom, out _, out _))
                     {
                         targetPort = InferStationPortFromRoomEntry(objRoom);
                         if (!string.IsNullOrEmpty(targetPort) &&
@@ -2773,6 +2783,14 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>The port where the goods of the next step are to be bought first, when the ship lies at another one and has none to sell there.</summary>
+        private bool TryGetPortToBuyAt(MushActiveQuest q, out string port)
+        {
+            var next = NextStepOf(q);
+            port = next?.Objective?.Origin;
+            return TryExtractTradeNeedFromCheckpoint(string.Empty, next, out var need) && need.IsBoughtElsewhere(_boundTradeState) && !SellsHere(next, need);
+        }
+
         private bool TryGetDestinationPortForQuest(MushActiveQuest q, out QuestDestinationHint hint)
         {
             hint = default;
@@ -2792,7 +2810,7 @@ namespace TacSim.UI
             }
             // The text of such a step also names where its goods can come from, so its port is the server's.
             var next = NextStepOf(q)?.Objective;
-            string market = next?.Kind == TacSimQuestProgress.WorksStep ? next.Market : next?.Kind == "market_sale" ? next.SalePort : string.Empty;
+            string market = next?.Kind == TacSimQuestProgress.WorksStep ? next.Market : next?.Kind == "market_sale" ? next.SalePort : TryGetPortToBuyAt(q, out string origin) ? origin : string.Empty;
             var port = Array.Find(KnownDestinations, known => known.portId == market);
             if (port.portId != null)
             {
@@ -3121,7 +3139,7 @@ namespace TacSim.UI
                     !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (need.Aboard(_boundTradeState) < Mathf.Max(1, need.TargetQuantity))
+                    if (need.Aboard(_boundTradeState) < Mathf.Max(1, need.TargetQuantity) && !need.IsBoughtElsewhere(_boundTradeState))
                         return false;
                     break;
                 }
@@ -4673,7 +4691,7 @@ namespace TacSim.UI
                     {
                         if (need.Aboard(_boundTradeState) < Mathf.Max(1, need.TargetQuantity))
                         {
-                            if (need.WantsBuy)
+                            if (need.WantsBuy && !need.IsBoughtElsewhere(_boundTradeState))
                             {
                                 label = "Buy Cargo (+market/list)";
                                 command = "+market/list";

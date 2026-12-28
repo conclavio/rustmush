@@ -8388,7 +8388,7 @@ namespace TacSim.UI
             return Mathf.Min(left, _boundTradeState.RoomFor(need.CommoditySlug) ?? left);
         }
 
-        private int LeftToBuy(QuestTradeNeed need) => need.WantsBuy ? need.StillNeeded(_boundTradeState) : 0;
+        private int LeftToBuy(QuestTradeNeed need) => need.WantsBuy && !need.IsBoughtElsewhere(_boundTradeState) ? need.StillNeeded(_boundTradeState) : 0;
 
         private void DrawQuestQuantityButton(QuestTradeNeed need)
         {
@@ -8870,7 +8870,8 @@ namespace TacSim.UI
                             }
                         }
                         // The room of a run is where it sells, which is no place to buy its goods.
-                        string missingDeskLabel = (!showSailJump && !boughtFirst && _boundTradeState.Listings.Count > 0 && !hasListingMatch)
+                        bool boughtElsewhere = !hasListingMatch && questNeed.IsBoughtElsewhere(_boundTradeState);
+                        string missingDeskLabel = (!showSailJump && !boughtFirst && !boughtElsewhere && _boundTradeState.Listings.Count > 0 && !hasListingMatch)
                             ? questNeed.FormatVenueHint()
                             : string.Empty;
                         bool showMissingDeskWayfinder = !string.IsNullOrEmpty(missingDeskLabel);
@@ -8922,6 +8923,10 @@ namespace TacSim.UI
                         else if (showMissingDeskWayfinder)
                         {
                             haulPart = $"  |  <color=#FFCC66>Not listed here — try {MushProtocol.EscapeUnityRichText(missingDeskLabel)}</color>";
+                        }
+                        else if (boughtElsewhere)
+                        {
+                            haulPart = $"  |  <color=#FFCC66>Bought at {MushProtocol.EscapeUnityRichText(TacSimReference.PortName(questNeed.Step.Objective.Origin))}</color>";
                         }
                         string stepTag = ResolveActiveQuestStepTag();
                         string stepSuffix = string.IsNullOrEmpty(stepTag) ? string.Empty : $" <color=#FFDD44>{stepTag}</color>";

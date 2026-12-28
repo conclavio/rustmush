@@ -64,7 +64,7 @@ namespace TacSim.Tests
 
         /// <summary>Step 8 of the tour: 20 t of fittings from Stickney, sold at Ceres. The server leads to the chandlery.</summary>
         private static string Haul(string progress, string also = null) => Quest(Return, "guided", $@",""next_step"":""Haul 20 tonnes"",""next_room_entry"":""{Chandlery}"",""next_room_name"":""Co-op Chandlery""",
-            Step("Haul 20 tonnes", Chandlery, @"{""kind"":""trade"",""origin"":""stickney"",""destination"":""ceres"",""commodity"":""industrial_parts"",""quantity"":20}", progress, also ?? IdOf(Exchange)));
+            Step("Haul 20 tonnes", Chandlery, @"{""kind"":""trade"",""origin"":""stickney"",""destination"":""ceres"",""commodity"":""industrial_parts"",""quantity"":20}", progress, also ?? IdOf(Exchange), "Come home with +ship/plan ceres."));
 
         private static string Works(string progress, string also = "") => Quest(Milling, "optional", $@",""next_step"":""Have it milled"",""next_room_entry"":""{Registry}""",
             Step("Have it milled", Registry, $@"{{""kind"":""works_order"",""market"":""ceres"",""recipe"":""metals"",""runs"":5}}", progress, also, instructions: "Fly to Ahuna Flank (+ship/plan ahuna) for more ore."),
@@ -84,9 +84,9 @@ namespace TacSim.Tests
         private void StandsIn(string room) => _coord.SimulateServerRoomViewForTests(MushProtocol.ParseRoomView(JsonNode.Parse(
             $@"{{""id"":""{Id(room)}"",""name"":""{room}"",""ambient"":{{""atlas"":{{""entry"":""{room}"",""neighborhood_pack"":""{Ceres}""}}}}}}")));
 
-        private void HasAboard(string good, int tonnes, string port = "ceres", string listings = "") => Trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": ""{port}"", ""credits_minor"": 1000000, ""listings"": [{listings}],
+        private void HasAboard(string good, int tonnes, string port = "ceres", string listings = "", int tank = 20) => Trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": ""{port}"", ""credits_minor"": 1000000, ""listings"": [{listings}],
             ""ship"": {{ ""hull_id"": ""#77"", ""unit"": ""tacsim.unit.dray_p"", ""docked"": true, ""berth_state"": ""docked"", ""port"": ""{port}"", ""voyage"": null,
-                ""stowage"": {{ ""cargo_kg"": {tonnes * 1000}, ""cargo_limit_kg"": 86000, ""tank_kg"": 20000, ""tank_limit_kg"": 80000, ""stores_days"": 100, ""stores_limit_days"": 120,
+                ""stowage"": {{ ""cargo_kg"": {tonnes * 1000}, ""cargo_limit_kg"": 86000, ""tank_kg"": {tank * 1000}, ""tank_limit_kg"": 80000, ""stores_days"": 100, ""stores_limit_days"": 120,
                     ""items"": [{(tonnes == 0 ? string.Empty : $@"{{ ""good"": ""{good}"", ""label"": ""{good}"", ""qty"": {tonnes}, ""movable_qty"": {tonnes}, ""unit"": ""t"", ""unit_mass_kg"": 1000 }}")}] }} }} }}"));
 
         // ---- What the server counts ----
@@ -215,7 +215,7 @@ namespace TacSim.Tests
         {
             HasAboard("industrial_parts", aboard, listings: Bid);
             StandsIn(room);
-            HasQuests(Haul(Count(0, 20, 0, "buy"), also: $"{IdOf(Exchange)},{IdOf(Chandlery)}").Replace(@"""instructions"":""""", @"""instructions"":""Come home with +ship/plan ceres."""));
+            HasQuests(Haul(Count(0, 20, 0, "buy"), also: $"{IdOf(Exchange)},{IdOf(Chandlery)}"));
             StringAssert.Contains("0/20 bought", Card);
             StringAssert.DoesNotContain("[SELL HERE]", Card);
             StringAssert.DoesNotContain("[HOLD READY]", Card);
@@ -233,9 +233,76 @@ namespace TacSim.Tests
             string board = string.Join("\n", Hud.GetComponentsInChildren<Text>(true).Select(text => text.text));
             StringAssert.Contains("[QUEST]</color> BUY <b>20</b>", board);
             StringAssert.DoesNotContain("Not listed here", board);
+            StringAssert.Contains("Bought at Stickney", board);
+            Assert.IsFalse(Hud.GetComponentsInChildren<Text>().Any(text => text.text.StartsWith("SET QUEST QTY") || text.text == "NO ROOM"));
             Hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: true);
-            StringAssert.StartsWith("[QUEST ARRIVED] AT CERES", Hud.SailingQuestBannerText);
-            StringAssert.DoesNotContain("Sell", Hud.SailingQuestBannerText);
+            StringAssert.StartsWith("[QUEST] Dest: STICKNEY", Hud.SailingQuestBannerText);
+        }
+
+        /// <summary>The goods are bought where the run begins, so aboard at any other port the way there comes next (review of 2026-12-28).</summary>
+        [TestCase("ceres", 20)]
+        [TestCase("ceres", 0)]
+        [TestCase("luna", 0)]
+        public void AboardAtAnotherPort_ARunWhoseGoodsAreYetToBeBought_LeadsToWhereItBegins(string port, int aboard)
+        {
+            HasAboard("industrial_parts", aboard, port);
+            Trade.StandAboard("#77", docked: true, settledPad: false, port: port);
+            HasQuests(Haul(Count(0, 20, 0, "buy")));
+            var quest = Journal.GetTrackedActiveQuest();
+            Assert.IsFalse(Journal.NeedsOriginPortProcurement(Trade));
+            Assert.IsTrue(Journal.TryGetActiveShipTargetCompartment(port, out string deck));
+            Assert.AreEqual("bridge", deck);
+            // The card of a quest giver offers a voyage only at Ceres and Stickney, for any quest.
+            Journal.TryGetNpcQuestQuickAction(quest, out var act, out string bound, out _);
+            Assert.AreEqual(port == "ceres" ? (TacSimQuestJournal.NpcQuestQuickActionKind.SailPlan, "stickney") : (TacSimQuestJournal.NpcQuestQuickActionKind.None, string.Empty), (act, bound));
+            Assert.IsTrue(Journal.TryGetStowageAwareSuggestedCommand(quest, out string label, out string command));
+            Assert.AreEqual("Plan Stickney Yards", label);
+            StringAssert.StartsWith("+ship/plan stickney", command);
+            Assert.IsTrue(Journal.TryGetSailingPreflightReadiness(Trade, out var departure));
+            Assert.IsTrue(departure.Stocked, "nothing is to be loaded for the way there");
+
+            Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+            Assert.IsTrue(Bar.Contains("[Q] Sailing Plan"), string.Join("|", Bar));
+            Assert.IsFalse(Bar.Exists(button => button.Contains("] Step Ashore")), string.Join("|", Bar));
+        }
+
+        [Test]
+        public void WithAnEmptyTank_FuelComesBeforeTheWayToWhereTheRunBegins()
+        {
+            HasAboard("industrial_parts", 0, tank: 0);
+            HasQuests(Haul(Count(0, 20, 0, "buy")));
+            Assert.IsTrue(Journal.TryGetOriginPortRestockNeed(Journal.GetTrackedActiveQuest(), out var need));
+            Assert.AreEqual("propellant", need.CommoditySlug);
+        }
+
+        /// <summary>At a third port the rest is not bought either, whatever that port has for sale.</summary>
+        [Test]
+        public void AThirdPortThatHasTheGoodsForSale_IsNoPlaceToBuyThem()
+        {
+            HasAboard("industrial_parts", 12, "luna", Bid.Replace("bid", "ask"));
+            HasQuests(Haul(Count(12, 20, 0, "buy")));
+            Assert.IsTrue(Journal.TryResolveContextualTradeNeed(Trade, out var need, out _));
+            Assert.IsFalse(need.MatchesListing(Trade.Listings[0], Trade));
+            Assert.IsFalse(Journal.NeedsOriginPortProcurement(Trade));
+            Assert.IsTrue(Journal.TryGetActiveDestinationPort(out var bound));
+            Assert.AreEqual("stickney", bound.PortId);
+
+            HasAboard("industrial_parts", 12, "luna", Bid.Replace("industrial_parts", "metals"));
+            Hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: false);
+            Hud.RefreshTradeTerminal();
+            string board = string.Join("\n", Hud.GetComponentsInChildren<Text>(true).Select(text => text.text));
+            StringAssert.Contains("Bought at Stickney", board);
+            StringAssert.DoesNotContain("Not listed here", board);
+        }
+
+        [TestCase(12, 0, "ceres")]
+        [TestCase(0, 20, "luna")]
+        public void ALoadThatCanBeSold_IsNotSentBackToWhereItWasBought(int have, int pending, string port)
+        {
+            HasAboard("industrial_parts", 20, port);
+            HasQuests(Haul(Count(have, 20, pending, "buy")));
+            Assert.IsTrue(Journal.TryGetActiveDestinationPort(out var bound));
+            Assert.AreEqual("ceres", bound.PortId);
         }
 
         private const string Bid = @"{ ""id"": 91, ""side"": ""bid"", ""good"": ""industrial_parts"", ""available_qty"": 500, ""unit_price_minor"": 90000, ""price_text"": ""900.00cr"", ""funded"": true }";
