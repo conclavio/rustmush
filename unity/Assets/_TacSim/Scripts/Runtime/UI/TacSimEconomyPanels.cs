@@ -3918,7 +3918,7 @@ namespace TacSim.UI
             goods.FirstOrDefault(good => good.code == code).label ?? code;
 
         /// <summary>Pixels a wheel notch moves a list, as in the other panels.</summary>
-        private const float ScrollSpeed = 28f;
+        internal const float ScrollSpeed = 28f;
 
         private GameObject BuildCardSection(Transform parent, string name, float yMin, float yMax, out Transform contentRoot)
         {

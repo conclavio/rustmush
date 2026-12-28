@@ -12,6 +12,7 @@ import { MARKET_PORT_IDS } from "$lib/tacsim/reference";
 import { estimateBestDestinationCargoPayout } from "$lib/tacsim/trade";
 import finance from "$lib/fixtures/port/port_finance.json";
 import { render } from "$lib/fixtures/passages";
+import places from "$lib/fixtures/places.json";
 import { bayRow, heldFeeds, hold, list, ownDebt, ownListing, ownOrder, series } from "$lib/fixtures/heldFeeds";
 import { buy, depart, planOf, sell, shipWith, step, STOP } from "$lib/fixtures/hulls";
 import {
@@ -7580,5 +7581,30 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     };
     expect(await shown("out")).toEqual(["[RECOVER RIG FIRST]", "Recover Rig (+tv/1 recover go)", "+tv/1 recover go"]);
     expect(await shown("bay")).toEqual(["[ORE HOLD READY]", "Fly Home (+ship/plan ceres)", "+ship/plan ceres"]);
+  });
+});
+
+describe("what the places of the sailing plan are", () => {
+  const note = () => screen.queryByRole("note")?.textContent;
+
+  it("shows a kind on each card, and the text of the chosen port over its figures", async () => {
+    const app = makeApp(new QuestsStore(), "sailing");
+    Object.assign(app, { places });
+    app.tacsim.selectedDestination = "luna";
+    const { container } = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    const card = (name: string) => [...container.querySelectorAll(".dest-card")].find((it) => it.textContent?.includes(name));
+    expect(card("Aitken Highport")?.textContent).toContain(places.luna.kind);
+    // This one has no text.
+    expect(card("Stickney Yards")?.textContent).toMatch(/Stickney Yards\s*port/);
+    for (const text of [places.luna.kind, places.luna.about, places.luna.why]) expect(note()).toContain(text);
+    const figures = screen.getByRole("status", { name: "selected route preflight summary" });
+    expect(screen.getByRole("note").compareDocumentPosition(figures)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("shows the plan as before when the chosen port has no text", () => {
+    const app = makeApp(new QuestsStore(), "sailing");
+    render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    expect(screen.getByRole("status", { name: "selected route preflight summary" })).toBeTruthy();
+    expect(note()).toBeUndefined();
   });
 });

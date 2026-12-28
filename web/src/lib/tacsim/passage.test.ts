@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import places from "../fixtures/places.json";
 import { LATENCY_MS, RecordedServer, sample } from "../fixtures/recordedServer";
 import { GATHER_MS, PASSAGE_FEED, WHOLE, type SectionView } from "../stores/portFeeds.svelte";
 import { leavingWords, voyageOf } from "./departure";
@@ -66,6 +67,14 @@ describe("the words of a passage", () => {
       ["isidis", "Isidis Concession", []],
     ]);
     expect([nextPort(ports, " Isidis"), nextPort(ports, "stickney"), nextPort([], "ceres"), nextPort(null, "ceres")]).toEqual(["isidis", "ceres", null, null]);
+  });
+});
+
+describe("what a place is", () => {
+  it("comes with each port, and is null without a text", () => {
+    const row = (about: unknown): Row => ({ venue: "luna", port_name: "Aitken Highport", about });
+    const rows = [row(places.luna), row(null), row({ kind: "A port" }), { venue: "luna" }];
+    expect(destinationsIn({ destinations: rows })!.map((port) => port.about)).toEqual([places.luna, null, null, null]);
   });
 });
 

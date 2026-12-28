@@ -16,6 +16,7 @@
   import { PAD_LOCK_REASON } from "$lib/tacsim/pad";
   import PassageCheck from "./PassageCheck.svelte";
   import PlanDraftDesk from "./PlanDraftDesk.svelte";
+  import PlaceText from "./PlaceText.svelte";
   import SailingPlanDesk from "./SailingPlanDesk.svelte";
   import VoyageLegs from "./VoyageLegs.svelte";
   import { destinationsOf, leavesFrom, nextPort, passageFor, passageShown, showPassages } from "$lib/tacsim/passage";
@@ -1677,14 +1678,15 @@
   const portAshoreBlocked = $derived(portHullWrecked || portDockingActive || portUnderWay || onPad);
   const portSailBlocked = $derived(portHullWrecked || portDockingActive);
   const sailTo = $derived(nextPort(orderedDestinations, app.tacsim.selectedDestination));
-  const sailWays = $derived(orderedDestinations.find((port) => port.venue === sailTo)?.via ?? []);
+  const sailPort = $derived(orderedDestinations.find((port) => port.venue === sailTo));
+  const sailWays = $derived(sailPort?.via ?? []);
   const sailVia = $derived(sailWays.find((way) => way.id === sailViaDraft)?.id ?? null);
   const onSailing = $derived(app.tacsim.activeModal === "sailing");
   $effect(() =>
     onSailing && sailTo ? app.portFeeds.show(...passageShown({ to: sailTo, via: sailVia, throttle: sailThrottle })) : undefined,
   );
   const sailPassage = $derived(passageFor(app.portFeeds, sailTo ? { to: sailTo, via: sailVia, throttle: sailThrottle } : null));
-  const sailName = $derived(orderedDestinations.find((port) => port.venue === sailTo)?.name ?? "");
+  const sailName = $derived(sailPort?.name ?? "");
   const legPorts = $derived(departPorts(plan, portUnderWay, orderedDestinations));
   /** Where the departure of the leg builder goes: the port of the desk, until the player picks another one. */
   const legDest = $derived(legPorts.find((port) => port.venue === legDestDraft)?.venue ?? sailTo ?? "");
@@ -9619,7 +9621,7 @@
                   <strong>
                     {#if isQuestDest}<span class="qtag">[QUEST]</span> {/if}{port.name}
                   </strong>
-                  <span>{port.isSite ? "mining site" : "port"}</span>
+                  <span>{port.about?.kind ?? (port.isSite ? "mining site" : "port")}</span>
                 </button>
               {:else}
                 <p class="muted">
@@ -9628,6 +9630,7 @@
               {/each}
             </div>
             {#if sailTo}
+              <PlaceText name={sailName} place={sailPort?.about ?? null} />
               <div class="via-route-row" role="group" aria-label="corridor routing mode">
                 <span class="via-label">Route:</span>
                 <button type="button" class="via-pill" class:on={!sailVia} aria-pressed={!sailVia} onclick={() => (sailViaDraft = null)}>

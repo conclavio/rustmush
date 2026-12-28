@@ -40,7 +40,7 @@ describe("the words of the plan", () => {
 });
 
 it("offers every port for a departure only once she leaves from another one first", () => {
-  const clears = [{ venue: "ceres", name: "Ceres Freeport", isSite: false, via: [] }];
+  const clears = [{ venue: "ceres", name: "Ceres Freeport", isSite: false, via: [], about: null }];
   const [stays, leaves] = [filedPlan([step(1, "", buy("metals", 1), "stickney")]), filedPlan([step(1, "", depart("ceres"), "stickney")])];
   const venues = (plan: SailingPlan, underWay: boolean): string[] => departPorts(plan, underWay, clears).map((port) => port.venue);
   expect(venues(stays, false)).toEqual(["ceres"]);

@@ -13,6 +13,7 @@
   import { passageFor, showPassages } from "$lib/tacsim/passage";
   import { portRef } from "$lib/tacsim/reference";
   import PassageCheck from "./PassageCheck.svelte";
+  import PlaceText from "./PlaceText.svelte";
   import {
     filterGroundSites,
     filterSiteReadingsByGrade,
@@ -576,6 +577,14 @@
       orderedGroundSites.find((s) => !s.here) ??
       null,
   );
+  /** The site that the player picked last. What it is stands over the list. */
+  let pickedSite = $state("");
+  const chosenSite = $derived(orderedGroundSites.find((s) => s.venue === pickedSite) ?? targetSite ?? orderedGroundSites[0]);
+  function pickSite(venue: string): void {
+    if (quarryPlanBlock) return;
+    pickedSite = venue;
+    prefill(`+ship/plan ${venue}`);
+  }
   const sitePort = $derived((atBerth && q.mode === "ground" && targetSite?.venue) || null);
   $effect(() => showPassages(app.portFeeds, [returnPort, expeditionPort, sitePort]));
   const groundShipPreflight = $derived.by(() => {
@@ -1330,11 +1339,9 @@
                 role="button"
                 tabindex={quarryPlanBlock ? -1 : 0}
                 aria-disabled={quarryPlanBlock ? "true" : undefined}
-                onclick={() => {
-                  if (!quarryPlanBlock) prefill(`+ship/plan ${s.venue}`);
-                }}
+                onclick={() => pickSite(s.venue)}
                 onkeydown={(e) => {
-                  if (e.key === "Enter" && !quarryPlanBlock) prefill(`+ship/plan ${s.venue}`);
+                  if (e.key === "Enter") pickSite(s.venue);
                 }}
               >{s.letter} {s.site}{isQuestSite ? " [!]" : ""}</text>
             {/each}
@@ -1654,6 +1661,7 @@
         {/if}
       </div>
       {#if groundBlock}
+        {#if chosenSite}<PlaceText name={chosenSite.site} place={chosenSite.about} />{/if}
         {#if displayedGroundSites.length === 0 && orderedGroundSites.length > 0}
           <p class="muted">
             No sites match this filter.
@@ -1686,9 +1694,7 @@
                 class:quest-match={isQuestSite}
                 disabled={quarryPlanBlock !== null}
                 title={quarryPlanBlock?.reason ?? `Prefill +ship/plan ${s.venue}`}
-                onclick={() => {
-                  if (!quarryPlanBlock) prefill(`+ship/plan ${s.venue}`);
-                }}
+                onclick={() => pickSite(s.venue)}
               >
                 {#if isQuestSite}<span class="qm-badge">[QUEST]</span>{" "}{/if}{#if isBestSite}<span class="best-site-badge">Best Yield</span>{" "}{/if}{#if siteClaim}<span class="site-claim-pill" class:renew={canRenew(siteClaim)}>My Claim: Blk {siteClaim.block} · {canRenew(siteClaim) ? "Renew Ready" : `-${Math.max(0, siteClaim.floorT - siteClaim.workedT)}t`}</span>{" "}{/if}{s.letter} {s.site}{s.passage ? `: ${s.passage}` : ""}
               </button>

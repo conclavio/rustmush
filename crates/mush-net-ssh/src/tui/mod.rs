@@ -41,6 +41,7 @@ pub mod pad;
 pub mod panels;
 mod passage;
 pub mod pixel;
+mod place_about;
 pub mod port_feeds;
 pub mod port_walk;
 pub mod quests;

@@ -6109,7 +6109,7 @@ impl PortWalkState {
                 Layout::horizontal([Constraint::Fill(3), Constraint::Fill(2)])
                     .spacing(1)
                     .areas(area);
-            self.draw_drawer_box(frame, drawer_area, utf8);
+            self.draw_drawer(frame, drawer_area, utf8, "Ctrl+G");
             draw_comms_col(frame, talk_area, comms);
             return;
         }
@@ -8513,6 +8513,12 @@ impl PortWalkState {
     }
 
     pub(crate) fn draw_drawer_box(&self, frame: &mut Frame<'_>, area: Rect, utf8: bool) {
+        self.draw_drawer(frame, area, utf8, "+ship/plan");
+    }
+
+    /// `tells_place` is the key or the command that shows the text of a port that has no room here. Under the walk
+    /// the key closes the picture, and the drawer is then a window with room for it.
+    fn draw_drawer(&self, frame: &mut Frame<'_>, area: Rect, utf8: bool, tells_place: &str) {
         let Some(active) = self.drawer else {
             return;
         };
@@ -9680,21 +9686,34 @@ impl PortWalkState {
                     )));
                     push_preflight(&mut lines);
                 }
+                let mut place_at = lines.len();
                 lines.extend(self.departure_lines(inner_w));
                 // The port that the keys act on keeps its row.
                 let free = main_budget.saturating_sub(lines.len() + 1);
                 let mut legs = self.filed.leg_lines(inner_w);
+                let mut left_out = Vec::new();
                 if legs.len() > free {
-                    // On the edge of the drawer, where it takes no row.
                     let more = legs.len() - free;
-                    let more = format!(" Lines about passages with no room here: {more} ");
-                    let edge = Rect::new(inner.x, inner.bottom(), inner.width, 1);
-                    frame.render_widget(Line::raw(more), edge);
+                    left_out.push(format!("Lines about passages with no room here: {more}"));
                     legs.truncate(free);
                 }
+                place_at += legs.len();
                 lines.splice(legs_at..legs_at, legs);
-                let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 let ordered = self.sailing_ports();
+                // The ports before and after the one that the keys act on keep their rows too.
+                let free = main_budget.saturating_sub(lines.len() + ordered.len().min(3));
+                let (place, is_whole) = self.place_lines(inner_w, free);
+                lines.splice(place_at..place_at, place);
+                if !is_whole {
+                    left_out.push(format!("{tells_place}: about this port"));
+                }
+                if !left_out.is_empty() {
+                    // On the edge of the drawer, where it takes no row.
+                    let edge = Rect::new(inner.x, inner.bottom(), inner.width, 1);
+                    let left_out = format!(" {} ", left_out.join(" · "));
+                    frame.render_widget(Line::raw(left_out), edge);
+                }
+                let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 let current = self.sail_to();
                 let cur_pos = ordered
                     .iter()
@@ -9706,10 +9725,12 @@ impl PortWalkState {
                         venue: code,
                         name,
                         is_site,
+                        about,
                     } = &ordered[pos];
-                    let desc = match (self.clears_for(code), *is_site) {
-                        (false, _) => "a later leg",
-                        (_, true) => "mining site",
+                    let desc = match (self.clears_for(code), about, *is_site) {
+                        (false, ..) => "a later leg",
+                        (_, Some(place), _) => &place.kind,
+                        (_, None, true) => "mining site",
                         _ => "port",
                     };
                     let sel = pos == cur_pos;

@@ -21,6 +21,7 @@ import { expandRows, parseMapFrame } from "./stores/map.svelte";
 import type { AtlasMapFrame, JsonValue } from "./proto";
 import { canRenew, type ClaimFacts } from "./tacsim/fieldDesk";
 import { readDoing, type RigDoing } from "./tacsim/rigDoing";
+import { type PlaceAbout, placeAbout } from "./tacsim/placeAbout";
 import { formatRealTransitDuration } from "./tacsim/trade";
 
 /** The site map feed (`tacsim::port::site_map::SITE_MAP_FEED`). */
@@ -172,6 +173,7 @@ export interface GroundSite {
   /** How many blocks stand open, and how many are commons that nobody claims. */
   open_block_count: number | null;
   commons_block_count: number | null;
+  about: PlaceAbout | null;
 }
 
 /** One port of the ground chart. */
@@ -396,6 +398,7 @@ export function parseGroundFrame(raw: unknown): GroundFrame | null {
         best_grade_low: strOrNull(s.best_grade_low),
         open_block_count: numOrNull(s.open_block_count),
         commons_block_count: numOrNull(s.commons_block_count),
+        about: placeAbout(s.about),
       }))
     : [];
   const ports: GroundPort[] = Array.isArray(g.ports)

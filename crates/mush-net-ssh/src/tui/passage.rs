@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use ratatui::style::{Color, Modifier, Style};
 use serde_json::{Value, json};
 
+use super::place_about::PlaceAbout;
 use super::port_feeds::{Params, PortFeedStore, PortSections, SectionView, Trouble};
 use super::render::{clean, hhmm};
 use super::void_offer::IC_RATE;
@@ -29,6 +30,7 @@ pub struct Destination {
     pub venue: String,
     pub name: String,
     pub is_site: bool,
+    pub about: Option<PlaceAbout>,
 }
 
 /// One voyage, as the server has it for her now.
@@ -351,6 +353,7 @@ fn destination(row: &Value) -> Destination {
         venue: said("venue"),
         name: said("port_name"),
         is_site: row["is_site"] == true,
+        about: PlaceAbout::of(row),
     }
 }
 

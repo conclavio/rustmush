@@ -18,6 +18,7 @@
 // a newer one may make this client throw.
 
 import { parseMapFrame } from "./stores/map.svelte";
+import { type PlaceAbout, placeAbout } from "./tacsim/placeAbout";
 import { type UnitRef, UNITS } from "./tacsim/reference";
 import type { AtlasMapFrame } from "./proto";
 
@@ -85,6 +86,7 @@ export interface ChartRoute {
   empty: ChartPassage | null;
   /** The direct chord, priced beside the listed route. */
   direct: ChartDirect | null;
+  about: PlaceAbout | null;
 }
 
 /** One day of a destination's window scan. */
@@ -212,6 +214,7 @@ function route(v: unknown): ChartRoute | null {
     loaded: passage(v.loaded),
     empty: passage(v.empty),
     direct,
+    about: placeAbout(v.about),
   };
 }
 
