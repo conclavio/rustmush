@@ -340,8 +340,8 @@ fn the_question_tells_the_odds() -> R {
     );
     check_eq!(
         lode.question(Sign::None, true, 8),
-        "No clear sign from below. 92 in 100 come up crushed. Whatever made that echo is still \
-         below you."
+        "No clear sign from below. 92 in 100 full cores come up crushed here. Whatever made that \
+         echo is still below you."
     );
     check_eq!(
         [0, 1, 2, 4, 5, 7, 8, 24].map(|depth| lode.heat(depth)),

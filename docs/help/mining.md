@@ -463,9 +463,10 @@ sign. When something hard rings on the bit, it is a find about one time in two.
 
 The deeper you go, the hotter the drill: from 2 t it crushes 47 cores in 100, from
 5 t 82 and from 8 t 92. A crushed core is ten cases of the cheapest mineral. A find
-is never crushed. To go deeper, type the order that the question ends with; to leave,
-do anything else. The rig waits 28 IC days for your answer. A quest that wants one
-ore has it cored first when you name none.
+is never crushed. A last core of 1 t is all plain ore: it has no cases, nothing in it
+can be crushed, and the drill gives no clear sign of it. To go deeper, type the
+order that the question ends with; to leave, do anything else. The rig waits 28 IC
+days for your answer. A quest that wants one ore has it cored first when you name none.
 
 A plan digs plain ore, as everywhere, and crushes what it passes. Ceres buys all of
 it at the Exchange Hall, each house its own trade.

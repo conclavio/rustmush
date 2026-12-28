@@ -39,7 +39,7 @@
     "richer": "Richer below, if the core holds: {n} in 100 come up crushed.",
     "same": "About the same below, if the core holds: {n} in 100 come up crushed.",
     "leaner": "Leaner below, and {n} in 100 come up crushed.",
-    "none": "No clear sign from below. {n} in 100 come up crushed.",
+    "none": "No clear sign from below. {n} in 100 full cores come up crushed here.",
     "ring": "Something hard rings on the bit. {n} in 100 cores come up crushed here, but a find never is.",
     "odd_below": "Whatever made that echo is still below you.",
     "slab": "A slab of black rock. That was your echo.",
