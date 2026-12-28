@@ -262,7 +262,7 @@ namespace TacSim.World
             of.HopperWorth = rig.Long("hopper_worth_cr", 0);
             if (of.Contents == null) return;
             if (_hadAboard.TryGetValue(key, out var had) && of.Find == null)
-                foreach (var row in of.Contents.Where(row => TacSimLode.IsTreasure(row.Good) && row.Quantity > had.Where(was => was.Good == row.Good).Sum(was => was.Quantity)))
+                foreach (var row in of.Contents.Where(row => row.IsPrize && row.Quantity > had.Where(was => was.Good == row.Good).Sum(was => was.Quantity)))
                     OnTreasure?.Invoke(row.Words.ToUpperInvariant());
             _hadAboard[key] = of.Contents;
         }

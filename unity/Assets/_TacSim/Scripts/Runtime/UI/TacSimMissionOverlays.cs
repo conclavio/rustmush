@@ -6450,7 +6450,7 @@ namespace TacSim.UI
             bool canDrill = !isRigElsewhere && !isHopperFull && !isBatteryDead && coreAsk?.Yes.Length != 0;
             // Review B-144: Server has no 25% charge floor for core/drill; only disable when in bay, away, hopper full, or 0% dead battery.
             if (_surfMineBtn != null) SetRigButton(_surfMineBtn, canDrill);
-            _surfaceSlotLabels[2] = coreAsk == null ? "CORE / DRILL" : $"GO DEEPER · {coreAsk.CrushPct}%";
+            _surfaceSlotLabels[2] = coreAsk?.Label ?? "CORE / DRILL";
             if (_surfMineBtnLbl != null) _surfMineBtnLbl.text = _surfaceSlotLabels[2];
             if (_surfMineBtnBg != null) _surfMineBtnBg.color = !canDrill ? new Color(0.24f, 0.24f, 0.28f) : (isLowBattery ? new Color(0.52f, 0.34f, 0.12f) : new Color(0.14f, 0.52f, 0.34f));
             if (_surfUnloadBtnBg != null) _surfUnloadBtnBg.color = isHopperFull ? new Color(0.76f, 0.44f, 0.12f) : new Color(0.22f, 0.40f, 0.48f);

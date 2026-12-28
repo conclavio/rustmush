@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using TacSim.Core;
@@ -6,24 +5,8 @@ using UnityEngine;
 
 namespace TacSim.World
 {
-    /// <summary>
-    /// The mining test at Ahuna Flank: a sounding gives an echo and no grade, a rig takes one core at a time, and the drill says
-    /// something of the next one. All of it comes with `site.map` and `tv.status`, and every other site has none of it.
-    /// </summary>
-    public static class TacSimLode
-    {
-        /// <summary>What is no ore. Nobody sells one of these by the way, with a whole hold.</summary>
-        private static readonly HashSet<string> Finds = new HashSet<string> { "lost_survey_rover", "survey_rover", "sealed_crate", "flight_recorder", "star_window" };
-        /// <summary>The best mineral of each kind of ground.</summary>
-        private static readonly HashSet<string> Treasures = new HashSet<string> { "sky_silver", "iridium_shot", "ice_opal", "black_diamond" };
-
-        public static bool IsFind(string good) => Finds.Contains(Name(good));
-        public static bool IsTreasure(string good) => Treasures.Contains(Name(good));
-
-        /// <summary>The ids of the ores end in `_ore`, and those of the finds may.</summary>
-        private static string Name(string good) =>
-            good == null ? string.Empty : good.EndsWith("_ore", StringComparison.Ordinal) ? good.Substring(0, good.Length - 4) : good;
-    }
+    // The mining test at Ahuna Flank: a sounding gives an echo and no grade, a rig takes one core at a time, and the drill says
+    // something of the next one. All of it comes with `site.map` and `tv.status`, and every other site has none of it.
 
     /// <summary>What a sounding heard of a pocket: the `hint` of a reading.</summary>
     public sealed class TacSimEcho
@@ -71,12 +54,15 @@ namespace TacSim.World
         public readonly string Words;
         /// <summary>In credits, all of it.</summary>
         public readonly long Worth;
+        /// <summary>The best mineral of its kind of ground, as the server marks it.</summary>
+        public readonly bool IsPrize;
 
         private TacSimHopperRow(JsonNode row)
         {
             Good = row.Str("good", string.Empty);
             Quantity = row.Int("qty", 0);
             Worth = row.Long("worth_cr", 0);
+            IsPrize = row.Bool("prize");
             string unit = row.Str("unit", string.Empty);
             string counted = unit is "" or "each" ? string.Empty : unit == "t" || Quantity == 1 ? $" {unit}" : unit == "box" ? " boxes" : $" {unit}s";
             Words = $"{Quantity}{counted} {row.Str("label", Good)}";
@@ -102,14 +88,18 @@ namespace TacSim.World
         public readonly string Text;
         /// <summary>The order that takes the next core, or empty when the rig has no room for it.</summary>
         public readonly string Yes;
-        /// <summary>In 100 cores as hot as the next one, how many come up crushed.</summary>
-        public readonly int CrushPct;
+        /// <summary>
+        /// The button that takes the next core names its risk. With no clear sign that core can be a last one of 1 t, which nothing
+        /// crushes, so the number is that of full cores, as in the sentence of the server.
+        /// </summary>
+        public readonly string Label;
 
         private TacSimCoreAsk(JsonNode ask)
         {
             Text = ask.Str("text", string.Empty);
             Yes = ask.Str("yes", string.Empty);
-            CrushPct = ask.Int("crush_pct", 0);
+            int risk = ask.Int("crush_pct", 0);
+            Label = risk == 0 ? "GO DEEPER" : $"GO DEEPER · {risk}%{(ask.Str("sign") == "none" ? " OF FULL CORES" : string.Empty)}";
         }
 
         internal static TacSimCoreAsk Read(JsonNode ask) => ask.IsObject ? new TacSimCoreAsk(ask) : null;

@@ -1,6 +1,5 @@
 #if !UNITY_5_3_OR_NEWER
 using System;
-using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
@@ -12,13 +11,14 @@ using UnityEngine.UI;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// The mining test at Ahuna Flank in a whole client. `site_map_echoes.json` was written by hand from the plan of the test and
-    /// is not recorded from a server.
+    /// The mining test at Ahuna Flank in a whole client. `site_map_echoes.json` is a frame of the server, and the web and the
+    /// terminal read it too.
     /// </summary>
     public sealed partial class TacSimPortFeedTests
     {
-        private static JsonNode Echoes() =>
-            JsonNode.Parse(File.ReadAllText(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Tests/Fixtures~/site_map_echoes.json")));
+        private static JsonNode Echoes() => ScreenStage.Fixture("site/site_map_echoes.json");
+
+        private static JsonNode Reading(JsonNode map, string target) => map["site"]["readings"].AsArray().Single(row => row.Str("target") == target);
 
         private TacSimMissionOverlays Ground => _coord.Hud.Overlays;
 
@@ -54,12 +54,12 @@ namespace TacSim.Tests
             OnTheGround();
             var map = Echoes();
             Maps(map);
-            Assert.AreEqual("GO DEEPER · 25%", Drill);
-            StringAssert.Contains("Richer below, if the core holds: 25 in 100 come up crushed.", Ground.SurfaceReadingsTextForTests);
+            Assert.AreEqual("GO DEEPER · 82%", Drill);
+            StringAssert.Contains("About the same below, if the core holds: 82 in 100 come up crushed.", Ground.SurfaceReadingsTextForTests);
             StringAssert.EndsWith("✓ 3. DRIVE -> ▸ 4. DEEPER -> 5. RECOVER", Ground.SurfacePipelineSnapshot);
             _sent.Clear();
             Assert.IsTrue(Ground.TriggerSurfaceActionSlot(2));
-            CollectionAssert.AreEqual(new[] { "+tv/1 mine metals at=C117:7 go" }, _sent);
+            CollectionAssert.AreEqual(new[] { "+tv/1 mine metals at=N241:5 go" }, _sent);
 
             // No room for the next core.
             var ask = map["site"]["rigs"][0]["ask"];
@@ -80,6 +80,25 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheDrillButtonPromisesNoMoreThanTheSentence()
+        {
+            OnTheGround();
+            string Says(string sign, int risk)
+            {
+                var map = Echoes();
+                var ask = map["site"]["rigs"][0]["ask"];
+                ask["sign"] = JsonNode.FromString(sign);
+                ask["crush_pct"] = JsonNode.FromLong(risk);
+                Maps(map);
+                return Drill;
+            }
+            Assert.AreEqual("GO DEEPER · 82%", Says("richer", 82));
+            // With no clear sign it can be a last core of 1 t, which nothing crushes.
+            Assert.AreEqual("GO DEEPER · 82% OF FULL CORES", Says("none", 82));
+            Assert.AreEqual("GO DEEPER", Says("none", 0));
+        }
+
+        [Test]
         public void TheQuestionOfOneRigIsNotThatOfAnother()
         {
             OnTheGround(@"[{ ""slot"": 1, ""state"": ""out"" }, { ""slot"": 2, ""state"": ""out"" }]");
@@ -89,7 +108,7 @@ namespace TacSim.Tests
             second["ask"] = second["find"] = JsonNode.Null;
             map["site"]["rigs"].Add(second);
             Maps(map);
-            Assert.AreEqual("GO DEEPER · 25%", Drill);
+            Assert.AreEqual("GO DEEPER · 82%", Drill);
             _coord.SurfaceStage.SelectRigSlot(2);
             Ground.RefreshSurfaceHud();
             Assert.AreEqual("CORE / DRILL", Drill);
@@ -129,11 +148,11 @@ namespace TacSim.Tests
             var map = Echoes();
             Maps(map);
             string card = Ground.SurfaceReadingsTextForTests;
-            StringAssert.Contains("1 flight recorder 2000cr · 5 t metal ore 350cr · 3 cases cobalt bloom 180cr · 5 cases penny copper 120cr · and 2 more", card);
-            StringAssert.Contains("HOPPER ~2752cr:", card);
-            StringAssert.Contains("FLEET HOPPERS: 7/12t (~2752cr)", Ground.SurfaceFleetExtractionSnapshot);
+            StringAssert.Contains("1 case sealed crate 500cr · 3 t metal ore 210cr · 4 cases penny copper 68cr · 10 cases star iron 40cr · and 1 more", card);
+            StringAssert.Contains("HOPPER ~823cr:", card);
+            StringAssert.Contains("FLEET HOPPERS: 5/12t (~823cr)", Ground.SurfaceFleetExtractionSnapshot);
             Told("null", "null");
-            StringAssert.Contains("HOPPER ~2752cr:", Ground.SurfaceReadingsTextForTests, "a status does not say what is in it");
+            StringAssert.Contains("HOPPER ~823cr:", Ground.SurfaceReadingsTextForTests, "a status does not say what is in it");
             StringAssert.StartsWith("SITE ORE MARKET: ", Ground.SurfaceOreMarketSnapshot);
             StringAssert.DoesNotContain("~", Ground.SurfaceOreMarketSnapshot);
 
@@ -141,7 +160,7 @@ namespace TacSim.Tests
             map["site"].AsObject().Remove("echoes");
             map["site"]["rigs"][0].AsObject().Remove("contents");
             Maps(map);
-            StringAssert.Contains("Hopper (7t): ~", Ground.SurfaceOreMarketSnapshot);
+            StringAssert.Contains("Hopper (5t): ~", Ground.SurfaceOreMarketSnapshot);
         }
 
         [Test]
@@ -150,12 +169,14 @@ namespace TacSim.Tests
             OnTheGround();
             _coord.SurfaceStage.SetReadingFilterMode(TacSim.Surface.SurfaceReadingFilterMode.RichOnly);
             Maps(Echoes());
-            StringAssert.StartsWith("POCKETS (3): 1 Odd · 1 Strong · 1 Faint · Top: C140 (22m NE)", Ground.SurfaceReadingPortfolioSnapshot);
+            StringAssert.StartsWith("POCKETS (8): 1 Odd · 2 Strong · 5 Faint · Top: M21 (1100m SW)", Ground.SurfaceReadingPortfolioSnapshot);
             var beacons = _coord.SurfaceStage.OreBeacons;
-            CollectionAssert.AreEqual(new[] { "Odd", "Strong", "Faint" }, beacons.Select(beacon => beacon.Echo.Word));
-            CollectionAssert.AllItemsAreUnique(new[] { beacons[0].Echo.Color, beacons[1].Echo.Color });
-            Assert.AreEqual(beacons[1].Echo.Color, beacons[2].Echo.Color, "the kind of ground");
-            StringAssert.StartsWith("C117 strong metallic echo, deep", beacons[1].Label);
+            Assert.AreEqual(8, beacons.Count);
+            TacSimEcho Echo(string line) => beacons.Single(beacon => beacon.Label.StartsWith(line, StringComparison.Ordinal)).Echo;
+            var (odd, faint, heavy, strong) = (Echo("M21 metals: odd echo, no match"), Echo("M36 metals: faint metallic echo, deep"), Echo("M37 metals: faint heavy echo, deep"), Echo("N195 metals: strong metallic echo, shallow"));
+            CollectionAssert.AreEqual(new[] { "Odd", "Faint", "Faint", "Strong" }, new[] { odd.Word, faint.Word, heavy.Word, strong.Word });
+            CollectionAssert.AllItemsAreUnique(new[] { odd.Color, faint.Color, heavy.Color });
+            Assert.AreEqual(strong.Color, faint.Color, "the kind of ground");
             Assert.IsTrue(_coord.SurfaceStage.TryFindBestOreBeacon(out var best, out _, out _));
             Assert.IsTrue(best.Echo.IsOdd);
             Color Glyph(char glyph) => TacSimTerrainDecoder.ColorForTerrain(TerrainCellClass.Regolith, "ceres", 0f, glyph);
@@ -166,43 +187,41 @@ namespace TacSim.Tests
         public void AHoleThatIsDrilledComesAfterEveryEchoThatIsNot()
         {
             OnTheGround();
-            string Best(int odd, int strong, int faint)
+            // The mark is the nearest to the rig. The words go by the way from the ship, which this view of the whole site gives.
+            (string Mark, string Words) Best(params string[] drilled)
             {
                 var map = Echoes();
-                int[] drilled = { odd, strong, faint };
-                for (int i = 0; i < drilled.Length; i++) map["site"]["readings"][i]["hint"]["drilled_t"] = JsonNode.FromLong(drilled[i]);
+                foreach (string target in drilled) Reading(map, target)["hint"]["drilled_t"] = JsonNode.FromLong(5);
                 Maps(map);
                 Assert.IsTrue(_coord.SurfaceStage.TryFindBestOreBeacon(out var best, out _, out _));
-                string name = best.Label.Substring(0, 4);
-                StringAssert.Contains($"Top: {name} ", Ground.SurfaceReadingPortfolioSnapshot);
-                return name;
+                string words = Ground.SurfaceReadingPortfolioSnapshot;
+                return (best.Label.Split(' ')[0], words.Substring(words.IndexOf("Top: ", StringComparison.Ordinal) + 5).Split(' ')[0]);
             }
-            Assert.AreEqual("C140", Best(0, 0, 0));
-            Assert.AreEqual("C117", Best(5, 0, 0));
-            Assert.AreEqual("C102", Best(5, 7, 0));
+            // The strong echo of N241 is drilled in the frame.
+            Assert.AreEqual(("M21", "M21"), Best());
+            Assert.AreEqual(("N195", "N195"), Best("M21"));
+            Assert.AreEqual(("N226", "M6"), Best("M21", "N195"));
 
             // The ore of a quest comes first, and there too the hole that is not drilled.
             _coord.Hud.QuestJournal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.Mining, 0));
             string family = _coord.SurfaceStage.QuestTargetFamily;
             var quest = Echoes();
-            var readings = quest["site"]["readings"];
-            for (int i = 0; i < 3; i++) readings[i]["family"] = JsonNode.FromString(i == 0 ? "volatiles" : family);
+            foreach (var row in quest["site"]["readings"].AsArray()) row["family"] = JsonNode.FromString(row.Str("target") is "N241" or "M224" ? family : "volatiles");
+            Reading(quest, "N241")["m"] = JsonNode.FromLong(0);
             Maps(quest);
             Assert.IsTrue(_coord.SurfaceStage.TryFindBestOreBeacon(out var target, out _, out _));
             Assert.IsTrue(target.IsQuestTarget);
-            StringAssert.StartsWith("C102", target.Label, "C117 is nearer, and it is drilled");
+            StringAssert.StartsWith("M224", target.Label, "N241 is nearer, and it is drilled");
         }
 
-        [TestCase("flight_recorder")]
-        [TestCase("flight_recorder_ore")]
-        [TestCase("survey_rover_ore")]
-        [TestCase("lost_survey_rover")]
-        public void AFindIsKnownWithTheEndingOfAnOre_AndWithout(string good)
+        [Test]
+        public void EveryFindAndEveryTreasureOfTheGroundIsMarkedInTheReferenceData()
         {
-            Assert.IsTrue(TacSimLode.IsFind(good));
-            Assert.IsFalse(TacSimLode.IsTreasure(good));
-            Assert.IsTrue(TacSimLode.IsTreasure("sky_silver_ore"));
-            Assert.IsFalse(TacSimLode.IsFind("metal_ore"));
+            var lode = RecordedPortServer.InRepository("crates/tacsim/content/surface/lode_ahuna.json");
+            var goods = TacSimReference.At("goods").AsObject();
+            CollectionAssert.AreEquivalent(lode["finds"].AsArray().Select(find => find.Str("id")), goods.Keys.Where(TacSimReference.IsFind));
+            CollectionAssert.AreEquivalent(lode["groups"].AsObject().Values.Select(group => group.AsArray().Last().AsString()), goods.Where(good => good.Value.Bool("prize")).Select(good => good.Key));
+            Assert.IsFalse(TacSimReference.IsFind("unheard_of_ore"));
         }
 
         [Test]
@@ -213,7 +232,7 @@ namespace TacSim.Tests
             Assert.AreEqual("PLAN (PLAIN ORE)", Ground.SurfaceAutoPlanLabelSnapshot);
             _sent.Clear();
             Ground.TriggerSurfaceAutoPlanForTests();
-            CollectionAssert.AreEqual(new[] { "+tv/1 plan C117,C102 family=metals go" }, _sent);
+            CollectionAssert.AreEqual(new[] { "+tv/1 plan M6,M37,M36,N195 family=metals go" }, _sent);
         }
 
         [Test]
@@ -221,14 +240,14 @@ namespace TacSim.Tests
         {
             OnTheGround();
             var callouts = _coord.Hud.FloatingCallouts;
-            Told("null", Find("4111-52", "FLIGHT RECORDER"));
+            Told("null", Find("565-6", "SEALED CRATE"));
             Maps(Echoes());
-            Assert.AreNotEqual("FLIGHT RECORDER", callouts.ActiveMilestoneBannerText, "it was there before");
-            StringAssert.Contains("FLIGHT RECORDER", Ground.SurfaceReadingsTextForTests);
-            StringAssert.Contains("Ahuna in sight.", Ground.SurfaceReadingsTextForTests);
+            Assert.AreNotEqual("SEALED CRATE", callouts.ActiveMilestoneBannerText, "it was there before");
+            StringAssert.Contains("SEALED CRATE", Ground.SurfaceReadingsTextForTests);
+            StringAssert.Contains("Something slides when you tilt it.", Ground.SurfaceReadingsTextForTests);
 
             Told("null", "null");
-            StringAssert.DoesNotContain("Ahuna in sight.", Ground.SurfaceReadingsTextForTests);
+            StringAssert.DoesNotContain("Something slides when you tilt it.", Ground.SurfaceReadingsTextForTests);
             Told("null", Find("4111-60", "STAR WINDOW"));
             Assert.AreEqual("STAR WINDOW", callouts.ActiveMilestoneBannerText);
             Assert.AreEqual("market_chime", _coord.Audio.LastPlayedSfxKindForTests);
@@ -246,16 +265,16 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AMineralOfTheBestKindIsTold_WhenThereIsMoreOfIt()
+        public void AMineralThatTheServerMarksAsAPrizeIsTold_WhenThereIsMoreOfIt()
         {
             OnTheGround();
             var callouts = _coord.Hud.FloatingCallouts;
-            void Holds(int silver)
+            void Holds(int silver, bool isPrize = true)
             {
                 var map = Echoes();
                 var rig = map["site"]["rigs"][0];
                 rig["find"] = JsonNode.Null;
-                rig["contents"] = JsonNode.Parse($@"[{{ ""good"": ""sky_silver_ore"", ""label"": ""sky silver"", ""unit"": ""case"", ""qty"": {silver}, ""worth_cr"": {silver * 200} }}]");
+                rig["contents"] = JsonNode.Parse($@"[{{ ""good"": ""sky_silver_ore"", ""label"": ""sky silver"", ""unit"": ""case"", ""qty"": {silver}, ""worth_cr"": {silver * 200}, ""prize"": {(isPrize ? "true" : "false")}, ""is_find"": false }}]");
                 Maps(map);
             }
             Holds(1);
@@ -264,6 +283,7 @@ namespace TacSim.Tests
             Assert.AreEqual("3 CASES SKY SILVER", callouts.ActiveMilestoneBannerText);
             callouts.ShowMilestoneBanner("SOMETHING ELSE", Color.white);
             Holds(3);
+            Holds(4, isPrize: false);
             Assert.AreEqual("SOMETHING ELSE", callouts.ActiveMilestoneBannerText);
         }
 
@@ -329,11 +349,14 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AFindIsNotSoldWithTheRestOfTheHold()
+        public void AFindIsNotSoldWithTheRestOfTheHold_AndHasASellOfItsOwn()
         {
             OpenFullHold();
-            Loads(86, Case("flight_recorder", "flight recorder", 1, 7, 200_000), Case("star_iron_ore", "star iron", 10, 8, 1_000), Ore(10));
-            Assert.AreEqual(3, Trade.ComputeSellableCargoOffers().Count, "each row still sells it");
+            Loads(86, Case("flight_recorder", "flight recorder", 1, 7, 200_000), Case("survey_rover", "lost survey rover", 1, 9, 30_000), Case("star_iron_ore", "star iron", 10, 8, 1_000), Ore(10));
+            Follow();
+            _sent.Clear();
+            RowButton("VendorHold_survey_rover", "SELL ALL (+300cr)").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+market/sell 9=all" }, _sent);
             Assert.IsTrue(Trade.TryEvaluateExchangeHoldLiquidation(out var sale));
             CollectionAssert.AreEquivalent(new[] { "star_iron_ore", "metal_ore" }, sale.Offers.Select(offer => offer.Bid.GoodCode));
             Assert.AreEqual((2, 10 * 1_000L + 10 * 7_000L), (sale.TotalLotCount, sale.TotalGrossMinor));

@@ -1586,7 +1586,7 @@ namespace TacSim.World
             summary = default;
             var offers = ComputeSellableCargoOffers();
             // A find is sold by itself, and never by the way.
-            offers.RemoveAll(offer => TacSimLode.IsFind(CanonicalCargoGoodSlug(offer.Bid?.GoodCode)));
+            offers.RemoveAll(offer => TacSimReference.IsFind(CanonicalCargoGoodSlug(offer.Bid?.GoodCode)));
             if (offers.Count == 0)
                 return false;
 
