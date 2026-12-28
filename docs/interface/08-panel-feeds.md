@@ -682,8 +682,8 @@ the header has:
 | Key | Meaning |
 | --- | --- |
 | `hull_id`, `hull_name` | The ship, or null when the player has none |
-| `from` | The port where she lies |
-| `destinations` | The ports that she can clear for from there, a plain array. `is_site` says that one is a mining site. `via_options` are the places that `via` takes on the way. Empty when she is at no port |
+| `from` | The port where she lies, with `about` as in `destinations` |
+| `destinations` | The ports that she can clear for from there, a plain array. `is_site` says that one is a mining site. `via_options` are the places that `via` takes on the way. `about` is [what the place is](#what-a-place-is). Empty when she is at no port |
 | `refused_text` | Why there is no `passage`: the line with which `+ship/plan` refuses, or that the player asks too often |
 | `ask_again_utc` | The second from which a player who asked too often gets an answer again, else null |
 
@@ -707,6 +707,16 @@ aboard, because fuel is bought there.
 | `throttle_that_fits` | The highest throttle at which **what is aboard** is enough, with the passage at it. Null when it is enough as asked, when no throttle fits, and for a place in open space |
 | `duty_estimate_minor` | The duty at Kirkwood on what is aboard, or null when none is due |
 | `room` | For each good that the other port deals in, how many units still fit in her, and in `cut_by_text` what stops more. The goods are those of the daily bulletin, with no price. The bulletin in `port.trade` has the prices |
+
+### What a place is
+
+`about` says what a port or a mining site is and why a pilot goes there. It has three texts, the same for
+everybody: `kind`, a few words for a row of a list, at most 40 characters and with no full stop, `about`, and
+`why`. The server takes them from `crates/tacsim/content/places.json`. **It is null for a place that has no
+text there**, as for a port that a builder adds: show such a place without one, and write none in the client.
+
+Three frames have it: `port.passage` in `from` and in each row of `destinations`, `body.ground` in each row of
+`ground.sites`, and `sky.chart` in `chart.vantage` and in each row of `chart.routes`.
 
 ### Filing a plan whole
 
@@ -2467,7 +2477,7 @@ used to read out of them:
 | | `site.readings` | The player's own readings of the family, the 12 nearest first. In the drive view too they are of the whole site, so `cell` can be off the map that is shown. `m` is from the rig there, and from the pad in the site view |
 | | A row of `site.readings` | `family`, a word that the `family` parameter takes, and `grade`, which is `"lean"`, `"fair"` or `"rich"`. A field can read two words, with the truth one of them: `grade_low` is then the worse one, which can be `"barren"`, and otherwise the same |
 | | A row of `site.ground` | `number`, which `+tv/<slot> pickup` and `+tv/<slot> scrap` take. Null for a wreck, and for what is only remembered |
-| `body.ground` | A row of `ground.sites` | `passage_ic_secs`, `passage_burn_t` and `passage_loaded` (at the player's own load, or empty), null when no passage is planned. `best_family`, `best_grade` and `best_grade_low` of the player's best reading, where `best_grade` can also be `"barren"`, and null means that they have none. `open_block_count`, `commons_block_count`, `claimed_block_count` and `held_block_count`, 16 in all |
+| `body.ground` | A row of `ground.sites` | `passage_ic_secs`, `passage_burn_t` and `passage_loaded` (at the player's own load, or empty), null when no passage is planned. `best_family`, `best_grade` and `best_grade_low` of the player's best reading, where `best_grade` can also be `"barren"`, and null means that they have none. `open_block_count`, `commons_block_count`, `claimed_block_count` and `held_block_count`, 16 in all. `about` is [what the site is](#what-a-place-is) |
 
 ## port.trade
 

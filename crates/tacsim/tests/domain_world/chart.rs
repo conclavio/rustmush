@@ -6,6 +6,7 @@
 //! window says every day is today; under real motion (rate 1000) it names the
 //! fastest, the cheapest and the worst day of the next IC year.
 
+use crate::support::place_text;
 use mush_testkit::TestWorld;
 use tacsim::config::PackSource;
 use tacsim::port::{
@@ -327,6 +328,15 @@ fn a3b_the_chart_frame_is_a_grid_with_the_chart_block_and_is_blessed_for_the_web
         !text.contains('p') && !text.contains('d'),
         "no moon letters:\n{text}"
     );
+    // What the port and each port that it clears for is, and why one goes there.
+    let block = &frame["chart"];
+    assert_eq!(block["vantage"]["about"], place_text("ceres_port"));
+    let routes = block["routes"].as_array().expect("routes");
+    assert_eq!(routes.len(), 9, "{routes:?}");
+    for route in routes {
+        let venue = route["venue"].as_str().expect("a word");
+        assert_eq!(route["about"], place_text(&format!("{venue}_port")));
+    }
     // The chart block.
     let chart = &frame["chart"];
     assert_eq!(chart["model"], "kepler");

@@ -73,6 +73,8 @@ pub const GROUND_SITE_LINE: &str = "  {letter} {site} ({lat} {lon}){here}: {pass
 /// A site's line with no vantage to plan from: `{letter}`, `{site}`, `{lat}`, `{lon}`,
 /// `{here}`.
 pub const GROUND_SITE_LINE_UNPLANNED: &str = "  {letter} {site} ({lat} {lon}){here}.";
+/// What a site is, under its line: `{kind}`. Left out for a site with no text.
+pub const GROUND_SITE_KIND: &str = "    {kind}.";
 /// `{here}` on the site the viewer's hull is docked at.
 pub const GROUND_HERE: &str = ", where you are";
 /// The passage planned at the charter's load: `{hours}`, `{burn}`.
@@ -468,7 +470,9 @@ pub(crate) fn ground_frame(
         .replace("{lat}", &lat)
         .replace("{lon}", &lon)
         .replace("{here}", if here { GROUND_HERE } else { "" });
+        let about = crate::port::places::text_of(&mark.location);
         let mut lines = vec![head];
+        lines.extend(about.map(|text| GROUND_SITE_KIND.replace("{kind}", &text.kind)));
         lines.push(survey.as_ref().map_or_else(
             || crate::port::site::SURVEY_UNAVAILABLE.to_owned(),
             |words| crate::port::site::SURVEY_LINE.replace("{words}", words),
@@ -488,6 +492,7 @@ pub(crate) fn ground_frame(
                 "site": mark.marker.name,
                 "entry": mark.entry.to_string(),
                 "venue": mark.venue.to_string(),
+                "about": about,
                 "cell": mark.marker.cell,
                 "drawn": drawn.contains(&mark.marker.glyph),
                 "lat_mdeg": mark.marker.lat_mdeg,

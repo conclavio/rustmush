@@ -47,6 +47,29 @@ fn hold_the_throttle_line(
     }
 }
 
+/// Each port of `frame` says what it is and why one goes there, as `content/places.json` has it.
+/// `+ship/plan` names them all with the first, and one port that is asked for has all of it. The
+/// heading stays the first line.
+fn hold_the_texts(rig: &mut Rig, who: ObjId, frame: &serde_json::Value) {
+    let ports = frame["destinations"].as_array().expect("the ports");
+    assert_eq!(frame["from"]["about"], support::place_text("ceres_port"));
+    let all = run(&mut rig.tw, who, "+ship/plan");
+    let all: Vec<&str> = all.lines().collect();
+    for port in ports {
+        let text = support::place_text(port["port"].as_str().expect("an entry"));
+        assert_eq!(port["about"], text, "{port}");
+        let heading = format!("Plan for {}", port["port_name"].as_str().expect("a name"));
+        let at = all.iter().position(|line| line.starts_with(&heading));
+        let kind = format!("{}.", text["kind"].as_str().expect("words"));
+        assert_eq!(all[at.expect("its plan") + 1], kind, "{all:?}");
+        let venue = port["venue"].as_str().expect("a word");
+        let one = run(&mut rig.tw, who, &format!("+ship/plan {venue}"));
+        let one: Vec<&str> = one.lines().collect();
+        assert!(one[0].starts_with(&heading), "{one:?}");
+        assert_eq!([one[1], one[2]], [&text["about"], &text["why"]], "{one:?}");
+    }
+}
+
 /// Hold the verdict of `port.passage` for `to` to what `+ship/undock` then does: it takes her for the
 /// passage that the feed worked out, or refuses with the feed's line. Staff stand the clearance down
 /// again. Whether she was taken.
@@ -136,6 +159,7 @@ fn the_passage_query_agrees_with_the_departure() {
                 .map(CanonicalId::as_str)
                 .collect::<Vec<_>>()
         );
+        hold_the_texts(&mut rig, pilot, &frame);
         // An outer body is no port, and is taken all the same.
         for to in venues.into_iter().chain(["neptune"]) {
             held.insert((who, hold_the_passage(&mut rig, pilot, hull, to, None)));

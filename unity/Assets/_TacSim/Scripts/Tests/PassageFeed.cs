@@ -21,6 +21,7 @@ namespace TacSim.Tests
         /// <summary>The tank that is enough once the fuel for it is aboard, of a server that counts what that weighs.</summary>
         private static readonly Dictionary<string, int> Filled = new Dictionary<string, int>();
         private static readonly Dictionary<string, string> Refused = new Dictionary<string, string>();
+        private static JsonNode _places = JsonNode.Null;
         private static Func<string, bool> _clears = _ => true;
 
         public static void Reset()
@@ -28,6 +29,7 @@ namespace TacSim.Tests
             Needs.Clear();
             Filled.Clear();
             Refused.Clear();
+            _places = JsonNode.Null;
             _clears = _ => true;
             TacSimPassages.AnswersForTests = Answer;
         }
@@ -36,6 +38,8 @@ namespace TacSim.Tests
         public static void NeedOnceFilled(string port, int tank) => Filled[port] = tank;
         /// <summary>There is no such passage, in the server's words.</summary>
         public static void Refuse(string port, string line) => Refused[port] = line;
+        /// <summary>What the server says of the places, by the port. Without it the server is an older one.</summary>
+        public static void Tell(JsonNode places) => _places = places;
         public static void ClearsOnlyFor(params string[] ports) => _clears = ports.Contains;
 
         /// <summary>The orders of the last plan that was sent to be checked, as the commands of single orders.</summary>
@@ -57,6 +61,7 @@ namespace TacSim.Tests
             {
                 string via = string.Join(",", new[] { from, id }.OrderBy(name => name)) == "ceres,stickney" ? @"{ ""via"": ""kirkwood_depot"", ""via_label"": ""Kirkwood Depot"" }" : string.Empty;
                 ports.Add(JsonNode.Parse($@"{{ ""venue"": ""{id}"", ""port_name"": ""{Ref.PortName(id)}"", ""is_site"": false, ""via_options"": [{via}] }}"));
+                if (_places.IsObject) ports[ports.Count - 1]["about"] = _places[id];
             }
             var frame = JsonNode.Parse($@"{{ ""from"": {{ ""venue"": ""{from}"" }}, ""refused_text"": null, ""ask_again_utc"": null, ""passage"": null }}");
             frame["destinations"] = ports;

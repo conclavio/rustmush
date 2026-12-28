@@ -111,3 +111,54 @@ fn a3b_alt_c_opens_the_chart_and_draws_the_blessed_frame() {
     assert_eq!(before, after, "Alt+c is inert without the feed");
     assert!(!after.contains(" c chart"), "{after}");
 }
+
+/// **The pane beside the chart says what each port and site is** and why a pilot goes there, over the first lines
+/// about it. An older server says nothing of it, and the pane is as it was.
+#[test]
+fn the_chart_says_what_each_port_is_over_its_window() {
+    let places = include_str!("../../../web/src/lib/fixtures/places.json");
+    let places: serde_json::Value = serde_json::from_str(places).expect("the places");
+    let screen = |places: &serde_json::Value, window: bool| {
+        let mut app = app_with(&["sky.chart"]);
+        let _ = app.feed_input(b"\x1bc");
+        let mut data: serde_json::Value = serde_json::from_str(SKY_CHART_JSON).expect("it");
+        for route in data["chart"]["routes"].as_array_mut().expect("the routes") {
+            let venue = route["venue"].as_str().expect("a venue").to_owned();
+            route["about"] = places[&venue].clone();
+        }
+        if !window {
+            data["chart"]["lines"]["window"] = serde_json::json!([]);
+        }
+        app.apply_event(&OutputEvent::Panel {
+            feed: "sky.chart".into(),
+            kind: PanelFrameKind::Keyframe,
+            data,
+        });
+        frame_text(&mut app, 120, 200)
+    };
+    let without = screen(&serde_json::json!({}), true);
+    assert!(!without.contains("ice volcano"), "{without}");
+    for (window, line) in [(true, "The window for "), (false, "  ")] {
+        let told = screen(&places, window);
+        let mut after = 0;
+        for (name, venue) in [
+            ("Ahuna Flank", "ahuna"),
+            ("Kerwan Floor", "kerwan"),
+            ("Aitken Highport", "luna"),
+        ] {
+            let kind = places[venue]["kind"].as_str().expect("a kind");
+            let head = format!("│{name}: {kind}");
+            assert_eq!(told.matches(&head).count(), 1, "{head}\n{told}");
+            let (at, lines) = (
+                told.find(&head).expect("it"),
+                told.find(&format!("│{line}{name}")).expect("its lines"),
+            );
+            assert!(after < at && at < lines, "{name}\n{told}");
+            for text in ["about", "why"].map(|key| places[venue][key].as_str().expect(key)) {
+                let whole = text.split(' ').all(|word| told[at..lines].contains(word));
+                assert!(whole, "{text}\n{told}");
+            }
+            after = lines;
+        }
+    }
+}

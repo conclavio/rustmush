@@ -2037,7 +2037,7 @@ namespace TacSim.UI
             reason == null ? string.Empty : $"\n<color=#FFCC66>{MushProtocol.EscapeUnityRichText(reason)}</color>";
 
         /// <summary>About how many lines it takes, when so many characters go on one.</summary>
-        private static int LinesOf(string text, int across) =>
+        internal static int LinesOf(string text, int across) =>
             text == null ? 0 : text.Split('\n').Sum(line => 1 + line.Length / across);
 
         private static void SetRowHeight(GameObject row, int lines) =>

@@ -2955,7 +2955,7 @@ fn sm8_the_departure_names_the_unload() {
         .replace("{t}", "3")
         .replace("{name}", HULL);
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
-    assert_eq!(plan.lines().nth(1), Some(loaded.as_str()), "{plan}");
+    assert_eq!(plan.lines().nth(3), Some(loaded.as_str()), "{plan}");
     let (out, queued) = command(&mut rig, pilot, "+ship/lift ceres");
     assert_eq!(out.trim(), loaded);
     assert!(queued.is_empty());

@@ -202,6 +202,8 @@ pub mod orders;
 pub mod owned;
 pub mod passage;
 pub mod passenger;
+/// What each place of the lane is, and why a pilot goes there.
+pub(crate) mod places;
 /// Doc 39 cut IN.5: a port's refinery and works rooms, opened as their operators' facilities.
 pub mod plant;
 /// Doc 39 cut IN.10: the pools — the houses' floors, their funded yard orders and the ferry.

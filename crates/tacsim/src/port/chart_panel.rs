@@ -39,6 +39,7 @@ use crate::port::chart::{
     direct_at, format_window_lines_with, plan_at, sky_lines, vantage_for_world,
 };
 use crate::port::coop::port_name;
+use crate::port::places::text_of;
 use crate::port::voyage::destinations;
 use crate::sky::epoch_date;
 
@@ -505,12 +506,11 @@ fn chart_frame_inner(
     let day_json =
         |d: WindowDay| json!({ "offset_days": d.offset, "total_s": d.total_s, "burn_t": d.burn_t });
     for dest in &dests {
-        let to = v.pack.entries().iter().find_map(|(_, entry)| match entry {
-            crate::pack::PackEntry::Port(port) if port.venue == dest.venue => {
-                body_of(v.pack, &port.location)
-            }
+        let place = v.pack.entries().values().find_map(|entry| match entry {
+            crate::pack::PackEntry::Port(port) if port.venue == dest.venue => Some(&port.location),
             _ => None,
         });
+        let to = place.and_then(|place| body_of(v.pack, place));
         let loaded = plan_at(&v, dest, v.payload_kg, now).ok();
         let summary = if include_windows
             && rate != 0
@@ -543,6 +543,7 @@ fn chart_frame_inner(
         routes.push(json!({
             "to": dest.port,
             "venue": dest.venue.to_string(),
+            "about": place.and_then(text_of),
             "body": to.to_string(),
             "legs": route_legs,
             "loaded": loaded.as_ref().map(passage),
@@ -664,6 +665,7 @@ fn chart_frame_inner(
             "rate_permille": rate,
             "vantage": {
                 "port": port_name(v.def),
+                "about": text_of(&v.def.location),
                 "body": v.body.to_string(),
                 "hull": v.hull,
                 "payload_kg": v.payload_kg,

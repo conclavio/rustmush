@@ -1490,7 +1490,7 @@ fn sm9_the_wash_is_the_same_for_two_viewers_and_a_best_reading_is_its_viewers() 
         .position(|line| line.contains(" Ahuna Flank "))
         .expect("Ahuna's line");
     assert_eq!(
-        b_lines.get(at_ahuna + 3).map(String::as_str),
+        b_lines.get(at_ahuna + 4).map(String::as_str),
         Some(GROUND_BEST_NONE)
     );
     // Each site's `best_line` is the list's own sentence, unindented — what a screen shows.
@@ -1560,6 +1560,15 @@ fn sm9_chart_ground_prints_the_list_and_the_map() {
         .expect("Ahuna's row");
     assert_eq!(ahuna["here"], true);
     assert_eq!(ahuna["passage"], Value::Null);
+    // What each site is: under its line in the list, and whole in its row.
+    for site in frame["ground"]["sites"].as_array().expect("sites") {
+        let text = support::place_text(site["entry"].as_str().expect("an entry"));
+        assert_eq!(site["about"], text, "{site}");
+        let name = format!(" {} (", site["site"].as_str().expect("a name"));
+        let at = listed.iter().position(|line| line.contains(&name));
+        let kind = format!("    {}.", text["kind"].as_str().expect("words"));
+        assert_eq!(listed[at.expect("its line") + 1], kind, "{listed:?}");
+    }
     // A site's pad clears only for the Freeport: every other site reads no passage from here.
     let heads: Vec<&String> = listed
         .iter()

@@ -2744,11 +2744,9 @@ fn sm2_a_closed_site_refuses_departures_and_never_closes_the_desk() {
     assert!(queued.is_empty());
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
     let lines: Vec<&str> = plan.lines().collect();
-    assert_eq!(
-        lines.get(..2),
-        Some(&["Plan for Ahuna Flank:", closed.as_str()][..]),
-        "{plan}"
-    );
+    assert_eq!(lines.first(), Some(&"Plan for Ahuna Flank:"), "{plan}");
+    // What the place is stands between the two.
+    assert_eq!(lines.get(3), Some(&closed.as_str()), "{plan}");
     // Kerwan is open.
     let (out, _) = command(&mut rig, pilot, "+ship/undock kerwan");
     assert!(out.contains("Clearance filed for Kerwan Floor"), "{out}");
@@ -2797,7 +2795,7 @@ fn sm2_an_unreadable_site_map_closes_the_pad_and_never_the_desk() {
     assert_eq!(out, closed);
     assert!(queued.is_empty());
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
-    assert_eq!(plan.lines().nth(1), Some(closed.as_str()), "{plan}");
+    assert_eq!(plan.lines().nth(3), Some(closed.as_str()), "{plan}");
     // The queue's depart holds on the same refusal, burning nothing.
     let out = run(&mut rig.tw, pilot, "+ship/order depart ahuna");
     assert!(

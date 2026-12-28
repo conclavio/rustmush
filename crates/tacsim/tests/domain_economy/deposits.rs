@@ -1393,7 +1393,7 @@ fn sm6_the_site_reads_opening_and_its_pad_is_closed_until_open() {
     let total = mid.expect("the site was seen mid-opening");
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
     assert_eq!(
-        plan.lines().nth(1),
+        plan.lines().nth(3),
         Some(closed.as_str()),
         "the pad is closed while it opens: {plan}"
     );

@@ -2579,14 +2579,20 @@ pub(crate) fn plan_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         };
         let mut lines: Vec<String> = Vec::new();
         for dest in chosen {
-            match plan_block(ctx, &view, def, &basis, dest) {
-                Ok(block) => lines.extend(block),
-                Err(error) => {
-                    tracing::warn!(hull = charter.hull.0, %error, "tacsim: +ship/plan could not plan a passage");
-                    lines.push(format!("Plan for {}:", dest.port));
-                    lines.push(plan_dark(&name));
+            let block = plan_block(ctx, &view, def, &basis, dest).unwrap_or_else(|error| {
+                tracing::warn!(hull = charter.hull.0, %error, "tacsim: +ship/plan could not plan a passage");
+                vec![format!("Plan for {}:", dest.port), plan_dark(&name)]
+            });
+            // What the place is goes under the heading, which a reader of this print finds first.
+            let mut block = block.into_iter();
+            lines.extend(block.next());
+            if let Some(text) = crate::port::places::text_of_venue(w, dest.venue.as_str()) {
+                match &word {
+                    Some(_) => lines.extend([text.about.clone(), text.why.clone()]),
+                    None => lines.push(format!("{}.", text.kind)),
                 }
             }
+            lines.extend(block);
         }
         // Doc 18 cut IC11 (§4.4 "+ship/plan … a dry run of the queue"): the sailing
         // plan from its cursor, through the executor's own planning core.
