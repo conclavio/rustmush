@@ -38,10 +38,11 @@ could overrule it. The townships pay the best prices for alloy and instrument
 boards. Carbon billet goes the other way. It is a long voyage: check fuel and
 provisions twice.
 
-**Isidis Concession** (`isidis`): Belt enclave on Mars. A landing field on the
-plains of Isidis that the Belt runs by an old treaty and the Republic wants
-back. Hired guards hold the gate. The only place on Mars where Belt cargo lands
-without tariff. The tank farm buys reaction mass.
+**Isidis Concession** (`isidis`): Treaty enclave on Mars. A landing field on the
+plains of Isidis, granted to the Belt by an old treaty that the Republic has
+never accepted. Hired guards hold the gate. The tank farm buys reaction mass.
+The Freeport takes no duty on Belt cargo sold here; if the Republic holds the
+place, it does.
 
 ## On the way
 
