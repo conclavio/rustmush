@@ -231,10 +231,11 @@ The header of an answer carries `revisions` too, with the number of each section
 of the port feeds, of `home`, `atlas.travel`, `campaign` and `build` have `started_utc` as well, and those of `party` do not. They were read together
 with the data.
 
-**Every number goes up at once** when staff have skipped the game's clock ahead or changed its rate:
-every countdown on the screen is wrong then. Ask again for what you show. While the clock still runs
-ahead, a frame has a `now_ic` that is far past what you counted from the last one: take it, and never
-count from it backward.
+**Every number goes up at once** when staff change the rate of the game's clock, when they begin to skip
+it ahead, every 10 seconds while it runs ahead, and when it stops: every countdown on the screen is wrong
+then. Ask again for what you show. While the clock still runs ahead, a frame has a `now_ic` that is far
+past what you counted from the last one: take it, and never count from it backward. It moves one IC hour
+a second, so what you count between two answers is up to ten IC hours behind.
 
 These sections have a number:
 

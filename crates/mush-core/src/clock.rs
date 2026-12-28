@@ -1192,7 +1192,8 @@ impl crate::cmd::Ctx<'_> {
     }
 
     /// Begin to skip `ic_secs` ahead. The engine takes the steps, one a second, before the ticks of
-    /// that second ([`crate::Engine::fire_due`]), and writes the end.
+    /// that second ([`crate::Engine::fire_due`]), and writes the end. A module can end it before a step
+    /// ([`crate::module::Registrar::before_skip_step`]).
     ///
     /// # Errors
     ///
@@ -1206,6 +1207,7 @@ impl crate::cmd::Ctx<'_> {
         let state_op = world_timeline_state_op(&next)?;
         self.persist_engine_owned(state_op);
         self.w.set_world_timeline(next);
+        crate::panel_changes::mark_all(self.w, self.reg);
         Ok(skip)
     }
 
