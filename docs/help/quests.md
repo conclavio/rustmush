@@ -46,8 +46,8 @@ gives quests but has none for you says so when you ask, and says what a `$` or a
 `#` over them means. The talk window of a person marked `$` or `#` has a button
 for it; in the full-screen TUI it is `p` on the Talk page of the port drawer.
 
-In the 3D client a gold diamond hangs over the desk of a room while your quest
-needs that desk.
+In the 3D client a gold diamond hangs over the desk of a room while the quest
+you track needs that desk.
 
 Declining or abandoning is terminal for that quest and gives no reward or
 relationship penalty; only the guided series can be taken up again. Decline an unaccepted offer with its exact token; abandon
