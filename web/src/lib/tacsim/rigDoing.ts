@@ -143,12 +143,19 @@ export class GameClock {
     this.#read = { ic: known - ic >= CORRECTED_SECS * icRate() ? ic : Math.max(known, ic), ts };
   }
 
-  /** What a frame that was sent at `ts` says of the time and of the rate. Up to then the clock ran at the rate of before. */
+  /**
+   * What a frame that was sent at `ts` says of the time and of the rate. Up to then the clock ran at the rate of before. What a
+   * rig does has begun, so a clock that is known is not earlier than that.
+   */
   readFrame(frame: unknown, ts: number): void {
-    const { now_ic: ic, ic_rate: told } = rowOf(frame) ?? {};
-    if (typeof ic !== "number") return;
-    this.read(ic, ts);
-    if (this.#read?.ts === ts) hearIcRate(told);
+    const { now_ic: ic, ic_rate: told, rig } = rowOf(frame) ?? {};
+    if (typeof ic === "number") {
+      this.read(ic, ts);
+      if (this.#read?.ts === ts) hearIcRate(told);
+    }
+    const begun = rowOf(rowOf(rig)?.["doing"])?.["started_ic"];
+    const known = this.#at(ts);
+    if (typeof begun === "number" && known !== null) this.read(Math.max(begun, known), ts);
   }
 
   #at(ts: number): number | null {

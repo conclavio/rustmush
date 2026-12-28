@@ -90,6 +90,23 @@ describe("the clock of the game", () => {
     expect(icRate()).toBe(100);
   });
 
+  it("is not earlier than the begin of what a rig does", () => {
+    const clock = new GameClock();
+    const begins = (ic: number, ts: number): void => clock.readFrame({ rig: { doing: { kind: "scan", started_ic: ic, due_ic: ic + 600 } } }, ts);
+    // It may have begun long ago, so it does not say what time it is.
+    begins(10, 70_000);
+    expect(clock.now).toBeNull();
+    clock.read(5_000, 70_000);
+    begins(10, 70_000);
+    expect(clock.now).toBeCloseTo(5_000);
+    begins(216_000, 70_000);
+    expect(clock.now).toBeCloseTo(216_000);
+    // One of before that comes once more.
+    begins(300_000, 60_000);
+    expect(clock.now).toBeCloseTo(216_000);
+    expect(icRate()).toBe(24);
+  });
+
   it("follows a clock that staff let run ahead, and does not flicker", () => {
     const clock = new GameClock();
     let shown = 0;

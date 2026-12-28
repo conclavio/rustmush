@@ -109,6 +109,24 @@ it("goes by the clock and the rate of every frame that has them", async () => {
   expect(bars()).toEqual(["Rig 1: Scanning finishing 100"]);
 });
 
+it("goes by the begin of the next act when no other frame brings the clock", async () => {
+  const server = boot();
+  server.deliver("room", roomOf(411, OUT));
+  render(RigProgress, { props: { app: server.app } });
+  says(server, 1, SCAN);
+  await tick();
+  await pass(1);
+  expect(bars()).toEqual(["Rig 1: Scanning 0:24 left 4"]);
+  // Staff let the clock run ahead by 60 hours meanwhile.
+  const later = NOW + 216_000;
+  const data = { rig: { slot: 1, hull: 411, state: "out", doing: { ...SCAN, started_ic: later, due_ic: later + 600 } } };
+  server.onmessage?.({ data: JSON.stringify({ seq: 0, ts: 1_001, t: "panel", d: { feed: "tv.status", kind: "keyframe", data } }) });
+  await tick();
+  expect(bars()).toEqual(["Rig 1: Scanning 0:25 left 0"]);
+  await pass(10);
+  expect(bars()).toEqual(["Rig 1: Scanning 0:15 left 40"]);
+});
+
 it("has a bar for each rig of the ship where the player is, also when the frame comes before the room", async () => {
   const server = boot();
   says(server, 2, MINE);
