@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The quarry at a site with echoes: how a pocket sounds, the mix in the hopper, the next core and a find. The frame is a
-// sample; the server's own takes its place.
+// real one: the server's test `the_sample_of_the_echoes_is_the_servers` writes it.
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -44,8 +44,8 @@ const button = (name: string | RegExp): HTMLButtonElement => screen.getByRole("b
 describe("the quarry at a site with echoes", () => {
   it("has the echo for a pill, and no price beside it", () => {
     mount(sample());
-    expect([...document.querySelectorAll(".grade-pill")].map((it) => it.textContent)).toEqual(["Odd", "Strong", "Faint"]);
-    expect(screen.getByRole("status", { name: "site pocket portfolio summary" }).textContent).toContain("1 Odd · 1 Strong · 1 Faint");
+    expect([...document.querySelectorAll(".grade-pill")].map((it) => it.textContent)).toEqual(["Odd", "Faint", "Faint", "Faint", "Strong", "Faint", "Faint", "Strong"]);
+    expect(screen.getByRole("status", { name: "site pocket portfolio summary" }).textContent).toContain("1 Odd · 2 Strong · 5 Faint");
     expect(page()).not.toContain("cr/t");
     expect(page()).not.toContain("Unknown");
   });
@@ -53,15 +53,15 @@ describe("the quarry at a site with echoes", () => {
   it("shows the mix in the hopper with its own worth, and never the worth of one ore", () => {
     mount(sample());
     const hopper = screen.getByRole("status", { name: "hopper of rig 1" });
-    expect(hopper.textContent?.trim()).toBe("1 case flight recorder, 2 cases sky silver, 4 t metal ore, 2 cases cobalt bloom and 3 more · about 3012 cr");
-    expect(screen.getByRole("status", { name: "fleet extraction estimator" }).textContent).toContain("(~3012cr)");
+    expect(hopper.textContent?.trim()).toBe("1 case sealed crate, 3 t metal ore, 4 cases penny copper, 10 cases star iron and 1 more · about 823 cr");
+    expect(screen.getByRole("status", { name: "fleet extraction estimator" }).textContent).toContain("(~823cr)");
   });
 
   it("asks for the next core with its risk, and sends the order as the server wrote it", () => {
     const { press } = mount(sample());
-    expect(screen.getByRole("group", { name: "next core of rig 1" }).textContent).toContain("Richer below, if the core holds: 25 in 100 come up crushed.");
-    button("Go deeper (25 in 100 crushed)").click();
-    expect(press).toHaveBeenCalledExactlyOnceWith("+tv/1 mine metals at=G71:7 go");
+    expect(screen.getByRole("group", { name: "next core of rig 1" }).textContent).toContain("About the same below, if the core holds: 82 in 100 come up crushed.");
+    button("Go deeper (82 in 100 crushed)").click();
+    expect(press).toHaveBeenCalledExactlyOnceWith("+tv/1 mine metals at=N241:5 go");
   });
 
   it("has the button for the next core off when the rig cannot take it", () => {
@@ -73,14 +73,14 @@ describe("the quarry at a site with echoes", () => {
   it("tells the story of a find", () => {
     mount(sample());
     const find = screen.getByRole("status", { name: "find of rig 1" }).textContent;
-    expect(find).toContain("FLIGHT RECORDER");
-    expect(find).toContain("We can see the bright salt from here.");
+    expect(find).toContain("SEALED CRATE");
+    expect(find).toContain("Something slides when you tilt it.");
   });
 
   it("calls a plan what it is, and offers a drive and no plan beside a pocket", () => {
     mount(sample((site) => Object.assign(site.rigs[0]!, { ask: null })));
     expect(screen.queryByRole("button", { name: "Mine" })).toBeNull();
-    expect(screen.getAllByRole("button", { name: "Drive" })).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: "Drive" })).toHaveLength(8);
     expect(button(/^Plan \(plain ore\)/).classList.contains("ready")).toBe(false);
     expect(screen.queryByRole("button", { name: /Auto-Fill/ })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "mine cycles" })).toBeNull();
@@ -94,28 +94,28 @@ describe("the quarry at a site with echoes", () => {
     }));
     expect(page()).toContain("Metal Ore 70cr/t @ Ceres Freeport");
     expect(button(/^Auto-Fill Plan/).classList.contains("ready")).toBe(true);
-    expect(screen.getAllByRole("button", { name: "Mine" })).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: "Mine" })).toHaveLength(8);
     expect(page()).not.toContain("Go deeper");
   });
 });
 
 describe("the order to drill", () => {
   const site = (over?: (site: Frame["site"]) => void) => parseSiteFrame(sample(over))!.site;
-  const alsoCarbon = (block: Frame["site"]): void => void block.readings.push({ ...block.readings[1]!, family: "carbon" });
+  const alsoCarbon = (block: Frame["site"]): void => void block.readings.push({ ...block.readings.find((row) => row["target"] === "N241")!, family: "carbon" });
 
   it("takes the core that the drill asks about", () => {
-    expect(drillOrder(site(), 1, null)).toBe("+tv/1 mine metals at=G71:7 go");
+    expect(drillOrder(site(), 1, null)).toBe("+tv/1 mine metals at=N241:5 go");
     expect(drillOrder(site((s) => Object.assign(s.rigs[0]!, { ask: null })), 1, null)).toBe("+tv/1 mine go");
   });
 
   it("names the hole and its depth when the quest wants the very ore that the drill asks about", () => {
-    expect(drillOrder(site(), 1, "metals")).toBe("+tv/1 mine metals at=G71:7 go");
+    expect(drillOrder(site(), 1, "metals")).toBe("+tv/1 mine metals at=N241:5 go");
   });
 
   it("names the ore of the quest when the pocket under the rig has it", () => {
     expect(drillOrder(site(alsoCarbon), 1, "carbon")).toBe("+tv/1 mine carbon go");
     // Another pocket has it, 16 cells away.
-    expect(drillOrder(site(), 1, "carbon")).toBe("+tv/1 mine metals at=G71:7 go");
+    expect(drillOrder(site(), 1, "carbon")).toBe("+tv/1 mine metals at=N241:5 go");
   });
 
   it("is the plain one at another site", () => {
@@ -123,6 +123,6 @@ describe("the order to drill", () => {
   });
 
   it("goes with a plan to no odd echo", () => {
-    expect(rankSiteAutoFillTargets(site()!.readings)).toEqual(["G71", "G25"]);
+    expect(rankSiteAutoFillTargets(site()!.readings)).toEqual(["M6", "M37", "M36", "N195"]);
   });
 });
