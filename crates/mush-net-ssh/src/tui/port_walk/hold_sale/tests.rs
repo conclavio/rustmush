@@ -9,7 +9,8 @@ use super::*;
 
 const PLANT: &str = "tacsim.part.plant.light_mk1";
 
-/// The hold, by good, amount and the bid that takes it. A bid of the hold counts one part.
+/// The hold, by good, amount and the bid that takes it. A bid of the hold counts one part, and
+/// listing 0 is no bid.
 fn holds(server: &mut RecordedServer, lots: &[(&str, i64, i64)]) {
     let frame = server.frames.get_mut(PORT_TRADE_FEED).unwrap();
     let items = &mut frame["ship"]["stowage"]["items"];
@@ -24,6 +25,9 @@ fn holds(server: &mut RecordedServer, lots: &[(&str, i64, i64)]) {
         row["bid_here"] = json!({
             "listing": listing, "qty": if is_part { 1 } else { 90 }, "unit_price_minor": 100, "price_text": "x",
         });
+        if listing == 0 {
+            row["bid_here"] = json!(null);
+        }
         row
     });
     *items = rows.collect();
@@ -91,6 +95,33 @@ fn the_next_sale_goes_out_when_the_last_one_shows_in_the_hold() {
     assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
     changes(&mut server, &[]);
     assert_eq!(sent(&mut server), [""; 0]);
+    says(&mut server, "The sale of the hold is over.");
+}
+
+/// Two of the three parts are worn, so the bid is gone once the sound one is sold.
+#[test]
+fn a_part_that_the_bid_does_not_take_is_left_out() {
+    let mut server = sells(&[(PLANT, 3, 14), ICE, ORE]);
+    says(
+        &mut server,
+        "[SELL] up to 3 t of tacsim.part.plant.light_mk1 for up to ",
+    );
+    assert_eq!(sent(&mut server), ["+market/sell 14=1"]);
+    changes(&mut server, &[(PLANT, 2, 0), ICE, ORE]);
+    assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
+    says(
+        &mut server,
+        "Not sold: tacsim.part.plant.light_mk1. Its bid takes",
+    );
+    // What was left out did not go out. Another bid than the one agreed to gets nothing.
+    server.pass(SALE_WAIT);
+    says(&mut server, "2 of 5 sales went out.");
+
+    let mut server = sells(&[ICE, ORE]);
+    assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
+    changes(&mut server, &[("metal_ore", 40, 6)]);
+    assert_eq!(sent(&mut server), [""; 0]);
+    says(&mut server, "Not sold: metal_ore. Its bid takes");
     says(&mut server, "The sale of the hold is over.");
 }
 

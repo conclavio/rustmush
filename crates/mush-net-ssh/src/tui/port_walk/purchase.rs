@@ -53,6 +53,11 @@ fn one_sale(item: &StowageItemDetail, bid: &BidHere) -> (i64, &'static str) {
     }
 }
 
+/// Whether some of `qty` may not sell: a port house buys no worn part, and its bid says only that one of them is sound.
+fn may_be_worn(item: &StowageItemDetail, qty: i64) -> bool {
+    is_part(item) && qty > 1
+}
+
 impl PortWalkState {
     /// Whether the player looks at the asks or the bids.
     pub(super) fn board_open(&self) -> bool {
@@ -322,7 +327,12 @@ impl PortWalkState {
     pub(super) fn sells_here(&self) -> Option<String> {
         let lots = self.sellable_lots();
         let paid = |(_, bid, qty): &(_, &BidHere, i64)| bid.unit_price_minor.saturating_mul(*qty);
-        let total = format_credits(lots.iter().map(paid).sum());
+        let up_to = if lots.iter().any(|(item, _, qty)| may_be_worn(item, *qty)) {
+            "up to "
+        } else {
+            ""
+        };
+        let total = up_to.to_owned() + &format_credits(lots.iter().map(paid).sum());
         match lots.len() {
             0 => None,
             1 => Some(format!("sell the 1 lot that sells here for {total}")),
@@ -341,12 +351,14 @@ impl PortWalkState {
             let sale = Sale {
                 good: item.good.clone(),
                 label: item.label.clone(),
+                listing: bid.listing,
                 command: format!("+market/sell {}={}", bid.listing, one_sale(item, bid).1),
             };
             let count = if is_part(item) { qty } else { 1 };
             sales.extend((0..count).map(|_| sale.clone()));
+            let up_to = if may_be_worn(item, qty) { "up to " } else { "" };
             said.push(format!(
-                "[SELL] {} of {} for {}",
+                "[SELL] {up_to}{} of {} for {up_to}{}",
                 amount(qty, &item.unit),
                 item.label,
                 format_credits(bid.unit_price_minor.saturating_mul(qty))

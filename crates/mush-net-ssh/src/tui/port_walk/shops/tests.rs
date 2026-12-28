@@ -408,7 +408,7 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
     assert_eq!(st.shop.as_deref(), Some("arms"));
     // 40 at 70 cr, 2 at 3,000 cr and 10 at 35 cr, in whatever shop. The bid of the hold counts one part, and what is
     // sealed or held does not sell.
-    let sale = "sell the 3 lots that sell here for 9150.00 cr";
+    let sale = "sell the 3 lots that sell here for up to 9150.00 cr";
     says(&st, &[&format!(" i, v: {sale} | e: prices")]);
     let _ = press(&mut st, Key::Char('i'));
     says(&st, &[&format!(" v: {sale} ")]);
