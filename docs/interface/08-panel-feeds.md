@@ -2512,7 +2512,8 @@ used to read out of them:
   port. `shop` of a row is the `id` of the one that deals in its good, whoever posted the row, and null when
   none does. A shop has its `name`, `keeper_id` and `keeper_name`, its `rooms` (`room_id`, `room_entry`, the
   entry of the station's pack, and `room_name`), the keeper's first, and `is_here`, whether the player
-  stands in one of them. The keeper is null while this world does not have that person. **No shop refuses a
+  stands in one of them. `own_list` marks a shop whose list stands apart, as in `+market/list`: a window on
+  the whole port shows of its bids only those for goods in the player's hold, and one line for the others. The keeper is null while this world does not have that person. **No shop refuses a
   trade:** every row can be traded from any room of the port, so `is_here` is for the look of a window and
   not for a button. An answer without `shops` is from an older server, which has none. The shops of every port
   are also in the clients' reference data, under `ports.<venue>.shops`, with the goods of each.

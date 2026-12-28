@@ -1748,6 +1748,7 @@
       "keeper_id": "#327",
       "keeper_name": "Margit Søndergaard-Achebe",
       "name": "Metals and ore",
+      "own_list": false,
       "rooms": [
         {
           "room_entry": "room.c07_exchange",
@@ -1762,6 +1763,7 @@
       "keeper_id": "#326",
       "keeper_name": "Rosalind Qureshi-Mbeki",
       "name": "Ice and fuel",
+      "own_list": false,
       "rooms": [
         {
           "room_entry": "room.c07_exchange",
@@ -1781,6 +1783,7 @@
       "keeper_id": "#317",
       "keeper_name": "Dov Akintola",
       "name": "Ship's stores",
+      "own_list": false,
       "rooms": [
         {
           "room_entry": "room.c08_chandlery",
@@ -1795,11 +1798,27 @@
       "keeper_id": "#330",
       "keeper_name": "Ines Zabala-Quinn",
       "name": "Arms and parts",
+      "own_list": false,
       "rooms": [
         {
           "room_entry": "room.c14_dockmaster",
           "room_id": "#111",
           "room_name": "Dockmaster's Office"
+        }
+      ]
+    },
+    {
+      "id": "assay",
+      "is_here": false,
+      "keeper_id": "#320",
+      "keeper_name": "Matthias Kalu",
+      "name": "Minerals and finds",
+      "own_list": true,
+      "rooms": [
+        {
+          "room_entry": "room.c05_registry",
+          "room_id": "#105",
+          "room_name": "Registry & Co-op Desk"
         }
       ]
     }

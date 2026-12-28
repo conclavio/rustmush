@@ -210,6 +210,7 @@ fn the_feed_the_list_and_the_boards_agree_with_the_table() {
             for (shop, sent) in shops_of(&def).iter().zip(shops.as_array().expect("shops")) {
                 assert_eq!(sent["id"], shop.id.as_str());
                 assert_eq!(sent["name"], shop.name);
+                assert_eq!(sent["own_list"], shop.id.as_str() == "assay");
                 assert_eq!(
                     sent["is_here"],
                     has_counter(shop),

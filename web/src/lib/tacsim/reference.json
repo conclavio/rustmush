@@ -2808,6 +2808,7 @@
           "keeper": "npc.sondergaard",
           "keeper_name": "Margit Søndergaard-Achebe",
           "name": "Metals and ore",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.c07_exchange"
@@ -2823,6 +2824,7 @@
           "keeper": "npc.qureshi",
           "keeper_name": "Rosalind Qureshi-Mbeki",
           "name": "Ice and fuel",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.c07_exchange",
@@ -2838,6 +2840,7 @@
           "keeper": "npc.akintola",
           "keeper_name": "Dov Akintola",
           "name": "Ship's stores",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.c08_chandlery"
@@ -2854,6 +2857,7 @@
           "keeper": "npc.zabala_quinn",
           "keeper_name": "Ines Zabala-Quinn",
           "name": "Arms and parts",
+          "own_list": false,
           "parts": true,
           "rooms": [
             "room.c14_dockmaster"
@@ -2888,6 +2892,7 @@
           "keeper": "npc.kalu",
           "keeper_name": "Matthias Kalu",
           "name": "Minerals and finds",
+          "own_list": true,
           "parts": false,
           "rooms": [
             "room.c05_registry"
@@ -3038,6 +3043,7 @@
           "keeper": "npc.abiodun_fleck",
           "keeper_name": "Caspian Abiodun-Fleck",
           "name": "Fuel and stores",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.d07_receiving",
@@ -3054,6 +3060,7 @@
           "keeper": "npc.strand_villanueva",
           "keeper_name": "Emeka Strand-Villanueva",
           "name": "Bonded goods",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.d08_exchange",
@@ -3120,6 +3127,7 @@
           "keeper": "npc.achterberg",
           "keeper_name": "Ilse Achterberg-Mensah",
           "name": "Tank farm",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.i04_tank_farm",
@@ -3324,6 +3332,7 @@
           "keeper": "npc.mwangi_eriksen",
           "keeper_name": "Lorcan Mwangi-Eriksen",
           "name": "Metals",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.l07_exchange",
@@ -3339,6 +3348,7 @@
           "keeper": "npc.okafor_thistlewood",
           "keeper_name": "Anneliese Okafor-Thistlewood",
           "name": "Instruments",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.l07_exchange",
@@ -3355,6 +3365,7 @@
           "keeper": "npc.albrecht_sato",
           "keeper_name": "Thandiwe Albrecht-Sato",
           "name": "Ice and carbon",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.l08_receiving",
@@ -3370,6 +3381,7 @@
           "keeper": "npc.batista_okeke",
           "keeper_name": "Imogen Batista-Okeke",
           "name": "Ship's stores",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.l09_chandlery",
@@ -3797,6 +3809,7 @@
           "keeper": "npc.achterberg",
           "keeper_name": "Jonas Achterberg-Nkemelu",
           "name": "Metals, ice and fuel",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.p07_receiving",
@@ -3812,6 +3825,7 @@
           "keeper": "npc.castillo_haugen",
           "keeper_name": "Wren Castillo-Haugen",
           "name": "Fittings and parts",
+          "own_list": false,
           "parts": true,
           "rooms": [
             "room.p11_service",
@@ -3833,6 +3847,7 @@
           "keeper": "npc.castillo_haugen",
           "keeper_name": "Wren Castillo-Haugen",
           "name": "Rounds and decoys",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.p11_service"
@@ -3846,6 +3861,7 @@
           "keeper": "npc.okonkwo",
           "keeper_name": "Hanne Okonkwo-Steyn",
           "name": "Voyage provisions",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.p09_commissary"
@@ -3994,6 +4010,7 @@
           "keeper": "npc.marangoni_teague",
           "keeper_name": "Ysolde Marangoni-Teague",
           "name": "Company sales",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.t07_exchange",
@@ -4010,6 +4027,7 @@
           "keeper": "npc.oyelowo_krauss",
           "keeper_name": "Barnabas Oyelowo-Krauss",
           "name": "Company store",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.t09_commissary"
@@ -4024,6 +4042,7 @@
           "keeper": "npc.tupou_lindahl",
           "keeper_name": "Saoirse Tupou-Lindahl",
           "name": "Townships' receiving",
+          "own_list": false,
           "parts": false,
           "rooms": [
             "room.t08_receiving",

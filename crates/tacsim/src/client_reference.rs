@@ -535,6 +535,7 @@ fn shops(port: &Value) -> Vec<Value> {
             "rooms": rooms,
             "goods": shop["goods"],
             "parts": shop.get("parts").unwrap_or(&json!(false)),
+            "own_list": shop.get("own_list").unwrap_or(&json!(false)),
         })
     })
     .collect()
