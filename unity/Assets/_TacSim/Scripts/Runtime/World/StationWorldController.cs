@@ -144,7 +144,10 @@ namespace TacSim.World
         }
 
         private readonly Dictionary<string, StationCounterFootprint> _roomCounters = new Dictionary<string, StationCounterFootprint>(StringComparer.Ordinal);
+        /// <summary>The boxes of a counter from west to east, each with its shop, or null for the room's own desk. Only of a counter that has several.</summary>
+        private readonly Dictionary<string, List<(string Shop, float CenterAtlasX)>> _counterParts = new Dictionary<string, List<(string Shop, float CenterAtlasX)>>(StringComparer.Ordinal);
         private string _questDeskRoom = string.Empty;
+        private string _questDeskGood = string.Empty;
         private GameObject _questDeskMark;
         private readonly List<(int floor, float yWall, float centerX, AtlasExitDef exit)> _builtHorizontalDoors = new List<(int, float, float, AtlasExitDef)>();
         private readonly List<(int floor, float xWall, float centerY, AtlasExitDef exit)> _builtVerticalDoors = new List<(int, float, float, AtlasExitDef)>();
@@ -670,6 +673,7 @@ namespace TacSim.World
             _exteriorTraffic.Clear();
             _viewPlanets.Clear();
             _roomCounters.Clear();
+            _counterParts.Clear();
             _builtHorizontalDoors.Clear();
             _builtVerticalDoors.Clear();
             _builtStairs.Clear();
@@ -746,7 +750,7 @@ namespace TacSim.World
 
             BuildPortalTriggers(horizontalDoors, verticalDoors, interFloorExits, nonAdjacentExits);
             BuildCountersAndServiceDesks(horizontalDoors, verticalDoors);
-            MarkQuestDesk(_questDeskRoom);
+            MarkQuestDesk(_questDeskRoom, _questDeskGood);
             BuildOocSimulatorCentreProps();
             if (LoadedPackId != "neighborhood.ooc_area")
             {
@@ -2020,14 +2024,7 @@ namespace TacSim.World
                 }
 
                 Vector3 mid = AtlasToUnity(placedX, elev + feat.HeightM * 0.5f, placedY);
-                var counterGo = CreateBox(transform, $"Counter_{feat.EntryId}", mid, new Vector3(counterLen, feat.HeightM, counterDepth), counterMat, true);
-                _roomCounters[feat.RoomId] = new StationCounterFootprint(
-                    feat.RoomId,
-                    placedX,
-                    placedY,
-                    counterLen * 0.5f,
-                    counterDepth * 0.5f,
-                    elev + feat.HeightM);
+                BuildCounter($"Counter_{feat.EntryId}", feat.RoomId, mid, new Vector3(counterLen, feat.HeightM, counterDepth), counterMat, placedX, placedY);
 
                 if (Catalog != null)
                 {
@@ -2041,8 +2038,6 @@ namespace TacSim.World
                         SpawnWallAlignedConsoleProp(Catalog.stationDisplayProp, transform, $"DeskDisplay_{feat.EntryId}", counterTop + new Vector3(0.65f, deskDisplayLiftM, 0f), inwardYawDeg: 180f, targetHeightM: 0.58f, maxDimensionM: 0.95f);
                     }
                 }
-
-                AttachServiceDeskInteractable(counterGo, feat.RoomId);
             }
 
             // Ensure service rooms in multi-port packs (Stickney, Aitken, Voltaire, Ligeia) without polyline features still get an interactive desk!
@@ -2076,15 +2071,7 @@ namespace TacSim.World
                     deskY = Mathf.Clamp(r.MaxY - Mathf.Min(4.8f, r.Size2D.y * 0.32f), r.MinY + 2.6f, r.MaxY - 2.6f);
 
                 Vector3 deskPos = AtlasToUnity(deskX, elev + 0.55f, deskY);
-                var counterGo = CreateBox(transform, $"PortDesk_{r.EntryId}", deskPos, new Vector3(deskLen, 1.1f, counterDepth), counterMat, true);
-                _roomCounters[r.EntryId] = new StationCounterFootprint(
-                    r.EntryId,
-                    deskX,
-                    deskY,
-                    deskLen * 0.5f,
-                    counterDepth * 0.5f,
-                    elev + 1.1f);
-                AttachServiceDeskInteractable(counterGo, r.EntryId);
+                BuildCounter($"PortDesk_{r.EntryId}", r.EntryId, deskPos, new Vector3(deskLen, 1.1f, counterDepth), counterMat, deskX, deskY);
             }
 
             // Berth Gallery Airlock Boarding Hatch across ANY corridor port!
@@ -2124,11 +2111,34 @@ namespace TacSim.World
             string low = roomId.ToLowerInvariant();
             return low.Contains("registry") || low.Contains("exchange") || low.Contains("chandlery") ||
                    low.Contains("commissary") || low.Contains("victualling") || low.Contains("clearing") ||
-                   low.Contains("dockmaster") || low.Contains("harbourmaster") || low.Contains("service");
+                   low.Contains("dockmaster") || low.Contains("harbourmaster") || low.Contains("service") ||
+                   TacSimShops.CountersIn(roomId).Count > 0;
         }
 
-        private void AttachServiceDeskInteractable(GameObject counterGo, string roomId)
+        /// <summary>Builds the counter of a room: one box, or for several uses as many boxes end to end, which together have its size.</summary>
+        private void BuildCounter(string name, string roomId, Vector3 mid, Vector3 size, Material mat, float atlasX, float atlasY)
         {
+            _roomCounters[roomId] = new StationCounterFootprint(roomId, atlasX, atlasY, size.x * 0.5f, size.z * 0.5f, mid.y + size.y * 0.5f);
+            var uses = UsesOfCounter(roomId);
+            int count = Mathf.Max(1, uses.Count);
+            var parts = new List<(string Shop, float CenterAtlasX)>();
+            float width = size.x / count;
+            for (int i = 0; i < count; i++)
+            {
+                float fromMid = (i + 0.5f) * width - size.x * 0.5f;
+                var box = CreateBox(transform, count == 1 ? name : $"{name}_{i + 1}", mid + new Vector3(fromMid, 0f, 0f), new Vector3(width, size.y, size.z), mat, true);
+                if (uses.Count == 0) continue;
+                parts.Add((uses[i].Shop, atlasX + fromMid));
+                AttachServiceDeskInteractable(box, roomId, atlasX + fromMid, uses[i]);
+            }
+            if (parts.Count > 1) _counterParts[roomId] = parts;
+        }
+
+        /// <summary>The uses of a room's counter from west to east: the desk of the room itself, and then its shops.</summary>
+        private List<(string Title, string Subtitle, string Command, string Shop)> UsesOfCounter(string roomId)
+        {
+            var uses = new List<(string Title, string Subtitle, string Command, string Shop)>();
+            var shops = TacSimShops.CountersIn(roomId);
             string title = null;
             string subtitle = null;
             string cmd = null;
@@ -2140,13 +2150,13 @@ namespace TacSim.World
                 subtitle = "Charter terms, prospecting licences (+licence), or hull enrolment";
                 cmd = "desk:coop";
             }
-            else if (low.Contains("exchange") || low.Contains("receiving"))
+            else if (shops.Count == 0 && (low.Contains("exchange") || low.Contains("receiving")))
             {
                 title = $"{Pack.Name} Commodity Exchange";
                 subtitle = "Browse live volatiles, concentrate, ore & alloy lots";
                 cmd = "desk:exchange";
             }
-            else if (low.Contains("chandlery") || low.Contains("commissary") || low.Contains("victualling"))
+            else if (shops.Count == 0 && (low.Contains("chandlery") || low.Contains("commissary") || low.Contains("victualling")))
             {
                 title = "Stores, Chandlery & Bunkering";
                 subtitle = "Provisions (crew-days) & reaction mass schedule";
@@ -2171,12 +2181,18 @@ namespace TacSim.World
                 cmd = "desk:refit";
             }
 
-            if (title == null) return;
+            if (title != null) uses.Add((title, subtitle, cmd, null));
+            foreach (var (id, name, goods) in shops) uses.Add((name, goods, TacSimShops.Desk + id, id));
+            return uses;
+        }
+
+        private void AttachServiceDeskInteractable(GameObject counterGo, string roomId, float atlasX, (string Title, string Subtitle, string Command, string Shop) use)
+        {
             var wi = counterGo.AddComponent<WorldInteractable>();
             wi.kind = InteractableKind.StationServiceDesk;
-            wi.promptTitle = title;
-            wi.promptSubtitle = subtitle;
-            wi.commandOrKey = cmd;
+            wi.promptTitle = use.Title;
+            wi.promptSubtitle = use.Subtitle;
+            wi.commandOrKey = use.Command;
             wi.maxInteractDistance = 4.2f;
             if (!string.IsNullOrEmpty(roomId) &&
                 _roomCounters.TryGetValue(roomId, out var cf) &&
@@ -2189,18 +2205,20 @@ namespace TacSim.World
                     room.MinY + 0.9f,
                     room.MaxY - 0.9f);
                 wi.hasCustomTargetRingWorldPos = true;
-                wi.customTargetRingWorldPos = AtlasToUnity(cf.CenterAtlasX, elev, ringAtlasY);
+                wi.customTargetRingWorldPos = AtlasToUnity(atlasX, elev, ringAtlasY);
             }
             wi.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
         }
 
         /// <summary>
         /// Hangs a gold ◆ over the desk of the room that a quest needs, and takes it off any other. It is a plate
-        /// and no letter, because the font of the signs has no such letter.
+        /// and no letter, because the font of the signs has no such letter. Of a counter with several uses it is over the shop that
+        /// trades <paramref name="good"/>, and over the room's own desk when the quest is there for no good.
         /// </summary>
-        public void MarkQuestDesk(string roomEntryId)
+        public void MarkQuestDesk(string roomEntryId, string good = "")
         {
             _questDeskRoom = roomEntryId;
+            _questDeskGood = good ?? string.Empty;
             if (_questDeskMark != null)
             {
                 if (Application.isPlaying) Destroy(_questDeskMark);
@@ -2210,7 +2228,14 @@ namespace TacSim.World
             if (!TryGetRoomCounterFootprint(roomEntryId, out var desk)) return;
             _questDeskMark = new GameObject("QuestDeskMark");
             _questDeskMark.transform.SetParent(transform, false);
-            _questDeskMark.transform.position = AtlasToUnity(desk.CenterAtlasX, desk.TopWorldY + 1.15f, desk.CenterAtlasY);
+            string shop = _questDeskGood.Length > 0 ? TacSimShops.CounterFor(roomEntryId, good) : null;
+            float atlasX = desk.CenterAtlasX;
+            if (_counterParts.TryGetValue(roomEntryId, out var parts) && (shop != null || _questDeskGood.Length == 0))
+            {
+                int part = parts.FindIndex(one => one.Shop == shop);
+                if (part >= 0) atlasX = parts[part].CenterAtlasX;
+            }
+            _questDeskMark.transform.position = AtlasToUnity(atlasX, desk.TopWorldY + 1.15f, desk.CenterAtlasY);
             _questDeskMark.AddComponent<WorldBillboard>();
             Material gold = UrpMaterialFactory.GetEmissive("QuestDeskMark", new Color(0.60f, 0.48f, 0.08f), new Color(1.0f, 0.84f, 0.16f) * 1.4f);
             var plate = CreateBox(_questDeskMark.transform, "Plate", _questDeskMark.transform.position, new Vector3(0.34f, 0.34f, 0.05f), gold, false);
@@ -3302,6 +3327,15 @@ namespace TacSim.World
             {
                 float elev = Pack.GetFloorElevationY(there.FloorIndex);
                 int actorIdx = 0;
+                int ownActors = 0;
+                // A keeper stands at their own part of the counter, and nobody else there.
+                var keepers = new Dictionary<string, Vector3>(StringComparer.Ordinal);
+                foreach (var one in view.Contents)
+                {
+                    if (!view.PlayerIds.Contains(one.Id) && !view.DormantNpcIds.Contains(one.Id) && TryGetKeeperSpot(there, elev, one.Name, out var spot)) keepers[one.Id] = spot;
+                }
+                var taken = new List<Vector3>(keepers.Values);
+                bool IsTaken(Vector3 at) => taken.Exists(spot => (spot - at).sqrMagnitude < 0.64f);
                 for (int i = 0; i < view.Contents.Count; i++)
                 {
                     var item = view.Contents[i];
@@ -3352,13 +3386,20 @@ namespace TacSim.World
                     if (!isNpc && !isExplicitPlayer && (hasAuthoritativeThingTyping || isBerthGallery || LooksLikeStaticRoomThing(item.Name, there)))
                         continue;
 
-                    if (own ? actorIdx >= MaxSpawnedRoomActors : nextActors >= MaxNextRoomActors)
+                    if (own ? ownActors >= MaxSpawnedRoomActors : nextActors >= MaxNextRoomActors)
                         break;
-                    if (!own) nextActors++;
+                    if (own) ownActors++;
+                    else nextActors++;
 
                     seenActorIds.Add(item.Id);
-                    Vector3 pos = ComputeNpcStandSpot(there, elev, actorIdx);
-                    actorIdx++;
+                    if (!keepers.TryGetValue(item.Id, out Vector3 pos))
+                    {
+                        // In a crowd the spots run out, and then two stand close.
+                        int tries = 0;
+                        do pos = ComputeNpcStandSpot(there, elev, actorIdx++);
+                        while (keepers.Count > 0 && ++tries < 8 && IsTaken(pos));
+                        taken.Add(pos);
+                    }
                     _actorTargetPositions[item.Id] = pos;
 
                     Vector3 roomMinW = AtlasToUnity(there.MinX, elev, there.MinY);
@@ -3555,26 +3596,7 @@ namespace TacSim.World
                 float spanHalf = Mathf.Max(0.45f, counter.HalfWidthX - 0.85f);
                 float[] offsets = { 0.52f, -0.52f, 0.0f, 0.82f, -0.82f };
                 float frac = idx < offsets.Length ? offsets[idx] : ((((idx * 37) % 100) / 50f) - 1f) * 0.85f;
-                float cx = Mathf.Clamp(counter.CenterAtlasX + frac * spanHalf, safeMinX, safeMaxX);
-
-                // Stand >= HalfDepthY + 0.78m away from counter center so capsule (r=0.38m) clears counter edge with margin.
-                float minClearDist = counter.HalfDepthY + 0.78f;
-                float northY = counter.CenterAtlasY + minClearDist;
-                float southY = counter.CenterAtlasY - minClearDist;
-                bool preferNorth = counter.CenterAtlasY >= room.Center2D.y;
-
-                bool northFits = northY <= safeMaxY &&
-                                 IsPointClearOfRoomDoors(room.FloorIndex, cx, northY, _builtHorizontalDoors, _builtVerticalDoors, 1.85f);
-                bool southFits = southY >= safeMinY &&
-                                 IsPointClearOfRoomDoors(room.FloorIndex, cx, southY, _builtHorizontalDoors, _builtVerticalDoors, 1.85f);
-
-                float standY;
-                if (preferNorth)
-                    standY = northFits ? northY : (southFits ? southY : (northY <= room.MaxY - 0.65f ? northY : southY));
-                else
-                    standY = southFits ? southY : (northFits ? northY : (southY >= room.MinY + 0.65f ? southY : northY));
-
-                return AtlasToUnity(cx, elev, standY);
+                return ComputeStandSpotAt(room, elev, counter, counter.CenterAtlasX + frac * spanHalf);
             }
 
             Vector2 c = room.Center2D;
@@ -3582,6 +3604,45 @@ namespace TacSim.World
             float rx = safeMinX < safeMaxX ? Mathf.Clamp(c.x + Mathf.Cos(angle) * 2.8f, safeMinX, safeMaxX) : c.x;
             float ry = safeMinY < safeMaxY ? Mathf.Clamp(c.y + Mathf.Sin(angle) * 2.2f, safeMinY, safeMaxY) : c.y;
             return AtlasToUnity(rx, elev, ry);
+        }
+
+        /// <summary>Where the keeper of a shop stands, when the counter of the room has several uses.</summary>
+        private bool TryGetKeeperSpot(AtlasRoomDef room, float elev, string name, out Vector3 spot)
+        {
+            spot = default;
+            if (!_counterParts.TryGetValue(room.EntryId, out var parts)) return false;
+            string shop = TacSimShops.CounterOf(room.EntryId, name);
+            int part = shop != null ? parts.FindIndex(one => one.Shop == shop) : -1;
+            if (part < 0) return false;
+            spot = ComputeStandSpotAt(room, elev, _roomCounters[room.EntryId], parts[part].CenterAtlasX);
+            return true;
+        }
+
+        /// <summary>The place at a counter for one who stands at this part of its length.</summary>
+        private Vector3 ComputeStandSpotAt(AtlasRoomDef room, float elev, StationCounterFootprint counter, float atlasX)
+        {
+            float safeMinY = room.MinY + 1.10f;
+            float safeMaxY = room.MaxY - 1.10f;
+            float cx = Mathf.Clamp(atlasX, room.MinX + 1.45f, room.MaxX - 1.45f);
+
+            // Stand >= HalfDepthY + 0.78m away from counter center so capsule (r=0.38m) clears counter edge with margin.
+            float minClearDist = counter.HalfDepthY + 0.78f;
+            float northY = counter.CenterAtlasY + minClearDist;
+            float southY = counter.CenterAtlasY - minClearDist;
+            bool preferNorth = counter.CenterAtlasY >= room.Center2D.y;
+
+            bool northFits = northY <= safeMaxY &&
+                             IsPointClearOfRoomDoors(room.FloorIndex, cx, northY, _builtHorizontalDoors, _builtVerticalDoors, 1.85f);
+            bool southFits = southY >= safeMinY &&
+                             IsPointClearOfRoomDoors(room.FloorIndex, cx, southY, _builtHorizontalDoors, _builtVerticalDoors, 1.85f);
+
+            float standY;
+            if (preferNorth)
+                standY = northFits ? northY : (southFits ? southY : (northY <= room.MaxY - 0.65f ? northY : southY));
+            else
+                standY = southFits ? southY : (northFits ? northY : (southY >= room.MinY + 0.65f ? southY : northY));
+
+            return AtlasToUnity(cx, elev, standY);
         }
 
         private Material GetWallMaterialForSpan(string entryId, Color wallTint, float spanM, float heightM, bool isRockCut)

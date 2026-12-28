@@ -1008,7 +1008,7 @@ fn ic1_stickney_validates_only_because_of_its_dock_marker() {
 // ---------------------------------------------------------------------------
 
 /// The 18a tables' NPCs (the thirteen) and principals (the nine), by entry.
-const CAST: [&str; 34] = [
+const CAST: [&str; 35] = [
     "npc.oduya",
     "npc.halvorsen",
     "npc.qureshi",
@@ -1044,6 +1044,8 @@ const CAST: [&str; 34] = [
     "npc.oyelowo_krauss",
     "npc.quayle_ibekwe",
     "npc.tupou_lindahl",
+    // The armorer of the Ceres shop of arms and parts.
+    "npc.zabala_quinn",
 ];
 const PRINCIPALS: [&str; 18] = [
     "npc.wen",
@@ -1196,8 +1198,8 @@ fn ic1_a_fresh_world_boots_the_stations() {
     // CF.6 added the Slack Line's third crew member, the combat-duty escort.
     assert_eq!(
         npcs.len(),
-        60,
-        "the station cast (doc 50 cut OP.1: Isidis's two), two independent travelers, three permanent crew, and Maren Halvorsen (guided onboarding)"
+        61,
+        "the station cast (doc 50 cut OP.1: Isidis's two; the armorer of Ceres), two independent travelers, three permanent crew, and Maren Halvorsen (guided onboarding)"
     );
     let leila = obj(&tw, "tacsim.passengers.stickney", "npc.leila_mensah_kovacs");
     assert_eq!(
@@ -2359,7 +2361,7 @@ fn a_running_world_takes_the_new_words_of_the_tour() {
     let objects = live_objects(&tw);
     let (plan, apply) = plan_and_apply(&mut tw, TOUR);
     assert!(
-        apply.contains(&format!("{TOUR}@{now}: 1 created, 4 updated, 0 retired")),
+        apply.contains(&format!("{TOUR}@{now}: 1 created, 5 updated, 0 retired")),
         "{plan}\n{apply}"
     );
     assert_eq!(live_objects(&tw), objects);
@@ -2556,9 +2558,11 @@ fn ic12_a_world_latched_at_the_old_station_versions_takes_the_new_through_plan_a
         assert!(!apply.contains("STOPPED"), "{apply}");
         assert_eq!(version(&tw, pack), Some(to), "{pack}");
     }
-    // An update makes no object; Ceres v4 drops one: the Limbo door's return exit, one way
-    // since the 2026-11-24 playtest (`+ooc` is the way out).
-    assert_eq!(live_objects(&tw), objects - 1, "an update makes no object");
+    // Ceres v4 drops one object: the Limbo door's return exit, one way since the 2026-11-24
+    // playtest (`+ooc` is the way out). Its cast, which comes with it, has one person more: the
+    // armorer.
+    let _ = obj(&tw, CAST_CERES_PACK, "npc.zabala_quinn");
+    assert_eq!(live_objects(&tw), objects, "one goes and one comes");
     let reader = tw.spawn_player("Reader");
     for (pack, room, key, opening) in IC12_DETAILS {
         let here = obj(&tw, pack, room);
@@ -2666,8 +2670,8 @@ fn oduya_desk_upgrade_preserves_identity_location_inventory_and_memory() {
         "{plan}\n{apply}"
     );
     assert_eq!(obj(&tw, CERES_PACK, "npc.oduya"), oduya);
-    // One object fewer: v4's one-way Limbo door drops its return exit.
-    assert_eq!(live_objects(&tw), objects - 1);
+    // V4's one-way Limbo door drops its return exit, and the armorer comes with the cast.
+    assert_eq!(live_objects(&tw), objects);
     assert_eq!(location(&tw, oduya), Some(moved_to));
     assert_eq!(location(&tw, ledger), Some(oduya));
     assert_eq!(
@@ -2800,8 +2804,8 @@ fn qureshi_trust_upgrade_keeps_identity_memory_and_staff_affiliation() {
         "{plan}\n{apply}"
     );
     assert_eq!(obj(&tw, CERES_PACK, "npc.qureshi"), qureshi);
-    // One object fewer: v4's one-way Limbo door drops its return exit.
-    assert_eq!(live_objects(&tw), objects - 1);
+    // V4's one-way Limbo door drops its return exit, and the armorer comes with the cast.
+    assert_eq!(live_objects(&tw), objects);
     assert_eq!(location(&tw, qureshi), Some(off_duty));
     assert_eq!(location(&tw, stamp), Some(qureshi));
     assert_eq!(

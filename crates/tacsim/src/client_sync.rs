@@ -1052,6 +1052,37 @@ fn reconcile_neighborhood_with_live_records(
     }
 }
 
+/// Take the people out of the cast `doc` whom this world does not have: a cast that is newer than the
+/// applied one names people who come when staff apply it. The people of a station stood in its own pack
+/// once, so that latch counts too. Where neither pack is latched, the cast is shown as it is.
+fn drop_people_not_applied(
+    content: Option<&mush_content::ContentState>,
+    cast: &str,
+    station: &str,
+    doc: &mut Value,
+) {
+    let latches: Vec<_> = [cast, station]
+        .into_iter()
+        .filter_map(|pack| {
+            let pack = mush_core::CanonicalId::new(pack).ok()?;
+            content?.latches.applied(&pack)
+        })
+        .collect();
+    if latches.is_empty() {
+        return;
+    }
+    if let Some(entries) = doc.get_mut("entries").and_then(Value::as_object_mut) {
+        entries.retain(|id, row| {
+            row.get("kind").and_then(Value::as_str) != Some("npc")
+                || mush_core::CanonicalId::new(id).is_ok_and(|id| {
+                    latches
+                        .iter()
+                        .any(|latch| latch.entries().contains_key(&id))
+                })
+        });
+    }
+}
+
 /// Build the player-safe client content bundle for the live `w` world and `actor`,
 /// honoring `ContentState` applied/retired latches, `AtlasState` operator packs
 /// and live `Records` geometry, `TacsimStore` applied revisions, and structural
@@ -1163,11 +1194,12 @@ pub fn world_content_bundle(w: &World, actor: ObjId) -> ClientContentBundle {
 
         // Gate `tacsim.cast.*` packs on companion neighborhood accessibility and drop NPCs
         // stationed in companion restricted rooms (CS-H1).
-        for (raw_id, cast_slug, doc) in pending_casts {
+        for (raw_id, cast_slug, mut doc) in pending_casts {
             let nb_id = format!("neighborhood.{cast_slug}");
             if !is_staff_viewer && !col.by_id.contains_key(&nb_id) {
                 continue;
             }
+            drop_people_not_applied(content, &raw_id, &nb_id, &mut doc);
             let restricted = col.restricted_rooms_for(&nb_id);
             let client_id = format!("cast.{cast_slug}");
             col.push_projected_value_with_restricted(
@@ -1199,7 +1231,8 @@ pub fn world_content_bundle(w: &World, actor: ObjId) -> ClientContentBundle {
         if !is_staff_viewer && !col.by_id.contains_key(&nb_id) {
             continue;
         }
-        if let Ok(doc) = serde_json::from_str::<Value>(json_src) {
+        if let Ok(mut doc) = serde_json::from_str::<Value>(json_src) {
+            drop_people_not_applied(content, pack_id, &nb_id, &mut doc);
             let restricted = col.restricted_rooms_for(&nb_id);
             let client_id = format!("cast.{slug}");
             col.push_projected_value_with_restricted(

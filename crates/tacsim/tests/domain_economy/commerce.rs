@@ -1436,8 +1436,9 @@ fn ic8_the_ship_presence_and_the_gate_refusals() {
 // ---------------------------------------------------------------------------
 
 /// **Lens 5: the board counts down to SOLD OUT**, on a lane whose Exchange stocks 30 t
-/// of concentrate (booted as an operator seed). C08 shows only the Co-op's fittings
-/// bid; P11 and P08 both show the Yard's fittings ask; P07 shows Kasei's two bids.
+/// of concentrate (booted as an operator seed). A room shows the goods of the shops with a counter
+/// there: C08 the ship's stores and Occator's fuel, P11 and P08 both the Yard's fittings ask, and
+/// P07 the metals.
 #[test]
 fn ic8_the_board_counts_down_to_sold_out() {
     let lane = lane_variant(LANE_VERSION, |doc| {
@@ -1510,16 +1511,16 @@ fn ic8_the_board_counts_down_to_sold_out() {
     ]) {
         assert!(line.starts_with(want), "{want}:\n{out}");
     }
-    // C08: the Co-op's four munitions asks (doc 36 cut GC.7), then its fittings bid.
+    // C08: the fuel of Occator's corner counter and the provisions, then what the two shops buy.
     let c08 = station_room(&rig.tw, "ceres_port", "room.c08_chandlery");
     let out = look_in(&mut rig.tw, pilot, c08);
     let lines = board(&out);
     assert_eq!(lines.len(), 5, "{out}");
     for (line, want) in lines[..4].iter().zip([
-        "  30 mm AP rounds: 12.00cr/round",
-        "  7.62 mm ball, boxed: 25.00cr/box",
-        "  105 mm HE rounds: 150.00cr/round",
-        "  anti-armor missiles, canistered: 1500.00cr/round",
+        "  water ice: ",
+        "  reaction mass: ",
+        "  voyage provisions: ",
+        "  wanted, ice ore, run-of-mine: ",
     ]) {
         assert!(line.starts_with(want), "{want}:\n{out}");
     }
@@ -1539,29 +1540,81 @@ fn ic8_the_board_counts_down_to_sold_out() {
             "{local}: {out}"
         );
     }
-    // P07: Kasei's two bids, then (doc 18 cut IC14 row 53) Kasei's funded balance.
+    // P07: Kasei's three asks and its two bids, then (doc 18 cut IC14 row 53) its funded balance, and
+    // the Yard's three ore and alloy bids with the Yard's.
     let p07 = station_room(&rig.tw, "stickney_port", "room.p07_receiving");
     let out = look_in(&mut rig.tw, pilot, p07);
     let lines = board(&out);
-    assert_eq!(lines.len(), 3, "{out}");
+    assert_eq!(lines.len(), 10, "{out}");
     assert_eq!(
-        lines[2],
+        lines[5],
         format!("  {}", kasei_funds_line(&rig.tw)),
         "{out}"
     );
     assert!(
-        lines[0]
+        lines[3]
             .starts_with("  wanted, metal concentrate: 280.00cr/t, 4,000 t more (Kasei Metals;"),
         "{out}"
     );
     assert!(
-        lines[1].starts_with("  wanted, water ice: 200.00cr/t, 9,600 t more (Kasei Metals;"),
+        lines[4].starts_with("  wanted, water ice: 200.00cr/t, 9,600 t more (Kasei Metals;"),
         "{out}"
     );
     // A room with no board shows none.
     let c05 = station_room(&rig.tw, "ceres_port", "room.c05_registry");
     let out = look_in(&mut rig.tw, pilot, c05);
     assert!(!out.contains(tacsim::port::board::BOARD_HEADING), "{out}");
+}
+
+/// **A world on an older lane has the shops too**, and what it lacks is left out: the counter of a shop
+/// whose role no board of that lane names, the keeper who has not come yet, and the shop of a good
+/// that none deals in, which hangs where its `boards` say.
+#[test]
+fn an_older_lane_has_its_shops_without_what_it_lacks() {
+    let lane = lane_variant(54, |doc| {
+        let vendors = &mut doc["entries"]["ceres_port"]["def"]["vendors"];
+        for bid in vendors[1]["bids"].as_array_mut().expect("Occator's bids") {
+            if bid["boards"] == serde_json::json!(["dockmaster"]) {
+                bid.as_object_mut().expect("a bid").remove("boards");
+            }
+        }
+        let mut boards = vendors[0]["bids"][1].clone();
+        boards["good"] = serde_json::json!("instrument_boards");
+        vendors[0]["bids"]
+            .as_array_mut()
+            .expect("bids")
+            .push(boards);
+    });
+    let mut rig = boot(Roster::seeded(lane));
+    let reader = rig.tw.spawn_player("Reader");
+    let exchange = c07(&rig.tw);
+    let out = look_in(&mut rig.tw, reader, exchange);
+    assert!(out.contains("  wanted, instrument boards"), "{out}");
+    let mut asked = serde_json::json!({ "sections": ["listings"] });
+    let mut unsold = Vec::new();
+    let shops = loop {
+        let frame = support::pull_feed(&mut rig.tw, reader, "port.trade", asked.clone());
+        for row in frame["listings"].as_array().expect("rows") {
+            if row["shop"].is_null() {
+                unsold.push(row["good"].clone());
+            }
+        }
+        if frame["next_after"].is_null() {
+            break frame["shops"].clone();
+        }
+        asked["after"] = frame["next_after"].clone();
+    };
+    assert_eq!(unsold, ["instrument_boards"]);
+    assert_eq!(shops.as_array().map(Vec::len), Some(4), "{shops}");
+    assert_eq!(shops[0]["keeper_name"], "Margit Søndergaard-Achebe");
+    let arms = &shops[3];
+    assert_eq!(arms["rooms"], serde_json::json!([]), "{arms}");
+    assert_eq!(arms["is_here"], false);
+    assert!(arms["keeper_name"].is_null(), "{arms}");
+    let listed = run(&mut rig.tw, reader, "+market/list");
+    let shops = "Shops here: metals, ice (Exchange Hall), stores (Co-op Chandlery), arms. One \
+                 shop: +market/list shop=arms";
+    assert_eq!(listed.lines().last(), Some(shops), "{listed}");
 }
 
 // ---------------------------------------------------------------------------
@@ -2211,9 +2264,16 @@ fn ic8_wanted_bids_are_posted_and_render_not_buying_when_unfunded() {
     assert_eq!(
         board(&out),
         vec![
+            "  structural alloy stock: not yet on the board (Kasei Metals).".to_owned(),
+            "  reaction mass: not yet on the board (Kasei Metals).".to_owned(),
+            "  strategic ore, run-of-mine: not yet on the board (Kasei Metals).".to_owned(),
             "  wanted, metal concentrate: not buying (Kasei Metals).".to_owned(),
             "  wanted, water ice: not buying (Kasei Metals).".to_owned(),
             format!("  {}", kasei_funds_line(&rig.tw)),
+            "  wanted, strategic ore, run-of-mine: not buying (Stickney Yards).".to_owned(),
+            "  wanted, carbon ore, run-of-mine: not buying (Stickney Yards).".to_owned(),
+            "  wanted, structural alloy stock: not buying (Stickney Yards).".to_owned(),
+            "  Stickney Yards has 0.00cr on hand to pay for what it buys.".to_owned(),
         ],
         "{out}"
     );
@@ -2951,14 +3011,14 @@ fn ic14_p07_shows_kaseis_funded_balance() {
     let p07 = station_room(&rig.tw, "stickney_port", "room.p07_receiving");
     let out = look_in(&mut rig.tw, who, p07);
     let lines = board(&out);
-    assert_eq!(lines.len(), 3, "{out}");
+    assert_eq!(lines.len(), 10, "{out}");
     assert!(
-        lines[0].starts_with("  wanted, metal concentrate: "),
+        lines[3].starts_with("  wanted, metal concentrate: "),
         "{out}"
     );
-    assert!(lines[1].starts_with("  wanted, water ice: "), "{out}");
+    assert!(lines[4].starts_with("  wanted, water ice: "), "{out}");
     let funds = kasei_funds_line(&rig.tw);
-    assert_eq!(lines[2], format!("  {funds}"), "{out}");
+    assert_eq!(lines[5], format!("  {funds}"), "{out}");
     assert!(!funds.contains(" 0.00cr "), "the capital settled: {funds}");
     let p08 = station_room(&rig.tw, "stickney_port", "room.p08_exchange");
     let out = look_in(&mut rig.tw, who, p08);

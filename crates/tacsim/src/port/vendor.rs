@@ -118,8 +118,7 @@ pub(crate) fn authored_object(
             if kind != "npc" {
                 return None;
             }
-            let station = area.as_str().strip_prefix("neighborhood.")?;
-            let cast_id = CanonicalId::new(format!("tacsim.cast.{station}")).ok()?;
+            let cast_id = super::relationships::cast_pack(area)?;
             atlas.shelf.get(&cast_id)?.entry(&record.entry)
         })
         .ok_or_else(|| format!("{reference} is not an entry of {area}"))?;

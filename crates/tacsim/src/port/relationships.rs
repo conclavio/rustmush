@@ -9,24 +9,30 @@ use mush_core::{Attr, CanonicalId, Ctx, Flags, ObjId, ObjKind, World};
 use mush_faction::FactionId;
 use mush_org::OrgId;
 
-const CERES_CAST: &str = "tacsim.cast.ceres_freeport";
 const CERES: &str = "neighborhood.ceres_freeport";
 const BINDING_ATTR: &str = "tacsim.public_desk_binding";
 
 fn desk(w: &World, entry: &str) -> Option<ObjId> {
-    let entry = CanonicalId::new(entry).ok()?;
+    cast_member(
+        w,
+        &CanonicalId::new(CERES).ok()?,
+        &CanonicalId::new(entry).ok()?,
+    )
+}
+
+/// The person whom the entry `entry` made in this world: of the cast of the station `station`, or
+/// of the station itself, whose pack held its people once. `None` until a pack that has them is
+/// applied.
+pub(crate) fn cast_member(w: &World, station: &CanonicalId, entry: &CanonicalId) -> Option<ObjId> {
     let latches = &w.module_state::<mush_content::ContentState>()?.latches;
-    for pack_name in [CERES_CAST, CERES] {
-        let Ok(pack) = CanonicalId::new(pack_name) else {
-            continue;
-        };
-        let Some(applied) = latches.applied(&pack) else {
+    for pack in cast_pack(station).iter().chain([station]) {
+        let Some(applied) = latches.applied(pack) else {
             continue;
         };
         if applied.is_retired() || applied.anomaly().is_some() {
             continue;
         }
-        if let Some(npc) = applied.entries().get(&entry).and_then(|e| e.object())
+        if let Some(npc) = applied.entries().get(entry).and_then(|e| e.object())
             && w.get(npc)
                 .is_some_and(|o| o.kind == ObjKind::Npc && !o.flags.contains(Flags::GOING))
         {
@@ -34,6 +40,12 @@ fn desk(w: &World, entry: &str) -> Option<ObjId> {
         }
     }
     None
+}
+
+/// The pack with the cast of `station`.
+pub(crate) fn cast_pack(station: &CanonicalId) -> Option<CanonicalId> {
+    let name = station.as_str().strip_prefix("neighborhood.")?;
+    CanonicalId::new(format!("tacsim.cast.{name}")).ok()
 }
 
 /// Install each public role once. The marker deliberately survives later staff

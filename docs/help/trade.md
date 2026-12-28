@@ -52,8 +52,9 @@ burns less (`help ships`).
 
 Prices are the boards' (`help ports`): they are posted by each house, they move
 when the houses move them, and stock and intake are finite. Read them where you
-stand with `+market/list`; `+market/depth <catalog>:<code>` gives the public
-picture of one good.
+stand with `+market/list`; its last line names the shops of the port, and
+`+market/list shop=<id>` shows one of them. `+market/depth <catalog>:<code>` gives
+the public picture of one good.
 
 Every port's best posted prices are common knowledge, wherever you are.
 `+market/list market=<port>` for another port reads them from the daily bulletin,

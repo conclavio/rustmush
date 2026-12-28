@@ -1873,6 +1873,7 @@
       "premium": null,
       "release_fee_minor": null,
       "role": "extraction",
+      "shops": [],
       "site": {
         "paper": null,
         "paper_bond_minor": 0,
@@ -2214,6 +2215,71 @@
       },
       "release_fee_minor": 150000,
       "role": "port",
+      "shops": [
+        {
+          "goods": [
+            "metals",
+            "metal_ore",
+            "carbon_ore",
+            "strategic_ore",
+            "structural_alloys"
+          ],
+          "id": "metals",
+          "keeper": "npc.sondergaard",
+          "keeper_name": "Margit Søndergaard-Achebe",
+          "name": "Metals and ore",
+          "parts": false,
+          "rooms": [
+            "room.c07_exchange"
+          ]
+        },
+        {
+          "goods": [
+            "volatiles",
+            "propellant",
+            "ice_ore"
+          ],
+          "id": "ice",
+          "keeper": "npc.qureshi",
+          "keeper_name": "Rosalind Qureshi-Mbeki",
+          "name": "Ice and fuel",
+          "parts": false,
+          "rooms": [
+            "room.c07_exchange",
+            "room.c08_chandlery"
+          ]
+        },
+        {
+          "goods": [
+            "provisions",
+            "industrial_parts"
+          ],
+          "id": "stores",
+          "keeper": "npc.akintola",
+          "keeper_name": "Dov Akintola",
+          "name": "Ship's stores",
+          "parts": false,
+          "rooms": [
+            "room.c08_chandlery"
+          ]
+        },
+        {
+          "goods": [
+            "ammo_ap_30",
+            "ammo_ball_762",
+            "ammo_he_105",
+            "ammo_missile"
+          ],
+          "id": "arms",
+          "keeper": "npc.zabala_quinn",
+          "keeper_name": "Ines Zabala-Quinn",
+          "name": "Arms and parts",
+          "parts": true,
+          "rooms": [
+            "room.c14_dockmaster"
+          ]
+        }
+      ],
       "site": null
     },
     "commons": {
@@ -2232,6 +2298,7 @@
       "premium": null,
       "release_fee_minor": null,
       "role": "extraction",
+      "shops": [],
       "site": {
         "paper": null,
         "paper_bond_minor": 0,
@@ -2345,6 +2412,41 @@
       },
       "release_fee_minor": 150000,
       "role": "port",
+      "shops": [
+        {
+          "goods": [
+            "propellant",
+            "provisions",
+            "volatiles",
+            "carbon_feedstock"
+          ],
+          "id": "reserve",
+          "keeper": "npc.abiodun_fleck",
+          "keeper_name": "Caspian Abiodun-Fleck",
+          "name": "Fuel and stores",
+          "parts": false,
+          "rooms": [
+            "room.d07_receiving",
+            "room.d09_commissary",
+            "room.d05_harbourmaster"
+          ]
+        },
+        {
+          "goods": [
+            "structural_alloys",
+            "instrument_boards"
+          ],
+          "id": "bonded",
+          "keeper": "npc.strand_villanueva",
+          "keeper_name": "Emeka Strand-Villanueva",
+          "name": "Bonded goods",
+          "parts": false,
+          "rooms": [
+            "room.d08_exchange",
+            "room.d07_receiving"
+          ]
+        }
+      ],
       "site": null
     },
     "isidis": {
@@ -2395,6 +2497,22 @@
       "premium": null,
       "release_fee_minor": 150000,
       "role": "port",
+      "shops": [
+        {
+          "goods": [
+            "propellant"
+          ],
+          "id": "fuel",
+          "keeper": "npc.achterberg",
+          "keeper_name": "Ilse Achterberg-Mensah",
+          "name": "Tank farm",
+          "parts": false,
+          "rooms": [
+            "room.i04_tank_farm",
+            "room.i03_market"
+          ]
+        }
+      ],
       "site": null
     },
     "juling": {
@@ -2413,6 +2531,7 @@
       "premium": null,
       "release_fee_minor": null,
       "role": "extraction",
+      "shops": [],
       "site": {
         "paper": null,
         "paper_bond_minor": 0,
@@ -2437,6 +2556,7 @@
       "premium": null,
       "release_fee_minor": null,
       "role": "extraction",
+      "shops": [],
       "site": {
         "paper": null,
         "paper_bond_minor": 0,
@@ -2580,6 +2700,69 @@
       },
       "release_fee_minor": 150000,
       "role": "port",
+      "shops": [
+        {
+          "goods": [
+            "structural_alloys",
+            "metals"
+          ],
+          "id": "metals",
+          "keeper": "npc.mwangi_eriksen",
+          "keeper_name": "Lorcan Mwangi-Eriksen",
+          "name": "Metals",
+          "parts": false,
+          "rooms": [
+            "room.l07_exchange",
+            "room.l08_receiving"
+          ]
+        },
+        {
+          "goods": [
+            "instrument_boards",
+            "strategic_ore"
+          ],
+          "id": "instruments",
+          "keeper": "npc.okafor_thistlewood",
+          "keeper_name": "Anneliese Okafor-Thistlewood",
+          "name": "Instruments",
+          "parts": false,
+          "rooms": [
+            "room.l07_exchange",
+            "room.l08_receiving",
+            "room.l06_clearing"
+          ]
+        },
+        {
+          "goods": [
+            "volatiles",
+            "carbon_feedstock"
+          ],
+          "id": "ice",
+          "keeper": "npc.albrecht_sato",
+          "keeper_name": "Thandiwe Albrecht-Sato",
+          "name": "Ice and carbon",
+          "parts": false,
+          "rooms": [
+            "room.l08_receiving",
+            "room.l07_exchange"
+          ]
+        },
+        {
+          "goods": [
+            "provisions",
+            "propellant"
+          ],
+          "id": "stores",
+          "keeper": "npc.batista_okeke",
+          "keeper_name": "Imogen Batista-Okeke",
+          "name": "Ship's stores",
+          "parts": false,
+          "rooms": [
+            "room.l09_chandlery",
+            "room.l12_dockmaster"
+          ]
+        }
+      ],
       "site": null
     },
     "occator": {
@@ -2598,6 +2781,7 @@
       "premium": null,
       "release_fee_minor": null,
       "role": "extraction",
+      "shops": [],
       "site": {
         "paper": "occator_outer",
         "paper_bond_minor": 500000,
@@ -2622,6 +2806,7 @@
       "premium": null,
       "release_fee_minor": null,
       "role": "extraction",
+      "shops": [],
       "site": {
         "paper": null,
         "paper_bond_minor": 0,
@@ -2984,6 +3169,75 @@
       },
       "release_fee_minor": 150000,
       "role": "port",
+      "shops": [
+        {
+          "goods": [
+            "metals",
+            "volatiles",
+            "propellant",
+            "structural_alloys",
+            "strategic_ore",
+            "carbon_ore"
+          ],
+          "id": "metals",
+          "keeper": "npc.achterberg",
+          "keeper_name": "Jonas Achterberg-Nkemelu",
+          "name": "Metals, ice and fuel",
+          "parts": false,
+          "rooms": [
+            "room.p07_receiving",
+            "room.p08_exchange"
+          ]
+        },
+        {
+          "goods": [
+            "industrial_parts",
+            "instrument_boards"
+          ],
+          "id": "parts",
+          "keeper": "npc.castillo_haugen",
+          "keeper_name": "Wren Castillo-Haugen",
+          "name": "Fittings and parts",
+          "parts": true,
+          "rooms": [
+            "room.p11_service",
+            "room.p08_exchange"
+          ]
+        },
+        {
+          "goods": [
+            "ammo_ap_30",
+            "ammo_ball_762",
+            "ammo_he_105",
+            "ammo_missile",
+            "torpedo",
+            "spinal_round",
+            "pd_box",
+            "decoy_canister"
+          ],
+          "id": "rounds",
+          "keeper": "npc.castillo_haugen",
+          "keeper_name": "Wren Castillo-Haugen",
+          "name": "Rounds and decoys",
+          "parts": false,
+          "rooms": [
+            "room.p11_service"
+          ]
+        },
+        {
+          "goods": [
+            "provisions"
+          ],
+          "id": "stores",
+          "keeper": "npc.okonkwo",
+          "keeper_name": "Hanne Okonkwo-Steyn",
+          "name": "Voyage provisions",
+          "parts": false,
+          "rooms": [
+            "room.p09_commissary"
+          ]
+        }
+      ],
       "site": null
     },
     "titan": {
@@ -3113,6 +3367,56 @@
       },
       "release_fee_minor": 150000,
       "role": "port",
+      "shops": [
+        {
+          "goods": [
+            "carbon_feedstock",
+            "volatiles",
+            "propellant",
+            "carbon_ore",
+            "ice_ore"
+          ],
+          "id": "company",
+          "keeper": "npc.marangoni_teague",
+          "keeper_name": "Ysolde Marangoni-Teague",
+          "name": "Company sales",
+          "parts": false,
+          "rooms": [
+            "room.t07_exchange",
+            "room.t11_bunkering",
+            "room.t08_receiving",
+            "room.t05_dockmaster"
+          ]
+        },
+        {
+          "goods": [
+            "provisions"
+          ],
+          "id": "stores",
+          "keeper": "npc.oyelowo_krauss",
+          "keeper_name": "Barnabas Oyelowo-Krauss",
+          "name": "Company store",
+          "parts": false,
+          "rooms": [
+            "room.t09_commissary"
+          ]
+        },
+        {
+          "goods": [
+            "structural_alloys",
+            "instrument_boards"
+          ],
+          "id": "townships",
+          "keeper": "npc.tupou_lindahl",
+          "keeper_name": "Saoirse Tupou-Lindahl",
+          "name": "Townships' receiving",
+          "parts": false,
+          "rooms": [
+            "room.t08_receiving",
+            "room.t07_exchange"
+          ]
+        }
+      ],
       "site": null
     },
     "urvara": {
@@ -3131,6 +3435,7 @@
       "premium": null,
       "release_fee_minor": null,
       "role": "extraction",
+      "shops": [],
       "site": {
         "paper": null,
         "paper_bond_minor": 0,

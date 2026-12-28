@@ -513,6 +513,9 @@ export function computeInterFloorStairPlacement(
   };
 }
 
+/** What the desk of a shop does, with the id of the shop behind it. */
+export const SHOP_DESK = "ui:open_shop:";
+
 export interface StationDeskSpec {
   deskKey: string;
   title: string;

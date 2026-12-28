@@ -39,7 +39,7 @@ function open(modal: "trade" | "inventory", change: (frame: Json) => void = () =
   };
   const bid = (frame["listings"] as Json[]).find((row) => row["side"] === "bid")!;
   frame["listings"] = [
-    { ...bid, id: 134, good: "metals", good_label: "metal concentrate", available_qty: 40, unit_price_minor: 20_000, net_unit_minor: 20_000, price_text: "200.00cr" },
+    { ...bid, id: 134, good: "metals", shop: "metals", good_label: "metal concentrate", available_qty: 40, unit_price_minor: 20_000, net_unit_minor: 20_000, price_text: "200.00cr" },
   ];
   change(frame);
   const onCmd = vi.fn();
@@ -122,7 +122,7 @@ describe("a bid whose buyer has not the money for all of it (B-493)", () => {
     });
     const row = document.querySelector(".sellbtn")!.closest(".lrow")!;
     const text = row.querySelector(".lmeta > .muted")!.textContent!.trim();
-    expect(text.slice(text.indexOf("wants"))).toBe(words);
+    expect(text.slice(text.indexOf("wants"))).toBe(`${words} · Metals and ore, Exchange Hall`);
   });
 });
 
@@ -131,7 +131,7 @@ describe("a sale from the hold of a ship that lies elsewhere (B-042)", () => {
   const away = (frame: Json): void => {
     (frame["ship"] as Json)["port"] = "stickney_port";
   };
-  const vendor = { id: "npc.margit", name: "Margit Sondergaard", bio: "Ore desk factor.", isNpc: true };
+  const vendor = { id: "#327", name: "Margit Sondergaard", bio: "Ore desk factor.", isNpc: true };
 
   it("is offered nowhere on the desk", async () => {
     const { app } = open("trade");

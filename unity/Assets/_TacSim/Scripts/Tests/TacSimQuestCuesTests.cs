@@ -176,13 +176,15 @@ namespace TacSim.Tests
             Follow();
             var voyage = Trade.Passages.To(Trade.Passages.Bound(null));
             Assert.AreEqual(routeNeeds, good == "propellant" ? voyage.TankNeededT : voyage.StoresNeededDays);
-            var rosalind = new GameObject("Rosalind").AddComponent<TacSim.World.WorldInteractable>();
-            rosalind.transform.SetParent(_root.transform, false);
-            rosalind.kind = TacSim.World.InteractableKind.NpcActor;
-            rosalind.actorId = "#31";
-            rosalind.commandOrKey = "Rosalind Qureshi-Mbeki";
+            // Rosalind sells the reaction mass, and Dov the provisions.
+            bool isFuel = good == "propellant";
+            var keeper = new GameObject("Keeper").AddComponent<TacSim.World.WorldInteractable>();
+            keeper.transform.SetParent(_root.transform, false);
+            keeper.kind = TacSim.World.InteractableKind.NpcActor;
+            keeper.actorId = isFuel ? "#326" : "#317";
+            keeper.commandOrKey = isFuel ? "Rosalind Qureshi-Mbeki" : "Dov Akintola";
             typeof(TacSimGameCoordinator).GetMethod("OpenNpcConversationModal", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-                .Invoke(_coord, new object[] { rosalind });
+                .Invoke(_coord, new object[] { keeper });
             Assert.IsTrue(TalkButtons.Any(label => label.StartsWith(offer)), string.Join("\n", TalkButtons));
         }
 

@@ -27,6 +27,8 @@
   import { type Passage, passageFor, showPassages } from "$lib/tacsim/passage";
   import { estimateDestinationCargoPayout } from "$lib/tacsim/trade";
   import PassageCheck from "./PassageCheck.svelte";
+  import { questShop, shopsKeptBy } from "$lib/tacsim/shops";
+  import { PORT_TRADE_FEED } from "$lib/tacsim/trade";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
 
   function guidedStepNum(key: string): number | null {
@@ -145,6 +147,20 @@
   const npcMarker = $derived(
     q.dialogNpcId ? q.roomMarkers.find((m) => m.npcId === q.dialogNpcId) ?? null : null,
   );
+
+  // A keeper with a quest opens this dialog and not the talk window, so their shop has a button here. The shops come
+  // with the listings of the port.
+  $effect(() => (q.dialogOpen && q.dialogNpcId ? app.portFeeds?.show?.(PORT_TRADE_FEED, ["listings"]) : undefined));
+  const keptShops = $derived(
+    q.dialogNpcId && app.tacsim?.trade?.shops
+      ? shopsKeptBy(app.tacsim.trade.shops, q.dialogNpcId, questShop(q.activeTradeNeed, app.tacsim.trade, app.tacsim.trade.venueId)?.shop)
+      : [],
+  );
+  function openShop(id: string): void {
+    twice.disarm();
+    q.closeModals();
+    app.tacsim.openModal("trade", id);
+  }
 
   const npcActiveQuests = $derived(
     q.dialogNpcId
@@ -292,6 +308,14 @@
         </div>
         <button type="button" class="qclose" onclick={() => q.closeModals()} aria-label="Close quest dialog">✕</button>
       </header>
+
+      {#if keptShops.length > 0}
+        <div class="qpicker" role="group" aria-label="Shops of this person">
+          {#each keptShops as shop (shop.id)}
+            <button type="button" class="qpick" onclick={() => openShop(shop.id)}>Open shop: {shop.name}</button>
+          {/each}
+        </div>
+      {/if}
 
       {#if npcActiveQuests.length + npcAvailableQuests.length > 1}
         <div class="qpicker" role="tablist" aria-label="Quests with this NPC">

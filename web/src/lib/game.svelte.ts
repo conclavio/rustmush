@@ -3522,6 +3522,8 @@ export class GameApp {
     }
     if (entry.questAction) {
       if (entry.questAction.modal) {
+        // The palette names no shop.
+        this.tacsim.wantsShop = null;
         this.tacsim.activeModal = entry.questAction.modal;
         return;
       }

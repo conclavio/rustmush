@@ -421,8 +421,8 @@ describe("station-release-gate", () => {
     expect(rep.castPackCount).toBe(6);
     expect(rep.majorHubCount).toBe(6);
     expect(rep.populatedHubCount).toBe(6);
-    expect(rep.totalNpcs).toBe(54);
-    expect(rep.placedNpcCount).toBe(54);
+    expect(rep.totalNpcs).toBe(55);
+    expect(rep.placedNpcCount).toBe(55);
     expect(rep.orphanNpcCount).toBe(0);
     expect(rep.markdownReport).toContain("## Multi-Pack Station Portfolio & Cast Placement Matrix");
 

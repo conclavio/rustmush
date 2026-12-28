@@ -1871,10 +1871,14 @@ No person, booking or quest is touched. Until then the world runs as before.
 
 Four quest packs changed on 2026-12-28: `tacsim.quests.first_steps` 4,
 `tacsim.quests.leila_followup` 4, `tacsim.quests.survey_work` 4 and
-`tacsim.quests.guided_onboarding` 9. Plan and apply them in that order. The plans
+`tacsim.quests.guided_onboarding` 10. Plan and apply them in that order. The plans
 of the first two retire one quest each, Dov Akintola's fittings and Leila's trade:
 nobody can accept those from then on, and players who have accepted one can still
 finish or abandon it.
+Version 10 of the tour changes texts only against version 9: its steps and Dov's job name
+the port shops of PT12. A world at version 8 takes version 10 at once: its plan creates one
+quest, `quest.dov_milling`, changes five and retires none. A quest that a player has
+accepted keeps its old text, which is still true.
 
 The lane is at version 56 since doc 53 unit CL.13b: Stickney Yards makes and sells
 decoy canisters. The relay pack moved with it, and none of its entries changed.
@@ -1885,6 +1889,25 @@ Plan and apply both, in this order:
 
 The good and its works recipe come with the server and need no apply. Until the lane is
 taken no port sells a canister, so a ship's spent decoys wait for one from a works.
+
+The cast of Ceres is at version 2 since the port shops (PT12): it has one more person, the armorer
+Ines Zabala-Quinn, at the counter of the Dockmaster's Office. The shops themselves come with the server
+and need no apply (`crates/tacsim/content/market/shops.json`). Until staff apply the cast, the shop of
+arms and parts has no keeper, Dov Akintola signs for its rounds as before, and no client shows the armorer.
+
+1. Note what `@econ/census`, `@industry/census` and `@tacsim/port status` say.
+2. `@atlas/pack plan tacsim.cast.ceres_freeport`. It must create one entry, `npc.zabala_quinn`, and
+   change and retire none.
+3. `@atlas/pack apply <fingerprint>`.
+4. Look into the Dockmaster's Office. The armorer stands there, and `+market/list shop=arms` lists their
+   rows.
+5. Read the three reports again. The apply moves no money, no stock and no listing, so the money drift is
+   zero, the balance of matter is the same, and the port has no new line that is not ready.
+
+**Never retire `tacsim.cast.ceres_freeport` to undo this**: that takes every person out of Ceres, among them
+those who sign for its houses. To take out the armorer alone, use `@destroy` on them by number. The shop
+stays open without a keeper, and Dov Akintola signs again. Going back to an older server needs no
+content step: it knows no shops, and leaves the cast and the armorer as they are.
 
 Do not deploy a build of main that has CL.13 (b44a8274d) and lacks CL.13b. Its bay records
 name no good for a decoy rearm, and a build with CL.13b cannot read such a record: the ship

@@ -401,6 +401,67 @@ mod tests {
         }
     }
 
+    /// **A step says at which shop, and with whom, its good is bought or sold.** The words are those of
+    /// `content/market/shops.json` and of the cast, so neither can change alone.
+    #[test]
+    fn a_step_names_the_shop_of_its_good_and_the_keeper() {
+        use crate::port::shops::{SHOPS_JSON, ShopTable};
+
+        let table = ShopTable::load("shops", SHOPS_JSON).unwrap();
+        let casts = [
+            include_str!("../../content/cast/ceres_freeport.json"),
+            include_str!("../../content/cast/stickney_yards.json"),
+        ]
+        .map(|cast| mush_content::load_pack(cast).unwrap());
+        for (step, checkpoint, venue, good) in [
+            ("quest.guide_08_preflight", 2, "ceres", "provisions"),
+            ("quest.guide_08_preflight", 3, "ceres", "propellant"),
+            ("quest.guide_07_sell_mined_ore", 0, "ceres", "carbon_ore"),
+            ("quest.guide_07_sell_mined_ore", 0, "ceres", "metal_ore"),
+            ("quest.guide_07_sell_mined_ore", 0, "ceres", "ice_ore"),
+            ("quest.guide_02_provisions_fuel", 0, "ceres", "provisions"),
+            ("quest.guide_02_provisions_fuel", 1, "ceres", "propellant"),
+            ("quest.guide_03_metals_delivery", 0, "ceres", "metals"),
+            ("quest.guide_03_metals_delivery", 1, "stickney", "metals"),
+            (
+                "quest.guide_04_return_haul",
+                0,
+                "stickney",
+                "industrial_parts",
+            ),
+            ("quest.guide_04_return_haul", 0, "ceres", "industrial_parts"),
+            ("quest.dov_milling", 2, "ceres", "structural_alloys"),
+        ] {
+            let def = quest(step);
+            let told = def["checkpoints"][checkpoint]["instructions"]
+                .as_str()
+                .unwrap();
+            let shop = table.at(venue).iter().find(|shop| shop.takes(good));
+            let shop = shop.unwrap();
+            let keeper = casts.iter().find_map(|cast| cast.entry(&shop.keeper));
+            let keeper = keeper.unwrap().def_value();
+            let keeper = keeper["name"].as_str().unwrap();
+            let first = keeper.split(' ').next().unwrap();
+            for words in [shop.name.as_str(), first] {
+                assert!(told.contains(words), "{step} {good}: {words}: {told}");
+            }
+        }
+        for step in [
+            "quest.guide_08_preflight",
+            "quest.guide_02_provisions_fuel",
+            "quest.guide_03_metals_delivery",
+            "quest.guide_04_return_haul",
+            "quest.dov_milling",
+        ] {
+            assert!(quest(step).to_string().contains("WHOLE PORT"), "{step}");
+        }
+        assert!(
+            quest("quest.guide_07_sell_mined_ore")
+                .to_string()
+                .contains("SELL ALL, in either shop, sells all three ores at once.")
+        );
+    }
+
     /// **Purchases and sales add up**, and the text of a step says nothing else.
     #[test]
     fn no_step_of_the_tour_asks_for_one_purchase_or_one_sale() {

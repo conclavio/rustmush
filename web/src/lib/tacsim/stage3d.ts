@@ -36,7 +36,6 @@ import {
   areRoomsConnectedWithinHops,
   atlasToWorldPos,
   BRIDGE_STAIRWELL_XZ,
-  classifyStationDesk,
   computeDoorwaysAndStairs,
   computeInterFloorStairPlacement,
   computePackGeometrySignature,
@@ -69,6 +68,7 @@ import {
   type VisibleRoomActor,
   normalizePortVenueTarget,
 } from "./spatial";
+import { roomDesks } from "./shops";
 
 const LEAVE_SUBTITLE = "Step out into the Berth Gallery (+ship/leave)";
 
@@ -3311,16 +3311,19 @@ export class TacsimStage3D {
       deskKey: string,
       title: string,
       subtitle: string,
+      /** How far beside the middle of the room, and how wide. */
+      beside = 0,
+      width = 3.2,
     ): void => {
       const room = pack.rooms.get(roomId);
       if (!room) return;
       const elev = getFloorElevationY(pack, room.floorIndex);
-      const pos = this.atlasToWorld((room.minX + room.maxX) * 0.5, elev, (room.minY + room.maxY) * 0.5 - 2.2);
-      const base = this.addBox(this.stationRoot, pos.clone().add(new THREE.Vector3(0, 0.52, 0)), new THREE.Vector3(3.2, 1.04, 1.1), deskMat, true);
-      const mon = this.addBox(this.stationRoot, pos.clone().add(new THREE.Vector3(0, 1.28, -0.15)), new THREE.Vector3(1.6, 0.55, 0.08), screenMat, false);
+      const pos = this.atlasToWorld((room.minX + room.maxX) * 0.5 + beside, elev, (room.minY + room.maxY) * 0.5 - 2.2);
+      const base = this.addBox(this.stationRoot, pos.clone().add(new THREE.Vector3(0, 0.52, 0)), new THREE.Vector3(width, 1.04, 1.1), deskMat, true);
+      const mon = this.addBox(this.stationRoot, pos.clone().add(new THREE.Vector3(0, 1.28, -0.15)), new THREE.Vector3(width * 0.5, 0.55, 0.08), screenMat, false);
       const sign = this.createFloatingBannerSprite(title.toUpperCase());
       sign.sprite.position.set(pos.x, elev + 2.05, pos.z);
-      sign.sprite.scale.set(2.8, 0.72, 1);
+      sign.sprite.scale.set(width * 0.875, width * 0.225, 1);
       this.stationRoot.add(sign.sprite);
 
       this.interactables.push({
@@ -3336,9 +3339,13 @@ export class TacsimStage3D {
     };
 
     for (const r of pack.rooms.values()) {
-      const deskSpec = classifyStationDesk(pack.packId, r);
-      if (deskSpec) {
-        placeServiceDesk(r.entryId, deskSpec.deskKey, deskSpec.title, deskSpec.subtitle);
+      const desks = roomDesks(pack.packId, r);
+      if (desks.length > 0) {
+        // Side by side, end to end.
+        const width = Math.min(3.2, (r.maxX - r.minX - 1) / desks.length);
+        desks.forEach((desk, at) =>
+          placeServiceDesk(r.entryId, desk.deskKey, desk.title, desk.subtitle, (at - (desks.length - 1) / 2) * width, width),
+        );
         continue;
       }
       const low = `${r.entryId} ${r.name}`.toLowerCase();

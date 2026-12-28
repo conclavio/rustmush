@@ -135,13 +135,17 @@ impl PortWalkState {
             }
             Some(PortDrawerKind::Sim) => vec![trade(&["simulator"])],
             Some(PortDrawerKind::Coop) => vec![trade(&["ship"]), super::coop::shows()],
-            Some(PortDrawerKind::Jobs | PortDrawerKind::Industry | PortDrawerKind::Npc) => {
-                vec![trade(&["ship"])]
-            }
+            Some(PortDrawerKind::Jobs | PortDrawerKind::Industry) => vec![trade(&["ship"])],
+            // The shops that a person keeps come with the listings.
+            Some(PortDrawerKind::Npc) => vec![trade(&["listings", "ship"])],
         };
         // A price that was asked for is taken up when it comes, also after the player has moved on.
         if board || self.pending_quote.is_some() {
             shown.push(trade(&["open_quotes"]));
+        }
+        // Each sale waits for the last one to show in the hold.
+        if self.hold_sale.is_on() {
+            shown.push(trade(&["ship"]));
         }
         if board && let Some(after) = self.trade_page {
             shown.push(PortSections {
@@ -152,11 +156,14 @@ impl PortWalkState {
         shown
     }
 
-    /// The sections that the walk view shows: the gauges, the ships in their berths, the simulator, and
-    /// under way what the hold would bring at the destination.
+    /// The sections that the walk view shows: the gauges, the ships in their berths, the simulator, the shops of the
+    /// port, which come with the listings, and under way what the hold would bring at the destination.
     #[must_use]
     pub fn walk_shows(&self) -> Vec<PortSections> {
         let mut shown = vec![trade(&["ship", "berth", "simulator"])];
+        if !self.aboard_ship && self.current_port_slug().is_some() {
+            shown.push(trade(&["listings"]));
+        }
         if self.place.passage().is_some() {
             shown.push(trade(&["market_bulletins"]));
         }
@@ -174,8 +181,7 @@ impl PortWalkState {
         self.filed
             .observe(feeds.view(FLEET_FEED, "hulls", &whole), now);
         let (section, held) = match self.trade_subtab {
-            0 => ("listings", !self.asks.is_empty()),
-            1 => ("listings", !self.bids.is_empty()),
+            0 | 1 => ("listings", self.trade_row_count() > 0),
             2 if self.locker_pane_right => ("locker", self.locker.is_some()),
             2 => ("ship", self.stowage_loaded),
             _ => ("market_bulletins", self.bulletins.is_some()),
@@ -211,7 +217,7 @@ impl PortWalkState {
             return;
         };
         let on_bid = |bid: &BidRow| need.matches_listing(&bid.good_id, &bid.good_name, true);
-        let at = self.bids.iter().position(on_bid);
+        let at = self.shown_bids().iter().position(on_bid);
         self.quest_bid_due = self.bids.is_empty() || (at.is_none() && self.reads_on());
         let sells_elsewhere =
             self.sells_elsewhere(&need) || self.quest_trade_ready_to_sail_dest().is_some();
@@ -219,7 +225,7 @@ impl PortWalkState {
             return;
         }
         // The board comes only while it is shown, and the tab may have been left on the hold.
-        self.trade_subtab = usize::from(!self.bids.is_empty());
+        self.trade_subtab = usize::from(!self.shown_bids().is_empty());
         if let Some(at) = at {
             self.cursor_row = at;
         }
@@ -243,6 +249,7 @@ impl PortWalkState {
         self.own_quotes.clear();
         self.pending_quote = None;
         self.spending = super::spending::Spending::default();
+        self.hold_sale = super::hold_sale::HoldSale::default();
         self.coop = super::coop::CoopTab::default();
         self.armed_drawer_action.disarm();
         self.bulletins = None;
@@ -253,8 +260,11 @@ impl PortWalkState {
 
     /// What belongs to the port where the player stood.
     pub(super) fn forget_port(&mut self) {
+        self.stop_hold_sale("You are no longer at the port.");
         self.asks.clear();
         self.bids.clear();
+        self.shops.clear();
+        self.shop = None;
         self.trade_next_after = None;
         self.trade_page = None;
         self.locker = None;

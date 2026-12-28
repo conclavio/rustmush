@@ -62,8 +62,26 @@ impl VenueGate for Gate {
     fn port_seller(&self, w: &World, venue: &MarketId, seller: &PrincipalId) -> bool {
         crate::port::market::PortVenueGate.port_seller(w, venue, seller)
     }
-    fn signatory(&self, w: &World, venue: &MarketId, seller: &PrincipalId) -> Option<String> {
-        crate::port::market::PortVenueGate.signatory(w, venue, seller)
+    fn signatory(
+        &self,
+        w: &World,
+        venue: &MarketId,
+        seller: &PrincipalId,
+        good: &mush_economy::CatalogRef,
+    ) -> Option<String> {
+        crate::port::market::PortVenueGate.signatory(w, venue, seller, good)
+    }
+    fn shop_takes(
+        &self,
+        w: &World,
+        venue: &MarketId,
+        shop: &str,
+        good: &mush_economy::CatalogRef,
+    ) -> bool {
+        crate::port::market::PortVenueGate.shop_takes(w, venue, shop, good)
+    }
+    fn shops_line(&self, w: &World, venue: &MarketId) -> Option<String> {
+        crate::port::market::PortVenueGate.shops_line(w, venue)
     }
     fn remote_board(
         &self,

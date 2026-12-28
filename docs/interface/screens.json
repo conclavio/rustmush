@@ -47,6 +47,7 @@
   { "id": "avatar-gear", "title": "The avatar: gear and outfit", "group": "Avatar", "clients": { "web": true, "terminal": "part of avatar-hair here", "unity": "part of avatar-hair here" } },
   { "id": "avatar-colors", "title": "The avatar: suit colors", "group": "Avatar", "clients": { "web": true, "terminal": "part of avatar-hair here", "unity": "part of avatar-hair here" } },
   { "id": "trade-exchange", "title": "The exchange of a port", "group": "Trade", "clients": { "web": true, "terminal": true, "unity": true } },
+  { "id": "trade-exchange-whole-port", "title": "The exchange when it lists the shops of the whole port", "group": "Trade", "clients": { "web": "only Unity has a picture of this state", "terminal": "only Unity has a picture of this state", "unity": true } },
   { "id": "trade-exchange-loading", "title": "The exchange before the server answered", "group": "Trade", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "trade-exchange-no-answer", "title": "The exchange when no answer came", "group": "Trade", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "trade-exchange-empty", "title": "The exchange with nothing on it, for a player without a ship", "group": "Trade", "clients": { "web": true, "terminal": true, "unity": true } },

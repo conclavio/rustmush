@@ -121,6 +121,16 @@ export interface PortRef {
     readonly goods: readonly string[];
     readonly intake: number;
   } | null;
+  readonly shops: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly keeper: string;
+    readonly keeper_name: string;
+    /** The entries of the rooms with a counter. The first is the keeper's. */
+    readonly rooms: readonly string[];
+    readonly goods: readonly string[];
+    readonly parts: boolean;
+  }[];
   readonly site: {
     readonly zone: string;
     readonly tenure: string;
