@@ -90,7 +90,6 @@ namespace TacSim.UI
         public bool GroundChartQuestHighlighted { get; private set; }
         public string GroundChartButtonLabel => _groundBtnLbl != null ? _groundBtnLbl.text : string.Empty;
         public string FirstSidebarRouteLabelSnapshot { get; private set; } = string.Empty;
-        public string BestSellRoutePortId { get; private set; } = string.Empty;
         public string SidebarRoutesSummarySnapshot { get; private set; } = string.Empty;
         public bool IsArrivedAtQuestDestination { get; private set; }
         public string DossierSnapshot => _dossierText != null ? _dossierText.text : string.Empty;
@@ -955,10 +954,13 @@ namespace TacSim.UI
             return false;
         }
 
+        private static string RealTime(SolarChartPassage passage) => TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds);
+        /// <summary>The load that `loaded` of a route is for.</summary>
+        private string LoadWords => CurrentFrame.Vantage.IsAboard ? "at her load now" : "with a full hold";
+
         private void RebuildSidebarList()
         {
             FirstSidebarRouteLabelSnapshot = string.Empty;
-            BestSellRoutePortId = string.Empty;
             SidebarRoutesSummarySnapshot = string.Empty;
             if (_routeListRoot == null) return;
             for (int i = _routeListRoot.childCount - 1; i >= 0; i--)
@@ -981,22 +983,6 @@ namespace TacSim.UI
             }
             orderedRoutes.AddRange(restRoutes);
 
-            // Wave LZ: Identify highest-paying cargo destination route across listed passages
-            long bestRouteGrossMinor = 0;
-            if (_boundTradeState != null)
-            {
-                for (int i = 0; i < orderedRoutes.Count; i++)
-                {
-                    var r = orderedRoutes[i];
-                    string pId = r.PortId;
-                    if (_boundTradeState.TryEstimateDestinationCargoPayout(pId, out var pay) &&
-                        pay.EstimatedGrossMinor > bestRouteGrossMinor)
-                    {
-                        bestRouteGrossMinor = pay.EstimatedGrossMinor;
-                        BestSellRoutePortId = pId;
-                    }
-                }
-            }
 
             var sidebarSummary = new StringBuilder(256);
             for (int i = 0; i < orderedRoutes.Count; i++)
@@ -1005,35 +991,24 @@ namespace TacSim.UI
                 string bodyId = !string.IsNullOrEmpty(r.Body) ? r.Body : r.To;
                 string portId = r.PortId;
                 bool isQuest = IsQuestDestinationRoute(r);
-                bool isBestSell = !string.IsNullOrEmpty(BestSellRoutePortId) &&
-                                  string.Equals(BestSellRoutePortId, portId, StringComparison.OrdinalIgnoreCase);
-                string realEta = r.Loaded != null && r.Loaded.TotalSeconds > 0.0
-                    ? TacSimTradeAndShipState.FormatRealTransitDuration(r.Loaded.TotalSeconds)
-                    : string.Empty;
-                string realSuffix = !string.IsNullOrEmpty(realEta) ? $" · {realEta}" : string.Empty;
                 string tradeBadge = string.Empty;
                 if (_boundTradeState != null)
                 {
                     if (_boundTradeState.TryEstimateDestinationCargoNetPnl(portId, out var netPnl))
                     {
-                        string bestTag = isBestSell ? "BEST SELL " : string.Empty;
-                        tradeBadge = $"  [{bestTag}~{netPnl.Payout.EstimatedGrossMinor / 100}cr {netPnl.Label}]";
+                        tradeBadge = $"  [~{netPnl.Payout.EstimatedGrossMinor / 100}cr {netPnl.Label}]";
                     }
                     else if (_boundTradeState.TryFindBestOutboundArbitrageForPort(portId, out var arb))
                     {
                         tradeBadge = $"  [+{arb.UnitSpreadMinor / 100}cr/t {arb.ItemLabel}]";
                     }
                 }
-                string summary = r.Loaded != null
-                    ? $"{r.To.ToUpperInvariant()}  ({TacSimSolarChartFrame.FormatHours(r.Loaded.TotalSeconds)}{realSuffix}, {r.Loaded.BurnTonnes:0.#}t empty hull){tradeBadge}"
-                    : $"{r.To.ToUpperInvariant()}  (overweight){tradeBadge}";
+                string summary = $"{r.To.ToUpperInvariant()}  ({(r.Loaded != null ? $"{RealTime(r.Loaded)}, {r.Loaded.BurnTonnes:0.#}t {LoadWords}" : $"not plannable {LoadWords}")}){tradeBadge}";
                 bool isSel = string.Equals(SelectedPortId, portId, StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(SelectedPortId, r.To, StringComparison.OrdinalIgnoreCase);
                 Color col = isQuest
                     ? (isSel ? new Color(0.68f, 0.48f, 0.14f) : new Color(0.54f, 0.38f, 0.12f))
-                    : (isBestSell
-                        ? (isSel ? new Color(0.18f, 0.54f, 0.38f) : new Color(0.12f, 0.38f, 0.28f))
-                        : (isSel ? new Color(0.22f, 0.56f, 0.72f) : new Color(0.14f, 0.28f, 0.40f)));
+                    : (isSel ? new Color(0.22f, 0.56f, 0.72f) : new Color(0.14f, 0.28f, 0.40f));
                 string prefix = isQuest ? "[QUEST] ROUTE: " : "ROUTE: ";
                 string labelText = prefix + summary;
                 if (i == 0) FirstSidebarRouteLabelSnapshot = labelText;
@@ -1425,38 +1400,32 @@ namespace TacSim.UI
             string liveRouteBlock = string.Empty;
             if (route != null)
             {
-                var passage = route.Loaded ?? route.Empty;
-                if (passage != null && (passage.TotalSeconds > 0.0 || passage.BurnTonnes > 0.0))
+                if (route.Loaded != null || route.Full != null)
                 {
                     var rsb = new StringBuilder(180);
-                    string realEta = TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds);
-                    int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
-                    int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
                     int legCount = Math.Max(1, route.Legs.Count);
-                    if (!string.IsNullOrEmpty(realEta))
-                    {
-                        rsb.Append($"<color=#66DDFF><b>Real transit:</b></color> {realEta} ({legCount} {(legCount == 1 ? "leg" : "legs")} · an empty hull takes {needFuelT}t fuel and {needStoresD}d stores)\n");
-                    }
+                    string Takes(SolarChartPassage it) => $"{RealTime(it)}, {it.BurnTonnes:0.#}t fuel and {it.CrewDays:0.#}d stores";
+                    var takes = new List<string>();
+                    if (route.Loaded != null) takes.Add($"{LoadWords} {Takes(route.Loaded)}");
+                    if (route.Full != null && CurrentFrame.Vantage.IsAboard) takes.Add($"with a full hold {Takes(route.Full)}");
+                    if (takes.Count > 0)
+                        rsb.Append($"<color=#66DDFF><b>Real transit:</b></color> {string.Join("; ", takes)} ({legCount} {(legCount == 1 ? "leg" : "legs")})\n");
                     if (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                     {
-                        // The chart plans an empty hull (53a B-574). What her own ship takes is the server's answer.
                         rsb.AppendLine(TacSimQuestJournal.DepartureMarkup(_boundTradeState, route.PortId));
                         string portKey = route.PortId;
                         if (_boundTradeState.TryEstimateDestinationCargoNetPnl(portKey, out var netPnl))
                         {
                             var payout = netPnl.Payout;
-                            bool isBestRoute = !string.IsNullOrEmpty(BestSellRoutePortId) &&
-                                string.Equals(BestSellRoutePortId, portKey, StringComparison.OrdinalIgnoreCase);
-                            string bestTag = isBestRoute ? " <color=#55EE99><b>[BEST SELL]</b></color>" : string.Empty;
                             long netCr = netPnl.NetPnlMinor / 100;
                             string netColor = netCr > 0 ? "#55EE99" : (netCr < 0 ? "#FF7766" : "#CCCCCC");
                             string netText = $" <color={netColor}>({netPnl.Label})</color>";
-                            rsb.Append($"<color=#FFEE88><b>Cargo payout:</b></color> {MushProtocol.EscapeUnityRichText(payout.ItemSummary)} → Est. ~{payout.EstimatedGrossMinor / 100}cr{netText} at {MushProtocol.EscapeUnityRichText(payout.DestinationLabel)}{bestTag}\n");
+                            rsb.Append($"<color=#FFEE88><b>Cargo payout:</b></color> {MushProtocol.EscapeUnityRichText(payout.ItemSummary)} → Est. ~{payout.EstimatedGrossMinor / 100}cr{netText} at {MushProtocol.EscapeUnityRichText(payout.DestinationLabel)}\n");
                         }
                         if (_boundTradeState.TryFindBestOutboundArbitrageForPort(portKey, out var arb))
                         {
                             string qtyHint = arb.LoadableQty > 0
-                                ? $", est. +{arb.EstTotalProfitMinor / 100}cr for {arb.LoadableQty}t"
+                                ? $", est. +{arb.EstTotalProfitMinor / 100}cr for {arb.LoadableQty}t, before fuel"
                                 : string.Empty;
                             rsb.Append($"<color=#66EEAA><b>Outbound trade:</b></color> Buy {MushProtocol.EscapeUnityRichText(arb.ItemLabel)} @ {arb.AskUnitMinor / 100}cr → Sell {MushProtocol.EscapeUnityRichText(arb.DestLabel)} @ {arb.DestBidMinor / 100}cr (+{arb.UnitSpreadMinor / 100}cr/t{qtyHint})\n");
                         }

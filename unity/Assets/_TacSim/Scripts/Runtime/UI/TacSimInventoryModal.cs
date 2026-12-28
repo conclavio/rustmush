@@ -104,12 +104,13 @@ namespace TacSim.UI
         private Button _inspectorOpenWorksBtn;
         private Text _inspectorOpenWorksBtnLbl;
 
-        // Wave LX: Portfolio Valuation Banner + 1-click Plot Best Sell Port
+        // Wave LX: Portfolio Valuation Banner, and what each port pays for the cargo or the locker
         private GameObject _portfolioBarGo;
         private Text _portfolioSummaryText;
-        private Button _portfolioPlotBtn;
-        private Text _portfolioPlotBtnLbl;
-        private string _portfolioBestPortId = string.Empty;
+        /// <summary>One for each port, and a press plots the course there.</summary>
+        private readonly List<Button> _payoutBtns = new List<Button>();
+        private Text _lockerPayoutText;
+        private List<TacSimTradeAndShipState.PortPayout> _payouts = new List<TacSimTradeAndShipState.PortPayout>();
         private RectTransform _splitBodyRt;
         private RectTransform _lockerBodyRt;
 
@@ -252,16 +253,10 @@ namespace TacSim.UI
         public string SelectedGoodId => _selectedGoodId;
         public string FirstVisibleGoodIdForTests { get; private set; } = string.Empty;
         public string PortfolioSummarySnapshot => _portfolioSummaryText != null ? _portfolioSummaryText.text : string.Empty;
-        public bool IsPortfolioPlotButtonVisible => _portfolioPlotBtn != null && _portfolioPlotBtn.gameObject.activeSelf;
-        public bool IsPortfolioPlotButtonInteractable => _portfolioPlotBtn != null && _portfolioPlotBtn.gameObject.activeSelf && _portfolioPlotBtn.interactable;
-        public bool TriggerPortfolioPlotBestPortForTests()
-        {
-            if (!IsPortfolioPlotButtonInteractable || string.IsNullOrEmpty(_portfolioBestPortId)) return false;
-            string port = _portfolioBestPortId;
-            SetOpen(false);
-            OnPlotCourseRequested?.Invoke(port);
-            return true;
-        }
+        /// <summary>What each port pays, as it stands on the screen: for the cargo, or for the locker while that is open.</summary>
+        public string PayoutsSnapshot => !_portfolioBarGo.activeSelf ? string.Empty : _lockerPayoutText.gameObject.activeSelf ? _lockerPayoutText.text
+            : string.Join("\n", _payoutBtns.FindAll(btn => btn.gameObject.activeSelf).ConvertAll(btn => btn.GetComponentInChildren<Text>().text));
+        internal Button PayoutButtonForTests(string portId) => _payoutBtns[_payouts.FindIndex(port => port.PortId == portId)];
         public int VisibleItemCount { get; private set; }
         public int VisiblePortOfferCount { get; private set; }
         public int HoldCrateSegmentCount { get; private set; }
@@ -378,6 +373,7 @@ namespace TacSim.UI
             if (_lockerBodyGo != null) _lockerBodyGo.SetActive(open);
             if (_lockerModeToggleLbl != null)
                 _lockerModeToggleLbl.text = open ? "HOLD & OFFERS" : "PORT LOCKER";
+            RefreshPortfolioSummaryBar();
             if (open) RefreshLockerTransferView();
         }
 
@@ -523,24 +519,32 @@ namespace TacSim.UI
             _lockerModeToggleLbl = _lockerModeToggleBtn.GetComponentInChildren<Text>();
             if (_lockerModeToggleLbl != null) _lockerModeToggleLbl.fontSize = 10;
 
-            // Wave LX: Cargo Portfolio Valuation Banner + 1-Click Plot Best Sell Port
-            _portfolioBarGo = CreatePanel(_modalRoot.transform, "PortfolioValuationBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -224f), new Vector2(-16f, -194f), new Color(0.04f, 0.11f, 0.14f, 0.96f));
+            // Wave LX: Cargo Portfolio Valuation Banner, and under it what each port pays
+            _portfolioBarGo = CreatePanel(_modalRoot.transform, "PortfolioValuationBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -252f), new Vector2(-16f, -194f), new Color(0.04f, 0.11f, 0.14f, 0.96f));
             _portfolioSummaryText = CreateText(_portfolioBarGo.transform, "CARGO PORTFOLIO", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.84f, 0.96f, 0.92f));
             _portfolioSummaryText.supportRichText = true;
-            SetRect(_portfolioSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-190f, -2f));
-            _portfolioPlotBtn = CreateButton(_portfolioBarGo.transform, "PLOT BEST PORT", new Color(0.14f, 0.50f, 0.36f), () =>
+            SetRect(_portfolioSummaryText.rectTransform, new Vector2(0f, 0.5f), Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, -2f));
+            _lockerPayoutText = CreateText(_portfolioBarGo.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.84f, 0.96f, 0.92f));
+            SetRect(_lockerPayoutText.rectTransform, Vector2.zero, new Vector2(1f, 0.5f), new Vector2(10f, 2f), new Vector2(-10f, 0f));
+            int markets = TacSimReference.MarketPortIds.Count;
+            for (int i = 0; i < markets; i++)
             {
-                if (!IsHullWrecked && !IsDockingActive && !string.IsNullOrEmpty(_portfolioBestPortId))
+                int at = i;
+                var btn = CreateButton(_portfolioBarGo.transform, string.Empty, new Color(0.14f, 0.50f, 0.36f), () =>
                 {
-                    string port = _portfolioBestPortId;
+                    if (IsHullWrecked || IsDockingActive) return;
+                    string port = _payouts[at].PortId;
                     SetOpen(false);
                     OnPlotCourseRequested?.Invoke(port);
-                }
-            });
-            _portfolioPlotBtn.name = "PortfolioPlotBestPortBtn";
-            _portfolioPlotBtnLbl = _portfolioPlotBtn.GetComponentInChildren<Text>();
-            if (_portfolioPlotBtnLbl != null) _portfolioPlotBtnLbl.fontSize = 10;
-            SetRect(_portfolioPlotBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-182f, 3f), new Vector2(-8f, -3f));
+                });
+                btn.name = $"PortfolioPayout_{i}";
+                var lbl = btn.GetComponentInChildren<Text>();
+                lbl.resizeTextForBestFit = true;
+                lbl.resizeTextMinSize = 8;
+                lbl.resizeTextMaxSize = 10;
+                SetRect(btn.GetComponent<RectTransform>(), new Vector2(i / (float)markets, 0f), new Vector2((i + 1) / (float)markets, 0.5f), new Vector2(6f, 3f), new Vector2(-6f, 0f));
+                _payoutBtns.Add(btn);
+            }
             _portfolioBarGo.SetActive(false);
 
             // Split-Pane Body
@@ -1083,8 +1087,7 @@ namespace TacSim.UI
                         : _trade.PortLockerVenue.ToUpperInvariant();
                     string lockTag = _trade.ShipHoldCharterLocked && !staysAboard ? "  <color=#FFCC66>[CHARTER HOLD: SELL ONLY]</color>" : string.Empty;
                     string valTag = lkVal.TotalEstValueMinor > 0
-                        ? $"  ·  <color=#66EECC><b>Est. Value ~{Math.Round(lkVal.TotalEstValueMinor / 100.0):0}cr</b></color>" +
-                          (!string.IsNullOrEmpty(lkVal.BestPortLabel) ? $" (Best: {MushProtocol.EscapeUnityRichText(lkVal.BestPortLabel)})" : string.Empty)
+                        ? $"  ·  <color=#66EECC><b>Est. Value ~{Math.Round(lkVal.TotalEstValueMinor / 100.0):0}cr</b></color>"
                         : string.Empty;
                     string rent7Tag = weeklyRentMinor > 0L
                         ? $" · <color=#AADDFF>7d Rent ~{weeklyRentMinor / 100.0:0.00}cr</color>"
@@ -2059,20 +2062,35 @@ namespace TacSim.UI
         {
             if (_portfolioBarGo == null || _trade == null) return;
             var p = _trade.ComputeCargoPortfolioSummary();
-            bool show = p.LotCount > 0;
+            bool ofLocker = _lockerViewOpen && _trade.PortLockerOpen;
+            _payouts = _trade.PortPayouts(ofLocker ? _trade.PortLockerItems : _trade.CargoLots);
+            bool show = p.LotCount > 0 || (ofLocker && _payouts.Count > 0);
             _portfolioBarGo.SetActive(show);
-            float bodyTop = show ? -230f : -196f;
+            float bodyTop = show ? -258f : -196f;
             if (_splitBodyRt != null) _splitBodyRt.offsetMax = new Vector2(-16f, bodyTop);
             if (_lockerBodyRt != null) _lockerBodyRt.offsetMax = new Vector2(-16f, bodyTop);
-            if (!show)
+            if (!show) return;
+
+            // A plain list, the nearest first: the pilot weighs the way and the fuel.
+            _lockerPayoutText.gameObject.SetActive(ofLocker);
+            _lockerPayoutText.text = string.Join("  ·  ", _payouts.ConvertAll(port => port.Words));
+            for (int i = 0; i < _payoutBtns.Count; i++)
             {
-                _portfolioBestPortId = string.Empty;
-                return;
+                bool any = !ofLocker && i < _payouts.Count;
+                _payoutBtns[i].gameObject.SetActive(any);
+                if (!any) continue;
+                _payoutBtns[i].interactable = !IsHullWrecked && !IsDockingActive && _payouts[i].FlightSecs != 0.0;
+                _payoutBtns[i].GetComponentInChildren<Text>().text = _payouts[i].Words;
             }
+            string payouts = _payouts.Count > 0
+                ? $" · What the ports pay for {(ofLocker ? "this locker" : "this cargo")}, before fuel. The flight is with a full hold{(ofLocker ? string.Empty : ". Press one to plot the course")}:"
+                : string.Empty;
 
             var sb = new StringBuilder(160);
             sb.Append("<color=#66DDFF><b>PORTFOLIO:</b></color> ");
-            if (p.HasCostBasis)
+            if (p.LotCount == 0)
+                sb.Append("no cargo aboard");
+            else if (p.HasCostBasis)
                 sb.Append($"Paid <b>{FormatCredits(p.TotalCostBasisMinor)}</b>");
             else
                 sb.Append($"{p.TotalTonnes}t cargo");
@@ -2086,27 +2104,8 @@ namespace TacSim.UI
             }
             if (p.UnknownCostLotCount > 0)
                 sb.Append($" · <color=#AABBCC>Cost unknown for {p.UnknownCostLotCount} of {p.LotCount}</color>");
-            if (p.HasBestPort)
-            {
-                sb.Append($" · Best Port: <b>{MushProtocol.EscapeUnityRichText(p.BestPortLabel)}</b> (~{FormatCredits(p.BestPortGrossMinor)})");
-            }
-            if (_portfolioSummaryText != null)
-                _portfolioSummaryText.text = sb.ToString();
-
-            _portfolioBestPortId = p.HasBestPort ? p.BestPortId : string.Empty;
-            if (_portfolioPlotBtn != null)
-            {
-                bool showPlot = p.HasBestPort && !string.IsNullOrEmpty(_portfolioBestPortId);
-                _portfolioPlotBtn.gameObject.SetActive(showPlot);
-                bool canPlot = showPlot && !IsHullWrecked && !IsDockingActive;
-                _portfolioPlotBtn.interactable = canPlot;
-                if (_portfolioPlotBtnLbl != null)
-                {
-                    _portfolioPlotBtnLbl.text = IsHullWrecked
-                        ? "HULL WRECKED"
-                        : (IsDockingActive ? "DOCKING" : $"PLOT → {_portfolioBestPortId.ToUpperInvariant()}");
-                }
-            }
+            sb.Append(payouts);
+            _portfolioSummaryText.text = sb.ToString();
         }
 
         private InputField CreateInputField(Transform parent, string placeholder, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)

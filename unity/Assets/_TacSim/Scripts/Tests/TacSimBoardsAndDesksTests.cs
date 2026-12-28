@@ -34,10 +34,10 @@ namespace TacSim.Tests
             return ports;
         }
 
-        /// <summary>Two people are aboard, and each passage takes 4.1 days, but for one hour to the sites of Ceres.</summary>
+        /// <summary>With a full hold, each passage takes 4.1 days, but for one hour to the sites of Ceres. Two people are aboard her now.</summary>
         internal static TacSimSolarChartFrame Chart(string venue)
         {
-            var chart = new TacSimSolarChartFrame { Vantage = new SolarChartVantage { Port = Ports[venue].Name, Occupants = 2 } };
+            var chart = new TacSimSolarChartFrame { Vantage = new SolarChartVantage { Port = Ports[venue].Name, IsAboard = true } };
             foreach (string to in Ports[venue].Clears)
             {
                 bool near = venue == "ceres" && to != "stickney" && to != "luna" && to != "rheasilvia";
@@ -45,7 +45,8 @@ namespace TacSim.Tests
                 {
                     To = Ports[to].Name,
                     Venue = to,
-                    Loaded = new SolarChartPassage { TotalSeconds = near ? 3601 : 356451, BurnTonnes = near ? 1 : 50, CrewDays = near ? 2 : 10 }
+                    Loaded = new SolarChartPassage { TotalSeconds = near ? 3000 : 300000, BurnTonnes = near ? 1 : 40, CrewDays = near ? 2 : 8 },
+                    Full = new SolarChartPassage { TotalSeconds = near ? 3601 : 356451, BurnTonnes = near ? 1 : 50, CrewDays = near ? 1 : 5 }
                 });
             }
             return chart;

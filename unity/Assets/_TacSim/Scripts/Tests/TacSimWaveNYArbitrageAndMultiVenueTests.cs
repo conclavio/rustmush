@@ -129,21 +129,17 @@ namespace TacSim.Tests
             Assert.AreEqual("structural_alloys", bySpread[0].RefinedProductSlug);
             Assert.Greater(bySpread[0].RefinedExtraPerInputMinor, 0L);
 
-            // The list asks for the passages of the runs from here, and only while it is on the screen.
-            PassageFeed.Need("stickney", 18, 12);
-            _trade.ReadPassagesOfRuns(onScreen: true);
+            // The chart in view says what a run from here takes with a full hold: its time, its fuel, and the stores of one person.
+            _trade.ObserveSkyChart(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{ ""chart"": {
+                ""vantage"": { ""port"": ""Ceres Freeport"", ""load"": ""aboard"" },
+                ""routes"": [{ ""to"": ""Stickney Yards"", ""venue"": ""stickney"",
+                    ""loaded"": { ""total_s"": 172800, ""burn_t"": 9, ""crew_days"": 4 }, ""empty"": { ""total_s"": 86400, ""burn_t"": 5, ""crew_days"": 1 },
+                    ""full"": { ""total_s"": 345600, ""burn_t"": 18, ""crew_days"": 5, ""cargo_t"": 100 } }] } }")));
             var byNetDay = _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true);
             Assert.AreEqual("metals", byNetDay[0].GoodSlug);
-            Assert.AreEqual(18L * 4000L + 12L * 1000L, byNetDay[0].EstTripCostMinor);
+            Assert.AreEqual(18L * 4000L + 5L * 1000L, byNetDay[0].EstTripCostMinor);
+            Assert.AreEqual((200_000L - 77_000L) / 4, byNetDay[0].NetProfitPerDayMinor, "a day is one of the flight, not of the stores");
             Assert.IsFalse(byNetDay[1].EstTripCostMinor.HasValue, "it starts at another port");
-            // The run that Load Plan files goes at full throttle, whatever is picked on the sailing desk for the same port.
-            _trade.SelectedDestinationPort = "stickney";
-            _trade.Passages.Throttle = 500;
-            Assert.AreEqual(9, _trade.Passages.To("stickney").BurnT);
-            Assert.AreEqual(18L * 4000L + 12L * 1000L, _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true)[0].EstTripCostMinor);
-            _trade.Passages.Throttle = 1000;
-            _trade.ReadPassagesOfRuns(onScreen: false);
-            Assert.IsFalse(_trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true)[0].EstTripCostMinor.HasValue);
 
             // HUD Spread tab: the time of the run is there, and Load Plan sends the run of Ceres->Stickney Metals to be checked
             _hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
@@ -154,6 +150,80 @@ namespace TacSim.Tests
             _dispatched.Clear();
             Assert.IsTrue(_hud.TriggerBulletinSpreadLoadPlanForTests(0));
             Assert.AreEqual("+ship/order buy metals 20 short=hold max=210", PassageFeed.Checked(_dispatched)[0]);
+        }
+
+        private static TacSim.Space.TacSimSolarChartFrame ChartOf(params (string Venue, int Days)[] ports) =>
+            TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse($@"{{ ""chart"": {{ ""vantage"": {{ ""port"": ""Ceres Freeport"" }}, ""routes"": [{string.Join(",", System.Array.ConvertAll(ports, port =>
+                $@"{{ ""to"": ""{port.Venue}"", ""venue"": ""{port.Venue}"", ""full"": {{ ""total_s"": {port.Days * 86_400}, ""burn_t"": 10, ""crew_days"": {port.Days} }} }}"))}] }} }}"));
+
+        /// <summary>Metals sell at three ports, and ice at one, which earns less. The dearest buyer is the farthest.</summary>
+        private void ThreeBuyers()
+        {
+            string Bid(string port, long minor) => $@"{{ ""venue"": ""{port}"", ""port_id"": ""{port}"", ""port_name"": ""{TacSimReference.PortName(port)}"", ""best_bid_minor"": {minor}, ""best_bid_qty"": 20 }}";
+            string Ask(long minor) => $@"{{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_ask_minor"": {minor}, ""best_ask_qty"": 20, ""is_current_port"": true }}";
+            string Shop(int id, string good, long minor) => $@"{{ ""id"": {id}, ""side"": ""ask"", ""good"": ""{good}"", ""good_label"": ""{good}"", ""available_qty"": 20, ""unit_price_minor"": {minor}, ""funded"": true }}";
+            _trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 80000000,
+                ""ship"": {{ ""hull_id"": ""#42"", ""docked"": true, ""port"": ""ceres"", ""stowage"": {{ ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""items"": [] }} }},
+                ""listings"": [{Shop(1, "metals", 20000)}, {Shop(2, "volatiles", 10000)}],
+                ""market_bulletins"": {{ ""by_good"": {{
+                    ""volatiles"": [{Ask(10000)}, {Bid("stickney", 11000)}],
+                    ""metals"": [{Ask(20000)}, {Bid("titan", 90000)}, {Bid("stickney", 30000)}, {Bid("luna", 25000)}] }} }} }}"));
+            _trade.ObserveSkyChart(ChartOf(("stickney", 6), ("luna", 4)));
+        }
+
+        [Test]
+        public void AListOfGoodsHasEveryBuyer_TheNearestFirst_AndTheUnknownLast()
+        {
+            ThreeBuyers();
+            string[] metals = { "luna", "stickney", "titan" };
+            var spreads = _trade.ComputeBulletinSpreadMatrix();
+            CollectionAssert.AreEqual(new[] { "metals luna", "metals stickney", "metals titan", "volatiles stickney" }, spreads.ConvertAll(run => $"{run.GoodSlug} {run.SellPortId}"));
+            CollectionAssert.AreEqual(metals, _trade.ComputeBulletinSpreadMatrix("metal").ConvertAll(run => run.SellPortId));
+            // The limit counts goods and not rows.
+            CollectionAssert.AreEqual(metals, _trade.ComputeBulletinArbitrageOpportunities(maxResults: 1).ConvertAll(run => run.DestinationPortId));
+            CollectionAssert.AreEqual(metals, TacSimEconomyParsers.RankCorridorTradeOpportunities(_trade, 1).ConvertAll(run => run.DestPortId));
+            // What takes one run takes the best, and not the nearest.
+            Assert.AreEqual("titan", TacSimTradeAndShipState.BestRun(spreads)?.SellPortId);
+            Assert.IsTrue(_trade.TryComputeProfitableCorridorLoad(0, out var load));
+            Assert.AreEqual("titan", load.DestinationPortId);
+        }
+
+        [Test]
+        public void EveryLegOfALoopIsAListedPassageInItsDirection()
+        {
+            foreach (var (from, to, listed) in new[] { ("ceres", "stickney", true), ("stickney", "ceres", true), ("ceres", "titan", false), ("luna", "titan", true) })
+                Assert.AreEqual(listed, TacSimReference.HasRoute(from, to), $"{from} {to}");
+            string Both(string port, long ask, long bid) => $@"{{ ""venue"": ""{port}"", ""port_id"": ""{port}"", ""port_name"": ""{port}"", ""best_ask_minor"": {ask}, ""best_ask_qty"": 20, ""best_bid_minor"": {bid}, ""best_bid_qty"": 20, ""is_current_port"": {(port == "ceres" ? "true" : "false")} }}";
+            foreach (var (there, loops) in new[] { ("stickney", 1), ("titan", 0) })
+            {
+                _trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 80000000,
+                    ""ship"": {{ ""hull_id"": ""#42"", ""docked"": true, ""port"": ""ceres"", ""stowage"": {{ ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""items"": [] }} }},
+                    ""listings"": [{{ ""id"": 1, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""metals"", ""available_qty"": 20, ""unit_price_minor"": 20000, ""funded"": true }}],
+                    ""market_bulletins"": {{ ""by_good"": {{
+                        ""metals"": [{Both("ceres", 20000, 1000)}, {Both(there, 90000, 30000)}],
+                        ""volatiles"": [{Both("ceres", 90000, 20000)}, {Both(there, 10000, 1000)}] }} }} }}"));
+                Assert.AreEqual(loops, _trade.ComputeBestRoundTripBulletinLoops(true).Count, there);
+                Assert.AreEqual(loops, TacSimEconomyParsers.BuildRoundTripCircuitPlan(_trade).Count, there);
+                Assert.AreEqual(loops > 0, _trade.TryEvaluateDestinationBackhaulBrief(there, out var brief) && brief.HasBackhaul, there);
+            }
+        }
+
+        [Test]
+        public void EveryLegOfATriangleIsAListedPassageInItsDirection()
+        {
+            // Each port sells what the next one buys. The atlas has no such loop today, since no ship clears from Luna for Ceres.
+            string Quote(string port, string side, long minor) => $@"{{ ""venue"": ""{port}"", ""port_id"": ""{port}"", ""port_name"": ""{port}"", ""best_{side}_minor"": {minor}, ""best_{side}_qty"": 20, ""is_current_port"": {(port == "ceres" ? "true" : "false")} }}";
+            foreach (var (second, third) in new[] { ("luna", "stickney"), ("stickney", "titan"), ("luna", "titan"), ("stickney", "luna"), ("luna", "deimos") })
+            {
+                bool listed = TacSimReference.HasRoute("ceres", second) && TacSimReference.HasRoute(second, third) && TacSimReference.HasRoute(third, "ceres");
+
+                _trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 80000000, ""listings"": [],
+                    ""market_bulletins"": {{ ""by_good"": {{
+                        ""metals"": [{Quote("ceres", "ask", 20000)}, {Quote(second, "bid", 30000)}],
+                        ""volatiles"": [{Quote(second, "ask", 10000)}, {Quote(third, "bid", 20000)}],
+                        ""carbon_feedstock"": [{Quote(third, "ask", 10000)}, {Quote("ceres", "bid", 20000)}] }} }} }}"));
+                Assert.AreEqual(listed ? 1 : 0, TacSimEconomyParsers.BuildTriangleTradeLoopPlan(_trade).Count, $"{second} {third}");
+            }
         }
     }
 }

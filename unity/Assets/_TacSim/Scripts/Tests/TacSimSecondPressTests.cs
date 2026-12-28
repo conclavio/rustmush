@@ -237,10 +237,10 @@ namespace TacSim.Tests
                 Click(root, "Cryst: Hold");
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                // The leg builder: a departure at the next preset hour and throttle, then a wait for the next rig.
+                // The leg builder: a departure at the next preset hour and a later arrival, then a wait for the next rig.
                 Click(root, "Sched Depart");
                 Click(root, "At: Now");
-                Click(root, "Thr: 100%");
+                Click(root, "There: Soonest");
                 Click(root, "LEG: DEPART");
                 Click(root, "Good: metals");
                 Click(root, "LEG: BUY");
@@ -263,7 +263,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(Shows(root, "Cryst: Hold"));
                 Assert.AreEqual(leg, hud.SailingLegPreviewCommandSnapshot);
                 Click(root, "Sched Depart");
-                Assert.IsTrue(Shows(root, "Thr: 100%"));
+                Assert.IsTrue(Shows(root, "There: Soonest"));
                 Click(root, "At: Now");
                 Assert.IsTrue(Shows(root, "At: +15m"));
                 Click(root, "LEG: DEPART");

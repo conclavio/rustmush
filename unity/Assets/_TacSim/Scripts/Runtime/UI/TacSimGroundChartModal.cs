@@ -231,8 +231,8 @@ namespace TacSim.UI
         public double YieldScore;
         public int EstHoldTonnes;
         public long EstHoldGrossMinor;
+        /// <summary>For the way out alone. The way home with ore takes more, and nobody knows it yet.</summary>
         public int BurnTonnes;
-        public int RoundTripFuelTonnes;
         public long CreditsPerFuelTonne;
     }
 
@@ -1066,9 +1066,8 @@ namespace TacSim.UI
             int estHoldT = Math.Max(0, mkt.FreeHoldTonnes);
             long estHoldGrossMinor = mkt.BestBidMinor * Math.Min(estHoldT, mkt.BestBidQty);
             int burnT = site.PassageBurnTonnes ?? 0;
-            int rtFuelT = burnT > 0 ? burnT * 2 : 0;
-            long crPerFuelT = rtFuelT > 0
-                ? (long)Math.Round((estHoldGrossMinor / 100.0) / rtFuelT)
+            long crPerFuelT = burnT > 0
+                ? (long)Math.Round((estHoldGrossMinor / 100.0) / burnT)
                 : 0L;
             eval = new GroundSiteYieldEvaluation
             {
@@ -1081,7 +1080,6 @@ namespace TacSim.UI
                 EstHoldTonnes = estHoldT,
                 EstHoldGrossMinor = estHoldGrossMinor,
                 BurnTonnes = burnT,
-                RoundTripFuelTonnes = rtFuelT,
                 CreditsPerFuelTonne = crPerFuelT
             };
             return true;
@@ -1689,10 +1687,9 @@ namespace TacSim.UI
                     string fuelEffBit = string.Empty;
                     if (siteBurnT > 0 && siteVal.BestBidMinor > 0)
                     {
-                        int rtFuel = siteBurnT * 2;
                         int holdT = siteVal.FreeHoldTonnes > 0 ? siteVal.FreeHoldTonnes : 100;
-                        long crPerFuel = (long)Math.Round(((siteVal.BestBidMinor * Math.Min(holdT, siteVal.BestBidQty)) / 100.0) / rtFuel);
-                        fuelEffBit = $" · ~{crPerFuel:0}cr/fuel t (RT {rtFuel}t)";
+                        long crPerFuel = (long)Math.Round(((siteVal.BestBidMinor * Math.Min(holdT, siteVal.BestBidQty)) / 100.0) / siteBurnT);
+                        fuelEffBit = $" · ~{crPerFuel:0}cr/fuel t (way out {siteBurnT}t)";
                     }
                     sb.AppendLine($"ORE MARKET: <color=#66EECC><b>{MushProtocol.EscapeUnityRichText(siteVal.OreLabel)} {crPerT:0}cr/t @ {MushProtocol.EscapeUnityRichText(siteVal.BestPortLabel)}</b>{MushProtocol.EscapeUnityRichText(freeHoldBit)}{MushProtocol.EscapeUnityRichText(fuelEffBit)}</color>");
                 }

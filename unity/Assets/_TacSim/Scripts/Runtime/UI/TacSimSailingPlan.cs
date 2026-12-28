@@ -88,6 +88,15 @@ namespace TacSim.UI
                 return plan;
             }
             plan.ReadFiled(filed, name, view.Frame["now_utc"]);
+            // Its lines were written at the hour of the answer.
+            long now = view.Frame.Long("now_utc", 0);
+            plan.NextDue = TacSimOwnTime.Said(plan.NextDue, now);
+            foreach (var step in plan.Steps)
+            {
+                step.Head = TacSimOwnTime.Said(step.Head, now);
+                step.Why = TacSimOwnTime.Said(step.Why, now);
+                foreach (var act in step.Acts) act.Names = act.Names == null ? null : TacSimOwnTime.Said(act.Names, now);
+            }
             return plan;
         }
 

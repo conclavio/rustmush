@@ -4993,7 +4993,7 @@ namespace TacSim.Tests
                     ""ic_now"": 74152540800,
                     ""model"": ""ephemeris"",
                     ""rate_permille"": 1000,
-                    ""vantage"": { ""port"": ""ceres"", ""body"": ""ceres"", ""hull"": ""dray"", ""payload_kg"": 42000, ""occupants"": 2 },
+                    ""vantage"": { ""port"": ""ceres"", ""body"": ""ceres"", ""hull"": ""dray"", ""payload_kg"": 42000, ""load"": ""aboard"" },
                     ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
                     ""bodies"": [
                         { ""id"": ""earth"", ""label"": ""Earth"", ""glyph"": ""E"", ""parent"": null, ""r_au"": 1.010, ""lon_deg"": 232.0, ""lat_deg"": 0.0, ""x_au"": -0.62, ""y_au"": -0.80, ""z_au"": 0.0, ""period_days"": 365.25, ""here"": false, ""from_here_au"": 2.412, ""lag_s"": 1203.0 },
@@ -5008,7 +5008,7 @@ namespace TacSim.Tests
                             ""body"": ""mars"",
                             ""legs"": [ { ""from"": ""ceres"", ""to"": ""mars"" } ],
                             ""loaded"": { ""total_s"": 194400, ""burn_t"": 18.4, ""crew_days"": 4.5 },
-                            ""empty"": { ""total_s"": 151200, ""burn_t"": 12.1, ""crew_days"": 3.5 },
+                            ""full"": { ""total_s"": 151200, ""burn_t"": 12.1, ""crew_days"": 3.5 },
                             ""direct"": { ""km"": 221704044, ""total_s"": 180000, ""burn_t"": 17.0 }
                         }
                     ],
@@ -21691,10 +21691,10 @@ namespace TacSim.Tests
                 hud.RefreshTradeTerminal();
                 Assert.AreEqual("[Q] Plan: Freeport Commons", hud.GetQuickActionLabelForTests(0));
                 tradeState.SelectedDestinationPort = "commons";
-                tradeState.Passages.Throttle = 750;
+                tradeState.Passages.Arrive = "+8h";
                 Assert.IsTrue(hud.TriggerQuickActionSlot(0));
-                Assert.AreEqual("+ship/plan commons throttle=750", emitted[emitted.Count - 1]);
-                tradeState.Passages.Throttle = 1000;
+                Assert.AreEqual("+ship/plan commons arrive=+8h", emitted[emitted.Count - 1]);
+                tradeState.Passages.Arrive = null;
                 hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
                 Assert.AreEqual("[Q] Sailing Plan", hud.GetQuickActionLabelForTests(0));
 
@@ -23966,8 +23966,8 @@ namespace TacSim.Tests
         {
             // 1. Pure corridor command & real-time ETA helpers
             Assert.AreEqual("+ship/undock stickney", TacSimTradeAndShipState.FormatCorridorSailCommand("+ship/undock", "stickney"));
-            Assert.AreEqual("+ship/undock stickney via=kirkwood_depot throttle=520",
-                TacSimTradeAndShipState.FormatCorridorSailCommand("+ship/undock", "stickney", "kirkwood_depot", 520));
+            Assert.AreEqual("+ship/undock stickney via=kirkwood_depot arrive=+8h",
+                TacSimTradeAndShipState.FormatCorridorSailCommand("+ship/undock", "stickney", "kirkwood_depot", arrive: "+8h"));
             Assert.AreEqual("~2h 48m real",
                 TacSimTradeAndShipState.FormatRealTransitDuration(241920.0));
             Assert.AreEqual("~3m real",
@@ -23983,7 +23983,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 coord.Hud.OnCommandSubmitted += emitted.Add;
 
-                // 2. The voyage takes 59 t and 5 d of this ship. The chart's 50 t is for an empty hull, and no window here reads it.
+                // 2. The voyage takes 59 t and 5 d of this ship. The chart's 50 t is not what she needs, and no window here reads it.
                 PassageFeed.Need("stickney", 59, 5, 356_451);
                 coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
@@ -23997,7 +23997,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -24031,14 +24031,14 @@ namespace TacSim.Tests
                 coord.Hud.TriggerSailingUndockForTests();
                 CollectionAssert.IsEmpty(emitted);
 
-                // 4. With enough aboard she can, by the way that was picked, at the throttle that was picked
+                // 4. With enough aboard she can, by the way that was picked, with the arrival that was picked
                 PassageFeed.Need("stickney", 15, 2, 356_451);
                 coord.Hud.ToggleSailingViaModeForTests();
                 Assert.AreEqual("Route: Kirkwood Depot", coord.Hud.SailingViaToggleLabelSnapshot);
                 coord.Hud.TriggerSailingUndockForTests();
-                coord.Hud.TriggerSailingThrottleForTests();
+                coord.Hud.TriggerSailingArrivalForTests();
                 coord.Hud.TriggerSailingUndockForTests();
-                CollectionAssert.AreEqual(new[] { "+ship/undock stickney via=kirkwood_depot", "+ship/undock stickney via=kirkwood_depot throttle=750" }, emitted);
+                CollectionAssert.AreEqual(new[] { "+ship/undock stickney via=kirkwood_depot", "+ship/undock stickney via=kirkwood_depot arrive=+6h" }, emitted);
             }
             finally
             {
@@ -24065,7 +24065,7 @@ namespace TacSim.Tests
                 coord.Hud.OnCommandSubmitted += emitted.Add;
 
                 // 1. Live sky.chart says Stickney needs 50t fuel, 5d stores; ship has 20t fuel (needs +30t @ 40cr = 1200cr reserve) and 5d stores.
-                //    Player has 5200.00cr liquid -> reserving 1200cr leaves 4000cr -> loads exactly 20t Metals @ 200cr (Est. +1600cr profit)!
+                //    Player has 5200.00cr liquid -> reserving 1200cr leaves 4000cr -> loads exactly 20t Metals @ 200cr (Est. +1600cr over cost, before fuel)!
                 coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
                     ""chart"": {
@@ -24078,7 +24078,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -24117,7 +24117,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.IsExchangeProfitLoadVisible, "Fuel-safe corridor cargo loader must appear when profitable cargo fits");
                 StringAssert.Contains("[BULLETIN TRADE RUN]", coord.Hud.ExchangeProfitLoadTextSnapshot);
                 StringAssert.Contains("20 Metals", coord.Hud.ExchangeProfitLoadTextSnapshot);
-                StringAssert.Contains("Est. +1600cr profit", coord.Hud.ExchangeProfitLoadTextSnapshot);
+                StringAssert.Contains("Est. +1600cr over cost, before fuel", coord.Hud.ExchangeProfitLoadTextSnapshot);
                 StringAssert.Contains("reserving 1200cr for fuel/stores", coord.Hud.ExchangeProfitLoadTextSnapshot);
                 StringAssert.Contains("LOAD 20 METALS (4000.00cr)", coord.Hud.ExchangeProfitLoadButtonLabelSnapshot);
 
@@ -24293,7 +24293,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -24335,7 +24335,7 @@ namespace TacSim.Tests
                 coord.TradeState.SelectedDestinationPort = "stickney";
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 StringAssert.Contains("CARGO PAYOUT:", coord.Hud.SailingOutputSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~10400cr <color=#AABBCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~10400cr <color=#AABBCC>(cost unknown, before fuel)</color> at Stickney Yards", coord.Hud.SailingOutputSnapshot);
 
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
@@ -24410,7 +24410,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -24583,7 +24583,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -24734,7 +24734,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -24824,7 +24824,7 @@ namespace TacSim.Tests
                 coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
                     ""chart"": {
-                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"", ""load"": ""aboard"" },
                         ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
                         ""bodies"": [
                             { ""id"": ""ceres"", ""label"": ""Ceres"", ""r_au"": 2.77, ""x_au"": 2.77, ""y_au"": 0.0, ""here"": true },
@@ -24836,7 +24836,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -24864,12 +24864,13 @@ namespace TacSim.Tests
 
                 StringAssert.Contains("~4h 08m real", coord.Hud.SolarMap.FirstSidebarRouteLabelSnapshot);
                 StringAssert.Contains("Real transit:", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("~4h 08m real (1 leg · an empty hull takes 50t fuel and 5d stores)", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("at her load now ~4h 08m real, 50t fuel and 5d stores; with a full hold ~4h 08m real, 45t fuel and 5d stores (1 leg)", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("50t at her load now", coord.Hud.SolarMap.FirstSidebarRouteLabelSnapshot);
                 StringAssert.Contains("[FUEL AND PROVISIONS SHORT]", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.Contains("Fuel 20/50 t (30 t short)", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.Contains("Provisions 2/5 d (3 d short)", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.Contains("Cargo payout:", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~10400cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~10400cr <color=#CCCCCC>(cost unknown, before fuel)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
 
                 // 2. Top up fuel (55/50t) & stores (10/5d) -> dossier points at +ship/plan
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -24890,7 +24891,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[READY TO LEAVE] Fuel 55/50 t · Provisions 10/5 d", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.DoesNotContain("SHIP READY", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.DoesNotContain("✓", coord.Hud.SolarMap.PreflightDrawerSnapshot);
-                StringAssert.Contains("~10400cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("~10400cr <color=#CCCCCC>(cost unknown, before fuel)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
             }
             finally
             {
@@ -25023,7 +25024,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -25127,7 +25128,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -25366,7 +25367,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -25471,7 +25472,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -25559,7 +25560,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -25663,7 +25664,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -25773,7 +25774,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -25952,7 +25953,7 @@ namespace TacSim.Tests
                                 ""venue"": ""stickney"",
                                 ""body"": ""phobos"",
                                 ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""full"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
                                 ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
                             }
                         ]
@@ -27722,7 +27723,7 @@ namespace TacSim.Tests
                     ""date"": ""2351-05-13"",
                     ""model"": ""kepler"",
                     ""rate_permille"": 1000,
-                    ""vantage"": { ""port"": ""Ceres Freeport"", ""body"": ""ceres"", ""hull"": ""Dray"", ""payload_kg"": 100000, ""occupants"": 2 },
+                    ""vantage"": { ""port"": ""Ceres Freeport"", ""body"": ""ceres"", ""hull"": ""Dray"", ""payload_kg"": 60000, ""load"": ""aboard"" },
                     ""bodies"": [
                         { ""id"": ""ceres"", ""label"": ""Ceres"", ""glyph"": ""C"", ""r_au"": 2.77, ""lon_deg"": 0, ""lat_deg"": 0, ""here"": true },
                         { ""id"": ""phobos"", ""label"": ""Phobos"", ""glyph"": ""p"", ""r_au"": 1.52, ""lon_deg"": 40, ""lat_deg"": 1, ""here"": false, ""from_here_au"": 0.445, ""lag_s"": 222 }
@@ -27732,7 +27733,7 @@ namespace TacSim.Tests
                             ""to"": ""Stickney Yards"", ""venue"": ""stickney"", ""body"": ""phobos"",
                             ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
                             ""loaded"": { ""total_s"": 252000, ""burn_t"": 54.0, ""crew_days"": 19 },
-                            ""empty"": { ""total_s"": 216000, ""burn_t"": 40.0, ""crew_days"": 15 }
+                            ""full"": { ""total_s"": 288000, ""burn_t"": 61.0, ""crew_days"": 15 }
                         }
                     ],
                     ""window"": [
@@ -27749,7 +27750,15 @@ namespace TacSim.Tests
             string dossier = frame.BuildBodyAndRouteDossier(frame.FindBody("phobos"), frame.Routes[0]);
             StringAssert.Contains("7m 24s RTT", dossier);
             StringAssert.Contains("Async Relay", dossier);
-            StringAssert.Contains("Cargo load delta: +14.0 t burn | +10.0 h", dossier);
+            StringAssert.Contains("At her load now (60 t on Dray): <b>70.0 h</b> | Burn <b>54.0 t</b>", dossier);
+            StringAssert.Contains("With a full hold: <b>80.0 h</b> | Burn <b>61.0 t</b>", dossier);
+            StringAssert.DoesNotContain("mpty", dossier);
+            StringAssert.Contains("LAUNCH WINDOW, WITH A FULL HOLD", dossier);
+            // Without a ship here it is all for a full hold.
+            frame.Vantage.IsAboard = false;
+            dossier = frame.BuildBodyAndRouteDossier(frame.FindBody("phobos"), frame.Routes[0]);
+            StringAssert.Contains("Dray with a full hold: <b>80.0 h</b>", dossier);
+            StringAssert.DoesNotContain("her load", dossier);
             StringAssert.Contains("Save 11.5t fuel in +42d", dossier);
             StringAssert.Contains("Save 7.0h transit in +18d", dossier);
         }

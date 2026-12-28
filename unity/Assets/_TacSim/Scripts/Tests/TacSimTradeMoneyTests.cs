@@ -115,9 +115,9 @@ namespace TacSim.Tests
                 bulletins: $@"""metals"": [{BidAt("stickney", 28000, 40)}], ""volatiles"": [{BidAt("stickney", 20000, 40)}]");
             Assert.IsTrue(trade.TryEstimateDestinationCargoNetPnl("stickney", out var net));
             Assert.AreEqual(3 * 8000L, net.NetPnlMinor);
-            Assert.AreEqual("+240cr net, some cost unknown", net.Label);
+            Assert.AreEqual("+240cr over cost, some cost unknown, before fuel", net.Label);
             net.HasCostBasis = false;
-            Assert.AreEqual("cost unknown", net.Label);
+            Assert.AreEqual("cost unknown, before fuel", net.Label);
         }
 
         [Test]
@@ -182,7 +182,7 @@ namespace TacSim.Tests
             string bids = $"{BidAt("titan", 77000, 1)}, {BidAt("stickney", 51000, 400)}";
             const string ask = @"{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""ceres"", ""best_ask_minor"": 20000, ""best_ask_qty"": 90, ""is_current_port"": true }";
             var lanes = Trade(bulletins: $@"""structural_alloys"": [{ask}, {bids}], ""metal_ore"": [{bids}]");
-            var spread = lanes.ComputeBulletinSpreadMatrix().Single();
+            var spread = TacSimTradeAndShipState.BestRun(lanes.ComputeBulletinSpreadMatrix()).Value;
             Assert.AreEqual(("stickney", 90 * 31000L), (spread.SellPortId, spread.EstLoadProfitMinor));
             var lane = TacSimEconomyParsers.BuildNpcHaulerCompetitionAdvisor(lanes).Rows.Single();
             Assert.AreEqual(("stickney", lane.LotTonnes * 31000L), (lane.DestPortId, lane.LotProfitMinor));

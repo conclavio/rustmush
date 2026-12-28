@@ -491,7 +491,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// Wave I / NT / OD: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs`
-        /// (`buy`, `sell`, `depart` with `at=`/`until=`/`via=`/`throttle=`, `stop`, and `await tv`).
+        /// (`buy`, `sell`, `depart` with `at=`/`until=`/`via=`/`arrive=`, `stop`, and `await tv`).
         /// </summary>
         public static string FormatSailingOrderLegCommand(
             string action,
@@ -506,9 +506,8 @@ namespace TacSim.UI
             int awaitUntilIcHours = 0,
             string departAt = null,
             string departUntil = null,
-            int? throttlePermille = null)
+            string arrive = null)
         {
-            int throttle = throttlePermille ?? MaxDepartThrottlePermille;
             string act = (action ?? string.Empty).Trim().ToLowerInvariant();
             if (act == "stop") return "+ship/order stop";
             if (act == "await" || act == "await_tv")
@@ -527,14 +526,14 @@ namespace TacSim.UI
                 if (string.IsNullOrEmpty(port)) return string.Empty;
                 if (!TryNormalizeDepartAtToken(departAt, out string atTok)) return string.Empty;
                 if (!TryNormalizeDepartUntilToken(departUntil, out string untilTok)) return string.Empty;
-                if (throttle < MinDepartThrottlePermille || throttle > MaxDepartThrottlePermille)
-                    return string.Empty;
+                // A departure of every day has no one hour of arrival.
+                if (atTok.StartsWith("daily", StringComparison.Ordinal) && arrive?.IndexOf(':') > 0) return string.Empty;
                 var dsb = new System.Text.StringBuilder(72);
                 dsb.Append("+ship/order depart ").Append(port);
                 if (!string.IsNullOrEmpty(atTok)) dsb.Append(" at=").Append(atTok);
                 if (!string.IsNullOrEmpty(untilTok)) dsb.Append(" until=").Append(untilTok);
                 if (!string.IsNullOrEmpty(via)) dsb.Append(" via=").Append(via);
-                if (throttle < MaxDepartThrottlePermille) dsb.Append(" throttle=").Append(throttle);
+                if (!string.IsNullOrEmpty(arrive)) dsb.Append(" arrive=").Append(arrive);
                 return dsb.ToString();
             }
             if (act != "buy" && act != "sell") return string.Empty;
@@ -2023,7 +2022,8 @@ namespace TacSim.UI
             return (string.Empty, isOuter ? "moderate" : "low", isOuter ? "long-haul outer corridor" : "standard transit");
         }
 
-        public static List<CorridorTradeOpportunity> RankCorridorTradeOpportunities(TacSimTradeAndShipState trade, int maxRows = 6)
+        /// <summary>The runs from here that pay: the best <paramref name="maxGoods"/> goods, each with all its buyers, the nearest first.</summary>
+        public static List<CorridorTradeOpportunity> RankCorridorTradeOpportunities(TacSimTradeAndShipState trade, int maxGoods = 6)
         {
             var opps = new List<CorridorTradeOpportunity>();
             if (trade == null || trade.Listings == null || trade.Listings.Count == 0 || trade.BulletinByGood == null)
@@ -2090,9 +2090,7 @@ namespace TacSim.UI
                 int cmp = b.TripProfitMinor.CompareTo(a.TripProfitMinor);
                 return cmp != 0 ? cmp : b.RoiPct.CompareTo(a.RoiPct);
             });
-            int limit = Math.Max(1, maxRows);
-            if (opps.Count > limit) opps.RemoveRange(limit, opps.Count - limit);
-            return opps;
+            return TacSimTradeAndShipState.ListByGood(opps, opp => opp.GoodId, opp => trade.FlightOrder(originHub, opp.DestPortId), Math.Max(1, maxGoods));
         }
 
         // ── Wave OR: Multi-Stage Ore Haul Refining Pipeline & Shipyard/Refit BOM Procurement Planner ──
@@ -2675,6 +2673,7 @@ namespace TacSim.UI
             foreach (var kv in bestOutboundByDest)
             {
                 string destHub = kv.Key;
+                if (!Ref.HasRoute(originHub, destHub) || !Ref.HasRoute(destHub, originHub)) continue;
                 string destName = kv.Value.DestPortName;
                 var outLeg = kv.Value.Leg;
                 long? destCashMinor = creditsMinor + outLeg.LegGrossProfitMinor;
@@ -4147,6 +4146,7 @@ namespace TacSim.UI
             for (int bi = 0; bi < remoteHubs.Count; bi++)
             {
                 string portB = remoteHubs[bi];
+                if (!Ref.HasRoute(originHub, portB)) continue;
                 string portBName = portNames[portB];
                 var leg1 = PickBestTriangleLeg(
                     originHub, originPortName, portB, portBName,
@@ -4157,6 +4157,7 @@ namespace TacSim.UI
                 {
                     if (ci == bi) continue;
                     string portC = remoteHubs[ci];
+                    if (!Ref.HasRoute(portB, portC) || !Ref.HasRoute(portC, originHub)) continue;
                     string portCName = portNames[portC];
 
                     long? cashAfter1 = creditsMinor + leg1.LegGrossProfitMinor;
