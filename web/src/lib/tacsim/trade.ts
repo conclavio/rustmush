@@ -1356,16 +1356,15 @@ export type OrbitalFlipBurnPhase = "departing" | "accel" | "coast" | "flip" | "b
 export interface OrbitalFlipBurnTelemetry {
   phase: OrbitalFlipBurnPhase;
   label: string;
-  shortTag: string;
   /** Ship exterior yaw in degrees (0 = nose prograde, 180 = nose retrograde for braking burn). */
   yawDeg: number;
   /** Fusion drive plume intensity multiplier (throttled down through the 50% turnover flip). */
   plumeScale: number;
 }
 
-const ACCEL = { phase: "accel", label: "Accel burn", shortTag: "ACCEL BURN", yawDeg: 0, plumeScale: 0.96 } as const;
-const BRAKE = { phase: "brake", label: "Braking burn", shortTag: "BRAKING BURN", yawDeg: 180, plumeScale: 1.04 } as const;
-const APPROACH = { phase: "approach", label: "Final approach", shortTag: "FINAL APPROACH", yawDeg: 180, plumeScale: 0.58 } as const;
+const ACCEL = { phase: "accel", label: "Accel burn", yawDeg: 0, plumeScale: 0.96 } as const;
+const BRAKE = { phase: "brake", label: "Braking burn", yawDeg: 180, plumeScale: 1.04 } as const;
+const APPROACH = { phase: "approach", label: "Final approach", yawDeg: 180, plumeScale: 0.58 } as const;
 
 /** How far she has turned at `t` of the turn, in degrees. */
 const turnedDeg = (t: number): number => Math.round(t * t * (3 - 2 * t) * 180 * 10) / 10;
@@ -1374,7 +1373,6 @@ const turnedDeg = (t: number): number => Math.round(t * t * (3 - 2 * t) * 180 * 
 const flipAt = (t: number): OrbitalFlipBurnTelemetry => ({
   phase: "flip",
   label: "Flip turnover",
-  shortTag: "FLIP TURNOVER",
   yawDeg: turnedDeg(t),
   // Dip fusion plume cleanly at exact 50% midpoint turnover (t = 0.5).
   plumeScale: 0.2 + Math.abs(t - 0.5) * 2 * 0.65,
@@ -1387,7 +1385,7 @@ function phaseOfPlan(phases: readonly FlightPhase[], progress01: number): Orbita
   const { kind, untilIcSecs } = phases[index]!;
   if (kind === "coast") {
     const done = (at - startOf(index)) / (untilIcSecs - startOf(index));
-    return { phase: "coast", label: "Coast", shortTag: "COAST", yawDeg: turnedDeg(Math.max(0, done - 0.9) * 10), plumeScale: 0 };
+    return { phase: "coast", label: "Coast", yawDeg: turnedDeg(Math.max(0, done - 0.9) * 10), plumeScale: 0 };
   }
   /** Where `at` lies in the turn about the end of the burn `burn`: 6% of its leg, and outside 0 to 1 when she does not turn. */
   const turn = (burn: number): number => {
@@ -1420,7 +1418,6 @@ export function classifyFlipBurnPhase(
     return {
       phase: "departing",
       label: "Clearing station",
-      shortTag: "Clearing berth".toUpperCase(),
       yawDeg: 0,
       plumeScale: 1.28,
     };
