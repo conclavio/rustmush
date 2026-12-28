@@ -73,6 +73,7 @@ use crate::port::passage::{
     PlanError, RoutePolicy, Spend, choose_route, choose_route_aimed, flip_profile, motion_at,
     payload_kg, phases, route_landing_floor,
 };
+use crate::port::price::{CachedSky, cached_sky};
 use crate::port::readiness::report_ports;
 use crate::port::ship::{
     self, Berth, HullView, SHIP_CLEARED, SHIP_UNDER_WAY, STATUS_CLEARED, STATUS_UNDER_WAY,
@@ -1640,6 +1641,14 @@ fn no_route(here: &str, dests: &[Destination]) -> String {
         .replace("{list}", &list.join(", "))
 }
 
+/// Everybody aboard, and `captain`, who counts as aboard while they plan ashore. Seated operators are
+/// counted by the same current containment.
+pub(crate) fn souls_with(w: &World, view: &HullView<'_>, captain: ObjId) -> u32 {
+    view.airlock()
+        .map_or(0, |airlock| occupants(w, airlock))
+        .saturating_add(u32::from(!aboard(w, view.hull(), captain)))
+}
+
 /// The persons `Interior`-placed in `airlock` (lead ruling L12).
 pub(crate) fn occupants(w: &World, airlock: ObjId) -> u32 {
     u32::try_from(souls_aboard(w, airlock).len()).unwrap_or(u32::MAX)
@@ -1816,6 +1825,31 @@ pub(crate) fn carried_of_with(
     })
     .map_err(|e| e.to_string())?;
     Ok((rigs, kg))
+}
+
+/// **The basis of a passage of a `unit` with nothing aboard but `hold_kg` of cargo and one soul** (doc 54
+/// unit DP.1): no ship is read. `None` for a unit that flies nowhere.
+pub(crate) fn basis_of_unit(w: &World, unit: &CanonicalId, hold_kg: u64) -> Option<Basis> {
+    let store = w.module_state::<TacsimStore>()?;
+    let (digest, spec) = hull_spec_of(store.definitions(), store.goods()?, unit).ok()?;
+    let (pack, _) = report_ports(store, w);
+    Some(Basis {
+        version: pack?.manifest().version(),
+        digest,
+        payload: hold_kg.checked_add(u64::from(spec.allowance_kg))?,
+        spec,
+        vault: VaultId(0),
+        occupants: 1,
+        carried: Vec::new(),
+        tank: 0,
+        held: 0,
+        locker: 0,
+        depart_ic: w.world_ic_now().at,
+        policy: RoutePolicy::default(),
+        via: None,
+        asked: None,
+        is_queued: false,
+    })
 }
 
 /// Read the basis of a passage for `view`'s hull, `occupants` souls aboard.
@@ -2111,19 +2145,30 @@ pub(crate) fn lane_pack(w: &World, version: u32) -> Result<&crate::pack::RulesPa
 pub(crate) fn lane_sky_of(
     w: &World,
     version: u32,
-) -> Result<(Sky, &crate::pack::RulesPack), PlanError> {
+) -> Result<(LaneSky, &crate::pack::RulesPack), PlanError> {
     let pack = lane_pack(w, version)?;
     Ok((lane_sky(w, pack)?, pack))
 }
 
+/// The lane's sky, which every reader shares ([`cached_sky`]).
+pub(crate) struct LaneSky(CachedSky);
+
+impl std::ops::Deref for LaneSky {
+    type Target = Sky;
+
+    fn deref(&self) -> &Sky {
+        &self.0.0
+    }
+}
+
 /// The sky over `pack` under this world's ephemeris.
-fn lane_sky(w: &World, pack: &crate::pack::RulesPack) -> Result<Sky, PlanError> {
+fn lane_sky(w: &World, pack: &crate::pack::RulesPack) -> Result<LaneSky, PlanError> {
     let store = w
         .module_state::<TacsimStore>()
         .ok_or_else(|| PlanError::Unreadable {
             what: "the layer's state".to_owned(),
         })?;
-    Ok(Sky::from_pack(pack, &store.config().time.ephemeris))
+    Ok(LaneSky(cached_sky(pack, &store.config().time.ephemeris)))
 }
 
 // ---- doc 20 cut SM.2: sites --------------------------------------------------------
@@ -2703,12 +2748,7 @@ pub(crate) fn plan_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             }
             None => dests.iter().collect(),
         };
-        // Include the captain planning ashore in addition to any crew already
-        // aboard. Seated operators are counted by the same current containment.
-        let souls = view
-            .airlock()
-            .map_or(0, |airlock| occupants(w, airlock))
-            .saturating_add(u32::from(!aboard(w, view.hull(), actor)));
+        let souls = souls_with(w, &view, actor);
         let basis = match basis(ctx, &view, souls) {
             Ok(basis) => apply_options(w, basis, &options, None),
             Err(error) => {
@@ -3153,65 +3193,131 @@ pub(crate) fn arrival_that_fits(
     if fits || soonest.legs.iter().all(|leg| leg.dist_km == 0) {
         return None;
     }
+    let planned = |lane: (&Sky, &crate::pack::RulesPack), b: &Basis| plan_on_sky(lane, b, routes);
+    let tank = pools_held(goods, readings).0;
+    let is_full =
+        !on_pad && is_over_the_tank(&leaving(w, &bare, readings, planned, None), tank).ok()?;
+    if !is_full {
+        let fuel_t = basis.free_tank();
+        return Some(Fit {
+            fuel_t,
+            is_full,
+            plan: plan_on_sky((&sky, pack), &limited(&bare, fuel_t), routes),
+        });
+    }
+    let plan = match on_full_tank(w, goods, &bare, readings, &planned) {
+        Ok(targets) => Ok(targets?.plan),
+        Err(FillError::Plan(error)) => Err(error),
+        Err(_) => return None,
+    };
+    Some(Fit {
+        fuel_t: tank.saturating_sub(basis.held),
+        is_full,
+        plan,
+    })
+}
+
+/// The most fuel, in tonnes, and the most stores, in crew-days, that a ship of these compartments holds.
+fn pools_held(goods: &crate::definitions::GoodsTable, readings: &[gauges::Reading]) -> (u64, u64) {
     let holds = |kind| {
         consumable_good(goods, kind).map_or(0, |good| {
             crate::port::executor::limit_of(goods, readings, &good)
         })
     };
-    let (tank, locker) = (holds(Consumable::Propellant), holds(Consumable::Provisions));
-    let planned = |lane: (&Sky, &crate::pack::RulesPack), b: &Basis| plan_on_sky(lane, b, routes);
-    let is_full = !on_pad
-        && match leaving(w, &bare, readings, planned, None) {
-            Ok(needs) => needs.is_some_and(|needs| needs.tank > tank),
-            Err(FillError::Plan(PlanError::Overloaded { .. }) | FillError::NoFixedPoint) => true,
-            Err(_) => return None,
-        };
-    let limited = |fuel_t: u64| Basis {
+    (holds(Consumable::Propellant), holds(Consumable::Provisions))
+}
+
+/// Whether what [`leaving`] found takes more fuel than a full `tank`, or the other reason why nothing
+/// was found.
+fn is_over_the_tank(
+    needs: &Result<Option<FillTargets>, FillError>,
+    tank: u64,
+) -> Result<bool, &FillError> {
+    match needs {
+        Ok(needs) => Ok(needs.as_ref().is_some_and(|needs| needs.tank > tank)),
+        Err(FillError::Plan(PlanError::Overloaded { .. }) | FillError::NoFixedPoint) => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+/// The soonest arrival on `fuel_t`, for the rest as `bare`.
+fn limited(bare: &Basis, fuel_t: u64) -> Basis {
+    Basis {
         asked: Some(AskedPassage {
             arrive_ic: None,
             fuel_t: Some(fuel_t),
         }),
         is_queued: true,
         ..bare.clone()
-    };
-    if !is_full {
-        let fuel_t = basis.free_tank();
-        return Some(Fit {
-            fuel_t,
-            is_full,
-            plan: plan_on_sky((&sky, pack), &limited(fuel_t), routes),
-        });
     }
-    let fuel_t = tank.saturating_sub(basis.held);
-    // The weight is that of the fuel bought for it, and what she may spend is all that she can hold.
+}
+
+/// **The soonest arrival on a full tank**: the weight is that of the fuel bought for it, and what she may
+/// spend is all that she can hold.
+fn on_full_tank(
+    w: &World,
+    goods: &crate::definitions::GoodsTable,
+    bare: &Basis,
+    readings: &[gauges::Reading],
+    plan: &Planned<'_>,
+) -> Result<Option<FillTargets>, FillError> {
+    let (tank, locker) = pools_held(goods, readings);
     let on_full = |lane: (&Sky, &crate::pack::RulesPack), b: &Basis| {
         let filled = Basis {
             tank,
             locker,
             ..b.clone()
         };
-        plan_on_sky(lane, &filled, routes)
+        plan(lane, &filled)
     };
-    let plan = match leaving(w, &limited(fuel_t), readings, on_full, None) {
-        Ok(targets) => Ok(targets?.plan),
-        Err(FillError::Plan(error)) => Err(error),
-        Err(_) => return None,
-    };
-    Some(Fit {
-        fuel_t,
-        is_full,
-        plan,
-    })
+    let fuel_t = tank.saturating_sub(bare.held);
+    leaving(w, &limited(bare, fuel_t), readings, on_full, None)
+}
+
+/// **The soonest arrival that she can fly at this load** (doc 54 unit DP.1): [`passage_leaving`], or on a
+/// full tank where the soonest takes more than that. For a mining `site` the leg home is held back, and it
+/// is [`passage_leaving`]'s.
+///
+/// # Errors
+///
+/// The planner's.
+pub(crate) fn soonest_flyable(
+    w: &World,
+    basis: &Basis,
+    readings: &[gauges::Reading],
+    plan: &Planned<'_>,
+    site: Option<(&PortDef, &CanonicalId)>,
+) -> Result<Leaving, PlanError> {
+    if let Some(goods) = w.module_state::<TacsimStore>().and_then(TacsimStore::goods)
+        && site.is_none()
+    {
+        let needs = leaving(w, basis, readings, plan, None);
+        match is_over_the_tank(&needs, pools_held(goods, readings).0) {
+            Ok(false) => {
+                if let Ok(Some(needs)) = needs {
+                    return Ok(needs.into());
+                }
+            }
+            Ok(true) => match on_full_tank(w, goods, basis, readings, plan) {
+                Ok(Some(needs)) => return Ok(needs.into()),
+                Err(FillError::Plan(error)) => return Err(error),
+                Ok(None) | Err(_) => {}
+            },
+            Err(_) => {}
+        }
+    }
+    passage_leaving(w, basis, readings, plan, site)
 }
 
 /// The arrivals that a captain is offered besides the soonest, in real hours after she leaves.
 const LATER_HOURS: [u32; 4] = [4, 6, 8, 10];
 
 /// The planner of one destination, over a sky and lane that the caller built.
-type Planned<'a> =
+pub(crate) type Planned<'a> =
     dyn Fn((&Sky, &crate::pack::RulesPack), &Basis) -> Result<PassagePlan, PlanError> + 'a;
 
 /// A passage at the weight that she leaves with, and what must be aboard for it.
+#[derive(Clone)]
 pub(crate) struct Leaving {
     pub(crate) plan: PassagePlan,
     /// The fuel for it, a site's leg home and what is held for a haul, tonnes, or what is aboard where
@@ -3219,6 +3325,19 @@ pub(crate) struct Leaving {
     pub(crate) tank: u64,
     /// The stores for it, the same, crew-days.
     pub(crate) locker: u64,
+    /// All that she carries then, kilograms.
+    pub(crate) payload_kg: u64,
+}
+
+impl From<FillTargets> for Leaving {
+    fn from(needs: FillTargets) -> Self {
+        Leaving {
+            tank: needs.tank,
+            locker: needs.locker,
+            payload_kg: needs.payload_kg,
+            plan: needs.plan,
+        }
+    }
 }
 
 /// [`leaving`], or the passage as she is loaded where the fuel for it cannot be worked out: where she
@@ -3235,13 +3354,7 @@ pub(crate) fn passage_leaving(
     site: Option<(&PortDef, &CanonicalId)>,
 ) -> Result<Leaving, PlanError> {
     match leaving(w, basis, readings, plan, site) {
-        Ok(Some(needs)) => {
-            return Ok(Leaving {
-                tank: needs.tank,
-                locker: needs.locker,
-                plan: needs.plan,
-            });
-        }
+        Ok(Some(needs)) => return Ok(needs.into()),
         Err(FillError::Plan(error)) if error.is_of_what_was_asked() => return Err(error),
         Ok(None) | Err(_) => {}
     }
@@ -3260,6 +3373,7 @@ pub(crate) fn passage_leaving(
         locker: basis
             .locker
             .max(u64::from(plan.crew_days).saturating_add(home.1)),
+        payload_kg: basis.payload,
         plan,
     })
 }
@@ -3485,7 +3599,7 @@ pub(crate) fn throttle_fit(
     // The latched lane and its sky, built once for every reading below (SM2-FX-2: a
     // reading used to rebuild the sky twice, once for the passage and once for the reserve).
     let (sky, pack) = lane_sky_of(w, basis.version).ok()?;
-    let lane = (&sky, pack);
+    let lane: (&Sky, &crate::pack::RulesPack) = (&sky, pack);
     // One reading at `throttle`, `offset` IC days on: the passage out and the leg home it holds back — none when the passage out alone overruns the tank (the sum
     // does then too, and the reserve's plans are spared). `whole` spares nothing, for a reading
     // whose figures are printed though it does not fit.

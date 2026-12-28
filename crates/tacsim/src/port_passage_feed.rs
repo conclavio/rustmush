@@ -273,11 +273,7 @@ impl<'a> Voyage<'a> {
     /// The ship at the load that she has. A captain ashore counts as aboard, as for `+ship/plan`.
     fn basis(&self) -> Result<Basis, String> {
         let (w, hull) = (self.world(), self.view.hull());
-        let souls = self
-            .view
-            .airlock()
-            .map_or(0, |airlock| voyage::occupants(w, airlock))
-            .saturating_add(u32::from(!voyage::aboard(w, hull, self.actor)));
+        let souls = voyage::souls_with(w, self.view, self.actor);
         match voyage::basis(self.ctx, self.view, souls) {
             Ok(basis) => Ok(voyage::apply_options(w, basis, &self.options, None)),
             Err(error) => {

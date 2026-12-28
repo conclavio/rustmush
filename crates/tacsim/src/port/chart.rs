@@ -5,45 +5,50 @@
 //! - **`+chart`**: the lane's bodies at this instant — heliocentric distance,
 //!   ecliptic longitude and latitude, the distance from the port you stand at
 //!   (or your hull is docked at) and the light lag — then, for each port this
-//!   one clears for, the passage **now** at your hull's load and empty, and the
-//!   direct chord's passage beside the listed route (the depot's detour, in
-//!   hours and tonnes).
+//!   one clears for, the passage **now** at your hull's load and with a full
+//!   hold, and the direct chord's passage beside the listed route (the depot's
+//!   detour, in hours and tonnes).
 //! - **`+chart <port>`**: the **window** — the planner run once per IC day over
-//!   the next IC year ([`WINDOW_DAYS`] evaluations, pure): the fastest day, the
-//!   cheapest day and the worst, each against now, so a captain reads when a
-//!   rotation is worth the fuel and when it is not (the owner's ask).
+//!   the next IC year ([`WINDOW_DAYS`] evaluations, pure), for your hull with a
+//!   full hold: the fastest day, the cheapest day and the worst, each against
+//!   now, so a captain reads when a rotation is worth the fuel and when it is
+//!   not (the owner's ask).
 //! - **`+chart/body <id>`**: one body's row and the osculating elements it moves
 //!   on.
 //!
-//! Without a charter the Dray of the port's programme is planned empty, so a
-//! walker on the concourse reads the same sky a captain does. Figures are the
+//! Without a ship here, or when hers cannot be read, a Dray is
+//! planned with a full hold, so a walker on the concourse reads the
+//! same sky a captain does. Every passage is for the weight that she leaves with,
+//! and none takes more than a full tank (doc 54 unit DP.1). Figures are the
 //! planner's and the sky's; none is authored here.
 
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
 
 use mush_core::{CanonicalId, CmdError, Ctx, DefinitionDigest, ObjId, World};
+use mush_inventory::record::EndpointRef;
 
 use crate::ephemeris::AU_KM;
 use crate::kepler::ElementRow;
 use crate::pack::{PackEntry, RulesPack};
-use crate::port::burn::{HullSpec, hull_spec_of};
+use crate::port::capacity::{self, Compartment};
 use crate::port::commission::design_label;
 use crate::port::coop::{helm_of, port_name};
 use crate::port::def::PortDef;
+use crate::port::gauges::Reading;
 use crate::port::passage::{
-    HullDrive, PassagePlan, PlanError, choose_route, choose_route_with_rev, leg_distance_km,
-    leg_seconds, passage_burn,
+    HullDrive, PassagePlan, PlanError, choose_route_with_rev, leg_distance_km, leg_seconds,
+    passage_burn,
 };
 use crate::port::price::{
     CachedSky, Reach, cached_sky, emergency_readings_with_sky, premium_permille, priced,
     reach_for_with_sky, reach_ratio_permille,
 };
 use crate::port::readiness::report_ports;
-use crate::port::ship::{Berth, berth_of, hull_view};
+use crate::port::ship::{Berth, berth_of, hull_view, readings_by};
 use crate::port::voyage::{
-    Basis, Destination, PassageOptions, basis_with, destinations, match_destination, occupants,
-    real_span,
+    Basis, Destination, Leaving, basis_of_unit, basis_with, charge_stay, destinations,
+    match_destination, plan_on_sky, real_span, site_port, soonest_flyable, souls_with,
 };
 use crate::services::haul;
 use crate::sky::{Sky, epoch_date};
@@ -52,10 +57,10 @@ use crate::store::TacsimStore;
 /// The verb.
 pub const CHART_VERB: &str = "+chart";
 /// Its help.
-pub const CHART_HELP: &str = "+chart                  the sky now, from the port where your ship is docked, else the port you stand at: every lane body's                    distance, longitude and latitude, how far it is from here and the light lag;                    then each port this one clears for, planned now at your hull's load and empty,                    and what the direct chord would cost beside the listed route.
-                   +chart <port>           the window: the passage to that port planned on every                    IC day of the next year — the fastest day, the cheapest and the worst, against                    now. A season that is not worth the fuel is a season to wait out.
+pub const CHART_HELP: &str = "+chart                  the sky now, from the port where your ship is docked, else the port you stand at: every lane body's                    distance, longitude and latitude, how far it is from here and the light lag;                    then each port this one clears for, planned now at your hull's load and with a full hold,                    and what the direct chord would cost beside the listed route.
+                   +chart <port>           the window: the passage to that port, with a full hold, planned on every                    IC day of the next year — the fastest day, the cheapest and the worst, against                    now. A season that is not worth the fuel is a season to wait out.
                    +chart/body <body>      one body's row and the elements it moves on.
-                   Without a charter the port's Dray is planned empty. Nothing is written.
+                   Without a ship of yours docked, a Dray is planned with a full hold. Nothing is written.
 +chart/map              the sky as a flat map: the Sun, every orbit, the bodies by letter,                    the listed routes dotted, you at @ — the TUI's chart pane for a line player.
 +chart/ground [<body>]  the Registry's survey of a body: its sites by letter, each with the survey's words, its tenure, the passage now and your own best reading.
 +chart/ground map [<body>] [<family>]  the survey as a map: the body flat, 56 by 28, one family's wash, the port and the sites by letter.";
@@ -168,7 +173,6 @@ struct WindowCacheKey {
     drive: HullDrive,
     dry_kg: u64,
     payload_kg: u64,
-    occupants: u32,
     ic_bucket: i64,
 }
 
@@ -176,6 +180,14 @@ type WindowCacheEntry = (WindowCacheKey, Option<WindowSummary>);
 
 static WINDOW_CACHE: LazyLock<Mutex<Vec<WindowCacheEntry>>> =
     LazyLock::new(|| Mutex::new(Vec::new()));
+
+fn window_day(offset: i64, plan: &PassagePlan) -> WindowDay {
+    WindowDay {
+        offset,
+        total_s: plan.total_s,
+        burn_t: plan.burn_t,
+    }
+}
 
 pub(crate) fn summarize_window_days(days: &[WindowDay]) -> Option<WindowSummary> {
     let fastest = *days.iter().min_by_key(|d| (d.total_s, d.offset))?;
@@ -196,20 +208,22 @@ pub(crate) fn summarize_window_days(days: &[WindowDay]) -> Option<WindowSummary>
     })
 }
 
-/// Cached `0..=WINDOW_DAYS` window summary for `(v, dest)` at `now` (`P2-TSW-19`): `today` is
-/// computed live at exact `now`, while the `1..=WINDOW_DAYS` future sweep is cached per
-/// quantized `(pack, ephemeris, route_pair, hull_drive, payload, occupants, ic_hour_bucket)`.
+/// Cached `0..=WINDOW_DAYS` window summary for `(v, dest)` at `now` (`P2-TSW-19`), for the hull with a
+/// full hold (doc 54 unit DP.1): `today` is computed live at exact `now`, while the `1..=WINDOW_DAYS`
+/// future sweep is cached per quantized `(pack, ephemeris, route_pair, hull, ic_hour_bucket)`, so
+/// captains of one kind of hull share it.
+///
+/// The sweep weighs the hull with her hold full and her tank empty: her weight hardly moves the days that
+/// are fastest, cheapest and worst. The figures of those three are then planned with the
+/// fuel for each.
 pub(crate) fn cached_window_summary(
+    w: &World,
     v: &Vantage<'_>,
     dest: &Destination,
     now: i64,
     today: &PassagePlan,
 ) -> Option<WindowSummary> {
-    let today_day = WindowDay {
-        offset: 0,
-        total_s: today.total_s,
-        burn_t: today.burn_t,
-    };
+    let today_day = window_day(0, today);
     let rate = v.sky().ephemeris().rate_permille();
     if rate == 0 {
         return Some(WindowSummary {
@@ -227,10 +241,9 @@ pub(crate) fn cached_window_summary(
         from_venue: v.def.venue.clone(),
         dest_venue: dest.venue.clone(),
         routes: dest.routes.clone(),
-        drive: v.spec.drive.clone(),
-        dry_kg: v.spec.dry_kg,
-        payload_kg: v.payload_kg,
-        occupants: v.occupants,
+        drive: v.full.basis.spec.drive.clone(),
+        dry_kg: v.full.basis.spec.dry_kg,
+        payload_kg: v.full.basis.payload,
         ic_bucket,
     };
     let future = {
@@ -245,15 +258,21 @@ pub(crate) fn cached_window_summary(
             let mut days = Vec::with_capacity(usize::try_from(WINDOW_DAYS).unwrap_or(0));
             for offset in 1..=WINDOW_DAYS {
                 let depart = anchor.saturating_add(offset.saturating_mul(DAY));
-                if let Ok(plan) = plan_at(v, dest, v.payload_kg, depart) {
-                    days.push(WindowDay {
-                        offset,
-                        total_s: plan.total_s,
-                        burn_t: plan.burn_t,
-                    });
+                if let Ok(plan) = plan_at(v, dest, &v.full.basis, depart) {
+                    days.push(window_day(offset, &plan));
                 }
             }
-            let computed = summarize_window_days(&days);
+            let computed = summarize_window_days(&days).and_then(|picked| {
+                let laden = [picked.fastest, picked.cheapest, picked.worst]
+                    .iter()
+                    .filter_map(|day| {
+                        let depart = anchor.saturating_add(day.offset.saturating_mul(DAY));
+                        let leaving = v.full.leaving(w, v, dest, depart).ok()?;
+                        Some(window_day(day.offset, &leaving.plan))
+                    })
+                    .collect::<Vec<_>>();
+                summarize_window_days(&laden)
+            });
             let mut cache = WINDOW_CACHE
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -287,27 +306,87 @@ pub const CHART_NO_ROUTE: &str =
 /// `+chart/body` named no body: `{list}`.
 pub const CHART_NO_BODY: &str = "No lane body is called that; the sky holds {list}.";
 
+/// **One load that the chart plans with** (doc 54 unit DP.1).
+pub(crate) struct Load {
+    /// The ship, for the reader's own; none for a full hold, which reads no ship.
+    ship: Option<ObjId>,
+    pub(crate) basis: Basis,
+    readings: Vec<Reading>,
+}
+
+impl Load {
+    /// The soonest passage to `dest` that she can fly at `depart_ic`, at the weight that she leaves
+    /// with. For the reader's own ship it is that of `port.passage`, so it has the leg home from a
+    /// mining site and the crew-days of a stay on a pad.
+    ///
+    /// # Errors
+    ///
+    /// The planner's.
+    pub(crate) fn leaving(
+        &self,
+        w: &World,
+        v: &Vantage<'_>,
+        dest: &Destination,
+        depart_ic: i64,
+    ) -> Result<Leaving, PlanError> {
+        let basis = Basis {
+            depart_ic,
+            ..self.basis.clone()
+        };
+        let plan = |_: (&Sky, &RulesPack), basis: &Basis| {
+            let mut plan = plan_at(v, dest, basis, basis.depart_ic)?;
+            if let Some(hull) = self.ship
+                && let Berth::Docked { def, map } = berth_of(w, hull)
+            {
+                charge_stay(w, hull, (def, map), basis, &mut plan)?;
+            }
+            Ok(plan)
+        };
+        let site = self.ship.and_then(|_| site_port(w, &dest.venue));
+        let site = site.map(|(_, site)| (site, &v.def.venue));
+        soonest_flyable(w, &basis, &self.readings, &plan, site)
+    }
+}
+
 /// Where the chart is read from and what it plans with.
 pub(crate) struct Vantage<'w> {
     /// The port stood at or docked at.
     pub(crate) def: &'w PortDef,
     /// Its body.
     pub(crate) body: CanonicalId,
-    /// The hull planned: the actor's charter, or the port's Dray.
-    pub(crate) spec: HullSpec,
-    /// Its name for the lines.
+    /// The reader's own ship, docked here, at the load that she has; none when she is not, or cannot be
+    /// read.
+    pub(crate) aboard: Option<Load>,
+    /// A hull of the same kind, else a Dray, with a full hold and one soul, and nothing in the
+    /// tank or the locker.
+    pub(crate) full: Load,
+    /// The full hold, tonnes.
+    pub(crate) hold_t: u64,
+    /// The name of the ship, else [`Vantage::kind`].
     pub(crate) hull: String,
-    /// The payload planned, kilograms.
-    pub(crate) payload_kg: u64,
-    /// Souls aboard.
-    pub(crate) occupants: u32,
+    /// The design of the full hull.
+    pub(crate) kind: String,
     /// The lane pack.
     pub(crate) pack: &'w RulesPack,
     /// Cached sky and precomputed revision digest (`P2-TSW-19`).
     pub(crate) sky_entry: CachedSky,
-    /// **Planned at the hull's load** (doc 20 cut SM.9; decision D5): `true` for the actor's
-    /// docked charter at its load, `false` for a port's programme hull planned empty.
-    pub(crate) loaded: bool,
+}
+
+/// The passages to one destination, as the chart has them now.
+pub(crate) struct Flights<'d> {
+    pub(crate) dest: &'d Destination,
+    /// Its port entry.
+    entry: &'d CanonicalId,
+    pub(crate) port: &'d PortDef,
+    /// Its body.
+    pub(crate) body: CanonicalId,
+    /// At the load of the reader's own ship, else with a full hold.
+    pub(crate) now: Result<Leaving, PlanError>,
+    /// With a full hold.
+    pub(crate) full: Result<Leaving, PlanError>,
+    /// The direct chord at the weight of `now`: kilometers, seconds and tonnes. None on the vantage's own
+    /// body (doc 20 cut SM.2), and none beside a passage that the tank is too small to fly at once.
+    pub(crate) direct: Option<(u64, u32, u64)>,
 }
 
 impl Vantage<'_> {
@@ -321,6 +400,54 @@ impl Vantage<'_> {
     #[must_use]
     pub(crate) fn sky_rev(&self) -> Option<&DefinitionDigest> {
         self.sky_entry.1.as_ref()
+    }
+
+    /// The load of the passages now: the reader's own ship's, else a full hold.
+    pub(crate) fn load(&self) -> &Load {
+        self.aboard.as_ref().unwrap_or(&self.full)
+    }
+
+    /// The passages at `now` to each of `dests` whose port the lane places on a body.
+    pub(crate) fn flights<'d>(
+        &'d self,
+        w: &World,
+        dests: &'d [Destination],
+        now: i64,
+    ) -> Vec<Flights<'d>> {
+        let flights = |dest: &'d Destination| {
+            let (entry, port) = self
+                .pack
+                .entries()
+                .iter()
+                .find_map(|(id, entry)| match entry {
+                    PackEntry::Port(port) if port.venue == dest.venue => Some((id, port)),
+                    _ => None,
+                })?;
+            let body = body_of(self.pack, &port.location)?;
+            let full = self.full.leaving(w, self, dest, now);
+            let own = self
+                .aboard
+                .as_ref()
+                .map(|load| load.leaving(w, self, dest, now));
+            let now_at = own.unwrap_or_else(|| full.clone());
+            let bare = now_at
+                .as_ref()
+                .ok()
+                .filter(|leaving| leaving.plan.asked.is_none());
+            let direct = bare
+                .filter(|_| body != self.body)
+                .and_then(|leaving| direct_at(self, &body, leaving.payload_kg, now));
+            Some(Flights {
+                dest,
+                entry,
+                port,
+                body,
+                now: now_at,
+                full,
+                direct,
+            })
+        };
+        dests.iter().filter_map(flights).collect()
     }
 }
 
@@ -353,62 +480,76 @@ pub(crate) fn lag_text(secs: u64) -> String {
     format!("{}m {:02}s light", secs / 60, secs % 60)
 }
 
-/// **The vantage** (see the module doc): the actor's docked charter and its
-/// load, else the port whose room the actor stands in (the first lane port when
-/// the actor is nowhere the lane knows is refused), planned with the programme's
-/// Dray empty.
+/// **The vantage** (see the module doc) of the actor of a command.
 fn vantage<'w>(ctx: &'w Ctx<'_>) -> Result<Vantage<'w>, CmdError> {
-    vantage_reading(ctx.w, ctx, ctx.actor).map_err(CmdError::msg)
+    vantage_reading(ctx.w, Some(ctx), ctx.actor).map_err(CmdError::msg)
 }
 
-/// **The vantage from a `World` and any typed reader** (doc 20 cut SM.9; the brief's 3.5.0,
-/// decision D5): [`vantage`]'s rule — the actor's docked charter planned at its load (its hold
-/// and its rigs' hoppers read through `reads`, `crate::port::voyage::basis_with`), else
-/// [`vantage_for_world`] — so `+chart/ground` (a command's `Ctx`) and the `body.ground` feed (a
-/// query's `HookReadContext`) plan one passage for one viewer. The refusals and their order are
-/// [`vantage`]'s.
-///
-/// # Errors
-///
-/// No lane, nowhere the lane knows, or the charter's basis refusal.
-pub(crate) fn vantage_reading<'w>(
-    w: &'w World,
+/// **The load of `actor`'s own ship**, docked and theirs to command by the gate of `+ship/plan`
+/// ([`helm_of`]); `None` for any other, and when she cannot be read.
+fn own_load(
+    w: &World,
     reads: &dyn crate::port::site_map::SurfaceReads,
-    actor: mush_core::ObjId,
-) -> Result<Vantage<'w>, String> {
-    let store = w
-        .module_state::<TacsimStore>()
-        .ok_or_else(|| CHART_NO_LANE.to_owned())?;
-    let (pack, _) = report_ports(store, w);
-    let pack = pack.ok_or_else(|| CHART_NO_LANE.to_owned())?;
-    let sky_entry = cached_sky(pack, &store.config().time.ephemeris);
-    // A docked charter: its port, its load.
-    if let Some(charter) = helm_of(w, actor)
-        && let Some(view) = hull_view(w, charter.hull)
-        && let Berth::Docked { def, .. } = berth_of(w, charter.hull)
-    {
-        let souls = view
-            .airlock()
-            .map_or(0, |airlock| occupants(w, airlock))
-            .max(1);
-        // Doc 48e (48c #6): the planner weighs what the hold holds, lots and all.
-        let basis = basis_with(w, &view, souls, &|endpoint, good| {
-            reads.held(endpoint, good)
-        })?;
-        let body = body_of(pack, &def.location).ok_or_else(|| CHART_NOWHERE.to_owned())?;
-        return Ok(Vantage {
-            def,
-            body,
-            spec: basis.spec.clone(),
-            hull: crate::port::coop::name_of(w, charter.hull),
-            payload_kg: basis.payload,
-            occupants: souls,
-            pack,
-            sky_entry,
-            loaded: true,
-        });
+    actor: ObjId,
+) -> Option<Load> {
+    let hull = helm_of(w, actor)?.hull;
+    let view = hull_view(w, hull)?;
+    if !matches!(berth_of(w, hull), Berth::Docked { .. }) {
+        return None;
     }
-    vantage_for_world(w, actor)
+    // Doc 48e (48c #6): the planner weighs what the hold holds, lots and all.
+    let read = |endpoint: EndpointRef, good: &CanonicalId| reads.held(endpoint, good);
+    let basis = basis_with(w, &view, souls_with(w, &view, actor), &read);
+    let load = basis.and_then(|basis| {
+        Ok(Load {
+            ship: Some(hull),
+            basis,
+            readings: readings_by(w, &view, &read)?,
+        })
+    });
+    load.inspect_err(|error| {
+        tracing::warn!(hull = hull.0, %error, "tacsim: the chart could not read the ship's load");
+    })
+    .ok()
+}
+
+/// **A `unit` with a full hold** (doc 54 unit DP.1), and its tonnes: the heaviest load of one good, by the
+/// market gate's own [`capacity::max_more`]. `None` for a unit that flies nowhere.
+fn full_load(w: &World, unit: &CanonicalId) -> Option<(Load, u64)> {
+    let store = w.module_state::<TacsimStore>()?;
+    let goods = store.goods()?;
+    let logistics = store.definitions().specs.get(unit)?.logistics.as_ref()?;
+    let empty = BTreeMap::new();
+    let stowage = logistics.stowage.iter();
+    let readings: Vec<Reading> = stowage
+        .map(|(id, def)| {
+            (
+                id.clone(),
+                Compartment::from_stowage(id, def),
+                empty.clone(),
+            )
+        })
+        .collect();
+    let heaviest = |comp: &Compartment| {
+        let cargo = goods.goods.iter().filter(|good| good.consumable.is_none());
+        cargo
+            .filter(|good| comp.accepts.contains(&good.stowage))
+            .filter_map(|good| {
+                let (most, _) = capacity::max_more(goods, comp, &empty, &good.id).ok()?;
+                most.checked_mul(good.mass_kg_per_unit()?)
+            })
+            .max()
+    };
+    let hold_kg = readings
+        .iter()
+        .filter_map(|(_, comp, _)| heaviest(comp))
+        .sum();
+    let load = Load {
+        ship: None,
+        basis: basis_of_unit(w, unit, hold_kg)?,
+        readings,
+    };
+    Some((load, hold_kg / 1_000))
 }
 
 /// **The port that `actor` stands in** (B-562): the one whose domain their room hosts, else the
@@ -422,25 +563,29 @@ pub(crate) fn port_stood_in(w: &World, actor: ObjId) -> Option<&PortDef> {
         .or_else(|| crate::port::market::port_of_room(w, here))
 }
 
-/// **The vantage for an empty hull** (doc 19 cut A.3b, for the `sky.chart` panel,
-/// which answers from a `World` and an actor): the port where the actor's helm is
+/// **The vantage of `actor`**: the port where their helm is
 /// docked, which is the one `+ship/plan` plans from (53a B-063), else the port that they
 /// stand in ([`port_stood_in`]), else the port where the ship they are aboard is docked
 /// (B-562), else the lane's first
-/// station (never a site, doc 20 cut SM.2), planned with the port's programme hull — else the game's Dray — empty.
-/// `+chart` from a docked charter's helm plans the charter's load instead
-/// ([`vantage`]); the panel never reads a hold.
+/// station (never a site, doc 20 cut SM.2). It plans the load of their own ship when she is docked there
+/// ([`own_load`]), and in any case a full hold: of her kind of hull, else of a Dray. So `+chart` and
+/// `+chart/ground` (a command's `Ctx`) and the `sky.chart` and `body.ground` feeds (a query's
+/// `HookReadContext`) plan one passage for one viewer. Without `reads`
+/// no hold is read, and it is a full hold.
 ///
 /// # Errors
 ///
 /// No lane loaded, or nowhere the lane knows.
-pub(crate) fn vantage_for_world(w: &World, actor: mush_core::ObjId) -> Result<Vantage<'_>, String> {
+pub(crate) fn vantage_reading<'w>(
+    w: &'w World,
+    reads: Option<&dyn crate::port::site_map::SurfaceReads>,
+    actor: ObjId,
+) -> Result<Vantage<'w>, String> {
     let store = w
         .module_state::<TacsimStore>()
         .ok_or_else(|| CHART_NO_LANE.to_owned())?;
     let (pack, ports) = report_ports(store, w);
     let pack = pack.ok_or_else(|| CHART_NO_LANE.to_owned())?;
-    let goods = store.goods().ok_or_else(|| CHART_NO_LANE.to_owned())?;
     let sky_entry = cached_sky(pack, &store.config().time.ephemeris);
     let docked_at = |hull| match berth_of(w, hull) {
         Berth::Docked { def, .. } => Some(def),
@@ -465,66 +610,68 @@ pub(crate) fn vantage_for_world(w: &World, actor: mush_core::ObjId) -> Result<Va
             .ok_or_else(|| CHART_NOWHERE.to_owned())?,
     };
     let body = body_of(pack, &def.location).ok_or_else(|| CHART_NOWHERE.to_owned())?;
-    // The port's programme hull, else the game's Dray (a port without a programme).
-    let unit = def
-        .programme
-        .as_ref()
-        .map(|programme| programme.unit.clone())
-        .or_else(|| CanonicalId::new(crate::definitions::content::DRAY).ok())
+    // Her own kind of hull, else the Dray that a captain starts with: a port's programme can be of a
+    // hull that no player can have.
+    let own = helm_of(w, actor)
+        .filter(|helm| docked_at(helm.hull).is_some())
+        .and_then(|helm| hull_view(w, helm.hull));
+    let dray = CanonicalId::new(crate::definitions::content::DRAY).ok();
+    let (unit, (full, hold_t)) = [own.map(|view| view.unit.clone()), dray]
+        .into_iter()
+        .flatten()
+        .find_map(|unit| full_load(w, &unit).map(|load| (unit, load)))
         .ok_or_else(|| CHART_NOWHERE.to_owned())?;
-    let (_, spec) =
-        hull_spec_of(store.definitions(), goods, &unit).map_err(|_| CHART_NOWHERE.to_owned())?;
-    let payload_kg = u64::from(spec.allowance_kg);
+    let aboard = reads.and_then(|reads| own_load(w, reads, actor));
+    let kind = design_label(w, &unit);
+    let hull = match aboard.as_ref().and_then(|load| load.ship) {
+        Some(hull) => crate::port::coop::name_of(w, hull),
+        None => kind.clone(),
+    };
     Ok(Vantage {
         def,
         body,
-        hull: format!("an empty {}", design_label(w, &unit)),
-        spec,
-        payload_kg,
-        occupants: 1,
+        aboard,
+        full,
+        hold_t,
+        hull,
+        kind,
         pack,
         sky_entry,
-        loaded: false,
     })
 }
 
-/// Plan the listed routes to `dest` at `depart_ic` for the vantage's hull at
-/// `payload_kg`.
+/// Plan the listed routes to `dest` at `depart_ic` for `basis`, over the vantage's sky.
+///
+/// # Errors
+///
+/// The planner's.
 pub(crate) fn plan_at(
     v: &Vantage<'_>,
     dest: &Destination,
-    payload_kg: u64,
+    basis: &Basis,
     depart_ic: i64,
 ) -> Result<PassagePlan, PlanError> {
-    let options = PassageOptions::default();
-    if let Some(sky_rev) = v.sky_rev() {
-        choose_route_with_rev(
-            v.sky(),
+    let (sky, spec) = (v.sky(), &basis.spec);
+    if let (Some(sky_rev), None) = (v.sky_rev(), basis.asked) {
+        return choose_route_with_rev(
+            sky,
             sky_rev,
             v.pack,
             &dest.routes,
-            &v.spec.drive,
-            v.spec.dry_kg,
-            payload_kg,
-            v.occupants,
+            &spec.drive,
+            spec.dry_kg,
+            basis.payload,
+            basis.occupants,
             depart_ic,
-            options.policy,
+            basis.policy,
             None,
-        )
-    } else {
-        choose_route(
-            v.sky(),
-            v.pack,
-            &dest.routes,
-            &v.spec.drive,
-            v.spec.dry_kg,
-            payload_kg,
-            v.occupants,
-            depart_ic,
-            options.policy,
-            None,
-        )
+        );
     }
+    let at = Basis {
+        depart_ic,
+        ..basis.clone()
+    };
+    plan_on_sky((sky, v.pack), &at, &dest.routes)
 }
 
 /// The direct chord's passage from the vantage's body to `to` at `depart_ic`:
@@ -536,7 +683,8 @@ pub(crate) fn direct_at(
     depart_ic: i64,
 ) -> Option<(u64, u32, u64)> {
     let dist = leg_distance_km(v.sky(), &v.body, depart_ic, to, depart_ic)?;
-    let secs = leg_seconds(&v.spec.drive, v.spec.dry_kg, payload_kg, dist).ok()?;
+    let spec = &v.full.basis.spec;
+    let secs = leg_seconds(&spec.drive, spec.dry_kg, payload_kg, dist).ok()?;
     let leg = crate::port::families::LegPlan {
         to: to.clone(),
         body: to.clone(),
@@ -547,7 +695,7 @@ pub(crate) fn direct_at(
         ascent_mps: 0,
         coast_s: 0,
     };
-    let burn = passage_burn(&v.spec.drive, v.spec.dry_kg, payload_kg, &[leg]).ok()?;
+    let burn = passage_burn(&spec.drive, spec.dry_kg, payload_kg, &[leg]).ok()?;
     Some((dist, secs, burn))
 }
 
@@ -555,7 +703,9 @@ pub(crate) fn direct_at(
 fn chart_sky(ctx: &mut Ctx<'_>) -> Result<Vec<String>, CmdError> {
     let v = vantage(ctx)?;
     let now = ctx.w.world_ic_now().at;
-    Ok(sky_lines(ctx.w, Some(&*ctx), &v, now))
+    let dests = destinations(ctx.w, v.def);
+    let flights = v.flights(ctx.w, &dests, now);
+    Ok(sky_lines(ctx.w, Some(&*ctx), &v, &flights, now))
 }
 
 /// **The sky table and the passages now** (`+chart`'s lines; doc 19 cut A.3b
@@ -566,6 +716,7 @@ pub(crate) fn sky_lines(
     w: &World,
     reads: Option<&dyn crate::port::site_map::SurfaceReads>,
     v: &Vantage<'_>,
+    flights: &[Flights<'_>],
     now: i64,
 ) -> Vec<String> {
     let sky = v.sky();
@@ -615,54 +766,42 @@ pub(crate) fn sky_lines(
             lat
         ));
     }
-    // The passages now, listed route and direct chord, this load and empty.
-    let dests = destinations(w, v.def);
-    let empty = u64::from(v.spec.allowance_kg) * u64::from(v.occupants.max(1));
-    for dest in &dests {
-        let port_entry = v.pack.entries().iter().find_map(|(id, entry)| match entry {
-            PackEntry::Port(port) if port.venue == dest.venue => Some((id, port)),
-            _ => None,
-        });
-        let port_def = port_entry.map(|(_, port)| port);
-        let Some(to) = port_def
-            .and_then(|port| body_of(v.pack, &port.location))
-            .or_else(|| {
-                body_of(
-                    v.pack,
-                    &CanonicalId::new(format!("{}_yards", dest.venue)).ok()?,
-                )
-            })
-        else {
-            continue;
-        };
-        let loaded = plan_at(v, dest, v.payload_kg, now);
-        let bare = plan_at(v, dest, empty, now);
-        // Doc 20 cut SM.2: no direct chord on the vantage's own body (a dist-0 chord
-        // would read "0.000 AU would be 0 h and 0 t"); every such destination — a site
-        // from a station, or the Freeport from a pad — leaves the clause out.
-        let direct = (to != v.body)
-            .then(|| direct_at(v, &to, v.payload_kg, now))
-            .flatten();
-        let mut line = format!("  {}: ", dest.port);
-        match loaded {
-            Ok(plan) => line.push_str(&format!(
-                "{} at this load ({} t aboard {}: burn {} t, {} crew-days)",
-                hours_text(w, plan.total_s),
-                v.payload_kg / 1_000,
-                hull_words(v),
-                plan.burn_t,
-                plan.crew_days
+    // The passages now, listed route and direct chord, this load and a full hold.
+    for flight in flights {
+        let Flights { entry, port, .. } = flight;
+        let mut line = format!("  {}: ", flight.dest.port);
+        match (&flight.now, &v.aboard) {
+            (Ok(leaving), Some(load)) => line.push_str(&format!(
+                "{} at this load ({} t aboard the {}: burn {} t, {} crew-days)",
+                hours_text(w, leaving.plan.total_s),
+                load.basis.payload / 1_000,
+                v.hull,
+                leaving.plan.burn_t,
+                leaving.plan.crew_days
             )),
-            Err(error) => line.push_str(&format!("not plannable at this load ({error})")),
+            (Ok(leaving), None) => line.push_str(&format!(
+                "{} with a full hold ({} t of cargo aboard a {}: burn {} t, {} crew-days)",
+                hours_text(w, leaving.plan.total_s),
+                v.hold_t,
+                v.hull,
+                leaving.plan.burn_t,
+                leaving.plan.crew_days
+            )),
+            (Err(error), Some(_)) => {
+                line.push_str(&format!("not plannable at this load ({error})"));
+            }
+            (Err(error), None) => {
+                line.push_str(&format!("not plannable with a full hold ({error})"));
+            }
         }
-        if let Ok(plan) = bare {
+        if let (Ok(full), Some(_)) = (&flight.full, &v.aboard) {
             line.push_str(&format!(
-                "; empty {} and {} t",
-                hours_text(w, plan.total_s),
-                plan.burn_t
+                "; with a full hold {} and {} t",
+                hours_text(w, full.plan.total_s),
+                full.plan.burn_t
             ));
         }
-        if let Some((km, secs, burn)) = direct {
+        if let Some((km, secs, burn)) = flight.direct {
             line.push_str(&format!(
                 "; the direct chord {} AU would be {} and {} t",
                 au3(km),
@@ -675,9 +814,7 @@ pub(crate) fn sky_lines(
         // Doc 20 cut SM.2 (§1 beat 2): a site's Registry survey (R0) and its tenure — from its
         // block records when the caller can read them (doc 20 cut SM.10, lead note 0a), the
         // authored word without.
-        if let Some((entry, port)) = port_entry
-            && let Some(site) = &port.site
-        {
+        if let Some(site) = &port.site {
             lines.push(
                 crate::port::site::survey_words(w, v.pack, &port.location).map_or_else(
                     || crate::port::site::SURVEY_UNAVAILABLE.to_owned(),
@@ -718,40 +855,15 @@ fn chart_window(ctx: &mut Ctx<'_>, word: &str) -> Result<Vec<String>, CmdError> 
                 .replace("{list}", &list.join(", ")),
         )
     })?;
-    window_lines_for(w, &v, dest, now).map_err(CmdError::msg)
+    let full = v.full.leaving(w, &v, dest, now);
+    let today = full.map_err(|e| CmdError::msg(e.to_string()))?.plan;
+    let summary = cached_window_summary(w, &v, dest, now, &today);
+    Ok(format_window_lines_with(w, &v, dest, now, &today, summary))
 }
 
-/// The hull planned, in a sentence: `the Salt Moth`, or `an empty Dray-class bulk hauler`.
-fn hull_words(v: &Vantage<'_>) -> String {
-    if v.loaded {
-        format!("the {}", v.hull)
-    } else {
-        v.hull.clone()
-    }
-}
-
-/// **One destination's window** (`+chart <port>`'s lines; doc 19 cut A.3b
-/// factored them out for the `sky.chart` panel): now, then the fastest, the
-/// cheapest and the worst day of the next [`WINDOW_DAYS`] against now, or
-/// "every day is today" under a constant sky.
-///
-/// # Errors
-///
-/// The plan's refusal, in words.
-pub(crate) fn window_lines_for(
-    w: &World,
-    v: &Vantage<'_>,
-    dest: &Destination,
-    now: i64,
-) -> Result<Vec<String>, String> {
-    let today = plan_at(v, dest, v.payload_kg, now).map_err(|e| e.to_string())?;
-    let summary = (v.sky().ephemeris().rate_permille() != 0)
-        .then(|| cached_window_summary(v, dest, now, &today))
-        .flatten();
-    Ok(format_window_lines_with(w, v, dest, now, &today, summary))
-}
-
-/// Format one destination's window text given a precomputed `today` plan and optional cached
+/// **One destination's window** (`+chart <port>`'s lines): now, then the fastest, the cheapest and the
+/// worst day of the next [`WINDOW_DAYS`] against now, all with a full hold, or "every day is today" under
+/// a constant sky. Given a precomputed `today` plan and optional cached
 /// [`WindowSummary`] (`P2-TSW-19`: shared by `+chart <port>` and `sky.chart`).
 pub(crate) fn format_window_lines_with(
     w: &World,
@@ -762,11 +874,11 @@ pub(crate) fn format_window_lines_with(
     summary: Option<WindowSummary>,
 ) -> Vec<String> {
     let mut lines = vec![format!(
-        "The window for {} from {}, {} at {} t, scanned a day at a time over the next {} IC days:",
+        "The window for {} from {}, a {} with a full hold of {} t, scanned a day at a time over the next {} IC days:",
         dest.port,
         port_name(v.def),
-        hull_words(v),
-        v.payload_kg / 1_000,
+        v.kind,
+        v.hold_t,
         WINDOW_DAYS
     )];
     lines.push(format!(

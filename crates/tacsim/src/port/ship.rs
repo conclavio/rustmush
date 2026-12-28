@@ -887,18 +887,27 @@ fn with_readings<T>(
     view: &HullView<'_>,
     render: impl FnOnce(&GoodsTable, &[Reading]) -> Result<T, String>,
 ) -> Result<T, String> {
-    let goods = ctx
-        .world()
-        .module_state::<TacsimStore>()
-        .and_then(TacsimStore::goods)
-        .ok_or_else(|| "the goods table is not loaded".to_owned())?;
-    let vault = hold_vault(ctx.world(), view);
+    let goods = goods_of(ctx.world())?;
     // Doc 48e (48c #6): the hold shows what it holds, a divisible good's lots too.
     let read = |endpoint: EndpointRef, good: &CanonicalId| {
         crate::port_tick::read_held(ctx, endpoint, good)
     };
-    let readings = readings_with(goods, compartments(view), vault, &read)?;
-    render(goods, &readings)
+    render(goods, &readings_by(ctx.world(), view, &read)?)
+}
+
+fn goods_of(w: &World) -> Result<&GoodsTable, String> {
+    w.module_state::<TacsimStore>()
+        .and_then(TacsimStore::goods)
+        .ok_or_else(|| "the goods table is not loaded".to_owned())
+}
+
+/// [`readings_of`] by any reader of a pool.
+pub(crate) fn readings_by(
+    w: &World,
+    view: &HullView<'_>,
+    read: &dyn Fn(EndpointRef, &CanonicalId) -> Result<u64, PoolReadError>,
+) -> Result<Vec<Reading>, String> {
+    readings_with(goods_of(w)?, compartments(view), hold_vault(w, view), read)
 }
 
 /// **The hull's compartment readings** (doc 18 cut IC9: `+ship/plan` reads the same reading the

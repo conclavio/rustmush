@@ -3873,6 +3873,13 @@ fn sm3a_a_held_unit_record_reads_dark() {
         .replace("{name}", "Salt Moth")
         .replace(tacsim::port::voyage::NOTHING_BURNED, "");
     assert_eq!(out.trim(), dark);
+    // The sky chart has a full hold then, and is not empty (doc 54 unit DP.1).
+    let chart = support::pull_feed(&mut rig.tw, pilot, "sky.chart", serde_json::json!({}));
+    assert_eq!(chart["chart"]["vantage"]["load"], "full", "{chart}");
+    let routes = chart["chart"]["routes"].as_array().expect("the routes");
+    let stickney = routes.iter().find(|route| route["venue"] == "stickney");
+    let stickney = stickney.expect("the Stickney route");
+    assert!(stickney["loaded"]["burn_t"].is_u64(), "{stickney}");
     // The refit's bay check (step 7) comes before its held check: a held record never
     // hides a rig from the yard.
     let out = refit(&mut rig, pilot, "standard");

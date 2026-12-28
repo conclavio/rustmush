@@ -29,8 +29,8 @@
 //! site's ground, wants one, writes or submits.
 //!
 //! **The passage at load** (decision D5): the command and the feed both plan through
-//! `crate::port::chart::vantage_reading` — the viewer's docked charter at its load, else the
-//! port's programme hull empty — so a viewer reads one frame on every surface.
+//! `crate::port::chart::vantage_reading` — the viewer's docked ship at her load, else a
+//! Dray with a full hold — so a viewer reads one frame on every surface.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -42,7 +42,7 @@ use serde_json::{Value, json};
 use smol_str::SmolStr;
 
 use crate::pack::{LocationDef, PackEntry, RulesPack};
-use crate::port::chart::{CHART_NOWHERE, Vantage, hours_text, plan_at};
+use crate::port::chart::{CHART_NOWHERE, Vantage, hours_text};
 use crate::port::chart_panel::run_length;
 use crate::port::site_map::{
     BestReading, Grade, MAX_LINE_COLUMNS, SurfaceReads, best_reading, family_param, family_params,
@@ -79,8 +79,8 @@ pub const GROUND_SITE_KIND: &str = "    {kind}.";
 pub const GROUND_HERE: &str = ", where you are";
 /// The passage planned at the charter's load: `{hours}`, `{burn}`.
 pub const GROUND_PASSAGE_LOADED: &str = "passage {hours} at this load, burn {burn} t";
-/// The passage planned for the port's hull empty: `{hours}`, `{burn}`.
-pub const GROUND_PASSAGE_EMPTY: &str = "passage {hours} empty, burn {burn} t";
+/// The passage planned for a full hold: `{hours}`, `{burn}`.
+pub const GROUND_PASSAGE_FULL: &str = "passage {hours} with a full hold, burn {burn} t";
 /// The vantage's port clears for no route there: `{port}`.
 pub const GROUND_NO_PASSAGE: &str = "no passage from {port}";
 /// The planner refused: `{error}`.
@@ -424,13 +424,14 @@ pub(crate) fn ground_frame(
             _ if here => None,
             (Some(v), Some(dests)) => Some(match dests.iter().find(|d| d.venue == mark.venue) {
                 None => GROUND_NO_PASSAGE.replace("{port}", &crate::port::coop::port_name(v.def)),
-                Some(dest) => match plan_at(v, dest, v.payload_kg, now) {
-                    Ok(plan) => {
+                Some(dest) => match v.load().leaving(w, v, dest, now) {
+                    Ok(leaving) => {
+                        let plan = leaving.plan;
                         figures = Some((plan.total_s, plan.burn_t));
-                        let form = if v.loaded {
+                        let form = if v.aboard.is_some() {
                             GROUND_PASSAGE_LOADED
                         } else {
-                            GROUND_PASSAGE_EMPTY
+                            GROUND_PASSAGE_FULL
                         };
                         form.replace("{hours}", &hours_text(w, plan.total_s))
                             .replace("{burn}", &plan.burn_t.to_string())
@@ -506,7 +507,7 @@ pub(crate) fn ground_frame(
                 "passage": passage,
                 "passage_ic_secs": figures.map(|(secs, _)| secs),
                 "passage_burn_t": figures.map(|(_, burn)| burn),
-                "passage_loaded": figures.and(vantage).map(|v| v.loaded),
+                "passage_loaded": figures.and(vantage).map(|v| v.aboard.is_some()),
                 "here": here,
                 "best": best,
                 "best_family": best_family,
@@ -769,7 +770,7 @@ impl QueryHandler for GroundQuery {
         };
         let data = match family {
             Ok(family) => {
-                let vantage = crate::port::chart::vantage_reading(w, context, actor).ok();
+                let vantage = crate::port::chart::vantage_reading(w, Some(context), actor).ok();
                 ground_frame(w, context, actor, body, family, vantage.as_ref())
                     .unwrap_or_else(|line| reason_frame(&line))
             }
@@ -836,7 +837,7 @@ pub(crate) fn ground_cmd(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
     let actor = ctx.actor;
     let frame = {
         let reads: &Ctx<'_> = ctx;
-        let vantage = crate::port::chart::vantage_reading(reads.w, reads, actor).ok();
+        let vantage = crate::port::chart::vantage_reading(reads.w, Some(reads), actor).ok();
         ground_frame(
             reads.w,
             reads,

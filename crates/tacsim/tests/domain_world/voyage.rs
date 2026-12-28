@@ -19604,3 +19604,6 @@ mod coast;
 /// The stories of doc 53 unit CL.7.
 #[path = "voyage_passage_feed.rs"]
 mod passage_feed;
+
+#[path = "voyage_chart.rs"]
+mod charts;
