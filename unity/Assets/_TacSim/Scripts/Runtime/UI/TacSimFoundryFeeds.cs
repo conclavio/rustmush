@@ -196,7 +196,7 @@ namespace TacSim.UI
         {
             if (!payments["next_ic"].IsNumber || !frame["now_ic"].IsNumber) return string.Empty;
             long left = payments.Long("next_ic") - frame.Long("now_ic");
-            return left > 0 ? $" The next one is due in {TacSimSquadFeeds.Span((long)(left / TacSimVoidOffer.IcRate))}." : " The next one is due now.";
+            return left > 0 ? $" The next one is due in {TacSimSquadFeeds.Span((long)(left / TacSimIcRate.Now))}." : " The next one is due now.";
         }
     }
 }

@@ -5789,6 +5789,7 @@ fn a_client_asks_for_sections_by_name() {
         header,
         [
             "enabled",
+            "ic_rate",
             "now_ic",
             "now_utc",
             "params",

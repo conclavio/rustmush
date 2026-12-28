@@ -528,6 +528,7 @@
     "total": 2,
     "truncated": false
   },
+  "ic_rate": 24,
   "lots": {
     "record_unreadable": false,
     "rows": [

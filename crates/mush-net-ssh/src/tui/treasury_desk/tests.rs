@@ -642,3 +642,26 @@ fn an_answer_shows_in_the_desk() {
     )));
     shows(&mut server, &["Request #0 is approved."]);
 }
+
+#[test]
+fn a_time_of_the_game_goes_by_the_rate_that_the_server_says() {
+    let header = |rate: Value| json!({ "now_ic": 0, "now_utc": 0, "ic_rate": rate });
+    assert_eq!(Clock::new(&header(Value::Null), 10).ic, Some(240));
+    assert_eq!(Clock::new(&header(json!(48)), 10).ic, Some(480));
+
+    let mut server = at_the_sample();
+    let frame = finance(&mut server);
+    frame["ic_rate"] = json!(48);
+    frame["now_utc"] = json!(292_865);
+    let ends = frame["now_ic"].as_i64().unwrap() + 100 * 48;
+    let approval = row(&mut server, "approvals", |_| true);
+    approval["expires_utc"] = Value::Null;
+    approval["expires_ic"] = json!(ends);
+    desk(&mut server, b"3");
+    server.app.set_clock(|| 292_865 + 159);
+    server.pass(ANSWERED);
+    assert_eq!(server.asked.len(), 0);
+    server.app.set_clock(|| 292_865 + 161);
+    server.pass(ANSWERED * 3);
+    assert_eq!(server.asked.len(), 1);
+}

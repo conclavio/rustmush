@@ -8,7 +8,7 @@ import { gateButton, type GateButton } from "../stores/portFeeds.svelte";
 import type { LicenseStanding, ParsedCoopStatement } from "./economy";
 import { type Act, actOf, offAct } from "./squadFeeds";
 import { soonest } from "./tradeFeeds";
-import { IC_RATE } from "./trade";
+import { icRate } from "./icRate.svelte";
 import { asRow, listOf, numberIn, said, UNKNOWN, type Row } from "./worldFeeds";
 
 /** The lists of the treasury, in the order in which they show. */
@@ -92,13 +92,13 @@ export function nextDeskTime(section: unknown, frame: Row): number | null {
     rows.flatMap((row) => [
       ...left(row["expires_utc"], utc, 1),
       ...left(row["until_utc"], utc, 1),
-      ...left(row["expires_ic"], ic, IC_RATE),
-      ...left(row["lapses_ic"], ic, IC_RATE),
-      ...left(row["opens_ic"], ic, IC_RATE),
-      ...left(row["closes_ic"], ic, IC_RATE),
+      ...left(row["expires_ic"], ic, icRate()),
+      ...left(row["lapses_ic"], ic, icRate()),
+      ...left(row["opens_ic"], ic, icRate()),
+      ...left(row["closes_ic"], ic, icRate()),
       ...[row["due"], row["expires"], row["deadline"]].flatMap((deadline) => {
         const { clock, at } = asRow(deadline);
-        return clock === "ic" ? left(at, ic, IC_RATE) : clock === "utc" ? left(at, utc, 1) : [];
+        return clock === "ic" ? left(at, ic, icRate()) : clock === "utc" ? left(at, utc, 1) : [];
       }),
     ]),
   );

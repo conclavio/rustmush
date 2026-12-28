@@ -82,6 +82,7 @@
   "enabled": true,
   "history_period_ic_secs": 604800,
   "history_window_periods": 24,
+  "ic_rate": 24,
   "now_ic": 402,
   "now_utc": 402,
   "params": {

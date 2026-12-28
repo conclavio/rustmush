@@ -10,7 +10,24 @@ use ratatui::widgets::Paragraph;
 use serde_json::Value;
 
 use super::backend::sanitize_control_sequences as sanitize;
-use super::void_offer::IC_RATE;
+
+/// How many seconds the clock of the game goes in a real one while the server has not said: an IC day is a real hour.
+const IC_RATE_AT_FIRST: i64 = 24;
+
+fn told_rate(header: &Value) -> Option<i64> {
+    let rate = header["ic_rate"].as_u64()?;
+    u32::try_from(rate)
+        .ok()
+        .filter(|rate| *rate > 0)
+        .map(i64::from)
+}
+
+/// How many seconds the clock of the game goes in a real one, by the header of an answer. Whatever turns the times of that
+/// answer into real time reads it here.
+#[must_use]
+pub fn ic_rate(header: &Value) -> i64 {
+    told_rate(header).unwrap_or(IC_RATE_AT_FIRST)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RigDoing {
@@ -31,9 +48,9 @@ const FINISHING: &str = "finishing";
 
 /// The real time until the clock of the game shows `due_ic`, as `1:10` or `1 h 05 m`. Empty once it has passed.
 #[must_use]
-pub fn clock_left(due_ic: i64, now_ic: i64) -> String {
+pub fn clock_left(due_ic: i64, now_ic: i64, rate: i64) -> String {
     let left = due_ic.saturating_sub(now_ic).max(0);
-    match left.saturating_add(IC_RATE - 1) / IC_RATE {
+    match left.saturating_add(rate - 1) / rate {
         0 => String::new(),
         secs if secs < 3_600 => format!("{}:{:02}", secs / 60, secs % 60),
         secs => format!("{} h {:02} m", secs / 3_600, secs % 3_600 / 60),
@@ -88,8 +105,8 @@ impl RigDoing {
     }
 
     /// The real time that is left, or that the server has yet to say what is next.
-    fn left(&self, now_ic: Option<i64>) -> String {
-        match now_ic.map(|now_ic| clock_left(self.due_ic, now_ic)) {
+    fn left(&self, now_ic: Option<i64>, rate: i64) -> String {
+        match now_ic.map(|now_ic| clock_left(self.due_ic, now_ic, rate)) {
             None => String::new(),
             Some(over) if over.is_empty() => FINISHING.to_owned(),
             Some(left) => left,
@@ -97,8 +114,8 @@ impl RigDoing {
     }
 
     #[must_use]
-    pub fn time_left(&self, now_ic: Option<i64>) -> String {
-        let left = self.left(now_ic);
+    pub fn time_left(&self, now_ic: Option<i64>, rate: i64) -> String {
+        let left = self.left(now_ic, rate);
         if left.is_empty() || left == FINISHING {
             left
         } else {
@@ -108,8 +125,8 @@ impl RigDoing {
 
     /// For a key that is off meanwhile, as `Mining, 1:10`.
     #[must_use]
-    pub fn busy_words(&self, now_ic: Option<i64>) -> String {
-        let left = self.left(now_ic);
+    pub fn busy_words(&self, now_ic: Option<i64>, rate: i64) -> String {
+        let left = self.left(now_ic, rate);
         let comma = if left.is_empty() { "" } else { ", " };
         format!("{}{comma}{left}", self.short_words())
     }
@@ -163,10 +180,20 @@ pub fn rig_ordered(line: &str) -> Option<u8> {
 
 /// **The clock of the game.** The server says it with each room, and with each answer of a port feed. Between two of them
 /// it runs on here, at the rate of the game.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct GameClock {
     /// The time of the game, and of the terminal then, in seconds.
     read: Option<(i64, i64)>,
+    rate: i64,
+}
+
+impl Default for GameClock {
+    fn default() -> Self {
+        Self {
+            read: None,
+            rate: IC_RATE_AT_FIRST,
+        }
+    }
 }
 
 /// A reading that is this far behind is of a clock that was set back, and not one that came late.
@@ -205,7 +232,14 @@ impl GameClock {
     /// Reads what a feed says of the time. What a rig does has begun.
     pub fn read_frame(&mut self, frame: &Value, now: i64) {
         if let Some(ic) = frame["now_ic"].as_i64() {
-            self.read(ic, now);
+            match told_rate(frame) {
+                // Nobody knows when the rate changed, so what the clock ran on since the last reading may be wrong.
+                Some(rate) if rate != self.rate => {
+                    self.read = Some((ic, now));
+                    self.rate = rate;
+                }
+                _ => self.read(ic, now),
+            }
         }
         if let Some(ic) = frame["rig"]["doing"]["started_ic"].as_i64() {
             self.at_least(ic, now);
@@ -216,7 +250,13 @@ impl GameClock {
     #[must_use]
     pub fn at(&self, now: i64) -> Option<i64> {
         let (ic, then) = self.read?;
-        Some(ic.saturating_add(now.saturating_sub(then).saturating_mul(IC_RATE)))
+        Some(ic.saturating_add(now.saturating_sub(then).saturating_mul(self.rate)))
+    }
+
+    /// How many seconds it goes in a real one.
+    #[must_use]
+    pub fn rate(&self) -> i64 {
+        self.rate
     }
 }
 
@@ -232,6 +272,7 @@ pub fn draw(
     area: Rect,
     rigs: &[(u8, &RigDoing)],
     now_ic: Option<i64>,
+    rate: i64,
     color: bool,
 ) {
     let across = if rigs.len() > 1 { 2 } else { 1 };
@@ -245,7 +286,7 @@ pub fn draw(
         }
         .intersection(area);
         let cells = usize::from(bar.width);
-        let time = doing.time_left(now_ic);
+        let time = doing.time_left(now_ic, rate);
         let words = format!(" Rig {slot}: {}", doing.words());
         // The time keeps its place, and long words lose their end.
         let room = cells.saturating_sub(time.chars().count() + 2);

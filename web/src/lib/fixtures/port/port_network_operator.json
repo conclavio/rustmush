@@ -1,6 +1,7 @@
 {
   "aboard_docked_port_name": null,
   "enabled": true,
+  "ic_rate": 24,
   "now_ic": 292931,
   "now_utc": 292931,
   "params": {

@@ -6,7 +6,7 @@
 import { fmtDuration } from "../render";
 import { gateButton, type GateButton } from "../stores/portFeeds.svelte";
 import { unreadLine, type Act } from "./squadFeeds";
-import { IC_RATE } from "./trade";
+import { icRate } from "./icRate.svelte";
 import { asRow, cutLine, emptyLine, listOf, numberIn, said, UNKNOWN, type Row } from "./worldFeeds";
 
 export const OPERATION_SECTION = "isidis_operation";
@@ -82,7 +82,7 @@ function ahead(now: unknown, at: unknown): string {
   if (typeof now !== "number" || typeof at !== "number") return `at an ${UNKNOWN} time`;
   const left = at - now;
   if (left <= 0) return "now";
-  const hours = Math.floor(left / IC_RATE / 3_600);
+  const hours = Math.floor(left / icRate() / 3_600);
   return `in ${span(left)}, ${hours < 1 ? "less than one real hour" : `about ${hours} real ${hours === 1 ? "hour" : "hours"}`}`;
 }
 
@@ -183,7 +183,7 @@ export function nextOperationTime(section: unknown, frame: Row): number | null {
   const operation = asRow(asRow(section)["operation"]);
   const now = numberIn(frame["now_ic"]);
   const left = [operation["opens_ic"], operation["closes_ic"]].flatMap((at) =>
-    typeof at === "number" && now !== null && at > now ? [(at - now) / IC_RATE + MOVED_ON_SECS] : [],
+    typeof at === "number" && now !== null && at > now ? [(at - now) / icRate() + MOVED_ON_SECS] : [],
   );
   return left.length > 0 ? Math.min(...left) : null;
 }

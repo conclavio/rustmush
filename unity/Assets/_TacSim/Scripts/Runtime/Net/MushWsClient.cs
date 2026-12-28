@@ -206,6 +206,8 @@ namespace TacSim.Net
 
         /// <summary>When the server sent the frame that is read now, by its own clock.</summary>
         public long FrameSentMs { get; private set; }
+        /// <summary>The time of the game, from the header of a frame, and when the server sent that frame.</summary>
+        public event Action<double, long> OnGameTimeReceived;
         public event Action<MushRoomView> OnRoomReceived;
         public event Action<MushNarrativeEvent> OnNarrativeReceived;
         public event Action<MushChannelEvent> OnChannelReceived;
@@ -386,6 +388,7 @@ namespace TacSim.Net
                     _advertisedPanels.Clear();
                     PortFeeds.Clear();
                     Offers.Clear();
+                    TacSimIcRate.Clear();
                 }
 
                 await OpenSocketInternalAsync(isReconnect: !resetResume && _lastSeq > 0);
@@ -835,6 +838,9 @@ namespace TacSim.Net
                 replyDepth++;
             }
 
+            // First, because what reads the frame works out its real times by the rate.
+            if (d != null) ReadGameTime(type == "panel" ? d["data"] : d);
+
             // It holds only the sections that one window asked for, so nobody else may read it as the whole feed.
             if (_portFeedAsks.TryGetValue(requestId, out int ask))
             {
@@ -1026,6 +1032,12 @@ namespace TacSim.Net
                     OnFatalSessionEnded?.Invoke(reason);
                     break;
             }
+        }
+
+        private void ReadGameTime(JsonNode header)
+        {
+            TacSimIcRate.Read(header["ic_rate"]);
+            if (header["now_ic"].IsNumber) OnGameTimeReceived?.Invoke(header.Double("now_ic"), FrameSentMs);
         }
 
         private void ApplyPanelFrame(JsonNode d)

@@ -2,6 +2,7 @@
   "can_create": true,
   "create_blocked_text": null,
   "enabled": true,
+  "ic_rate": 24,
   "invitations": {
     "rows": [
       {

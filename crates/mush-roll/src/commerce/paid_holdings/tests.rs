@@ -67,13 +67,13 @@ impl GameModule for Capture {
         audit(ctx, &f).map_err(|e| ModError::msg(format!("paid holdings audit: {e:?}")))
     }
 }
-fn rig() -> TestResult<(Engine, CommerceFamilies)> {
+fn rig() -> TestResult<(Box<Engine>, CommerceFamilies)> {
     let shared = Arc::new(Mutex::new(None));
-    let e = Engine::with_modules(
+    let e = Box::new(Engine::with_modules(
         World::new_minimal(),
         Registry::new(),
         vec![Box::new(Capture(shared.clone()))],
-    )?;
+    )?);
     let f = shared
         .lock()
         .map_err(|_| "families")?

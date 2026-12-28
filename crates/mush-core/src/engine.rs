@@ -4157,6 +4157,22 @@ impl Engine {
         // back-pressure refusal ([`Outbox::authoritative_pending`]). The note
         // is cleared after the one drain below.
         out.note_pending_authoritative(self.authoritative_submits.keys().copied());
+        // A skip steps here and nowhere else, so what came due in a step fires in it, and the clock
+        // stands while no tick may run. What may not go on in a skip ends it before the step.
+        if self.world.world_timeline().skip().is_some() {
+            for (module, guard) in self.registry.skip_guards().to_vec() {
+                self.act_as(&module, out, |ctx| guard(ctx));
+            }
+        }
+        if self.world.step_world_clock_skip() {
+            match crate::clock::world_timeline_state_op(self.world.world_timeline()) {
+                Ok(op) => out.defer(Deferred::Persist(op)),
+                Err(error) => tracing::error!(%error, "the end of the skip was not encoded"),
+            }
+            crate::panel_changes::mark_all(&mut self.world, &self.registry);
+        } else if self.world.world_timeline().skip().is_some() {
+            crate::panel_changes::mark_all_in_skip(&mut self.world, &self.registry);
+        }
         let mut actor_wait_fires: HashMap<ObjId, usize> = HashMap::new();
         let mut deferred_waits: Vec<ScheduledKind> = Vec::new();
         for kind in self.sched.pop_due(now_ms) {
@@ -4275,6 +4291,25 @@ impl Engine {
         out.note_pending_authoritative([]);
     }
 
+    /// Run what `module` does by itself and at nobody's command, as `#1`.
+    fn act_as(&mut self, module: &SmolStr, out: &mut Outbox, act: impl FnOnce(&mut Ctx<'_>)) {
+        let typed_state = crate::action_state::ModuleActionState::for_dispatch(
+            crate::action_state::TypedStateLens::Live(&self.action_state),
+            Some(module.as_str()),
+            GOD,
+        );
+        act(&mut Ctx {
+            w: &mut self.world,
+            actor: GOD,
+            switches: SwitchSet::default(),
+            args: ParsedArgs::default(),
+            out,
+            reg: &self.registry,
+            module: Some(module.clone()),
+            typed_state,
+        });
+    }
+
     /// One periodic (`Coarse`/`Fast`) module tick: run the handler, re-arm
     /// one period from the fire time.
     fn fire_module_tick(&mut self, module: SmolStr, tag: SmolStr, now_ms: i64, out: &mut Outbox) {
@@ -4290,24 +4325,7 @@ impl Engine {
             tracing::debug!(%module, %tag, "Scene-cadence tick fired as periodic; dropped");
             return;
         };
-        {
-            let typed_state = crate::action_state::ModuleActionState::for_dispatch(
-                crate::action_state::TypedStateLens::Live(&self.action_state),
-                Some(module.as_str()),
-                GOD,
-            );
-            let mut ctx = Ctx {
-                w: &mut self.world,
-                actor: GOD,
-                switches: SwitchSet::default(),
-                args: ParsedArgs::default(),
-                out,
-                reg: &self.registry,
-                module: Some(module.clone()),
-                typed_state,
-            };
-            handler.tick(&mut ctx, &tag, None);
-        }
+        self.act_as(&module, out, |ctx| handler.tick(ctx, &tag, None));
         let period = crate::module::duration_ms(d);
         self.sched.insert(
             now_ms.saturating_add(period),
@@ -4342,24 +4360,7 @@ impl Engine {
             self.scene_ticks.remove(&key);
             return;
         };
-        {
-            let typed_state = crate::action_state::ModuleActionState::for_dispatch(
-                crate::action_state::TypedStateLens::Live(&self.action_state),
-                Some(module.as_str()),
-                GOD,
-            );
-            let mut ctx = Ctx {
-                w: &mut self.world,
-                actor: GOD,
-                switches: SwitchSet::default(),
-                args: ParsedArgs::default(),
-                out,
-                reg: &self.registry,
-                module: Some(module.clone()),
-                typed_state,
-            };
-            handler.tick(&mut ctx, &tag, Some(scene));
-        }
+        self.act_as(&module, out, |ctx| handler.tick(ctx, &tag, Some(scene)));
         let timer = self.sched.insert(
             now_ms.saturating_add(info.every_ms),
             ScheduledKind::SceneTick { module, tag, scene },

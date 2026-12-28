@@ -14,8 +14,6 @@ namespace TacSim.UI
     {
         private const string Feed = "port.operations";
         private const string Section = "active_fields";
-        /// <summary>The game's clock runs this much faster than the real one.</summary>
-        internal const float IcRate = 24f;
 
         private readonly PortFeedStore _feeds;
         private JsonNode _offer;
@@ -58,7 +56,7 @@ namespace TacSim.UI
             _offer = view.Data != null && view.Data["void_offer"].IsObject ? view.Data["void_offer"] : null;
             if (_offer == null) return;
             bool known = _offer["until_ic"].IsNumber && _frame["now_ic"].IsNumber;
-            _until = known ? Time.unscaledTime + (_offer.Long("until_ic") - _frame.Long("now_ic")) / IcRate : float.MaxValue;
+            _until = known ? Time.unscaledTime + (float)((_offer.Long("until_ic") - _frame.Long("now_ic")) / TacSimIcRate.Now) : float.MaxValue;
         }
 
         /// <summary>The player has sent a command.</summary>

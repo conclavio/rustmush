@@ -429,6 +429,9 @@ pub trait TickHandler: Send + Sync {
     fn tick(&self, ctx: &mut Ctx<'_>, tag: &str, scene: Option<SceneId>);
 }
 
+/// What a module runs before each step of a skip ([`Registrar::before_skip_step`]).
+pub(crate) type SkipGuard = Arc<dyn Fn(&mut Ctx<'_>) + Send + Sync>;
+
 impl<F> TickHandler for F
 where
     F: Fn(&mut Ctx<'_>, &str, Option<SceneId>) + Send + Sync,
@@ -2504,6 +2507,8 @@ pub struct ModuleTables {
     /// Owners whose exact Moved descriptor validator was installed by Core.
     moved_observer_factories: BTreeSet<SmolStr>,
     ticks: Vec<TickReg>,
+    /// Module owner -> what it runs before each step of a skip of the world's clock.
+    skip_guards: Vec<(SmolStr, SkipGuard)>,
     panel_feeds: Vec<(SmolStr, SmolStr)>,
     panel_sections: Vec<(SmolStr, SmolStr)>,
     /// Module owner -> a source of the offers that stand for a player.
@@ -3014,6 +3019,11 @@ impl Registry {
     #[must_use]
     pub fn module_ticks(&self) -> &[TickReg] {
         &self.mods.ticks
+    }
+
+    /// What runs before each step of a skip, with its owning module.
+    pub(crate) fn skip_guards(&self) -> &[(SmolStr, SkipGuard)] {
+        &self.mods.skip_guards
     }
 
     /// All registered panel feed ids with their owning modules.
@@ -5016,6 +5026,15 @@ impl<'a> Registrar<'a> {
             self.reg.tables_mut().detail_prefixes.push(prefix);
         }
         Ok(())
+    }
+
+    /// Run `guard` before each step that a skip moves the world's clock by, with `#1` as the actor.
+    /// What may not go on in a skip ends it there with [`Ctx::stop_world_time_skip`], and the step is
+    /// not taken. A tick would come after the step.
+    pub fn before_skip_step(&mut self, guard: impl Fn(&mut Ctx<'_>) + Send + Sync + 'static) {
+        let module = self.module.clone();
+        let guards = &mut self.reg.tables_mut().skip_guards;
+        guards.push((module, Arc::new(guard)));
     }
 
     /// Register a tick. `Coarse`/`Fast` ticks are armed at engine

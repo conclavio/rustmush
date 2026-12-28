@@ -17,7 +17,7 @@ import {
   buildRelayPairStockCommand,
 } from "./relayFoundryAndMuster";
 import { type Act, actOf } from "./squadFeeds";
-import { IC_RATE } from "./trade";
+import { icRate } from "./icRate.svelte";
 import { asRow, listOf, numberIn, said, UNKNOWN, type Row } from "./worldFeeds";
 
 /** The sections that each act here can change. The first is never null, so an act waits for that one. */
@@ -203,7 +203,7 @@ function pairLine(row: Row): string {
 function nextPayment(payments: Row, frame: Row): string {
   const [at, now] = [numberIn(payments["next_ic"]), numberIn(frame["now_ic"])];
   if (at === null || now === null) return "";
-  return at > now ? ` The next one is due in ${fmtDuration((at - now) / IC_RATE)}.` : " The next one is due now.";
+  return at > now ? ` The next one is due in ${fmtDuration((at - now) / icRate())}.` : " The next one is due now.";
 }
 
 /** The whole pairs of the cruiser's commander. The first one that is fitted stays hers: she takes no other. */

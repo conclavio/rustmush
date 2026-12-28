@@ -885,4 +885,30 @@ mod tests {
         file(&mut older, &held, &hit);
         assert!(older.combat[&NEAR].rows[0].seq > last);
     }
+
+    /// An encounter holds up a player who is aboard, on or not, and until it is over.
+    #[test]
+    fn an_encounter_is_a_players_while_one_is_aboard() {
+        use crate::space::commands::encounter_of_a_player;
+
+        let mut tw = crate::port_feed_wire::test_rig::wired_world();
+        let ann = tw.spawn_player("Ann");
+        let w = tw.world_mut();
+        let hull = w.create(mush_core::ObjKind::Thing, "Salt Moth", mush_core::GOD, None);
+        let hull = hull.expect("a hull");
+        let party = PartyId::nth(0).expect("a party");
+        let mut active = interdiction(&[(hull, party, [60_000, 0, 0], [0, 0, 0])]);
+        let open = |w: &mut mush_core::World, active: &ActiveInterdictionBubble| {
+            let book = w.module_state_mut::<crate::space::SpaceBubbleBook>();
+            let book = book.expect("the book");
+            book.by_domain.insert(active.domain, active.clone());
+        };
+        open(w, &active);
+        assert_eq!(encounter_of_a_player(w), None, "nobody aboard");
+        w.move_to(ann, hull).expect("aboard");
+        assert_eq!(encounter_of_a_player(w), Some(hull));
+        active.cleared = true;
+        open(w, &active);
+        assert_eq!(encounter_of_a_player(w), None, "it is over");
+    }
 }

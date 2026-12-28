@@ -1,5 +1,7 @@
 #![cfg(test)]
 
+mod skip_restart;
+
 use super::*;
 
 /// The store-less lens these projection assertions have always been taken
@@ -12874,6 +12876,48 @@ async fn w_clock_periodic_checkpoint_advances_the_persisted_real_unix_and_holds_
     assert_eq!(persisted_real_unix(&store, clock).await, Some(1_350));
 }
 
+/// The loop's foot-of-loop flush, with what it handed the writer applied
+/// to the store; `None` when nothing was dirty.
+async fn flush_to_store(
+    engine: &mut Engine,
+    store: &mush_store::InMemoryStore,
+    serial: &mut u64,
+) -> Option<mush_store::WriteBatch> {
+    let (writer, mut writer_rx) = persist::test_store_writer_channel(Arc::new(Metrics::new()));
+    let mut health = StoreHealth::new();
+    let metrics = Metrics::new();
+    let mut retained = RetainedSeals::new();
+    let high_water = AtomicU64::new(0);
+    let persistence_integrity = PersistenceIntegrityLatch::new();
+    let outcome = flush_dirty(
+        engine,
+        &writer,
+        serial,
+        true,
+        &mut health,
+        &metrics,
+        &mut retained,
+        &high_water,
+        &crate::quarantine::QuarantineSpool::in_memory(),
+        &persistence_integrity,
+    )
+    .await;
+    match outcome {
+        FlushOutcome::Clean => None,
+        FlushOutcome::Queued { .. } => {
+            let StoreJob::Write { batch, .. } = writer_rx.try_recv().unwrap() else {
+                panic!("a queued flush hands the writer a write job");
+            };
+            store.write(batch.clone()).await.unwrap();
+            Some(batch)
+        }
+        FlushOutcome::Refused(detail) | FlushOutcome::Rejected(detail) => {
+            panic!("the flush must queue: {detail}")
+        }
+        FlushOutcome::WriterGone => panic!("the flush must queue: writer gone"),
+    }
+}
+
 /// The batch rider (`W-clock` / `Q-R4`): an authoritative batch carries the
 /// checkpoint of its own second ahead of the writes it covers, so the persisted
 /// checkpoint is never earlier than an IC stamp the store holds, and a restart
@@ -12890,47 +12934,6 @@ async fn w_clock_a_batch_carries_the_checkpoint_of_its_second_so_a_restart_never
     };
     use mush_store::{InMemoryStore, WriteBatch};
 
-    /// The loop's foot-of-loop flush, with what it handed the writer applied
-    /// to the store; `None` when nothing was dirty.
-    async fn flush_to_store(
-        engine: &mut Engine,
-        store: &InMemoryStore,
-        serial: &mut u64,
-    ) -> Option<WriteBatch> {
-        let (writer, mut writer_rx) = persist::test_store_writer_channel(Arc::new(Metrics::new()));
-        let mut health = StoreHealth::new();
-        let metrics = Metrics::new();
-        let mut retained = RetainedSeals::new();
-        let high_water = AtomicU64::new(0);
-        let persistence_integrity = PersistenceIntegrityLatch::new();
-        let outcome = flush_dirty(
-            engine,
-            &writer,
-            serial,
-            true,
-            &mut health,
-            &metrics,
-            &mut retained,
-            &high_water,
-            &crate::quarantine::QuarantineSpool::in_memory(),
-            &persistence_integrity,
-        )
-        .await;
-        match outcome {
-            FlushOutcome::Clean => None,
-            FlushOutcome::Queued { .. } => {
-                let StoreJob::Write { batch, .. } = writer_rx.try_recv().unwrap() else {
-                    panic!("a queued flush hands the writer a write job");
-                };
-                store.write(batch.clone()).await.unwrap();
-                Some(batch)
-            }
-            FlushOutcome::Refused(detail) | FlushOutcome::Rejected(detail) => {
-                panic!("the flush must queue: {detail}")
-            }
-            FlushOutcome::WriterGone => panic!("the flush must queue: writer gone"),
-        }
-    }
     /// Positions of the timeline state ops in a batch's module ops.
     fn timeline_ops(batch: &WriteBatch) -> Vec<usize> {
         batch

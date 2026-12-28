@@ -7,7 +7,7 @@
 import { gateButton, type FeedParams, type GateButton } from "../stores/portFeeds.svelte";
 import { act, type BayAct, type BayGroup, type BayLine, bayTitle, deed, icTime, line, price, priced } from "./bayDesk";
 import { icSpan, notesOf, until } from "./jobsDesk";
-import { IC_RATE } from "./trade";
+import { icRate } from "./icRate.svelte";
 import { asRow, listOf, numberIn, said, type Row } from "./worldFeeds";
 
 /** The claims of one site, by its name or its key. */
@@ -89,7 +89,7 @@ function place(row: Row, nowIc: unknown): BayLine {
 export function conditionTimes(status: unknown, frame: Row): { expiresUtc: number | null }[] {
   const left = until(asRow(asRow(status)["location"])["extract_from_ic"], frame["now_ic"]);
   const nowUtc = numberIn(frame["now_utc"]);
-  return left === null || nowUtc === null ? [] : [{ expiresUtc: nowUtc + left / IC_RATE }];
+  return left === null || nowUtc === null ? [] : [{ expiresUtc: nowUtc + left / icRate() }];
 }
 
 // ---- The ship and whom she holds ----------------------------------------------------------------

@@ -15,7 +15,7 @@ use super::desk::{
 };
 use super::exchange_desk::FINANCE_FEED;
 use super::port_feeds::{Gate, Params, PortSections, SectionView};
-use super::void_offer::IC_RATE;
+use super::rig_doing::ic_rate;
 
 mod coop;
 mod lots;
@@ -158,7 +158,7 @@ impl Clock {
         let ic = frame["now_ic"].as_i64();
         Clock {
             utc: read.map(|read| read.saturating_add(since)),
-            ic: ic.map(|ic| ic.saturating_add(since.saturating_mul(IC_RATE))),
+            ic: ic.map(|ic| ic.saturating_add(since.saturating_mul(ic_rate(frame)))),
         }
     }
 
@@ -191,7 +191,7 @@ fn last_passed(view: &SectionView, now: i64) -> Option<i64> {
     let read = frame["now_utc"].as_i64()?;
     let passes = |clock: Option<&str>, at: &Value| {
         let (from, rate) = match clock? {
-            "ic" => (frame["now_ic"].as_i64()?, IC_RATE),
+            "ic" => (frame["now_ic"].as_i64()?, ic_rate(frame)),
             "utc" => (read, 1),
             _ => return None,
         };

@@ -3444,20 +3444,21 @@ pub fn step_world_clock_checkpoint(
 }
 
 /// The checkpoint an authoritative batch carries (`W-clock` / `Q-R4`): when the
-/// world's current second is past the timeline's last checkpoint and the clock
+/// world's clock is past the timeline's last checkpoint and the clock
 /// is not frozen, record the checkpoint at the world's `now` and return its
 /// state op for the batch, so the persisted checkpoint is never earlier than an
-/// IC stamp the same batch persists. `None` within the checkpoint's own second
-/// (one op per second at most), while frozen, for a world with no checkpoint,
+/// IC stamp the same batch persists. `None` where the last checkpoint already says
+/// so (one op a second, and one more for a step of a skip, which moves the clock within its
+/// second), while frozen, for a world with no checkpoint,
 /// or when the state does not encode (the batch then goes without it, and the
 /// periodic step's write is the fallback).
 pub fn world_clock_checkpoint_rider(engine: &mut Engine) -> Option<mush_core::ModuleOp> {
     let timeline = engine.world.world_timeline();
     let now_unix = engine.world.now();
     if timeline.is_frozen()
-        || timeline
-            .checkpoint()
-            .is_none_or(|cp| cp.real_unix >= now_unix)
+        || timeline.checkpoint().is_none_or(|cp| {
+            cp.real_unix >= now_unix && cp.ic_unix >= timeline.stamp_at(now_unix).at
+        })
     {
         return None;
     }

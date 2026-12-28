@@ -1,5 +1,6 @@
 {
   "enabled": true,
+  "ic_rate": 24,
   "max_answer_bytes": 1024,
   "max_brief_bytes": 4096,
   "now_ic": 0,

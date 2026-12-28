@@ -99,6 +99,7 @@ impl TuiApp {
             orders: section.data(),
             answered_ic: section.frame()["now_ic"].as_i64(),
             now_ic: self.game_clock.at(self.now()),
+            rate: self.game_clock.rate(),
         })
     }
 
