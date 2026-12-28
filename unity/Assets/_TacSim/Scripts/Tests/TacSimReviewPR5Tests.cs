@@ -56,7 +56,7 @@ namespace TacSim.Tests
             var numberOnly = new TacSimTradeAndShipState();
             numberOnly.ApplyPortTradeFeed(JsonNode.Parse(portTradeJson.Replace(@"""balance_text"": ""25000.00cr""", @"""balance_text"": """"")));
             Assert.AreEqual(2_500_000L, numberOnly.CreditsMinor);
-            Assert.AreEqual("#411", tradeState.ShipHullId);
+            Assert.AreEqual("#412", tradeState.ShipHullId);
             Assert.AreEqual("Salt Moth", tradeState.ShipHullName);
             Assert.AreEqual("Dray", tradeState.ShipHullClass);
             Assert.AreEqual("ceres_port", tradeState.ShipDockedPort);
@@ -69,7 +69,7 @@ namespace TacSim.Tests
             Assert.AreEqual(("metals", 4000, 20_000L, false, true), (ask.GoodCode, ask.Quantity, ask.UnitPriceMinor, ask.IsWantedBid, ask.IsFunded));
             Assert.IsTrue(tradeState.Listings.Single(l => l.ListingId == 18).IsWantedBid);
             Assert.AreEqual(11, tradeState.BerthDockedHulls.Count);
-            Assert.AreEqual("#411 FPC-D-0401 Salt Moth", $"{tradeState.BerthDockedHulls[0].Id} {tradeState.BerthDockedHulls[0].Mark} {tradeState.BerthDockedHulls[0].Name}");
+            Assert.AreEqual("#412 FPC-D-0401 Salt Moth", $"{tradeState.BerthDockedHulls[0].Id} {tradeState.BerthDockedHulls[0].Mark} {tradeState.BerthDockedHulls[0].Name}");
 
             // 2. replay.json -> TacSimArenaReplayModel
             string replayJson = File.ReadAllText(Path.Combine(root, "web", "src", "lib", "fixtures", "replay", "replay.json"));
