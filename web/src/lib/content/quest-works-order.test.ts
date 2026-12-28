@@ -87,12 +87,12 @@ describe("a prerequisite that the editor only shows", () => {
   const readings = "tacsim.quests.first_steps/quest.qureshi_first_readings";
   const either = { either: { quests: [readings, `${TOUR}/quest.guide_06_surface_mining`] } };
 
-  it("stays as the file has it, and its packs are required", () => {
+  it("stays as the file has it, and binds no other pack", () => {
     const [quest] = extractQuestModels(pack({ prerequisite: either }));
     expect([quest!.prerequisiteKind, quest!.prerequisiteQuest]).toEqual(["either", either.either.quests.join(", ")]);
     const saved = renamed(pack({ prerequisite: either }));
     expect(saved.entries["quest.mill"].def.prerequisite).toEqual(either);
-    expect(saved.manifest.requires.map(({ id }) => id).sort()).toEqual([FREEPORT, "tacsim.quests.first_steps", TOUR].sort());
+    expect(saved.manifest.requires.map(({ id }) => id).sort()).toEqual(["neighborhood.ceres_freeport"].sort());
     // Until the author picks another.
     expect(renamed(pack({ prerequisite: either }), { prerequisiteKind: "open" }).entries["quest.mill"].def.prerequisite).toBe("open");
   });
