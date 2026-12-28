@@ -5768,7 +5768,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const profitBanner = screen.getByRole("status", { name: "profitable corridor cargo loader" });
     expect(profitBanner.textContent).toContain("[BULLETIN TRADE]");
     expect(profitBanner.textContent).toContain("16 Metals → Stickney Yards");
-    expect(profitBanner.textContent).toContain("Est. +1280cr profit");
+    expect(profitBanner.textContent).toContain("Est. +1280cr over cost, before fuel");
     expect(profitBanner.textContent).toContain("reserving 1840cr for fuel/stores");
 
     const loadBtn = screen.getByRole("button", { name: /Load 16 Metals \(3200\.00cr\)/i });
@@ -6170,7 +6170,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await vi.dynamicImportSettled();
 
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
-    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~10400cr (cost unknown) at Stickney Yards");
+    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~10400cr (cost unknown, before fuel) at Stickney Yards");
 
     const resupplyBtn = screen.getByRole("button", { name: /Step Ashore to Resupply \(\+ship\/leave\)/i });
     await fireEvent.click(resupplyBtn);

@@ -33,6 +33,7 @@ import {
   postedWorth,
   type RecipeId,
   RECIPES,
+  ROUTES,
   UNITS,
 } from "./reference";
 
@@ -352,10 +353,11 @@ export interface PortBulletinQuote {
   isCurrentPort: boolean;
 }
 
-/** One passage on the sky chart in view: how long it takes, and the days of stores for each person aboard. */
+/** One passage on the sky chart in view, with a full hold: how long it takes, the days of stores for each person, and the fuel. */
 export interface PassageHere {
   secs: number;
   soloDays: number;
+  burnT: number;
 }
 
 /** The passages of the sky chart in view: the port that they start from, and one for each venue that it clears for. */
@@ -1632,6 +1634,29 @@ export function estimateDestinationCargoPayout(
   };
 }
 
+/** What one port pays for a hold, and how long the flight there takes: 0 for this port, null when no chart shows it. */
+export interface PortPayout {
+  portId: string;
+  destLabel: string;
+  grossMinor: number;
+  secs: number | null;
+}
+
+/** Every port that pays for something in `stowage`, the nearest first. What it pays is before the fuel. */
+export function portPayouts(
+  stowage: StowageSnapshot,
+  marketBulletins: MarketBulletinSnapshot | null | undefined,
+  here: string | null,
+  passages: PassagesInView | null | undefined,
+): PortPayout[] {
+  return MARKET_PORT_IDS.flatMap((portId) => {
+    const payout = estimateDestinationCargoPayout(portId, stowage, marketBulletins);
+    if (!payout || payout.estGrossMinor <= 0) return [];
+    const secs = portId === here ? 0 : here === null ? null : flightSecs(passages, here, portId);
+    return [{ portId, destLabel: payout.destLabel, grossMinor: payout.estGrossMinor, secs }];
+  }).sort((a, b) => nearestFirst(a.secs, b.secs));
+}
+
 export interface BestDestinationCargoPayout {
   portId: string;
   payout: DestinationCargoPayout;
@@ -2556,11 +2581,11 @@ export interface DestinationCargoNetPnl {
 
 /** The profit in words. Cargo with an unknown cost has none, and says so. */
 export function formatCargoNetPnl(net: DestinationCargoNetPnl): string {
-  if (!net.hasBasis) return "cost unknown";
+  if (!net.hasBasis) return "cost unknown, before fuel";
   const whole = Math.floor(Math.abs(net.netPnlMinor) / 100);
   const profit =
-    net.netPnlMinor > 0 ? `+${whole}cr net` : net.netPnlMinor < 0 ? `-${whole}cr net` : "break-even";
-  return net.hasUnknownCost ? `${profit}, some cost unknown` : profit;
+    net.netPnlMinor > 0 ? `+${whole}cr over cost` : net.netPnlMinor < 0 ? `${whole}cr under cost` : "at cost";
+  return `${profit}${net.hasUnknownCost ? ", some cost unknown" : ""}, before fuel`;
 }
 
 /**
@@ -3139,6 +3164,36 @@ export function resolveCanonicalVenuePortId(raw: string | null | undefined): str
   return venueNamed(raw)?.id ?? (raw ?? "").trim().toLowerCase();
 }
 
+const ROUTE_LEGS: ReadonlySet<string> = new Set(Object.values(ROUTES).map(({ from, to }) => `${from} ${to}`));
+
+/** Whether a ship can clear from one port straight for the other. A route has one direction, and not each has its way back. */
+export const hasRoute = (from: string, to: string): boolean =>
+  ROUTE_LEGS.has(`${resolveCanonicalVenuePortId(from)} ${resolveCanonicalVenuePortId(to)}`);
+
+/** The flight time of the chart in view between two ports, in IC seconds, or null when it shows none. */
+export const flightSecs = (passages: PassagesInView | null | undefined, from: string, to: string): number | null =>
+  passages?.port === resolveCanonicalVenuePortId(from) ? (passages.to[resolveCanonicalVenuePortId(to)]?.secs ?? null) : null;
+
+/** For {@link Array.sort}: the nearest port first, and those of an unknown flight time last. */
+export const nearestFirst = (a: number | null, b: number | null): number =>
+  a === b ? 0 : a === null ? 1 : b === null ? -1 : a - b;
+
+/**
+ * A list of runs, sorted with the best first, as goods: the best good first, and all its buyers together, the nearest
+ * first. `limit` counts goods and not rows.
+ */
+export function listByGood<T>(rows: readonly T[], of: (row: T) => { good: string; secs: number | null }, limit = 0): T[] {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const { good } = of(row);
+    const group = groups.get(good);
+    if (group) group.push(row);
+    else groups.set(good, [row]);
+  }
+  const goods = [...groups.values()].slice(0, limit > 0 ? limit : undefined);
+  return goods.flatMap((group) => group.sort((a, b) => nearestFirst(of(a).secs, of(b).secs)));
+}
+
 /** Whether the feed's ship is docked at this port, so that a sale or a delivery takes from its hold. */
 export function shipDockedHere(
   trade: { hullDocked?: boolean; hullPort?: string | null; venueId?: string | null } | null | undefined,
@@ -3218,8 +3273,8 @@ export interface GroundSiteYieldEvaluation<T extends GroundChartSiteInput = Grou
   yieldScore: number;
   estHoldTonnes: number;
   estHoldGrossMinor: number;
+  /** For the way out alone. The way home with ore takes more, and nobody knows it yet. */
   burnTonnes: number;
-  roundTripFuelTonnes: number;
   creditsPerFuelTonne: number;
 }
 
@@ -3229,7 +3284,7 @@ const UNREAD_WORTH = 0.5;
 
 /**
  * Wave MN: Scores planetary ground chart landing sites by live wash-ore market valuation,
- * yield grade multiplier, and round-trip fuel efficiency (`cr/fuel t`), returning both per-site
+ * yield grade multiplier, and the fuel of the way out (`cr/fuel t`), returning both per-site
  * lookups and the ranked order + best hop recommendation.
  */
 export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
@@ -3254,11 +3309,7 @@ export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
     const estHoldTonnes = hasHoldCap ? mkt.freeHoldTonnes : 100;
     const estHoldGrossMinor = oreSaleMinor(mkt, estHoldTonnes);
     const burnTonnes = s.passage_burn_t ?? 0;
-    const roundTripFuelTonnes = burnTonnes > 0 ? burnTonnes * 2 : 0;
-    const creditsPerFuelTonne =
-      roundTripFuelTonnes > 0
-        ? Math.round(estHoldGrossMinor / 100 / roundTripFuelTonnes)
-        : 0;
+    const creditsPerFuelTonne = burnTonnes > 0 ? Math.round(estHoldGrossMinor / 100 / burnTonnes) : 0;
     const ev: GroundSiteYieldEvaluation<T> = {
       site: s,
       oreLabel: mkt.oreLabel,
@@ -3269,7 +3320,6 @@ export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
       estHoldTonnes,
       estHoldGrossMinor,
       burnTonnes,
-      roundTripFuelTonnes,
       creditsPerFuelTonne,
     };
     byLetter.set(s.letter, ev);
@@ -3388,18 +3438,7 @@ export interface OrbitalClusterTransitContext {
   routes?: ReadonlyArray<{
     to?: string | null;
     body?: string | null;
-    loaded?: {
-      total_s?: number | null;
-      burn_t?: number | null;
-      totalSeconds?: number | null;
-      burnTonnes?: number | null;
-    } | null;
-    empty?: {
-      total_s?: number | null;
-      burn_t?: number | null;
-      totalSeconds?: number | null;
-      burnTonnes?: number | null;
-    } | null;
+    full?: { total_s: number; burn_t: number } | null;
   }> | null;
 }
 
@@ -3440,7 +3479,7 @@ export function evaluateOrbitalMiningClusters(
 
   const currentBodyNorm = (transit?.currentBodyId ?? "").trim().toLowerCase();
   const routeList = transit?.routes ?? null;
-  // What the fuel of the round trip costs, for the ranking of the belts.
+  // What the fuel of the way out costs, for the ranking of the belts. The way home with ore takes more.
   const PROP_REF_MINOR_PER_T = GOODS.propellant.reference_minor;
   const resolveAnchorTransit = (
     anchorBody: string,
@@ -3454,22 +3493,8 @@ export function evaluateOrbitalMiningClusters(
         const toNorm = (r.to ?? "").trim().toLowerCase();
         const bodyNorm = (r.body ?? "").trim().toLowerCase();
         if (toNorm === anchorNorm || bodyNorm === anchorNorm) {
-          const p = r.loaded ?? r.empty;
-          const rawSecs = p?.total_s ?? p?.totalSeconds;
-          const rawBurn = p?.burn_t ?? p?.burnTonnes;
-          const secs =
-            typeof rawSecs === "number" && Number.isFinite(rawSecs)
-              ? Math.max(0, Math.round(rawSecs))
-              : null;
-          const burn =
-            typeof rawBurn === "number" && Number.isFinite(rawBurn)
-              ? Math.max(0, Math.ceil(rawBurn))
-              : null;
-          return {
-            transitSeconds: secs,
-            transitFuelTonnes: burn,
-            distanceRank: secs !== null ? secs : burn !== null ? burn * 100 : 1_000_000,
-          };
+          const secs = r.full?.total_s ?? null;
+          return { transitSeconds: secs, transitFuelTonnes: r.full?.burn_t ?? null, distanceRank: secs ?? 1_000_000 };
         }
       }
     }
@@ -3499,9 +3524,7 @@ export function evaluateOrbitalMiningClusters(
     const sellableTonnes = topBidQty > 0 ? Math.min(estTonnes, topBidQty) : estTonnes;
     const estFullHoldMinor = topBidMinor * sellableTonnes;
     const tr = resolveAnchorTransit(d.anchorBody);
-    const roundTripFuelCostMinor =
-      tr.transitFuelTonnes !== null ? tr.transitFuelTonnes * 2 * PROP_REF_MINOR_PER_T : 0;
-    const estNetRunMinor = Math.max(0, estFullHoldMinor - roundTripFuelCostMinor);
+    const estNetRunMinor = Math.max(0, estFullHoldMinor - (tr.transitFuelTonnes ?? 0) * PROP_REF_MINOR_PER_T);
     return {
       clusterId: d.clusterId,
       label: d.label,

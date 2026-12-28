@@ -708,11 +708,8 @@ describe("ChartScreen quest destination guidance", () => {
     const stickney = raw.chart.routes.find(
       (r) => r.venue.toLowerCase() === "stickney" || r.body.toLowerCase() === "phobos",
     );
-    if (stickney?.loaded) {
-      stickney.loaded.total_s = 356_451;
-      stickney.loaded.burn_t = 50;
-      stickney.loaded.crew_days = 5;
-    }
+    Object.assign((raw.chart as unknown as { vantage: object }).vantage, { load: "aboard", hull: "Salt Moth", payload_kg: 40_000 });
+    Object.assign(stickney!, { loaded: { total_s: 356_451, burn_t: 50, crew_days: 5 }, full: { total_s: 462_000, burn_t: 66, crew_days: 6 } });
 
     const chart = new ChartStore();
     chart.applyKeyframe(raw);
@@ -748,8 +745,10 @@ describe("ChartScreen quest destination guidance", () => {
     const r1 = render(ChartScreen, { props: { app: appLow } });
     const stickneyBtn1 = screen.getByRole("button", { name: /stickney/i });
     expect(stickneyBtn1.textContent).toContain("~4h 08m real");
-    // The row has the chart's figure, and says whose it is. The verdict is in the drawer (53a B-574).
-    expect(stickneyBtn1.textContent).toContain("empty hull 50 t");
+    // The row has the chart's two figures, and says of which load each is. The verdict is in the drawer (53a B-574).
+    expect(stickneyBtn1.textContent).toMatch(/at her load now \(40 t aboard Salt Moth\).*burn 50 t.*with a full hold .*burn 66 t/);
+    expect(document.body.textContent).not.toMatch(/empty hull/i);
+    expect(screen.getByLabelText("route preflight checklist").textContent).toContain("with a full hold: ~5h 21m real, 66 t");
     expect(stickneyBtn1.textContent).not.toMatch(/short|READY/);
     expect(stickneyBtn1.textContent).toContain("Cargo ~10400cr");
     r1.unmount();
@@ -771,7 +770,7 @@ describe("ChartScreen quest destination guidance", () => {
     render(ChartScreen, { props: { app: appReady } });
     const stickneyBtn2 = screen.getByRole("button", { name: /stickney/i });
     expect(stickneyBtn2.textContent).toContain("~4h 08m real");
-    expect(stickneyBtn2.textContent).toContain("empty hull 50 t");
+    expect(stickneyBtn2.textContent).toContain("burn 50 t");
     expect(stickneyBtn2.querySelector(".ok")).toBeNull();
     expect(stickneyBtn2.textContent).toContain("Cargo ~10400cr");
   });
@@ -790,11 +789,8 @@ describe("ChartScreen quest destination guidance", () => {
     const stickney = raw.chart.routes.find(
       (r) => r.venue.toLowerCase() === "stickney" || r.body.toLowerCase() === "phobos",
     );
-    if (stickney?.loaded) {
-      stickney.loaded.total_s = 356_451;
-      stickney.loaded.burn_t = 50;
-      stickney.loaded.crew_days = 5;
-    }
+    Object.assign((raw.chart as unknown as { vantage: object }).vantage, { load: "aboard", hull: "Salt Moth", payload_kg: 40_000 });
+    Object.assign(stickney!, { loaded: { total_s: 356_451, burn_t: 50, crew_days: 5 }, full: { total_s: 462_000, burn_t: 66, crew_days: 6 } });
 
     const chart = new ChartStore();
     chart.applyKeyframe(raw);
@@ -1166,7 +1162,7 @@ describe("ChartScreen quest destination guidance", () => {
     rD.unmount();
   });
 
-  it("Wave LZ: shows held-cargo net P/L, [BEST SELL] route badge, and outbound bulletin arbitrage load CTA with underway/wrecked guards", async () => {
+  it("Wave LZ: shows held-cargo net P/L on every route, marks none as the best, and outbound bulletin arbitrage load CTA with underway/wrecked guards", async () => {
     const raw = skyChartFixture() as Record<string, unknown>;
     const chart = new ChartStore();
     chart.applyKeyframe(raw);
@@ -1298,12 +1294,11 @@ describe("ChartScreen quest destination guidance", () => {
       return { app, press };
     };
 
-    // 1. Docked with loaded cargo: drawer + Stickney passage show [BEST SELL], ~3400cr (+1400cr net), and 1-click Load 5t Metal Concentrate
+    // 1. Docked with loaded cargo: drawer + Stickney passage show ~3400cr (+1400cr over cost, before fuel), and 1-click Load 5t Metal Concentrate
     const ok = makeApp();
     const r1 = render(ChartScreen, { props: { app: ok.app } });
     const drawer = screen.getByLabelText("map route preflight drawer");
-    expect(drawer.textContent).toContain("[BEST SELL]");
-    expect(drawer.textContent).toContain("Est. Cargo ~3400cr (+1400cr net)");
+    expect(drawer.textContent).toContain("Est. Cargo ~3400cr (+1400cr over cost, before fuel)");
     const arbBar = screen.getByLabelText("outbound trade arbitrage");
     expect(arbBar.textContent).toContain("Metal Concentrate");
     expect(arbBar.textContent).toContain("+100cr/t, est. +500cr for 5t");
@@ -1315,8 +1310,8 @@ describe("ChartScreen quest destination guidance", () => {
     expect(ok.press).toHaveBeenCalledWith("+market/buy #701=5 go max=100000");
 
     const passageText = document.querySelector("ul.passage-list")?.textContent ?? "";
-    expect(passageText).toContain("[BEST SELL]");
-    expect(passageText).toContain("Cargo ~3400cr (+1400cr net)");
+    expect(document.body.textContent).not.toMatch(/best sell/i);
+    expect(passageText).toContain("Cargo ~3400cr (+1400cr over cost, before fuel)");
     r1.unmount();
 
     // 2. Empty hold shows outbound arbitrage spread badge directly on passage row
@@ -1688,8 +1683,8 @@ describe("ChartScreen quest destination guidance", () => {
     const fromTitan = evaluateOrbitalMiningClusters(equalBulletins, stowage, {
       currentBodyId: "titan",
       routes: [
-        { to: "ceres", body: "ceres", loaded: { totalSeconds: 18_000, burnTonnes: 40 } },
-        { to: "pallas", body: "pallas", loaded: { totalSeconds: 20_000, burnTonnes: 45 } },
+        { to: "ceres", body: "ceres", full: { total_s: 18_000, burn_t: 80 } },
+        { to: "pallas", body: "pallas", full: { total_s: 20_000, burn_t: 90 } },
       ],
     });
     expect(fromTitan[0]?.clusterId).toBe("saturn_b_ring_edge");
@@ -1698,11 +1693,14 @@ describe("ChartScreen quest destination guidance", () => {
     const fromCeres = evaluateOrbitalMiningClusters(equalBulletins, stowage, {
       currentBodyId: "ceres",
       routes: [
-        { to: "titan", body: "titan", loaded: { totalSeconds: 18_000, burnTonnes: 40 } },
-        { to: "pallas", body: "pallas", loaded: { totalSeconds: 5_000, burnTonnes: 10 } },
+        { to: "titan", body: "titan", full: { total_s: 18_000, burn_t: 80 } },
+        { to: "pallas", body: "pallas", full: { total_s: 5_000, burn_t: 20 } },
       ],
     });
     expect(["ceres_halo", "kirkwood_gap_3_1"]).toContain(fromCeres[0]?.clusterId);
     expect(fromCeres[fromCeres.length - 1]?.clusterId).toBe("saturn_b_ring_edge");
+    // The fuel of the way out with a full hold, once: nobody knows the way home with ore.
+    const pallas = fromCeres.find((belt) => belt.clusterId === "pallas_inclined_belt")!;
+    expect(pallas.estFullHoldMinor - pallas.estNetRunMinor!).toBe(20 * 4_000);
   });
 });

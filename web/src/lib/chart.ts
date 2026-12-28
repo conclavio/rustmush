@@ -81,9 +81,9 @@ export interface ChartRoute {
   /** The destination's body. */
   body: string;
   legs: ChartLeg[];
-  /** Planned now at the vantage's load, and empty; `null` when not plannable. */
+  /** Planned now at the vantage's load, and with a full hold; `null` when not plannable. */
   loaded: ChartPassage | null;
-  empty: ChartPassage | null;
+  full: ChartPassage | null;
   /** The direct chord, priced beside the listed route. */
   direct: ChartDirect | null;
   about: PlaceAbout | null;
@@ -110,8 +110,9 @@ export interface ChartVantage {
   port: string;
   body: string;
   hull: string;
+  /** `aboard` when `loaded` is for the player's own ship, else `full`: a full hold, the same as `full` of each route. */
+  load: "aboard" | "full";
   payload_kg: number;
-  occupants: number;
 }
 
 /** The chart's vector block. */
@@ -212,7 +213,7 @@ function route(v: unknown): ChartRoute | null {
     body: str(v.body),
     legs,
     loaded: passage(v.loaded),
-    empty: passage(v.empty),
+    full: passage(v.full),
     direct,
     about: placeAbout(v.about),
   };
@@ -241,10 +242,10 @@ export function parseChartFrame(raw: unknown): ChartFrame | null {
         port: str(c.vantage.port),
         body: str(c.vantage.body),
         hull: str(c.vantage.hull).replace(/tacsim\.unit\.(\w+)/g, (id, unit: string) => (UNITS as Readonly<Record<string, UnitRef | undefined>>)[unit]?.label ?? id),
+        load: c.vantage.load === "aboard" ? "aboard" : "full",
         payload_kg: num(c.vantage.payload_kg),
-        occupants: num(c.vantage.occupants, 1),
       }
-    : { port: "", body: "", hull: "", payload_kg: 0, occupants: 1 };
+    : { port: "", body: "", hull: "", load: "full", payload_kg: 0 };
   const scale = isObj(c.scale)
     ? {
         kind: str(c.scale.kind, "log"),
@@ -403,20 +404,18 @@ export function bodyLines(chart: ChartData): string[] {
   });
 }
 
-/** One line per destination: the listed route now, empty, and the direct chord. */
+/** One line per destination: the listed route now at her load and with a full hold, and the direct chord. */
 export function routeLines(chart: ChartData): string[] {
+  const { hull, load, payload_kg } = chart.vantage;
+  const figures = (it: ChartPassage): string => `${hoursText(it.total_s)}, burn ${it.burn_t} t, ${it.crew_days} crew-days`;
+  const full = (r: ChartRoute): string => (r.full ? `with a full hold ${figures(r.full)}` : "not plannable with a full hold");
   return chart.routes.map((r) => {
     const parts: string[] = [];
-    if (r.loaded) {
-      parts.push(
-        `${hoursText(r.loaded.total_s)} at this load (${Math.floor(chart.vantage.payload_kg / 1000)} t aboard ${chart.vantage.hull}: burn ${r.loaded.burn_t} t, ${r.loaded.crew_days} crew-days)`,
-      );
-    } else {
-      parts.push("not plannable at this load");
+    if (load === "aboard") {
+      const now = `at her load now (${Math.floor(payload_kg / 1000)} t aboard ${hull})`;
+      parts.push(r.loaded ? `${now} ${figures(r.loaded)}` : `not plannable ${now}`);
     }
-    if (r.empty) {
-      parts.push(`empty ${hoursText(r.empty.total_s)} and ${r.empty.burn_t} t`);
-    }
+    parts.push(load === "aboard" || !r.full ? full(r) : `${hull} ${full(r)}`);
     if (r.direct) {
       parts.push(
         `the direct chord ${(r.direct.km / 149_597_871).toFixed(3)} AU would be ${hoursText(r.direct.total_s)} and ${r.direct.burn_t} t`,
@@ -426,12 +425,12 @@ export function routeLines(chart: ChartData): string[] {
   });
 }
 
-/** One line per destination's window: the fastest, cheapest and worst day of
+/** One line per destination's window, all with a full hold: the fastest, cheapest and worst day of
  * the next IC year against now; "every day is today" under a constant sky. */
 export function windowLines(chart: ChartData): string[] {
   return chart.window.map((w) => {
     if (!w.fastest) {
-      return `${w.to}: now ${hoursText(w.now.total_s)}, burn ${w.now.burn_t} t; the sky is constant — every day is today.`;
+      return `${w.to}, with a full hold: now ${hoursText(w.now.total_s)}, burn ${w.now.burn_t} t; the sky is constant — every day is today.`;
     }
     const describe = (label: string, d: ChartDay | null): string | null => {
       if (!d) {
@@ -449,7 +448,7 @@ export function windowLines(chart: ChartData): string[] {
         : null,
       describe("worst", w.worst),
     ].filter((p): p is string => p !== null);
-    return `${w.to}: ${parts.join("; ")}.`;
+    return `${w.to}, with a full hold: ${parts.join("; ")}.`;
   });
 }
 
@@ -506,5 +505,5 @@ export function summarizeRouteWindowSavings(win: ChartWindow | null | undefined)
       parts.push(`Save ${hrsSaved.toFixed(1)}h transit in +${win.fastest.offset_days}d`);
     }
   }
-  return parts.length > 0 ? parts.join(" · ") : "Optimal launch window now";
+  return parts.length > 0 ? `${parts.join(" · ")} with a full hold` : "Optimal launch window now";
 }

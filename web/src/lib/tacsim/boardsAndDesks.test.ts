@@ -156,8 +156,8 @@ describe("a plan button", () => {
         ...shipped,
         chart: {
           ...shipped.chart,
-          vantage: { ...shipped.chart.vantage, port: at.name, occupants: 2 },
-          routes: at.clears.map((to) => ({ ...shipped.chart.routes[0], venue: to, loaded: { total_s: 356_451, burn_t: 50, crew_days: 10 } })),
+          vantage: { ...shipped.chart.vantage, port: at.name, occupants: 2, load: "aboard" },
+          routes: at.clears.map((to) => ({ ...shipped.chart.routes[0], venue: to, loaded: { total_s: 300_000, burn_t: 40, crew_days: 8 }, full: { total_s: 356_451, burn_t: 50, crew_days: 5 } })),
         },
       });
       if (!frame) throw new Error("the chart did not read");
@@ -169,8 +169,8 @@ describe("a plan button", () => {
     expect(asked).toEqual(["sky.chart"]);
     chart("ceres");
     expect(port.trade.clearedVenues).toEqual(PORTS.find((p) => p.venue === "ceres")!.clears);
-    // The server counts the stores of both people aboard: 10 crew-days are 5 days each.
-    expect(port.trade.passages).toMatchObject({ port: "ceres", to: { stickney: { secs: 356_451, soloDays: 5 } } });
+    // A trade run is of a full hold, with one soul aboard, whatever she has now.
+    expect(port.trade.passages).toMatchObject({ port: "ceres", to: { stickney: { secs: 356_451, soloDays: 5, burnT: 50 } } });
     docked("luna");
     expect(port.trade.clearedVenues).toBeNull();
     expect(port.trade.passages).toBeNull();

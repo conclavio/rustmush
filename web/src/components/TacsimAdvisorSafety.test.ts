@@ -98,6 +98,7 @@ function makeApp(destination = "stickney", clears: readonly string[] = ["stickne
             structural_alloys: [
               quote("luna", "Aitken Highport", { ask: 30_000 }, false),
               quote("ceres", "Ceres Freeport", { bid: 120_000 }, true),
+              quote("titan", "Ligeia Terminal", { bid: 110_000 }, false),
             ],
           },
         },
@@ -211,7 +212,6 @@ it("plots the way to a claim only while the port clears for its site (B-063)", a
 
 const LOOP_CARDS = [
   "round-trip net profit circuits",
-  /^triangle loop /,
   "multi leg trade loop autopilot sequencer",
 ];
 const LOOP_BUTTONS = /Queue Loop|Queue Round-Trip|Plot Circuit|Quote Leg 1/;
@@ -228,6 +228,8 @@ describe("trade loops start only for a port that she can clear for (B-002)", () 
     await openAdvisor();
     for (const label of LOOP_CARDS) expect(screen.queryAllByLabelText(label).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /^Queue Loop/ })).toBeTruthy();
+    // Ceres -> Stickney -> Luna -> Ceres pays, and no ship clears from Stickney for Luna, nor from Luna for Ceres.
+    expect(screen.queryAllByLabelText(/^triangle loop /)).toHaveLength(0);
   }, 60_000);
 
   it("offers a run to Luna only when she can clear for Luna, from any tab", async () => {

@@ -1572,10 +1572,10 @@ describe("QuarryScreen's side pane", () => {
 
     const r = render(QuarryScreen, { props: { app } });
 
-    // 1. Best Ground Yield banner highlights Occator Ridge (Strategic Ore · 800cr/t · ~64000cr hold · 3200cr/fuel t)
+    // 1. Best Ground Yield banner highlights Occator Ridge (Strategic Ore · 800cr/t · ~64000cr hold · 6400cr/fuel t)
     const bestBar = screen.getByRole("status", { name: "best ground yield site" });
     expect(bestBar.textContent).toContain("Best Yield Site: Occator Ridge");
-    expect(bestBar.textContent).toContain("Strategic Ore · 800cr/t · ~64000cr hold · 3200cr/fuel t");
+    expect(bestBar.textContent).toContain("Strategic Ore · 800cr/t · ~64000cr hold · 6400cr/fuel t");
     const planBestBtn = within(bestBar).getByRole("button", { name: "Plan Best: Occator Ridge" }) as HTMLButtonElement;
     expect(planBestBtn.disabled).toBe(false);
     await fireEvent.click(planBestBtn);
@@ -1589,7 +1589,7 @@ describe("QuarryScreen's side pane", () => {
     const sortedRows = [...document.querySelectorAll(".side button.row")];
     expect(sortedRows[0]?.textContent).toContain("Best Yield");
     expect(sortedRows[0]?.textContent).toContain("Occator Ridge");
-    expect(document.querySelector(".side")?.textContent).toContain("800cr/t · 3200cr/fuel t");
+    expect(document.querySelector(".side")?.textContent).toContain("800cr/t · 6400cr/fuel t");
 
     r.unmount();
 

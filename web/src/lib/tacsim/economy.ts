@@ -73,7 +73,7 @@ import {
   type PricedUnits,
 } from "./tradePlans";
 import type { Passage } from "./passage";
-import type { PassageHere, PassagesInView } from "./trade";
+import { flightSecs, hasRoute, listByGood, type PassageHere, type PassagesInView } from "./trade";
 import { type SailingPlan, whyNotFiled } from "./sailingPlan";
 import type { GateButton } from "../stores/portFeeds.svelte";
 import type { DebtCard, DepthBook, MyListing, MyOrder, PriceHistory } from "./tradeFeeds";
@@ -723,13 +723,15 @@ export interface SailingOrderLegDraft {
   departUntil?: string | null;
   /** Wave OD: Passage drive throttle in permille (`250..=1000`; omitted at full `1000`). */
   throttlePermille?: number | null;
+  /** When she is to be there, as `arrive=` takes it. The soonest without it. */
+  arrive?: string | null;
   awaitRigSlot?: number | null;
   awaitUntilIcHours?: number | null;
 }
 
 /**
  * Wave I / NT / OD: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs`
- * (`buy`, `sell`, `depart` with `at=`/`until=`/`via=`/`throttle=`, `stop`, and `await tv`).
+ * (`buy`, `sell`, `depart` with `at=`/`until=`/`via=`/`throttle=`/`arrive=`, `stop`, and `await tv`).
  */
 export function formatSailingOrderLegCommand(draft: SailingOrderLegDraft): string | null {
   if (draft.action === "stop") return "+ship/order stop";
@@ -773,6 +775,7 @@ export function formatSailingOrderLegCommand(draft: SailingOrderLegDraft): strin
         cmd += ` throttle=${th}`;
       }
     }
+    if (draft.arrive) cmd += ` arrive=${draft.arrive}`;
     return cmd;
   }
   const good = (draft.goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
@@ -1984,9 +1987,10 @@ function freeHold(trade: TradeAnalyzerSnapshotLike): { freeKg: number; freeVolum
   };
 }
 
+/** The runs from here that pay: the best `maxGoods` goods, each with all its buyers, the nearest first. */
 export function rankCorridorTradeOpportunities(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  maxRows = 6,
+  maxGoods = 6,
   goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>,
 ): CorridorTradeOpportunity[] {
   if (!trade?.asks?.length || !trade?.marketBulletins?.byGood) return [];
@@ -2048,7 +2052,7 @@ export function rankCorridorTradeOpportunities(
   }
 
   opps.sort((a, b) => b.tripProfitMinor - a.tripProfitMinor || b.roiPct - a.roiPct);
-  return opps.slice(0, Math.max(1, maxRows));
+  return listByGood(opps, (opp) => ({ good: opp.goodId, secs: flightSecs(trade.passages, originHub, opp.destPortId) }), Math.max(1, maxGoods));
 }
 
 const CORRIDOR_VENUE_WORD_SET: ReadonlySet<string> = new Set(PORT_IDS);
@@ -2752,6 +2756,7 @@ export function buildRoundTripCircuitPlan(
 
   const circuits: RoundTripCircuitRow[] = [];
   for (const [destHub, outEntry] of bestOutboundByDest.entries()) {
+    if (!hasRoute(originHub, destHub) || !hasRoute(destHub, originHub)) continue;
     // Cash available at destination after selling outbound cargo.
     const destCashMinor = creditsMinor === null ? null : creditsMinor + outEntry.leg.legGrossProfitMinor;
 
@@ -4472,6 +4477,7 @@ export function buildTriangleTradeLoopPlan(
 
   for (let bi = 0; bi < remoteHubs.length; bi++) {
     const portB = remoteHubs[bi]!;
+    if (!hasRoute(originHub, portB)) continue;
     const portBName = portNames.get(portB) ?? portB;
     const leg1 = pickBestTriangleLeg(
       originHub,
@@ -4489,6 +4495,7 @@ export function buildTriangleTradeLoopPlan(
     for (let ci = 0; ci < remoteHubs.length; ci++) {
       if (ci === bi) continue;
       const portC = remoteHubs[ci]!;
+      if (!hasRoute(portB, portC) || !hasRoute(portC, originHub)) continue;
       const portCName = portNames.get(portC) ?? portC;
 
       const cashAfterLeg1 = creditsMinor === null ? null : creditsMinor + leg1.legGrossProfitMinor;
