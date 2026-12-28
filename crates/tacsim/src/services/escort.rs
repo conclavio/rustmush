@@ -723,17 +723,18 @@ pub fn captured(w: &World, hull: ObjId) -> bool {
     crate::field::raiders::yielded(w, hull)
 }
 
-/// Whether the journey is running for `job`, and whether it has ended (arrived or withdrew).
-fn journey_now(w: &World, job: &EscortJob) -> (bool, bool) {
+/// Whether the journey of `protected` is running for `job`, and whether it has ended (arrived or
+/// withdrew).
+fn journey_now(w: &World, job: &EscortJob, protected: ObjId) -> (bool, bool) {
     match &job.journey {
         Journey::Passage { to, .. } => {
             // Doc 50 cut OP.3 (doc 50a A-8b): under way is off any berth on a journey begun
             // since the escort was taken; the end is the destination, not the first port.
-            let docked = super::docked_venue(w, job.protected);
+            let docked = super::docked_venue(w, protected);
             let under_way = docked.is_none()
                 && w.module_state::<mush_sim::JourneyBook>()
                     .is_some_and(|book| {
-                        book.get(job.protected).is_some_and(|j| {
+                        book.get(protected).is_some_and(|j| {
                             job.accepted_ic.is_some_and(|at| j.departed().at >= at)
                         })
                     });
@@ -741,30 +742,43 @@ fn journey_now(w: &World, job: &EscortJob) -> (bool, bool) {
             (under_way, arrived)
         }
         Journey::Field { site } => {
-            let inside = crate::field::field_of_unit(w, job.protected)
+            let inside = crate::field::field_of_unit(w, protected)
                 .is_some_and(|s| s.as_str() == site.as_str());
             (inside, !inside)
         }
     }
 }
 
-/// **An escort whose time runs**: her journey has begun and is not judged yet, or one of the two is
-/// [`setting_out`].
-pub(crate) fn under_way(w: &World) -> Option<&EscortJob> {
-    live_escorts(w).find(|job| match job.stage {
-        EscortStage::Watching => true,
-        EscortStage::Taken => journey_now(w, job).0 || setting_out(w, job),
-        EscortStage::Posted | EscortStage::Kept | EscortStage::Failed | EscortStage::Closed => {
-            false
-        }
+/// **The ship of an escort whose time runs**: her journey has begun and is not judged yet, or one of
+/// the two is [`setting_out`].
+pub(crate) fn under_way(w: &World) -> Option<ObjId> {
+    live_escorts(w).find_map(|job| {
+        let hull = protected_hull(w, job)?;
+        let runs = match job.stage {
+            EscortStage::Watching => true,
+            EscortStage::Taken => journey_now(w, job, hull).0 || setting_out(w, job, hull),
+            EscortStage::Posted | EscortStage::Kept | EscortStage::Failed | EscortStage::Closed => {
+                false
+            }
+        };
+        runs.then_some(hull)
     })
 }
 
-/// Whether the protected hull or her escort has a departure from the port where she lies that the
+/// The hull that `job` protects. Until the port's next fire binds the escort of a haul, that is the
+/// hull in which the haul was taken: she may clear before that fire.
+fn protected_hull(w: &World, job: &EscortJob) -> Option<ObjId> {
+    if job.protected != UNBOUND {
+        return Some(job.protected);
+    }
+    super::haul::haul_of(w, job.haul?)?.hull
+}
+
+/// Whether `protected` or her escort has a departure from the port where she lies that the
 /// other can still join ([`together_ic`]). A cleared hull departs at the instant of the filing, though
 /// the port launches her some seconds later.
-fn setting_out(w: &World, job: &EscortJob) -> bool {
-    let Some(port) = super::docked_venue(w, job.protected) else {
+fn setting_out(w: &World, job: &EscortJob, protected: ObjId) -> bool {
+    let Some(port) = super::docked_venue(w, protected) else {
         return false;
     };
     let departure = |hull: ObjId| {
@@ -779,7 +793,7 @@ fn setting_out(w: &World, job: &EscortJob) -> bool {
         Some((from, journey.departed().at))
     };
     let joinable = w.world_ic_now().at.saturating_sub(together_ic(w));
-    [Some(job.protected), job.with]
+    [Some(protected), job.with]
         .into_iter()
         .flatten()
         .filter_map(departure)
@@ -844,7 +858,7 @@ fn needs_step(ctx: &Ctx<'_>, job: &EscortJob) -> bool {
                 || (job.protected != UNBOUND
                     && (wrecked(ctx.w, job.protected)
                         || captured(ctx.w, job.protected)
-                        || journey_now(ctx.w, job).0))
+                        || journey_now(ctx.w, job, job.protected).0))
         }
         EscortStage::Watching => true,
         EscortStage::Kept | EscortStage::Failed => !live,
@@ -1109,7 +1123,7 @@ fn watch(ctx: &mut Ctx<'_>, job: &mut EscortJob, now: i64, live: bool) -> bool {
         fail(ctx, job, WHY_CAPTURED);
         return true;
     }
-    let (running, ended) = journey_now(ctx.w, job);
+    let (running, ended) = journey_now(ctx.w, job, job.protected);
     let wall = ctx.w.now();
     if job.stage == EscortStage::Taken {
         if !running {

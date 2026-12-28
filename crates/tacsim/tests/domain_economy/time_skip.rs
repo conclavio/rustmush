@@ -293,6 +293,63 @@ async fn a_skip_ends_when_an_escort_sets_out_ahead_of_its_ship() {
     assert!(said.contains("saves 6 h 0 min"), "{said}");
 }
 
+/// **An escort posted for a haul** is bound to the hauler's ship only at the port's next fire after the
+/// goods are aboard. If she or the escort clears before that, the skip ends all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_skip_ends_when_a_ship_clears_before_a_hauls_escort_is_bound_to_her() {
+    for escort_first in [false, true] {
+        let mut rig = stocked();
+        let shipper = crate::ex6_haul::shipper(&mut rig);
+        let haul = crate::ex6_haul::post(&mut rig, shipper).contract;
+        let line = format!("+escort/post haul={haul} fee=300 go");
+        let posted = run(&mut rig.tw, shipper, &line);
+        assert!(posted.contains("posted"), "{posted}");
+        let jobs = escort::escorts(rig.tw.world());
+        let contract = jobs.iter().find(|j| j.haul == Some(haul)).expect("the job");
+        let contract = contract.contract;
+        let (guard, guard_row) = prospector(&mut rig, "Guard", 92, "Sentry");
+        let (hauler, row) = prospector(&mut rig, "Hauler", 93, "Ward");
+        let line = format!("+escort/accept {contract} with=#{} go", guard_row.hull);
+        let took = run(&mut rig.tw, guard, &line);
+        assert!(took.contains("You take escort"), "{took}");
+        let _ = pump(&mut rig);
+        let account = crate::ex6_haul::account(&rig, hauler);
+        crate::ex6_haul::mint(&mut rig, account, 10_000_000);
+        set_rate(&mut rig.tw, 24);
+        load(&mut rig, &row, 60, 40, 9_601);
+        load(&mut rig, &guard_row, 60, 40, 9_701);
+        board(&mut rig, hauler);
+        board(&mut rig, guard);
+
+        let _ = run(&mut rig.tw, GOD, "@tacsim/time skip=20 ic days go");
+        let _ = second(&mut rig, GOD);
+        let took = run(&mut rig.tw, hauler, &format!("+haul/accept {haul} go"));
+        assert!(took.contains("You take haul"), "{took}");
+        let _ = pump(&mut rig);
+        clear(&mut rig, if escort_first { guard } else { hauler });
+        let job = |rig: &Rig| escort::escort_of(rig.tw.world(), contract).expect("the job");
+        assert_eq!(job(&rig).protected, escort::UNBOUND);
+        assert!(skips(&rig));
+        let cleared = ic_now(&rig.tw);
+        let told = second(&mut rig, GOD);
+        assert!(!skips(&rig), "escort first: {escort_first}");
+        assert_eq!(ic_now(&rig.tw), cleared + 24, "no hour went by");
+        assert!(
+            told.contains("It ended early. The escort of the Ward is under way."),
+            "{told}"
+        );
+
+        clear(&mut rig, if escort_first { hauler } else { guard });
+        for _ in 0..12 {
+            let _ = second(&mut rig, GOD);
+        }
+        let job = job(&rig);
+        assert_eq!(job.protected, ObjId(row.hull));
+        assert_eq!(job.stage, EscortStage::Watching);
+        assert!(job.watch.is_some_and(|watch| watch.was_near), "together");
+    }
+}
+
 /// What every account holds, and where every debt stands.
 fn books(rig: &Rig) -> (Vec<(u64, i64)>, Vec<Obligation>) {
     let economy = rig.tw.world().module_state::<EconomyStore>();

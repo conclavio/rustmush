@@ -392,10 +392,10 @@ fn in_the_way(w: &World) -> Option<String> {
     if let Some(fight) = fight_with_a_player(w) {
         return Some(format!("A player is in {fight}."));
     }
-    let job = crate::services::escort::under_way(w)?;
+    let ship = crate::services::escort::under_way(w)?;
     Some(format!(
         "The escort of the {} is under way.",
-        name_of(w, job.protected)
+        name_of(w, ship)
     ))
 }
 
