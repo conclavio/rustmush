@@ -174,11 +174,24 @@ async fn the_preview_counts_what_runs_out_for_players() {
     assert!(preview.contains(counted), "{preview}");
 }
 
-/// **An escort that sets out behind its ship while a skip runs flies with her**: seconds apart are
-/// hours apart on the clock then, and the skip is over long before the passage is.
+/// **An escort that sets out seconds behind its ship while a skip runs is kept**: the hours that the
+/// clock went on before it set out are not held against it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_escort_that_sets_out_in_a_skip_flies_with_its_ship() {
-    use tacsim::services::escort::{TOGETHER_IC, escort_of, escorts};
+async fn an_escort_that_sets_out_behind_its_ship_in_a_skip_is_kept() {
+    escorted_in_a_skip(25);
+}
+
+/// **An escort that sets out seconds ahead of its ship while a skip runs is kept** as well.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_escort_that_sets_out_ahead_of_its_ship_in_a_skip_is_kept() {
+    escorted_in_a_skip(-10);
+}
+
+/// An escort that sets out `behind` real seconds after its ship (below zero: before her) in a skip.
+/// Seconds apart are hours apart on the clock then. The skip stops in the middle of the passage and
+/// a second one brings them in.
+fn escorted_in_a_skip(behind: i64) {
+    use tacsim::services::escort::{EscortStage, TOGETHER_IC, escort_of, escorts};
     let mut rig = stocked();
     let (poster, row) = prospector(&mut rig, "Poster", 91, "Ward");
     let (guard, guard_row) = prospector(&mut rig, "Guard", 92, "Sentry");
@@ -201,24 +214,36 @@ async fn an_escort_that_sets_out_in_a_skip_flies_with_its_ship() {
 
     let said = run(&mut rig.tw, GOD, "@tacsim/time skip=6 ic days go");
     assert!(said.contains("Staff move the game's clock ahead"), "{said}");
-    let hers = file_and_launch(&mut rig, poster, hull, "+ship/undock stickney");
-    let watch = |rig: &Rig| escort_of(rig.tw.world(), contract).expect("the job").watch;
-    while watch(&rig).is_none() {
+    let mut launches = [(poster, hull), (guard, with)];
+    if behind < 0 {
+        launches.reverse();
+    }
+    let undock = "+ship/undock stickney";
+    let first = file_and_launch(&mut rig, launches[0].0, launches[0].1, undock);
+    for _ in 0..behind.abs() {
         let _ = second(&mut rig, GOD);
     }
-    let its = file_and_launch(&mut rig, guard, with, "+ship/undock stickney");
-    assert!(its.plan.depart_ic - hers.plan.depart_ic > TOGETHER_IC);
+    let last = file_and_launch(&mut rig, launches[1].0, launches[1].1, undock);
+    assert!(last.plan.depart_ic - first.plan.depart_ic >= behind.abs() * TOGETHER_IC);
+    let job = |rig: &Rig| escort_of(rig.tw.world(), contract).expect("the job");
+    for _ in 0..6 {
+        let _ = second(&mut rig, GOD);
+    }
     let _ = run(&mut rig.tw, GOD, "@tacsim/time skip=stop");
     let mut after_a_while = || {
         for _ in 0..12 {
             let _ = second(&mut rig, GOD);
         }
-        watch(&rig).expect("a watch")
+        job(&rig).watch.expect("a watch")
     };
     let (before, after) = (after_a_while(), after_a_while());
     let flown = after.journey_ic - before.journey_ic;
     assert!(flown > 0, "{after:?}");
     assert_eq!(after.near_ic - before.near_ic, flown, "{after:?}");
+    let _ = skip(&mut rig, "6 ic days", |_| {});
+    let ended = job(&rig);
+    let kept = matches!(ended.stage, EscortStage::Kept | EscortStage::Closed);
+    assert!(kept && ended.why.is_none(), "{ended:?}");
 }
 
 /// What every account holds, and where every debt stands.
