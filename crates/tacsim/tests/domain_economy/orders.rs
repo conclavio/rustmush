@@ -4871,6 +4871,8 @@ fn draft(rig: &mut Rig, who: ObjId, line: &str) -> (serde_json::Value, String) {
         _ => None,
     });
     let frame = frames.next().expect("an answer");
+    let rate = rig.tw.world().world_timeline().current().rate;
+    assert_eq!(frame["ic_rate"], rate, "{line}");
     assert!(frames.next().is_none(), "one answer: {line}");
     drop(frames);
     let said = said(&rig.tw, &events, who);
