@@ -466,6 +466,11 @@ namespace TacSim.Core
                     SendSiteMapPull(SurfaceStage.ActiveOreFamily);
             };
             SurfaceStage.OnRigActBegun += ShowRigAct;
+            TradeState.Rigs.OnTreasure += what =>
+            {
+                Audio?.PlayMarketChime();
+                Hud?.FloatingCallouts?.ShowMilestoneBanner(what, new Color(1f, 0.84f, 0.28f, 1f), 5f);
+            };
 
             ArenaStage.OnLiveCockpitVerbRequested += verb =>
             {

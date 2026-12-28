@@ -153,6 +153,8 @@ namespace TacSim.Surface
         public SiteReadingPortfolioSummary ReadingPortfolio { get; private set; }
         public string PresenceLine { get; private set; } = string.Empty;
         public string OtherRigsLine { get; private set; } = string.Empty;
+        /// <summary>A sounding here gives echoes and no grades, and a rig takes one core at a time.</summary>
+        public bool HasEchoes { get; private set; }
 
         public void SetReadingFilterMode(SurfaceReadingFilterMode mode)
         {
@@ -175,8 +177,11 @@ namespace TacSim.Surface
             return next;
         }
 
-        private static bool ReadingPassesFilter(string grade, SurfaceReadingFilterMode mode)
+        private static bool ReadingPassesFilter(JsonNode reading, SurfaceReadingFilterMode mode)
         {
+            // An echo has no grade to go by.
+            if (TacSimEcho.Read(reading) != null) return true;
+            string grade = reading.Str("grade", string.Empty);
             if (mode == SurfaceReadingFilterMode.RichOnly)
                 return string.Equals(grade, "rich", StringComparison.Ordinal);
             if (mode == SurfaceReadingFilterMode.RichAndFair)
@@ -249,6 +254,7 @@ namespace TacSim.Surface
         {
             _questReadings = null;
             _lastReadings = null;
+            HasEchoes = false;
         }
 
         /// <summary>What is read of the ore of the quest, seen from its rig, or null before the first map.</summary>
@@ -384,8 +390,13 @@ namespace TacSim.Surface
             public readonly int SiteCellX;
             public readonly int SiteCellY;
             public readonly bool IsQuestTarget;
-            public SurfaceOreBeaconPoint(Vector3 worldPos, string label, bool isRich, int siteCellX = -1, int siteCellY = -1, bool isQuestTarget = false)
+            /// <summary>What a sounding heard there, or null where it reads a grade.</summary>
+            public readonly TacSimEcho Echo;
+            /// <summary>To drive to first, after the ore of a quest.</summary>
+            internal int Rank => Echo == null ? (IsRich ? 2 : 1) : Echo.IsOdd ? 3 : Echo.IsStrong ? 2 : 1;
+            public SurfaceOreBeaconPoint(Vector3 worldPos, string label, bool isRich, int siteCellX = -1, int siteCellY = -1, bool isQuestTarget = false, TacSimEcho echo = null)
             {
+                Echo = echo;
                 WorldPos = worldPos;
                 Label = label;
                 IsRich = isRich;
@@ -433,7 +444,7 @@ namespace TacSim.Surface
             {
                 var b = _oreBeacons[i];
                 if (b.SiteCellX < 0 || b.SiteCellY < 0) continue;
-                int rank = b.IsQuestTarget ? 3 : (b.IsRich ? 2 : 1);
+                int rank = b.IsQuestTarget ? 4 : b.Rank;
                 int dx = b.SiteCellX - AuthoritativeSiteCellX;
                 int dy = b.SiteCellY - AuthoritativeSiteCellY;
                 float distSq = dx * dx + dy * dy;
@@ -1249,6 +1260,7 @@ namespace TacSim.Surface
                 ActiveQueuedSummary = string.Empty;
                 PresenceLine = siteBlock.Str("presence_line", string.Empty).Trim();
                 OtherRigsLine = siteBlock.Str("other_rigs", string.Empty).Trim();
+                HasEchoes = siteBlock.Bool("echoes", false);
 
                 var rigsArr = siteBlock["rigs"].AsArray();
                 if (rigsArr != null && rigsArr.Count > 0)
@@ -1445,6 +1457,7 @@ namespace TacSim.Surface
             int fairCount = 0;
             int leanCount = 0;
             int unknownCount = 0;
+            var echoes = new List<TacSimEcho>();
             var allRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
             var filteredRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
             var planAllRanked = new List<(string target, string grade, int rank, int distM, string dir)>(readings.Count);
@@ -1458,22 +1471,27 @@ namespace TacSim.Surface
                 if (string.IsNullOrEmpty(target) || target.Length > 16 || !seen.Add(target))
                     continue;
                 string grade = r.Str("grade", string.Empty);
-                if (grade == "rich") richCount++;
+                var echo = TacSimEcho.Read(r);
+                if (echo != null) echoes.Add(echo);
+                else if (grade == "rich") richCount++;
                 else if (grade == "fair") fairCount++;
                 else if (grade == "lean") leanCount++;
                 else unknownCount++;
 
                 bool isQuest = IsQuestMatchingReading(r);
                 int gradeRank = grade == "rich" ? 4 : (grade == "fair" ? 3 : (grade == "lean" ? 2 : 1));
-                int rank = (isQuest ? 10 : 0) + gradeRank;
+                int echoRank = echo == null ? gradeRank : echo.IsOdd ? 6 : echo.IsStrong ? 5 : 1;
+                int rank = (isQuest ? 10 : 0) + echoRank;
                 int distM = Math.Max(0, r.Int("m", 9999));
                 string dir = r.Str("dir", string.Empty).Trim();
                 var entry = (target, grade, rank, distM, dir);
                 allRanked.Add(entry);
-                bool passesFilter = ReadingPassesFilter(grade, ReadingFilterMode);
+                bool passesFilter = ReadingPassesFilter(r, ReadingFilterMode);
                 if (passesFilter)
                     filteredRanked.Add(entry);
-                if (IsValidSurfacePlanAddress(target))
+                // A plan digs plain ore and crushes what it passes, so it goes by distance and keeps off an odd echo.
+                if (echo != null) entry.rank -= echoRank;
+                if (IsValidSurfacePlanAddress(target) && echo?.IsOdd != true)
                 {
                     planAllRanked.Add(entry);
                     if (passesFilter)
@@ -1505,7 +1523,9 @@ namespace TacSim.Surface
                 string distLabel = top.distM <= 0 || top.distM >= 9999
                     ? "here"
                     : (string.IsNullOrEmpty(top.dir) ? $"{top.distM}m" : $"{top.distM}m {top.dir}");
-                var parts = new List<string>(5);
+                var parts = new List<string>(8);
+                foreach (var kind in echoes.GroupBy(echo => echo.Word).OrderByDescending(kind => kind.First().IsOdd).ThenByDescending(kind => kind.First().IsStrong))
+                    parts.Add($"{kind.Count()} {kind.Key}");
                 if (richCount > 0) parts.Add($"{richCount} Rich");
                 if (fairCount > 0) parts.Add($"{fairCount} Fair");
                 if (leanCount > 0) parts.Add($"{leanCount} Lean");
@@ -1553,18 +1573,19 @@ namespace TacSim.Surface
                     continue;
                 string txt = r.Str("line", r.Str("text", "Ore Reading"));
                 string grade = r.Str("grade", string.Empty);
-                if (!ReadingPassesFilter(grade, ReadingFilterMode))
+                if (!ReadingPassesFilter(r, ReadingFilterMode))
                     continue;
+                var echo = TacSimEcho.Read(r);
                 bool isRich = string.Equals(grade, "rich", StringComparison.Ordinal);
                 bool isQuest = IsQuestMatchingReading(r);
                 if (isQuest) QuestMatchedBeaconCount++;
                 Vector3 wp = SurfaceStageOrigin + TerrainGrid.SiteCellToLocalPos(siteCx, siteCy, 2.2f);
-                _oreBeacons.Add(new SurfaceOreBeaconPoint(wp, txt, isRich, siteCx, siteCy, isQuest));
+                _oreBeacons.Add(new SurfaceOreBeaconPoint(wp, txt, isRich, siteCx, siteCy, isQuest, echo));
                 Color beaconCol = isQuest
                     ? new Color(1.0f, 0.86f, 0.24f)
-                    : (isRich ? new Color(0.2f, 1f, 0.58f) : new Color(0.32f, 0.85f, 1f));
+                    : echo?.Color ?? (isRich ? new Color(0.2f, 1f, 0.58f) : new Color(0.32f, 0.85f, 1f));
                 string beaconLabel = isQuest ? $"[QUEST] {txt}" : txt;
-                SpawnBeaconPillarAtSiteCell(siteCx, siteCy, beaconLabel, beaconCol, isRich || isQuest);
+                SpawnBeaconPillarAtSiteCell(siteCx, siteCy, beaconLabel, beaconCol, isRich || isQuest || echo?.IsOdd == true || echo?.IsStrong == true);
                 spawned++;
             }
         }
