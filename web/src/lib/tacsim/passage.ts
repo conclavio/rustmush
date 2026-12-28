@@ -4,7 +4,10 @@
 // `passage.rs`, and `fixtures/passage.json` has the same words for all three.
 
 import { PASSAGE_FEED, type PortFeedStore, type SectionView, type Shown, WHOLE } from "../stores/portFeeds.svelte";
+import { type Arrival, arrivalsIn, fitsWords } from "./arrivals";
+import { inOwnTime } from "./ownTime";
 import { type PlaceAbout, placeAbout } from "./placeAbout";
+import { icRate } from "./icRate.svelte";
 import { formatRealTransitDuration } from "./trade";
 import { asRow, listOf, numberIn, said, UNKNOWN } from "./worldFeeds";
 
@@ -15,6 +18,10 @@ export interface Voyage {
   via?: string | null;
   /** From 250 to 1000, and full when it is not given. */
   throttle?: number | null;
+  /** When to be there, as `arrive=` takes it: `+8h`, or `07:10` in UTC. The soonest when it is not given. */
+  arrive?: string | null;
+  /** The most that she may burn, in tonnes. */
+  fuel?: number | null;
 }
 
 /** A port that she can clear for from where she lies. */
@@ -35,7 +42,7 @@ export interface Passage {
   time: string;
   /** Why she cannot leave, in the server's words. */
   reason: string;
-  /** The throttle at which what is aboard is enough, or "". */
+  /** With what she can leave when something is short, or "": the arrival that fits, or a throttle for a mining site. */
   advice: string;
   throttleThatFits: number | null;
   /** Whether `+ship/undock` takes her now. Null is unknown. */
@@ -51,6 +58,10 @@ export interface Passage {
   burnT: number | null;
   crewDays: number | null;
   icSecs: number | null;
+  /** What the player can choose. It does not depend on the arrival that was asked for. */
+  arrivals: Arrival[];
+  /** The second when she is there, for an hour of the clock that was asked for and can be kept. Null for any other passage. */
+  arrivesUtc: number | null;
   dutyText: string;
   toName: string;
 }
@@ -72,6 +83,8 @@ const NOTHING: Passage = {
   burnT: null,
   crewDays: null,
   icSecs: null,
+  arrivals: [],
+  arrivesUtc: null,
   dutyText: "",
   toName: "",
 };
@@ -82,6 +95,8 @@ export function passageShown(voyage: Voyage | null = null): Shown {
   if (voyage) params["to"] = voyage.to.trim().toLowerCase();
   if (voyage?.via) params["via"] = voyage.via;
   if (voyage?.throttle && voyage.throttle < 1000) params["throttle"] = voyage.throttle;
+  if (voyage?.arrive) params["arrive"] = voyage.arrive;
+  if (voyage?.fuel) params["fuel"] = voyage.fuel;
   return [PASSAGE_FEED, [WHOLE], params];
 }
 
@@ -135,7 +150,8 @@ export function passageOfView(view: SectionView): Passage {
   }
   const { frame } = view;
   if (frame["passage"] === undefined) return { ...NOTHING, reason: UNKNOWN };
-  if (frame["passage"] === null) return { ...NOTHING, tag: "[NO PASSAGE]", reason: said(frame["refused_text"]) };
+  const now = numberIn(frame["now_utc"]) ?? 0;
+  if (frame["passage"] === null) return { ...NOTHING, tag: "[NO PASSAGE]", reason: inOwnTime(said(frame["refused_text"]), now) };
   const row = asRow(frame["passage"]);
   const tankT = numberIn(row["tank_t"]);
   const tankNeededT = numberIn(row["tank_needed_t"]);
@@ -145,9 +161,12 @@ export function passageOfView(view: SectionView): Passage {
   const storesShortDays = numberIn(row["stores_short_crew_days"]);
   const canDepart = typeof row["can_depart"] === "boolean" ? row["can_depart"] : null;
   const icSecs = numberIn(row["total_ic_secs"]);
-  const blocked = canDepart ? "" : said(row["plan_blocked_text"] ?? row["depart_blocked_text"] ?? "");
+  const blocked = canDepart ? "" : inOwnTime(said(row["plan_blocked_text"] ?? row["depart_blocked_text"] ?? ""), now);
   const fits = asRow(row["throttle_that_fits"]);
   const throttleThatFits = numberIn(fits["throttle_permille"]);
+  const arrivals = arrivalsIn(row);
+  const thatFits = (tankShortT ?? 0) > 0 || (storesShortDays ?? 0) > 0 ? arrivals.find((it) => it.fits) : undefined;
+  const byTheClock = /^\d/.test(said(asRow(frame["params"])["arrive"])) && icSecs !== null;
   return {
     tag: tagOf(canDepart, tankShortT, storesShortDays),
     supplies:
@@ -156,11 +175,14 @@ export function passageOfView(view: SectionView): Passage {
         : `Fuel ${supply(tankT, tankNeededT, tankShortT, "t")} · Provisions ${supply(storesDays, storesNeededDays, storesShortDays, "d")}`,
     time: icSecs === null ? "" : `${(icSecs / 86_400).toFixed(1)} IC days, ${formatRealTransitDuration(icSecs)}`,
     reason: blocked,
-    // The line with which `+ship/undock` refuses for want of fuel names the throttle too.
-    advice:
-      throttleThatFits === null || blocked.includes("Throttle:")
-        ? ""
-        : `At throttle ${throttleThatFits} what is aboard is enough: ${said(fits["burn_t"])} t of fuel and ${said(fits["crew_days"])} d of provisions.`,
+    // The line with which `+ship/undock` refuses for want of fuel says what fits too.
+    advice: /^(Arrival|Throttle):/m.test(blocked)
+      ? ""
+      : throttleThatFits !== null
+        ? `At throttle ${throttleThatFits} what is aboard is enough: ${said(fits["burn_t"])} t of fuel and ${said(fits["crew_days"])} d of provisions.`
+        : thatFits
+          ? fitsWords(thatFits, now)
+          : "",
     throttleThatFits,
     canDepart,
     tankT,
@@ -172,6 +194,8 @@ export function passageOfView(view: SectionView): Passage {
     burnT: numberIn(row["burn_t"]),
     crewDays: numberIn(row["crew_days"]),
     icSecs,
+    arrivals,
+    arrivesUtc: byTheClock ? Math.floor(now + icSecs / icRate()) : null,
     dutyText: said(row["duty_estimate_text"] ?? ""),
     toName: said(asRow(row["to"])["port_name"]),
   };

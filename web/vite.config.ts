@@ -70,6 +70,8 @@ export default defineConfig({
     // file that mounts a component opts in with `// @vitest-environment jsdom`
     // on its first line (`src/components/CockpitScreen.test.ts`).
     environment: "node",
+    // A player whose own time is UTC reads each hour once. A test of another zone sets it (`ownTime.test.ts`).
+    env: { TZ: "UTC" },
     include: ["src/**/*.test.ts", "screens/**/*.test.ts"],
   },
 });
