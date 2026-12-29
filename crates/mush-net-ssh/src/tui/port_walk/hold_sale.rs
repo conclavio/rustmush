@@ -1,8 +1,8 @@
 //! **The sale of the whole hold, one command at a time** (plans PT12 and PT15). The server takes one act of a player
 //! at a time, so the next command goes out only when the hold, read again, shows that the last sale was taken: its
 //! goods are out, or sold and on their way out. Where the server says that a sale has to wait, the run sells to the
-//! others first, and then waits. A sale that cannot be made is left out, and the end says which ones and why. No line
-//! of the server is read. The twins are `BatchRun` of the web client and `TacSimBatchCommandQueue` in Unity.
+//! others first, and then waits. A buyer that took only a part gets the rest too, if it takes more. A sale that cannot
+//! be made is left out, and the end says which ones and why. No line of the server is read. The twins are `BatchRun` of the web client and `TacSimBatchCommandQueue` in Unity.
 
 use super::super::port_feeds::{Params, PortFeedStore, SectionView};
 use super::*;
@@ -27,6 +27,8 @@ pub(super) struct Sale {
     /// The bid that the player agreed to.
     pub(super) listing: i64,
     pub(super) command: String,
+    /// A sale before it took only a part of the good.
+    pub(super) is_rest: bool,
 }
 
 /// The sale that is out.
@@ -73,8 +75,9 @@ impl HoldSale {
         self.out.is_some() || !self.left.is_empty()
     }
 
-    fn leave_out(&mut self, label: String, why: &str) {
-        let line = (label, why.to_owned());
+    fn leave_out(&mut self, sale: &Sale, why: &str) {
+        let rest = if sale.is_rest { "the rest of " } else { "" };
+        let line = (format!("{rest}{}", sale.label), why.to_owned());
         if !self.left_out.contains(&line) {
             self.left_out.push(line);
         }
@@ -152,9 +155,19 @@ impl PortWalkState {
                     return true;
                 }
                 let why = "The game does not show that it was sold.";
-                self.hold_sale.leave_out(out.sale.label, why);
+                self.hold_sale.leave_out(&out.sale, why);
             }
-            self.hold_sale.out = None;
+            let run = &mut self.hold_sale;
+            if let Some(Sent { sale, .. }) = run.out.take()
+                && free > 0
+                && !run.left.iter().any(|next| next.good == sale.good)
+            {
+                run.count += 1;
+                run.left.push_front(Sale {
+                    is_rest: true,
+                    ..sale
+                });
+            }
         }
         self.next_sale(feeds, is_read, now)
     }
@@ -178,7 +191,7 @@ impl PortWalkState {
                         held_up.get_or_insert(why);
                         waiting.push_back(sale);
                     }
-                    Now::Never(why) => self.hold_sale.leave_out(sale.label, &why),
+                    Now::Never(why) => self.hold_sale.leave_out(&sale, &why),
                 }
             }
             self.hold_sale.left = waiting;
@@ -233,7 +246,7 @@ impl PortWalkState {
         }
         let left = std::mem::take(&mut self.hold_sale.left);
         for sale in left {
-            self.hold_sale.leave_out(sale.label, "It did not go out.");
+            self.hold_sale.leave_out(&sale, "It did not go out.");
         }
         self.end_hold_sale(why);
     }

@@ -145,6 +145,27 @@ fn a_part_that_the_bid_does_not_take_is_left_out() {
     says(&mut server, "The sale of the hold is over.");
 }
 
+/// A house may pay for only a part of a lot. The run sells to it as long as it takes more, and says what stays.
+#[test]
+fn a_sale_that_took_only_a_part_is_sold_again() {
+    let mut server = sells(&[ORE, ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
+    changes(&mut server, &[("metal_ore", 25, 5), ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
+    changes(&mut server, &[("metal_ore", 15, 0), ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
+    changes(&mut server, &[("metal_ore", 15, 0)]);
+    assert_eq!(sent(&mut server), [""; 0]);
+    says(
+        &mut server,
+        "The sale of the hold is over. 3 of 4 sales went out.",
+    );
+    says(
+        &mut server,
+        "Not sold: the rest of metal_ore. Its bid takes",
+    );
+}
+
 /// The server may have been busy, so the sale goes out once more. Then the others go on without it.
 #[test]
 fn a_sale_that_does_not_show_does_not_stop_the_rest() {
@@ -273,7 +294,8 @@ fn a_find_is_not_sold_with_the_rest() {
 fn the_key_sells_again_when_the_sale_is_over() {
     let mut server = sells(&[ORE]);
     assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
-    changes(&mut server, &[("metal_ore", 20, 5)]);
+    changes(&mut server, &[]);
+    changes(&mut server, &[ORE]);
     twice(&mut server);
     assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
 }

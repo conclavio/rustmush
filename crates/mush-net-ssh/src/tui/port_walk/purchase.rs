@@ -386,6 +386,7 @@ impl PortWalkState {
                 label: item.label.clone(),
                 listing: bid.listing,
                 command: format!("+market/sell {}={}", bid.listing, one_sale(item, bid).1),
+                is_rest: false,
             };
             let count = if is_part(item) { qty } else { 1 };
             sales.extend((0..count).map(|_| sale.clone()));
