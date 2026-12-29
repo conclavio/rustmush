@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Hermetic acceptance of the launch switch in deploy/instance/render.sh (doc 44
-# cut MW.1): only a temporary tree is real, and no binary is named, so nothing
+# Hermetic acceptance of the keys that deploy/instance/render.sh reads for
+# itself, the launch switch (doc 44 cut MW.1) and the lode test: only a temporary tree is real, and no binary is named, so nothing
 # is preflighted. It renders the SHIPPED template, so a template whose
-# commented minds block was reworded past the switch fails here.
+# commented lines were reworded past the switch fails here.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 fixture="$(mktemp -d)"
@@ -116,6 +116,32 @@ for box in dev1 dev2; do
   [ "$(live_lines '^launch_path')" = 0 ]
   [ "$(live_lines '^registry_pulse_ms = 50$')" = 1 ]
   [ "$(live_lines '^raid_director = true$')" = 1 ]
+  # The lode test is on at dev1 and off at dev2.
+  trial=0
+  [ "$box" = dev2 ] || trial=1
+  [ "$(live_lines '^trial_site = "ahuna_port"$')" = "$trial" ]
+  [ "$(live_lines '^trial_site')" = "$trial" ]
 done
 
-echo 'render fixture: the launch switch off, on without and with its document, the pulse, and the refusals passed'
+# 8. The lode test alone: one line live, under the one [tacsim.surface] header.
+env_with off ''
+sed -i 's|^SURFACE_TRIAL_SITE=.*|SURFACE_TRIAL_SITE=ahuna_port|' "$fixture/instance.env"
+plain
+run
+[ "$(live_lines '^\[tacsim\.surface\]')" = 1 ]
+[ "$(awk '/^\[/ { table = $0 } /^trial_site = "ahuna_port"$/ { print table }' "$fixture/mushd.toml")" = '[tacsim.surface]' ]
+[ "$(diff "$fixture/plain.toml" "$fixture/mushd.toml" | grep -c '^>')" = 1 ]
+[ "$(wc -l <"$fixture/plain.toml")" = "$(wc -l <"$fixture/mushd.toml")" ]
+# An older instance.env without the key: the plain substitution, byte for byte.
+sed -i '/^SURFACE_TRIAL_SITE=/d' "$fixture/instance.env"
+plain
+run
+cmp "$fixture/plain.toml" "$fixture/mushd.toml"
+# A value that is no port entry is refused.
+cp "$fixture/mushd.toml" "$fixture/kept.toml"
+printf 'SURFACE_TRIAL_SITE="ahuna_port"\n' >>"$fixture/instance.env"
+if run; then echo 'render accepted a quoted SURFACE_TRIAL_SITE' >&2; exit 1; fi
+grep -q 'SURFACE_TRIAL_SITE must be empty or a port entry' "$fixture/output"
+cmp "$fixture/kept.toml" "$fixture/mushd.toml"
+
+echo 'render fixture: the launch switch off, on without and with its document, the pulse, the lode test, and the refusals passed'

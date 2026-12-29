@@ -152,6 +152,9 @@ struct ShippedInstance {
     /// Doc 44 cut MW.18 (Q-44-47): the `[npc].wake_majors` this box renders. On
     /// for the dev boxes, whose wiped worlds create the major NPCs enabled.
     wake_majors: bool,
+    /// The lode test: the `[tacsim.surface].trial_site` this box renders. An
+    /// empty `SURFACE_TRIAL_SITE` leaves the template's line commented.
+    trial_site: Option<&'static str>,
 }
 
 /// The shipped parameterisations. 16b cut R-b: one game — the Shadowrun env left
@@ -171,6 +174,7 @@ const SHIPPED: &[ShippedInstance] = &[
         registry_pulse_ms: 1_000,
         raid_director: false,
         wake_majors: false,
+        trial_site: None,
     },
     ShippedInstance {
         env: "deploy/dev1/instance.env",
@@ -189,6 +193,7 @@ const SHIPPED: &[ShippedInstance] = &[
         registry_pulse_ms: 50,
         raid_director: true,
         wake_majors: true,
+        trial_site: Some("ahuna_port"),
     },
     ShippedInstance {
         env: "deploy/dev2/instance.env",
@@ -203,6 +208,7 @@ const SHIPPED: &[ShippedInstance] = &[
         registry_pulse_ms: 50,
         raid_director: true,
         wake_majors: true,
+        trial_site: None,
     },
 ];
 
@@ -262,8 +268,8 @@ fn parse_env(text: &str) -> Vec<(String, String)> {
 
 /// The substitution half of the render: every `__KEY__` token replaced by that
 /// key's value from `instance.env`, and nothing else. Until doc 44 cut MW.1 this
-/// was the whole render, and with `MINDS_LAUNCH` off and `REGISTRY_PULSE_MS`
-/// empty it still is, byte for byte ([`render`]).
+/// was the whole render, and with `MINDS_LAUNCH` off and the other
+/// [`RENDER_KEYS`] empty it still is, byte for byte ([`render`]).
 fn substitute(template: &str, env: &[(String, String)]) -> String {
     let mut out = template.to_string();
     for (key, value) in env {
@@ -272,10 +278,10 @@ fn substitute(template: &str, env: &[(String, String)]) -> String {
     out
 }
 
-/// The two `instance.env` keys `deploy/instance/render.sh` reads for itself
-/// (doc 44 cut MW.1). Neither is a `__TOKEN__`: each decides whether a line of
-/// the template's commented `[tacsim.minds]` block is rendered live.
-const RENDER_KEYS: &[&str] = &["MINDS_LAUNCH", "REGISTRY_PULSE_MS"];
+/// The `instance.env` keys `deploy/instance/render.sh` reads for itself (doc 44
+/// cut MW.1, and the lode test). None is a `__TOKEN__`: each decides whether a
+/// commented line of the template is rendered live.
+const RENDER_KEYS: &[&str] = &["MINDS_LAUNCH", "REGISTRY_PULSE_MS", "SURFACE_TRIAL_SITE"];
 
 /// Whether the box's launch document, `<DATA_DIR>/launch.json`, is on disk when
 /// the render runs. `render.sh` tests the file; a test says which it means.
@@ -318,7 +324,7 @@ fn uncomment_line(text: &str, matches: impl Fn(&str) -> bool, live: &str) -> Str
 }
 
 /// Render the template exactly as `deploy/instance/render.sh` does: the
-/// substitution, then the two keys the script reads for itself.
+/// substitution, then the keys the script reads for itself.
 ///
 /// - `MINDS_LAUNCH=on` with the launch document written: the `[tacsim.minds]`
 ///   header and the `launch_path` line go live, the path
@@ -326,6 +332,8 @@ fn uncomment_line(text: &str, matches: impl Fn(&str) -> bool, live: &str) -> Str
 ///   stays the template's comment. Anything else is a refusal.
 /// - `REGISTRY_PULSE_MS` not empty: the header and the `registry_pulse_ms` line
 ///   go live with that number.
+/// - `SURFACE_TRIAL_SITE` not empty: the `trial_site` line of
+///   `[tacsim.surface]` goes live with that port entry.
 fn render(template: &str, env: &[(String, String)], document: LaunchDocument) -> String {
     let mut out = substitute(template, env);
     let launch_live = match env_value(env, "MINDS_LAUNCH") {
@@ -355,6 +363,14 @@ fn render(template: &str, env: &[(String, String)], document: LaunchDocument) ->
             &out,
             |l| l.starts_with("# registry_pulse_ms = "),
             &format!("registry_pulse_ms = {pulse}"),
+        );
+    }
+    let trial_site = env_value(env, "SURFACE_TRIAL_SITE");
+    if !trial_site.is_empty() {
+        out = uncomment_line(
+            &out,
+            |l| l.starts_with("# trial_site = "),
+            &format!("trial_site = \"{trial_site}\""),
         );
     }
     out
@@ -1419,6 +1435,11 @@ fn mw1_the_launch_switch_renders_the_path_only_beside_its_document() {
             cfg.tacsim.field.raid_director, instance.raid_director,
             "{env_file}: the raid director"
         );
+        assert_eq!(
+            cfg.tacsim.surface.trial_site.as_deref(),
+            instance.trial_site,
+            "{env_file}: the lode test's site"
+        );
         // Doc 44 cut MW.18: the template carries the key, so no box runs the
         // majors on a compiled-in default; the dev boxes wake them.
         assert_eq!(
@@ -1472,8 +1493,11 @@ fn mw1_the_launch_switch_renders_the_path_only_beside_its_document() {
             );
         }
 
-        // Off and no pulse is the plain substitution.
-        if !instance.minds_launch && env_value(&env, "REGISTRY_PULSE_MS").is_empty() {
+        // Off, no pulse and no trial is the plain substitution.
+        if !instance.minds_launch
+            && env_value(&env, "REGISTRY_PULSE_MS").is_empty()
+            && instance.trial_site.is_none()
+        {
             assert_eq!(
                 absent,
                 substitute(&template, &env),
@@ -1497,13 +1521,13 @@ fn mw1_the_launch_switch_renders_the_path_only_beside_its_document() {
          render above checks nothing"
     );
 
-    // The switch turned off on a box that has it on, with its pulse emptied,
-    // is the plain substitution again: off is a state a box can return to.
+    // The switch turned off on a box that has it on, with its pulse and its
+    // trial emptied, is the plain substitution again: off is a state a box can return to.
     let mut env = parse_env(&read(&root.join("deploy/dev1/instance.env")));
     for (key, value) in &mut env {
         match key.as_str() {
             "MINDS_LAUNCH" => *value = "off".to_string(),
-            "REGISTRY_PULSE_MS" => value.clear(),
+            "REGISTRY_PULSE_MS" | "SURFACE_TRIAL_SITE" => value.clear(),
             _ => {}
         }
     }
