@@ -10441,6 +10441,7 @@ namespace TacSim.UI
                     _sailingViaToggleLbl.text = $"Route: {port?.Via.Find(way => way.Id == SailVia).Label ?? "The fastest"}";
             }
             string arrivals = DrawSailingArrivals(passage);
+            LayOutSailingOutput();
             int throttle = _boundTradeState.Passages.Throttle;
             _sailingThrottleBtn.gameObject.SetActive(passage.ThrottleThatFits.HasValue || throttle < 1000);
             _sailingThrottleLbl.text = passage.ThrottleThatFits is int fits ? $"Throttle {fits}" : $"Full Throttle (now {throttle})";
@@ -10457,9 +10458,12 @@ namespace TacSim.UI
             }
             else
             {
-                if (SailAbout is TacSimPlaceAbout about) sb.Append($"<size=12>{about.Markup}</size>");
+                // The arrivals are what the captain chooses from, so they stand first, and the text of the place last.
+                if (arrivals.Length > 0) sb.AppendLine($"<size=12>{MushProtocol.EscapeUnityRichText(arrivals)}</size>");
+                string about = SailAbout is TacSimPlaceAbout place ? $"<size=12>{place.Markup}</size>" : string.Empty;
+                if (arrivals.Length == 0) sb.Append(about);
                 sb.AppendLine(TacSimQuestJournal.DepartureMarkup(_boundTradeState, destCode, passage));
-                if (arrivals.Length > 0) sb.AppendLine(MushProtocol.EscapeUnityRichText(arrivals));
+                if (arrivals.Length > 0) sb.Append(about);
                 if (passage.DutyText.Length > 0) sb.AppendLine($"Duty about {MushProtocol.EscapeUnityRichText(passage.DutyText)}");
             }
 
@@ -10761,9 +10765,9 @@ namespace TacSim.UI
         private void LayOutSailingOutput()
         {
             if (_sailingTextScrollViewportRect == null) return;
-            // Under the text of a place, three lines show: the departure with why she cannot leave, and one more.
-            float answersHeight = SailAbout is TacSimPlaceAbout about
-                ? Math.Max(80f, 14f * (TacSimSocialAndMailModal.LinesOf(about.About, 160) + TacSimSocialAndMailModal.LinesOf(about.Why, 160)) + 48f)
+            // All arrivals show, or the text of the place. Under them three lines: the departure with why she cannot leave, and one more.
+            float answersHeight = _sailingArrivals.Count > 1 && !_boundTradeState.HasPassage ? 14f * (_sailingArrivals.Count + 1) + 48f
+                : SailAbout is TacSimPlaceAbout about ? Math.Max(80f, 14f * (TacSimSocialAndMailModal.LinesOf(about.About, 160) + TacSimSocialAndMailModal.LinesOf(about.Why, 160)) + 48f)
                 : 80f;
             _sailingOutputViewportRect.offsetMax = new Vector2(0f, (IsSailingLegPreviewVisible ? -218f : -182f) + _sailingRowsShift);
             // The window has a fixed size, and the other two are stretched in it.
@@ -10772,7 +10776,8 @@ namespace TacSim.UI
             float height = 8f;
             foreach (RectTransform row in _sailingOrderCardsContent)
                 if (row.gameObject.activeSelf) height += row.sizeDelta.y + 4f;
-            height = Math.Min(height, room - 12f - answersHeight);
+            // One row of the plan with its buttons always shows; what then has no room is a turn of the wheel away.
+            height = Math.Min(height, Math.Max(room - 12f - answersHeight, 50f));
             _sailingOrdersCardsRt.offsetMin = new Vector2(8f, -(height + 6f));
             _sailingTextScrollViewportRect.offsetMax = new Vector2(0f, -(height + 12f));
         }
