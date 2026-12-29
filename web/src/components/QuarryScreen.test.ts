@@ -14,6 +14,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/svelte";
 import { claimsWith, ownClaim, rigsAt } from "$lib/fixtures/claims";
 import { heldFeeds, list } from "$lib/fixtures/heldFeeds";
 import { render } from "$lib/fixtures/passages";
+import { RecordedServer } from "$lib/fixtures/recordedServer";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
@@ -2485,6 +2486,25 @@ describe("the quarry on the pad of a landing site", () => {
     expect(screen.queryByRole("status", { name: "open field" })).toBeNull();
     expect(button(/Sound Pocket/).disabled).toBe(false);
     expect(focusComposer).not.toHaveBeenCalled();
+  });
+
+  it("asks for the open fields again when the ship lands, for the last answer names no port or another one", async () => {
+    const server = new RecordedServer();
+    const { app } = server;
+    vi.spyOn(app, "refreshQuarry").mockImplementation(() => {});
+    const frame = server.frames["port.operations"]!;
+    Object.assign(frame["open_fields"] as object, { rows: [{ ordinal: 1, site: "ahuna_port", port_name: "Ahuna Flank" }] });
+    frame["aboard_docked_port_name"] = null;
+    app.quarry.applySite(fixture("site_map_other.json"), Date.now());
+    app.tacsim.isAboardShip = true;
+    render(QuarryScreen, { props: { app } });
+    const line = () => screen.queryByRole("status", { name: "open field" });
+    await vi.waitFor(() => expect(app.portFeeds.view("port.operations", "open_fields").state).toBe("data"));
+    frame["aboard_docked_port_name"] = "Ahuna Flank";
+    app.tacsim.ambient = { ...app.tacsim.ambient, settledPad: true };
+    await tick();
+    expect(line()).toBeNull();
+    await vi.waitFor(() => expect(line()?.textContent).toContain("Field 1 is being fought on Ahuna Flank."));
   });
 
   it("asks for the map again when the ship lands, for the one from under way shows no site", async () => {

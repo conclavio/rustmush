@@ -395,10 +395,14 @@
     const busy = line && rigBusy(line);
     return busy ? { disabled: true, "data-busy": busy } : {};
   }
-  // The map that was asked for before the landing is of no site, or of another one.
+  // The map that was asked for before the landing is of no site, or of another one. So is the port that the open fields
+  // came with, and a landing has no hint for them.
   let wasOnPad: boolean | null = null;
   $effect(() => {
-    if (quarryOnPad && wasOnPad === false) untrack(() => app.refreshQuarry());
+    if (quarryOnPad && wasOnPad === false) {
+      untrack(() => app.refreshQuarry());
+      app.portFeeds.refresh(OPERATIONS_FEED, ["open_fields"]);
+    }
     wasOnPad = quarryOnPad;
   });
   /** On the chart of the ground, the site whose blocks the player looks at. */
