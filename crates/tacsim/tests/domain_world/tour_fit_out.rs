@@ -417,7 +417,23 @@ fn work(rig: &mut Rig, actor: ObjId, tv: ObjId, line: &str) {
 /// tells the pilot, and nobody else, where the rig is.
 #[test]
 fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
-    let mut rig = stocked();
+    let _ = the_mining_step(stocked(), "+tv/1 mine carbon 1 go");
+}
+
+/// **The same step while the lode test runs at Ahuna Flank**, by its text and by the bare order: a
+/// quest that wants one ore has it cored where the pocket has it. The plain part of the core counts.
+#[test]
+fn the_mining_step_is_done_on_the_trial_site_too() {
+    for order in ["+tv/1 mine carbon 1 go", "+tv/1 mine go"] {
+        let _ = the_mining_step(
+            stocked_on(Roster { lode: true }, true, Packs::Shipped),
+            order,
+        );
+    }
+}
+
+/// The pilot who did it, back at Ceres, and their ship.
+pub(super) fn the_mining_step(mut rig: Rig, order: &str) -> (Rig, ObjId, HullRow) {
     let (actor, hull) = prospector(&mut rig, "PadWorker", 866, "Pad Worker");
     lease_one(&mut rig, actor);
     let tv = rigs_of(&rig.tw, actor)[0];
@@ -434,7 +450,8 @@ fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
     let in_bay = json!([{"slot": 1, "state": "bay"}]);
     assert_eq!(ambient(&rig, actor)["rigs"], in_bay);
     open_ahuna(&mut rig);
-    let hull = ObjId(hull.hull);
+    let hull_row = hull;
+    let hull = ObjId(hull_row.hull);
     let guest = rig.tw.spawn_player("Guest");
     let room = rig.tw.world().get(actor).unwrap().location.unwrap();
     teleport(&mut rig.tw, guest, room);
@@ -518,7 +535,7 @@ fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
         pocket["m"], there["m"]
     );
     assert_eq!(there["m"], 0, "a drive to a pocket ends on it");
-    work(&mut rig, actor, tv, "+tv/1 mine carbon 1 go");
+    work(&mut rig, actor, tv, order);
     recorded(&mut rig, 3);
     work(&mut rig, actor, tv, "+tv/1 recover go");
     assert_eq!(ambient(&rig, actor)["rigs"], in_bay);
@@ -539,6 +556,7 @@ fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
     let mined = &row["checks"][2]["proof"]["receipt"];
     assert!((1..=3).contains(&mined["quantity"].as_u64().unwrap()));
     no_refused_writes(&rig.tw);
+    (rig, actor, hull_row)
 }
 
 /// **A ship that lands without a rig is told that there is nothing to do.**

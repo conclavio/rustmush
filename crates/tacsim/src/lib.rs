@@ -519,6 +519,8 @@ pub struct TacsimRuleset {
     /// (which rebuilds the slot from the store). RAM only, never persisted;
     /// `None` only on a build fault, and every gauge then reads dark.
     goods: Option<std::sync::Arc<crate::definitions::GoodsTable>>,
+    /// The lode test's table, checked once, here. `None` with the test off or a table that fails.
+    lode: Option<std::sync::Arc<surface::lode::Lode>>,
 }
 
 pub use minds::ic_sortie::{
@@ -527,6 +529,40 @@ pub use minds::ic_sortie::{
     claim_closed as ic_claim_closed, claim_of as ic_claim_of,
     claim_path_composed as ic_claim_path_composed, claim_seal as ic_claim_seal,
 };
+/// **The lode test's table**, when the config names a trial site. A table that fails is one error in
+/// the log, and the site mines as every other one.
+fn lode_of(
+    cfg: &TacsimConfig,
+    goods: &definitions::GoodsTable,
+) -> Option<std::sync::Arc<surface::lode::Lode>> {
+    let trial = cfg.lode.as_ref()?;
+    let drills = definitions::tools::tools_table().unwrap_or_default();
+    let room_t = drills
+        .values()
+        .filter_map(|tool| tool.drill())
+        .map(surface::mine::blind_room_t)
+        .min()
+        .unwrap_or(0);
+    match surface::lode::Lode::load(trial, goods, room_t) {
+        Ok(lode) => {
+            tracing::info!(
+                site = %trial.site,
+                table = if trial.table.is_some() { "the operator's own" } else { "shipped" },
+                "tacsim: the lode test is on"
+            );
+            Some(std::sync::Arc::new(lode))
+        }
+        Err(error) => {
+            tracing::error!(
+                site = %trial.site,
+                %error,
+                "tacsim: the lode table is refused; the trial site mines as every other site"
+            );
+            None
+        }
+    }
+}
+
 impl TacsimRuleset {
     /// Request the live unit-authority reader as Tacsim, when composition also
     /// installs Org's configured provider and authorizes Tacsim as a requester.
@@ -623,6 +659,7 @@ impl TacsimRuleset {
                 None
             }
         };
+        let lode = goods.as_deref().and_then(|goods| lode_of(&cfg, goods));
         TacsimRuleset {
             governed_hardware: None,
             core_sale: None,
@@ -651,6 +688,7 @@ impl TacsimRuleset {
             unit_authority: false,
             inventory: None,
             goods,
+            lode,
         }
     }
 
@@ -871,6 +909,7 @@ impl GameModule for TacsimRuleset {
             test_world: self.test_world,
             seal_marks: self.seal_marks.clone(),
             goods: self.goods.clone(),
+            lode: self.lode.clone(),
             ..TacsimStore::default()
         };
         slot.install_packs(packs);
@@ -1238,6 +1277,7 @@ impl GameModule for TacsimRuleset {
         // Doc 18 cut IC6: the goods table is RAM only, like the test-world
         // flag; the loaded slot takes it from the layer.
         loaded.goods = self.goods.clone();
+        loaded.lode = self.lode.clone();
         // Doc 17h cut M8g (the M8e seal mark): the Roll's seal-mark writer cell is RAM only,
         // like the goods table; without it the surface finish marks no licence's ring.
         loaded.seal_marks = self.seal_marks.clone();

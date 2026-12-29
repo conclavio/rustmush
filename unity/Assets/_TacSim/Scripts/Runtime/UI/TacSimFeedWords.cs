@@ -57,6 +57,18 @@ namespace TacSim.UI
         public static string UnitWord(string unit) =>
             string.IsNullOrWhiteSpace(unit) ? "t" : unit == "crew_day" ? "crew-days" : unit.Replace('_', ' ');
 
+        /// <summary>`70.00cr/t` or `300.00cr each`.</summary>
+        public static string Rate(string price, string unit) => unit == "each" ? $"{price} each" : $"{price}/{unit}";
+
+        /// <summary>`51 t`, `1 case` or `10 cases`; a good that is counted by itself is `3`.</summary>
+        public static string Amount(long quantity, string unit)
+        {
+            if (unit == "each") return $"{quantity}";
+            string word = UnitWord(unit);
+            if (quantity == 1) return $"1 {(word == "crew-days" ? "crew-day" : word)}";
+            return $"{quantity} {(word == "box" ? "boxes" : word == "case" || word == "canister" || word == "round" ? word + "s" : word)}";
+        }
+
         /// <summary>How long ago, as the server says it: 42s, 5m, 3h, 2d.</summary>
         public static string Ago(JsonNode at, long nowUtc)
         {

@@ -121,7 +121,8 @@ namespace TacSim.UI
             if (id.StartsWith("tacsim:", StringComparison.Ordinal)) id = id.Substring(7);
             var served = trade?.FindGoodByNameOrCode(id);
             double massKg = served?.MassKgPerUnit ?? 0.0, volumeL = served?.VolumeLPerUnit ?? 0.0;
-            return (massKg > 0.0 ? massKg : Ref.GoodMassKg(id), volumeL > 0.0 ? volumeL : Ref.GoodVolumeL(id));
+            bool isKnown = Ref.HasGood(id);
+            return (massKg > 0.0 || !isKnown ? massKg : Ref.GoodMassKg(id), volumeL > 0.0 || !isKnown ? volumeL : Ref.GoodVolumeL(id));
         }
 
         public static readonly int MaxBayRigSlots = Ref.Constant("max_rig_slots");
@@ -3900,7 +3901,7 @@ namespace TacSim.UI
         /// <summary>What the hold keeps for a job. Fuel goes to the tank and provisions to the stores.</summary>
         private static (long MassKg, long VolumeL) HoldLoad(TacSimJobFacts job)
         {
-            string stowage = job.Good != null ? Ref.Text("goods", job.Good, "stowage") : string.Empty;
+            string stowage = Ref.HasGood(job.Good) ? Ref.Text("goods", job.Good, "stowage") : string.Empty;
             return stowage == "stow.propellant" || stowage == "stow.provisions" ? (0L, 0L) : (job.MassKg, job.VolumeL);
         }
 

@@ -5915,6 +5915,15 @@ fn quarry_text(frame: &Value, pointer: &str) -> Option<String> {
 /// line, under a rig working a plan its author's plan line (`plan.text`, doc 20 cut SM.11); then
 /// the hold's line, dim. No frame or a reason frame: a sentence.
 pub fn render_quarry_rigs_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
+    render_quarry_rigs_rows_with_key(data, ctx, None)
+}
+
+/// The rigs pane, with the order that the key `m` gives now.
+pub fn render_quarry_rigs_rows_with_key(
+    data: &Value,
+    ctx: &RenderCtx<'_>,
+    key: Option<&str>,
+) -> PaneRows {
     if data.is_null() {
         return PaneRows::one(QUARRY_NO_MAP);
     }
@@ -5953,6 +5962,11 @@ pub fn render_quarry_rigs_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         if let Some(run) = quarry_text(rig, "/run/text") {
             rows.push(PaneRow::plain(Line::from(format!("    {run}"))));
         }
+        rows.extend(
+            super::lode::rig_lines(rig, key)
+                .into_iter()
+                .map(PaneRow::plain),
+        );
         if let Some(queued) = rig.get("queued").and_then(Value::as_str) {
             rows.push(PaneRow::plain(Line::from(format!("    {}", clean(queued)))));
         }
@@ -6076,6 +6090,11 @@ pub fn render_quarry_side_rows_with_quest_context(
             .map(|line| PaneRow::plain(Line::from(clean(line))))
             .collect()
     };
+    // An echo has the color of its group.
+    let reading_row = |(reading, line): (&Value, String)| -> PaneRow {
+        let style = super::lode::echo_style(reading).unwrap_or_default();
+        PaneRow::plain(Line::from(Span::styled(clean(&line), style)))
+    };
     if ctx.store.quarry().mode == super::panels::QuarryMode::Ground {
         let Some(frame) = ctx.store.get(BODY_GROUND_FEED) else {
             return PaneRows::one("(no ground chart yet: r asks the server)");
@@ -6194,7 +6213,7 @@ pub fn render_quarry_side_rows_with_quest_context(
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|r| Some((&r["family"], r["line"].as_str()?.to_owned())))
+        .filter_map(|r| Some((r, r["line"].as_str()?.to_owned())))
         .collect();
     if readings.is_empty() {
         // The frame's own sentence for no readings (`site.no_readings`, `MAP_NO_READINGS`
@@ -6207,13 +6226,13 @@ pub fn render_quarry_side_rows_with_quest_context(
         let mut direct = Vec::new();
         let mut family_only = Vec::new();
         let mut rest = Vec::new();
-        for (ore, line) in readings {
-            if m.wants(ore) {
+        for (reading, line) in readings {
+            if m.wants(&reading["family"]) {
                 direct.push(line);
             } else if fam_match {
                 family_only.push(line);
             } else {
-                rest.push(line);
+                rest.push((reading, line));
             }
         }
         for line in direct.into_iter().chain(family_only) {
@@ -6222,10 +6241,9 @@ pub fn render_quarry_side_rows_with_quest_context(
                 Span::styled(clean(&line), quest_style),
             ])));
         }
-        rows.extend(line_rows(&rest));
+        rows.extend(rest.into_iter().map(reading_row));
     } else {
-        let lines: Vec<String> = readings.into_iter().map(|(_, line)| line).collect();
-        rows.extend(line_rows(&lines));
+        rows.extend(readings.into_iter().map(reading_row));
     }
     // The other-rigs sentence whole (`site.other_rigs`; `site.lines` holds it wrapped for line
     // mode): one row, which the pane wraps at its own width.

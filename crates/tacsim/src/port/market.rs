@@ -762,6 +762,12 @@ impl VenueGate for PortVenueGate {
             .is_some_and(|dealer| dealer.id.as_str() == shop)
     }
 
+    fn own_list(&self, w: &World, venue: &MarketId, good: &mush_economy::CatalogRef) -> bool {
+        port_of_venue(w, venue)
+            .and_then(|(def, _)| crate::port::shops::shop_of(def, good.code.as_str()))
+            .is_some_and(|dealer| dealer.own_list)
+    }
+
     fn shops_line(&self, w: &World, venue: &MarketId) -> Option<String> {
         let (def, map) = port_of_venue(w, venue)?;
         crate::port::shops::shops_line(w, def, map)

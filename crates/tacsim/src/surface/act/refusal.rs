@@ -338,6 +338,8 @@ pub enum Refusal {
     /// `MINE_CHANGED` (the brief's 3.4): the start's re-plan differs from the order's — `go`
     /// commits exactly the preview or nothing.
     MineChanged,
+    /// `MINE_HOLE_CHANGED`: the order names a hole and a depth, and that is not what lies here.
+    HoleChanged,
     /// `UNLOAD_UNDER_WAY` (doc 20 cut SM.8).
     UnloadUnderWay {
         /// The hull's name.
@@ -371,12 +373,12 @@ pub enum Refusal {
     UnloadNoFit {
         /// The slot.
         n: u8,
-        /// The tonnes named.
+        /// The number named, in the good's own unit.
         q: u64,
-        /// The tonnes that fit.
+        /// The most that fits.
         fit: u64,
-        /// The good's label.
-        ore: String,
+        /// That much of the good, in words.
+        load: String,
     },
     /// `UNLOAD_NO_STOCK` (doc 20 cut SM.8; the lead's pre-commit round, item 4): a named tonnage
     /// past the hopper's own stock of the first good, which is at least 1 — the hold's room was
@@ -384,10 +386,10 @@ pub enum Refusal {
     UnloadNoStock {
         /// The slot.
         n: u8,
-        /// The tonnes of the good the hopper holds.
+        /// How much of the good the hopper holds.
         fit: u64,
-        /// The good's label.
-        ore: String,
+        /// That much of the good, in words.
+        load: String,
     },
     /// `UNLOAD_CHANGED` (doc 20 cut SM.8; §7.1 "re-checked at prepare"): the hopper or the hold's
     /// room changed between the preview and the start.
@@ -453,7 +455,7 @@ pub const LAUNCH_HELD: &str =
 
 /// The offer-wire words and the start's messages, in one table (the prepare's
 /// `port_error` needs a `&'static str`).
-pub(super) const REFUSAL_CODES: [(&str, &str); 65] = [
+pub(super) const REFUSAL_CODES: [(&str, &str); 66] = [
     ("tv_dark", "that rig cannot be read"),
     ("tv_unwired", "rigs cannot be worked on this server"),
     ("not_aboard", "the operator is not aboard the hull"),
@@ -525,6 +527,7 @@ pub(super) const REFUSAL_CODES: [(&str, &str); 65] = [
         "mine_changed",
         "that run changed since its preview; preview it again",
     ),
+    ("hole_changed", "that hole has changed; look again"),
     // Doc 20 cut SM.8: unloading's seven (the lead's pre-commit round added `unload_no_stock`).
     ("unload_under_way", "the hull is under way"),
     ("unload_not_site", "the hull is not on a site's pad"),
@@ -626,6 +629,7 @@ impl Refusal {
             Refusal::MineForfeit { .. } => "mine_forfeit",
             Refusal::MineEnded { .. } => "mine_ended",
             Refusal::MineChanged => "mine_changed",
+            Refusal::HoleChanged => "hole_changed",
             Refusal::UnloadUnderWay { .. } => "unload_under_way",
             Refusal::UnloadNotSite { .. } => "unload_not_site",
             Refusal::UnloadOut { .. } => "unload_out",
@@ -803,6 +807,7 @@ impl Refusal {
                 .replace("{counter}", counter)
                 .replace("{port}", port),
             Refusal::MineChanged => tv::MINE_CHANGED.to_owned(),
+            Refusal::HoleChanged => tv::MINE_HOLE_CHANGED.to_owned(),
             Refusal::UnloadUnderWay { name } => tv::UNLOAD_UNDER_WAY.replace("{name}", name),
             Refusal::UnloadNotSite { n, name } => tv::UNLOAD_NOT_SITE
                 .replace("{name}", name)
@@ -814,15 +819,15 @@ impl Refusal {
                 .replace("{name}", name)
                 .replace("{n}", &n.to_string())
                 .replace("{load}", load),
-            Refusal::UnloadNoFit { n, q, fit, ore } => tv::UNLOAD_NO_FIT
+            Refusal::UnloadNoFit { n, q, fit, load } => tv::UNLOAD_NO_FIT
                 .replace("{q}", &q.to_string())
                 .replace("{n}", &n.to_string())
                 .replace("{fit}", &fit.to_string())
-                .replace("{ore}", ore),
-            Refusal::UnloadNoStock { n, fit, ore } => tv::UNLOAD_NO_STOCK
+                .replace("{load}", load),
+            Refusal::UnloadNoStock { n, fit, load } => tv::UNLOAD_NO_STOCK
                 .replace("{n}", &n.to_string())
                 .replace("{fit}", &fit.to_string())
-                .replace("{ore}", ore),
+                .replace("{load}", load),
             Refusal::UnloadChanged { n } => tv::UNLOAD_CHANGED.replace("{n}", &n.to_string()),
             Refusal::UnloadMarkers { n } => tv::UNLOAD_MARKERS.replace("{n}", &n.to_string()),
             Refusal::PlanLive { n, no } => tv::PLAN_LIVE
@@ -1016,6 +1021,7 @@ pub(crate) fn refusal_samples() -> Vec<Refusal> {
             port: String::new(),
         },
         Refusal::MineChanged,
+        Refusal::HoleChanged,
         Refusal::UnloadUnderWay {
             name: String::new(),
         },
@@ -1036,12 +1042,12 @@ pub(crate) fn refusal_samples() -> Vec<Refusal> {
             n: 1,
             q: 9,
             fit: 3,
-            ore: String::new(),
+            load: String::new(),
         },
         Refusal::UnloadNoStock {
             n: 1,
             fit: 3,
-            ore: String::new(),
+            load: String::new(),
         },
         Refusal::UnloadChanged { n: 1 },
         Refusal::UnloadMarkers { n: 1 },

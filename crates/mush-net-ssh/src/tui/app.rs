@@ -84,9 +84,10 @@ use super::render::{
     QuarryQuestContext, RenderCtx, SITE_MAP_FEED, TV_STATUS_FEED, chart_transit_bar,
     dim_span_owned, floor_line, legend_line, render_backlog_rows, render_channels_rows,
     render_chart_table_rows_with_quest_context, render_cockpit_notices_rows, render_event,
-    render_event_with_quest_context, render_quarry_side_rows_with_quest_context, render_rolls_rows,
-    render_sheet_rows, render_vitals_rows, status_line, tab_strip_with_hits, vitals_line,
-    wrap_spans, wrap_spans_count,
+    render_event_with_quest_context, render_quarry_rigs_rows_with_key,
+    render_quarry_side_rows_with_quest_context, render_rolls_rows, render_sheet_rows,
+    render_vitals_rows, status_line, tab_strip_with_hits, vitals_line, wrap_spans,
+    wrap_spans_count,
 };
 use super::replay::{Document, Live, Picture, REPLAY_DOCUMENT_SHAPE, REPLAY_GRID_SHAPE};
 use super::rig_doing::{self, GameClock};
@@ -812,6 +813,8 @@ pub struct TuiApp {
     /// **The cockpit's sounds** (doc 21 cut G.10): BEL, or w11term's OSC 440
     /// once its `XTVERSION` names it.
     sounds: super::sound::Sounds,
+    /// What the rigs have brought up, for the line and the sound of a find.
+    lode_news: super::lode::LodeNews,
     /// **Station & Ship Walk + Port Services Drawers** (Track 4 Phase 4B):
     /// spatial avatar state, BFS doorway sync, `port.trade` 1-click buy, and
     /// Bridge Helm flight visor handoff.
@@ -1240,6 +1243,7 @@ impl TuiApp {
             order_prefill: false,
             pixel_moved: false,
             sounds: super::sound::Sounds::new(),
+            lode_news: super::lode::LodeNews::default(),
             port_walk: PortWalkState::new(),
             port_feeds,
             void_offer: VoidOffer::default(),
@@ -3392,6 +3396,8 @@ impl TuiApp {
                             && data.get("seated").and_then(Value::as_bool) != Some(false);
                 }
                 if feed.as_str() == SITE_MAP_FEED && *kind == PanelFrameKind::Keyframe {
+                    let news = self.lode_news.site(data);
+                    self.tell_lode(&news);
                     // On a pad the next act of the mining quest goes by the ground around the rig.
                     let tracked = self.quests_overlay.tracked_key.as_deref();
                     let family = self.quests_snap.pad_family(tracked);
@@ -3433,6 +3439,8 @@ impl TuiApp {
                 // site map again (never `body.ground`, which no act moves). Anywhere else the
                 // keyframe is stored and asks nothing.
                 if feed.as_str() == TV_STATUS_FEED && *kind == PanelFrameKind::Keyframe {
+                    let news = self.lode_news.status(data);
+                    self.tell_lode(news.as_slice());
                     self.quests_snap
                         .observe_ship(|it| it.observe_rig_status(data));
                     self.sync_port_walk_quest_state();
@@ -4027,6 +4035,37 @@ impl TuiApp {
             self.requests.pop_front();
         }
         self.requests.len() != before
+    }
+
+    /// What a rig brought up that is news, with a sound.
+    fn tell_lode(&mut self, news: &[String]) {
+        for line in news {
+            self.push_local_line(line);
+            self.sounds.play("power_online", Instant::now());
+        }
+    }
+
+    /// The order to drill with the rig in `slot` at a site with echoes, or none at another site.
+    fn drill_order(&self, slot: u8) -> Option<String> {
+        let tracked = self.quests_overlay.tracked_key.as_deref();
+        let mining = self.quests_snap.surface_mining_status(tracked);
+        let wants = mining.filter(|quest| quest.has_mine_step && !quest.mine_done);
+        super::lode::drill_order(
+            self.panels.get(SITE_MAP_FEED),
+            slot,
+            wants
+                .as_ref()
+                .map(|quest| quest.recommended_family.as_str()),
+        )
+    }
+
+    /// What the key to mine fills in for the rig in `slot`. During a run the key that began it ends it.
+    fn mine_key_order(&self, slot: u8) -> String {
+        if self.quests_snap.ship.mines(slot) {
+            return format!("+tv/{slot} mine stop");
+        }
+        self.drill_order(slot)
+            .unwrap_or_else(|| format!("+tv/{slot} mine"))
     }
 
     fn push_local_line(&mut self, text: &str) {
@@ -5447,6 +5486,14 @@ impl TuiApp {
             }
         });
 
+        // On the ground the player picks a rig. Elsewhere it is the one to bring home.
+        let rig_slot = self
+            .quests_snap
+            .rig_to_recover()
+            .filter(|_| needs_rig_recovery && context != ActionBarContext::SurfaceRig)
+            .or_else(|| self.quarry_rig())
+            .unwrap_or(1);
+        let drill = self.drill_order(rig_slot);
         ContextActionBar::build(&ActionBarInput {
             context: Some(context),
             on_pad: self.port_walk.settled_pad(),
@@ -5455,13 +5502,8 @@ impl TuiApp {
             pad: qm.as_ref().and_then(|m| m.pad.as_ref()),
             dest_port,
             dest_label,
-            // On the ground the player picks a rig. Elsewhere it is the one to bring home.
-            rig_slot: self
-                .quests_snap
-                .rig_to_recover()
-                .filter(|_| needs_rig_recovery && context != ActionBarContext::SurfaceRig)
-                .or_else(|| self.quarry_rig())
-                .unwrap_or(1),
+            rig_slot,
+            drill: drill.as_deref(),
             under_way,
             needs_rig_recovery,
             ore_stowed,
@@ -5700,10 +5742,7 @@ impl TuiApp {
             // box; nothing is sent.
             KeyAction::PrefillRig(act) => {
                 let line = match self.quarry_rig() {
-                    // During a run the key that began it ends it.
-                    Some(n) if act == "mine" && self.quests_snap.ship.mines(n) => {
-                        format!("+tv/{n} mine stop")
-                    }
+                    Some(n) if act == "mine" => self.mine_key_order(n),
                     Some(n) => format!("+tv/{n} {act}"),
                     None => format!("+tv {act}"),
                 };
@@ -8413,6 +8452,11 @@ impl TuiApp {
             PaneContent::Scrollback | PaneContent::Who => PaneRows::default(),
             PaneContent::Panel { feed, render } => {
                 let feed = self.resolve_feed(feed);
+                if feed == SITE_MAP_FEED && spec.id == PaneId("rigs") {
+                    let data = self.panels.get(feed).unwrap_or(&Value::Null);
+                    let key = self.quarry_rig().map(|slot| self.mine_key_order(slot));
+                    return render_quarry_rigs_rows_with_key(data, &ctx, key.as_deref());
+                }
                 if feed == SITE_MAP_FEED && spec.id == PaneId("readings") {
                     let data = self.panels.get(feed).unwrap_or(&Value::Null);
                     let tracked = self.quests_overlay.tracked_key.as_deref();

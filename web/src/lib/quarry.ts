@@ -20,6 +20,7 @@
 import { expandRows, parseMapFrame } from "./stores/map.svelte";
 import type { AtlasMapFrame, JsonValue } from "./proto";
 import { canRenew, type ClaimFacts } from "./tacsim/fieldDesk";
+import { type DrillAsk, type DrillFind, echoColor, type EchoHint, type EchoStrength, type HopperGood, readAsk, readContents, readFind, readHint } from "./tacsim/lode";
 import { readDoing, type RigDoing } from "./tacsim/rigDoing";
 import { type PlaceAbout, placeAbout } from "./tacsim/placeAbout";
 import { formatRealTransitDuration } from "./tacsim/trade";
@@ -56,6 +57,8 @@ export interface SiteReading {
   /** The best that the reading can be, and the worst: a field can read two words. */
   grade: string | null;
   grade_low: string | null;
+  /** How a pocket sounds at a site with echoes. Such a reading has no grade. */
+  hint: EchoHint | null;
 }
 
 /** A rig's run, from its operator's own projection (never its truth). */
@@ -104,10 +107,17 @@ export interface SiteRig {
   queued: string | null;
   /** The rig's fill plan, on its author's frame only (doc 20 cut SM.11). */
   plan: SitePlan | null;
+  /** The mix in the hopper and its worth, at a site with echoes. */
+  contents: HopperGood[] | null;
+  hopper_worth_cr: number | null;
+  ask: DrillAsk | null;
+  find: DrillFind | null;
 }
 
 /** The `site` vector block. */
 export interface SiteBlock {
+  /** A sounding here gives echoes, and a rig takes one core at a time. A plan digs plain ore. */
+  echoes: boolean;
   view: string;
   site: string;
   family: string;
@@ -298,6 +308,10 @@ function rig(v: unknown): SiteRig | null {
           text: str(v.plan.text),
         }
       : null,
+    contents: readContents(v.contents),
+    hopper_worth_cr: numOrNull(v.hopper_worth_cr),
+    ask: readAsk(v.ask),
+    find: readFind(v.find),
   };
 }
 
@@ -322,12 +336,14 @@ export function parseSiteFrame(raw: unknown): SiteFrame | null {
         family: strOrNull(r.family),
         grade: strOrNull(r.grade),
         grade_low: strOrNull(r.grade_low),
+        hint: readHint(r.hint),
       }))
     : [];
   const marks = isObj(s.marks) ? s.marks : {};
   return {
     grid,
     site: {
+      echoes: s.echoes === true,
       view: str(s.view),
       site: str(s.site),
       family: str(s.family),
@@ -434,6 +450,26 @@ export function parseGroundFrame(raw: unknown): GroundFrame | null {
 export function rigPrefill(slot: number | null, act: string): string {
   return slot === null ? `+tv ${act}` : `+tv/${slot} ${act}`;
 }
+
+/**
+ * The order to drill that a button gives. At a site with echoes it names the ore that the tracked quest wants, when the
+ * pocket under the rig has it, and else takes the core that the drill asks about. The next core of that same ore is the one
+ * that the drill asks about.
+ */
+export function drillOrder(site: SiteBlock | null, slot: number | null, wants: string | null): string {
+  const rig = site?.echoes ? site.rigs.find((r) => r.slot === slot) : undefined;
+  const at = rig?.cell;
+  // A rig works a pocket from one cell away.
+  const near = (r: SiteReading): boolean =>
+    at !== null && at !== undefined && r.hint !== null && Math.max(Math.abs(r.cell[0] - at[0]), Math.abs(r.cell[1] - at[1])) <= 1;
+  const yes = rig?.ask?.yes;
+  if (wants && !yes?.includes(` mine ${wants} at=`) && site?.readings.some((r) => r.family === wants && near(r))) return rigPrefill(slot, `mine ${wants} go`);
+  return yes ?? rigPrefill(slot, "mine go");
+}
+
+/** The ore that a mining quest still asks for. */
+export const oreWanted = (quest: { hasMineStep: boolean; mineDone: boolean; recommendedFamily: string } | null): string | null =>
+  quest?.hasMineStep && !quest.mineDone ? quest.recommendedFamily : null;
 
 /** The entry after `current` in `items`, wrapping; the first when `current` is absent. */
 function nextIn<T>(items: readonly T[], current: T | null): T | null {
@@ -626,6 +662,8 @@ export const GLYPH_COLOURS: Readonly<Record<string, string>> = {
   "@": "#ffffff",
   "-": "#5c6a52",
   "*": "#d9a441",
+  "!": "#e88f4a",
+  ";": "#a0c27a",
 };
 
 /** The colour a glyph is drawn in (a letter or a digit not listed: the mark colour). */
@@ -657,8 +695,8 @@ export function groundPassage(site: Pick<GroundSite, "passage_ic_secs" | "passag
 
 // ── Wave M: Color-Coded Sounding Yield Pins for Site Map & Ground Chart ───────
 
-/** The server's words, and `unknown` where there is none. */
-export type SoundingYieldGrade = "rich" | "fair" | "lean" | "barren" | "unknown";
+/** The server's words, and `unknown` where there is none. A pocket that gave an echo has the strength of it instead. */
+export type SoundingYieldGrade = "rich" | "fair" | "lean" | "barren" | "unknown" | EchoStrength;
 
 export interface SoundingGradeBadge {
   grade: SoundingYieldGrade;
@@ -674,7 +712,7 @@ export interface ProjectedSoundingPin {
   grade: SoundingGradeBadge;
 }
 
-const GRADE_COLORS: Readonly<Record<SoundingYieldGrade, string>> = {
+const GRADE_COLORS: Readonly<Record<Exclude<SoundingYieldGrade, EchoStrength>, string>> = {
   rich: "#fbbf24",
   fair: "#34d399",
   lean: "#38bdf8",
@@ -684,11 +722,15 @@ const GRADE_COLORS: Readonly<Record<SoundingYieldGrade, string>> = {
 
 /** A grade in words, "Fair or lean" for a field that reads two. The twins are `GradeWords` in Unity and `grade_words` in the terminal. */
 export function yieldBadge(grade: string | null, low: string | null): SoundingGradeBadge {
-  const known = grade !== null && grade in GRADE_COLORS ? (grade as SoundingYieldGrade) : "unknown";
+  const known = grade !== null && grade in GRADE_COLORS ? (grade as keyof typeof GRADE_COLORS) : "unknown";
   const words = low !== null && low !== grade && known !== "unknown" ? `${known} or ${low}` : known;
-  return { grade: known, label: words.charAt(0).toUpperCase() + words.slice(1), color: GRADE_COLORS[known] };
+  return { grade: known, label: capitalized(words), color: GRADE_COLORS[known] };
 }
-const badgeOf = (r: SiteReading): SoundingGradeBadge => yieldBadge(r.grade, r.grade_low);
+const capitalized = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
+
+/** The pill of a reading: its echo where it has one, else its grade. */
+export const badgeOf = (r: Pick<SiteReading, "hint" | "grade" | "grade_low">): SoundingGradeBadge =>
+  r.hint ? { grade: r.hint.strength, label: capitalized(r.hint.strength), color: echoColor(r.hint) } : yieldBadge(r.grade, r.grade_low);
 
 /**
  * Wave M: Projects sounded/scanned readings in `SiteBlock` onto the visible site map grid `[fx, fy]`.
@@ -734,10 +776,14 @@ export interface BestSurfaceReading {
 
 function yieldGradeRank(grade: SoundingYieldGrade): number {
   switch (grade) {
+    case "odd":
+      return 5;
+    case "strong":
     case "rich":
       return 4;
     case "fair":
       return 3;
+    case "faint":
     case "lean":
       return 2;
     case "barren":
@@ -775,7 +821,9 @@ export function pickBestSurfaceReading(
       : `${Math.round(best.distM)}m${dirPart}`;
   const kindLabel = best.isQuest
     ? "Quest Pocket"
-    : best.grade.grade === "rich"
+    : best.r.hint
+      ? `${best.grade.label} Echo`
+      : best.grade.grade === "rich"
       ? "Rich Pocket"
       : "Nearest Pocket";
   const buttonLabel =
@@ -1065,6 +1113,7 @@ export function summarizeSiteReadingPortfolio(
   let leanCount = 0;
   let unknownCount = 0;
   let totalCount = 0;
+  const echoes = { odd: 0, strong: 0, faint: 0 };
   for (const r of readings) {
     if (!r || !r.target) continue;
     totalCount += 1;
@@ -1072,6 +1121,7 @@ export function summarizeSiteReadingPortfolio(
     if (g === "rich") richCount += 1;
     else if (g === "fair") fairCount += 1;
     else if (g === "lean") leanCount += 1;
+    else if (r.hint) echoes[r.hint.strength] += 1;
     else unknownCount += 1;
   }
   if (totalCount === 0) return null;
@@ -1082,6 +1132,9 @@ export function summarizeSiteReadingPortfolio(
   const topDistanceLabel = best?.distanceLabel ?? "";
 
   const parts: string[] = [];
+  for (const [echo, count] of Object.entries(echoes)) {
+    if (count > 0) parts.push(`${count} ${capitalized(echo)}`);
+  }
   if (richCount > 0) parts.push(`${richCount} Rich`);
   if (fairCount > 0) parts.push(`${fairCount} Fair`);
   if (leanCount > 0) parts.push(`${leanCount} Lean`);
@@ -1134,6 +1187,7 @@ export function isValidSurfacePlanAddress(target: string | null | undefined): bo
 /**
  * Wave NH: Ranks sounded pocket targets for the Auto-Fill Plan builder:
  * Quest target first, then highest yield grade (Rich > Fair > Lean), then shortest distance.
+ * A plan crushes what is no plain ore, so it goes to no odd echo, and to the others by distance alone.
  */
 export function rankSiteAutoFillTargets(
   readings: readonly SiteReading[] | null | undefined,
@@ -1146,9 +1200,9 @@ export function rankSiteAutoFillTargets(
   for (const r of readings) {
     if (!r) continue;
     const tok = (r.target ?? "").trim().toUpperCase();
-    if (!tok || !isValidSurfacePlanAddress(tok) || seen.has(tok)) continue;
+    if (!tok || !isValidSurfacePlanAddress(tok) || seen.has(tok) || r.hint?.strength === "odd") continue;
     seen.add(tok);
-    const grade = badgeOf(r).grade;
+    const grade = yieldBadge(r.grade, r.grade_low).grade;
     const isQuest = Boolean(isQuestMatch?.(r));
     const rank = (isQuest ? 10 : 0) + yieldGradeRank(grade);
     const distM = Number.isFinite(r.m) && r.m >= 0 ? r.m : Number.MAX_SAFE_INTEGER;

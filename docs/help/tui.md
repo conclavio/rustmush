@@ -380,7 +380,9 @@ cockpit picture are in `help cockpit`, and those of a ship's bridge in `help spa
   b, s, Enter            Buy, sell, or what the row does.
   u                      Fill the tank and the stores.
   o                      On the board, this shop or the whole port. On your
-                         own goods, open a locker.
+                         own goods, open a locker. The whole port has one row
+                         for minerals and finds that you do not carry: Enter
+                         or o there opens their shop.
   p, >                   The next page of the board.
   e                      The Exchange desk.
   r                      Ask again.

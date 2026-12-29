@@ -139,6 +139,14 @@ pub struct GoodDef {
     /// family is `munitions`. Skipped when absent, so every other row encodes as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub munitions: Option<MunitionsDef>,
+    /// The best mineral of its group, which a client marks. The server says it, so that no client
+    /// guesses it from a price. Skipped when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prize: bool,
+    /// A thing that somebody lost and a drill found, not a mineral: a client leaves it out of Sell
+    /// All. Skipped when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_find: bool,
     /// Why these numbers; never a mix or a best load (D-18-39).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,

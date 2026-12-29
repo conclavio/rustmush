@@ -76,8 +76,9 @@ use serde_json::{Value, json};
 pub const PORT_STOCK_FAMILY: &str = "tacsim.port_stock";
 /// The departure-ticket family (D-18-11, D-18-46; lead ruling L5).
 pub const TICKET_FAMILY: &str = "tacsim.ticket";
-/// Most distinct goods one manifest records (the slice carries six).
-pub const MAX_MANIFEST_GOODS: usize = 16;
+/// Most distinct goods one manifest records: a hold that comes home from the lode test carries
+/// four ores and up to 22 sorted goods beside its trade cargo.
+pub const MAX_MANIFEST_GOODS: usize = 48;
 /// Most occupants one ticket records. The burn refuses with no pilot aboard
 /// (§4.4 "Failure handling"), so the floor is one.
 pub const MAX_TICKET_OCCUPANTS: u32 = 16;
@@ -1198,8 +1199,10 @@ mod tests {
         t.manifest.cargo.insert(id("water"), 0);
         refused(&t, "a zero cargo quantity");
         let mut t = ticket();
-        t.manifest.cargo = (0..17).map(|n| (id(&format!("good_{n}")), 1)).collect();
-        refused(&t, "17 goods");
+        t.manifest.cargo = (0..=MAX_MANIFEST_GOODS)
+            .map(|n| (id(&format!("good_{n}")), 1))
+            .collect();
+        refused(&t, "49 goods");
         let mut t = ticket();
         t.manifest.tank = 40;
         refused(&t, "a burn above the tank");

@@ -42,6 +42,7 @@ pub(super) fn build_shops_json(
                 "keeper_id": keeper.map(|keeper| keeper.to_string()),
                 "keeper_name": keeper.map(|keeper| name_of(w, keeper)),
                 "rooms": rooms,
+                "own_list": shop.own_list,
                 "is_here": rooms_of(map, shop).any(|(_, room)| Some(room) == here),
             })
         })

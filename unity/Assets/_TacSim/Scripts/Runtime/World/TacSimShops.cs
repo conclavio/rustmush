@@ -22,6 +22,8 @@ namespace TacSim.World
         public List<string> RoomEntries = new List<string>();
         /// <summary>The name of the keeper's room, or nothing in the reference data.</summary>
         public string RoomName = string.Empty;
+        /// <summary>Its list stands apart: of its bids the whole port has only those for what lies in the hold.</summary>
+        public bool OwnList;
 
         /// <summary>`ICE AND FUEL (ROSALIND QURESHI-MBEKI)`. Plain text.</summary>
         public string Title => (string.IsNullOrEmpty(KeeperName) ? Name : $"{Name} ({KeeperName})").ToUpperInvariant();
@@ -54,7 +56,8 @@ namespace TacSim.World
                     KeeperId = shop.Str("keeper_id", null),
                     KeeperName = shop.Str("keeper_name", null),
                     RoomEntries = rooms.Select(room => room.Str("room_entry", string.Empty)).ToList(),
-                    RoomName = rooms.Count > 0 ? rooms[0].Str("room_name", string.Empty) : string.Empty
+                    RoomName = rooms.Count > 0 ? rooms[0].Str("room_name", string.Empty) : string.Empty,
+                    OwnList = shop.Bool("own_list")
                 });
             }
             return read;
@@ -109,6 +112,13 @@ namespace TacSim.World
                     yield return Row(bid.Good, true);
             }
         }
+
+        /// <summary>
+        /// `Minerals and finds: 22 bids at the Registry & Co-op Desk`, or `20 more bids` with some of them shown. Plain text.
+        /// </summary>
+        /// <param name="unread">Whether there are pages that were not read.</param>
+        public static string FoldLine(TacSimShop shop, int count, bool isMore, bool unread) =>
+            $"{shop.Name}: {count}{(unread ? "+" : string.Empty)}{(isMore ? " more" : string.Empty)} {(count == 1 && !unread ? "bid" : "bids")}{(shop.RoomName.Length > 0 ? $" at the {shop.RoomName}" : string.Empty)}";
 
         /// <summary>
         /// `Your quest's reaction mass is at Ice and fuel, Exchange Hall.` Of a bid: `... is bought at ...`. Plain text.

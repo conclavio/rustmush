@@ -73,6 +73,10 @@ use tacsim::{TacsimConfig, TacsimStore};
 
 use geology_keyed::{KEY_1, secret};
 
+/// The lode test's stories, over this file's rig.
+#[path = "mining_lode.rs"]
+mod lode;
+
 /// The ramp's cell.
 const RAMP_CELL: (i64, i64) = (128, 124);
 /// Ahuna Flank's port entry.
@@ -98,6 +102,8 @@ fn cid(word: &str) -> CanonicalId {
 #[derive(Clone, Copy, Default)]
 struct Roster {
     fitted: bool,
+    /// Ahuna Flank is the lode test's trial site.
+    lode: bool,
 }
 
 /// **The whole fitted catalog's tactics module** (doc 17h cut M8e E6a; doc 44 unit MW.13): the
@@ -119,6 +125,10 @@ impl Roster {
         let game = tacsim::GameEconomyConfig::default();
         let cfg = TacsimConfig {
             enabled: true,
+            lode: self.lode.then(|| tacsim::surface::lode::LodeTrial {
+                site: AHUNA.to_owned(),
+                table: None,
+            }),
             ..TacsimConfig::default()
         };
         let (mut mods, inventory) = comp::domain_modules_with_economy(
@@ -3394,7 +3404,7 @@ fn bless(name: &str, text: &str) {
         assert_eq!(
             on_disk, text,
             "web/src/lib/fixtures/site/{name} is out of date; re-bless with TACSIM_BLESS=1 \
-             cargo test -p tacsim --test domain_economy mining::sm7_the_cycle_line_fixture_is_blessed"
+             cargo test -p tacsim --test domain_economy mining::"
         );
     }
 }
@@ -4456,7 +4466,10 @@ fn fit(rig: &mut Rig, tv: ObjId, root: &str) {
 fn m8e_a_cored_rig_drives_and_mines_through_the_command_path() {
     use tacsim::definitions::core_replacement::{RIG_I, RIG_I_UNGOVERNED};
     for (root, governed) in [(RIG_I, true), (RIG_I_UNGOVERNED, false)] {
-        let mut rig = stocked_with(Roster { fitted: true });
+        let mut rig = stocked_with(Roster {
+            fitted: true,
+            ..Roster::default()
+        });
         let (pilot, _, tvs) = on_pad(&mut rig, 1);
         let tv = tvs[0];
         fit(&mut rig, tv, root);

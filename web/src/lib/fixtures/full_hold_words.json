@@ -4,11 +4,12 @@
     { "qty": 117, "unit": "crew_day", "says": "117 crew-days" },
     { "qty": 1, "unit": "crew_day", "says": "1 crew-day" },
     { "qty": 2, "unit": "box", "says": "2 boxes" },
-    { "qty": 3, "unit": "each", "says": "3 each" }
+    { "qty": 3, "unit": "each", "says": "3" }
   ],
   "sells_here": [
     { "price_text": "70.00cr", "unit": "t", "says": "Sells here: 70.00cr/t" },
-    { "price_text": "9.50cr", "unit": "crew_day", "says": "Sells here: 9.50cr/crew-day" }
+    { "price_text": "9.50cr", "unit": "crew_day", "says": "Sells here: 9.50cr/crew-day" },
+    { "price_text": "300.00cr", "unit": "each", "says": "Sells here: 300.00cr each" }
   ],
   "buys": [
     { "name": "it fits and is paid for", "qty": 35, "unit": "t", "room": 35, "price_minor": 20000, "credits_minor": 700000, "says": null },

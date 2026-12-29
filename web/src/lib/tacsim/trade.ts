@@ -87,6 +87,8 @@ export interface PortShop {
   keeperName: string | null;
   /** The first room is the keeper's. */
   rooms: { roomEntry: string; roomName: string }[];
+  /** Its list stands apart: of its bids the whole port has only those for what lies in the hold. */
+  ownList: boolean;
 }
 
 export interface BerthGallerySnapshot {
@@ -643,6 +645,7 @@ const parseShops = (raw: unknown): PortShop[] =>
       keeperId: asStr(shop["keeper_id"]) || null,
       keeperName: asStr(shop["keeper_name"]) || null,
       rooms: rooms.flatMap((room) => (room ? { roomEntry: asStr(room["room_entry"]), roomName: asStr(room["room_name"]) } : [])),
+      ownList: shop["own_list"] === true,
     };
   });
 

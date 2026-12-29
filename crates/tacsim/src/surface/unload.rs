@@ -86,17 +86,17 @@ pub enum Bound {
     Room,
 }
 
-/// **A named tonnage past the fit** (decisions R10, R18): the tonnes that fit and which term
+/// **A named number past the fit** (decisions R10, R18): the most that fits, in the good's own unit, and which term
 /// bound them ([`Bound`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Short {
-    /// The tonnes of the first good that fit, possibly 0.
+    /// The units of the first good that fit, possibly 0.
     pub fit: u64,
     /// The term that bound the fit.
     pub bound: Bound,
 }
 
-/// **A part unload** (`+tv/unload <t>`; lead ruling 2, decisions R10 and R18): `qty` tonnes of the
+/// **A part unload** (`+tv/unload <t>`; lead ruling 2, decisions R10 and R18): `qty` units of the
 /// FIRST good of `hopper` in id order — the preview's order — when `qty` is at most `fit =
 /// min(its available, units_in(room))`; else `Err(Short { fit, bound })`, never clamped, `bound`
 /// naming the term that bound ([`Bound::Stock`] when the stock is at most the room's count, else

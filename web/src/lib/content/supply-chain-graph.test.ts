@@ -133,7 +133,7 @@ describe("supply-chain-graph", () => {
     expect(rep.goodsPackCount).toBe(1);
     expect(rep.recipePackCount).toBe(1);
     expect(rep.hullPackCount).toBe(1);
-    expect(rep.totalGoods).toBe(54);
+    expect(rep.totalGoods).toBe(76);
     expect(rep.totalRecipes).toBe(46);
     expect(rep.standardRecipeCount).toBe(29);
     expect(rep.hullKitRecipeCount).toBe(17);

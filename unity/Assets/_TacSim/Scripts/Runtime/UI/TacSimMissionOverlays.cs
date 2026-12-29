@@ -1727,6 +1727,7 @@ namespace TacSim.UI
         private Image _surfSoundBtnBg;
         private Button _surfMineBtn;
         private Image _surfMineBtnBg;
+        private Text _surfMineBtnLbl;
         private Image _surfUnloadBtnBg;
         private Image _surfRecoverBtnBg;
         private Button _surfDriveNearestBtn;
@@ -5827,7 +5828,7 @@ namespace TacSim.UI
                 ("1. SCAN", "surface:scan"),
                 ("2. SOUND", "surface:sound"),
                 ("3. DRIVE", string.Empty),
-                ("4. DRILL", "surface:mine"),
+                ("4. DRILL", Drill),
                 ("5. RECOVER", "surface:recover")
             };
             for (int i = 0; i < pipeSpecs.Length; i++)
@@ -5835,7 +5836,8 @@ namespace TacSim.UI
                 string pCmd = pipeSpecs[i].cmd;
                 var pb = CreateBtn(pipeRow.transform, pipeSpecs[i].label, new Color(0.10f, 0.18f, 0.26f), () =>
                 {
-                    if (pCmd.Length > 0) OnCommandRequested?.Invoke(pCmd);
+                    if (pCmd == Drill) OnCommandRequested?.Invoke(DrillOrder);
+                    else if (pCmd.Length > 0) OnCommandRequested?.Invoke(pCmd);
                     else DriveToPocket();
                 });
                 var pLbl = pb.GetComponentInChildren<Text>();
@@ -5965,8 +5967,9 @@ namespace TacSim.UI
             CreateStancePill(actionBar.transform, "Surface Rig", new Color(0.10f, 0.50f, 0.36f, 0.96f), new Color(0.92f, 1f, 0.96f));
             _surfScanBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 1, "SCAN 9 FIELDS", new Color(0.14f, 0.44f, 0.54f), () => OnCommandRequested?.Invoke("surface:scan")).GetComponent<Image>();
             _surfSoundBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 2, "SOUND POCKETS", new Color(0.52f, 0.36f, 0.12f), () => OnCommandRequested?.Invoke("surface:sound")).GetComponent<Image>();
-            _surfMineBtn = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 3, "CORE / DRILL", new Color(0.14f, 0.52f, 0.34f), () => OnCommandRequested?.Invoke("surface:mine"));
+            _surfMineBtn = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 3, "CORE / DRILL", new Color(0.14f, 0.52f, 0.34f), () => OnCommandRequested?.Invoke(DrillOrder));
             _surfMineBtnBg = _surfMineBtn.GetComponent<Image>();
+            _surfMineBtnLbl = _surfMineBtn.GetComponentInChildren<Text>();
             RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 4, "STAKE CLAIM", new Color(0.32f, 0.42f, 0.18f), () => OnClaimsRequested?.Invoke());
             _surfUnloadBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 5, "UNLOAD HOPPER", new Color(0.22f, 0.40f, 0.48f), () => OnCommandRequested?.Invoke("surface:unload")).GetComponent<Image>();
             _surfRecoverBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 6, "RECOVER RAMP", new Color(0.28f, 0.28f, 0.44f), () => OnCommandRequested?.Invoke("surface:recover")).GetComponent<Image>();
@@ -5987,7 +5990,7 @@ namespace TacSim.UI
             });
             foreach (var (one, order) in new[]
             {
-                (_surfScanBtnBg.GetComponent<Button>(), "surface:scan"), (_surfSoundBtnBg.GetComponent<Button>(), "surface:sound"), (_surfMineBtn, "surface:mine"),
+                (_surfScanBtnBg.GetComponent<Button>(), "surface:scan"), (_surfSoundBtnBg.GetComponent<Button>(), "surface:sound"), (_surfMineBtn, Drill),
                 (_surfUnloadBtnBg.GetComponent<Button>(), "surface:unload"), (_surfRecoverBtnBg.GetComponent<Button>(), "surface:recover"),
             }) WatchRig(one, order);
             // Without a rig on the ground it only closes this view.
@@ -6017,8 +6020,49 @@ namespace TacSim.UI
         }
 
         /// <summary>What a button of the rig sends to the server.</summary>
-        internal string SurfaceLine(string word) =>
-            TacSim.Core.TacSimGameCoordinator.ResolveSurfaceCommand(word, _surface != null ? _surface.AddressedRigSlot : 1);
+        internal string SurfaceLine(string word)
+        {
+            string order = word == Drill ? DrillOrder : word;
+            return order.StartsWith("+", StringComparison.Ordinal) ? order : TacSim.Core.TacSimGameCoordinator.ResolveSurfaceCommand(order, _surface != null ? _surface.AddressedRigSlot : 1);
+        }
+
+        private const string Drill = "surface:mine";
+
+        private TacSimRigBoard.Rig RigOf(int slot) => _tradeState?.Rigs.Rigs.FirstOrDefault(rig => rig.Slot == slot);
+        /// <summary>What the drill of the rig on this card asks, or null.</summary>
+        private TacSimCoreAsk CoreAsk => _surface != null ? RigOf(_surface.AddressedRigSlot)?.Ask : null;
+
+        /// <summary>
+        /// What the drill button gives: the next core of the same hole, or at a site with echoes the ore of the quest where this
+        /// pocket has it, or else what the server picks.
+        /// </summary>
+        private string DrillOrder
+        {
+            get
+            {
+                string yes = CoreAsk?.Yes ?? string.Empty;
+                if (yes.Length > 0) return yes;
+                bool isForQuest = _surface != null && _surface.HasEchoes && _questJournal != null
+                    && _questJournal.TryGetActiveSurfaceMiningStatus(out var quest) && !quest.MineDone
+                    && _surface.QuestReadings() is TacSimSiteReadings site && site.Slot == _surface.AddressedRigSlot && site.NearestPocket?.IsHere == true;
+                return isForQuest ? $"surface:mine_targeted:{_surface.QuestTargetFamily}:" : Drill;
+            }
+        }
+
+        /// <summary>What the drill found and asks, and what is in the hopper of this rig.</summary>
+        private void TellOfTheCore(StringBuilder sb)
+        {
+            var rig = RigOf(_surface.AddressedRigSlot);
+            // First, since a long story runs off the card.
+            if (rig?.Ask != null) sb.AppendLine($"<color=#FFCC66><b>{MushProtocol.EscapeUnityRichText(rig.Ask.Text)}</b></color>");
+            if (rig?.Find != null)
+            {
+                sb.AppendLine($"<color=#FFDD66><b>{MushProtocol.EscapeUnityRichText(rig.Find.Title)}</b></color>");
+                foreach (string line in rig.Find.Lines) sb.AppendLine(MushProtocol.EscapeUnityRichText(line));
+            }
+            if (rig?.Contents != null && rig.Contents.Count > 0 && _surface.HopperLoadedTonnes > 0)
+                sb.AppendLine($"<color=#FFEE88><b>HOPPER ~{rig.HopperWorth}cr:</b></color> {MushProtocol.EscapeUnityRichText(TacSimHopperRow.Line(rig.Contents))}");
+        }
 
         private void HandleSurfaceDumpClick()
         {
@@ -6063,7 +6107,7 @@ namespace TacSim.UI
                 _surfDriveNearestBtn.gameObject.SetActive(hasBestBeacon);
                 if (hasBestBeacon && _surfDriveNearestBtnLbl != null)
                 {
-                    string tag = bestBeacon.IsQuestTarget ? "QUEST POCKET" : (bestBeacon.IsRich ? "RICH POCKET" : "POCKET");
+                    string tag = bestBeacon.IsQuestTarget ? "QUEST POCKET" : bestBeacon.Echo != null ? $"{bestBeacon.Echo.Word} ECHO".ToUpperInvariant() : (bestBeacon.IsRich ? "RICH POCKET" : "POCKET");
                     string distClause = bestBeaconDistM <= 0 ? "HERE" : $"{bestBeaconDistM}m {bestBeaconDir}";
                     _surfDriveNearestBtnLbl.text = bestBeaconDistM <= 0
                         ? $"AT {tag} ({distClause})"
@@ -6135,11 +6179,11 @@ namespace TacSim.UI
                         ? "0% BAT — PLAN"
                         : (isLowBattery
                             ? $"LOW BAT ({_surface.BatteryPct}%) — PLAN"
-                            : $"AUTO-FILL ({targetsCsv})");
+                            : _surface.HasEchoes ? "PLAN (PLAIN ORE)" : $"AUTO-FILL ({targetsCsv})");
                 if (_surfAutoPlanBtnImg != null)
                     _surfAutoPlanBtnImg.color = !autoPlanInteractable
                         ? new Color(0.24f, 0.24f, 0.28f)
-                        : (isLowBattery ? new Color(0.54f, 0.34f, 0.12f) : new Color(0.14f, 0.50f, 0.36f));
+                        : (isLowBattery ? new Color(0.54f, 0.34f, 0.12f) : _surface.HasEchoes ? new Color(0.16f, 0.28f, 0.36f) : new Color(0.14f, 0.50f, 0.36f));
             }
             if (_surfAutoPlanBtn != null)
             {
@@ -6401,12 +6445,18 @@ namespace TacSim.UI
             _surfReturnPortId = string.Empty;
             if (_surfScanBtnBg != null) _surfScanBtnBg.color = new Color(0.14f, 0.44f, 0.54f);
             if (_surfSoundBtnBg != null) _surfSoundBtnBg.color = new Color(0.52f, 0.36f, 0.12f);
+            var coreAsk = CoreAsk;
+            // Without an order in it the rig has no room for the next core.
+            bool canDrill = !isRigElsewhere && !isHopperFull && !isBatteryDead && coreAsk?.Yes.Length != 0;
             // Review B-144: Server has no 25% charge floor for core/drill; only disable when in bay, away, hopper full, or 0% dead battery.
-            if (_surfMineBtn != null) SetRigButton(_surfMineBtn, !isRigElsewhere && !isHopperFull && !isBatteryDead);
-            if (_surfMineBtnBg != null) _surfMineBtnBg.color = (isRigElsewhere || isHopperFull || isBatteryDead) ? new Color(0.24f, 0.24f, 0.28f) : (isLowBattery ? new Color(0.52f, 0.34f, 0.12f) : new Color(0.14f, 0.52f, 0.34f));
+            if (_surfMineBtn != null) SetRigButton(_surfMineBtn, canDrill);
+            _surfaceSlotLabels[2] = coreAsk?.Label ?? "CORE / DRILL";
+            if (_surfMineBtnLbl != null) _surfMineBtnLbl.text = _surfaceSlotLabels[2];
+            if (_surfMineBtnBg != null) _surfMineBtnBg.color = !canDrill ? new Color(0.24f, 0.24f, 0.28f) : (isLowBattery ? new Color(0.52f, 0.34f, 0.12f) : new Color(0.14f, 0.52f, 0.34f));
             if (_surfUnloadBtnBg != null) _surfUnloadBtnBg.color = isHopperFull ? new Color(0.76f, 0.44f, 0.12f) : new Color(0.22f, 0.40f, 0.48f);
             if (_surfRecoverBtnBg != null) _surfRecoverBtnBg.color = isLowBattery ? new Color(0.76f, 0.22f, 0.18f) : new Color(0.28f, 0.28f, 0.44f);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
+            TellOfTheCore(sb);
             if (isRigInBay)
                 sb.AppendLine($"<color=#77FFBB><b>[IN VEHICLE BAY — LAUNCH RIG {_surface.AddressedRigSlot}]</b></color> Click LAUNCH RIG to drive down the ramp onto the site.");
             if (isHopperFull)
@@ -6438,17 +6488,19 @@ namespace TacSim.UI
                 siteWantedT = siteOreQ.BestBidQty;
                 long crPerT = (long)Math.Round(siteOreQ.BestBidMinor / 100.0);
                 string hopperClause = string.Empty;
-                if (_surface.HopperLoadedTonnes > 0)
+                // A hopper of many minerals is not worth so much of one ore, and the hold will not fill with one either.
+                bool isMixed = _surface.HasEchoes || RigOf(_surface.AddressedRigSlot)?.Contents != null;
+                if (!isMixed && _surface.HopperLoadedTonnes > 0)
                 {
                     long hopCr = (long)Math.Round(siteOreQ.BestBidMinor * Math.Min(_surface.HopperLoadedTonnes, siteWantedT) / 100.0);
                     hopperClause = $" · Hopper ({_surface.HopperLoadedTonnes}t): ~{hopCr:0}cr";
                 }
-                else if (_surface.HopperCapacityTonnes > 0)
+                else if (!isMixed && _surface.HopperCapacityTonnes > 0)
                 {
                     long capCr = (long)Math.Round(siteOreQ.BestBidMinor * Math.Min(_surface.HopperCapacityTonnes, siteWantedT) / 100.0);
                     hopperClause = $" · Full {_surface.HopperCapacityTonnes}t Hopper: ~{capCr:0}cr";
                 }
-                string holdClause = siteOreQ.EstFullHoldMinor > 0
+                string holdClause = !isMixed && siteOreQ.EstFullHoldMinor > 0
                     ? $" · Free Hold ({siteOreQ.FreeHoldTonnes}t): ~{Math.Round(siteOreQ.EstFullHoldMinor / 100.0):0}cr"
                     : string.Empty;
                 SurfaceOreMarketSnapshot = $"SITE ORE MARKET: {siteOreQ.OreLabel} {crPerT:0}cr/t @ {siteOreQ.BestPortLabel}{hopperClause}{holdClause}";
@@ -6482,7 +6534,10 @@ namespace TacSim.UI
                 int estLoads = (remToFillT > 0 && unitCapT > 0)
                     ? (int)Math.Ceiling(remToFillT / (double)unitCapT)
                     : 0;
-                string fleetValPart = (fleetLoadedT > 0 && siteBestBidMinor > 0)
+                var told = _surface.OwnedRigs?.Select(rig => RigOf(rig.Slot)).Where(rig => rig?.Contents != null).ToList();
+                string fleetValPart = _surface.HasEchoes || told?.Count > 0
+                    ? (told?.Sum(rig => rig.HopperWorth) is long worth && worth > 0 ? $" (~{worth}cr)" : string.Empty)
+                    : (fleetLoadedT > 0 && siteBestBidMinor > 0)
                     ? $" (~{Math.Round(siteBestBidMinor * Math.Min(fleetLoadedT, siteWantedT) / 100.0):0}cr)"
                     : string.Empty;
                 string loadsPart = freeHoldEstT > 0
@@ -6714,7 +6769,7 @@ namespace TacSim.UI
             {
                 0 => "surface:scan",
                 1 => "surface:sound",
-                3 => "surface:mine",
+                3 => DrillOrder,
                 4 => "surface:recover",
                 _ => !string.IsNullOrEmpty(_surfReturnPortId) ? TacSimPassages.Command(_tradeState, "+ship/plan", _surfReturnPortId) : string.Empty
             };
@@ -6766,8 +6821,11 @@ namespace TacSim.UI
                 recoverDone = false;
             }
 
+            // While the drill asks, its hole is not done.
+            bool isAsked = CoreAsk?.Yes.Length > 0;
+            drillDone &= !isAsked;
             // Without a map nobody can say that a pocket is far.
-            driveDone = drillDone || (soundDone && !(_surface.PocketMetres() > TacSimSiteReading.PocketMetres));
+            driveDone = drillDone || isAsked || (soundDone && !(_surface.PocketMetres() > TacSimSiteReading.PocketMetres));
             int nextStage = !scanDone ? 0 : (!soundDone ? 1 : (!driveDone ? 2 : (!drillDone ? 3 : (!recoverDone ? 4 : 5))));
             if (_questJournal != null && _questJournal.TryGetPadAct(out var padAct))
             {
@@ -6782,7 +6840,7 @@ namespace TacSim.UI
             }
             SurfacePipelineStageIndex = nextStage;
 
-            string[] baseLabels = { "1. SCAN", "2. SOUND", "3. DRIVE", "4. DRILL", "5. RECOVER" };
+            string[] baseLabels = { "1. SCAN", "2. SOUND", "3. DRIVE", CoreAsk == null ? "4. DRILL" : "4. DEEPER", "5. RECOVER" };
             bool[] doneFlags = { scanDone, soundDone, driveDone, drillDone, recoverDone };
             Color colDone = new Color(0.12f, 0.46f, 0.30f, 0.96f);
             Color colActive = new Color(0.74f, 0.52f, 0.10f, 0.98f);
@@ -6799,6 +6857,7 @@ namespace TacSim.UI
                 if (_surfPipeBtnLabels[i] != null)
                     _surfPipeBtnLabels[i].text = txt;
                 if (i == 2) SetRigButton(_surfPipeBtnImages[i].GetComponent<Button>(), KnowsWhereToDrive);
+                if (i == 3) SetRigButton(_surfPipeBtnImages[i].GetComponent<Button>(), CoreAsk?.Yes.Length != 0);
                 if (_surfPipeBtnImages[i] != null)
                 {
                     _surfPipeBtnImages[i].color = isDone

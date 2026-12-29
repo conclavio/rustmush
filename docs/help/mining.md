@@ -204,11 +204,11 @@ says what stays in the hopper; a dump empties the rest.
 
 `+tv/1 unload` previews the same unload by hand, for a rig in the bay with ore in
 its hopper: every kind of ore the hold has room for, the first kind first.
-`+tv/1 unload 3` unloads 3 t of the first kind only; a number past what the
-hopper holds of it, or past what the hold has room for, is refused, and the
-refusal names the most you can unload. Any act you file for the rig
-before its own unload starts — a dump, a launch, your own `+tv/1 unload go` —
-takes its place. `+ship/lift ceres` lifts the Dray-P off the pad once every rig is
+`+tv/1 unload 3` unloads 3 of the first kind only: 3 t of an ore, or 3 cases of a
+mineral from the trial at Ahuna Flank. A number past what the hopper holds of it,
+or past what the hold has room for, is refused, and the refusal names the most you
+can unload. Any act you file for the rig before its own unload starts — a dump, a
+launch, your own `+tv/1 unload go` — takes its place. `+ship/lift ceres` lifts the Dray-P off the pad once every rig is
 in her bay and every hopper is empty (`help ships`).
 
 If the rig cannot get home, or its queued unload is stuck after a change of helm,
@@ -222,8 +222,8 @@ staff receive the reason and can correct the problem or cancel the request.
   +tv/<n> recover [go]     back up the ramp into the bay; from further off the
                            rig drives to the ramp first, in the same act; a
                            loaded hopper then unloads into the hold
-  +tv/<n> unload [<t>] [go]  the hopper into the hold, or <t> tonnes of the
-                           first kind of ore
+  +tv/<n> unload [<t>] [go]  the hopper into the hold, or <t> of the first
+                           kind: tonnes of an ore, cases of a mineral
   +tv/<n> dump [go]        empty the hopper onto the site's spoil, for good
 
 **10. Stake.** A block you have read yourself can be yours. Stand a rig in an
@@ -315,7 +315,8 @@ home and sells it once every rig is parked — or after at most 288 IC hours
 `help orders` has the queue.
 
 A rig left on the ground with nothing to do for 24 IC hours comes home and
-parks by itself, unloading what it carries. One that cannot reach the ramp on
+parks by itself, unloading what it carries (one that waits for your answer about a
+core waits longer, see the trial below). One that cannot reach the ramp on
 its charge is parked where it stands, and you are told once.
 
 **While you were off watch.** Offline, a rig tells you one line a trip — its
@@ -433,6 +434,52 @@ nothing; it costs nothing. The same instrument from any other cell always runs.
 
 Soundings you hear name where they came from and how far, nothing else: "A
 sounding thumps through the ground from the southeast, over 1 km off."
+
+## A trial: echoes at Ahuna Flank
+
+A server can run a trial at Ahuna Flank. While it runs, a sounding there tells an
+echo and not a class: `C117 metals: strong metallic echo, deep`. On every other
+site, and while no trial runs, nothing changes.
+
+Metallic and heavy are metal ore (1 pocket in 3 is heavy), briny is ice ore and
+dark is carbon ore. Shallow is a pocket of 3 to 6 t, deep is 12 t and more, and no
+word is between the two. An odd echo, 1 pocket in 25, matches nothing: 10 in 100 are
+a find, 15 are the best ground there is from that depth down, and 75 are only a slab
+of rock. Once its cause is up, the hole reads like any other one. On the map `!` is a
+strong echo, `;` a faint one and `*` an odd one.
+
+`+tv/1 mine go` takes one core of 2 or 3 t there, in 720 IC s on any ground, and
+always needs 3 t of room. One tonne of it comes up sorted: ten cases of 100 kg, of
+five minerals from junk to a prize. The rest is plain ore. How good the first core
+is, in 100 pockets:
+
+| Echo | Dull | Fair | Good | Rich |
+| --- | --- | --- | --- | --- |
+| Faint | 74 | 19 | 6 | 1 or less |
+| Strong | 57 | 27 | 14 | 2 |
+
+Rich ground has that prize in 75 of 100 cores when it is metallic, 40 heavy, 63 briny
+and 50 dark. The rarer it is, the more it is worth. Any core may also bring up a find:
+something that somebody lost there long ago.
+
+From 2 t down the ground of a core is a grade better every time, and from 5 t down in
+40 of 100. After each core the drill tells what lies below, and what it says is always
+true: richer, the same or leaner, in 70 of 100 cores. In the others it gives no clear
+sign. When something hard rings on the bit, it is a find about one time in two.
+
+The deeper you go, the hotter the drill: from 2 t it crushes 53 cores in 100, from
+5 t 82 and from 8 t 92. A crushed core is ten cases of the cheapest mineral. A find
+is never crushed. A last core of 1 t is all plain ore: it has no cases, nothing in it
+can be crushed, and the drill gives no clear sign of it. To go deeper, type the
+order that the question ends with; to leave, do anything else. The rig waits 28 IC
+days for your answer. `+tv/1` tells the last core and the question again, and so does a
+login. You can also unload first: back at the hole you are asked again, until somebody
+else drills there. A quest that wants one ore has it cored first when you name none.
+
+A plan digs plain ore, as everywhere, and crushes what it passes.
+
+At Ceres, Matthias Kalu buys every mineral and every find at the Registry & Co-op
+desk: `+market/list shop=assay`. The plain ore goes to the Exchange Hall as before.
 
 ## Still to come
 

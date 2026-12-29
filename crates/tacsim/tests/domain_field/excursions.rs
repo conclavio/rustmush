@@ -4353,6 +4353,7 @@ fn sm7_a_drilling_rig_holds_the_return_and_the_repossession() {
     drilling.ordinal = 1;
     drilling.run = Some(Run {
         side: 256,
+        core_from_t: None,
         ordinal: 1,
         operator: other,
         hull: hull_o,

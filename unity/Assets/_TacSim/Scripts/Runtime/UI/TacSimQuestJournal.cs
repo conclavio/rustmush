@@ -119,14 +119,14 @@ namespace TacSim.UI
             if (!WantsBuy || (WantsSell && asks.Count == 0)) return string.Empty;
             int left = StillNeeded(trade);
             if (left == 0) return string.Empty;
-            string unit = TacSimFeedWords.UnitWord(trade.FindGoodByNameOrCode(CommoditySlug)?.LedgerUnit);
+            string unit = trade.FindGoodByNameOrCode(CommoditySlug)?.LedgerUnit;
             int? room = trade.RoomFor(CommoditySlug);
             long price = asks.Count > 0
                 ? asks.Min(row => row.UnitPriceMinor)
                 : trade.GetBulletinQuotesForGood(CommoditySlug)?.Find(quote => quote.IsCurrentPort)?.BestAskMinor ?? 0L;
             string shortBy = trade.ShortText(price * left);
-            string line = room < left ? $"No room: {left} {unit} more to buy, {room} {unit} free.{(shortBy.Length > 0 ? $" {shortBy}." : string.Empty)}"
-                : shortBy.Length > 0 ? $"{shortBy}: {left} {unit} more to buy."
+            string line = room < left ? $"No room: {TacSimFeedWords.Amount(left, unit)} more to buy, {TacSimFeedWords.Amount(room.Value, unit)} free.{(shortBy.Length > 0 ? $" {shortBy}." : string.Empty)}"
+                : shortBy.Length > 0 ? $"{shortBy}: {TacSimFeedWords.Amount(left, unit)} more to buy."
                 : string.Empty;
             if (line.Length == 0) return line;
             string want = CommoditySlug;
@@ -136,7 +136,7 @@ namespace TacSim.UI
             if (sale == null) return line;
             string its = TacSimFeedWords.UnitWord(sale.Unit);
             // `metal ore, run-of-mine` is metal ore.
-            return $"{line} Sell {Mathf.Min(sale.SellableQuantity, sale.BidHere.Quantity)} {its} of {sale.Label.Split(',')[0]} here first ({sale.BidHere.UnitPriceText}/{its}).";
+            return $"{line} Sell {TacSimFeedWords.Amount(Mathf.Min(sale.SellableQuantity, sale.BidHere.Quantity), sale.Unit)} of {sale.Label.Split(',')[0]} here first ({TacSimFeedWords.Rate(sale.BidHere.UnitPriceText, its)}).";
         }
 
         public string FormatVenueHint()

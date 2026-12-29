@@ -332,6 +332,9 @@ fn a_hold_row_has_the_best_bid_of_the_port_for_its_reader() {
     assert_eq!(
         house,
         json!({
+            "can_sell": true,
+            "sell_blocked_text": null,
+            "sell_waits": false,
             "listing": listing,
             "unit_price_minor": 7_000,
             "price_text": "70.00cr",
@@ -758,16 +761,22 @@ fn b041_a_filter_reads_the_port_it_is_typed_in() {
     let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
     teleport(&mut rig.tw, who, exchange);
     let list = run(&mut rig.tw, who, "+market/list legal=legal");
-    let more = list
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("(more: "))
-        .unwrap_or_else(|| panic!("a second page: {list}"))
-        .trim_end_matches(')')
-        .to_owned();
-    assert!(more.ends_with(" legal=legal"), "{more}");
-    let rest = run(&mut rig.tw, who, &more);
-    assert!(rest.contains(&format!("#{oldest} ")), "{rest}");
-    assert!(!rest.contains("[stickney]"), "{rest}");
+    let more_of = |list: &str| {
+        list.lines()
+            .find_map(|line| line.trim().strip_prefix("(more: "))
+            .map(|more| more.trim_end_matches(')').to_owned())
+    };
+    let mut more = more_of(&list).unwrap_or_else(|| panic!("a second page: {list}"));
+    let last = loop {
+        assert!(more.ends_with(" legal=legal"), "{more}");
+        let rest = run(&mut rig.tw, who, &more);
+        assert!(!rest.contains("[stickney]"), "{rest}");
+        match more_of(&rest) {
+            Some(next) => more = next,
+            None => break rest,
+        }
+    };
+    assert!(last.contains(&format!("#{oldest} ")), "{last}");
 }
 
 /// **B-041: every verb reads another port's board the same way** (Q-53-10). `+market/show` and the
@@ -837,4 +846,197 @@ fn b041_show_and_the_economist_read_the_bulletin_and_an_officer_their_own() {
         list.contains("from the daily bulletin") && list.contains(&format!("#{} ", house.id)),
         "{list}"
     );
+}
+
+/// The goods of a mixed hold after a day at Ahuna: 14, for four houses of Ceres.
+const MIXED: [(&str, u64); 14] = [
+    ("metal_ore", 13),
+    ("star_iron_ore", 6),
+    ("rust_cake_ore", 14),
+    ("penny_copper_ore", 2),
+    ("carbon_ore", 7),
+    ("ice_ore", 5),
+    ("soda_streak_ore", 9),
+    ("smelling_salt_ore", 5),
+    ("bluewater_ice_ore", 2),
+    ("boot_clay_ore", 8),
+    ("lamp_shale_ore", 5),
+    ("amber_tar_ore", 6),
+    ("bone_phosphate_ore", 3),
+    ("industrial_parts", 1),
+];
+
+/// The run of Sell All, as the three clients do it: the next good goes out when the last one is taken, by
+/// `qty` less `handing_over_qty`. It waits while the game says that waiting is enough. After each sale
+/// `after` says whether its hand-over lands. How many sales went out, and how often it waited.
+fn sell_the_hold(
+    mut rig: Rig,
+    who: ObjId,
+    mut after: impl FnMut(Rig, usize) -> (Rig, bool),
+) -> (Rig, usize, usize) {
+    let items = |rig: &mut Rig| trade(rig, who)["ship"]["stowage"]["items"].clone();
+    let free = |row: &Value| {
+        row["qty"].as_u64().expect("an amount") - row["handing_over_qty"].as_u64().expect("one")
+    };
+    let (mut sales, mut waits) = (0, 0);
+    loop {
+        let rows = items(&mut rig);
+        let next = rows
+            .as_array()
+            .expect("the hold")
+            .iter()
+            .find(|row| row["bid_here"].is_object());
+        let Some(row) = next else {
+            return (rig, sales, waits);
+        };
+        let bid = &row["bid_here"];
+        if bid["can_sell"] == false {
+            assert_eq!(bid["sell_waits"], true, "{bid}");
+            assert_eq!(bid["sell_blocked_text"], mush_market::SALES_SETTLING);
+            waits += 1;
+            assert!(waits < 20, "it waits for ever: {bid}");
+            sweep(&mut rig.tw, 10);
+            let queued = drain(&mut rig.tw);
+            land_quietly(&mut rig, &queued);
+            continue;
+        }
+        let line = format!("+market/sell {}=all", bid["listing"]);
+        let out = run(&mut rig.tw, who, &line);
+        assert!(out.contains("Sold "), "{line}: {out}");
+        sales += 1;
+        let (moved, lands) = after(rig, sales);
+        rig = moved;
+        let queued = drain(&mut rig.tw);
+        if lands {
+            assert_eq!(queued.len(), 1, "{out}");
+            land_all(&mut rig, &queued);
+        }
+        let good = row["good"].as_str().expect("a good");
+        let left = items(&mut rig);
+        let left = row_of(&left, good).map_or(0, free);
+        assert_eq!(left, 0, "{good} is sold");
+    }
+}
+
+/// **A mixed hold sells in one press** (the play of the Ahuna test, finding 1): 14 goods go to four
+/// houses one after another, though none has settled yet. The game stops in the middle and three
+/// hand-overs are lost, and the sweep asks for them again within a minute each. Every sale is paid once,
+/// no money and no matter comes or goes, and the ship leaves.
+#[test]
+fn a_mixed_hold_sells_in_one_press() {
+    for restarts in [false, true] {
+        let mut rig = stocked();
+        let (pilot, row) = crate::driving_rig::prospector(&mut rig, "Seller", 131, "Mixed Hold");
+        crate::driving_rig::load(&mut rig, &row, 90, 40, 0xc200);
+        for (n, (good, units)) in (0..).zip(MIXED) {
+            seed_hold(&mut rig, &row, good, units, 0xc210 + n);
+        }
+        exchange(&mut rig, pilot);
+        let account = crate::hull_resale_ex2::account_of(&rig, pilot);
+        let money = |rig: &Rig| -> i128 {
+            let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+            let accounts = economy.expect("the economy").snapshot().accounts();
+            accounts.map(|a| i128::from(a.posted_balance.minor())).sum()
+        };
+        let matter = |rig: &mut Rig| {
+            let out = run(&mut rig.tw, mush_core::GOD, "@industry/census");
+            let words = out.split_whitespace();
+            let mut balance = words.filter_map(|word| word.strip_prefix("balance="));
+            balance.next_back().expect("a balance").to_owned()
+        };
+        let before = (money(&rig), matter(&mut rig));
+
+        let (moved, sales, waits) = sell_the_hold(rig, pilot, |mut rig, sale| {
+            if !restarts || ![4, 8, 14].contains(&sale) {
+                return (rig, true);
+            }
+            assert_eq!(drain(&mut rig.tw).len(), 1, "the hand-over that is lost");
+            (crate::driving_rig::reboot(rig, &[pilot]), false)
+        });
+        rig = moved;
+        assert_eq!((sales, waits), (MIXED.len(), 0));
+        let goods_left = |rig: &mut Rig| {
+            let hold = hold_vault_of(&rig.tw, &row);
+            let left = MIXED.map(|(good, _)| hold_pool(&mut rig.tw, hold, good));
+            left.iter().filter(|left| **left > 0).count()
+        };
+        assert_eq!(goods_left(&mut rig), if restarts { 3 } else { 0 });
+        // One a minute, for one player has one act under way at a time.
+        for minute in 0..3 {
+            let left = if restarts { 3 - minute } else { 0 };
+            assert_eq!(goods_left(&mut rig), left);
+            for _ in 0..2 {
+                sweep(&mut rig.tw, 30);
+                let queued = drain(&mut rig.tw);
+                land_quietly(&mut rig, &queued);
+            }
+        }
+        assert_eq!(goods_left(&mut rig), 0);
+        settle(&mut rig);
+
+        let seller = mush_org::PrincipalId::Object(pilot);
+        let sold: Vec<_> = rig
+            .tw
+            .world()
+            .module_state::<mush_market::MarketStore>()
+            .expect("the market")
+            .quotes_of_seller(&seller)
+            .cloned()
+            .collect();
+        assert_eq!(sold.len(), MIXED.len());
+        assert!(sold.iter().all(|q| q.settled.is_some()), "all are paid");
+        let houses: std::collections::BTreeSet<_> = sold
+            .iter()
+            .map(|q| mush_economy::principal_token(&q.buyer))
+            .collect();
+        assert_eq!(houses.len(), 4);
+        // Every payment that names one of these sales, by the journal: one each, of the whole price.
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let economy = economy.expect("the economy");
+        let mut payments = std::collections::BTreeSet::new();
+        for q in &sold {
+            let contract = economy.snapshot().contract(q.contract.expect("a contract"));
+            let state = contract.map(|contract| contract.state);
+            let Some(mush_economy::ContractState::Settled { transaction }) = state else {
+                panic!("{state:?}");
+            };
+            let cuts: i64 = q.cuts.iter().map(|cut| cut.amount.minor()).sum();
+            let lines = &economy.transaction(transaction).expect("a payment").lines;
+            let mine = lines.iter().filter(|line| line.account == account);
+            assert_eq!(
+                mine.map(|line| line.delta.minor()).sum::<i64>(),
+                q.total().minor() - cuts
+            );
+            payments.insert(transaction);
+        }
+        assert_eq!(payments.len(), MIXED.len());
+        assert_eq!((money(&rig), matter(&mut rig)), before);
+        let hull = ObjId(row.hull);
+        crate::driving_rig::board(&mut rig, pilot);
+        let _ = file_and_launch(&mut rig, pilot, hull, "+ship/undock stickney");
+        crate::driving_rig::no_refused_writes(&rig.tw);
+    }
+}
+
+/// **A hold with more goods than sales that may be open sells too**: the run waits where the game says so,
+/// and the first sales settle meanwhile.
+#[test]
+fn a_hold_of_every_ore_waits_and_sells() {
+    let mut rig = stocked();
+    let (pilot, row) = crate::driving_rig::prospector(&mut rig, "Seller", 132, "Every Ore");
+    let table = crate::driving_rig::store(&rig.tw).goods().expect("goods");
+    let ores: Vec<String> = table
+        .goods
+        .iter()
+        .filter(|good| good.stowage.as_str() == "stow.ore" && good.id.as_str() != "strategic_ore")
+        .map(|good| good.id.to_string())
+        .collect();
+    assert!(ores.len() > mush_economy::MAX_OPEN_CONTRACTS_PER_ISSUER);
+    for (n, good) in (0..).zip(&ores) {
+        seed_hold(&mut rig, &row, good, 1, 0xc300 + n);
+    }
+    exchange(&mut rig, pilot);
+    let (_, sales, waits) = sell_the_hold(rig, pilot, |rig, _| (rig, true));
+    assert_eq!(sales, ores.len());
+    assert!((1..20).contains(&waits), "{waits}");
 }

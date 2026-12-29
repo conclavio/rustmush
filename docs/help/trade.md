@@ -149,7 +149,9 @@ rest aboard; `+market/sell <listing>=<tonnes>` sells that many.
 No port sells metal ore or ice ore, so the Co-op's reference price for them is
 fixed: 35.00cr and 17.50cr a tonne, half the list bid at Ceres. For carbon ore and
 strategic ore it is Freeport Works' asking price at Ceres, which is mostly at or over
-what a house pays, so the share on them is small or nothing (`help coop`).
+what a house pays, so the share on them is small or nothing (`help coop`). The
+minerals and finds of the trial at Ahuna Flank (`help mining`) have a fixed reference
+price too, half of what Ceres bids.
 
 ## The moons
 

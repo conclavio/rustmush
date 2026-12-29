@@ -58,6 +58,7 @@ use crate::surface::excursion::{
     ActKind, LAUNCH_S, LegWaypoint, RigKey, RigRecord, cells_apart, site_cell,
 };
 use crate::surface::geology::{FieldGround, OreFamily, Word, by_family};
+use crate::surface::lode::{Strength, words};
 use crate::surface::reading::{FieldReading, Footing, READING_RULE_VERSION, read_r1, read_r2};
 
 pub(crate) mod picture;
@@ -100,6 +101,7 @@ pub const MAX_READING_ROWS: usize = 12;
 /// The widest line `+tv/map` prints (the 120-column floor: the last two columns stay free).
 pub const MAX_LINE_COLUMNS: usize = 118;
 /// **Doc 20 §10's legend, verbatim**: every grid print carries it.
+/// At the lode test's site no pocket shows its tonnes, so `legend_of` leaves the digits out.
 pub const SITE_LEGEND: &str = "@ you  H hull  o rig  , regolith  ^ rock  = ice  O crater  1–3 ore (t a cycle)  + other family  . barren  v/V pit  # claim";
 /// The drive view's title: `{n}`, `{site}`, `{family}`.
 pub const MAP_TITLE_DRIVE: &str = "Rig {n} on {site}: {family} shown";
@@ -872,7 +874,18 @@ pub(crate) fn push_status(ctx: &mut Ctx<'_>, rec: &crate::surface::excursion::Tv
     let record = SurfaceReads::rig(ctx, rec.tv).ok().flatten();
     let mut rig = json!(rec);
     if let Some(row) = rig.as_object_mut() {
+        // For the server's own words: no client needs them.
+        row.remove("core_notes");
         row.insert("doing".to_owned(), doing_now(record.as_ref(), operator));
+        if rec
+            .site
+            .as_ref()
+            .is_some_and(|site| words::is_trial(ctx.w, site))
+        {
+            for (key, value) in lode_values(ctx.w, &*ctx, operator, rec.tv, record.as_ref()) {
+                row.insert(key.to_owned(), value);
+            }
+        }
     }
     ctx.out.push(
         mush_core::Audience::Actor(operator),
@@ -890,6 +903,31 @@ pub(crate) fn push_status(ctx: &mut Ctx<'_>, rec: &crate::surface::excursion::Tv
             }),
         },
     );
+}
+
+/// **`ask` and `find`** of a rig at the trial site, for its operator: each a value or `null`.
+fn lode_values(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    tv: ObjId,
+    record: Option<&RigRecord>,
+) -> [(&'static str, Value); 2] {
+    [
+        (
+            "ask",
+            record
+                .and_then(|record| words::ask(w, reads, actor, tv, record))
+                .map(|ask| ask.value())
+                .into(),
+        ),
+        (
+            "find",
+            record
+                .and_then(|record| words::find(w, actor, tv, record))
+                .into(),
+        ),
+    ]
 }
 
 /// **The query word of a family** (doc 20 cut SM.9; the brief's 3.3 item 3): `metals`,
@@ -1119,9 +1157,9 @@ fn reading_glyph(classes: &[Word; 4], family: OreFamily) -> char {
 /// A reading glyph's rank (the site view shows the best of its four pockets).
 fn rank(glyph: char) -> u8 {
     match glyph {
-        '3' => 5,
-        '2' => 4,
-        '1' => 3,
+        '3' | '*' => 5,
+        '2' | '!' => 4,
+        '1' | ';' => 3,
         '+' => 2,
         '.' => 1,
         _ => 0,
@@ -1141,9 +1179,10 @@ fn pit_layer(
     reads: &dyn SurfaceReads,
     entry: &CanonicalId,
     ground: &crate::surface::SiteGround,
-) -> BTreeMap<(i64, i64), char> {
+) -> (BTreeMap<(i64, i64), char>, Drawn) {
     let scheme = ground.geology.scheme();
     let mut pits: BTreeMap<(i64, i64), char> = BTreeMap::new();
+    let mut drawn = Drawn::new();
     for letter in crate::port::def::BLOCK_LETTERS {
         for family in OreFamily::ALL {
             let receipt = crate::surface::opening::receipt(entry, letter, family);
@@ -1160,6 +1199,7 @@ fn pit_layer(
                 let Some(pocket) = scheme.pocket_of_block_index(letter, index) else {
                     continue;
                 };
+                drawn.insert((pocket, family), row.drawn_t);
                 let exhausted = row_exhausted(ground, pocket, family, row.drawn_t);
                 let folded = fold_pit(pits.get(&pocket).copied(), exhausted);
                 if let Some(glyph) = folded {
@@ -1168,7 +1208,29 @@ fn pit_layer(
             }
         }
     }
-    pits
+    (pits, drawn)
+}
+
+/// The tonnes drawn from each worked pocket of a site, by family: what the lode test's frame says
+/// beside an echo.
+pub(crate) type Drawn = BTreeMap<((i64, i64), OreFamily), u32>;
+
+/// [`Drawn`] of one pocket and family, read from its cursor; 0 where nothing was drawn or nothing reads.
+pub(crate) fn drawn_of(
+    reads: &dyn SurfaceReads,
+    entry: &CanonicalId,
+    scheme: Scheme,
+    pocket: (i64, i64),
+    family: OreFamily,
+) -> u32 {
+    let row = || {
+        let letter = scheme.block_letter(pocket.0, pocket.1)?;
+        let number = scheme.pocket_number(pocket.0, pocket.1)?;
+        let receipt = crate::surface::opening::receipt(entry, letter, family);
+        let deposit = mush_industry::derive_system_deposit_id(&receipt).ok()?;
+        Some(reads.cursor(deposit).ok()??.row(number)?.drawn_t)
+    };
+    row().unwrap_or(0)
 }
 
 /// Whether a drawn cursor row has reached the pocket's tonnes of `family` in the keyed site table.
@@ -1512,6 +1574,21 @@ pub(crate) struct Sounded {
     pub(crate) pocket: (i64, i64),
     /// Its R2 classes, one per family.
     pub(crate) classes: [Word; 4],
+    /// Its echoes, one per family, at the trial site: they stand in place of the classes, which are
+    /// told to nobody there.
+    pub(crate) echoes: Option<chart::Echoes>,
+}
+
+impl Sounded {
+    /// The pocket's glyph in the family shown.
+    fn glyph(&self, family: OreFamily) -> char {
+        self.echoes
+            .and_then(|echoes| by_family(echoes, family))
+            .map_or_else(
+                || reading_glyph(&self.classes, family),
+                |echo| echo.strength.glyph(),
+            )
+    }
 }
 
 /// One field the viewer has scanned: its field, its readings and its footing.
@@ -1534,6 +1611,7 @@ pub(crate) struct Scanned {
 pub(crate) fn viewer_readings(
     site: &chart::SiteContext,
     row: Option<&ChartRecord>,
+    drawn: chart::DrawnOf<'_>,
 ) -> (Vec<Sounded>, Vec<Scanned>) {
     let Some(row) = row.filter(|row| row.rule == READING_RULE_VERSION) else {
         return (Vec::new(), Vec::new());
@@ -1579,6 +1657,7 @@ pub(crate) fn viewer_readings(
             sounded.push(Sounded {
                 pocket,
                 classes: read_r2(&cell),
+                echoes: site.echoes(pocket, &cell, drawn),
             });
         }
     }
@@ -1695,6 +1774,8 @@ pub(crate) enum BestReading {
     Barren,
     /// `"{addr} {word} {family label}"`, e.g. "C117 rich metals" — the richest sounded pocket.
     Pocket(String, Grade),
+    /// The best echo of a site under the lode test, which has a family and no word.
+    Echo(String, OreFamily),
     /// A field's family text, e.g. "C-NW fair–rich metals (5–16 pockets)" — only when no
     /// ore-bearing pocket is sounded.
     Field(String, Grade),
@@ -1710,14 +1791,43 @@ pub(crate) enum BestReading {
 /// same word, then the family order, then the field index. A row whose every read is barren is
 /// [`BestReading::Barren`]; ice scans read nothing (no return) and count as no read.
 #[must_use]
-pub(crate) fn best_reading(site: &chart::SiteContext, row: Option<&ChartRecord>) -> BestReading {
-    let (sounded, scanned) = viewer_readings(site, row);
+pub(crate) fn best_reading(
+    site: &chart::SiteContext,
+    row: Option<&ChartRecord>,
+    drawn: chart::DrawnOf<'_>,
+) -> BestReading {
+    let (sounded, scanned) = viewer_readings(site, row, drawn);
     best_of_in(site.scheme(), &sounded, &scanned)
 }
 
 /// [`best_reading`]'s order over rendered readings (pure; unit-tested on hand-built rows), named
 /// under the site's `scheme` (doc 32 cut S.1).
 fn best_of_in(scheme: Scheme, sounded: &[Sounded], scanned: &[Scanned]) -> BestReading {
+    // At the trial site the loudest echo is the best, then the first family, block and number.
+    let echo = sounded
+        .iter()
+        .flat_map(|s| s.echoes.iter().map(move |echoes| (s, echoes)))
+        .flat_map(|(s, echoes)| {
+            OreFamily::ALL.into_iter().filter_map(move |family| {
+                let echo = by_family(*echoes, family)?;
+                let place = (
+                    scheme.block_letter(s.pocket.0, s.pocket.1)?,
+                    scheme.pocket_number(s.pocket.0, s.pocket.1)?,
+                );
+                Some((echo, family, place))
+            })
+        })
+        .max_by_key(|(echo, family, place)| {
+            (
+                echo.strength,
+                std::cmp::Reverse(*family),
+                std::cmp::Reverse(*place),
+            )
+        });
+    if let Some((echo, family, (letter, number))) = echo {
+        let text = format!("{letter}{number} {}: {}", family.label(), echo.text());
+        return BestReading::Echo(text, family);
+    }
     // (word, family rank (lower first), letter, number) — the richest wins.
     let mut pocket: Option<(Word, usize, char, u16, String)> = None;
     for s in sounded {
@@ -2187,9 +2297,11 @@ pub(crate) fn site_map_frame(
         .iter()
         .filter_map(|(cell, glyph)| frame_cell(*cell).map(|at| (at, *glyph)))
         .collect();
-    layers.readings = best_readings(sounded.iter().filter_map(|s| {
-        frame_cell(pocket_cell(s.pocket)).map(|at| (at, reading_glyph(&s.classes, family)))
-    }));
+    layers.readings = best_readings(
+        sounded
+            .iter()
+            .filter_map(|s| frame_cell(pocket_cell(s.pocket)).map(|at| (at, s.glyph(family)))),
+    );
     layers.hull = layer.pad.and_then(frame_cell);
     // Doc 32 cut CF.4 (Q-CF-28): the salvage the viewer sees now or remembers, drawn.
     layers.salvage = layer
@@ -2283,7 +2395,7 @@ pub(crate) fn site_map_frame(
     };
     // The viewer's readings of the whole site, nearest first, also in the drive view: its window
     // holds one field, and a scan reads nine that the rig can be sent to.
-    let mut readings: Vec<(u64, String, Value)> = Vec::new();
+    let mut readings: Vec<(bool, u64, String, Value)> = Vec::new();
     for s in sounded {
         let class = by_family(s.classes, family);
         if class == Word::Barren {
@@ -2292,22 +2404,40 @@ pub(crate) fn site_map_frame(
         let Some(addr) = scheme.pocket_address(s.pocket.0, s.pocket.1) else {
             continue;
         };
-        let text = format!("{addr} {} {}", class.name(), family.label());
+        let echo = s.echoes.and_then(|echoes| by_family(echoes, family));
         let cell = pocket_cell(s.pocket);
+        let text = match echo {
+            None => format!("{addr} {} {}", class.name(), family.label()),
+            Some(echo) => format!("{addr} {}: {}", family.label(), echo.text()),
+        };
+        // An odd echo stands before the cut.
+        let odd = echo.is_some_and(|echo| echo.strength == Strength::Odd);
         let (m, dir) = bearing_words(reference, cell);
         // Doc 20 cut SM.9 (the brief's 3.3 item 6): the row's target, taken here (never parsed
         // out of `text`), and its words as the readings line joins them.
         let line = reading_line(&text, m, &dir);
-        let [family, grade, grade_low] = Grade::words(Some(Grade::exact(family, class)));
-        readings.push((
-            m,
-            text.clone(),
-            json!({
-                "text": text, "cell": [cell.0, cell.1], "m": m, "dir": dir,
-                "target": addr, "line": line,
-                "family": family, "grade": grade, "grade_low": grade_low,
-            }),
-        ));
+        let [word, grade, grade_low] = match echo {
+            Some(_) => [Some(family_param(family)), None, None],
+            None => Grade::words(Some(Grade::exact(family, class))),
+        };
+        let mut value = json!({
+            "text": text, "cell": [cell.0, cell.1], "m": m, "dir": dir,
+            "target": addr, "line": line,
+            "family": word, "grade": grade, "grade_low": grade_low,
+        });
+        if let Some((echo, row)) = echo.zip(value.as_object_mut()) {
+            let known = echo.strength != Strength::Odd;
+            row.insert(
+                "hint".to_owned(),
+                json!({
+                    "group": known.then(|| echo.group.word()),
+                    "strength": echo.strength.word(),
+                    "depth": known.then_some(echo.depth),
+                    "drilled_t": echo.drawn_t,
+                }),
+            );
+        }
+        readings.push((!odd, m, text, value));
     }
     for s in scanned {
         let Some(text) = field_family_text(s, family, scheme) else {
@@ -2321,6 +2451,7 @@ pub(crate) fn site_map_frame(
         let grade = reading.and_then(|reading| Grade::of_field(family, *reading));
         let [family, grade, grade_low] = Grade::words(grade);
         readings.push((
+            true,
             m,
             text.clone(),
             json!({
@@ -2330,7 +2461,7 @@ pub(crate) fn site_map_frame(
             }),
         ));
     }
-    readings.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    readings.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
     readings.truncate(MAX_READING_ROWS);
     let read = |endpoint: EndpointRef, good: &CanonicalId| reads.pool(endpoint, good);
     let mut rig_rows: Vec<Value> = Vec::new();
@@ -2424,9 +2555,11 @@ pub(crate) fn site_map_frame(
     } else {
         let rows: Vec<String> = readings
             .iter()
-            .map(|(m, text, value)| {
+            .map(|(_, m, text, value)| {
                 let dir = value.get("dir").and_then(Value::as_str).unwrap_or("");
-                reading_line(text, *m, dir)
+                // The head of the list names the family, which an echo's row does too.
+                let text = text.replacen(&format!(" {}:", family.label()), "", 1);
+                reading_line(&text, *m, dir)
             })
             .collect();
         lines.extend(wrap(&format!(
@@ -2512,6 +2645,10 @@ pub(crate) fn site_map_frame(
     ]);
     let legend = match legend {
         Value::Array(mut pairs) => {
+            if site.lode.is_some() {
+                // No pocket shows its tonnes there.
+                pairs.retain(|pair| !["1", "2", "3"].iter().any(|digit| pair[0] == *digit));
+            }
             pairs.extend(
                 extras
                     .iter()
@@ -2553,8 +2690,8 @@ pub(crate) fn site_map_frame(
             "view": match view { MapView::Drive { .. } => "drive", MapView::Site => "site" },
             "site": berth.name,
             "family": family.label(),
-            "legend_line": SITE_LEGEND,
-            "readings": readings.into_iter().map(|(_, _, value)| value).collect::<Vec<_>>(),
+            "legend_line": legend_of(site.lode.is_some()),
+            "readings": readings.into_iter().map(|(.., value)| value).collect::<Vec<_>>(),
             "rigs": rig_rows,
             "others": other_rows,
             "hold": hold_room.map(|kg| json!({ "room_t": kg / 1_000, "line": hold_line })),
@@ -2587,6 +2724,9 @@ pub(crate) fn site_map_frame(
     let print = site_map_lines(&frame);
     if let Some(block) = frame.get_mut("site").and_then(Value::as_object_mut) {
         block.insert("print".to_owned(), json!(print));
+        if site.lode.is_some() {
+            block.insert("echoes".to_owned(), Value::Bool(true));
+        }
         // Doc 32 cut CF.1: the presence picture, the ground in sight and the open field, each
         // omitted when empty, so a frame with none of them is byte-identical to SM.10's.
         if !seen.is_empty() {
@@ -2734,23 +2874,36 @@ fn rig_row(
         .and_then(|record| record.plan.as_ref())
         .filter(|plan| plan.author == actor)
         .map_or(Value::Null, plan_value);
+    let mut value = json!({
+        "slot": lease.slot,
+        "mark": lease.mark,
+        "cell": cell.map(|(x, y)| json!([x, y])),
+        "charge_pct": charge,
+        "hopper": hopper,
+        "hopper_kg": load.map(|(kg, _)| kg),
+        "hopper_capacity_kg": load.map(|(_, capacity)| capacity),
+        "act": act.map(|act| json!({ "kind": act.kind.word(), "due_ic": act.due_ic })),
+        "doing": doing_now(record, actor),
+        "leg": leg,
+        "line": line,
+        "run": run,
+        "queued": queued,
+        "plan": plan,
+    });
+    if let Some(row) = value.as_object_mut() {
+        let held = tv::hopper_contents_with(w, lease.tv, pool_unit.as_ref(), &read).ok();
+        if let Some((list, worth)) = held.and_then(|held| words::contents(w, entry, &held)) {
+            row.insert("contents".to_owned(), list);
+            row.insert("hopper_worth_cr".to_owned(), json!(worth));
+        }
+        if words::is_trial(w, entry) {
+            for (key, value) in lode_values(w, reads, actor, lease.tv, record) {
+                row.insert(key.to_owned(), value);
+            }
+        }
+    }
     RigRow {
-        value: json!({
-            "slot": lease.slot,
-            "mark": lease.mark,
-            "cell": cell.map(|(x, y)| json!([x, y])),
-            "charge_pct": charge,
-            "hopper": hopper,
-            "hopper_kg": load.map(|(kg, _)| kg),
-            "hopper_capacity_kg": load.map(|(_, capacity)| capacity),
-            "act": act.map(|act| json!({ "kind": act.kind.word(), "due_ic": act.due_ic })),
-            "doing": doing_now(record, actor),
-            "leg": leg,
-            "line": line,
-            "run": run,
-            "queued": queued,
-            "plan": plan,
-        }),
+        value,
         line,
         moving,
     }
@@ -2876,6 +3029,10 @@ fn field_words(held: usize, lock: Option<&str>) -> String {
     }
 }
 
+/// The three glyphs of an echo, in place of `3`, `2` and `1` at the trial site.
+const ECHO_LEGEND: [(char, &str); 3] =
+    [('!', "strong echo"), (';', "faint echo"), ('*', "odd echo")];
+
 /// **The glyphs doc 20's legend does not name, where the composed grid shows them** (doc 32 cut
 /// CF.4): the salvage's and the field layer's, in a fixed order, each named once.
 fn extra_legend(grid: &[Vec<char>], layers: &Overlays) -> Vec<(char, &'static str)> {
@@ -2895,6 +3052,14 @@ fn extra_legend(grid: &[Vec<char>], layers: &Overlays) -> Vec<(char, &'static st
             .filter(|mark| shown(mark.at, mark.glyph))
             .map(|mark| mark.glyph),
     );
+    drawn.extend(
+        layers
+            .readings
+            .iter()
+            .filter(|(at, glyph)| shown(**at, **glyph))
+            .map(|(_, glyph)| *glyph)
+            .filter(|glyph| ECHO_LEGEND.iter().any(|(echo, _)| echo == glyph)),
+    );
     [
         (picture::SALVAGE_GLYPH, picture::SALVAGE_LABEL),
         (picture::CRATE_GLYPH, picture::CRATE_LABEL),
@@ -2903,6 +3068,7 @@ fn extra_legend(grid: &[Vec<char>], layers: &Overlays) -> Vec<(char, &'static st
         ('?', "contact"),
     ]
     .into_iter()
+    .chain(ECHO_LEGEND)
     .filter(|(glyph, _)| drawn.contains(glyph))
     .collect()
 }
@@ -3089,27 +3255,36 @@ pub(crate) fn excursion_log(
         .collect()
 }
 
-/// **The legend as printed** (doc 20 cut SM.4b): [`SITE_LEGEND`] verbatim — but doc 20 §10's
+/// **The `legend` as printed** (doc 20 cut SM.4b): [`SITE_LEGEND`] verbatim — but doc 20 §10's
 /// legend is 122 columns, past its own 118-column cap, so it is broken at the last entry
 /// separator (two spaces) that keeps the first line within [`MAX_LINE_COLUMNS`], the rest on a
 /// second line led by that separator: the two lines joined are the legend, byte for byte.
 #[must_use]
-pub(crate) fn legend_lines() -> Vec<String> {
-    if SITE_LEGEND.chars().count() <= MAX_LINE_COLUMNS {
-        return vec![SITE_LEGEND.to_owned()];
+pub(crate) fn legend_lines(legend: &str) -> Vec<String> {
+    if legend.chars().count() <= MAX_LINE_COLUMNS {
+        return vec![legend.to_owned()];
     }
-    let cut = SITE_LEGEND
+    let cut = legend
         .match_indices("  ")
         .map(|(at, _)| at)
         .filter(|at| {
-            SITE_LEGEND
+            legend
                 .get(..*at)
                 .is_some_and(|head| head.chars().count() <= MAX_LINE_COLUMNS)
         })
         .last();
-    match cut.and_then(|at| Some((SITE_LEGEND.get(..at)?, SITE_LEGEND.get(at..)?))) {
+    match cut.and_then(|at| Some((legend.get(..at)?, legend.get(at..)?))) {
         Some((head, tail)) => vec![head.to_owned(), tail.to_owned()],
-        None => vec![SITE_LEGEND.to_owned()],
+        None => vec![legend.to_owned()],
+    }
+}
+
+/// [`SITE_LEGEND`], without the digits where a map shows echoes.
+fn legend_of(echoes: bool) -> String {
+    if echoes {
+        SITE_LEGEND.replace("  1–3 ore (t a cycle)", "")
+    } else {
+        SITE_LEGEND.to_owned()
     }
 }
 
@@ -3144,7 +3319,8 @@ pub(crate) fn site_map_lines(frame: &Value) -> Vec<String> {
         .unwrap_or(&empty);
     let grid = mush_ansi::panel::window_rows(raw, width, height, 0, 0, width, height);
     let mut lines = vec![title];
-    lines.extend(legend_lines());
+    let legend = frame.pointer("/site/legend_line").and_then(Value::as_str);
+    lines.extend(legend_lines(legend.unwrap_or(SITE_LEGEND)));
     for row in grid.iter().rev() {
         lines.push(
             row.iter()
@@ -3260,7 +3436,7 @@ mod tests {
             assert!(rank(a) > rank(b), "{a} over {b}");
         }
         // Doc 20 §10's legend is 122 columns: printed verbatim over two lines within 118.
-        let printed = legend_lines();
+        let printed = legend_lines(SITE_LEGEND);
         assert_eq!(printed.len(), 2);
         assert!(
             printed
@@ -3722,7 +3898,11 @@ mod tests {
     #[test]
     fn sm9_best_reading_orders_pockets_before_fields() {
         let w = |classes: [Word; 4]| classes;
-        let pocket = |p: (i64, i64), classes: [Word; 4]| Sounded { pocket: p, classes };
+        let pocket = |p: (i64, i64), classes: [Word; 4]| Sounded {
+            pocket: p,
+            classes,
+            echoes: None,
+        };
         let field = |f: (i64, i64), readings: [FieldReading; 4], footing: Footing| Scanned {
             field: f,
             readings,

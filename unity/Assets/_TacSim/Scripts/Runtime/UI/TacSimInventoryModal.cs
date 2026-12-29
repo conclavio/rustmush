@@ -350,7 +350,7 @@ namespace TacSim.UI
         }
 
         private static string SellsHere(HoldCargoLot lot, string unit) =>
-            $"<color=#FFCC66>Sells here: {MushProtocol.EscapeUnityRichText(lot.BidHere.UnitPriceText)}/{MushProtocol.EscapeUnityRichText(unit)}</color>";
+            $"<color=#FFCC66>Sells here: {MushProtocol.EscapeUnityRichText(TacSimFeedWords.Rate(lot.BidHere.UnitPriceText, unit))}</color>";
 
         public void SetLockerSearchQuery(string query)
         {
@@ -1176,7 +1176,7 @@ namespace TacSim.UI
                     row.AddComponent<LayoutElement>().preferredHeight = 32f;
                     string unitWord = TacSimFeedWords.UnitWord(lot.Unit);
                     string bidPart = lot.BidHere != null ? $" · {SellsHere(lot, unitWord)}" : string.Empty;
-                    var lbl = CreateText(row.transform, $"{MushProtocol.EscapeUnityRichText(lot.Label)} · {lot.Quantity} {unitWord}{bidPart}", 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    var lbl = CreateText(row.transform, $"{MushProtocol.EscapeUnityRichText(lot.Label)} · {TacSimFeedWords.Amount(lot.Quantity, lot.Unit)}{bidPart}", 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                     // The sale stands where the stash button would be, or beside it.
                     float right = staysAboard ? -6f : -116f;
                     Action sell = null;
@@ -1239,7 +1239,7 @@ namespace TacSim.UI
                         string portBit = !string.IsNullOrEmpty(lotVal.BestPortName) ? $" @ {lotVal.BestPortName}" : string.Empty;
                         valSuffix = $" · ~{Math.Round(lotVal.EstValueMinor / 100.0):0}cr{portBit}";
                     }
-                    string rowText = $"{lot.Label} · {lot.Quantity} {TacSimFeedWords.UnitWord(lot.Unit)}{valSuffix}";
+                    string rowText = $"{lot.Label} · {TacSimFeedWords.Amount(lot.Quantity, lot.Unit)}{valSuffix}";
                     if (vaultSb.Length > 0) vaultSb.Append("\n");
                     vaultSb.Append(rowText);
 
@@ -1598,7 +1598,7 @@ namespace TacSim.UI
             string safeTitle = MushProtocol.EscapeUnityRichText((lot.Label ?? lot.GoodId).ToUpperInvariant());
             string unitWord = ShortUnit(lot.Unit);
             if (_inspectorTitleText != null)
-                _inspectorTitleText.text = $"{safeTitle}   <color=#77FFBB>×{lot.Quantity} {MushProtocol.EscapeUnityRichText(unitWord)}</color>";
+                _inspectorTitleText.text = $"{safeTitle}   <color=#77FFBB>×{(unitWord == "d" ? $"{lot.Quantity} d" : MushProtocol.EscapeUnityRichText(TacSimFeedWords.Amount(lot.Quantity, lot.Unit)))}</color>";
 
             if (_inspectorSubtitleText != null)
             {
