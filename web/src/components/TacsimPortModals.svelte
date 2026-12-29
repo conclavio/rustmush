@@ -4308,7 +4308,7 @@
                     Back: {topRoundTripLoop.backQty}t {topRoundTripLoop.backGoodLabel} (+{Math.round(topRoundTripLoop.backProfitMinor / 100)}cr)
                   </span>
                   <span class="rtl-total">
-                    Combined: +{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr
+                    Combined: +{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr before fuel
                   </span>
                 </div>
                 <button
@@ -4566,7 +4566,7 @@
                                 {/if}
                                 {#if qty > 1 && askPreview.projectedProfitMinor && askPreview.projectedProfitMinor > 0}
                                   <span class="pnl-pill" data-tone="profit">
-                                    Est. +{formatMinorCredits(askPreview.projectedProfitMinor)} total{#if askPreview.bestRemotePortName}{" "}at {askPreview.bestRemotePortName}{/if}
+                                    Est. +{formatMinorCredits(askPreview.projectedProfitMinor)} total{#if askPreview.bestRemotePortName}{" "}at {askPreview.bestRemotePortName}{/if}, before fuel
                                   </span>
                                 {/if}
                               </div>
@@ -7156,7 +7156,7 @@
                       {liveOptimalCargoMix.massUtilizationPct}% Mass · {liveOptimalCargoMix.volumeUtilizationPct}% Vol
                     </span>
                     <span class="muted">
-                      Est. Profit <strong>+{formatMinorCreditsCompact(liveOptimalCargoMix.totalExpectedProfitMinor)}</strong>
+                      Est. Profit <strong>+{formatMinorCreditsCompact(liveOptimalCargoMix.totalExpectedProfitMinor)}</strong> before fuel
                       {#if liveOptimalCargoMix.mixProfitBonusMinor > 0}
                         {" "}(<strong>+{formatMinorCreditsCompact(liveOptimalCargoMix.mixProfitBonusMinor)} mix bonus</strong> vs single good)
                       {/if}
@@ -9847,7 +9847,7 @@
                   {@const arb = selectedRouteEmptyHoldArb}
                   {@const arbAsk = trade.asks.find((ask) => ask.listingId === arb.listingId)}
                   <span class="trip-empty-arb" aria-label="empty hold outbound trade prompt">
-                    Empty Hold: Load <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
+                    Empty Hold: Load <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t, before fuel{/if})
                     {#if !app.tacsim.isAboardShip && arbAsk && arb.loadableQty > 0}
                       {@const arbArmed = twice.armed(arb.buyCommand, buyNames(arbAsk, arb.loadableQty))}
                       <button

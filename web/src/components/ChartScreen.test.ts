@@ -1301,7 +1301,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(drawer.textContent).toContain("Est. Cargo ~3400cr (+1400cr over cost, before fuel)");
     const arbBar = screen.getByLabelText("outbound trade arbitrage");
     expect(arbBar.textContent).toContain("Metal Concentrate");
-    expect(arbBar.textContent).toContain("+100cr/t, est. +500cr for 5t");
+    expect(arbBar.textContent).toContain("+100cr/t, est. +500cr for 5t, before fuel");
     const loadBtn = screen.getByRole("button", { name: "Load 5t Metal Concentrate" });
     await fireEvent.click(loadBtn);
     expect(ok.press).not.toHaveBeenCalled();

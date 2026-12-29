@@ -237,6 +237,7 @@ describe("the cards of the profit advisor", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
     await pass();
     const card = screen.getByLabelText("optimal cargo mix and contract stacker");
+    expect(card.textContent).toMatch(/Est\. Profit \+\S+ before fuel/);
     await fireEvent.click(button(card, "Take"));
     expect(server.commands).toEqual([]);
     await fireEvent.click(button(card, "Confirm: Take escort 20 with Sentry (#468) for 300.00cr"));

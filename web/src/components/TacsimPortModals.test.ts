@@ -5340,7 +5340,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const incMetals = screen.getByRole("button", { name: "Increase quantity for Metal Concentrate" });
     await fireEvent.click(incMetals);
     await fireEvent.click(incMetals);
-    expect(document.body.textContent).toContain("Est. +240.00 Cr total at Stickney Yards");
+    expect(document.body.textContent).toContain("Est. +240.00 Cr total at Stickney Yards, before fuel");
     expect(document.body.textContent).toContain("Short 100 cr");
 
     // 2. Standing Bids show live line revenue, P/L vs cost basis (profit, mined, loss), (none in hold), and Max sell stepper
@@ -5689,7 +5689,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(summary2.classList.contains("ready")).toBe(false);
     const emptyPrompt = screen.getByLabelText("empty hold outbound trade prompt");
     expect(emptyPrompt.textContent).toContain("Metal Concentrate");
-    expect(emptyPrompt.textContent).toContain("+100cr/t, est. +500cr for 5t");
+    expect(emptyPrompt.textContent).toContain("+100cr/t, est. +500cr for 5t, before fuel");
     const buyListingAtomic = vi.fn();
     Object.assign(app.tacsim, { buyListingAtomic });
     await fireEvent.click(within(emptyPrompt).getByRole("button", { name: "Load 5t Metal Concentrate" }));
@@ -6288,7 +6288,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(rtBar.textContent).toContain("Ceres Freeport → Stickney Yards → Ceres Freeport");
     expect(rtBar.textContent).toContain("Out: 25t metal concentrate (+2500cr)");
     expect(rtBar.textContent).toContain("Back: 20t yard fittings, crated (+3000cr)");
-    expect(rtBar.textContent).toContain("Combined: +5500cr");
+    expect(rtBar.textContent).toContain("Combined: +5500cr before fuel");
 
     // 2. Queue Round-Trip (+5500cr) opens the sailing window and asks what all six orders would do
     const qBtn = within(rtBar).getByRole("button", { name: /Queue Round-Trip \(\+5500cr\)/i }) as HTMLButtonElement;
