@@ -2133,6 +2133,9 @@ pub(crate) fn simulator_lobby_json(
     }))
 }
 
+/// The most sales of one hold that `stowage` lists: more than a hold sells in one run.
+const MAX_SALES_LISTED: usize = 64;
+
 struct StowageItemCtx<'a, 'c> {
     ctx: &'a HookReadContext<'c>,
     w: &'a World,
@@ -2343,8 +2346,14 @@ pub(crate) fn hull_stowage_json(
     }
     let charter_locked =
         vault.is_some_and(|v| crate::port::proceeds::is_chartered_hold(w, EndpointRef(v)));
+    let sales: Vec<_> = vault
+        .into_iter()
+        .flat_map(|hold| mush_market::sales_out_of(w, actor, EndpointRef(hold), MAX_SALES_LISTED))
+        .map(|(id, net)| serde_json::json!({ "id": id.0, "net_minor": net.minor() }))
+        .collect();
     Some(serde_json::json!({
         "vault_id": vault_id,
+        "sales": sales,
         "charter_locked": charter_locked,
         "stays_aboard": charter_locked.then_some(crate::port::market::MOVE_CHARTER_CARGO),
         "cargo_kg": cargo_kg,

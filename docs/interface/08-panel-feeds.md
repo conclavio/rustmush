@@ -2539,6 +2539,10 @@ used to read out of them:
   much of its `qty` is sold and has not left the hold yet, 0 most of the time. The next sweep of the
   market, within about a minute, asks again for goods that did not leave. So a sale is taken when `qty` less
   `handing_over_qty` is smaller than before it, and nobody has to sell those goods again.
+- **What the sales of the hold bring.** `sales` in `stowage` has what the player sold into bids out of that hold, the
+  newest 64 by their `id`: `net_minor` is what the player gets for it, after the Co-op's share and the fees. It is
+  there as soon as the sale is made, before the money comes. A sale that is given back leaves the list. So the sales of
+  a run are those with an `id` above all that were there when it began.
 - **`stays_aboard`** in `stowage` is why the cargo cannot go into a locker, in the words that `@inv/move` refuses it
   with, and null when it can. `charter_locked` is true with it.
 - **`ship`** is the ship that the player is aboard, whoever's she is, and then the one they act from. Her
