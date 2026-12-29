@@ -4141,7 +4141,7 @@ fn ic11_the_plan_dry_runs_the_queue() {
     assert!(thrust.burn_t > 35, "{thrust:?}");
     let tenths = (payload + 50) / 100;
     let depart = format!(
-        "  Order 5, depart for Ceres Freeport: payload {}.{} t, burn 35 t, 3 crew-days.",
+        "  Order 5, depart for Ceres Freeport: payload {}.{} t, burn 34 t, 4 crew-days.",
         tenths / 10,
         tenths % 10,
     );

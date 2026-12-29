@@ -752,17 +752,16 @@ pub(crate) fn fuel_to_be_soonest(
     })
 }
 
-/// The least fuel of `aboard..=most` on which the flight is as soon as on any of it. A flight gets shorter
+/// The least fuel, up to `most`, on which the flight is as soon as on any of it. A flight gets shorter
 /// with more fuel, up to where the weight of it costs more than the thrust gives. What is `aboard`
 /// already does for a little more than [`AS_SOON_S`]: what was bought for the soonest flight is still enough
-/// some hours later, when the bodies have moved.
+/// some hours later, when the bodies have moved. What it does not take stays in the tank.
 fn least_as_soon(aboard: u64, most: u64, flight_s: impl Fn(u64) -> Option<i64>) -> Option<u64> {
     let secs = |fuel_t: u64| flight_s(fuel_t).unwrap_or(i64::MAX);
-    let first = aboard.max(1);
-    if first > most {
+    if most == 0 {
         return None;
     }
-    let (mut low, mut high) = (first, most);
+    let (mut low, mut high) = (1, most);
     while low < high {
         let mid = low.midpoint(high);
         let here = secs(mid);
@@ -776,10 +775,7 @@ fn least_as_soon(aboard: u64, most: u64, flight_s: impl Fn(u64) -> Option<i64>) 
     if best == i64::MAX {
         return None;
     }
-    if aboard > 0 && secs(aboard) <= best.saturating_add(AS_SOON_S + AS_SOON_S / 4) {
-        return Some(aboard);
-    }
-    let (mut few, mut least) = (first, low);
+    let (mut few, mut least) = (1, low);
     while few < least {
         let mid = few.midpoint(least);
         if secs(mid) <= best.saturating_add(AS_SOON_S) {
@@ -787,6 +783,10 @@ fn least_as_soon(aboard: u64, most: u64, flight_s: impl Fn(u64) -> Option<i64>) 
         } else {
             few = mid.saturating_add(1);
         }
+    }
+    let nearly = best.saturating_add(AS_SOON_S + AS_SOON_S / 4);
+    if (1..least).contains(&aboard) && secs(aboard) <= nearly {
+        return Some(aboard);
     }
     Some(least)
 }

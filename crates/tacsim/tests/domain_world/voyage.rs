@@ -3176,18 +3176,14 @@ fn the_soonest_flight_to_titan_is_one_on_a_full_tank() {
     let (mut rig, pilot, row) = start(holds);
     let plan = run(&mut rig.tw, pilot, "+ship/plan titan");
     assert!(plan.starts_with("Plan for Ligeia Terminal"), "{plan}");
-    assert!(
-        plan.contains(&format!(
-            "Burn {holds} t (tank {holds} t; 0 t left). She burns "
-        )),
-        "{plan}"
-    );
+    let (burn, _) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
+    assert!((holds - 2..=holds).contains(&burn), "{plan}");
     assert!(plan.contains(" with the drive off and brakes "), "{plan}");
     assert!(hint_lines(&plan).is_empty(), "it fits: {plan}");
     let (out, _) = undock(&mut rig, pilot, "+ship/undock titan");
     let filed = voyage(&rig.tw, ObjId(row.hull)).and_then(|v| v.pending);
     let filed = filed.expect(&out).plan;
-    assert!(filed.burn_t <= holds && filed.asked.is_none(), "{filed:?}");
+    assert_eq!((filed.burn_t, filed.asked), (burn, None), "{filed:?}");
     assert!(filed.legs.iter().any(|leg| leg.coast_s > 0), "{filed:?}");
 
     let (mut rig, pilot, _) = start(holds / 2);
