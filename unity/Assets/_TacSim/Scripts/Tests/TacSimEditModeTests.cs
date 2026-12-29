@@ -24325,7 +24325,6 @@ namespace TacSim.Tests
                 }"));
                 Assert.IsTrue(coord.TradeState.TryEstimateDestinationCargoPayout("stickney", out var payout));
                 Assert.AreEqual("Stickney Yards", payout.DestinationLabel);
-                Assert.AreEqual(40, payout.TotalTonnes);
                 Assert.AreEqual(1040000L, payout.EstimatedGrossMinor);
                 Assert.AreEqual("30t Metals + 10t Water Ice", payout.ItemSummary);
 
@@ -25882,9 +25881,14 @@ namespace TacSim.Tests
                 }"));
                 Assert.IsTrue(tradeState.TryEstimateDestinationCargoPayout("ceres", out var orePayout));
                 Assert.AreEqual("Ceres Freeport", orePayout.DestinationLabel);
-                Assert.AreEqual(6, orePayout.TotalTonnes);
                 Assert.AreEqual(34000L, orePayout.EstimatedGrossMinor);
                 Assert.AreEqual("4t Carbon Ore + 2t Metal Ore", orePayout.ItemSummary);
+                // A mineral is counted in cases, and a find by itself.
+                Assert.AreEqual(("108 cases", "1", "30t"), (TacSim.UI.TacSimFeedWords.GoodAmount("soda_streak_ore", 108), TacSim.UI.TacSimFeedWords.GoodAmount("flight_recorder", 1), TacSim.UI.TacSimFeedWords.GoodAmount("ice_ore", 30)));
+                var mixed = new TacSimTradeAndShipState();
+                mixed.CargoLots.Add(new HoldCargoLot { GoodId = "soda_streak_ore", Label = "soda streak", Unit = "case", Quantity = 108 });
+                Assert.IsTrue(mixed.TryEstimateDestinationCargoPayout("ceres", out var cases));
+                Assert.AreEqual("108 cases soda streak", cases.ItemSummary);
 
                 // 2. Sandbox prospector with 0t fuel & 2t ore still in rig hopper -> Rig Hopper guard (Return button hidden)
                 surface.EnterSurfaceMode();

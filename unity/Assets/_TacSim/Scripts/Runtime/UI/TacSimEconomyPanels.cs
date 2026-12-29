@@ -2825,8 +2825,8 @@ namespace TacSim.UI
             if (ctx.HoldQty > 0)
             {
                 if (hasSegment) sb.Append("  ·  ");
-                string unit = ctx.GoodSlug == "provisions" ? "d" : "t";
-                sb.Append($"<color=#FFDD88><b>Hold: {ctx.HoldQty}{unit}</b></color>");
+                string held = ctx.GoodSlug == "provisions" ? $"{ctx.HoldQty}d" : TacSimFeedWords.GoodAmount(ctx.GoodSlug, ctx.HoldQty);
+                sb.Append($"<color=#FFDD88><b>Hold: {held}</b></color>");
                 if (ctx.EstHoldLocalProceedsMinor > 0L)
                     sb.Append($" (~{Math.Round(ctx.EstHoldLocalProceedsMinor / 100.0):0}cr here)");
                 hasSegment = true;
@@ -2847,7 +2847,7 @@ namespace TacSim.UI
             {
                 _historySellJumpBtn.gameObject.SetActive(showSell);
                 if (showSell && _historySellJumpBtnLbl != null)
-                    _historySellJumpBtnLbl.text = $"SELL HELD ({ctx.HoldQty}t)";
+                    _historySellJumpBtnLbl.text = $"SELL HELD ({TacSimFeedWords.GoodAmount(ctx.GoodSlug, ctx.HoldQty)})";
             }
             if (_historyBuyJumpBtn != null)
             {
@@ -2897,7 +2897,7 @@ namespace TacSim.UI
                 if (hint.BestBidMinor > 0) sb.Append($" · Best Bid {hint.BestBidMinor / 100m:0.00}cr");
                 if (!string.IsNullOrEmpty(hint.CompetitivenessText)) sb.Append($" · [{hint.CompetitivenessText}]");
                 if (hint.HoldQty > 0 && hint.EstHoldProceedsMinor > 0)
-                    sb.Append($" · Hold {hint.HoldQty}t ~{TacSimTradeAndShipState.RoundHalfUp(hint.EstHoldProceedsMinor / 100.0):0}cr");
+                    sb.Append($" · Hold {TacSimFeedWords.GoodAmount(hint.GoodSlug, hint.HoldQty)} ~{TacSimTradeAndShipState.RoundHalfUp(hint.EstHoldProceedsMinor / 100.0):0}cr");
                 _postPricingHintText.text = sb.ToString();
             }
             else

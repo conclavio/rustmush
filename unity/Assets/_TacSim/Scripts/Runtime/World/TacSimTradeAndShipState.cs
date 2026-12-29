@@ -191,7 +191,6 @@ namespace TacSim.World
     public struct DestinationCargoPayout
     {
         public string DestinationLabel;
-        public int TotalTonnes;
         public long EstimatedGrossMinor;
         public string ItemSummary;
     }
@@ -1864,7 +1863,6 @@ namespace TacSim.World
                     heldBySlug[slug] = (lot.Quantity, displayName);
             }
 
-            int totalTonnes = 0;
             long estGrossMinor = 0;
             var parts = new List<(long gross, string text)>();
             foreach (var kv in heldBySlug)
@@ -1891,11 +1889,10 @@ namespace TacSim.World
                 }
                 if (refBidMinor <= 0 || sellableQty <= 0) continue;
                 long gross = sellableQty * refBidMinor;
-                totalTonnes += sellableQty;
                 estGrossMinor += gross;
-                parts.Add((gross, $"{sellableQty}t {kv.Value.name}"));
+                parts.Add((gross, $"{TacSimFeedWords.GoodAmount(kv.Key, sellableQty)} {kv.Value.name}"));
             }
-            if (totalTonnes <= 0 || estGrossMinor <= 0) return false;
+            if (estGrossMinor <= 0) return false;
 
             parts.Sort((a, b) => b.gross.CompareTo(a.gross));
             var labels = new List<string>(parts.Count);
@@ -1905,7 +1902,6 @@ namespace TacSim.World
             payout = new DestinationCargoPayout
             {
                 DestinationLabel = destLabel,
-                TotalTonnes = totalTonnes,
                 EstimatedGrossMinor = estGrossMinor,
                 ItemSummary = string.Join(" + ", labels)
             };
@@ -6427,6 +6423,9 @@ namespace TacSim.World
 
             OnStateChanged?.Invoke();
         }
+
+        /// <summary>What the player has to spend, or null while the server has not said.</summary>
+        internal long? KnownCreditsMinor => _hasExplicitCredits ? CreditsMinor : (long?)null;
 
         private void ReadMoney(JsonNode data)
         {

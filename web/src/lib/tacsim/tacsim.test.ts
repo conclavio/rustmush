@@ -6060,7 +6060,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     expect(stickneyPayout).toEqual({
       destLabel: "Stickney Yards",
-      totalTonnes: 40,
       estGrossMinor: 1040000,
       itemSummary: "30t Metals + 10t Water Ice",
     });
@@ -6081,7 +6080,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       }),
     ).toEqual({
       destLabel: "Ceres Freeport",
-      totalTonnes: 15,
       estGrossMinor: 860000,
       itemSummary: "10t Yard Fittings + 5t Alloys",
     });
@@ -7698,10 +7696,28 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     expect(orePayoutCeres).toEqual({
       destLabel: "Ceres Freeport",
-      totalTonnes: 6,
       estGrossMinor: 34000,
       itemSummary: "4t Carbon Ore + 2t Metal Ore",
     });
+    // A mineral is counted in cases, and a find by itself.
+    const hold = (good: string, label: string, qty: number, unit: string) => ({ good, label, qty, unit, massKg: 0 });
+    const mixed = estimateDestinationCargoPayout(
+      "ceres",
+      {
+        cargoKg: 0, cargoMaxKg: 100000, cargoL: 0, cargoMaxL: 120000,
+        propellantKg: 0, propellantMaxKg: 80000, provisionsCrewDays: 0, provisionsMaxCrewDays: 120,
+        cargoLines: [hold("ice_ore", "ice ore", 30, "t"), hold("soda_streak_ore", "soda streak", 108, "case"), hold("flight_recorder", "flight recorder", 1, "each")],
+      },
+      {
+        byGood: Object.fromEntries(
+          [["ice_ore", 9000], ["soda_streak_ore", 100], ["flight_recorder", 5000]].map(([good, bid]) => [
+            good,
+            [{ portId: "ceres", portName: "Ceres Freeport", venue: "ceres", bestBidMinor: bid, bidQty: 500 }],
+          ]),
+        ),
+      } as unknown as Parameters<typeof estimateDestinationCargoPayout>[2],
+    );
+    expect(mixed?.itemSummary).toBe("30t Ice Ore + 108 cases soda streak + 1 flight recorder");
 
     const app = new GameApp();
     app.tacsim.isAboardShip = true;
