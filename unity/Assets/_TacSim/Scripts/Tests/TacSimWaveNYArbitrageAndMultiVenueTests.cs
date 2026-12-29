@@ -189,6 +189,20 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ThePayoutOfACargoIsAListOfPorts_TheNearestFirst()
+        {
+            ThreeBuyers();
+            _trade.ObserveSkyChart(ChartOf(("stickney", 4), ("luna", 6)));
+            var lots = new List<HoldCargoLot> { new HoldCargoLot { GoodId = "metals", Label = "Metals", Quantity = 10 } };
+            CollectionAssert.AreEqual(new[]
+            {
+                $"{TacSimReference.PortName("stickney")}: ~3000cr, {TacSimTradeAndShipState.FormatRealTransitDuration(4 * 86_400)}",
+                $"{TacSimReference.PortName("luna")}: ~2500cr, {TacSimTradeAndShipState.FormatRealTransitDuration(6 * 86_400)}",
+                $"{TacSimReference.PortName("titan")}: ~9000cr, flight time unknown"
+            }, _trade.PortPayouts(lots).ConvertAll(port => port.Words));
+        }
+
+        [Test]
         public void EveryLegOfALoopIsAListedPassageInItsDirection()
         {
             foreach (var (from, to, listed) in new[] { ("ceres", "stickney", true), ("stickney", "ceres", true), ("ceres", "titan", false), ("luna", "titan", true) })
@@ -211,18 +225,19 @@ namespace TacSim.Tests
         [Test]
         public void EveryLegOfATriangleIsAListedPassageInItsDirection()
         {
-            // Each port sells what the next one buys. The atlas has no such loop today, since no ship clears from Luna for Ceres.
+            // Each port sells what the next one buys. No ship clears from Luna for Stickney today.
             string Quote(string port, string side, long minor) => $@"{{ ""venue"": ""{port}"", ""port_id"": ""{port}"", ""port_name"": ""{port}"", ""best_{side}_minor"": {minor}, ""best_{side}_qty"": 20, ""is_current_port"": {(port == "ceres" ? "true" : "false")} }}";
-            foreach (var (second, third) in new[] { ("luna", "stickney"), ("stickney", "titan"), ("luna", "titan"), ("stickney", "luna"), ("luna", "deimos") })
+            foreach (bool listed in new[] { false, true })
             {
-                bool listed = TacSimReference.HasRoute("ceres", second) && TacSimReference.HasRoute(second, third) && TacSimReference.HasRoute(third, "ceres");
+                const string second = "luna", third = "stickney";
+                if (listed) PassageFeed.Lists((second, third));
 
                 _trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 80000000, ""listings"": [],
                     ""market_bulletins"": {{ ""by_good"": {{
                         ""metals"": [{Quote("ceres", "ask", 20000)}, {Quote(second, "bid", 30000)}],
                         ""volatiles"": [{Quote(second, "ask", 10000)}, {Quote(third, "bid", 20000)}],
                         ""carbon_feedstock"": [{Quote(third, "ask", 10000)}, {Quote("ceres", "bid", 20000)}] }} }} }}"));
-                Assert.AreEqual(listed ? 1 : 0, TacSimEconomyParsers.BuildTriangleTradeLoopPlan(_trade).Count, $"{second} {third}");
+                Assert.AreEqual(listed ? 1 : 0, TacSimEconomyParsers.BuildTriangleTradeLoopPlan(_trade).Count);
             }
         }
     }

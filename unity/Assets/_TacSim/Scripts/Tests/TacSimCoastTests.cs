@@ -43,6 +43,7 @@ namespace TacSim.Tests
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
                 // The cockpit can tell of the thrust from before the coast.
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{ ""mode"": ""passage"", ""thrust_permille"": 1000 }"));
+                Assert.AreEqual(burns, coord.SpaceStage.IsMainDrivePlumeActive, $"{words}, after a frame");
                 coord.SpaceStage.StepDepartureAndCruise(0.05f);
                 Assert.AreEqual(phase, coord.SpaceStage.CurrentOrbitalBurnPhase, words);
                 Assert.AreEqual(burns, coord.SpaceStage.IsMainDrivePlumeActive, words);
