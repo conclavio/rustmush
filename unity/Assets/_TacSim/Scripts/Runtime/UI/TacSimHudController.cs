@@ -4108,10 +4108,16 @@ namespace TacSim.UI
         }
 
         /// <summary>The chat is on the screen, and no field but its own has the keys.</summary>
-        internal bool CommsTakesPageKeys =>
-            _commsPanelRect.gameObject.activeInHierarchy &&
-            (_commsPanelRect.GetComponent<CanvasGroup>() is not { } group || group.alpha > 0f) &&
-            (_chatInput.isFocused || !IsTextInputFocused);
+        internal bool CommsTakesPageKeys
+        {
+            get
+            {
+                // In the editor a component that is not there is an object which only == knows as null.
+                var group = _commsPanelRect.GetComponent<CanvasGroup>();
+                return _commsPanelRect.gameObject.activeInHierarchy && (group == null || group.alpha > 0f) &&
+                    (_chatInput.isFocused || !IsTextInputFocused);
+            }
+        }
 
         private void MoveChatCaretToEnd()
         {
