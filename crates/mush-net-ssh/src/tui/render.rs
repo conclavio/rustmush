@@ -5246,21 +5246,26 @@ pub fn format_chart_transit_bar(progress_pct: u8, utf8: bool) -> String {
     } else {
         "Decel Burn"
     };
-    let cursor = ((usize::from(pct)) * 19) / 100;
-    let flip_glyph = if utf8 { '◆' } else { '|' };
-    let mut gauge = String::with_capacity(20);
-    for idx in 0..20 {
-        if idx == cursor {
-            gauge.push('>');
-        } else if idx == 10 {
-            gauge.push(flip_glyph);
-        } else if idx < cursor {
-            gauge.push('=');
-        } else {
-            gauge.push('-');
-        }
-    }
+    let gauge = transit_gauge(pct, &[500], utf8);
     format!("{phase} [{gauge}] {pct}% (Flip @ 50%)")
+}
+
+/// The way made in 20 steps, with a marker at each of these thousandths of it.
+fn transit_gauge(pct: u8, marks: &[i64], utf8: bool) -> String {
+    let cursor = ((usize::from(pct)) * 19) / 100;
+    let marker = if utf8 { '◆' } else { '|' };
+    let step = |idx: usize| match idx {
+        _ if idx == cursor => '>',
+        _ if marks
+            .iter()
+            .any(|mark| usize::try_from(mark / 50) == Ok(idx)) =>
+        {
+            marker
+        }
+        _ if idx < cursor => '=',
+        _ => '-',
+    };
+    (0..20).map(step).collect()
 }
 
 /// Wave 210: Compute a compact brachistochrone midpoint flip-burn countdown from live
@@ -5292,13 +5297,25 @@ pub fn format_flip_countdown(progress_pct: u8, eta_real_seconds: Option<u64>) ->
 /// The strip of the ship over the tables of the chart, with the gauge of the burn while she is on her
 /// passage, or `None` while she only lies at a berth.
 #[must_use]
-pub fn chart_transit_bar(place: &ShipPlace, now: Instant, utf8: bool) -> Option<String> {
+pub fn chart_transit_bar(
+    place: &ShipPlace,
+    ic_rate: i64,
+    now: Instant,
+    utf8: bool,
+) -> Option<String> {
     if !place.away_or_cleared() {
         return None;
     }
     let mut bar = place.line(now);
-    if place.on_passage().is_some() {
-        let pct = u8::try_from(place.progress_permille(now) / 10).unwrap_or(100);
+    if let Some(voyage) = place.on_passage() {
+        let permille = place.progress_permille(now);
+        let pct = u8::try_from(permille / 10).unwrap_or(100);
+        let phases = &voyage.phases;
+        if let Some(words) = super::trade_desk::flight_words(phases, permille, ic_rate) {
+            let gauge = transit_gauge(pct, &super::trade_desk::phase_ends(phases), utf8);
+            bar.push_str(&format!(" · {words} [{gauge}] {pct}%"));
+            return Some(bar);
+        }
         let flip = format_flip_countdown(pct, place.secs_to_arrival(now));
         bar.push_str(&format!(
             " · {} · {flip}",
@@ -5466,7 +5483,7 @@ pub fn render_chart_table_rows_with_quest_context(
     // The window first — the trader's question — then the sky table, which the
     // picture beside it already draws.
     for (key, head) in [
-        ("window", "the window"),
+        ("window", "the window, hold full"),
         ("sky", "the sky and the passages now"),
     ] {
         let Some(list) = lines.get(key).and_then(Value::as_array) else {
@@ -5498,7 +5515,7 @@ pub fn render_chart_table_rows_with_quest_context(
     let comms_briefs = format_chart_comms_and_window_briefs(data);
     if !comms_briefs.is_empty() {
         rows.push(PaneRow::plain(Line::from(Span::styled(
-            "comms & launch savings".to_owned(),
+            "comms & launch savings with a full hold".to_owned(),
             system,
         ))));
         for brief in comms_briefs {
@@ -5987,8 +6004,8 @@ pub struct QuarryQuestContext<'a> {
     pub ore_stowed: Option<bool>,
     /// Show the 4-stage surface mining pipeline & nearest rich pocket hint (Waves D, M, LV).
     pub show_pipeline: bool,
-    /// Optional multi-port ore payout alert from daily bulletins (Wave LV).
-    pub ore_payout_hint: Option<&'a str>,
+    /// What each port pays for the ore aboard, from daily bulletins (Wave LV).
+    pub ore_payouts: &'a [String],
 }
 
 /// Quest-aware variant of [`render_quarry_side_rows`] that surfaces matching Step 4 landing sites
@@ -6179,11 +6196,12 @@ pub fn render_quarry_side_rows_with_quest_context(
             ))));
         }
     }
-    if let Some(payout) = qc.ore_payout_hint.filter(|s| !s.is_empty()) {
-        rows.push(PaneRow::plain(Line::from(Span::styled(
-            clean(payout),
-            ready_style,
-        ))));
+    if !qc.ore_payouts.is_empty() {
+        let head = Span::styled("Your ore brings, before fuel:", system);
+        rows.push(PaneRow::plain(Line::from(head)));
+    }
+    for payout in qc.ore_payouts {
+        rows.push(PaneRow::plain(Line::from(clean(payout))));
     }
     rows.push(PaneRow::plain(Line::from(Span::styled(
         format!("readings, {family}"),
@@ -10325,7 +10343,7 @@ mod tests {
             }
         });
         let now = Instant::now();
-        let bar = chart_transit_bar(&ShipPlace::read(&ship, now), now, true);
+        let bar = chart_transit_bar(&ShipPlace::read(&ship, now), 24, now, true);
         let text = bar.as_deref().expect("a bar");
         assert!(
             text.starts_with(
@@ -10337,7 +10355,7 @@ mod tests {
         // A ship that has stopped keeps her line over the chart, and one that lies at a berth has none.
         let of = |berth: &str| {
             let ship = serde_json::json!({ "berth_state": berth, "voyage": null });
-            chart_transit_bar(&ShipPlace::read(&ship, now), now, true)
+            chart_transit_bar(&ShipPlace::read(&ship, now), 24, now, true)
         };
         assert_eq!(
             of("elsewhere").as_deref(),
@@ -10436,9 +10454,32 @@ mod tests {
             }
         });
         let now = Instant::now();
-        let bar = chart_transit_bar(&ShipPlace::read(&ship, now), now, true).expect("a bar");
+        let bar = chart_transit_bar(&ShipPlace::read(&ship, now), 24, now, true).expect("a bar");
         assert!(bar.contains("Flip @ 50%"), "{bar}");
         assert!(bar.contains("Flip in 30:00"), "{bar}");
+    }
+
+    /// Her own plan says when the drive goes off and when she brakes, and the gauge has a marker at each.
+    #[test]
+    fn a_ship_that_coasts_says_so_over_the_chart() {
+        let ship = serde_json::json!({
+            "berth_state": "under_way",
+            "voyage": {
+                "status": "under_way", "destination": "Stickney Yards", "progress_permille": 500,
+                "eta_real_seconds": 14_400,
+                "phases": [
+                    { "kind": "burn", "until_ic_secs": 105_988 },
+                    { "kind": "coast", "until_ic_secs": 585_212 },
+                    { "kind": "brake", "until_ic_secs": 691_200 },
+                ]
+            }
+        });
+        let now = Instant::now();
+        let bar = chart_transit_bar(&ShipPlace::read(&ship, now), 24, now, true).expect("a bar");
+        assert!(
+            bar.ends_with(" · Coast, brakes in 2h 46m [===◆=====>------◆---] 50%"),
+            "{bar}"
+        );
     }
 
     #[test]

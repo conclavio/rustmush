@@ -55,7 +55,11 @@ const AT_120: [Mend; 24] = [
         &["Ceres Freeport on ceres", "S saturn with titan"],
         &[],
     ),
-    ("chart-orbits", &["(+under a mi…"], &[]),
+    (
+        "chart-orbits",
+        &["the window, hold full (Ctrl+G", "(+under a m…"],
+        &[],
+    ),
     (
         "unit-sections",
         &["(not published by this server)"],
@@ -68,7 +72,8 @@ const AT_120: [Mend; 24] = [
     ),
     (
         "trade-other-ports",
-        &["water ice ", "reaction mass "],
+        // The flights are those of the solar chart, which the list asks for.
+        &["water ice ", "reaction mass ", "before fuel", "4h 35m"],
         &["volatiles"],
     ),
     ("trade-history", &["anti-armor missiles, canistered "], &[]),

@@ -253,6 +253,8 @@ impl PortWalkState {
         self.coop = super::coop::CoopTab::default();
         self.armed_drawer_action.disarm();
         self.bulletins = None;
+        self.flights = crate::tui::trade_desk::FullHoldFlights::default();
+        self.forget_arrival();
         self.filed = super::plan::FiledPlan::default();
         self.forget_port();
         self.bump_scene();

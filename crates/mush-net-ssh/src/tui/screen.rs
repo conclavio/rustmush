@@ -1165,6 +1165,8 @@ pub fn builtin_screens() -> Vec<Screen> {
             on_enter: vec![
                 (SITE_MAP_FEED, Value::Object(serde_json::Map::new())),
                 (BODY_GROUND_FEED, Value::Object(serde_json::Map::new())),
+                // How far the ports are that buy the ore.
+                (CHART_FEED, Value::Object(serde_json::Map::new())),
             ],
             right_shares_surplus: false,
             gate: Some(SITE_MAP_FEED),

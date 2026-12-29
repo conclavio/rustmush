@@ -14,6 +14,7 @@ use super::place_about::PlaceAbout;
 use super::port_feeds::{Params, PortFeedStore, PortSections, SectionView, Trouble};
 use super::render::{clean, hhmm};
 use super::rig_doing::ic_rate;
+use arrivals::{Arrival, saves_words};
 
 pub const PASSAGE_FEED: &str = "port.passage";
 /// The one part of an answer that can be `null`. A request names no sections.
@@ -33,6 +34,8 @@ pub struct Destination {
     pub about: Option<PlaceAbout>,
 }
 
+pub mod arrivals;
+
 /// One voyage, as the server has it for her now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Passage {
@@ -44,7 +47,7 @@ pub struct Passage {
     pub time: String,
     /// Why she cannot leave, in the server's words.
     pub reason: String,
-    /// The throttle at which what is aboard is enough, or nothing.
+    /// With what she can leave when something is short, or nothing: the arrival that fits, or a throttle for a mining site.
     pub advice: String,
     /// Whether `+ship/undock` takes her now. None is unknown.
     pub can_depart: Option<bool>,
@@ -60,7 +63,15 @@ pub struct Passage {
     pub stores: Option<i64>,
     /// How long she takes by the player's own clock.
     pub real_secs: Option<i64>,
+    /// The second when she is there, for an hour of the clock that was asked for and can be kept.
+    pub arrives_utc: Option<i64>,
+    /// The second of the answer when an hour of the clock was asked for. Its figures change as time passes.
+    pub hour_said_utc: Option<i64>,
     pub duty: String,
+    /// What she can choose instead, the soonest first. It does not depend on what was asked.
+    pub arrivals: Vec<Arrival>,
+    /// What a later arrival than this one saves, or nothing.
+    pub saves: String,
 }
 
 impl Default for Passage {
@@ -88,7 +99,11 @@ impl Passage {
             crew_days: None,
             stores: None,
             real_secs: None,
+            arrives_utc: None,
+            hour_said_utc: None,
             duty: String::new(),
+            arrivals: Vec::new(),
+            saves: String::new(),
         }
     }
 
@@ -104,11 +119,16 @@ impl Passage {
     }
 
     fn of(frame: &Value) -> Passage {
+        let now_utc = frame["now_utc"].as_i64().unwrap_or(0);
+        let arrive = frame["params"]["arrive"].as_str().unwrap_or_default();
+        let by_the_clock = arrive.starts_with(|c: char| c.is_ascii_digit());
+        let hour_said_utc = by_the_clock.then_some(now_utc);
         let row = match frame.get("passage") {
             None => return Passage::waits("unknown"),
             Some(Value::Null) => {
                 return Passage {
                     tag: "[NO PASSAGE]".to_owned(),
+                    hour_said_utc,
                     ..Passage::waits(&words(frame, "refused_text").unwrap_or_default())
                 };
             }
@@ -136,15 +156,22 @@ impl Passage {
             )
         };
         let fits = &row["throttle_that_fits"];
-        // The line with which `+ship/undock` refuses for want of fuel names the throttle too.
-        let advice = fits["throttle_permille"].as_i64();
-        let advice = advice.filter(|_| !reason.contains("Throttle:"));
-        let advice = advice.map_or_else(String::new, |throttle| {
+        let arrivals = Arrival::list(row, rate);
+        let is_short = tank_short.max(stores_short).is_some_and(|short| short > 0);
+        // The line with which `+ship/undock` refuses for want of fuel says what fits too.
+        let is_said = |line: &str| line.starts_with("Arrival:") || line.starts_with("Throttle:");
+        let advice = if reason.lines().any(is_said) {
+            String::new()
+        } else if let Some(throttle) = fits["throttle_permille"].as_i64() {
             format!(
                 "At throttle {throttle} what is aboard is enough: {} t of fuel and {} d of provisions.",
                 fits["burn_t"], fits["crew_days"]
             )
-        });
+        } else {
+            let fits = is_short.then(|| Arrival::fits_words(&arrivals, now_utc));
+            fits.flatten().unwrap_or_default()
+        };
+        let real_secs = ic_secs.map(|secs| secs / rate);
         Passage {
             tag: tag_of(can_depart, tank_short, stores_short),
             supplies,
@@ -161,8 +188,14 @@ impl Passage {
             tank,
             crew_days: number("crew_days"),
             stores,
-            real_secs: ic_secs.map(|secs| secs / rate),
+            real_secs,
+            arrives_utc: real_secs
+                .filter(|_| by_the_clock)
+                .map(|secs| now_utc.saturating_add(secs)),
+            hour_said_utc,
             duty: words(row, "duty_estimate_text").unwrap_or_default(),
+            saves: saves_words(&arrivals, ic_secs, number("burn_t"), rate),
+            arrivals,
         }
     }
 
@@ -175,19 +208,16 @@ impl Passage {
         let Some(secs) = self.real_secs.filter(|_| !self.name.is_empty()) else {
             return String::new();
         };
-        let there = now_utc.saturating_add(secs);
-        let days = there
-            .div_euclid(86_400)
-            .saturating_sub(now_utc.div_euclid(86_400));
-        let day = match days {
-            ..=0 => "today".to_owned(),
-            1 => "tomorrow".to_owned(),
-            days => format!("in {days} days"),
-        };
+        // The figures for an hour of the clock are those of a ship that leaves now.
+        if self.arrives_utc.is_some() && (has_hour || !at_once) {
+            return String::new();
+        }
         let there = if has_hour || !at_once {
             String::new()
         } else {
-            format!(", there about {} UTC {day}", hhmm(there))
+            let there = self.arrives_utc.unwrap_or(now_utc.saturating_add(secs));
+            let (there, day) = there_words(now_utc, there);
+            format!(", there about {there} {day}")
         };
         let takes = |need: Option<i64>, have: Option<i64>, what: &str| {
             Some(format!("{} of {} {what}", need?, have?))
@@ -238,6 +268,19 @@ impl Passage {
             .collect::<Vec<_>>()
             .join(", ")
     }
+}
+
+/// `07:10 UTC` and `tomorrow`, of the second `there`.
+fn there_words(now_utc: i64, there: i64) -> (String, String) {
+    let days = there
+        .div_euclid(86_400)
+        .saturating_sub(now_utc.div_euclid(86_400));
+    let day = match days {
+        ..=0 => "today".to_owned(),
+        1 => "tomorrow".to_owned(),
+        days => format!("in {days} days"),
+    };
+    (format!("{} UTC", hhmm(there)), day)
 }
 
 /// What a card says of a departure: the verdict, what the voyage takes with what is short, and why she cannot
@@ -299,10 +342,15 @@ pub fn departure_style(line: &str) -> Style {
     Style::new().fg(color).add_modifier(Modifier::BOLD)
 }
 
+/// The port, and what `arrive=` takes.
+pub type Aim = (String, String);
+
 /// The passages that the screen reads, and the ports that she can clear for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Passages {
     to: BTreeMap<String, Passage>,
+    /// The one with an arrival that the player chose.
+    aimed: Option<(Aim, Passage)>,
     /// None while nobody has said.
     pub ports: Option<Vec<Destination>>,
 }
@@ -310,11 +358,12 @@ pub struct Passages {
 impl Passages {
     /// The requests for the voyages to these ports, and for the list of ports when a window shows it.
     #[must_use]
-    pub fn shows(ports: &[String], list: bool) -> Vec<PortSections> {
+    pub fn shows(ports: &[String], aim: Option<&Aim>, list: bool) -> Vec<PortSections> {
         let list = list.then(Params::new);
-        let ports = ports.iter().take(MOST_SHOWN).map(|port| params(port));
+        let ports = ports.iter().take(MOST_SHOWN).map(|port| params(port, ""));
         list.into_iter()
             .chain(ports)
+            .chain(aim.map(|(port, arrive)| params(port, arrive)))
             .map(|params| PortSections {
                 params,
                 ..PortSections::new(PASSAGE_FEED, PASSAGE)
@@ -323,18 +372,29 @@ impl Passages {
     }
 
     #[must_use]
-    pub fn read(feeds: &PortFeedStore, ports: &[String]) -> Passages {
+    pub fn read(feeds: &PortFeedStore, ports: &[String], aim: Option<Aim>) -> Passages {
         let view = |params: &Params| feeds.view(PASSAGE_FEED, PASSAGE[0], params);
         let to = ports.iter().take(MOST_SHOWN);
-        let to = to.map(|port| (port.clone(), Passage::read(view(&params(port)))));
+        let to = to.map(|port| (port.clone(), Passage::read(view(&params(port, "")))));
+        let aimed = aim.map(|aim| {
+            let passage = Passage::read(view(&params(&aim.0, &aim.1)));
+            (aim, passage)
+        });
         let list = match view(&Params::new()) {
             SectionView::Data(section) => section.frame()["destinations"].as_array(),
             _ => None,
         };
         Passages {
             to: to.collect(),
+            aimed,
             ports: list.map(|rows| rows.iter().map(destination).collect()),
         }
+    }
+
+    /// When the server answered for the hour that the player wrote.
+    #[must_use]
+    pub fn hour_said_utc(&self) -> Option<i64> {
+        self.aimed.as_ref()?.1.hour_said_utc
     }
 
     /// Unknown, without a reason, for a port that nobody asks about.
@@ -343,10 +403,26 @@ impl Passages {
         let held = self.to.get(port).cloned();
         held.unwrap_or_else(|| Passage::waits(""))
     }
+
+    /// The one that is there at `arrive`, or the soonest without it.
+    #[must_use]
+    pub fn at(&self, port: &str, arrive: &str) -> Passage {
+        if arrive.is_empty() {
+            return self.to(port);
+        }
+        let held = self.aimed.as_ref();
+        let held = held.filter(|((to, at), _)| to == port && at == arrive);
+        held.map_or_else(Passage::default, |(_, passage)| passage.clone())
+    }
 }
 
-fn params(port: &str) -> Params {
-    Params::from_iter([("to".to_owned(), json!(port))])
+/// `arrive` is nothing for the soonest arrival.
+fn params(port: &str, arrive: &str) -> Params {
+    let named = [("to", port), ("arrive", arrive)].into_iter();
+    let named = named.filter(|(_, value)| !value.is_empty());
+    named
+        .map(|(key, value)| (key.to_owned(), json!(value)))
+        .collect()
 }
 
 fn destination(row: &Value) -> Destination {
@@ -393,13 +469,18 @@ fn time_words(secs: i64, rate: i64) -> String {
         (secs + 4_320) / 86_400,
         (secs + 4_320) % 86_400 / 8_640
     );
-    let minutes = ((secs + 30 * rate) / (60 * rate)).max(1);
-    let real = match (minutes / 60, minutes % 60) {
-        (0, minutes) => format!("~{minutes}m real"),
-        (hours, 0) => format!("~{hours}h real"),
-        (hours, minutes) => format!("~{hours}h {minutes:02}m real"),
-    };
-    format!("{days}, {real}")
+    format!("{days}, ~{} real", real_time(secs, rate))
+}
+
+/// `4h 01m`: seconds of the game's clock at this rate, by the player's own.
+#[must_use]
+pub fn real_time(ic_secs: i64, rate: i64) -> String {
+    let minutes = ((ic_secs + 30 * rate) / (60 * rate)).max(1);
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes}m"),
+        (hours, 0) => format!("{hours}h"),
+        (hours, minutes) => format!("{hours}h {minutes:02}m"),
+    }
 }
 
 #[cfg(test)]

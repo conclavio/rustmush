@@ -405,6 +405,10 @@ cockpit picture are in `help cockpit`, and those of a ship's bridge in `help spa
                          with a second press.
   r                      Whether Enter plots or puts it on the plan.
   u                      Undock for the port, with a second press.
+  a                      The next arrival: the soonest, or a later one that
+                         burns less, as she coasts on the way.
+  h                      Write the hour when she is to be there, as HH:MM in UTC.
+                         Enter takes it, and Esc stops.
   p, P                   Pause the plan, or resume it with a second press.
   x                      Clear the plan.
   w                      Fill the tank and the stores.

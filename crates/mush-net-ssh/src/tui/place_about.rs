@@ -55,7 +55,7 @@ impl Places {
         if self.0.is_empty() {
             String::new()
         } else {
-            format!(" ({keys}: what each place is, and why to go)")
+            format!(" ({keys}: what each place is)")
         }
     }
 

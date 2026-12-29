@@ -396,6 +396,69 @@ pub struct VoyageTransitState {
     pub progress_permille: u32,
     /// Her clearance is filed and the passage cannot begin. `None` when the server did not say.
     pub is_held: Option<bool>,
+    /// The whole passage in order, all legs together. Empty when she flies no plan of her own.
+    pub phases: Vec<FlightPhase>,
+}
+
+/// A part of a passage: `burn`, `coast` or `brake`, until so long after the departure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlightPhase {
+    kind: String,
+    until_ic_secs: i64,
+}
+
+impl FlightPhase {
+    #[must_use]
+    pub fn list(phases: &Value) -> Vec<FlightPhase> {
+        let rows = phases.as_array().into_iter().flatten();
+        let read = |row: &Value| {
+            let kind = row["kind"].as_str()?;
+            Some(FlightPhase {
+                kind: ["burn", "coast", "brake"]
+                    .contains(&kind)
+                    .then(|| kind.to_owned())?,
+                until_ic_secs: row["until_ic_secs"].as_i64()?,
+            })
+        };
+        rows.filter_map(read).collect()
+    }
+}
+
+/// Where each phase but the last ends, in thousandths of the passage.
+#[must_use]
+pub fn phase_ends(phases: &[FlightPhase]) -> Vec<i64> {
+    let Some((last, before)) = phases.split_last() else {
+        return Vec::new();
+    };
+    let ends = before.iter().map(|phase| phase.until_ic_secs);
+    ends.map(|end| end.saturating_mul(1_000) / last.until_ic_secs.max(1))
+        .collect()
+}
+
+/// What she does now and what comes next, or `None` when nobody sent her phases. `fixtures/passage.json` has the same
+/// words for all three clients.
+#[must_use]
+pub fn flight_words(phases: &[FlightPhase], progress_permille: u32, rate: i64) -> Option<String> {
+    let last = phases.last()?;
+    let at = i64::from(progress_permille).saturating_mul(last.until_ic_secs);
+    let left = |phase: &FlightPhase| phase.until_ic_secs.saturating_mul(1_000) - at;
+    let index = phases.iter().position(|phase| left(phase) > 0);
+    let index = index.unwrap_or(phases.len() - 1);
+    let phase = &phases[index];
+    let minutes = (left(phase) / (60_000 * rate)).max(1);
+    let time = match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes}m"),
+        (hours, minutes) => format!("{hours}h {minutes:02}m"),
+    };
+    let coasts_next = phases
+        .get(index + 1)
+        .is_some_and(|next| next.kind == "coast");
+    Some(match phase.kind.as_str() {
+        "brake" => "Brake".to_owned(),
+        "coast" => format!("Coast, brakes in {time}"),
+        _ if coasts_next => format!("Burn, drive off in {time}"),
+        _ => format!("Burn, turns in {time}"),
+    })
 }
 
 impl VoyageTransitState {
@@ -432,6 +495,7 @@ impl VoyageTransitState {
                 .and_then(|n| u32::try_from(n.min(1_000)).ok())
                 .unwrap_or(0),
             is_held: obj.get("is_held").and_then(Value::as_bool),
+            phases: FlightPhase::list(&v["phases"]),
         })
     }
 
@@ -442,7 +506,7 @@ impl VoyageTransitState {
     }
 }
 
-/// The phase of the burn at this much of a passage.
+/// The phase of the burn at this much of a passage, when the feed has none.
 #[must_use]
 pub fn burn_phase_label(progress_permille: u32) -> &'static str {
     if progress_permille < 480 {
@@ -546,18 +610,63 @@ pub struct ArbitrageOpportunity {
     pub spread_minor: i64,
     pub spread_pct: i64,
     pub avail_qty: i64,
+    /// Over the cost, before fuel.
     pub est_profit_minor: i64,
+    /// How long a full hold flies there, by the clock of the game. None is unknown.
+    pub flight_ic_secs: Option<i64>,
 }
 
-/// Rank top profitable buy-here -> sell-remote trade routes from daily bulletins (Wave G).
+/// How long a ship with a full hold flies to each port, from the solar chart of one port.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FullHoldFlights {
+    /// The name of the port that the chart is of.
+    from: String,
+    /// By the venue word of the port, in seconds of the game's clock.
+    ic_secs: HashMap<String, i64>,
+}
+
+impl FullHoldFlights {
+    #[must_use]
+    pub fn read(frame: &Value) -> Self {
+        let chart = &frame["chart"];
+        let routes = chart["routes"].as_array().into_iter().flatten();
+        let to = |route: &Value| {
+            let venue = route["venue"].as_str()?.to_ascii_lowercase();
+            Some((venue, route["full"]["total_s"].as_i64()?))
+        };
+        Self {
+            from: chart["vantage"]["port"]
+                .as_str()
+                .map(sanitize)
+                .unwrap_or_default(),
+            ic_secs: routes.filter_map(to).collect(),
+        }
+    }
+
+    /// None when the chart is of another port, or has no such passage.
+    #[must_use]
+    pub fn between(&self, from_name: &str, to_venue: &str) -> Option<i64> {
+        let to = self.ic_secs.get(&to_venue.to_ascii_lowercase());
+        to.copied().filter(|_| self.from == from_name)
+    }
+}
+
+/// The nearest first, and an unknown time last.
+fn by_flight(flight: Option<i64>) -> (bool, Option<i64>) {
+    (flight.is_none(), flight)
+}
+
+/// The profitable buy-here -> sell-remote routes of the daily bulletins (Wave G), for the `limit` goods with the best
+/// price. The buyers of a good stand together, the nearest first: which one is worth the way is the captain's to say.
 #[must_use]
 pub fn compute_arbitrage_opportunities(
     bulletins: &MarketBulletinState,
     current_venue: Option<&str>,
     credits_minor: i64,
+    flights: &FullHoldFlights,
     limit: usize,
 ) -> Vec<ArbitrageOpportunity> {
-    let mut opps = Vec::new();
+    let mut goods: Vec<Vec<ArbitrageOpportunity>> = Vec::new();
     for (good, quotes) in &bulletins.by_good {
         // B-64: exclude Part/Kit goods that `+ship/order` refuses.
         if !is_standing_orderable_good(good) {
@@ -586,46 +695,54 @@ pub fn compute_arbitrage_opportunities(
             let bid = q.best_bid_minor.unwrap_or(0);
             bid.saturating_sub(buy_minor).saturating_mul(afford)
         };
-        // Review 53a B-041: by what the load earns, so that one high bid for a unit or two never
-        // hides the port that takes the rest.
-        let best_sell = quotes
-            .iter()
-            .filter(|q| {
-                !q.venue.eq_ignore_ascii_case(&buy_q.venue)
-                    && q.best_bid_minor.is_some_and(|b| b > buy_minor)
-                    && q.bid_qty > 0
-            })
-            .max_by_key(|q| (est_profit(q), q.best_bid_minor));
-        let Some(sell_q) = best_sell else {
-            continue;
+        let sells = |q: &&BulletinQuoteRow| {
+            !q.venue.eq_ignore_ascii_case(&buy_q.venue)
+                && q.best_bid_minor.is_some_and(|b| b > buy_minor)
+                && q.bid_qty > 0
         };
-        let Some(sell_minor) = sell_q.best_bid_minor else {
-            continue;
+        let row = |sell_q: &BulletinQuoteRow| {
+            let sell_minor = sell_q.best_bid_minor.unwrap_or(0);
+            let spread_minor = sell_minor.saturating_sub(buy_minor);
+            ArbitrageOpportunity {
+                good: good.clone(),
+                buy_port_id: buy_q.port_id.clone(),
+                buy_port_name: buy_q.port_name.clone(),
+                buy_minor,
+                sell_port_id: sell_q.port_id.clone(),
+                sell_port_name: sell_q.port_name.clone(),
+                sell_minor,
+                spread_minor,
+                spread_pct: (spread_minor.saturating_mul(100)) / buy_minor.max(1),
+                avail_qty: avail_at(sell_q),
+                est_profit_minor: est_profit(sell_q),
+                flight_ic_secs: flights.between(&buy_q.port_name, &sell_q.venue),
+            }
         };
-        let spread_minor = sell_minor.saturating_sub(buy_minor);
-        let spread_pct = (spread_minor.saturating_mul(100)) / buy_minor.max(1);
-        opps.push(ArbitrageOpportunity {
-            good: good.clone(),
-            buy_port_id: buy_q.port_id.clone(),
-            buy_port_name: buy_q.port_name.clone(),
-            buy_minor,
-            sell_port_id: sell_q.port_id.clone(),
-            sell_port_name: sell_q.port_name.clone(),
-            sell_minor,
-            spread_minor,
-            spread_pct,
-            avail_qty: avail_at(sell_q),
-            est_profit_minor: est_profit(sell_q),
+        let mut rows: Vec<_> = quotes.iter().filter(sells).map(row).collect();
+        rows.sort_by(|a, b| {
+            by_flight(a.flight_ic_secs)
+                .cmp(&by_flight(b.flight_ic_secs))
+                .then_with(|| b.est_profit_minor.cmp(&a.est_profit_minor))
+                .then_with(|| a.sell_port_id.cmp(&b.sell_port_id))
         });
+        if !rows.is_empty() {
+            goods.push(rows);
+        }
     }
-    opps.sort_by(|a, b| {
-        b.spread_minor
-            .cmp(&a.spread_minor)
-            .then_with(|| b.est_profit_minor.cmp(&a.est_profit_minor))
-            .then_with(|| a.good.cmp(&b.good))
+    // Review 53a B-041: a good goes by what its load earns, so that one high bid for a unit or two never puts it first.
+    let price = |rows: &[ArbitrageOpportunity]| {
+        let earns = rows
+            .iter()
+            .map(|row| (row.est_profit_minor, row.spread_minor));
+        earns.max().map(|(est, spread)| (spread, est))
+    };
+    goods.sort_by(|a, b| {
+        price(b)
+            .cmp(&price(a))
+            .then_with(|| a[0].good.cmp(&b[0].good))
     });
-    opps.truncate(limit);
-    opps
+    goods.truncate(limit);
+    goods.into_iter().flatten().collect()
 }
 
 /// Estimate total payout of currently stowed cargo at `dest_port` (Wave L / LV).
@@ -662,51 +779,51 @@ pub fn estimate_hold_payout_at_port(
     matched.then_some(total)
 }
 
-/// Multi-port ore payout comparison across daily bulletins (Wave LV).
-/// Returns `(best_port_id, best_port_name, best_payout_minor, runner_up_delta_minor)`.
+/// What the ore aboard brings at a port.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrePayout {
+    pub port_name: String,
+    pub minor: i64,
+    /// How long a full hold flies there from `from_name`, by the clock of the game. None is unknown.
+    pub flight_ic_secs: Option<i64>,
+}
+
+/// The ports that buy the ore aboard, by the daily bulletins (Wave LV), the nearest first.
 #[must_use]
-pub fn best_ore_payout_port(
+pub fn ore_payouts(
     hold_items: &[StowageItemDetail],
     bulletins: &MarketBulletinState,
-) -> Option<(String, String, i64, i64)> {
-    let ore_items: Vec<&StowageItemDetail> = hold_items
+    from_name: &str,
+    flights: &FullHoldFlights,
+) -> Vec<OrePayout> {
+    let ore = hold_items
         .iter()
-        .filter(|i| is_ore_good(&i.good, &i.stowage))
-        .collect();
-    if ore_items.is_empty() {
-        return None;
-    }
-    let mut by_port: HashMap<String, (String, i64)> = HashMap::new();
-    for item in ore_items {
+        .filter(|i| is_ore_good(&i.good, &i.stowage));
+    let mut by_port: HashMap<String, OrePayout> = HashMap::new();
+    for item in ore {
         for q in bulletins.quotes_for(&item.good) {
-            if let Some(bid) = q.best_bid_minor
-                && bid > 0
-                && q.bid_qty > 0
-            {
-                // B-80: cap sellable ore by the port's available bid depth.
-                let sellable = item.qty.max(0).min(q.bid_qty);
-                if sellable > 0 {
-                    let entry = by_port
-                        .entry(q.port_id.clone())
-                        .or_insert_with(|| (q.port_name.clone(), 0));
-                    entry.1 = entry.1.saturating_add(bid.saturating_mul(sellable));
-                }
+            // B-80: cap sellable ore by the port's available bid depth.
+            let sellable = item.qty.max(0).min(q.bid_qty);
+            let pays = q.best_bid_minor.unwrap_or(0).saturating_mul(sellable);
+            if pays > 0 {
+                let port = by_port
+                    .entry(q.port_id.clone())
+                    .or_insert_with(|| OrePayout {
+                        port_name: q.port_name.clone(),
+                        minor: 0,
+                        flight_ic_secs: flights.between(from_name, &q.venue),
+                    });
+                port.minor = port.minor.saturating_add(pays);
             }
         }
     }
-    let mut ranked: Vec<(String, String, i64)> = by_port
-        .into_iter()
-        .map(|(pid, (pname, total))| (pid, pname, total))
-        .collect();
-    ranked.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
-    let (best_id, best_name, best_val) = ranked.first()?.clone();
-    let runner_up = ranked.get(1).map_or(0, |r| r.2);
-    Some((
-        best_id,
-        best_name,
-        best_val,
-        best_val.saturating_sub(runner_up),
-    ))
+    let mut ports: Vec<OrePayout> = by_port.into_values().collect();
+    ports.sort_by(|a, b| {
+        by_flight(a.flight_ic_secs)
+            .cmp(&by_flight(b.flight_ic_secs))
+            .then_with(|| a.port_name.cmp(&b.port_name))
+    });
+    ports
 }
 
 /// Format an `@inv/move` command for Hold <-> Locker transfer (Wave H).
@@ -1032,7 +1149,8 @@ mod tests {
         }))
         .expect("bulletins");
 
-        let opps = compute_arbitrage_opportunities(&bulletins, Some("ceres"), 180_000, 5);
+        let far = FullHoldFlights::default();
+        let opps = compute_arbitrage_opportunities(&bulletins, Some("ceres"), 180_000, &far, 5);
         assert_eq!(opps.len(), 1);
         assert_eq!(opps[0].good, "metals");
         assert_eq!(opps[0].sell_port_id, "stickney");
@@ -1055,10 +1173,92 @@ mod tests {
             qty: 10,
             ..Default::default()
         }];
-        let best = best_ore_payout_port(&ore, &bulletins).expect("best ore port");
-        assert_eq!(best.0, "stickney");
-        assert_eq!(best.2, 55_000);
-        assert_eq!(best.3, 15_000);
+        // The nearest stands first, whatever it pays, and a port that is not on the chart last.
+        let ports = |chart: &Value| {
+            let flights = FullHoldFlights::read(chart);
+            let ports = ore_payouts(&ore, &bulletins, "Ahuna Flank", &flights);
+            let ports = ports.into_iter();
+            ports
+                .map(|port| (port.port_name, port.minor, port.flight_ic_secs))
+                .collect::<Vec<_>>()
+        };
+        let route = |venue: &str, secs: i64| json!({ "venue": venue, "full": { "total_s": secs }, "loaded": { "total_s": 1 } });
+        let chart = |from: &str, routes: Value| json!({ "chart": { "vantage": { "port": from }, "routes": routes } });
+        let (ceres, stickney) = (
+            ("Ceres Freeport".to_owned(), 40_000),
+            ("Stickney Yards".to_owned(), 55_000),
+        );
+        let near = json!([route("ceres", 3_600), route("stickney", 400_000)]);
+        assert_eq!(
+            ports(&chart("Ahuna Flank", near.clone())),
+            [
+                (ceres.0.clone(), ceres.1, Some(3_600)),
+                (stickney.0.clone(), stickney.1, Some(400_000)),
+            ]
+        );
+        let one = ports(&chart("Ahuna Flank", json!([route("stickney", 400_000)])));
+        assert_eq!((&one[0].0, one[1].2), (&stickney.0, None));
+        // The chart of another port says nothing here.
+        let other = ports(&chart("Aitken Highport", near));
+        assert!(other.iter().all(|port| port.2.is_none()), "{other:?}");
+    }
+
+    /// A limit counts goods, and the buyers of one stand together, the nearest first.
+    #[test]
+    fn each_good_has_a_row_for_every_port_that_buys_it() {
+        let bid = |venue: &str, minor: i64| json!({ "venue": venue, "port_id": venue, "port_name": venue, "best_bid_minor": minor, "best_bid_qty": 10 });
+        let ask = json!({ "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_ask_minor": 100, "best_ask_qty": 10, "is_current_port": true });
+        let bulletins = MarketBulletinState::decode(&json!({ "by_good": {
+            "metals": [ask, bid("titan", 900), bid("luna", 300), bid("stickney", 200), bid("deimos", 90)],
+            "structural_alloys": [ask, bid("titan", 400), bid("luna", 500)],
+            "volatiles": [ask, bid("luna", 110)],
+        } }))
+        .expect("bulletins");
+        let flights = FullHoldFlights::read(&json!({ "chart": {
+            "vantage": { "port": "Ceres Freeport" },
+            "routes": [
+                { "venue": "luna", "full": { "total_s": 396_450 } },
+                { "venue": "stickney", "full": { "total_s": 200_000 } },
+                { "venue": "titan", "full": null },
+            ],
+        } }));
+        let opps = compute_arbitrage_opportunities(&bulletins, Some("ceres"), 0, &flights, 2);
+        let rows: Vec<_> = opps
+            .iter()
+            .map(|opp| {
+                (
+                    opp.good.as_str(),
+                    opp.sell_port_id.as_str(),
+                    opp.flight_ic_secs,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("metals", "stickney", Some(200_000)),
+                ("metals", "luna", Some(396_450)),
+                ("metals", "titan", None),
+                ("structural_alloys", "luna", Some(396_450)),
+                ("structural_alloys", "titan", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_part_of_a_flight_has_the_words_that_every_client_says() {
+        let cases = crate::tui::passage::tests::shared("flights");
+        assert!(cases.len() > 7);
+        for case in cases {
+            let phases = case["phases"].as_array().into_iter().flatten();
+            let phases: Vec<_> = phases
+                .map(|phase| json!({ "kind": phase[0], "until_ic_secs": phase[1] }))
+                .collect();
+            let permille = case["progress_permille"].as_u64().expect("a number");
+            let phases = FlightPhase::list(&json!(phases));
+            let said = flight_words(&phases, u32::try_from(permille).expect("a number"), 24);
+            assert_eq!(json!(said), case["words"], "{}", case["name"]);
+        }
     }
 
     /// Review 53a B-041: one unit at 1 credit beside 7,000 at 450 prices one unit, not the stock.
@@ -1073,7 +1273,8 @@ mod tests {
             }
         }))
         .expect("bulletins");
-        let opps = compute_arbitrage_opportunities(&bulletins, Some("ceres"), 10_000_000, 5);
+        let far = FullHoldFlights::default();
+        let opps = compute_arbitrage_opportunities(&bulletins, Some("ceres"), 10_000_000, &far, 5);
         assert_eq!((opps[0].avail_qty, opps[0].est_profit_minor), (1, 51_900));
         let hold = [StowageItemDetail {
             good: "structural_alloys".into(),
@@ -1099,7 +1300,9 @@ mod tests {
             }
         }))
         .expect("bulletins");
-        let opps = compute_arbitrage_opportunities(&bulletins, Some("ceres"), 4_500_000, 5);
+        let far = FullHoldFlights::default();
+        let opps = compute_arbitrage_opportunities(&bulletins, Some("ceres"), 4_500_000, &far, 5);
+        assert_eq!(opps.len(), 2);
         assert_eq!(opps[0].sell_port_id, "titan");
         assert_eq!(
             (opps[0].avail_qty, opps[0].est_profit_minor),
@@ -1189,7 +1392,7 @@ mod tests {
             assert_eq!(is_standing_orderable_good(id), !sold_as_itself, "{id}");
         }
 
-        // B-80: estimate_hold_payout_at_port and best_ore_payout_port cap by bid_qty
+        // B-80: estimate_hold_payout_at_port and ore_payouts cap by bid_qty
         let bulletins = MarketBulletinState::decode(&json!({
             "by_good": {
                 "tacsim.part.core.line": [
@@ -1203,7 +1406,14 @@ mod tests {
         }))
         .expect("bulletins");
         assert!(
-            compute_arbitrage_opportunities(&bulletins, Some("ceres"), 100_000, 5).is_empty(),
+            compute_arbitrage_opportunities(
+                &bulletins,
+                Some("ceres"),
+                100_000,
+                &FullHoldFlights::default(),
+                5
+            )
+            .is_empty(),
             "a part must not appear in arbitrage standing-order opportunities"
         );
         let hold = vec![StowageItemDetail {
@@ -1216,8 +1426,8 @@ mod tests {
             estimate_hold_payout_at_port(&hold, &bulletins, "stickney"),
             Some(50_000)
         );
-        let best = best_ore_payout_port(&hold, &bulletins).expect("best ore");
-        assert_eq!(best.2, 50_000);
+        let ports = ore_payouts(&hold, &bulletins, "", &FullHoldFlights::default());
+        assert_eq!(ports[0].minor, 50_000);
     }
 
     /// B-369: with only fair readings the hint names the nearest, which comes first.
