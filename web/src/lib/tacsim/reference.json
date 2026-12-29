@@ -1586,7 +1586,7 @@
       "reference_minor": 200000,
       "rounds_per_unit": null,
       "stowage": "stow.ore",
-      "unit": "case",
+      "unit": "each",
       "volume_l": 40
     },
     "ice_opal_ore": {
@@ -1807,7 +1807,7 @@
       "reference_minor": 50000,
       "rounds_per_unit": null,
       "stowage": "stow.ore",
-      "unit": "case",
+      "unit": "each",
       "volume_l": 40
     },
     "sky_silver_ore": {
@@ -1885,7 +1885,7 @@
       "reference_minor": 250000,
       "rounds_per_unit": null,
       "stowage": "stow.ore",
-      "unit": "case",
+      "unit": "each",
       "volume_l": 40
     },
     "strategic_ore": {
@@ -1924,7 +1924,7 @@
       "reference_minor": 30000,
       "rounds_per_unit": null,
       "stowage": "stow.ore",
-      "unit": "case",
+      "unit": "each",
       "volume_l": 40
     },
     "tacsim.part.core.command": {

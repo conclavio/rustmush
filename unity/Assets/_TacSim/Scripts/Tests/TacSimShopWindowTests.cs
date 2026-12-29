@@ -219,7 +219,7 @@ namespace TacSim.Tests
             Asks(TacSimShops.OpenWholePort);
             StringAssert.Contains("10 cases star iron", Named("ExchangeSellCargoBanner").GetComponentInChildren<Text>().text.ToLowerInvariant());
             Assert.IsTrue(Buttons.Select(Label).Any(label => label.StartsWith("SELL 10 cases (+")), string.Join("|", Buttons.Select(Label)));
-            Assert.AreEqual("1 case|2 boxes|1 crew-day|0 crew-days|51 t", string.Join("|", TacSimFeedWords.Amount(1, "case"), TacSimFeedWords.Amount(2, "box"),
+            Assert.AreEqual("3|300.00cr each|70.00cr/t|1 case|2 boxes|1 crew-day|0 crew-days|51 t", string.Join("|", TacSimFeedWords.Amount(3, "each"), TacSimFeedWords.Rate("300.00cr", "each"), TacSimFeedWords.Rate("70.00cr", "t"), TacSimFeedWords.Amount(1, "case"), TacSimFeedWords.Amount(2, "box"),
                 TacSimFeedWords.Amount(1, "crew_day"), TacSimFeedWords.Amount(0, "crew_day"), TacSimFeedWords.Amount(51, "t")));
         }
 

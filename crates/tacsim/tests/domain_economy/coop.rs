@@ -3006,13 +3006,13 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
             .expect("port.trade reply panel")
     };
     // The sample is a page of the board as the clients' own tests know it, without the bids for the
-    // goods of the lode test: those are counted in cases, and they alone would fill the page.
+    // goods of the lode test: those are counted in cases, or are finds, and they alone would fill the page.
     let goods = store(&rig.tw).goods().expect("the goods table").clone();
     let in_cases = |good: &str| {
         goods
             .goods
             .iter()
-            .any(|row| row.id.as_str() == good && row.ledger_unit == "case")
+            .any(|row| row.id.as_str() == good && (row.ledger_unit == "case" || row.is_find))
     };
     let cases: Vec<_> = ceres_map(&rig.tw)
         .vendors
@@ -3021,7 +3021,7 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
         .filter(|(good, _)| {
             goods
                 .good(good)
-                .is_some_and(|good| good.ledger_unit == "case")
+                .is_some_and(|good| good.ledger_unit == "case" || good.is_find)
         })
         .map(|(_, bid)| mush_market::ListingId(bid.listing))
         .collect();

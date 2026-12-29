@@ -3167,6 +3167,7 @@ fn ic2_the_goods_table_is_pinned() {
     let rows: Vec<Row<'_>> = table
         .goods
         .iter()
+        .filter(|good| good.ledger_unit != "case" && !good.is_find)
         .map(|good| {
             (
                 good.id.as_str(),
@@ -3181,7 +3182,6 @@ fn ic2_the_goods_table_is_pinned() {
                 good.reference_major,
             )
         })
-        .filter(|row| row.4 != "case")
         .collect();
     assert_eq!(
         rows,
@@ -3847,13 +3847,14 @@ fn ic2_the_goods_table_is_pinned() {
          hull kits, doc 48 unit PL.3's three space munitions, doc 53 unit CL.13b's decoy \
          canister and doc 48 unit PL.2b's relay blank, in its order"
     );
-    // The lode test's 18 minerals and four finds, all of them cases of 100 kg that stow as ore: id,
+    // The lode test's 18 minerals, in cases, and four finds, all of 100 kg that stow as ore: id,
     // label, family, litres, credits, and whether it is a prize or a find.
     let cases: Vec<_> = table
         .goods
         .iter()
-        .filter(|good| good.ledger_unit == "case")
+        .filter(|good| good.ledger_unit == "case" || good.is_find)
         .map(|good| {
+            assert_eq!(good.ledger_unit == "each", good.is_find, "{}", good.id);
             assert_eq!(
                 (good.class, good.stowage.as_str(), good.mass_kg_per_unit()),
                 (GoodClass::Trade, "stow.ore", Some(100)),

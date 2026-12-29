@@ -350,7 +350,7 @@ namespace TacSim.UI
         }
 
         private static string SellsHere(HoldCargoLot lot, string unit) =>
-            $"<color=#FFCC66>Sells here: {MushProtocol.EscapeUnityRichText(lot.BidHere.UnitPriceText)}/{MushProtocol.EscapeUnityRichText(unit)}</color>";
+            $"<color=#FFCC66>Sells here: {MushProtocol.EscapeUnityRichText(TacSimFeedWords.Rate(lot.BidHere.UnitPriceText, unit))}</color>";
 
         public void SetLockerSearchQuery(string query)
         {

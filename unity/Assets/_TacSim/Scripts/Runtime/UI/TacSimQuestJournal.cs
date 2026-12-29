@@ -136,7 +136,7 @@ namespace TacSim.UI
             if (sale == null) return line;
             string its = TacSimFeedWords.UnitWord(sale.Unit);
             // `metal ore, run-of-mine` is metal ore.
-            return $"{line} Sell {TacSimFeedWords.Amount(Mathf.Min(sale.SellableQuantity, sale.BidHere.Quantity), sale.Unit)} of {sale.Label.Split(',')[0]} here first ({sale.BidHere.UnitPriceText}/{its}).";
+            return $"{line} Sell {TacSimFeedWords.Amount(Mathf.Min(sale.SellableQuantity, sale.BidHere.Quantity), sale.Unit)} of {sale.Label.Split(',')[0]} here first ({TacSimFeedWords.Rate(sale.BidHere.UnitPriceText, its)}).";
         }
 
         public string FormatVenueHint()

@@ -42,9 +42,12 @@ fn unit_name(unit: &str) -> String {
     unit.replace('_', "-")
 }
 
-/// `51 t` or `117 crew-days`.
+/// `51 t` or `117 crew-days`; a good that is counted by itself is `3`.
 #[must_use]
 pub fn amount(qty: i64, unit: &str) -> String {
+    if unit == "each" {
+        return qty.to_string();
+    }
     let name = unit_name(unit);
     let ending = match name.as_str() {
         _ if qty == 1 => "",
@@ -70,10 +73,18 @@ fn short_by(minor: i64) -> String {
     }
 }
 
+/// `70.00cr/t` or `300.00cr each`.
+fn rate(price_text: &str, unit: &str) -> String {
+    match unit {
+        "each" => format!("{price_text} each"),
+        unit => format!("{price_text}/{}", unit_name(unit)),
+    }
+}
+
 /// `Sells here: 70.00cr/t`.
 #[must_use]
 pub fn sells_here(price_text: &str, unit: &str) -> String {
-    format!("Sells here: {price_text}/{}", unit_name(unit))
+    format!("Sells here: {}", rate(price_text, unit))
 }
 
 /// What a purchase takes, and what there is for it. `None` is what nobody has said, and that holds up nothing.
@@ -147,11 +158,8 @@ pub fn in_the_way(buy: &Purchase, hold: &[SoldHere<'_>]) -> Option<String> {
         // A good without the note behind its name: `metal ore` of `metal ore, run-of-mine`.
         let name = row.label.split(',').next().unwrap_or(row.label).trim();
         let sold = amount(row.qty.min(row.bid.qty), row.unit);
-        let unit = unit_name(row.unit);
-        format!(
-            "Sell {sold} of {name} here first ({}/{unit}).",
-            row.bid.price_text
-        )
+        let rate = rate(&row.bid.price_text, row.unit);
+        format!("Sell {sold} of {name} here first ({rate}).")
     }));
     Some(said.join(" "))
 }

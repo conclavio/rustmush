@@ -2614,7 +2614,11 @@ fn sm5_only_ceres_bids_ore() {
     let ceres = port_def("ceres_port");
     let goods = tacsim::definitions::goods::goods_table().expect("the goods table");
     let mut cases = 0;
-    for good in goods.goods.iter().filter(|good| good.ledger_unit == "case") {
+    for good in goods
+        .goods
+        .iter()
+        .filter(|good| good.ledger_unit == "case" || good.is_find)
+    {
         let bids: Vec<_> = ceres
             .vendors
             .iter()

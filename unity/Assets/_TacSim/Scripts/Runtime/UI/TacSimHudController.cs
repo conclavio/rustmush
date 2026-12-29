@@ -8775,7 +8775,7 @@ namespace TacSim.UI
                         else if (netMinor < 0)
                             pnlPart = $" <color=#FF8877>(-{Math.Abs(netMinor) / 100.0:0}cr)</color>";
                     }
-                    bidSuffix = $" · <color=#FFCC66>Sells here: {MushProtocol.EscapeUnityRichText(matchingBid.UnitPriceText)}/{MushProtocol.EscapeUnityRichText(unitWord)}</color>{pnlPart}";
+                    bidSuffix = $" · <color=#FFCC66>Sells here: {MushProtocol.EscapeUnityRichText(TacSimFeedWords.Rate(matchingBid.UnitPriceText, unitWord))}</color>{pnlPart}";
                 }
                 else if (!lot.IsSupply && _boundTradeState.TryGetBestBulletinBid(lot.GoodId, out var bestRemote, qty: lot.Quantity) &&
                          bestRemote.BestBidMinor.HasValue && bestRemote.BestBidMinor.Value > 0)
