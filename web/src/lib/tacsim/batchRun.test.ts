@@ -239,6 +239,38 @@ it("sells to the others first where a sale has to wait, and then waits for it", 
   );
 });
 
+it("sells the rest to a buyer that took only a part, and says what stays when it takes no more", () => {
+  sellsAll(ORE, ICE);
+  expect(sent()).toEqual(["+market/sell 5=all"]);
+  changes(["metal_ore", 25, 5], ICE);
+  expect(sent()).toEqual(["+market/sell 5=all"]);
+  changes(["metal_ore", 15, 0], ICE);
+  expect(sent()).toEqual(["+market/sell 7=all"]);
+  changes(["metal_ore", 15, 0]);
+  expect(end).toHaveBeenCalledOnce();
+  expect(said()).toContain(
+    "The sale of the hold is over. 3 of 4 went out. Not sold: the rest of metal_ore. Its bid takes no more of it.",
+  );
+});
+
+it("says what was left out when the window closes while the last sale is out", () => {
+  sellsAll(["carbon_ore", 5, 8], ORE, ICE);
+  changes(["metal_ore", 40, 0], ICE);
+  expect(sent()).toEqual(["+market/sell 8=all", "+market/sell 7=all"]);
+  server.app.tacsim.batch.stop("The window closed.");
+  expect(said()).toContain("The window closed. 2 of 3 went out. Not sold: metal_ore. Its bid takes no more of it.");
+});
+
+it("stops waiting for the server to take more when the server does not answer", () => {
+  sellsAll(["carbon_ore", 5, 8], ORE);
+  changes([...ORE, SOON]);
+  const view = vi.spyOn(server.app.portFeeds, "view").mockReturnValue({ state: "loading" });
+  pass(ROOM_MS + ASK_EVERY_MS);
+  view.mockRestore();
+  expect(end).toHaveBeenCalledOnce();
+  expect(said()).toContain("The game did not answer. 1 of 2 went out. Not sold: metal_ore. It did not go out.");
+});
+
 it("ends with the connection, and without a word with the character", () => {
   listings(1, 2);
   start("+market/withdraw 1", "+market/withdraw 2");

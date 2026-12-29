@@ -507,13 +507,13 @@ export function computeSellableCargoOffers(
   const cargoLines = stowage.cargoLines ?? [];
   if (bids.length === 0 || cargoLines.length === 0) return [];
 
-  // `best` is the bid that the server names for the good.
+  // `best` is the bid that the server names for the good. Null in the line is none.
   const heldBySlug = new Map<string, { qty: number; sellable: number; unit: string; best: number | undefined }>();
   for (const line of cargoLines) {
     const qty = Math.floor(line.qty);
     if (!Number.isFinite(qty) || qty <= 0) continue;
     const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
-    if (!slug || slug === "propellant" || slug === "provisions") continue;
+    if (!slug || slug === "propellant" || slug === "provisions" || line.bidHere === null) continue;
     const prev = heldBySlug.get(slug);
     heldBySlug.set(slug, {
       qty: (prev?.qty ?? 0) + qty,

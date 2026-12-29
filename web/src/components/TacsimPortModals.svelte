@@ -249,6 +249,7 @@
     computeMaxFitQuantity,
     evaluateExchangeHoldLiquidation,
     isFindOffer,
+    isPartGood,
     computeRouteSupplyTopUps,
     computeSellableCargoOffers,
     type BulletinCommoditySpreadRow,
@@ -2038,16 +2039,19 @@
   // (suppressed while Step 2 Refit hold-clearing banner is active to avoid duplicate sell prompts).
   const sellableCargoOffers = $derived.by(() => {
     if (!holdSellsHere || refitClearActions.length > 0) return [];
-    return computeSellableCargoOffers(trade.bids, st);
+    // The bid that the server names may be on a page of the board that is not read.
+    const named = st.cargoLines.flatMap((line) => (line.bidHere ? [bidRowOf(line, line.bidHere)] : []));
+    return computeSellableCargoOffers([...trade.bids, ...named], st);
   });
   /** The best two lots, and then every find, for Sell All leaves those out. */
   const stripOffers = $derived([...sellableCargoOffers.filter((offer) => !isFindOffer(offer)).slice(0, 2), ...sellableCargoOffers.filter(isFindOffer)]);
   const holdLiquidation = $derived.by(() =>
     evaluateExchangeHoldLiquidation(sellableCargoOffers, trade, st),
   );
+  // The server says whether `=all` can go out, and it sells as much as the buyer can pay for by then.
   const sellAllHoldCmds = $derived(
-    (holdLiquidation?.offers ?? []).map((offer) =>
-      formatOneClickSellCommand(offer.bid.listingId, offer.sellQty, offer.sellAll),
+    (holdLiquidation?.offers ?? []).map(({ bid, sellQty }) =>
+      formatOneClickSellCommand(bid.listingId, sellQty, !isPartGood(bid.goodId)),
     ),
   );
   const sellAllHoldNames = $derived(

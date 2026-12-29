@@ -103,6 +103,8 @@ interface Act {
   readonly cmd: string;
   readonly id: string;
   readonly kind: Kind;
+  /** A sale before it took only a part of the good. */
+  readonly isRest?: boolean;
   /** The press that began the run has asked for it, or it needs none. */
   readonly mayGo: boolean;
 }
@@ -148,7 +150,8 @@ function stepOf(cmd: string): Omit<Act, "mayGo"> {
  *
  * **The sales of a whole hold** go by their goods (plan PT15), and one of them does not stop the others. A sale is done
  * when its goods are out, or sold and on their way out. Where the server says that a sale has to wait, the run sells to
- * the others first, and then waits. One that cannot be made is left out. The end says which ones, and why.
+ * the others first, and then waits. A buyer that took only a part gets the rest too, if it takes more. One that cannot be
+ * made is left out. The end says which ones, and why.
  */
 export class BatchRun {
   /** Whether a run is on. */
@@ -219,7 +222,8 @@ export class BatchRun {
 
   /** Ends the run for a reason of the client's own. Nobody is told without one, or when all of it went out. */
   stop(reason: string | null): void {
-    if (this.out) this.#end(reason !== null && this.#sent < this.#acts.length ? this.#told(reason) : null);
+    const isAllOut = this.#sent === this.#acts.length && this.#leftOut.length === 0;
+    if (this.out) this.#end(reason !== null && !isAllOut ? this.#told(reason) : null);
   }
 
   #next(): void {
@@ -242,7 +246,10 @@ export class BatchRun {
   /** Sends the first sale that can go, and else waits or ends. */
   #nextSale(): void {
     const ship = this.#section(hold);
-    if (ship === null) return this.#roomUntil === null ? this.#wait("The game did not answer.") : undefined;
+    if (ship === null) {
+      const why = "The game did not answer.";
+      return this.#roomUntil === null ? this.#wait(why) : this.#askAgain(why);
+    }
     let heldUp: string | null = null;
     for (let at = this.#sent; at < this.#acts.length; ) {
       const act = this.#acts[at]!;
@@ -255,7 +262,7 @@ export class BatchRun {
         return this.#sendSale(act, act.sale, ship, 1);
       }
       if (now?.waits === false) {
-        this.#leaveOut(act.sale!, now.why);
+        this.#leaveOut(act, now.why);
         this.#acts.splice(at, 1);
         continue;
       }
@@ -267,9 +274,13 @@ export class BatchRun {
       this.#roomUntil = Date.now() + ROOM_MS;
       this.#onWait(`${heldUp} The rest then goes out by itself.`);
     }
-    const why = heldUp;
+    this.#askAgain(heldUp);
+  }
+
+  /** Looks at the hold again in a while, or ends when the run has waited long enough. */
+  #askAgain(why: string): void {
+    if (Date.now() >= this.#roomUntil!) return this.#end(this.#told(why));
     this.#after(ASK_EVERY_MS, () => {
-      if (Date.now() >= this.#roomUntil!) return this.#end(this.#told(why));
       this.#nextSale();
       if (this.out && this.#sale === null) this.feeds()?.refresh(hold.feed, [hold.section]);
     });
@@ -297,13 +308,16 @@ export class BatchRun {
     this.#sale = null;
     if (!isTaken) {
       if (tries < TRIES && saleHeldUp(ship, sale.good, act.id) === null) return this.#sendSale(act, sale, ship, tries + 1);
-      this.#leaveOut(sale, "The game does not show that it was sold.");
+      this.#leaveOut(act, "The game does not show that it was sold.");
+    } else if (now.free > 0) {
+      this.#acts.splice(this.#sent, 0, { ...act, isRest: true });
+      this.#count += 1;
     }
     this.#next();
   }
 
-  #leaveOut({ label }: HoldSale, why: string): void {
-    const line = `Not sold: ${label}. ${why}`;
+  #leaveOut({ sale, isRest }: Act, why: string): void {
+    const line = `Not sold: ${isRest ? "the rest of " : ""}${sale!.label}. ${why}`;
     if (!this.#leftOut.includes(line)) this.#leftOut.push(line);
   }
 
@@ -333,7 +347,7 @@ export class BatchRun {
 
   #told(reason: string): string {
     const left = this.#acts.slice(this.#sent);
-    for (const { sale } of left) if (sale) this.#leaveOut(sale, "It did not go out.");
+    for (const act of left) if (act.sale) this.#leaveOut(act, "It did not go out.");
     const acts = left.filter((act) => !act.sale).map((act) => act.cmd);
     const lines = [`${reason} ${this.#sent} of ${this.#count} went out.`, ...this.#leftOut, this.#onTheWay()];
     if (acts.length > 0) lines.push(`Not sent: ${acts.join(", ")}.`);

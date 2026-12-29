@@ -6234,6 +6234,24 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r2.unmount();
   });
 
+  it("sells the whole hold into the bids that the server names, on whatever page, for as much as each buyer takes", async () => {
+    const onCmd = vi.fn();
+    const line = (good: string, qty: number, listingId: number, bidQty: number) => ({
+      good, label: good, qty, movableQty: qty, unit: "t", massKg: 1000 * qty, bidHere: { listingId, qty: bidQty, unitPriceMinor: 7_000, priceText: "" },
+    });
+    const app = makeApp(new QuestsStore(), "trade", {
+      cargoKg: 9_000, cargoMaxKg: 100_000, cargoL: 1_000, cargoMaxL: 120_000, propellantKg: 50_000, propellantMaxKg: 80_000, provisionsCrewDays: 30, provisionsMaxCrewDays: 120,
+      cargoLines: [line("metal_ore", 6, 804, 5), line("ice_ore", 3, 805, 3)],
+    });
+    app.tacsim.goodsById = buildFallbackGoodsTable();
+    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port", bids: [] });
+    render(TacsimPortModals, { props: { app, onCmd } });
+    const strip = within(screen.getByRole("status", { name: "sell cargo payday" }));
+    await fireEvent.click(strip.getByRole("button", { name: "Sell All 2 Lots (+560cr)" }));
+    await fireEvent.click(strip.getByRole("button", { name: "Confirm Sell All (2)" }));
+    expect(vi.mocked(app.tacsim.startBatch).mock.calls[0]![0]).toEqual(["+market/sell 804=all", "+market/sell 805=all"]);
+  });
+
   it("leaves finds out of Sell All, and gives each find its own Sell", async () => {
     const onCmd = vi.fn();
     const line = (good: string, label: string, qty: number, unit: string) => ({ good, label, qty, movableQty: qty, unit, massKg: 100 * qty });

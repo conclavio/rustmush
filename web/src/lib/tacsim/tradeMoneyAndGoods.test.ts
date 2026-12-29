@@ -75,6 +75,8 @@ function frameWith(hold: Json[], locker: Json[] = []): Json {
   const frame = serverFrame();
   const stowage = (frame["ship"] as Json)["stowage"] as Json;
   const row = (stowage["items"] as Json[])[0]!;
+  // The bids of these tests are only on the board, as an older server has them.
+  delete row["bid_here"];
   stowage["items"] = hold.map((over) => ({ ...row, ...over }));
   stowage["charter_locked"] = false;
   frame["locker"] = {
@@ -424,6 +426,7 @@ describe("sales and deliveries take from where the server takes them (B-042)", (
     expect(offered({ handingOverQty: 5 })).toEqual([]);
     expect(offered({ bidHere: { listingId: 134, unitPriceMinor: 1, priceText: "", qty: 5 } })).toHaveLength(1);
     expect(offered({ bidHere: { listingId: 9, unitPriceMinor: 1, priceText: "", qty: 5 } })).toEqual([]);
+    expect(offered({ bidHere: null })).toEqual([]);
     const parts = desk([{ good: PLANT, qty: 4, movable_qty: 0 }], [], { ...HOUSE, good: PLANT });
     expect(buildCargoLiquidationPlan(parts).rows[0]!.sellLocalCommand).toBe("+market/sell 134=1");
     expect(computeSellableCargoOffers(parts.bids, parts.stowage)[0]).toMatchObject({ sellQty: 1, sellAll: false });
