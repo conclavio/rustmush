@@ -101,7 +101,7 @@ pub const MAX_TV_LOG_BYTES: usize = 160;
 /// [`MAX_LEG_WAYPOINTS`]; a longer leg's record has [`tv_rec_budget`] more.
 pub const MAX_TV_REC_BYTES: usize = 4_096;
 /// The most bytes that the notes of the lode test add to a projection.
-pub const MAX_CORE_NOTES_BYTES: usize = 5_120;
+pub const MAX_CORE_NOTES_BYTES: usize = 8_192;
 /// The most waypoints a frozen leg carries on a shipped site (§8; SM.4's slot).
 pub const MAX_LEG_WAYPOINTS: usize = 32;
 /// **The most waypoints a frozen leg carries on a wide site** (doc 32 cut S.2, §20; the owner's

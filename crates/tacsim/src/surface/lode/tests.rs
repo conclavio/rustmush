@@ -286,6 +286,7 @@ fn the_notes_of_a_rig_are_bounded() -> R {
     let finds = lode.table.finds.iter();
     let notes = CoreNotes {
         heard: vec![heard; MAX_HEARD],
+        left: vec![(127, 127, OreFamily::StrategicElements, 24); MAX_LEFT],
         finds: finds.map(|find| (find.id.clone(), told.clone())).collect(),
     };
     let bytes = serde_json::to_vec(&notes)?.len();
@@ -293,6 +294,23 @@ fn the_notes_of_a_rig_are_bounded() -> R {
         bytes + 32 <= crate::surface::excursion::MAX_CORE_NOTES_BYTES,
         "{bytes}"
     );
+    Ok(())
+}
+
+/// A hole is noted once, at its last depth, and a hole with an odd echo is the last one to go.
+#[test]
+fn the_notes_keep_the_holes_with_an_odd_echo() -> R {
+    let mut notes = CoreNotes::default();
+    let odd = |hole: &Left| hole.0 < 2;
+    notes.leave((0, 0, OreFamily::Metals, 2), odd);
+    notes.leave((0, 0, OreFamily::Metals, 5), odd);
+    for x in 1..=200 {
+        notes.leave((x, 0, OreFamily::Metals, 3), odd);
+    }
+    check_eq!(notes.left.len(), MAX_LEFT);
+    check_eq!(notes.left[0], (0, 0, OreFamily::Metals, 5));
+    check_eq!(notes.left[1].0, 1);
+    check_eq!(notes.left[2].0, 200 - 61);
     Ok(())
 }
 

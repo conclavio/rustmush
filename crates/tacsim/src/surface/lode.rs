@@ -33,9 +33,10 @@ const DRAW_FATE: u8 = 3;
 const DRAW_SIGN: u8 = 4;
 const DRAW_MIX: u8 = 5;
 
-/// The most stories of one find, and the most cores that a rig's notes keep.
+/// The most stories of one find, and the most cores and holes that a rig's notes keep.
 const MAX_STORIES: usize = 32;
 const MAX_HEARD: usize = 12;
+const MAX_LEFT: usize = 64;
 
 /// `[tacsim.surface].trial_site` and `trial_table`, as the host read them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -220,6 +221,9 @@ pub struct Heard {
     depth_t: u32,
 }
 
+/// A hole (pocket and family) and the depth that it was left at, tonnes.
+type Left = (i64, i64, OreFamily, u32);
+
 /// **What the operator of a rig has heard and found with it at the trial site**, kept in the rig's
 /// projection: so a sign is told again where it still holds, and a story is not told twice running.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,9 +232,27 @@ pub struct CoreNotes {
     /// The last cores, the newest last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     heard: Vec<Heard>,
+    /// The depth that each hole was left at, by a core or by a plan, the newest last. It outlives the
+    /// signs, so that a spent odd echo is not told again far from the site.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    left: Vec<Left>,
     /// By find: when each came up and which story it told, the newest last.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     finds: BTreeMap<CanonicalId, Vec<(i64, u8)>>,
+}
+
+impl CoreNotes {
+    /// The hole that was worked last stands as it is now. When there are too many, the oldest one that
+    /// is not `odd` goes first: an odd echo that comes back would take the first place on a chart.
+    fn leave(&mut self, hole: Left, odd: impl Fn(&Left) -> bool) {
+        self.left
+            .retain(|(x, y, family, _)| (*x, *y, *family) != (hole.0, hole.1, hole.2));
+        self.left.push(hole);
+        if self.left.len() > MAX_LEFT {
+            let oldest = self.left.iter().position(|hole| !odd(hole)).unwrap_or(0);
+            self.left.remove(oldest);
+        }
+    }
 }
 
 // ---- what a player reads ----------------------------------------------------------------------

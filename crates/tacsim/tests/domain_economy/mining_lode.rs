@@ -626,7 +626,15 @@ fn a_pilot_who_comes_back_to_a_hole_decides_on_what_they_heard() {
     assert!(!run(&mut rig.tw, pilot, "+tv/1").contains("Go deeper?"));
     assert!(!back(&mut rig, pilot).contains("waits for your answer"));
     launched(&mut rig, pilot, 1, tv);
-    to_cell(&mut rig, tv, at.stand);
+    let to = format!("+tv/1 drive {},{} go", at.stand.0, at.stand.1);
+    let _ = act_go(&mut rig, pilot, &to);
+    let heard = finish(&mut rig, tv, pilot);
+    let arrived = heard.find(&format!("Rig 1 arrives at {}", at.addr));
+    assert!(
+        arrived.is_some() && arrived < heard.find(&line),
+        "the drive back ends with the question: {heard}"
+    );
+    assert!(!log_of(&mut rig, tv).contains("Go deeper?"));
     let (row, _) = rig_frame(&mut rig, pilot);
     assert_eq!(asked(&row), line);
     let (preview, _) = command(&mut rig, pilot, "+tv/1 mine metals");
@@ -662,7 +670,7 @@ fn a_pilot_who_comes_back_to_a_hole_decides_on_what_they_heard() {
 #[test]
 fn an_odd_echo_loses_its_star_with_its_cause() {
     let mut rig = trial();
-    let (pilot, _, tvs) = on_pad(&mut rig, 1);
+    let (pilot, pilot_row, tvs) = on_pad(&mut rig, 1);
     let tv = tvs[0];
     let (rival, _, rival_tvs) = on_pad_as(&mut rig, "Other", 2, "Tally Moth", 1);
     let truth = Truth::of(&rig.tw);
@@ -743,6 +751,31 @@ fn an_odd_echo_loses_its_star_with_its_cause() {
     assert!(
         !map.contains("t a cycle") && map.contains("+ other family"),
         "{map}"
+    );
+    // Many cores later, and from Ceres, the hole is still not the best one.
+    let holes: Vec<&Pick> = all
+        .iter()
+        .filter(|p| metal(p) && p.pocket != at.pocket && truth.cores(p).len() > 1)
+        .take(14)
+        .collect();
+    assert_eq!(holes.len(), 14);
+    for (n, hole) in holes.into_iter().enumerate() {
+        if n % 3 == 0 {
+            recovered(&mut rig, pilot, tv);
+            launched(&mut rig, pilot, 1, tv);
+        }
+        to_cell(&mut rig, tv, hole.stand);
+        let _ = act_go(&mut rig, pilot, "+tv/1 mine metals go");
+        let _ = cycle(&mut rig, tv, pilot);
+    }
+    recovered(&mut rig, pilot, tv);
+    let hull = ObjId(pilot_row.hull);
+    let ticket = file_and_launch(&mut rig, pilot, hull, "+ship/undock ceres");
+    let _ = to_ic(&mut rig, ticket.plan.depart_ic + ticket.plan.total_s);
+    let chart = run(&mut rig.tw, pilot, "+chart/ground ceres");
+    assert!(
+        chart.contains("Your best reading: ") && !chart.contains("no match"),
+        "{chart}"
     );
     no_refused_writes(&rig.tw);
 }
@@ -846,6 +879,18 @@ fn a_run_in_flight_when_the_switch_turns_ends_as_it_began() {
         assert!(last.moved.is_empty(), "{:?}", last.moved);
         let hop = hopper(&rig.tw, tv);
         assert_eq!(pool(&mut rig.tw, hop, "metal_ore"), u64::from(run.class_t));
+        let store = store(&rig.tw);
+        let Some(tacsim::surface::TvRecState::Present(rec)) = store.tv_rec(tv) else {
+            panic!("no projection");
+        };
+        let notes = serde_json::to_value(&rec.core_notes).expect("the notes");
+        if lode {
+            // A cycle that is no core, like those of a plan, leaves its depth in the notes too.
+            let left = json!([[at.pocket.0, at.pocket.1, "metals", run.class_t]]);
+            assert_eq!(notes, json!({ "left": left }));
+        } else {
+            assert_eq!(notes, Value::Null);
+        }
         if lode {
             // The hole goes on as cores, from the depth that the old run left.
             let _ = act_go(&mut rig, pilot, "+tv/1 mine go");

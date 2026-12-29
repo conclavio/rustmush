@@ -161,9 +161,9 @@ fn heard_at(
 /// The depth at which `actor` left a hole, as far as their notes go; 0 of one that they never drilled.
 pub(crate) fn left_at(w: &World, actor: ObjId, pocket: (i64, i64), family: OreFamily) -> u32 {
     notes_of(w, actor)
-        .flat_map(|notes| &notes.heard)
-        .filter(|heard| heard.pocket == [pocket.0, pocket.1] && heard.family == family)
-        .map(|heard| heard.depth_t)
+        .flat_map(|notes| &notes.left)
+        .filter(|(x, y, of, _)| (*x, *y) == pocket && *of == family)
+        .map(|(.., depth_t)| *depth_t)
         .max()
         .unwrap_or(0)
 }
@@ -220,6 +220,11 @@ impl Ask {
             Some(yes) => format!("{} Go deeper? {yes}", self.text),
             None => self.text.clone(),
         }
+    }
+
+    /// The line for a pilot who drives back to the hole.
+    pub(crate) fn open_line(&self) -> Option<String> {
+        self.open.then(|| self.line())
     }
 
     /// The line for a pilot who logs in while it waits.
@@ -513,7 +518,8 @@ impl Told {
 }
 
 /// **What the pilot is told of a finished core.** `None` for any other cycle, and for a core that
-/// lifted nothing. `notes` are the rig's, and what this core brings is added to them.
+/// lifted nothing. `notes` are the rig's: what this core brings is added to them, and of any cycle
+/// the depth of its hole.
 pub(crate) fn told(
     w: &World,
     reads: &dyn SurfaceReads,
@@ -521,10 +527,23 @@ pub(crate) fn told(
     last: &Outcome,
     notes: &mut Option<Box<CoreNotes>>,
 ) -> Option<Told> {
-    if last.moved.is_empty() || !is_trial(w, &last.site) {
+    let mined = last
+        .mined
+        .as_ref()
+        .filter(|_| last.result == ActResult::Done && is_trial(w, &last.site))?;
+    let site = chart::site_context(w, &last.site).ok()?;
+    if let Some(family) = family_of(&mined.good) {
+        let [px, py] = mined.pocket;
+        let depth_t = drawn_of(reads, &last.site, site.scheme(), (px, py), family);
+        let notes = notes.get_or_insert_default();
+        notes.leave((px, py, family, depth_t), |(x, y, family, _)| {
+            site.core_at((*x, *y), *family, 0)
+                .is_some_and(|(_, _, echo)| echo.strength == Strength::Odd)
+        });
+    }
+    if last.moved.is_empty() {
         return None;
     }
-    let site = chart::site_context(w, &last.site).ok()?;
     let (lode, core, echo, family, mined) = core_of(&site, last)?;
     noted(
         w,

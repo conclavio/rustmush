@@ -2755,7 +2755,14 @@ fn tell(
         // Doc 20 cut SM.4b (§3.7 of the brief): a drive's arrival, with the operator's own
         // reading of the pocket it ends in.
         (ActResult::Done, None, Some(cell), None) if last.kind == ActKind::Drive => {
-            arrival_line(ctx, handles, last, cell)
+            let mut line = arrival_line(ctx, handles, last, cell);
+            // Back at a hole of the lode test, its question. The log keeps the first line alone.
+            let ask = crate::surface::lode::words::ask(w, &*ctx, last.operator, record.tv, record);
+            if let Some(ask) = ask.and_then(|ask| ask.open_line()) {
+                line.push('\n');
+                line.push_str(&ask);
+            }
+            line
         }
         _ => completion_line(ctx, record, last, hull),
     };
