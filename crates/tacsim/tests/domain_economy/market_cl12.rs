@@ -940,8 +940,8 @@ fn a_mixed_hold_sells_in_one_press() {
         let matter = |rig: &mut Rig| {
             let out = run(&mut rig.tw, mush_core::GOD, "@industry/census");
             let words = out.split_whitespace();
-            let balance = words.filter_map(|word| word.strip_prefix("balance="));
-            balance.last().expect("a balance").to_owned()
+            let mut balance = words.filter_map(|word| word.strip_prefix("balance="));
+            balance.next_back().expect("a balance").to_owned()
         };
         let before = (money(&rig), matter(&mut rig));
 

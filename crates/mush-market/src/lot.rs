@@ -384,7 +384,7 @@ pub const MAX_PAID_ENTRIES_PER_KIND: usize = MAX_OPEN_QUOTES_PER_BUYER;
 /// **A sale with no entry here cannot hand its goods over at all**, and a sale keeps its entry until
 /// it settles, a minute or two after its goods are in. So this is the cap on open sales and nothing
 /// less: with a cap of eight the ninth sale in a row was taken and its goods stayed in the hold. What
-/// it protects is the size of the offer, which [`MAX_DELIVER_BYTES`] bounds.
+/// it protects is the size of the offer, which `MAX_DELIVER_BYTES` bounds.
 pub const MAX_DELIVER_ENTRIES: usize = mush_economy::MAX_OPEN_CONTRACTS_PER_ISSUER;
 
 /// The most bytes of deliver entries in one offer, since `MAX_ACTION_PARAMETER_BYTES` refuses the
