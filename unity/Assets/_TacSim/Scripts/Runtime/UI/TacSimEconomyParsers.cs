@@ -618,8 +618,7 @@ namespace TacSim.UI
             string destPortId,
             long remoteUnitBidMinor,
             bool includeConsumableFill = false,
-            string preDepartPortId = null,
-            string preDepartVia = null)
+            string preDepartPortId = null)
         {
             var cmds = new List<string>(6);
             string good = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
@@ -634,7 +633,7 @@ namespace TacSim.UI
             string preDepart = (preDepartPortId ?? string.Empty).Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(preDepart))
             {
-                string preCmd = FormatSailingOrderLegCommand("depart", destPortId: preDepart, via: preDepartVia);
+                string preCmd = FormatSailingOrderLegCommand("depart", destPortId: preDepart);
                 if (!string.IsNullOrEmpty(preCmd)) cmds.Add(preCmd);
             }
             // Review B-171: Use `short=hold` on buy legs so a 0-fill buy safely pauses the plan
@@ -4954,7 +4953,7 @@ namespace TacSim.UI
             {
                 plan.Status = "arbitrage_ready";
                 plan.StatusLabel = $"{profCount} Spread(s) Live";
-                plan.AdvisoryNote = $"Top spread: {bestOpp.GoodSlug} ({bestOpp.CheapestAskPortName} -> {bestOpp.BestBidPortName}, +{FormatMinorCreditsCompact(bestOpp.UnitSpreadMinor)}/t, +{bestOpp.SpreadPct}%, ~{FormatMinorCreditsCompact(bestOpp.EstExecutableProfitMinor)} executable).";
+                plan.AdvisoryNote = $"Top spread: {bestOpp.GoodSlug} ({bestOpp.CheapestAskPortName} -> {bestOpp.BestBidPortName}, +{FormatMinorCreditsCompact(bestOpp.UnitSpreadMinor)}/t, +{bestOpp.SpreadPct}%, ~{FormatMinorCreditsCompact(bestOpp.EstExecutableProfitMinor)} executable, before fuel).";
             }
             else if (plan.Rows.Count > 0)
             {

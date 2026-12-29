@@ -295,27 +295,17 @@ namespace TacSim.World
         /// <summary>Answers in place of a server, for tests of a window without one: the ship, the request, and the answer or null.</summary>
         internal static Func<TacSimTradeAndShipState, JsonNode, JsonNode> AnswersForTests;
 
-        private string _arrive, _pickedFor;
-        private int _throttle = 1000;
-        private bool IsPicked => string.Equals(_pickedFor, _trade.SelectedDestinationPort, StringComparison.OrdinalIgnoreCase);
-        private void Pick(string arrive, int throttle) => (_arrive, _throttle, _pickedFor) = (arrive, throttle, _trade.SelectedDestinationPort);
-
         /// <summary>
         /// When to be there, as `arrive=` takes it, or null for the soonest. The player picks it on the sailing desk, and it holds for
         /// the voyage to the port that the desk is on until she is filed or the desk goes to another port.
         /// </summary>
-        public string Arrive
-        {
-            get => IsPicked ? _arrive : null;
-            set => Pick(value, Throttle);
-        }
+        public string Arrive { get; set; }
 
         /// <summary>From 250 to 1000, for the same voyage as <see cref="Arrive"/>. The desk offers it for a mining site alone.</summary>
-        public int Throttle
-        {
-            get => IsPicked ? _throttle : 1000;
-            set => Pick(Arrive, value);
-        }
+        public int Throttle { get; set; } = 1000;
+
+        /// <summary>Another voyage begins with the soonest arrival at full thrust.</summary>
+        internal void ForgetPick() => (Arrive, Throttle) = (null, 1000);
 
         private (string, int, string, string) _drawnAt;
 
@@ -331,8 +321,7 @@ namespace TacSim.World
         public void Follow(PortFeedStore store)
         {
             _store = store;
-            // The next voyage begins with the soonest arrival again.
-            if (_trade.HasPassage) Pick(null, 1000);
+            if (_trade.HasPassage) ForgetPick();
             float now = TacSim.Time.unscaledTime;
             foreach (var asked in _asked)
             {

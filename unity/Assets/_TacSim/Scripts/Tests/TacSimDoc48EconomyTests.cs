@@ -1492,13 +1492,13 @@ namespace TacSim.Tests
                 hud.StepListingQuantityForTests(63UL, +1);
                 var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
                 string card63Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_63").GetComponentsInChildren<Text>(true), t => t.text));
-                StringAssert.Contains("[Est. +160cr total]", card63Combined);
+                StringAssert.Contains("[Est. +160cr total, before fuel]", card63Combined);
                 StringAssert.DoesNotContain("[Short ", card63Combined);
 
                 hud.SelectCustomTradeQuantity(5);
                 card63Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_63").GetComponentsInChildren<Text>(true), t => t.text));
                 StringAssert.Contains("[Short 500cr]", card63Combined);
-                StringAssert.Contains("[Est. +400cr total]", card63Combined);
+                StringAssert.Contains("[Est. +400cr total, before fuel]", card63Combined);
                 hud.SelectCustomTradeQuantity(1);
 
                 // 2. Standing bids show live P/L vs paid/mined cost basis
@@ -2887,7 +2887,7 @@ namespace TacSim.Tests
 
                 // 2. Queue Top Loop button exposes live 25t Metal Concentrate -> Stickney Yards (+2500cr) and emits 3 legs
                 Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
-                StringAssert.Contains("Queue Top Loop: 25t Metal Concentrate -> Stickney Yards (+2500cr)", hud.TopBulletinLoopLabelSnapshot);
+                StringAssert.Contains("Queue Top Loop: 25t Metal Concentrate -> Stickney Yards (+2500cr, before fuel)", hud.TopBulletinLoopLabelSnapshot);
                 emitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueTopBulletinLoopForTests());
                 // B-133: the filed plan ends at Stickney, so the run sails back before it buys here.
@@ -3258,8 +3258,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("ROUND-TRIP LOOP: Ceres Freeport -> Stickney Yards -> Ceres Freeport", hud.BulletinRoundTripSummarySnapshot);
                 StringAssert.Contains("Out 25t Metal Concentrate (+2500cr)", hud.BulletinRoundTripSummarySnapshot);
                 StringAssert.Contains("Back 20t Yard Fittings, Crated (+3000cr)", hud.BulletinRoundTripSummarySnapshot);
-                StringAssert.Contains("Total +5500cr", hud.BulletinRoundTripSummarySnapshot);
-                Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr)", hud.BulletinRoundTripButtonLabelSnapshot);
+                StringAssert.Contains("Total +5500cr, before fuel", hud.BulletinRoundTripSummarySnapshot);
+                Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr, before fuel)", hud.BulletinRoundTripButtonLabelSnapshot);
 
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
                 // 2. The whole round trip goes to the sailing desk in one check
@@ -3856,7 +3856,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("BACKHAUL: Buy Yard Fittings, Crated @ 200cr → Ceres Freeport @ 320cr (+120cr/t · +60% · Est. +12000cr for 100t, before fuel)", hud.SailingBackhaulSummarySnapshot);
                 Assert.IsTrue(hud.IsSailingBackhaulButtonVisible);
                 Assert.IsTrue(hud.IsSailingBackhaulButtonInteractable);
-                Assert.AreEqual("Queue Backhaul (+12000cr)", hud.SailingBackhaulButtonLabelSnapshot);
+                Assert.AreEqual("Queue Backhaul (+12000cr, before fuel)", hud.SailingBackhaulButtonLabelSnapshot);
 
                 // 2. Queue Backhaul (Review B-64) puts depart stickney before buy industrial_parts, in one check
                 submitted.Clear();
@@ -3867,6 +3867,15 @@ namespace TacSim.Tests
                 StringAssert.StartsWith("+ship/order buy industrial_parts 100", run[1]);
                 Assert.AreEqual("+ship/order depart ceres", run[2]);
                 StringAssert.StartsWith("+ship/order sell industrial_parts all", run[3]);
+
+                // She leaves for it as the desk has it.
+                (trade.Passages.Arrive, trade.Passages.Throttle) = ("+8h", 520);
+                submitted.Clear();
+                Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
+                run = PassageFeed.Checked(submitted);
+                Assert.AreEqual(4, run.Count);
+                Assert.AreEqual("+ship/order depart stickney throttle=520 arrive=+8h", run[0]);
+                Assert.AreEqual("+ship/order depart ceres", run[2]);
 
                 // 3. Hull wrecked disables Queue Backhaul
                 var spaceGo = new GameObject("WaveMVSpace");

@@ -364,7 +364,7 @@ namespace TacSim.Tests
 
         private static TacSimTradeAndShipState Boards(string stowage = "") => At("ceres", stowage,
             Ask(1, "industrial_parts", 500, 40000L) + "," + Ask(2, "ammo_ap_30", 500, 1000L),
-            $@"""industrial_parts"": [{Quote("stickney", "bid", 52000L, 500)}], ""ammo_ap_30"": [{Quote("stickney", "bid", 1500L, 500)}]");
+            $@"""industrial_parts"": [{Quote("ceres", "ask", 40000L, 500)}, {Quote("stickney", "bid", 52000L, 500)}], ""ammo_ap_30"": [{Quote("stickney", "bid", 1500L, 500)}]");
 
         [Test]
         public void ALoopPlannerGivesNoFigureOfAPassageThatTheServerHasNotPriced()
@@ -380,6 +380,8 @@ namespace TacSim.Tests
             StringAssert.StartsWith("[CARGO +6,240cr]", card);
             StringAssert.Contains(TacSimEconomyParsers.PassageNotKnown, card, "B-105");
             StringAssert.Contains(TacSimEconomyParsers.PassageNotKnown, hud.EconomyPanels.LatestLoopAutopilotSequence.AdvisoryNote, "B-105");
+            foreach (string name in new[] { "CorridorOppCard_industrial_parts", "OptimalCargoMixCard", "SpreadRow_industrial_parts", "LoopAutopilotSequencerCard" })
+                StringAssert.Contains("before fuel", _root.GetComponentsInChildren<Transform>(true).First(t => t.name.StartsWith(name)).GetComponentInChildren<Text>(true).text, name);
         }
 
         [Test]

@@ -296,6 +296,8 @@ namespace TacSim.Tests
             _trade.SelectedDestinationPort = "isidis";
             Assert.IsNull(_trade.Passages.Arrive);
             _trade.SelectedDestinationPort = "ceres";
+            Assert.IsNull(_trade.Passages.Arrive, "the desk was on another port meanwhile");
+            _trade.Passages.Arrive = "+8h";
             _trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#77"", ""docked"": false, ""voyage"": { ""destination"": ""Ceres"", ""status"": ""under_way"", ""leg"": 1, ""legs"": 1 } } }"));
             Pass(50);
             Assert.IsNull(_trade.Passages.Arrive);

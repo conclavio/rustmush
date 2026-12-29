@@ -4974,7 +4974,7 @@ namespace TacSim.UI
                     var opp = LatestCorridorTradeOpps[ci];
                     string key = $"{opp.GoodId}:{opp.DestPortId}";
                     var cc = CreateCardRow(_industryOrderCardsRoot, $"CorridorOppCard_{opp.GoodId}_{opp.DestPortId}", opp.RiskTier == "high" ? new Color(0.32f, 0.16f, 0.14f, 0.95f) : new Color(0.08f, 0.22f, 0.30f, 0.95f), 38f);
-                    var cl = CreateText(cc.transform, $"[{opp.RiskTier.ToUpperInvariant()} RISK · {opp.HazardHint}] {opp.ItemLabel} -> {opp.DestPortName} x{opp.RecommendedQty} · +{TacSimEconomyParsers.FormatMinorCreditsCompact(opp.TripProfitMinor)} ({opp.RoiPct}% ROI)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    var cl = CreateText(cc.transform, $"[{opp.RiskTier.ToUpperInvariant()} RISK · {opp.HazardHint}] {opp.ItemLabel} -> {opp.DestPortName} x{opp.RecommendedQty} · +{TacSimEconomyParsers.FormatMinorCreditsCompact(opp.TripProfitMinor)} over cost, before fuel ({opp.RoiPct}% ROI)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-202f, -2f));
                     if (!string.IsNullOrEmpty(opp.InspectCorridorCommand))
                     {
@@ -5375,7 +5375,7 @@ namespace TacSim.UI
                     ? $" · +{jst.MatchedJobCount} job(s) => {TacSimEconomyParsers.FormatMinorCreditsCompact(jst.CombinedVoyageGrossMinor)} total"
                     : string.Empty;
                 var cmc = CreateCardRow(_industryOrderCardsRoot, "OptimalCargoMixCard", cmx.MixProfitBonusMinor > 0L ? new Color(0.08f, 0.28f, 0.24f, 0.96f) : new Color(0.12f, 0.20f, 0.28f, 0.96f), 40f);
-                var cml = CreateText(cmc.transform, $"[CARGO MIX -> {cmx.DestPortName}] {cmx.MassUtilizationPct}%M/{cmx.VolumeUtilizationPct}%V · +{TacSimEconomyParsers.FormatMinorCreditsCompact(cmx.TotalExpectedProfitMinor)}{bonusTxt}{stackTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                var cml = CreateText(cmc.transform, $"[CARGO MIX -> {cmx.DestPortName}] {cmx.MassUtilizationPct}%M/{cmx.VolumeUtilizationPct}%V · +{TacSimEconomyParsers.FormatMinorCreditsCompact(cmx.TotalExpectedProfitMinor)}{bonusTxt}{stackTxt}, before fuel", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(cml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));
                 _cargoMixRefreshJobsBtn = CreateButton(cmc.transform, "JOBS", new Color(0.18f, 0.38f, 0.52f), RefreshJobs);
                 SetRect(_cargoMixRefreshJobsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-112f, -4f));
@@ -5617,7 +5617,7 @@ namespace TacSim.UI
                     var sGo = CreateCardRow(_industryOrderCardsRoot, $"SpreadRow_{srow.GoodSlug}", srow.UnitSpreadMinor > 0L ? new Color(0.08f, 0.22f, 0.20f, 0.92f) : new Color(0.14f, 0.18f, 0.24f, 0.92f), 32f);
                     string sPrice = srow.CheapestAskMinor.HasValue ? $"Buy {TacSimEconomyParsers.FormatMinorCreditsCompact(srow.CheapestAskMinor.Value)}@{srow.CheapestAskPortName}" : "No ask";
                     string sBid = srow.BestBidMinor.HasValue ? $" -> {TacSimEconomyParsers.FormatMinorCreditsCompact(srow.BestBidMinor.Value)}@{srow.BestBidPortName}" : string.Empty;
-                    string sDelta = srow.UnitSpreadMinor > 0L ? $" (+{srow.SpreadPct}% · ~{TacSimEconomyParsers.FormatMinorCreditsCompact(srow.EstExecutableProfitMinor)})" : string.Empty;
+                    string sDelta = srow.UnitSpreadMinor > 0L ? $" (+{srow.SpreadPct}% · ~{TacSimEconomyParsers.FormatMinorCreditsCompact(srow.EstExecutableProfitMinor)}, before fuel)" : string.Empty;
                     var sLbl = CreateText(sGo.transform, $"  {srow.GoodSlug} [{srow.RoleLabel}]: {sPrice}{sBid}{sDelta}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                     SetRect(sLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-186f, -2f));
                     string depCmd = srow.DepthCommand;
@@ -5687,7 +5687,7 @@ namespace TacSim.UI
                         tradeForIndustry, SailingPlan, LatestRoundTripCircuits, LatestTriangleTradeLoops, true);
                     var las = LatestLoopAutopilotSequence;
                     var lasc = CreateCardRow(_industryOrderCardsRoot, "LoopAutopilotSequencerCard", las.Status == "ready_to_queue" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (las.Status == "no_loop" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
-                    var lasl = CreateText(lasc.transform, $"[AUTOPILOT: {las.StatusLabel}] {(string.IsNullOrEmpty(las.RouteLabel) ? "Loop" : las.RouteLabel)} · Cargo +{TacSimEconomyParsers.FormatMinorCreditsCompact(las.GrossProfitMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    var lasl = CreateText(lasc.transform, $"[AUTOPILOT: {las.StatusLabel}] {(string.IsNullOrEmpty(las.RouteLabel) ? "Loop" : las.RouteLabel)} · Cargo +{TacSimEconomyParsers.FormatMinorCreditsCompact(las.GrossProfitMinor)}, before fuel", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lasl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                     if (!string.IsNullOrEmpty(las.ResumePlanCommand))
                     {

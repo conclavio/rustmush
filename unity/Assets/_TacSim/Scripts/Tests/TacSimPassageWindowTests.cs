@@ -252,6 +252,27 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ADepartureOfTheLegBuilderKeepsItsArrivalUntilTheSecondPress()
+        {
+            _server.Frames["port.fleet"]["hulls"] = HullsFeed.With().Data;
+            OpenTrade(TradeTerminalTab.Sailing);
+            Follow();
+            var hud = _coord.Hud;
+            foreach (var (arrive, sends) in new[] { ("+8h", "+ship/order depart ceres arrive=+8h"), ("07:10", "+ship/order depart ceres arrive=07:10") })
+            {
+                hud.SetSailingDepartLegForTests("ceres", arrive: arrive);
+                Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
+                CollectionAssert.IsEmpty(_sent, "a departure waits for the second press");
+                Follow();
+                Assert.AreEqual(sends, hud.SailingLegPreviewCommandSnapshot);
+                Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
+                Assert.AreEqual(sends, _sent.Single());
+                Assert.AreEqual("+ship/order depart ceres", hud.SailingLegPreviewCommandSnapshot, "the next departure begins with the soonest arrival");
+                _sent.Clear();
+            }
+        }
+
+        [Test]
         public void ALaterLegCanBeFiledBackToThePortWhereSheLies()
         {
             OpenTrade(TradeTerminalTab.Sailing);

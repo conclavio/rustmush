@@ -359,7 +359,16 @@ namespace TacSim.World
 
         public int SelectedTradeQuantity { get; set; } = 1;
         public bool SelectedSellAll { get; set; }
-        public string SelectedDestinationPort { get; set; } = "stickney";
+        private string _selectedDestinationPort = "stickney";
+        public string SelectedDestinationPort
+        {
+            get => _selectedDestinationPort;
+            set
+            {
+                if (!string.Equals(_selectedDestinationPort, value, StringComparison.OrdinalIgnoreCase)) Passages.ForgetPick();
+                _selectedDestinationPort = value;
+            }
+        }
         /// <summary>A place on the way that the player picked, from `via_options` of `port.passage`. It holds where a route calls there.</summary>
         public string PreferredVia { get; set; }
 

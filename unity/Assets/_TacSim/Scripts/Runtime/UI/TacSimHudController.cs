@@ -257,9 +257,8 @@ namespace TacSim.UI
         {
             _twice.Disarm();
             OnCommandSubmitted?.Invoke(command);
-            // The next voyage begins with the soonest arrival again.
             if (_boundTradeState != null && command.StartsWith("+ship/order file ", StringComparison.Ordinal) && PlanDraft.Orders.Exists(order => order.Text.StartsWith("depart ", StringComparison.Ordinal)))
-                (_boundTradeState.Passages.Arrive, _boundTradeState.Passages.Throttle) = (null, 1000);
+                _boundTradeState.Passages.ForgetPick();
             _hullsFeed.Refresh();
         }
 
@@ -1151,9 +1150,10 @@ namespace TacSim.UI
         }
         public bool TriggerQueueCustomSailingLegForTests()
         {
-            if (string.IsNullOrEmpty(_sailingLegPreviewCmd) || !FileStep(_sailingLegPreviewCmd)) return false;
-            // The next departure begins with the soonest arrival again.
-            if (_sailingLegAction == "depart") _sailingLegArrive = null;
+            string command = _sailingLegPreviewCmd;
+            if (string.IsNullOrEmpty(command) || !FileStep(command)) return false;
+            // The next departure begins with the soonest arrival again. One that waits for its second press keeps its own.
+            if (_sailingLegAction == "depart" && !TacSimSecondPress.Asks(command)) _sailingLegArrive = null;
             RefreshSailingLegPreview();
             return true;
         }
@@ -9767,11 +9767,11 @@ namespace TacSim.UI
                     long backCr = (long)Math.Round(lp.BackProfitMinor / 100.0);
                     long totalCr = (long)Math.Round(lp.CombinedProfitMinor / 100.0);
                     BulletinRoundTripSummarySnapshot =
-                        $"ROUND-TRIP LOOP: {lp.PortAName} -> {lp.PortBName} -> {lp.PortAName} | Out {lp.OutQty}t {lp.OutGoodLabel} (+{outCr}cr) · Back {lp.BackQty}t {lp.BackGoodLabel} (+{backCr}cr) · Total +{totalCr}cr";
+                        $"ROUND-TRIP LOOP: {lp.PortAName} -> {lp.PortBName} -> {lp.PortAName} | Out {lp.OutQty}t {lp.OutGoodLabel} (+{outCr}cr) · Back {lp.BackQty}t {lp.BackGoodLabel} (+{backCr}cr) · Total +{totalCr}cr, before fuel";
                     if (_bulletinRoundTripText != null)
                     {
                         _bulletinRoundTripText.text =
-                            $"<color=#FFDD55><b>[ROUND-TRIP LOOP]</b></color> <b>{MushProtocol.EscapeUnityRichText(lp.PortAName)} → {MushProtocol.EscapeUnityRichText(lp.PortBName)} → {MushProtocol.EscapeUnityRichText(lp.PortAName)}</b> · Out {lp.OutQty}t {MushProtocol.EscapeUnityRichText(lp.OutGoodLabel)} (+{outCr}cr) · Back {lp.BackQty}t {MushProtocol.EscapeUnityRichText(lp.BackGoodLabel)} (+{backCr}cr) · <color=#66FFAA><b>Total +{totalCr}cr</b></color>";
+                            $"<color=#FFDD55><b>[ROUND-TRIP LOOP]</b></color> <b>{MushProtocol.EscapeUnityRichText(lp.PortAName)} → {MushProtocol.EscapeUnityRichText(lp.PortBName)} → {MushProtocol.EscapeUnityRichText(lp.PortAName)}</b> · Out {lp.OutQty}t {MushProtocol.EscapeUnityRichText(lp.OutGoodLabel)} (+{outCr}cr) · Back {lp.BackQty}t {MushProtocol.EscapeUnityRichText(lp.BackGoodLabel)} (+{backCr}cr) · <color=#66FFAA><b>Total +{totalCr}cr</b></color>, before fuel";
                     }
                     if (_bulletinRoundTripBtn != null)
                     {
@@ -9783,7 +9783,7 @@ namespace TacSim.UI
                                 ? planBlockedLabel
                                 : (!lp.StartsAtCurrentPort
                                     ? $"STARTS AT {lp.PortAName.ToUpperInvariant()}"
-                                    : $"QUEUE ROUND-TRIP (+{totalCr}cr)");
+                                    : $"QUEUE ROUND-TRIP (+{totalCr}cr, before fuel)");
                         }
                         if (_bulletinRoundTripBtnBg != null)
                         {
@@ -10083,7 +10083,7 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(marginHint))
                         askGuidance += $"  <color=#66EEAA>{MushProtocol.EscapeUnityRichText(marginHint)}</color>";
                     if (buyQty > 1 && _boundTradeState.TryComputeAskResaleProfit(venueForHint, row, buyQty, out long projProfitMinor, out _) && projProfitMinor > 0)
-                        askGuidance += $"  <color=#66EEAA>[Est. +{projProfitMinor / 100.0:0}cr total]</color>";
+                        askGuidance += $"  <color=#66EEAA>[Est. +{projProfitMinor / 100.0:0}cr total, before fuel]</color>";
                     if (room.HasValue)
                     {
                         askGuidance += buyQty > room
@@ -10644,7 +10644,7 @@ namespace TacSim.UI
                     {
                         _sailingBackhaulBtnLbl.text = blocked
                             ? blockedLbl
-                            : $"Queue Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero):0}cr)";
+                            : $"Queue Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero):0}cr, before fuel)";
                     }
                 }
             }
@@ -10694,16 +10694,15 @@ namespace TacSim.UI
         private List<string> BackhaulCommands()
         {
             var b = _cachedDestBackhaul;
-            bool needsPreDepart = BackhaulNeedsDeparture;
-            return TacSimEconomyParsers.BuildArbitrageLoopCommands(
+            var commands = TacSimEconomyParsers.BuildArbitrageLoopCommands(
                 b.GoodSlug,
                 b.LoadableQty,
                 b.BuyAskMinor,
                 b.SellPortId,
-                b.SellBidMinor,
-                includeConsumableFill: false,
-                preDepartPortId: needsPreDepart ? b.DestPortId : null,
-                preDepartVia: needsPreDepart ? SailVia : null);
+                b.SellBidMinor);
+            // The departure of the desk, with the arrival, the throttle and the way that are picked there.
+            if (commands.Count > 0 && BackhaulNeedsDeparture) commands.Insert(0, _boundTradeState.Passages.Command("+ship/order depart", b.DestPortId));
+            return commands;
         }
 
         private void RefreshSailingOrderCards()
@@ -10728,7 +10727,7 @@ namespace TacSim.UI
                     {
                         _sailingTopLoopBtnLbl.text = blocked
                             ? blockedLbl
-                            : $"Queue Top Loop: {_cachedTopSailingLoop.HoldLoadQty}t {_cachedTopSailingLoop.GoodLabel} -> {_cachedTopSailingLoop.SellPortName} (+{Math.Round(_cachedTopSailingLoop.EstLoadProfitMinor / 100.0):0}cr)";
+                            : $"Queue Top Loop: {_cachedTopSailingLoop.HoldLoadQty}t {_cachedTopSailingLoop.GoodLabel} -> {_cachedTopSailingLoop.SellPortName} (+{Math.Round(_cachedTopSailingLoop.EstLoadProfitMinor / 100.0):0}cr, before fuel)";
                     }
                 }
             }
