@@ -39,13 +39,11 @@ cargo, to the figures `+ship/plan` gives for the load you actually carry — and
 in a sailing plan, file the fuel and stores **before** the cargo buys, so the
 port keeps back the money the next departure needs (`help orders`).
 
-If you have no money left for the fuel, you are not stuck. A lower throttle burns
-less and takes longer. When `+ship/plan <port>` says "with the tank and locker as
-they stand", it names the highest one that what is aboard is enough for, and
-`+ship/undock <port> throttle=<permille>` leaves at it. When it says "with the
-tank and locker full", as it does for Titan at full thrust, plan again at the
-throttle it names: the line is then about what is aboard. When it says that no
-throttle fits, sell some of the cargo here: that pays for fuel, and a lighter ship
+If you have no money left for the fuel, you are not stuck. A ship that coasts burns
+less and takes longer. The Arrival: line of `+ship/plan <port>` names the `fuel=`
+that fits what is aboard and when she is there on it, and
+`+ship/undock <port> fuel=<tonnes>` leaves on it. When it says that so little is
+not enough, sell some of the cargo here: that pays for fuel, and a lighter ship
 burns less (`help ships`).
 
 ## Prices
@@ -227,9 +225,9 @@ runs about 52 to 65 IC days — the sky decides, so plan it. One soul is the
 rule: two need twice the crew-days, and in a slow season more than the locker
 holds, so take a second only when `+ship/plan` reads the stores inside the
 locker. Pass the throttle to `+ship/plan`, `+ship/undock` and the sailing
-plan's departure (`help orders`); when the throttle you ask for will not fit
-even on full tanks, `+ship/plan` names the highest that does, or says none
-does (`help ships`).
+plan's departure (`help orders`). Or coast: with a full tank a bare departure
+is there as soon as that allows, and with `arrive=` she burns less
+(`help ships`).
 
 Ligeia sells the cheapest reaction mass in the system and the dearest
 provisions, both at the Company's price. The Townships buy little: about a

@@ -114,6 +114,8 @@ namespace TacSim.World
         private string _holoTransitOrigin = string.Empty;
         private string _holoTransitDest = string.Empty;
         private float _holoTransitProgress01;
+        /// <summary>How much of the passage is over when she begins to brake for the last time.</summary>
+        private float _holoBrakes01 = 0.5f;
         private int _holoTransitLastQuantizedPct = -1;
         private Transform _holoTransitShipMarker;
 
@@ -2375,8 +2377,9 @@ namespace TacSim.World
         /// Projects the active corridor transit trajectory and live ownship progress onto the 3D Bridge Holo-Tank
         /// whenever the ship is under way without nearby tactical contacts (replaces static idle blips).
         /// </summary>
-        public void ApplyVoyageTransitToHolotank(bool underWay, string originPort, string destinationPort, float progress01)
+        public void ApplyVoyageTransitToHolotank(bool underWay, string originPort, string destinationPort, float progress01, TacSimFlight flight = null)
         {
+            float brakes01 = flight?.LastBrake01 ?? 0.5f;
             string normOrigin = (originPort ?? string.Empty).Trim();
             string normDest = (destinationPort ?? string.Empty).Trim();
             float clamped = Mathf.Clamp01(progress01);
@@ -2384,6 +2387,7 @@ namespace TacSim.World
 
             if (underWay == _holoTransitUnderWay &&
                 quantPct == _holoTransitLastQuantizedPct &&
+                brakes01 == _holoBrakes01 &&
                 string.Equals(normOrigin, _holoTransitOrigin, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(normDest, _holoTransitDest, StringComparison.OrdinalIgnoreCase))
             {
@@ -2391,6 +2395,7 @@ namespace TacSim.World
             }
 
             _holoTransitUnderWay = underWay;
+            _holoBrakes01 = brakes01;
             _holoTransitOrigin = underWay ? normOrigin : string.Empty;
             _holoTransitDest = underWay ? normDest : string.Empty;
             _holoTransitProgress01 = underWay ? clamped : 0f;
@@ -3463,9 +3468,9 @@ namespace TacSim.World
                 _holoTransitShipMarker = shipGo.transform;
             }
 
-            // Wave 201: Glowing amber Flip-Burn Midpoint marker at 50% brachistochrone apex
+            // A glowing amber marker where she begins to brake: the middle of a passage without a coast
             Material flipMat = UrpMaterialFactory.GetHologramUnlit("HoloTransitFlip", new Color(1.0f, 0.80f, 0.24f, 0.96f));
-            Vector3 flipPos = EvalArc(0.5f);
+            Vector3 flipPos = EvalArc(_holoBrakes01);
             var flipGo = CreateHoloSphere(_holotankBlipsRoot, flipPos, 0.058f, flipMat, clickableId: null, isSolar: false, isRock: false, stemMat: null);
             if (flipGo != null)
             {
@@ -3478,7 +3483,7 @@ namespace TacSim.World
                 var frCol = flipRing.GetComponent<Collider>();
                 if (frCol != null) { if (Application.isPlaying) Destroy(frCol); else DestroyImmediate(frCol); }
                 flipRing.GetComponent<MeshRenderer>().sharedMaterial = flipMat;
-                AddHoloMicroLabel(flipGo.transform, "FLIP 50%", 1.1f, new Color(1.0f, 0.88f, 0.42f), 0.36f);
+                AddHoloMicroLabel(flipGo.transform, $"FLIP {Mathf.RoundToInt(_holoBrakes01 * 100f)}%", 1.1f, new Color(1.0f, 0.88f, 0.42f), 0.36f);
                 HasHoloFlipMidpointMarker = true;
             }
 

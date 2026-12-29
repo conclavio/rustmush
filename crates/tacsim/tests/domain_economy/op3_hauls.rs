@@ -1032,3 +1032,57 @@ async fn p2_tsw_22_escort_cancels_when_haul_cancels_before_load() {
         "both the cancelled haul fee (500 cr) and escort fee (300 cr) returned to Occator in full"
     );
 }
+
+/// **Doc 54 unit DP.2: the fuel of a haul is not the captain's to burn.** With 30 t held for the haul and
+/// 20 t of her own aboard, the soonest flight to Stickney is refused, and the line, the query and the
+/// advice are of the 20 t. She sails on them for a later hour.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dp2_a_departure_burns_no_fuel_that_a_haul_has_aboard() {
+    let mut rig = stocked();
+    set_rate(&mut rig.tw, 24);
+    let (_, haul_contract) = org_haul_of(&mut rig, ARM_HAUL, PROPELLANT);
+    let (hauler, row) = prospector(&mut rig, "Hauler", 88, "Tallow");
+    let accept = format!("+haul/accept {haul_contract} go");
+    let took = run(&mut rig.tw, hauler, &accept);
+    assert!(took.contains("You take haul"), "{took}");
+    settle(&mut rig, 3);
+    assert_eq!(haul_job(&rig, haul_contract).stage, HaulStage::Aboard);
+    load(&mut rig, &row, 20, 60, 0x0b41);
+    board(&mut rig, hauler);
+
+    let refused = run(&mut rig.tw, hauler, "+ship/undock stickney");
+    assert!(
+        refused.contains("the tank holds 20 t that no haul claims."),
+        "{refused}"
+    );
+    assert!(
+        refused.contains("Arrival: fuel=20 fits what is aboard: "),
+        "{refused}"
+    );
+    let feed = tacsim::port_passage_feed::PORT_PASSAGE_FEED;
+    let mut ask = |params: serde_json::Value| {
+        crate::support::pull_feed(&mut rig.tw, hauler, feed, params)["passage"].clone()
+    };
+    let bare = ask(serde_json::json!({ "to": "stickney" }));
+    assert_eq!(bare["tank_t"], 20 + ARM_HAUL, "{bare}");
+    let burn = bare["burn_t"].as_u64().expect("a figure");
+    assert_eq!(bare["tank_short_t"], burn - 20, "{bare}");
+    let late = ask(serde_json::json!({ "to": "stickney", "fuel": 20 }));
+    assert_eq!(late["can_depart"], true, "{late}");
+    // For a place in open space the server chooses the throttle, by what she may burn: with 28 t of her
+    // own not the full one, which takes more, and less than the 58 t in the tank.
+    crate::driving_rig::seed_hold(&mut rig, &row, "propellant", 8, 0x0b45);
+    let mut ask = |params: serde_json::Value| {
+        crate::support::pull_feed(&mut rig.tw, hauler, feed, params)["passage"].clone()
+    };
+    let space = ask(serde_json::json!({ "to": "europa" }));
+    assert_eq!(space["can_depart"], true, "{space}");
+    assert!(space["throttle_permille"].as_u64() < Some(1_000), "{space}");
+    let flown = file_and_launch(
+        &mut rig,
+        hauler,
+        ObjId(row.hull),
+        "+ship/undock stickney fuel=20",
+    );
+    assert_eq!(flown.plan.burn_t, 20, "{:?}", flown.plan);
+}

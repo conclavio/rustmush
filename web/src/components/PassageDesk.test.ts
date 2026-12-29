@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { depart, sampledHulls, shipWith } from "$lib/fixtures/hulls";
+import { depart, planOf, sampledHulls, shipWith, step } from "$lib/fixtures/hulls";
 import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
 import { GATHER_MS, PASSAGE_FEED } from "$lib/stores/portFeeds.svelte";
 import QuestTrackerPanel from "./QuestTrackerPanel.svelte";
@@ -98,19 +98,177 @@ it("does not let her leave until the server says that she can, and gives its rea
   }
 });
 
-it("asks for one throttle when the handle is let go, and for none on the way", async () => {
+/** The arrivals to Ceres: the soonest, two later ones and the one that fits. */
+const ARRIVALS = [
+  { arrive: null, fits: false, total_ic_secs: 347_044, burn_t: 59, crew_days: 10, tank_short_t: 17, stores_short_crew_days: 0 },
+  { arrive: "+6h", fits: false, total_ic_secs: 518_400, burn_t: 30, crew_days: 14, tank_short_t: 0, stores_short_crew_days: 0 },
+  { arrive: "+8h", fits: false, total_ic_secs: 691_200, burn_t: 20, crew_days: 18, tank_short_t: 0, stores_short_crew_days: 0 },
+  { arrive: "+297m", fits: true, total_ic_secs: 427_680, burn_t: 42, crew_days: 12, tank_short_t: 0, stores_short_crew_days: 0 },
+];
+
+it("asks for the arrival that is picked, and leaves for it", async () => {
+  const server = loadedDray({ arrivals: ARRIVALS, throttle_that_fits: null });
+  const { app } = server;
+  app.tacsim.openModal("sailing");
+  const sent: string[] = [];
+  render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => sent.push(cmd) } });
+  await pass();
+  const asked = () => server.asked.filter((ask) => ask.feed === PASSAGE_FEED).map((ask) => ask.params["arrive"]).filter(Boolean);
+  const choice = () => screen.getByLabelText("arrival") as HTMLSelectElement;
+  const label = () => screen.getByRole("button", { name: /^Clear & Undock/ }).textContent;
+  expect([...choice().options].map((option) => option.textContent!.replace(/there .* UTC( \w+)?/, "there"))).toEqual([
+    "Soonest: 59 t, 10 d, there, 17 t short", "6 h: 30 t, 14 d, there", "8 h: 20 t, 18 d, there", "On the fuel aboard: 42 t, 12 d, there", "At an hour",
+  ]);
+  expect(screen.getByLabelText("what a later arrival saves").textContent).toBe("About two hours more saves 29 t of fuel.");
+  expect([asked(), label()]).toEqual([[], "Clear & Undock (+ship/undock ceres)"]);
+
+  const ceres = server.frames[PASSAGE_FEED]!;
+  server.frames[PASSAGE_FEED] = { ...ceres, passage: { ...(ceres["passage"] as Row), can_depart: true, depart_blocked_text: null, tank_short_t: 0 } };
+  await fireEvent.change(choice(), { target: { value: "+8h" } });
+  await pass();
+  expect(asked()).toEqual(["+8h"]);
+  expect(label()).toBe("Clear & Undock (+ship/undock ceres arrive=+8h)");
+  await fireEvent.click(screen.getByRole("button", { name: /^Clear & Undock/ }));
+  expect(sent).toEqual(["+ship/undock ceres arrive=+8h"]);
+
+  await fireEvent.change(choice(), { target: { value: "fits" } });
+  expect(label()).toBe("Clear & Undock (+ship/undock ceres arrive=+297m)");
+
+  // Another port begins at the soonest arrival again.
+  await fireEvent.click(screen.getByRole("button", { name: /Isidis Concession/ }));
+  await pass();
+  expect(choice().value).toBe("");
+  expect(label()).toBe("Clear & Undock (+ship/undock isidis)");
+});
+
+it("files nothing while the arrivals of another route are unknown for the pick", async () => {
+  const server = loadedDray({ arrivals: ARRIVALS });
+  server.frames["port.fleet"] = { ...server.frames["port.fleet"], hulls: shipWith(), params: { sections: ["hulls"] } };
+  server.app.tacsim.openModal("sailing");
+  render(TacsimPortModals, { props: { app: server.app, onCmd: () => {} } });
+  await pass();
+  const file = () => screen.getByRole("button", { name: "File Sailing Plan" }) as HTMLButtonElement;
+  await fireEvent.change(screen.getByLabelText("arrival"), { target: { value: "+8h" } });
+  await pass();
+  await fireEvent.click(screen.getByRole("button", { name: "Throttle 520" }));
+  expect([file().disabled, file().title]).toEqual([true, "The arrivals for this route are not known yet."]);
+  await pass();
+  expect([file().disabled, file().title]).toEqual([false, "+ship/order depart ceres throttle=520 arrive=+8h"]);
+
+  // The soonest arrival needs no rows.
+  await fireEvent.change(screen.getByLabelText("arrival"), { target: { value: "" } });
+  await fireEvent.click(screen.getByRole("button", { name: /^Full Throttle/ }));
+  expect(file().disabled).toBe(false);
+});
+
+it("departs for the backhaul at the arrival and the throttle of the desk", async () => {
+  const server = loadedDray({ arrivals: ARRIVALS });
+  server.frames["port.fleet"] = { ...server.frames["port.fleet"], hulls: shipWith(), params: { sections: ["hulls"] } };
+  const { app } = server;
+  const boards = { by_good: { industrial_parts: [
+    { venue: "ceres", port_name: "Ceres Freeport", best_ask_minor: 20_000, best_ask_qty: 120 },
+    { venue: "stickney", port_name: "Stickney Yards", best_bid_minor: 32_000, best_bid_qty: 120 },
+  ] } };
+  server.frames["port.trade"] = { ...server.frames["port.trade"], market_bulletins: boards };
+  app.tacsim.observePortTrade({ ...server.frames["port.trade"] });
+  app.tacsim.openModal("sailing");
+  render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.press(cmd) } });
+  await pass();
+  const queue = () => screen.getByRole("button", { name: /^Queue Backhaul/ }) as HTMLButtonElement;
+  await fireEvent.change(screen.getByLabelText("arrival"), { target: { value: "+8h" } });
+  await pass();
+  await fireEvent.click(screen.getByRole("button", { name: "Throttle 520" }));
+  expect(queue().disabled).toBe(true);
+  await pass();
+  await fireEvent.click(queue());
+  await tick();
+  expect(server.commands.at(-1)).toMatch(/^\+ship\/order check depart ceres throttle=520 arrive=\+8h; ?buy industrial_parts/);
+});
+
+it("takes an hour in the player's own time, and sends it in UTC", async () => {
+  vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(420);
+  const server = loadedDray({ arrivals: ARRIVALS, throttle_that_fits: null });
+  server.app.tacsim.openModal("sailing");
+  render(TacsimPortModals, { props: { app: server.app, onCmd: () => {} } });
+  await pass();
+  await fireEvent.change(screen.getByLabelText("arrival"), { target: { value: "hour" } });
+  expect(document.body.textContent).toContain("Until then she sails for the soonest arrival.");
+  await fireEvent.change(screen.getByLabelText("arrival, hour in your own time"), { target: { value: "07:10" } });
+  expect(screen.getByLabelText("arrival, hour in your own time").nextElementSibling?.textContent).toBe("your own time");
+  expect(screen.getByRole("button", { name: /^Clear & Undock/ }).textContent).toBe("Clear & Undock (+ship/undock ceres arrive=14:10)");
+  vi.restoreAllMocks();
+});
+
+it("shows no choice for a passage with one time", async () => {
+  const server = loadedDray();
+  server.frames["port.fleet"] = { ...server.frames["port.fleet"], hulls: shipWith(), params: { sections: ["hulls"] } };
+  server.app.tacsim.openModal("sailing");
+  render(TacsimPortModals, { props: { app: server.app, onCmd: () => {} } });
+  await pass();
+  expect(screen.queryByLabelText("arrival")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Depart" }));
+  // The leg goes to the same port from this berth, so it has one time too. To another port nobody knows.
+  expect(screen.queryByLabelText("depart arrival")).toBeNull();
+  await fireEvent.change(screen.getByLabelText("depart destination"), { target: { value: "isidis" } });
+  expect(screen.getByLabelText("depart arrival")).toBeTruthy();
+});
+
+it("tops up at the board for the arrival that was picked, and not for the soonest", async () => {
+  const server = loadedDray({ arrivals: ARRIVALS, throttle_that_fits: null });
+  const { app } = server;
+  app.tacsim.isAboardShip = false;
+  app.tacsim.openModal("sailing");
+  render(TacsimPortModals, { props: { app, onCmd: () => {} } });
+  await pass();
+  const soonest = server.frames[PASSAGE_FEED]!;
+  server.named["arrive"] = { ...soonest, passage: { ...(soonest["passage"] as Row), burn_t: 45, tank_needed_t: 45, tank_short_t: 3 } };
+  await fireEvent.change(screen.getByLabelText("arrival"), { target: { value: "+6h" } });
+  await pass();
+  app.tacsim.activeModal = "trade";
+  await pass();
+  expect(screen.getByLabelText("route supply top-up").textContent).toContain("Fuel 42/45t (+3t)");
+});
+
+it("begins at the soonest arrival again when a departure was filed", async () => {
+  const server = loadedDray({ arrivals: ARRIVALS, throttle_that_fits: null });
+  const fleet = (plan: Row | null): Row => ({ ...server.frames["port.fleet"], hulls: shipWith(plan), params: { sections: ["hulls"] } });
+  server.frames["port.fleet"] = fleet(null);
+  server.app.tacsim.openModal("sailing");
+  render(TacsimPortModals, { props: { app: server.app, onCmd: () => {} } });
+  await pass();
+  await fireEvent.change(screen.getByLabelText("arrival"), { target: { value: "+8h" } });
+  server.change("port.fleet/hulls");
+  await pass();
+  expect((screen.getByLabelText("arrival") as HTMLSelectElement).value).toBe("+8h");
+  server.frames["port.fleet"] = fleet(planOf([step(1, "depart for Ceres Freeport", depart("ceres"))]));
+  server.change("port.fleet/hulls");
+  await pass();
+  expect((screen.getByLabelText("arrival") as HTMLSelectElement).value).toBe("");
+});
+
+it("offers a later leg the same arrivals, without a figure that nobody knows", async () => {
+  const server = loadedDray({ arrivals: ARRIVALS });
+  server.app.tacsim.openModal("sailing");
+  const sent: string[] = [];
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => sent.push(cmd) } });
+  await pass();
+  await fireEvent.click(screen.getByRole("button", { name: "Depart" }));
+  const choice = screen.getByLabelText("depart arrival") as HTMLSelectElement;
+  expect([...choice.options].map((option) => option.textContent)).toEqual(["Soonest", "There in 4 h", "There in 6 h", "There in 8 h", "There in 10 h", "At an hour"]);
+  await fireEvent.change(choice, { target: { value: "+10h" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Queue Leg" }));
+  expect(sent).toEqual(["+ship/order depart ceres arrive=+10h"]);
+});
+
+it("keeps the throttle that fits as advice for a mining site, and the way back to full", async () => {
   const server = loadedDray();
   server.app.tacsim.openModal("sailing");
   render(TacsimPortModals, { props: { app: server.app, onCmd: () => {} } });
   await pass();
-  const throttles = () => server.asked.filter((ask) => ask.feed === PASSAGE_FEED).map((ask) => ask.params["throttle"]).filter(Boolean);
-  const slider = screen.getByLabelText("passage throttle") as HTMLInputElement;
-  for (const at of ["900", "800", "700"]) await fireEvent.input(slider, { target: { value: at } });
-  await pass();
-  expect(throttles()).toEqual([]);
-  await fireEvent.change(slider, { target: { value: "700" } });
-  await pass();
-  expect(throttles()).toEqual([700]);
+  await fireEvent.click(screen.getByRole("button", { name: "Throttle 520" }));
+  expect(screen.getByRole("button", { name: /^Clear & Undock/ }).textContent).toContain("throttle=520");
+  await fireEvent.click(screen.getByRole("button", { name: /^Full Throttle/ }));
+  expect(screen.getByRole("button", { name: /^Clear & Undock/ }).textContent).not.toContain("throttle");
 });
 
 it("files the departure of the desk whole on a second press, and says first what it takes", async () => {

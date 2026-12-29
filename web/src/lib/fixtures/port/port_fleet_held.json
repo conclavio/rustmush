@@ -257,11 +257,14 @@
                 "summary": "depart for Stickney Yards at 00:15 UTC today, throttle 800‰",
                 "venue": null,
                 "what": {
+                  "arrive_after_utc_secs": null,
+                  "arrive_utc": null,
                   "crew_ids": [
                     "#12"
                   ],
                   "daily_utc_secs": null,
                   "daily_utc_text": null,
+                  "fuel_t": null,
                   "kind": "depart",
                   "not_before_utc": 900,
                   "on_fail": "skip",
@@ -299,11 +302,14 @@
                 "summary": "depart for Stickney Yards daily at 19:30 UTC, until 1 h 0 min after, via luna, throttle 800‰",
                 "venue": "stickney",
                 "what": {
+                  "arrive_after_utc_secs": null,
+                  "arrive_utc": null,
                   "crew_ids": [
                     "#12"
                   ],
                   "daily_utc_secs": 70200,
                   "daily_utc_text": "19:30",
+                  "fuel_t": null,
                   "kind": "depart",
                   "not_before_utc": null,
                   "on_fail": "skip",

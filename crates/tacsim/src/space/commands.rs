@@ -1840,6 +1840,10 @@ fn helm_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     (live_kg as f64) / 1_000.0
                 ));
             }
+            let credit_t = ff.prepaid_credit_t(ctx.w.world_ic_now().at);
+            if credit_t > 0 {
+                lines.push(format!("  {}", credit_text(credit_t)));
+            }
         }
         if let Some(session) = book.docking_sessions.get(&hull) {
             let gates = super::docking::evaluate_docking_gates(&session.live_stepper.pose);
@@ -2864,7 +2868,7 @@ pub(crate) fn execute_linkdead_return_journey(
     }
     let mut first_refusal = None;
     for port in ports {
-        match engage_port_autopilot(ctx, hull, port) {
+        match engage_port_autopilot(ctx, hull, port, false) {
             Ok(engaged) => return Ok(Some(engaged)),
             Err(refusal) => {
                 first_refusal.get_or_insert(refusal);
@@ -3210,7 +3214,8 @@ pub(crate) fn cut_unpaid_passage(ctx: &mut Ctx<'_>, hull: ObjId) -> bool {
     ) {
         return false;
     }
-    decouple_carrier_into_free_flight(ctx, hull, false).is_ok()
+    let left = free_flight_from_corridor(ctx, hull, false);
+    left.map(|left| enter_free_flight(ctx, hull, left)).is_ok()
 }
 
 pub(super) fn ensure_hull_can_maneuver(w: &World, hull: ObjId) -> Result<(), CmdError> {
@@ -3284,41 +3289,89 @@ fn helm_decouple(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     ensure_hull_can_maneuver(ctx.w, hull)?;
     decouple_gate(ctx.w, hull)?;
-    let (origin_place, target_place, pos_km, vel_mps) =
-        decouple_carrier_into_free_flight(ctx, hull, true)?;
+    let left = free_flight_from_corridor(ctx, hull, true)?;
+    let credit_t = left.flight.prepaid_unflown_t;
+    let go = ctx.args.raw().trim().eq_ignore_ascii_case("go");
+    if !go && let Some(short) = short_of_every_port(ctx, hull, &left.flight)? {
+        let command = "+helm/decouple go";
+        return Err(CmdError::offer(
+            format!(
+                "She cannot stop at any port from here: {short}. She would drift. To decouple all the same, type: {command}"
+            ),
+            command,
+        ));
+    }
+    let flight = left.flight.clone();
+    enter_free_flight(ctx, hull, left);
+    let (pos_km, vel_mps) = (flight.pos_km, flight.vel_mps);
     ctx.out.sys_to_actor(
         ctx.actor,
         "tacsim.space",
         format!(
-            "Decoupled from corridor leg `{origin_place} -> {target_place}` into 3D heliocentric free flight at pos=({}, {}, {}) km, vel=({}, {}, {}) m/s.",
-            pos_km[0], pos_km[1], pos_km[2], vel_mps[0], vel_mps[1], vel_mps[2]
+            "Decoupled from corridor leg `{} -> {}` into 3D heliocentric free flight at pos=({}, {}, {}) km, vel=({}, {}, {}) m/s. {}",
+            flight.origin_place,
+            flight.target_place,
+            pos_km[0], pos_km[1], pos_km[2], vel_mps[0], vel_mps[1], vel_mps[2],
+            credit_text(credit_t)
         ),
     );
     Ok(())
 }
 
-/// Take `hull` off the corridor journey she is under way on and put her in free flight at the
-/// point of the leg she has reached: origin place, target place, position (km) and velocity
-/// (m/s). `keep_prepaid` credits the unflown share of the route's burn, which `+helm/decouple`
+/// What is left of the fuel for a passage that she decoupled from.
+fn credit_text(credit_t: u64) -> String {
+    format!("{credit_t} t of the fuel for that passage is credited to her next +helm/autopilot.")
+}
+
+/// What `hull` in free flight as `flight` is short of for a passage to any open port, as
+/// `+helm/autopilot` would fly it: the stores, where the fuel takes her to one, else the fuel. `None` when
+/// she has enough for one.
+fn short_of_every_port(
+    ctx: &Ctx<'_>,
+    hull: ObjId,
+    flight: &SpaceFreeFlightRecord,
+) -> Result<Option<String>, CmdError> {
+    let (basis, live_kg) = live_hull_basis_and_propellant_kg(ctx, hull)?;
+    let now_ic = ctx.w.world_ic_now().at;
+    let credit_t = flight.prepaid_credit_t(now_ic);
+    let start = (flight.pos_km, flight.vel_mps, credit_t);
+    let ports = open_port_places(ctx.w);
+    let stores = ports.iter().filter_map(|(place, label, ..)| {
+        let way = port_passage_from(ctx.w, hull, (&basis, live_kg), start, (place, label), true);
+        way.ok().map(|(plan, _)| u64::from(plan.crew_days))
+    });
+    let have = basis.locker;
+    Ok(match stores.min() {
+        Some(least) if least <= have => None,
+        Some(least) => Some(format!(
+            "that takes {least} crew-days of stores at least, and the locker holds {have}"
+        )),
+        None => Some(format!(
+            "the tank holds {} t, and {credit_t} t of the fuel for this passage is credited to her next one",
+            live_kg / 1_000
+        )),
+    })
+}
+
+/// A hull that leaves her corridor: the free flight that she enters, and the two ends of the leg.
+struct LeftCorridor {
+    flight: SpaceFreeFlightRecord,
+    from: ObjId,
+    to: ObjId,
+}
+
+/// Where `hull` would be in free flight if she left the corridor journey that she is under way on now: at the
+/// point of the leg she has reached. Writes nothing. `keep_prepaid` credits the unflown share of the route's burn, which `+helm/decouple`
 /// does and a passage cut for an unpaid burn does not (doc 35 cut SF.R26b).
 ///
 /// # Errors
 ///
 /// The hull is on no journey under way, or her basis or the lane's sky does not read.
-#[allow(clippy::type_complexity)]
-fn decouple_carrier_into_free_flight(
-    ctx: &mut Ctx<'_>,
+fn free_flight_from_corridor(
+    ctx: &Ctx<'_>,
     hull: ObjId,
     keep_prepaid: bool,
-) -> Result<
-    (
-        mush_core::CanonicalId,
-        mush_core::CanonicalId,
-        [i64; 3],
-        [i64; 3],
-    ),
-    CmdError,
-> {
+) -> Result<LeftCorridor, CmdError> {
     let journey = journey_under_way(ctx.w, hull)?.clone();
 
     let now = ctx.w.world_ic_now();
@@ -3464,25 +3517,29 @@ fn decouple_carrier_into_free_flight(
         })
         .saturating_sub(unlanded_t);
     let prepaid_unflown_t = if keep_prepaid {
-        prorated_prepaid_unflown_t(route_burn_t, total_journey_s, total_elapsed_s)
+        let by_time = prorated_prepaid_unflown_t(route_burn_t, total_journey_s, total_elapsed_s);
+        // Doc 54 unit DP.2: while she coasts no fuel is flown, so the seconds that she burns count.
+        // Where her journey is not the plan's, the smaller figure stands.
+        match coasting_plan(ctx.w, hull) {
+            Some(plan) => {
+                let (all_s, flown_s) = crate::port::passage::burn_seconds(plan, total_elapsed_s);
+                let by_burn = prorated_prepaid_unflown_t(route_burn_t, all_s, flown_s);
+                if crate::port::voyage::passage_motion(ctx.w, hull, &journey).is_some() {
+                    by_burn
+                } else {
+                    by_burn.min(by_time)
+                }
+            }
+            None => by_time,
+        }
     } else {
         0
     };
 
-    let domain = ctx
-        .w
-        .module_state::<SpatialState>()
-        .and_then(|s| {
-            s.domain_of_host(to_obj)
-                .or_else(|| s.domain_of_host(from_obj))
-        })
-        .map_or(DomainId(1), |d| d.id);
-    let _ = mush_sim::promote_carrier_journey(ctx, hull, domain, &now);
-
-    let record = SpaceFreeFlightRecord {
+    let flight = SpaceFreeFlightRecord {
         hull,
-        origin_place: origin_place.clone(),
-        target_place: target_place.clone(),
+        origin_place,
+        target_place,
         pos_km,
         vel_mps,
         thrust_mmps2: [0, 0, 0],
@@ -3495,9 +3552,41 @@ fn decouple_carrier_into_free_flight(
         cluster_arrival_ic_s: None,
         prepaid_unflown_t,
     };
-    super::tick::set_free_flight(ctx.w, hull, Some(record));
+    Ok(LeftCorridor {
+        flight,
+        from: from_obj,
+        to: to_obj,
+    })
+}
+
+/// Take `hull` off her corridor journey and put her in free flight as `left` has it.
+fn enter_free_flight(ctx: &mut Ctx<'_>, hull: ObjId, left: LeftCorridor) {
+    let now = ctx.w.world_ic_now();
+    let domain = ctx
+        .w
+        .module_state::<SpatialState>()
+        .and_then(|s| {
+            s.domain_of_host(left.to)
+                .or_else(|| s.domain_of_host(left.from))
+        })
+        .map_or(DomainId(1), |d| d.id);
+    let _ = mush_sim::promote_carrier_journey(ctx, hull, domain, &now);
+    super::tick::set_free_flight(ctx.w, hull, Some(left.flight));
     push_space_panels(ctx, hull);
-    Ok((origin_place, target_place, pos_km, vel_mps))
+}
+
+/// The plan of `hull`'s passage, when some leg of it coasts.
+fn coasting_plan(w: &World, hull: ObjId) -> Option<&crate::port::families::PassagePlan> {
+    match w
+        .module_state::<crate::store::TacsimStore>()?
+        .voyage_state(hull)
+    {
+        crate::port::voyage::VoyageState::Present(v) => v.departed.as_ref()?.plan.as_ref(),
+        crate::port::voyage::VoyageState::Absent | crate::port::voyage::VoyageState::Unreadable => {
+            None
+        }
+    }
+    .filter(|plan| plan.legs.iter().any(|leg| leg.coast_s > 0))
 }
 
 /// Prorate the unflown portion of `route_burn_t` (tonnes) for a journey of `total_journey_s` IC
@@ -3525,7 +3614,8 @@ fn prorated_prepaid_unflown_t(
 
 /// Prorate the unflown crew-days already paid on `hull`'s departed passage proportionally to
 /// `prepaid_unflown_t` against `dep.burn_t` (`P2-TSW-11`). Returns `0` whenever
-/// `prepaid_unflown_t == 0` or no paid `crew_days`/`burn_t` were persisted.
+/// `prepaid_unflown_t == 0` or no paid `crew_days`/`burn_t` were persisted. Of a passage that coasts she
+/// gets back no more than the share of the time that was left when she decoupled.
 fn prepaid_unflown_crew_days(w: &World, hull: ObjId, prepaid_unflown_t: u64) -> u32 {
     if prepaid_unflown_t == 0 {
         return 0;
@@ -3548,9 +3638,22 @@ fn prepaid_unflown_crew_days(w: &World, hull: ObjId, prepaid_unflown_t: u64) -> 
     }
     let credit = u128::from(paid_crew_days).saturating_mul(u128::from(prepaid_unflown_t))
         / u128::from(paid_burn_t);
-    u32::try_from(credit)
+    let by_burn = u32::try_from(credit)
         .unwrap_or(paid_crew_days)
-        .min(paid_crew_days)
+        .min(paid_crew_days);
+    let left_at = w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|book| book.free_flight_for_hull(hull))
+        .map(|flight| flight.decoupled_at_ic_s);
+    match coasting_plan(w, hull).zip(left_at) {
+        Some((plan, at)) => {
+            let elapsed_s = at.saturating_sub(plan.depart_ic);
+            let by_time =
+                prorated_prepaid_unflown_t(u64::from(paid_crew_days), plan.total_s, elapsed_s);
+            by_burn.min(u32::try_from(by_time).unwrap_or(by_burn))
+        }
+        None => by_burn,
+    }
 }
 
 /// Update `voyage.departed`'s persisted burn and crew-days after a free-flight autopilot
@@ -4349,7 +4452,7 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "Unknown or closed autopilot destination: `{port_word}`."
         ))
     })?;
-    let engaged = engage_port_autopilot(ctx, hull, port)?;
+    let engaged = engage_port_autopilot(ctx, hull, port, true)?;
     ctx.out.sys_to_actor(
         ctx.actor,
         "tacsim.space",
@@ -4500,10 +4603,95 @@ fn owed_interdicted_leg(
     None
 }
 
+/// **The passage from where `hull` is in free flight to a port**, and what it takes from her tank, tonnes. She
+/// starts at a position, with a velocity and with fuel credited to her. It is at full thrust, or at the
+/// least where that takes more than she has, or, where she `may_coast`, with the drive off on a part of the
+/// way (doc 54 unit DP.2). The stores are the caller's to check.
+///
+/// # Errors
+///
+/// The planner's, or that the fuel is short.
+fn port_passage_from(
+    w: &World,
+    hull: ObjId,
+    (basis, live_kg): (&crate::port::voyage::Basis, u64),
+    (pos_km, vel_mps, credit_t): ([i64; 3], [i64; 3], u64),
+    (target_place, port_label): (&mush_core::CanonicalId, &str),
+    may_coast: bool,
+) -> Result<(crate::port::families::PassagePlan, u64), CmdError> {
+    use crate::port::passage::{MIN_THROTTLE_PERMILLE, plan_passage_from, plan_passage_from_on};
+    let (sky, pack) = crate::port::voyage::lane_sky_of(w, basis.version)
+        .map_err(|e| CmdError::msg(e.to_string()))?;
+    let payload_kg = basis
+        .payload
+        .saturating_sub(basis.tank.saturating_mul(1_000))
+        .saturating_add(towed_mass_kg(w, hull))
+        .saturating_add(live_kg);
+    let pos_km = crate::sky::PosKm {
+        x: pos_km[0],
+        y: pos_km[1],
+        z: pos_km[2],
+    };
+    let vel_mps = vel_mps.map(|part| {
+        i32::try_from(part.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0)
+    });
+    let now_ic = w.world_ic_now().at;
+    let (drive, dry_kg) = (&basis.spec.drive, basis.spec.dry_kg);
+    let at = |drive: &crate::port::passage::HullDrive| {
+        plan_passage_from(
+            &sky,
+            pack,
+            pos_km,
+            vel_mps,
+            target_place,
+            drive,
+            dry_kg,
+            payload_kg,
+            basis.occupants,
+            now_ic,
+        )
+    };
+    let mut plan = at(drive).map_err(|e| CmdError::msg(e.to_string()))?;
+    let live_tank_t = live_kg / 1_000;
+    let most_t = live_tank_t.saturating_add(credit_t);
+    if plan.burn_t > most_t
+        && drive.throttle_permille > MIN_THROTTLE_PERMILLE
+        && let Ok(slower) = at(&drive.clone().at_throttle(MIN_THROTTLE_PERMILLE))
+    {
+        plan = slower;
+    }
+    if may_coast
+        && plan.burn_t > most_t
+        && let Ok(coasting) = plan_passage_from_on(
+            &sky,
+            pack,
+            pos_km,
+            vel_mps,
+            target_place,
+            drive,
+            dry_kg,
+            payload_kg,
+            basis.occupants,
+            now_ic,
+            most_t,
+        )
+    {
+        plan = coasting;
+    }
+    let charge_t = plan.burn_t.saturating_sub(credit_t);
+    if live_tank_t < charge_t {
+        return Err(CmdError::msg(format!(
+            "Insufficient propellant for autopilot passage to {port_label}: requires {charge_t} t, tank holds {live_tank_t} t."
+        )));
+    }
+    Ok((plan, charge_t))
+}
+
 /// Recouple `hull`, in free flight or at an orbital cluster, onto a carrier journey to `port`:
 /// the planner's passage from where she is, the tank and locker checks, the debit, and any
 /// interdicted leg she still owes (`SF.R4`, `SF.R25`). `+helm/autopilot <port>` and the linkdead
-/// return plan both come here, so neither is a way round the other's checks.
+/// return plan both come here, so neither is a way round the other's checks. Only the first `may_coast`: that
+/// can take weeks, which a pilot chooses and the plan of a ship without one does not.
 ///
 /// # Errors
 ///
@@ -4512,16 +4700,12 @@ pub(crate) fn engage_port_autopilot(
     ctx: &mut Ctx<'_>,
     hull: ObjId,
     port: OpenPort,
+    may_coast: bool,
 ) -> Result<PortAutopilot, CmdError> {
     let now = ctx.w.world_ic_now();
     let (basis, live_kg) = live_hull_basis_and_propellant_kg(ctx, hull)?;
-    let (sky, pack) = crate::port::voyage::lane_sky_of(ctx.w, basis.version)
+    let (sky, _) = crate::port::voyage::lane_sky_of(ctx.w, basis.version)
         .map_err(|e| CmdError::msg(e.to_string()))?;
-    let non_prop_payload = basis
-        .payload
-        .saturating_sub(basis.tank.saturating_mul(1_000))
-        .saturating_add(towed_mass_kg(ctx.w, hull));
-    let effective_payload = non_prop_payload.saturating_add(live_kg);
     let (target_place, port_label, dest_host, dest_def) = port;
     let (start_pos_km, start_vel_mps, prepaid_unflown_t) = if let Some(ff) = ctx
         .w
@@ -4557,63 +4741,14 @@ pub(crate) fn engage_port_autopilot(
         ));
     };
 
-    let ff_pos = crate::sky::PosKm {
-        x: start_pos_km[0],
-        y: start_pos_km[1],
-        z: start_pos_km[2],
-    };
-    let ff_vel = [
-        i32::try_from(start_vel_mps[0].clamp(i64::from(i32::MIN), i64::from(i32::MAX)))
-            .unwrap_or(0),
-        i32::try_from(start_vel_mps[1].clamp(i64::from(i32::MIN), i64::from(i32::MAX)))
-            .unwrap_or(0),
-        i32::try_from(start_vel_mps[2].clamp(i64::from(i32::MIN), i64::from(i32::MAX)))
-            .unwrap_or(0),
-    ];
-    let mut plan = crate::port::passage::plan_passage_from(
-        &sky,
-        pack,
-        ff_pos,
-        ff_vel,
-        &target_place,
-        &basis.spec.drive,
-        basis.spec.dry_kg,
-        effective_payload,
-        basis.occupants,
-        now.at,
-    )
-    .map_err(|e| CmdError::msg(e.to_string()))?;
-
-    let live_tank_t = live_kg / 1_000;
-    if plan.burn_t.saturating_sub(prepaid_unflown_t) > live_tank_t
-        && basis.spec.drive.throttle_permille > crate::port::passage::MIN_THROTTLE_PERMILLE
-    {
-        let economy_drive = basis
-            .spec
-            .drive
-            .clone()
-            .at_throttle(crate::port::passage::MIN_THROTTLE_PERMILLE);
-        if let Ok(econ_plan) = crate::port::passage::plan_passage_from(
-            &sky,
-            pack,
-            ff_pos,
-            ff_vel,
-            &target_place,
-            &economy_drive,
-            basis.spec.dry_kg,
-            effective_payload,
-            basis.occupants,
-            now.at,
-        ) {
-            plan = econ_plan;
-        }
-    }
-    let charge_burn_t = plan.burn_t.saturating_sub(prepaid_unflown_t);
-    if live_tank_t < charge_burn_t {
-        return Err(CmdError::msg(format!(
-            "Insufficient propellant for autopilot passage to {port_label}: requires {charge_burn_t} t, tank holds {live_tank_t} t."
-        )));
-    }
+    let (plan, charge_burn_t) = port_passage_from(
+        ctx.w,
+        hull,
+        (&basis, live_kg),
+        (start_pos_km, start_vel_mps, prepaid_unflown_t),
+        (&target_place, &port_label),
+        may_coast,
+    )?;
     if basis.locker < u64::from(plan.crew_days) {
         return Err(CmdError::msg(format!(
             "Insufficient provisions for autopilot passage to {port_label}: requires {} crew-days, locker holds {}.",

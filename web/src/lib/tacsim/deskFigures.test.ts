@@ -98,7 +98,7 @@ const bidsAt = (venue: string, good: string): ShippedBid[] =>
   (portAt(venue).vendors ?? []).flatMap((vendor) => vendor.bids ?? []).filter((bid) => bid.good === good);
 
 /** The passage to Stickney in the chart that the server's own test writes: 4.1 days, so 5 crew-days. */
-const TO_STICKNEY = { port: "ceres", to: { stickney: { secs: 356_451, soloDays: 5 } } };
+const TO_STICKNEY = { port: "ceres", to: { stickney: { secs: 356_451, soloDays: 5, burnT: 50 } } };
 
 const FRAME = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/port/port_trade.json"), "utf8")) as Record<string, unknown>;
 

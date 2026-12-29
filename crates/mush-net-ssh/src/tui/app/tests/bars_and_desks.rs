@@ -398,13 +398,28 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
             }
         }),
     });
-    let payout_hint = app
-        .port_walk
-        .best_ore_payout_hint()
-        .expect("ore payout hint");
-    assert!(payout_hint.contains("Stickney Yards"));
+    // Each port that buys it, and none of them is marked.
+    let ports = [
+        "Ceres Freeport: 400cr, time unknown",
+        "Stickney Yards: 600cr, time unknown",
+    ];
+    assert_eq!(app.port_walk.ore_payout_lines(), ports);
+    // The quarry, which shows them, asks for the chart with the times.
+    let screens = crate::tui::screen::builtin_screens();
+    let quarry = screens.iter().find(|screen| screen.name == "quarry");
+    let asks = &quarry.expect("the quarry").on_enter;
+    assert!(asks.iter().any(|(feed, _)| *feed == CHART_FEED));
     let transit = app.port_walk.living_bridge_transit_banner(Instant::now());
     assert!(transit.contains("Accel Burn 30%"));
+    // With a plan of her own she says what comes next.
+    let ship = serde_json::json!({ "ship": { "berth_state": "under_way", "voyage": {
+        "status": "under_way", "destination": "Stickney Yards", "progress_permille": 500,
+        "phases": [{ "kind": "burn", "until_ic_secs": 1_440 }, { "kind": "coast", "until_ic_secs": 14_400 },
+            { "kind": "brake", "until_ic_secs": 15_840 }],
+    } } });
+    app.port_walk.observe_port_trade(&ship, Instant::now());
+    let coasts = app.port_walk.living_bridge_transit_banner(Instant::now());
+    assert!(coasts.contains("Coast, brakes in 4m 50%"), "{coasts}");
     assert!(transit.contains("Est Payout 600cr"));
 }
 
@@ -571,7 +586,7 @@ fn the_panel_under_the_solar_chart_has_the_kind_of_each_place_and_the_key_for_th
         assert!(app.pixel_active());
         assert_eq!(app.pixel_kind(), PictureKind::Chart);
         let text = frame_text(&mut app, 120, 40);
-        let words = "the window (Ctrl+G, then Alt+c: what each place is, and why to go)";
+        let words = "the window, hold full (Ctrl+G, then Alt+c: what each place is)";
         assert_eq!(text.contains(words), has_texts, "{text}");
         app.feed_input(b"\x07");
         assert!(!frame_text(&mut app, 120, 40).contains("The Concord's port"));
@@ -585,7 +600,7 @@ fn the_panel_under_the_solar_chart_has_the_kind_of_each_place_and_the_key_for_th
         assert!(text.contains("The window for Ahuna Flank"), "{text}");
         for words in [
             "Ahuna Flank: Orbital port over the Moon",
-            "the window (Ctrl+G: what each place is, and why to go)",
+            "the window, hold full (Ctrl+G: what each place is)",
         ] {
             assert_eq!(text.contains(words), has_texts, "{words}\n{text}");
         }

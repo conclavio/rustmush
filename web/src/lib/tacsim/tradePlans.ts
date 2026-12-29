@@ -6,7 +6,6 @@ import { bestPostedBid, CONSTANTS, type GoodId, goodRef, GOODS, lockerCrewDays, 
 import type { Passage } from "./passage";
 import { type CargoLine, type SimulatorDebriefSummary, type StowageSnapshot } from "./spatial";
 import {
-  type BestDestinationCargoPayout,
   bestPaying,
   canonicalCargoGoodSlug,
   cargoLineUnitCostMinor,
@@ -17,13 +16,17 @@ import {
   estimateBestDestinationCargoPayout,
   estimateDestinationCargoNetPnl,
   findBulletinBidForPort,
+  flightSecs,
   formatMinorCredits,
   getBestBulletinBid,
   getOwnedHoldCostBasis,
   type GoodItemDef,
+  hasRoute,
   isPartGood,
+  listByGood,
   type MarketBulletinSnapshot,
   millBatch,
+  type PassagesInView,
   pickCheapestVendorAsk,
   type PortBulletinQuote,
   type PortListingRow,
@@ -892,7 +895,7 @@ function normalizeArbitrageGoodSlug(raw: string): string {
 /**
  * Wave E: Ranks profitable cross-port trade runs from the current port by crossing every
  * in-stock local Ask against live Daily Port Bulletin remote bids (with credit reservation for
- * missing route fuel/stores and hold mass/volume clamping). Falls back to the classic
+ * missing route fuel/stores and hold mass/volume clamping). The buyers of a good stand together, the nearest first. Falls back to the classic
  * Ceres <-> Stickney corridor reference rates when no bulletins are loaded yet.
  */
 export function computeBulletinArbitrageOpportunities(opts: {
@@ -903,6 +906,9 @@ export function computeBulletinArbitrageOpportunities(opts: {
   stowage: StowageSnapshot;
   creditsMinor: number;
   routeReserveMinor?: number;
+  /** The passages of the chart in view. */
+  passages?: PassagesInView | null;
+  /** How many goods, each with all its buyers. */
   maxResults?: number;
 }): BulletinArbitrageOpportunity[] {
   const {
@@ -913,6 +919,7 @@ export function computeBulletinArbitrageOpportunities(opts: {
     stowage,
     creditsMinor,
     routeReserveMinor = 0,
+    passages,
     maxResults = 3,
   } = opts;
   if (asks.length === 0 || creditsMinor <= 0) return [];
@@ -979,13 +986,19 @@ export function computeBulletinArbitrageOpportunities(opts: {
   }
 
   // Review B-44: Show nothing when no live remote bulletin bid is known (never fall back to hard-coded bids).
-  void venue;
-
   const ranked = [...bestByKey.values()].sort(
     (a, b) => b.estProfitMinor - a.estProfitMinor || b.unitProfitCr - a.unitProfitCr,
   );
-  return maxResults > 0 ? ranked.slice(0, maxResults) : ranked;
+  return listByGood(
+    ranked,
+    (run) => ({ good: normalizeArbitrageGoodSlug(run.ask.goodId), secs: flightSecs(passages, venue ?? "", run.destPortId) }),
+    maxResults,
+  );
 }
+
+/** The run from here that earns the most. */
+export const bestLoad = (runs: readonly BulletinArbitrageOpportunity[]): BulletinArbitrageOpportunity | null =>
+  runs.reduce<BulletinArbitrageOpportunity | null>((best, run) => (best && best.estProfitMinor >= run.estProfitMinor ? best : run), null);
 
 /**
  * Wave 171 / Review B-44: Computes a fuel-safe profitable corridor cargo load that fits the ship's remaining
@@ -1002,7 +1015,7 @@ export function computeProfitableCorridorLoad(
   marketBulletins?: PortTradeSnapshot["marketBulletins"],
 ): ProfitableCorridorLoadPlan | null {
   if (!venue || asks.length === 0 || creditsMinor <= 0 || !marketBulletins) return null;
-  const best = computeBulletinArbitrageOpportunities({
+  const best = bestLoad(computeBulletinArbitrageOpportunities({
     venue,
     asks,
     marketBulletins,
@@ -1011,7 +1024,7 @@ export function computeProfitableCorridorLoad(
     creditsMinor,
     routeReserveMinor,
     maxResults: 1,
-  })[0];
+  }));
   if (!best) return null;
   return {
     ask: best.ask,
@@ -1029,8 +1042,9 @@ export function formatCorridorPlanCommand(
   destPort: string,
   via: string | null = null,
   throttle = 1000,
+  arrive: string | null = null,
 ): string {
-  return `+ship/${verb} ${destPort.trim()}${via ? ` via=${via}` : ""}${throttle < 1000 ? ` throttle=${throttle}` : ""}`;
+  return `+ship/${verb} ${destPort.trim()}${via ? ` via=${via}` : ""}${throttle < 1000 ? ` throttle=${throttle}` : ""}${arrive ? ` arrive=${arrive}` : ""}`;
 }
 
 /**
@@ -1401,7 +1415,6 @@ export interface CargoPortfolioSummary {
   estimatedNetPnlMinor: number;
   /** Lots whose cost the server does not know: no profit is worked out for them. */
   unknownCostLotCount: number;
-  bestPort: BestDestinationCargoPayout | null;
 }
 
 /** The bulletin bid that pays the most for a line: what it pays, and the units it takes at that price. */
@@ -1437,7 +1450,7 @@ export function estimateCargoLineNetProfitMinor(
 
 /**
  * Wave LX: Computes aggregate commercial/mined cargo cost basis, estimated best-port market
- * value, unrealized net P/L, and highest-paying single destination port across all 5 ports.
+ * value and unrealized net P/L.
  */
 export function computeCargoPortfolioSummary(
   trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
@@ -1478,8 +1491,6 @@ export function computeCargoPortfolioSummary(
   }
   const totalTonnes = totalMassKg > 0 ? Math.round(totalMassKg / 1000) : 0;
 
-  const bestPort = estimateBestDestinationCargoPayout(stowage, trade?.marketBulletins);
-
   return {
     lotCount,
     totalTonnes,
@@ -1489,7 +1500,6 @@ export function computeCargoPortfolioSummary(
     hasNetPnl,
     estimatedNetPnlMinor,
     unknownCostLotCount,
-    bestPort,
   };
 }
 
@@ -1555,7 +1565,7 @@ export interface BulletinCommoditySpreadRow {
   bookDepthQty: number;
   holdLoadQty: number;
   estLoadProfitMinor: number;
-  /** What the passage takes and leaves, or null where no passage was asked for. */
+  /** What the passage takes and leaves with a full hold, or null where the chart in view does not show it. */
   routeDays: number | null;
   estBurnTonnes: number | null;
   estTripCostMinor: number | null;
@@ -1567,8 +1577,10 @@ export interface BulletinCommoditySpreadRow {
 }
 
 export interface CorridorTransitEstimate {
+  /** The flight time in IC days. */
   days: number;
   burnTonnes: number;
+  crewDays: number;
 }
 
 const MILLED_LABELS: Readonly<Record<string, string>> = {
@@ -1578,30 +1590,20 @@ const MILLED_LABELS: Readonly<Record<string, string>> = {
   structural_alloys: "Structural Alloys",
 };
 
-/** What the server says of the passages from the port where the ship lies, by the port that each goes to. */
-export interface PassagesHere {
-  from: string;
-  to: Readonly<Record<string, Passage>>;
-}
-
-/** The time and the burn of a run, or null for one that no passage here is of. */
+/** The time, the fuel and the stores of a run with a full hold, or null for one that the chart in view does not show. */
 export function estimateCorridorTransitEconomics(
   buyPortId: string,
   sellPortId: string,
-  passages?: PassagesHere | null,
+  passages?: PassagesInView | null,
 ): CorridorTransitEstimate | null {
-  const a = (buyPortId ?? "").trim().toLowerCase();
-  const b = (sellPortId ?? "").trim().toLowerCase();
-  if (!a || !b || a === b) return { days: 1, burnTonnes: 0 };
-  const passage = passages?.from === a ? passages.to[b] : undefined;
-  if (!passage || passage.burnT === null || passage.crewDays === null) return null;
-  return { days: Math.max(0.5, passage.crewDays), burnTonnes: passage.burnT };
+  const passage = passages?.port === resolveCanonicalVenuePortId(buyPortId) ? passages.to[resolveCanonicalVenuePortId(sellPortId)] : undefined;
+  return passage ? { days: passage.secs / 86_400, burnTonnes: passage.burnT, crewDays: passage.soloDays } : null;
 }
 
 /**
- * Wave MA: Scans every commodity across all ports in the Daily Port Bulletin to identify the
- * highest-spread cross-port arbitrage corridors (lowest ask at Port A -> highest bid at Port B),
- * scaled to remaining ship hold capacity when a hull is active.
+ * Wave MA: Every run of the Daily Port Bulletin that pays more than it costs: one row for each good, buying port and
+ * selling port, scaled to remaining ship hold capacity when a hull is active. The goods come with the best first, and the
+ * buyers of each with the nearest first.
  */
 export function computeBulletinSpreadMatrix(params: {
   marketBulletins: MarketBulletinSnapshot | null | undefined;
@@ -1611,7 +1613,8 @@ export function computeBulletinSpreadMatrix(params: {
   currentVenue?: string | null;
   searchQuery?: string;
   onlyFromCurrentPort?: boolean;
-  passages?: PassagesHere | null;
+  /** The passages of the chart in view, with a full hold. */
+  passages?: PassagesInView | null;
   sortBy?: "spread" | "net_per_day";
 }): BulletinCommoditySpreadRow[] {
   const {
@@ -1690,7 +1693,8 @@ export function computeBulletinSpreadMatrix(params: {
       }
     }
 
-    let best: BulletinCommoditySpreadRow | null = null;
+    /** By buying and selling port. A port that quotes a good twice counts with the better of the two. */
+    const runs = new Map<string, BulletinCommoditySpreadRow>();
     for (let b = 0; b < quotes.length; b++) {
       const buyQ = quotes[b];
       if (!buyQ || buyQ.bestAskMinor === null || buyQ.bestAskMinor <= 0 || buyQ.askQty <= 0) {
@@ -1724,7 +1728,7 @@ export function computeBulletinSpreadMatrix(params: {
         const fuelPriceMinor = lookupConsumableMinor("propellant", GOODS.propellant.reference_minor, buyPortId);
         const storesPriceMinor = lookupConsumableMinor("provisions", GOODS.provisions.reference_minor, buyPortId);
         const estTripCostMinor =
-          transit && Math.ceil(transit.burnTonnes) * fuelPriceMinor + Math.ceil(transit.days) * storesPriceMinor;
+          transit && transit.burnTonnes * fuelPriceMinor + Math.ceil(transit.crewDays) * storesPriceMinor;
         const estNetLoadProfitMinor = estTripCostMinor === null ? null : estLoadProfitMinor - estTripCostMinor;
         const netProfitPerDayMinor =
           transit && estNetLoadProfitMinor !== null
@@ -1749,17 +1753,9 @@ export function computeBulletinSpreadMatrix(params: {
           }
         }
 
-        // By what the load earns: one high bid for a unit or two never hides the port that takes the rest.
-        const better =
-          !best ||
-          estLoadProfitMinor > best.estLoadProfitMinor ||
-          (estLoadProfitMinor === best.estLoadProfitMinor && unitSpreadMinor > best.unitSpreadMinor) ||
-          (unitSpreadMinor === best.unitSpreadMinor &&
-            estLoadProfitMinor === best.estLoadProfitMinor &&
-            isBuyHere &&
-            !best.isBuyAtCurrentPort);
-        if (better) {
-          best = {
+        const pair = `${buyPortId}:${sellPortId}`;
+        if (estLoadProfitMinor >= (runs.get(pair)?.estLoadProfitMinor ?? 0)) {
+          runs.set(pair, {
             goodSlug: slug,
             goodLabel,
             buyPortId,
@@ -1784,23 +1780,22 @@ export function computeBulletinSpreadMatrix(params: {
             refinedProductSlug,
             refinedProductLabel,
             refinedExtraPerInputMinor,
-          };
+          });
         }
       }
     }
 
-    if (!best) continue;
-    if (q.length > 0) {
-      const hit =
-        best.goodLabel.toLowerCase().includes(q) ||
-        best.goodSlug.toLowerCase().includes(q) ||
-        best.buyPortName.toLowerCase().includes(q) ||
-        best.buyPortId.toLowerCase().includes(q) ||
-        best.sellPortName.toLowerCase().includes(q) ||
-        best.sellPortId.toLowerCase().includes(q);
-      if (!hit) continue;
-    }
-    results.push(best);
+    results.push(
+      ...[...runs.values()].filter(
+        (run) =>
+          run.goodLabel.toLowerCase().includes(q) ||
+          run.goodSlug.toLowerCase().includes(q) ||
+          run.buyPortName.toLowerCase().includes(q) ||
+          run.buyPortId.toLowerCase().includes(q) ||
+          run.sellPortName.toLowerCase().includes(q) ||
+          run.sellPortId.toLowerCase().includes(q),
+      ),
+    );
   }
 
   results.sort((a, b) => {
@@ -1819,8 +1814,12 @@ export function computeBulletinSpreadMatrix(params: {
     if (b.roiPct !== a.roiPct) return b.roiPct - a.roiPct;
     return a.goodLabel.localeCompare(b.goodLabel);
   });
-  return results;
+  return listByGood(results, (run) => ({ good: run.goodSlug, secs: flightSecs(passages, run.buyPortId, run.sellPortId) }));
 }
+
+/** The run that earns the most. In a list of goods it need not be the first, since the nearest buyer comes first. */
+export const bestRun = (runs: readonly BulletinCommoditySpreadRow[]): BulletinCommoditySpreadRow | null =>
+  runs.reduce<BulletinCommoditySpreadRow | null>((best, run) => (best && best.estLoadProfitMinor >= run.estLoadProfitMinor ? best : run), null);
 
 // ── Wave MB: Sailing Plan Fuel-Adjusted Trip Margin ─────
 
@@ -2221,8 +2220,6 @@ export interface PortLockerValuationSummary {
   lotCount: number;
   totalTonnes: number;
   totalEstValueMinor: number;
-  bestPortLabel: string | null;
-  bestPortPayoutMinor: number;
   hasArrears: boolean;
   arrearsMinor: number;
   arrearsText: string;
@@ -2232,7 +2229,7 @@ export interface PortLockerValuationSummary {
 /**
  * Wave MH: Evaluates stowed Port Locker cargo lots against live Daily Port Bulletins (falling
  * back to local bids and corridor reference bids) to surface total locker market valuation,
- * per-lot resale hints, best sell port, and arrears urgency.
+ * per-lot resale hints, and arrears urgency.
  */
 export function evaluatePortLockerValuation(
   locker: PortLockerSnapshot | null | undefined,
@@ -2244,8 +2241,6 @@ export function evaluatePortLockerValuation(
       lotCount: 0,
       totalTonnes: 0,
       totalEstValueMinor: 0,
-      bestPortLabel: null,
-      bestPortPayoutMinor: 0,
       hasArrears: false,
       arrearsMinor: 0,
       arrearsText: "0.00cr",
@@ -2255,7 +2250,6 @@ export function evaluatePortLockerValuation(
 
   let totalEstValueMinor = 0;
   let totalMassKg = 0;
-  const portTotals = new Map<string, number>();
 
   for (const item of locker.items ?? []) {
     if (!item || item.qty <= 0) continue;
@@ -2289,9 +2283,6 @@ export function evaluatePortLockerValuation(
     const sellableQty = Math.min(item.qty, bidQtyCap);
     const estValueMinor = unitBidMinor * sellableQty;
     totalEstValueMinor += estValueMinor;
-    if (bestPortName) {
-      portTotals.set(bestPortName, (portTotals.get(bestPortName) ?? 0) + estValueMinor);
-    }
     byGood.set(item.good, {
       good: item.good,
       goodSlug: slug,
@@ -2301,15 +2292,6 @@ export function evaluatePortLockerValuation(
     });
   }
   const totalTonnes = totalMassKg > 0 ? Math.round(totalMassKg / 1000) : 0;
-
-  let bestPortLabel: string | null = null;
-  let bestPortPayoutMinor = 0;
-  for (const [portName, minor] of portTotals.entries()) {
-    if (minor > bestPortPayoutMinor) {
-      bestPortPayoutMinor = minor;
-      bestPortLabel = portName;
-    }
-  }
 
   let arrearsMinor = Math.max(0, Math.round(locker.arrearsMinor ?? 0));
   if (arrearsMinor <= 0 && locker.arrearsText) {
@@ -2324,8 +2306,6 @@ export function evaluatePortLockerValuation(
     lotCount: (locker.items ?? []).length,
     totalTonnes,
     totalEstValueMinor,
-    bestPortLabel,
-    bestPortPayoutMinor,
     hasArrears: arrearsMinor > 0,
     arrearsMinor,
     arrearsText: locker.arrearsText || "0.00cr",
@@ -2670,8 +2650,8 @@ export function evaluateCoopBuyoutForecast(
       hasActiveHull: Boolean(trade.hullId),
       currentVenue: trade.venueId,
     });
-    const top = spreads.find((s) => s.estLoadProfitMinor > 0);
-    if (top) {
+    const top = bestRun(spreads);
+    if (top && top.estLoadProfitMinor > 0) {
       const topRefMinor = resolveGoodReferencePriceMinor(top.goodSlug, trade.stowage, goodsById, top.sellBidMinor);
       const runLayCut = computeSaleNetProceeds({
         unitPriceMinor: top.sellBidMinor,
@@ -2952,6 +2932,7 @@ export function computeBestRoundTripBulletinLoops(
     if (onlyFromCurrentPort && !outLeg.isBuyAtCurrentPort) continue;
     if (!outLeg.buyPortId || !outLeg.sellPortId) continue;
     if (!isOrderableTradeGood(outLeg.goodSlug)) continue;
+    if (!hasRoute(outLeg.buyPortId, outLeg.sellPortId) || !hasRoute(outLeg.sellPortId, outLeg.buyPortId)) continue;
 
     const outQty =
       outLeg.holdLoadQty > 0
@@ -3126,7 +3107,7 @@ export function evaluateDestinationBackhaulBrief(
           continue;
         }
         const sellPort = (sellQ.portId || sellQ.venue || "").trim().toLowerCase();
-        if (!sellPort || sellPort === normDest) continue;
+        if (!sellPort || sellPort === normDest || !hasRoute(normDest, sellPort)) continue;
         const spread = sellQ.bestBidMinor - askMinor;
         const qty = Math.min(maxHoldT, destQuote.askQty, sellQ.bidQty);
         if (qty <= 0) continue;

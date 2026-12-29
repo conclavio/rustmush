@@ -191,7 +191,7 @@ import { factsOf, ownClaim } from "../fixtures/claims";
 import { haulRow } from "../fixtures/jobRows";
 import { act } from "./bayDesk";
 import { jobFacts } from "./jobsDesk";
-import { emptyStowageSnapshot } from "./trade";
+import { emptyStowageSnapshot, hasRoute } from "./trade";
 import {
   computeBestRoundTripBulletinLoops,
   computeBulletinArbitrageOpportunities,
@@ -243,13 +243,13 @@ for (const entry of Object.values(
 )) {
   if (entry.kind === "port") CLEARED[entry.def.venue] = Object.keys(entry.def.routes);
 }
-/** The passages from Ceres in the chart that the server's own test writes: Stickney is 5 crew-days away, and Vesta. */
+/** The passages from Ceres in the chart that the server's own test writes: Stickney is 6 crew-days away, and Vesta 7. */
 const FROM_CERES = {
   port: "ceres",
   to: Object.fromEntries(
     (JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8")) as {
-      chart: { routes: { venue: string; loaded: { total_s: number; crew_days: number } }[] };
-    }).chart.routes.map(({ venue, loaded }) => [venue, { secs: loaded.total_s, soloDays: loaded.crew_days }]),
+      chart: { routes: { venue: string; full: { total_s: number; crew_days: number; burn_t: number } }[] };
+    }).chart.routes.map(({ venue, full }) => [venue, { secs: full.total_s, soloDays: full.crew_days, burnT: full.burn_t }]),
   ),
 };
 
@@ -676,7 +676,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(capped!.totalCostMinor).toBe(600_000);
     expect(capped!.buyCommand).toBe("+market/buy #701=12 go max=600000");
 
-    // B-64: Parts/kits rejected from standing orders & round-trip loops; preDepartPortId prepends depart leg
+    // B-64: Parts/kits rejected from standing orders & round-trip loops; preDepart prepends depart leg
     expect(isStandingOrderEligibleGood("tacsim.part.weapon.cannon_105")).toBe(false);
     expect(isStandingOrderEligibleGood("tacsim.hull_kit.dray")).toBe(false);
     expect(
@@ -694,7 +694,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       askUnitPriceMinor: 20_000,
       destPortId: "ceres",
       remoteUnitBidMinor: 32_000,
-      preDepartPortId: "stickney",
+      preDepart: "+ship/order depart stickney",
     });
     expect(withPreDepart[0]).toBe("+ship/order depart stickney");
     expect(withPreDepart[1]).toMatch(/^\+ship\/order buy industrial_parts 10/);
@@ -1687,7 +1687,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stacked.combinedVoyageGrossMinor).toBe(stacked.guaranteedJobPayMinor + stacked.speculativeCargoProfitMinor);
   });
 
-  it("Wave PA: discovers 3-port triangle trade loops net of fuel/provisions/share and scores 24-week mean-reversion signals", () => {
+  it("Wave PA: offers no triangle whose legs no ship can clear for, however well it pays, and scores 24-week mean-reversion signals", () => {
     const trade = {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
       hullDocked: true,
@@ -1728,23 +1728,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       },
     };
 
-    const coop = charter();
-
-    const loops = buildTriangleTradeLoopPlan(trade, coop, 4);
-    expect(loops.length).toBeGreaterThanOrEqual(1);
-    const best = loops[0]!;
-    expect(best.portBId).toBe("stickney");
-    expect(best.portCId).toBe("luna");
-    expect(best.loadedLegsCount).toBe(3);
-    expect(best.leg1.goodId).toBe("metals");
-    expect(best.leg2?.goodId).toBe("structural_alloys");
-    expect(best.leg3?.goodId).toBe("instrument_boards");
-    expect(best.coopSharePermille).toBe(250);
-    expect(best.coopShareDeductionMinor).toBeGreaterThan(0);
-    expect(best.grossLoopProfitMinor).toBeGreaterThan(0);
-    expect(best.leg1QuoteCommand).toBe("+market/quote 1601=80");
-    expect(best.leg1PlotCommand).toBe("+ship/plan stickney");
-    expect(best.leg1CorridorRulesCommand).toBe("@corridor/rules ceres_stickney");
+    // Every leg pays. There is no route from Stickney to Luna, nor from Luna to Ceres.
+    expect([hasRoute("ceres", "stickney"), hasRoute("stickney", "luna"), hasRoute("luna", "ceres"), hasRoute("ceres_port", "luna")]).toEqual([true, false, false, true]);
+    expect(buildTriangleTradeLoopPlan(trade, charter(), 4)).toEqual([]);
 
     // 24w Mean-Reversion Signal: Buy Dip when live Metals ask (150cr) is 25% below 200cr avg
     const dipHistory = historyOf("metals", [[190, 170], [200, 180], [210, 190]]);
@@ -2724,7 +2710,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(relay.pairInputBomMinor).toBe(350_000); // 2*40k + 3*90k
 
     // 2. Passenger Cabin Berth & Provisions Margin (at Stickney, 6 crew-days from Ceres in this chart)
-    const paxShort = buildPassengerBerthEconomicsAdvisor({ ...trade, passages: { port: "stickney", to: { ceres: { secs: 450_000, soloDays: 6 } } } });
+    const paxShort = buildPassengerBerthEconomicsAdvisor({ ...trade, passages: { port: "stickney", to: { ceres: { secs: 450_000, soloDays: 6, burnT: 60 } } } });
     expect(paxShort.status).toBe("top_up_provisions");
     expect(paxShort.localTraveler?.id).toBe("leila");
     expect(paxShort.localTraveler?.hasFollowUpQuest).toBe(true);
@@ -2733,10 +2719,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(paxShort.missingProvisionsDays).toBe(2);
     expect(paxShort.buyProvisionsPreviewCommand).toBe("+market/buy provisions 2");
 
-    // With 10d provisions at Ceres -> Nadia ready to board: two people take 5 each.
+    // With 12d provisions at Ceres -> Nadia ready to board: two people take 6 each.
     const paxReady = buildPassengerBerthEconomicsAdvisor({
       venueId: "ceres", clearedVenues: CLEARED.ceres,
-      stowage: { provisionsCrewDays: 10 },
+      stowage: { provisionsCrewDays: 12 },
       passages: FROM_CERES,
     });
     expect(paxReady.status).toBe("local_traveler_ready");
@@ -3137,11 +3123,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     });
     expect(corridors.rows).toHaveLength(9);
     expect(corridors.status).toBe("stores_core_ready");
-    expect(corridors.soloClearedCount).toBe(7); // all but Vesta and Stickney, 5 days each
-    expect(corridors.rows[0]).toMatchObject({ toPort: "rheasilvia", transitDaysTenths: 47, soloProvisionsNeededDays: 5, twoCrewExceedsDrayLocker: false });
-    expect(corridors.advisoryNote).toContain("The longest now is Rheasilvia Commons: 4.7d one way");
-    expect(buildInterplanetaryCorridorMatrixPlanner({ stowage: { provisionsCrewDays: 5 }, passages: FROM_CERES }).status).toBe("stores_deep_ready");
-    const far = { port: "luna", to: { titan: { secs: 6_000_000, soloDays: 70 } } };
+    expect(corridors.soloClearedCount).toBe(6); // all but Vesta, Stickney and Luna, 7, 6 and 5 days
+    expect(corridors.rows[0]).toMatchObject({ toPort: "rheasilvia", transitDaysTenths: 61, soloProvisionsNeededDays: 7, twoCrewExceedsDrayLocker: false });
+    expect(corridors.advisoryNote).toContain("The longest now is Rheasilvia Commons: 6.1d one way");
+    expect(buildInterplanetaryCorridorMatrixPlanner({ stowage: { provisionsCrewDays: 7 }, passages: FROM_CERES }).status).toBe("stores_deep_ready");
+    const far = { port: "luna", to: { titan: { secs: 6_000_000, soloDays: 70, burnT: 80 } } };
     expect(buildInterplanetaryCorridorMatrixPlanner({ stowage: { provisionsCrewDays: 5 }, passages: far })).toMatchObject({
       status: "stores_low", rows: [{ twoCrewExceedsDrayLocker: true }],
     });
@@ -3197,8 +3183,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const atCeres = buildCorridorPassengerDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres, passages: FROM_CERES });
     expect(atCeres.status).toBe("local_traveler_available");
     expect(atCeres.localTraveler?.name).toBe("Nadia Okafor-Sato");
-    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(25_000); // 300 - 50 = 250cr
-    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(45_000); // 500 - 50 = 450cr
+    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(24_000); // 300 - 60 = 240cr
+    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(44_000); // 500 - 60 = 440cr
     expect(atCeres.roundTripMaxFareMinor).toBe(100_000); // both fares, 1,000cr
     expect(atCeres.planPassageLegCommand).toBe("+ship/plan stickney");
 
@@ -3232,7 +3218,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // 1. Outer-System Grand Arbitrage & Concord Relief Planner
     const atLuna = buildOuterSystemArbitragePlanner({
       venueId: "luna", clearedVenues: CLEARED.luna,
-      passages: { port: "luna", to: { deimos: { secs: 345_600, soloDays: 4 } } },
+      passages: { port: "luna", to: { deimos: { secs: 345_600, soloDays: 4, burnT: 40 } } },
     });
     expect(atLuna.atLunaReliefOffice).toBe(true);
     expect(atLuna.status).toBe("luna_relief_and_outbound");

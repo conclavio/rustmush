@@ -10,7 +10,6 @@ import {
   buildOptimalCargoMixPlan,
   buildRecipeProcurementPlan,
   buildRoundTripCircuitPlan,
-  buildTriangleTradeLoopPlan,
   rankCorridorTradeOpportunities,
   type TradeAnalyzerSnapshotLike,
 } from "./economy";
@@ -50,7 +49,6 @@ const plans: [string, (trade: TradeAnalyzerSnapshotLike) => unknown][] = [
   ["rounds", (trade) => buildMunitionsRestockPlan(trade, bay)],
   ["a mix of cargo", (trade) => buildOptimalCargoMixPlan(trade, "stickney")],
   ["a round trip", (trade) => buildRoundTripCircuitPlan(trade, null, 5)],
-  ["a triangle", (trade) => buildTriangleTradeLoopPlan(trade, null, 4)],
   ["stores for the crew", (trade) => buildCrewPayrollBurnAdvisor({ crewCount: 1, dailyWageMinor: 20_000, passengers: [] }, trade)],
   ["spares", (trade) => buildFieldRepairBalePlanner(bay, trade)],
 ];

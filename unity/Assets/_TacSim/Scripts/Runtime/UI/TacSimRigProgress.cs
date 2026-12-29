@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TacSim.Net;
 using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
@@ -57,6 +58,8 @@ namespace TacSim.UI
         private TacSimTradeAndShipState _trade;
 
         private TacSimRigBoard Rigs => _trade?.Rigs;
+        private readonly PortFeedPane _fields = new PortFeedPane(TacSimSquadFeeds.OperationsFeed, "open_fields");
+        private PortSectionView _fieldsRead;
         private double? Now => Rigs?.Clock.Now;
 
         /// <summary>The player has hidden the parts around the picture.</summary>
@@ -116,6 +119,20 @@ namespace TacSim.UI
             return place;
         }
 
+        /// <summary>
+        /// Reads whether a field is open at the site of the ship. Those with a ship there are told when one opens and when it
+        /// settles. True when that is news.
+        /// </summary>
+        public bool FollowField(PortFeedStore feeds)
+        {
+            bool isOnPad = _trade != null && _trade.IsOnPad;
+            _fields.Follow(isOnPad, feeds);
+            var view = isOnPad ? _fields.View("open_fields") : null;
+            if (Rigs == null || ReferenceEquals(view, _fieldsRead)) return false;
+            _fieldsRead = view;
+            return Rigs.ReadField(view?.Data, view?.Frame);
+        }
+
         /// <summary>In each frame.</summary>
         public void Step()
         {
@@ -132,7 +149,7 @@ namespace TacSim.UI
                 _looksAgainAt = Time.unscaledTime + 0.25f;
                 _watched.RemoveAll(one => one.Button == null);
             }
-            bool works = false;
+            bool works = Rigs?.Field != null;
             if (looks) foreach (var rig in Rigs.Rigs) works |= rig.AtWork;
             foreach (var one in _watched)
                 if (looks && (works || one.Busy != null)) Show(one);
@@ -194,7 +211,8 @@ namespace TacSim.UI
 
         private void Show(Watched one)
         {
-            string busy = Rigs?.Refuses(one.Order())?.OnButton;
+            string order = one.Order();
+            string busy = Rigs?.Refuses(order)?.OnButton ?? Rigs?.FieldRefuses(order)?.OnButton;
             if (busy == null && one.Busy == null) return;
             if (one.Busy == null) one.IsOn = one.Button.interactable;
             Keep(one);
@@ -212,7 +230,7 @@ namespace TacSim.UI
         }
 
         /// <summary>Why the server would refuse this order now, or null.</summary>
-        public string WhyNot(string order) => Rigs?.Refuses(order)?.Line;
+        public string WhyNot(string order) => Rigs?.Refuses(order)?.Line ?? Rigs?.FieldRefuses(order)?.Line;
 
         /// <summary>What the player sees, a line for each bar.</summary>
         internal string Snapshot

@@ -57,7 +57,7 @@ const frame = {
     ic_now: 74152540800,
     model: "kepler",
     rate_permille: 1000,
-    vantage: { port: "Ceres Freeport", body: "ceres", hull: "the Dray", payload_kg: 0, occupants: 1 },
+    vantage: { port: "Ceres Freeport", body: "ceres", hull: "the Dray", load: "aboard", payload_kg: 0, occupants: 1 },
     scale: { kind: "log", au_max: 9.6, r0_au: 0.3 },
     bodies: [
       {
@@ -122,7 +122,7 @@ const frame = {
           { from: "kirkwood", to: "phobos" },
         ],
         loaded: { total_s: 1577842, burn_t: 51, crew_days: 19 },
-        empty: { total_s: 1400000, burn_t: 40, crew_days: 17 },
+        full: { total_s: 1800000, burn_t: 70, crew_days: 21 },
         direct: { km: 480000000, total_s: 1500000, burn_t: 48 },
       },
     ],
@@ -215,7 +215,19 @@ describe("the picture", () => {
 describe("the tables", () => {
   it("names the kind of the ship that a passage is figured for", () => {
     const shipped = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"));
-    expect(routeLines(parseChartFrame(shipped)!.chart)[0]).toContain("0 t aboard an empty Dray-class bulk hauler: burn");
+    expect(routeLines(parseChartFrame(shipped)!.chart)[0]).toBe(
+      "Ahuna Flank: Dray-class bulk hauler with a full hold 1.6 h, burn 1 t, 1 crew-days.",
+    );
+  });
+
+  it("says the figures of her own load first, and never those of an empty hull", () => {
+    const shipped = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"));
+    Object.assign(shipped.chart.vantage, { load: "aboard", hull: "Salt Moth", payload_kg: 45_300 });
+    Object.assign(shipped.chart.routes[0], { loaded: { total_s: 3_600, burn_t: 3, crew_days: 1 }, full: { total_s: 7_200, burn_t: 5, crew_days: 1 } });
+    const line = () => routeLines(parseChartFrame(shipped)!.chart)[0];
+    expect(line()).toBe("Ahuna Flank: at her load now (45 t aboard Salt Moth) 1.0 h, burn 3 t, 1 crew-days; with a full hold 2.0 h, burn 5 t, 1 crew-days.");
+    shipped.chart.routes[0].loaded = null;
+    expect(line()).toContain("not plannable at her load now (45 t aboard Salt Moth); with a full hold 2.0 h");
   });
 
   it("prints the heading, the sky, the passages and the window", () => {
@@ -228,10 +240,10 @@ describe("the tables", () => {
     expect(sky[1]).toContain("moon of mars");
     expect(sky[2]).toMatch(/^ceres {5}r {2}2\.866 AU {2}lon {4}0\.0 {2}lat -4\.7 {2}here$/);
     expect(routeLines(f.chart)).toEqual([
-      "Stickney Yards: 438.3 h at this load (0 t aboard the Dray: burn 51 t, 19 crew-days); empty 388.9 h and 40 t; the direct chord 3.209 AU would be 416.7 h and 48 t.",
+      "Stickney Yards: at her load now (0 t aboard the Dray) 438.3 h, burn 51 t, 19 crew-days; with a full hold 500.0 h, burn 70 t, 21 crew-days; the direct chord 3.209 AU would be 416.7 h and 48 t.",
     ]);
     expect(windowLines(f.chart)).toEqual([
-      "Stickney Yards: now 438.3 h, burn 51 t; fastest in 30 IC days: 416.7 h, burn 48 t (-21.6 h and -3 t); worst in 200 IC days: 527.8 h, burn 60 t (+89.5 h and +9 t).",
+      "Stickney Yards, with a full hold: now 438.3 h, burn 51 t; fastest in 30 IC days: 416.7 h, burn 48 t (-21.6 h and -3 t); worst in 200 IC days: 527.8 h, burn 60 t (+89.5 h and +9 t).",
     ]);
   });
 
@@ -311,7 +323,7 @@ describe("Wave 215: signal-delay RTT comms regimes and launch-window savings", (
         cheapest: { offset_days: 42, total_s: 244_800, burn_t: 42.5 },
         worst: null,
       }),
-    ).toBe("Save 11.5t fuel in +42d · Save 7.0h transit in +18d");
+    ).toBe("Save 11.5t fuel in +42d · Save 7.0h transit in +18d with a full hold");
 
     expect(
       summarizeRouteWindowSavings({

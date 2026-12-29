@@ -4,6 +4,7 @@
 // `fixtures/sailing_plan.json` has the same words for all three.
 
 import { gateButton, type GateButton, type SectionView } from "../stores/portFeeds.svelte";
+import { inOwnTime } from "./ownTime";
 import type { Destination } from "./passage";
 import { CONSTANTS, PORT_IDS, portRef } from "./reference";
 import { forecastWords } from "./forecast";
@@ -99,11 +100,12 @@ export function sailingPlan(view: SectionView): SailingPlan {
   const finished = all !== null && left !== null && all > left ? `, ${all - left} finished` : "";
   const steps = `${left ?? UNKNOWN} of ${most ?? UNKNOWN} steps`;
   const running = state === "running";
+  const now = numberIn(view.frame["now_utc"]);
   return {
     title: `Sailing plan of the ${name}, revision ${said(plan["rev"])}: ${state}. ${steps}${finished}.`,
     state,
-    nextDue: `Next due: ${said(asRow(plan["next_due"])["text"])}`,
-    steps: stepsOf(plan, numberIn(view.frame["now_utc"])),
+    nextDue: `Next due: ${inOwnTime(said(asRow(plan["next_due"])["text"]), now ?? 0)}`,
+    steps: stepsOf(plan, now),
     acts: [
       running
         ? act("Pause", gateButton(plan, "can_pause"), "+ship/order pause")
@@ -141,7 +143,7 @@ function stepsOf(plan: Row, now: number | null): SailingStep[] {
   const next = asRow(plan["next_due"]);
   return rows.map((row, index) => {
     const id = said(row["id"]);
-    const summary = said(row["summary"], UNKNOWN);
+    const summary = summaryOf(row, now);
     const isNext = row["id"] === next["step_id"];
     const state = said(row["state"]);
     const waits = `waits for order ${said(rows[index - 1]?.["id"] ?? next["step_id"], UNKNOWN)}`;
@@ -161,7 +163,7 @@ function stepsOf(plan: Row, now: number | null): SailingStep[] {
         act("Strike", gateButton(row, "can_strike"), `+ship/order del ${id}`),
       ],
       strikeNames: `strikes "${summary}"`,
-      moveNames: { ...(index === 1 && leavesFirst(row, "Up")), ...(index === 0 && leavesFirst(rows[1], "Down")) },
+      moveNames: { ...(index === 1 && leavesFirst(row, "Up", now)), ...(index === 0 && leavesFirst(rows[1], "Down", now)) },
       what: asRow(row["what"]),
       venue: typeof row["venue"] === "string" ? row["venue"] : null,
       trade: units === null || row["forecast"] === null ? null : { units, unitMinor: unitMinor ?? 0 },
@@ -169,10 +171,13 @@ function stepsOf(plan: Row, now: number | null): SailingStep[] {
   });
 }
 
+/** What a step does, with its hours in the player's own time. */
+const summaryOf = (row: Row | undefined, now: number | null): string => inOwnTime(said(row?.["summary"], UNKNOWN), now ?? 0);
+
 /** What the move `label` does when it puts `row` first and that is a departure. */
-const leavesFirst = (row: Row | undefined, label: string): Record<string, string> =>
+const leavesFirst = (row: Row | undefined, label: string, now: number | null): Record<string, string> =>
   asRow(row?.["what"])["kind"] === "depart"
-    ? { [label]: `puts "${said(row?.["summary"], UNKNOWN)}" first, and she leaves when it is due` }
+    ? { [label]: `puts "${summaryOf(row, now)}" first, and she leaves when it is due` }
     : {};
 
 /** Null is a port that nobody knows before she docks. */
@@ -190,7 +195,7 @@ function moveTo(row: Row, beside: Row | undefined): string | null {
 
 /** What the step waits for that the plan does next. */
 function whyNext(hold: Row, next: Row, now: number | null): string {
-  const reason = said(hold["reason"]);
+  const reason = inOwnTime(said(hold["reason"]), now ?? 0);
   const due = numberIn(next["due_utc"]);
   switch (next["state"]) {
     case "held":

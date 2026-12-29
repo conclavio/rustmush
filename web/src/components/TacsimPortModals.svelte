@@ -14,12 +14,15 @@
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
   import TacsimSquadModal from "./TacsimSquadModal.svelte";
   import { PAD_LOCK_REASON } from "$lib/tacsim/pad";
+  import ArrivalChoice from "./ArrivalChoice.svelte";
+  import { type ArrivalDraft, arriveOf, arrivalWords, LATER_ARRIVALS, pickedRow, savesWords, SOONEST, spanName } from "$lib/tacsim/arrivals";
+  import { utcNow } from "$lib/tacsim/ownTime";
   import PassageCheck from "./PassageCheck.svelte";
   import PlanDraftDesk from "./PlanDraftDesk.svelte";
   import PlaceText from "./PlaceText.svelte";
   import SailingPlanDesk from "./SailingPlanDesk.svelte";
   import VoyageLegs from "./VoyageLegs.svelte";
-  import { destinationsOf, leavesFrom, nextPort, passageFor, passageShown, showPassages } from "$lib/tacsim/passage";
+  import { destinationsOf, nextPort, passageFor, passageShown, showPassages } from "$lib/tacsim/passage";
   import { renderMarkdown } from "$lib/markdown";
   import SecondPressLine from "./SecondPressLine.svelte";
   import LicenseStrip from "./LicenseStrip.svelte";
@@ -163,8 +166,6 @@
     buildLandingTwrAndThrottleOptimizer,
     buildLockerEconomicsAdvisor,
     buildLoopAutopilotSequencer,
-    MAX_DEPART_THROTTLE_PERMILLE,
-    MIN_DEPART_THROTTLE_PERMILLE,
     buildMarketDepthSlippageAdvisor,
     buildMarketMakerSpreadAdvisor,
     buildMiningRigCyclePlanner,
@@ -223,7 +224,7 @@
     WORKS_RECIPES,
     YARD_RECIPES,
   } from "$lib/tacsim/economy";
-  import { amount, type BidHere, buyBlock, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
+  import { amount, type BidHere, buyBlock, goodAmount, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
   import { holdSoldHere, purchaseUnrecorded, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
   import { foldLine, isFolded, questShop, shopOfRoom, shopPlace, shopsKeptBy, shopTitle, stapleAsk } from "$lib/tacsim/shops";
   import {
@@ -254,7 +255,10 @@
     computeSellableCargoOffers,
     type BulletinCommoditySpreadRow,
     computeVendorQuickBuyPlan,
-    type PassagesHere,
+    bestLoad,
+    bestRun,
+    type PortPayout,
+    portPayouts,
     estimateBestDestinationCargoPayout,
     estimateDestinationCargoNetPnl,
     evaluateCargoRefiningOpportunity,
@@ -272,6 +276,7 @@
     evaluateWorksRecipeMargin,
     filterAndSortInventoryItems,
     findBestOutboundArbitrageForPort,
+    flightSecs,
     filterTournamentRows,
     formatBulletinAgeSummary,
     formatBulletinResaleHint,
@@ -634,6 +639,9 @@
   let sailViaDraft = $state<string | null>(null);
   /** Full, unless the player flies slower to burn less. */
   let sailThrottle = $state<number>(1000);
+  /** When she is to be there: of the departure on the desk, and of the leg builder. */
+  let sailArrival = $state<ArrivalDraft>(SOONEST);
+  let legArrival = $state<ArrivalDraft>(SOONEST);
   let selectedSimTourDrill = $state<string>("all");
   let selectedSimTourScope = $state<TournamentBoardScope>("all");
   let copiedSimReceipt = $state<boolean>(false);
@@ -1452,6 +1460,7 @@
       departAt: legDepartAtDraft,
       departUntil: legDepartUntilDraft,
       throttlePermille: legDepartThrottleDraft,
+      arrive: legHasChoice ? arriveOf(legArrival, null, sailNow) : null,
       awaitRigSlot: legAwaitRigSlotDraft,
       awaitUntilIcHours:
         Number.isFinite(parsedAwaitHours) && parsedAwaitHours > 0 ? parsedAwaitHours : null,
@@ -1741,18 +1750,57 @@
   const sailWays = $derived(sailPort?.via ?? []);
   const sailVia = $derived(sailWays.find((way) => way.id === sailViaDraft)?.id ?? null);
   const onSailing = $derived(app.tacsim.activeModal === "sailing");
+  /** The hours of the choices count from here. */
+  let sailNow = $state(utcNow());
+  $effect(() => {
+    if (!onSailing) return;
+    sailNow = utcNow();
+    const timer = setInterval(() => (sailNow = utcNow()), 30_000);
+    return () => clearInterval(timer);
+  });
+  /** The soonest voyage. The choices come with it, whatever is picked. */
+  const sailBare = $derived(sailTo ? { to: sailTo, via: sailVia, throttle: sailThrottle } : null);
+  const sailRows = $derived(passageFor(app.portFeeds, sailBare).arrivals);
+  const sailArrive = $derived(sailRows.length > 1 ? arriveOf(sailArrival, sailRows, sailNow) : null);
+  /** Another route or throttle has other rows. Until they came nobody knows what the pick is, and it is not dropped unsaid. */
+  const pickUnread = $derived(sailArrival.pick !== "" && sailRows.length === 0 ? "The arrivals for this route are not known yet." : null);
+  const sailVoyage = $derived(sailBare && { ...sailBare, arrive: sailArrive });
   $effect(() =>
-    onSailing && sailTo ? app.portFeeds.show(...passageShown({ to: sailTo, via: sailVia, throttle: sailThrottle })) : undefined,
+    sailBare && sailVoyage && (onSailing || (asksPassage && sailArrive !== null))
+      ? app.portFeeds.showAll([passageShown(sailBare), ...(sailVoyage.arrive ? [passageShown(sailVoyage)] : [])])
+      : undefined,
   );
-  const sailPassage = $derived(passageFor(app.portFeeds, sailTo ? { to: sailTo, via: sailVia, throttle: sailThrottle } : null));
+  const sailPassage = $derived(passageFor(app.portFeeds, sailVoyage));
+  const sailSaves = $derived(savesWords(sailRows, sailArrival.pick === "hour" ? sailPassage : (pickedRow(sailRows, sailArrival) ?? sailPassage)));
+  // A pick is for one voyage: another port, or a departure that was filed, begins at the soonest again.
+  $effect(() => {
+    void sailTo;
+    sailArrival = SOONEST;
+    sailThrottle = 1000;
+  });
+  const departuresFiled = $derived(plan.steps.filter((step) => step.what["kind"] === "depart").length);
+  let departuresSeen = 0;
+  $effect(() => {
+    if (departuresFiled > departuresSeen) sailArrival = legArrival = SOONEST;
+    departuresSeen = departuresFiled;
+  });
   const sailName = $derived(sailPort?.name ?? "");
   const legPorts = $derived(departPorts(plan, portUnderWay, orderedDestinations));
   /** Where the departure of the leg builder goes: the port of the desk, until the player picks another one. */
   const legDest = $derived(legPorts.find((port) => port.venue === legDestDraft)?.venue ?? sailTo ?? "");
+  $effect(() => {
+    void legDest;
+    legArrival = SOONEST;
+  });
+  /** A hop has one time. Of a later leg nobody knows it. */
+  const legHasChoice = $derived(portUnderWay || departuresFiled > 0 || legDest !== sailTo || sailRows.length !== 1);
   const sailCheck = $derived(sailTo ? departureCheck({ questTitle: "", portId: sailTo, portLabel: sailName }, null, st, sailPassage, app.quests?.rigs) : null);
   /** Where the quest or the player takes her next. The windows that sell fuel go by it. */
   const supplyTo = $derived(portUnderWay ? null : (questDestPort?.portId ?? sailTo));
-  const supplyPassage = $derived(passageFor(app.portFeeds, supplyTo ? { to: supplyTo } : null));
+  /** For the arrival that was picked, also at the board: a later one takes less fuel. */
+  const supplyPassage = $derived(
+    supplyTo !== null && supplyTo === sailTo && sailArrive !== null ? sailPassage : passageFor(app.portFeeds, supplyTo ? { to: supplyTo } : null),
+  );
   const questArrivedAtDest = $derived(
     Boolean(
       questDestPort &&
@@ -2120,45 +2168,34 @@
     ].join(" and ");
     return `Showing only ${only}. ${hidden} ${asks + bids === 1 ? "is" : "are"} hidden.`;
   });
-  const spreadRows = (passages: PassagesHere | null, searchQuery = "", onlyFromCurrentPort = false): BulletinCommoditySpreadRow[] =>
+  const spreadRows = (searchQuery = "", onlyFromCurrentPort = false): BulletinCommoditySpreadRow[] =>
     computeBulletinSpreadMatrix({
       marketBulletins: trade.marketBulletins,
       goodsById: app.tacsim.goodsById,
       stowage: st,
       hasActiveHull: Boolean(trade.hullId),
       currentVenue: currentVenueId || trade.venueId || trade.portName,
-      passages,
+      passages: trade.passages,
       searchQuery,
       onlyFromCurrentPort,
       sortBy: exchangeSpreadSort,
     });
-  /** The runs without their passages, which say which passages to ask for. */
-  const allBulletinSpreads = $derived(spreadRows(null));
-  /** The ports that the runs on the screen go to from here. A player gets eight passages at once, so no more than six. */
-  const spreadPorts = $derived(
-    app.tacsim.activeModal === "trade" && exchangeShowSpreads
-      ? [...new Set(allBulletinSpreads.flatMap((row) => (row.isBuyAtCurrentPort && canClearFor(row.sellPortId) ? [row.sellPortId] : [])))]
-          .slice(0, 6)
-          .sort()
-          .join(" ")
-      : "",
-  );
-  const passagesHere = $derived.by((): PassagesHere | null => {
-    const from = leavesFrom(app.portFeeds);
-    if (!from || !spreadPorts) return null;
-    return { from, to: Object.fromEntries(spreadPorts.split(" ").map((to) => [to, passageFor(app.portFeeds, { to })])) };
-  });
+  /** Behind a run from here: its flight, when the chart in view shows it. */
+  const flightText = (port: string): string => {
+    const secs = flightSecs(trade.passages, currentVenueId ?? "", port);
+    return secs === null ? "" : ` · ${formatRealTransitDuration(secs)}`;
+  };
+  const allBulletinSpreads = $derived(spreadRows());
   const portsAsked = $derived(
     [
       ...(asksPassage || app.tacsim.activeModal === "rig" ? [supplyTo] : []),
       ...(onAdvisor ? [advisorPort] : []),
-      ...spreadPorts.split(" "),
     ]
       .filter(Boolean)
       .join(" "),
   );
   $effect(() => showPassages(app.portFeeds, portsAsked.split(" ")));
-  const visibleBulletinSpreads = $derived(spreadRows(passagesHere, exchangeSearchQuery, exchangeSpreadsFromHere));
+  const visibleBulletinSpreads = $derived(spreadRows(exchangeSearchQuery, exchangeSpreadsFromHere));
   const topRoundTripLoop = $derived(
     computeBestRoundTripBulletinLoops(allBulletinSpreads, exchangeSpreadsFromHere).find(
       (loop) => !loop.startsAtCurrentPort || canClearFor(loop.portBId),
@@ -2233,10 +2270,11 @@
       stowage: st,
       creditsMinor: trade.creditsMinor,
       routeReserveMinor: reserveMinor,
+      passages: trade.passages,
       maxResults: 3,
     }).filter(({ ask }) => inShop(ask));
   });
-  const profitableCorridorLoad = $derived(bulletinArbitrageOpportunities[0] ?? null);
+  const profitableCorridorLoad = $derived(bestLoad(bulletinArbitrageOpportunities));
   const liveClaimWorkFloorReserve = $derived(
     buildClaimWorkFloorReserveAdvisor(claimsNow, app.tacsim.trade),
   );
@@ -2447,7 +2485,7 @@
       currentVenue: app.tacsim.trade.venueId,
       onlyFromCurrentPort: true,
     });
-    return spreads.find((s) => s.holdLoadQty > 0 && s.estLoadProfitMinor > 0 && canClearFor(s.sellPortId)) ?? null;
+    return bestRun(spreads.filter((s) => s.holdLoadQty > 0 && s.estLoadProfitMinor > 0 && canClearFor(s.sellPortId)));
   });
 
   const selectedRouteTopUpPlan = $derived.by(() => {
@@ -2496,7 +2534,7 @@
     sailTo ? evaluateDestinationBackhaulBrief(sailTo, currentVenueId, trade, st, app.tacsim.goodsById) : null,
   );
   /** The departure as it is on the desk, with `+ship/` in front of it. */
-  const departure = (verb: "undock" | "order depart"): string => formatCorridorPlanCommand(verb, sailTo ?? "", sailVia, sailThrottle);
+  const departure = (verb: "undock" | "order depart"): string => formatCorridorPlanCommand(verb, sailTo ?? "", sailVia, sailThrottle, sailArrive);
   const whyNoPort = $derived(sailTo ? null : "No port is known that she can clear for.");
   const sailingPlanBlock = $derived.by((): { label: string; reason: string } | null => {
     if (portHullWrecked) {
@@ -2521,7 +2559,7 @@
     sailingUndockBlock?.reason ?? whyNoPort ?? (sailPassage.canDepart ? null : sailPassage.reason || "Whether she can leave is unknown."),
   );
   const stopped = $derived(stoppedText(planView));
-  const departNotFiled = $derived(sailingPlanBlock?.reason ?? whyNoPort ?? whyNotFiled(plan, 1));
+  const departNotFiled = $derived(sailingPlanBlock?.reason ?? whyNoPort ?? pickUnread ?? whyNotFiled(plan, 1));
   const legNotFiled = $derived(whyNotFiled(plan, 1));
   const departLegBlocked = $derived(legActionDraft === "depart" && sailingPlanBlock !== null);
 
@@ -2900,6 +2938,36 @@
     >
       Sell {amount(sale.qty, item.unit)}
     </button>
+  {/if}
+{/snippet}
+
+<!-- What each port pays, as a plain list: the pilot weighs the way and the fuel. -->
+{#snippet payoutList(ports: readonly PortPayout[], what: string, plot = false)}
+  {#if ports.length > 0}
+    <div class="payouts">
+      <span class="muted">What the ports pay for {what}, before fuel. The flight is with a full hold.</span>
+      <ul aria-label={`what the ports pay for ${what}`}>
+        {#each ports as port (port.portId)}
+          <li>
+            {port.destLabel}: ~{formatMinorCredits(port.grossMinor)}, {port.secs === 0 ? "here" : port.secs === null ? "flight time unknown" : formatRealTransitDuration(port.secs)}
+            {#if plot && port.secs !== 0}
+              <button
+                type="button"
+                class="ghost sm"
+                disabled={sailingPlanBlock !== null}
+                title={sailingPlanBlock?.reason ?? `Plot course to ${port.destLabel}`}
+                onclick={() => {
+                  app.tacsim.selectedDestination = port.portId;
+                  app.tacsim.activeModal = "sailing";
+                }}
+              >
+                Plot → {port.destLabel}
+              </button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </div>
   {/if}
 {/snippet}
 
@@ -3525,7 +3593,7 @@
                     {profitableCorridorLoad.qty} {profitableCorridorLoad.ask.itemName} → {profitableCorridorLoad.destLabel}
                   </strong>
                   <span class="muted">
-                    Est. +{Math.floor(profitableCorridorLoad.estProfitMinor / 100)}cr profit (+{profitableCorridorLoad.unitProfitCr}cr/unit){#if profitableCorridorLoad.reservedFuelMinor > 0}{" "}· reserving {(profitableCorridorLoad.reservedFuelMinor / 100).toFixed(0)}cr for fuel/stores{/if}
+                    Est. +{Math.floor(profitableCorridorLoad.estProfitMinor / 100)}cr over cost, before fuel (+{profitableCorridorLoad.unitProfitCr}cr/unit){flightText(profitableCorridorLoad.destPortId)}{#if profitableCorridorLoad.reservedFuelMinor > 0}{" "}· reserving {(profitableCorridorLoad.reservedFuelMinor / 100).toFixed(0)}cr for fuel/stores{/if}
                   </span>
                 </div>
                 <div class="act-row">
@@ -3566,12 +3634,12 @@
               </div>
               {#if bulletinArbitrageOpportunities.length > 1}
                 <div class="arb-alt-list" aria-label="bulletin arbitrage opportunities">
-                  {#each bulletinArbitrageOpportunities.slice(1) as alt (alt.ask.listingId + ":" + alt.destPortId)}
+                  {#each bulletinArbitrageOpportunities.filter((run) => run !== profitableCorridorLoad) as alt (alt.ask.listingId + ":" + alt.destPortId)}
                     <div class="arb-alt-row">
                       <span class="arb-alt-meta">
                         <strong>{alt.qty} {alt.ask.itemName} → {alt.destLabel}</strong>
                         <span class="muted">
-                          Est. +{Math.floor(alt.estProfitMinor / 100)}cr (+{alt.unitProfitCr}cr/u · bid {(alt.remoteUnitBidMinor / 100).toFixed(0)}cr)
+                          Est. +{Math.floor(alt.estProfitMinor / 100)}cr (+{alt.unitProfitCr}cr/u · bid {(alt.remoteUnitBidMinor / 100).toFixed(0)}cr, before fuel){flightText(alt.destPortId)}
                         </span>
                       </span>
                       <span class="act-row">
@@ -3786,7 +3854,7 @@
                         {/if}
                         {#if postPricing.holdQty > 0 && postPricing.estHoldProceedsMinor > 0}
                           <span class="muted">
-                            Hold {postPricing.holdQty}t ≈ <strong>{formatMinorCredits(postPricing.estHoldProceedsMinor)}</strong>
+                            Hold {goodAmount(postPricing.goodSlug, postPricing.holdQty)} ≈ <strong>{formatMinorCredits(postPricing.estHoldProceedsMinor)}</strong>
                           </span>
                         {/if}
                       </div>
@@ -4259,7 +4327,7 @@
                     Back: {topRoundTripLoop.backQty}t {topRoundTripLoop.backGoodLabel} (+{Math.round(topRoundTripLoop.backProfitMinor / 100)}cr)
                   </span>
                   <span class="rtl-total">
-                    Combined: +{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr
+                    Combined: +{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr before fuel
                   </span>
                 </div>
                 <button
@@ -4360,12 +4428,12 @@
                           <div class="spread-row-sub muted">
                             Buy {sp.buyPortName} @ {Math.floor(sp.buyAskMinor / 100)}cr → Sell {sp.sellPortName} @ {Math.floor(sp.sellBidMinor / 100)}cr
                             {#if sp.holdLoadQty > 0}
-                              {" "}· <strong class="spread-load">Hold {sp.holdLoadQty}t → Est. +{Math.floor(sp.estLoadProfitMinor / 100)}cr</strong>
+                              {" "}· <strong class="spread-load">Hold {sp.holdLoadQty}t → Est. +{Math.floor(sp.estLoadProfitMinor / 100)}cr</strong>{#if sp.estNetLoadProfitMinor === null}{" "}before fuel{/if}
                             {:else}
                               {" "}· Book {sp.bookDepthQty}t
                             {/if}
                             {#if (sp.routeDays ?? 0) > 0}
-                              {" "}· ~{(sp.routeDays ?? 0).toFixed(1)}d ({sp.estBurnTonnes}t fuel at her load now, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr) → Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerDayMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.netProfitPerDayMinor ?? 0) / 100)}cr/d</strong>)
+                              {" "}· ~{(sp.routeDays ?? 0).toFixed(1)}d ({sp.estBurnTonnes}t fuel with a full hold, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr) → Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerDayMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.netProfitPerDayMinor ?? 0) / 100)}cr/d</strong>)
                             {/if}
                             {#if sp.refinedProductLabel && (sp.refinedExtraPerInputMinor ?? 0) > 0}
                               {" "}· <span class="ppa-pill">Refine → {sp.refinedProductLabel} (+{Math.floor((sp.refinedExtraPerInputMinor ?? 0) / 100)}cr/t {BEFORE_WORKS_FEE})</span>
@@ -4517,7 +4585,7 @@
                                 {/if}
                                 {#if qty > 1 && askPreview.projectedProfitMinor && askPreview.projectedProfitMinor > 0}
                                   <span class="pnl-pill" data-tone="profit">
-                                    Est. +{formatMinorCredits(askPreview.projectedProfitMinor)} total{#if askPreview.bestRemotePortName}{" "}at {askPreview.bestRemotePortName}{/if}
+                                    Est. +{formatMinorCredits(askPreview.projectedProfitMinor)} total{#if askPreview.bestRemotePortName}{" "}at {askPreview.bestRemotePortName}{/if}, before fuel
                                   </span>
                                 {/if}
                               </div>
@@ -5031,7 +5099,7 @@
                   {/if}
                   {#if historyLiveCtx.holdQty > 0}
                     <span class="hls-item hold">
-                      Hold: <strong>{historyLiveCtx.holdQty}{historyLiveCtx.goodSlug === "provisions" ? "d" : "t"}</strong>
+                      Hold: <strong>{historyLiveCtx.goodSlug === "provisions" ? `${historyLiveCtx.holdQty}d` : goodAmount(historyLiveCtx.goodSlug, historyLiveCtx.holdQty)}</strong>
                       {#if historyLiveCtx.estHoldLocalProceedsMinor > 0}
                         (~{Math.round(historyLiveCtx.estHoldLocalProceedsMinor / 100)}cr here)
                       {/if}
@@ -5064,7 +5132,7 @@
                       class="sellbtn sm"
                       onclick={() => jumpFromHistoryToExchange(historyLiveCtx.goodSlug, true)}
                     >
-                      Sell Held ({historyLiveCtx.holdQty}t)
+                      Sell Held ({goodAmount(historyLiveCtx.goodSlug, historyLiveCtx.holdQty)})
                     </button>
                   {/if}
                 </div>
@@ -6434,7 +6502,7 @@
                             {opp.riskTier.toUpperCase()} RISK · {opp.hazardHint}
                           </span>
                           <span class="muted">
-                            ×{opp.recommendedQty} · <strong>+{formatMinorCreditsCompact(opp.tripProfitMinor)}</strong> ({opp.roiPct}% ROI)
+                            ×{opp.recommendedQty} · <strong>+{formatMinorCreditsCompact(opp.tripProfitMinor)}</strong> over cost, before fuel ({opp.roiPct}% ROI){flightText(opp.destPortId)}
                           </span>
                           {#if opp.inspectCorridorCommand}
                             <button
@@ -6887,7 +6955,7 @@
                             {cr.bestActionLabel} · {formatMinorCreditsCompact(cr.bestValueMinor)}
                           </span>
                           <span class="muted">
-                            {cr.totalQty}t ({cr.holdQty} hold{#if cr.lockerQty > 0}, {cr.lockerQty} locker{/if})
+                            {goodAmount(cr.goodId, cr.totalQty)} ({cr.holdQty} hold{#if cr.lockerQty > 0}, {cr.lockerQty} locker{/if})
                             {#if cr.localValueMinor > 0}
                               {" "}· Local {formatMinorCreditsCompact(cr.localValueMinor)}{#if cr.localUnsoldQty > 0}{" "}({cr.localUnsoldQty} unsold){/if}
                             {/if}
@@ -7115,7 +7183,7 @@
                       {liveOptimalCargoMix.massUtilizationPct}% Mass · {liveOptimalCargoMix.volumeUtilizationPct}% Vol
                     </span>
                     <span class="muted">
-                      Est. Profit <strong>+{formatMinorCreditsCompact(liveOptimalCargoMix.totalExpectedProfitMinor)}</strong>
+                      Est. Profit <strong>+{formatMinorCreditsCompact(liveOptimalCargoMix.totalExpectedProfitMinor)}</strong> before fuel
                       {#if liveOptimalCargoMix.mixProfitBonusMinor > 0}
                         {" "}(<strong>+{formatMinorCreditsCompact(liveOptimalCargoMix.mixProfitBonusMinor)} mix bonus</strong> vs single good)
                       {/if}
@@ -7177,7 +7245,7 @@
                 </div>
                 {#if liveTriangleTradeLoops.length === 0}
                   <p class="muted empty">
-                    Need published asks &amp; bids across at least 3 ports to compute multi-hop triangle loops.
+                    No loop of three ports pays now and has a listed passage for each of its legs.
                   </p>
                 {:else}
                   <div class="order-cards">
@@ -9765,26 +9833,24 @@
                     Via {way.label}
                   </button>
                 {/each}
-                <label class="via-label">
-                  Throttle
-                  <!-- Asked for when the handle is let go, and not on the way. -->
-                  <input
-                    type="range"
-                    aria-label="passage throttle"
-                    min={MIN_DEPART_THROTTLE_PERMILLE}
-                    max={MAX_DEPART_THROTTLE_PERMILLE}
-                    step="10"
-                    value={sailThrottle}
-                    onchange={(ev) => (sailThrottle = Number(ev.currentTarget.value))}
+                {#if sailRows.length > 1}
+                  <span class="via-label">Arrival:</span>
+                  <ArrivalChoice
+                    bind:draft={sailArrival}
+                    name="arrival"
+                    options={sailRows.map((row) => ({ value: row.fits ? "fits" : (row.arrive ?? ""), label: arrivalWords(row, sailNow) }))}
                   />
-                  {sailThrottle}
-                </label>
+                  {#if sailSaves}<span class="muted" aria-label="what a later arrival saves">{sailSaves}</span>{/if}
+                {/if}
               </div>
             {/if}
             {#if sailCheck}
               <div class="refit-check-strip" role="status" aria-label="selected route preflight summary">
                 <PassageCheck check={sailCheck} dest={sailName} />
                 {#if sailPassage.dutyText}<span>Duty about {sailPassage.dutyText}</span>{/if}
+                {#if sailThrottle < 1000}
+                  <button type="button" class="ghost sm" onclick={() => (sailThrottle = 1000)}>Full Throttle (now {sailThrottle})</button>
+                {/if}
                 {#if sailPassage.throttleThatFits !== null}
                   <button type="button" class="ghost sm" onclick={() => (sailThrottle = sailPassage.throttleThatFits!)}>
                     Throttle {sailPassage.throttleThatFits}
@@ -9808,7 +9874,7 @@
                   {@const arb = selectedRouteEmptyHoldArb}
                   {@const arbAsk = trade.asks.find((ask) => ask.listingId === arb.listingId)}
                   <span class="trip-empty-arb" aria-label="empty hold outbound trade prompt">
-                    Empty Hold: Load <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
+                    Empty Hold: Load <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t, before fuel{/if})
                     {#if !app.tacsim.isAboardShip && arbAsk && arb.loadableQty > 0}
                       {@const arbArmed = twice.armed(arb.buyCommand, buyNames(arbAsk, arb.loadableQty))}
                       <button
@@ -9898,7 +9964,7 @@
                     {@const bh = selectedDestBackhaul.bestBackhaul}
                     <span class="sbh-leg">
                       <span class="sbh-badge">Backhaul</span>
-                      Buy <strong>{bh.goodLabel}</strong> @ {Math.floor(bh.buyAskMinor / 100)}cr → <strong>{bh.sellPortName}</strong> @ {Math.floor(bh.sellBidMinor / 100)}cr (+{Math.floor(bh.unitSpreadMinor / 100)}cr/t · +{bh.roiPct}% · Est. +{Math.round(bh.estProfitMinor / 100)}cr for {bh.loadableQty}t)
+                      Buy <strong>{bh.goodLabel}</strong> @ {Math.floor(bh.buyAskMinor / 100)}cr → <strong>{bh.sellPortName}</strong> @ {Math.floor(bh.sellBidMinor / 100)}cr (+{Math.floor(bh.unitSpreadMinor / 100)}cr/t · +{bh.roiPct}% · Est. +{Math.round(bh.estProfitMinor / 100)}cr for {bh.loadableQty}t, before fuel)
                     </span>
                   {/if}
                 </div>
@@ -9918,10 +9984,9 @@
                     destPortId: bh.sellPortId,
                     remoteUnitBidMinor: bh.sellBidMinor,
                     includeConsumableFill: false,
-                    preDepartPortId: needsPreDepart ? selectedDestBackhaul.destPortId : null,
-                    preDepartVia: needsPreDepart ? sailVia : null,
+                    preDepart: needsPreDepart ? departure("order depart") : null,
                   })}
-                  {@const bhNotFiled = sailingPlanBlock?.reason ?? whyNotFiled(plan, bhNeedSlots)}
+                  {@const bhNotFiled = sailingPlanBlock?.reason ?? (needsPreDepart ? pickUnread : null) ?? whyNotFiled(plan, bhNeedSlots)}
                   <button
                     type="button"
                     class="sbh-queue-btn"
@@ -10137,7 +10202,7 @@
                       class="mini-input"
                       aria-label="depart schedule custom at"
                       bind:value={legDepartAtDraft}
-                      placeholder="at= HH:MM | +Nh"
+                      placeholder="HH:MM UTC | +Nh"
                     />
                     <select
                       class="mini-select"
@@ -10157,6 +10222,13 @@
                         <option value={p.permille}>{p.label}</option>
                       {/each}
                     </select>
+                    {#if legHasChoice}
+                      <ArrivalChoice
+                        bind:draft={legArrival}
+                        name="depart arrival"
+                        options={[null, ...LATER_ARRIVALS].map((arrive) => ({ value: arrive ?? "", label: arrive ? `There in ${spanName(arrive)}` : spanName(arrive) }))}
+                      />
+                    {/if}
                   {:else if legActionDraft === "await"}
                     <select
                       class="mini-select"
@@ -12063,9 +12135,6 @@
                       <span>
                         Est. Locker Value: <strong>{formatMinorCredits(lkVal.totalEstValueMinor)}</strong>
                       </span>
-                      {#if lkVal.bestPortLabel}
-                        <span class="muted">Best Sell: <strong>{lkVal.bestPortLabel}</strong></span>
-                      {/if}
                     {/if}
                     {#if lkBulk.weeklyRentMinor > 0}
                       <span class="locker-rent-pill">
@@ -12085,6 +12154,7 @@
                       Check Debts
                     </button>
                   {/if}
+                  {@render payoutList(portPayouts(lockerAsStowage(st, lk.items), trade.marketBulletins, currentVenueId, trade.passages), "this locker")}
                 </div>
               {/if}
               {#if st.charterLocked && !st.staysAboard}
@@ -12269,28 +12339,8 @@
               {#if inventoryPortfolio.unknownCostLotCount > 0}
                 <span class="muted">Cost unknown for {inventoryPortfolio.unknownCostLotCount} of {inventoryPortfolio.lotCount}</span>
               {/if}
-              {#if inventoryPortfolio.bestPort}
-                <span class="muted">
-                  Best Sell Port: <strong>{inventoryPortfolio.bestPort.payout.destLabel}</strong> (~{formatMinorCredits(inventoryPortfolio.bestPort.payout.estGrossMinor)})
-                </span>
-              {/if}
             </div>
-            {#if inventoryPortfolio.bestPort}
-              <button
-                type="button"
-                class="buybtn sm"
-                disabled={sailingPlanBlock !== null}
-                title={sailingPlanBlock?.reason ?? `Plot course to ${inventoryPortfolio.bestPort.payout.destLabel}`}
-                onclick={() => {
-                  if (sailingPlanBlock || !inventoryPortfolio.bestPort) return;
-                  const portId = inventoryPortfolio.bestPort.portId;
-                  app.tacsim.selectedDestination = portId;
-                  app.tacsim.activeModal = "sailing";
-                }}
-              >
-                {sailingPlanBlock ? sailingPlanBlock.label : `Plot → ${inventoryPortfolio.bestPort.payout.destLabel}`}
-              </button>
-            {/if}
+            {@render payoutList(portPayouts(st, trade.marketBulletins, currentVenueId, trade.passages), "this cargo", true)}
           </section>
         {/if}
 
@@ -15897,6 +15947,13 @@
     cursor: not-allowed;
   }
 
+  .payouts {
+    font-size: 0.8rem;
+  }
+  .payouts ul {
+    margin: 0.2rem 0 0;
+    padding-left: 1.1rem;
+  }
   .round-trip-loop-banner {
     display: flex;
     flex-wrap: wrap;

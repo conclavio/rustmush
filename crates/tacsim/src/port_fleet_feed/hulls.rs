@@ -10,6 +10,7 @@ use mush_org::PrincipalId;
 use mush_sim::{CarrierJourney, JourneyBook, JourneyState};
 use serde_json::{Value, json};
 
+use crate::port::aim::ArriveBy;
 use crate::port::apply::{credit_scale, minor_of};
 use crate::port::berth::{berth_debtor_for, berth_debts};
 use crate::port::board::{label_of, money};
@@ -178,6 +179,7 @@ fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) 
                     "landed_crew_days": p.plan.landed_crew_days,
                     "throttle_permille": p.plan.throttle_permille,
                     "leg_count": p.plan.legs.len(),
+                    "coast_ic_secs": p.plan.legs.iter().map(|leg| i64::from(leg.coast_s)).sum::<i64>(),
                 },
             })
         })
@@ -250,7 +252,14 @@ pub(crate) fn build_step_what_json(w: &World, what: &What) -> Value {
             crew,
             throttle_permille,
             via,
+            arrive,
+            fuel_t,
         } => {
+            let (arrive_utc, arrive_after) = match arrive {
+                Some(ArriveBy::Utc(at)) => (Some(at), None),
+                Some(ArriveBy::After(span)) => (None, Some(span)),
+                None => (None, None),
+            };
             let (when, not_before_utc, daily_utc_time) = match not_before {
                 NotBefore::Now => ("now", None, None),
                 NotBefore::Utc(at) => ("at", Some(at), None),
@@ -271,6 +280,9 @@ pub(crate) fn build_step_what_json(w: &World, what: &What) -> Value {
                 "throttle_permille": throttle_permille,
                 "via": via.as_ref().map(CanonicalId::as_str),
                 "via_label": via.as_ref().map(|place| voyage::waypoint_label(w, place)),
+                "arrive_utc": arrive_utc,
+                "arrive_after_utc_secs": arrive_after,
+                "fuel_t": fuel_t,
             })
         }
         What::Stop => json!({ "kind": "stop" }),
@@ -807,6 +819,8 @@ pub(super) mod tests {
                 crew: Vec::new(),
                 throttle_permille: None,
                 via: None,
+                arrive: None,
+                fuel_t: None,
             },
             awaited: None,
         });
@@ -826,6 +840,8 @@ pub(super) mod tests {
                 crew: Vec::new(),
                 throttle_permille: None,
                 via: None,
+                arrive: None,
+                fuel_t: None,
             },
             awaited: None,
         });
@@ -1324,6 +1340,8 @@ pub(super) mod tests {
                 crew: vec![ObjId(12)],
                 throttle_permille: None,
                 via: Some(CanonicalId::new("kirkwood_depot")?),
+                arrive: None,
+                fuel_t: None,
             },
         );
         check_eq!(depart["via"], json!("kirkwood_depot"));
@@ -1348,6 +1366,8 @@ pub(super) mod tests {
             crew: Vec::new(),
             throttle_permille: None,
             via: None,
+            arrive: None,
+            fuel_t: None,
         };
         let daily = build_step_what_json(w, &daily);
         check_eq!(daily["daily_utc_text"], json!("19:30"));

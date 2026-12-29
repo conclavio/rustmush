@@ -2331,7 +2331,8 @@ namespace TacSim.Core
                             showVoyage,
                             TradeState?.VoyageOrigin,
                             TradeState?.VoyageDestination,
-                            showVoyage ? TradeState.GetVoyageProgress01() : 0f);
+                            showVoyage ? TradeState.GetVoyageProgress01() : 0f,
+                            TradeState?.VoyageFlight);
                     }
                     var where = aboard && TradeState != null ? TacSimVoyageStrip.Words(TradeState, Time.unscaledTime) : (Place: string.Empty, Arrival: string.Empty);
                     string sub = shipWrecked
@@ -2402,9 +2403,10 @@ namespace TacSim.Core
                         hasVoyage,
                         TradeState?.VoyageOrigin,
                         TradeState?.VoyageDestination,
-                        hasVoyage ? TradeState.GetVoyageProgress01() : 0f);
+                        hasVoyage ? TradeState.GetVoyageProgress01() : 0f,
+                        TradeState?.VoyageFlight);
                     if (hasVoyage && TradeState.IsOnPassage && SpaceStage != null)
-                        SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01(), TradeState.VoyageOrigin);
+                        SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01(), TradeState.VoyageOrigin, TradeState.VoyageFlight);
                     // A ship that stopped, or left the lane, burns for no port any more. A departure is played to its end.
                     else if (SpaceStage != null && SpaceStage.IsInOrbitalCruiseMode && !SpaceStage.IsDepartureSequenceActive)
                         SpaceStage.SetOrbitalTransitCruise(false, string.Empty, 0f);
@@ -2420,7 +2422,8 @@ namespace TacSim.Core
                             TradeState.GetVoyageProgress01(),
                             out var hudBurnPhase,
                             out _,
-                            out float hudPlumeMul);
+                            out float hudPlumeMul,
+                            TradeState.VoyageFlight);
                         displayDriveFrac = Mathf.Clamp01(hudPlumeMul);
                         displayDriveLabel = SpaceFlightController.FormatOrbitalBurnPhaseTag(hudBurnPhase);
                     }
@@ -5387,7 +5390,7 @@ namespace TacSim.Core
                 : CameraRigMode.ShipBridgeHolo;
             if (TradeState != null && TradeState.IsOnPassage && SpaceStage != null && !SpaceStage.IsInOrbitalCruiseMode)
             {
-                SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01(), TradeState.VoyageOrigin);
+                SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01(), TradeState.VoyageOrigin, TradeState.VoyageFlight);
             }
             if (CameraRig != null)
             {
@@ -5508,7 +5511,7 @@ namespace TacSim.Core
                     dest = "Corridor";
 
                 SpaceStage?.BeginStationDepartureSequence(origin, dest);
-                ShipInterior?.ApplyVoyageTransitToHolotank(true, origin, dest, TradeState?.GetVoyageProgress01() ?? 0f);
+                ShipInterior?.ApplyVoyageTransitToHolotank(true, origin, dest, TradeState?.GetVoyageProgress01() ?? 0f, TradeState?.VoyageFlight);
                 Audio?.PlayAirlockCycle();
                 Hud?.CloseSailingDesk();
                 TellDeparture(dest);

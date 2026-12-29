@@ -13,6 +13,7 @@ import {
   type StowageSnapshot,
 } from "./spatial";
 
+import { goodAmount } from "./fullHold";
 import { icRate } from "./icRate.svelte";
 import {
   bestPostedBid,
@@ -33,6 +34,7 @@ import {
   postedWorth,
   type RecipeId,
   RECIPES,
+  ROUTES,
   UNITS,
 } from "./reference";
 
@@ -109,6 +111,12 @@ export type BerthState = (typeof BERTH_STATES)[number];
 const berthStateOf = (word: unknown): BerthState | null =>
   BERTH_STATES.find((known) => known === word) ?? null;
 
+/** A part of a passage: the drive burns, is off, or brakes, until so long after the departure. */
+export interface FlightPhase {
+  kind: "burn" | "coast" | "brake";
+  untilIcSecs: number;
+}
+
 export interface PortVoyageSnapshot {
   status: "under_way" | "departing";
   origin?: string | null;
@@ -118,6 +126,8 @@ export interface PortVoyageSnapshot {
   etaIcDays: string;
   etaRealSeconds?: number | null;
   progressPermille?: number;
+  /** The whole passage in order, all legs together. Null when she flies no plan of her own. */
+  phases?: readonly FlightPhase[] | null;
   capturedAtMs?: number;
   /** Her clearance is filed and the passage cannot begin. Null when the server did not say. */
   isHeld?: boolean | null;
@@ -346,10 +356,11 @@ export interface PortBulletinQuote {
   isCurrentPort: boolean;
 }
 
-/** One passage on the sky chart in view: how long it takes, and the days of stores for each person aboard. */
+/** One passage on the sky chart in view, with a full hold: how long it takes, the days of stores for each person, and the fuel. */
 export interface PassageHere {
   secs: number;
   soloDays: number;
+  burnT: number;
 }
 
 /** The passages of the sky chart in view: the port that they start from, and one for each venue that it clears for. */
@@ -959,6 +970,7 @@ export function decodePortTradeFeed(
         etaIcDays,
         etaRealSeconds,
         progressPermille,
+        phases: flightPhases(vObj["phases"]),
         capturedAtMs: Date.now(),
         isHeld: typeof vObj["is_held"] === "boolean" ? vObj["is_held"] : null,
       };
@@ -1312,16 +1324,81 @@ export function formatOneClickSellCommand(
   return base;
 }
 
-export type OrbitalFlipBurnPhase = "departing" | "accel" | "flip" | "brake" | "approach";
+/** The `phases` of a feed, or null when it has none. */
+export function flightPhases(value: unknown): FlightPhase[] | null {
+  const phases = (asArr(value) ?? []).flatMap((entry): FlightPhase[] => {
+    const { kind, until_ic_secs: until } = asObj(entry) ?? {};
+    return (kind === "burn" || kind === "coast" || kind === "brake") && typeof until === "number" ? [{ kind, untilIcSecs: until }] : [];
+  });
+  return phases.length > 0 ? phases : null;
+}
+
+/** The part of the passage that she is in at `progress01`: the first one that is not over. */
+function phaseAt(phases: readonly FlightPhase[], progress01: number): { at: number; index: number } {
+  const at = progress01 * phases.at(-1)!.untilIcSecs;
+  const index = phases.findIndex((phase) => at < phase.untilIcSecs);
+  return { at, index: index < 0 ? phases.length - 1 : index };
+}
+
+/**
+ * What she does now and what comes next, or null when nobody sent her phases. `fixtures/passage.json` has the same words
+ * for all three clients.
+ */
+export function flightWords(phases: readonly FlightPhase[] | null | undefined, progress01: number): string | null {
+  if (!phases?.length) return null;
+  const { at, index } = phaseAt(phases, progress01);
+  const { kind, untilIcSecs } = phases[index]!;
+  if (kind === "brake") return "Brake";
+  const minutes = Math.max(1, Math.floor((untilIcSecs - at) / icRate() / 60));
+  const left = minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+  if (kind === "coast") return `Coast, brakes in ${left}`;
+  return `Burn, ${phases[index + 1]?.kind === "coast" ? "drive off" : "turns"} in ${left}`;
+}
+
+export type OrbitalFlipBurnPhase = "departing" | "accel" | "coast" | "flip" | "brake" | "approach";
 
 export interface OrbitalFlipBurnTelemetry {
   phase: OrbitalFlipBurnPhase;
   label: string;
-  shortTag: string;
   /** Ship exterior yaw in degrees (0 = nose prograde, 180 = nose retrograde for braking burn). */
   yawDeg: number;
   /** Fusion drive plume intensity multiplier (throttled down through the 50% turnover flip). */
   plumeScale: number;
+}
+
+const ACCEL = { phase: "accel", label: "Accel burn", yawDeg: 0, plumeScale: 0.96 } as const;
+const BRAKE = { phase: "brake", label: "Braking burn", yawDeg: 180, plumeScale: 1.04 } as const;
+const APPROACH = { phase: "approach", label: "Final approach", yawDeg: 180, plumeScale: 0.58 } as const;
+
+/** How far she has turned at `t` of the turn, in degrees. */
+const turnedDeg = (t: number): number => Math.round(t * t * (3 - 2 * t) * 180 * 10) / 10;
+
+/** The turn from the burn to the brake, at `t` of it. */
+const flipAt = (t: number): OrbitalFlipBurnTelemetry => ({
+  phase: "flip",
+  label: "Flip turnover",
+  yawDeg: turnedDeg(t),
+  // Dip fusion plume cleanly at exact 50% midpoint turnover (t = 0.5).
+  plumeScale: 0.2 + Math.abs(t - 0.5) * 2 * 0.65,
+});
+
+/** The phase as the server's plan has it. She turns in the last tenth of a coast, or about the middle of a leg without one. */
+function phaseOfPlan(phases: readonly FlightPhase[], progress01: number): OrbitalFlipBurnTelemetry {
+  const { at, index } = phaseAt(phases, progress01);
+  const startOf = (of: number): number => phases[of - 1]?.untilIcSecs ?? 0;
+  const { kind, untilIcSecs } = phases[index]!;
+  if (kind === "coast") {
+    const done = (at - startOf(index)) / (untilIcSecs - startOf(index));
+    return { phase: "coast", label: "Coast", yawDeg: turnedDeg(Math.max(0, done - 0.9) * 10), plumeScale: 0 };
+  }
+  /** Where `at` lies in the turn about the end of the burn `burn`: 6% of its leg, and outside 0 to 1 when she does not turn. */
+  const turn = (burn: number): number => {
+    const width = (phases[burn + 1]!.untilIcSecs - startOf(burn)) * 0.06;
+    return (at - phases[burn]!.untilIcSecs) / width + 0.5;
+  };
+  if (kind === "burn") return phases[index + 1]?.kind === "brake" && turn(index) >= 0 ? flipAt(turn(index)) : ACCEL;
+  if (phases[index - 1]?.kind === "burn" && turn(index - 1) < 1) return flipAt(turn(index - 1));
+  return index === phases.length - 1 && progress01 >= 0.9 ? APPROACH : BRAKE;
 }
 
 /**
@@ -1332,59 +1409,27 @@ export interface OrbitalFlipBurnTelemetry {
  *   - `flip` (`[0.47, 0.53)`): midpoint 180 deg turnover, torch throttled down
  *   - `brake` (`[0.53, 0.90)`): deceleration torch burn retrograde (`180 deg` yaw)
  *   - `approach` (`[0.90, 1.00]`): final braking approach to destination station (`180 deg` yaw)
+ *
+ * These limits are for a passage without `phases`. One that has them goes by them ({@link phaseOfPlan}).
  */
 export function classifyFlipBurnPhase(
   isDeparting: boolean,
   progress01: number,
+  phases?: readonly FlightPhase[] | null,
 ): OrbitalFlipBurnTelemetry {
   const p = Number.isFinite(progress01) ? Math.max(0, Math.min(1, progress01)) : 0;
   if (isDeparting) {
     return {
       phase: "departing",
       label: "Clearing station",
-      shortTag: "Clearing berth".toUpperCase(),
       yawDeg: 0,
       plumeScale: 1.28,
     };
   }
-  if (p < 0.47) {
-    return {
-      phase: "accel",
-      label: "Accel burn",
-      shortTag: "Accel burn".toUpperCase(),
-      yawDeg: 0,
-      plumeScale: 0.96,
-    };
-  }
-  if (p < 0.53) {
-    const t = (p - 0.47) / 0.06;
-    const smooth = t * t * (3 - 2 * t);
-    // Dip fusion plume cleanly at exact 50% midpoint turnover (t = 0.5).
-    const distFromMid = Math.abs(t - 0.5) * 2;
-    return {
-      phase: "flip",
-      label: "Flip turnover",
-      shortTag: "Flip turnover".toUpperCase(),
-      yawDeg: Math.round(smooth * 180 * 10) / 10,
-      plumeScale: 0.2 + distFromMid * 0.65,
-    };
-  }
-  if (p < 0.9) {
-    return {
-      phase: "brake",
-      label: "Braking burn",
-      shortTag: "Braking burn".toUpperCase(),
-      yawDeg: 180,
-      plumeScale: 1.04,
-    };
-  }
-  return {
-    phase: "approach",
-    label: "Final approach",
-    shortTag: "Final approach".toUpperCase(),
-    yawDeg: 180,
-    plumeScale: 0.58,
-  };
+  if (phases?.length) return phaseOfPlan(phases, p);
+  if (p < 0.47) return ACCEL;
+  if (p < 0.53) return flipAt((p - 0.47) / 0.06);
+  return p < 0.9 ? BRAKE : APPROACH;
 }
 
 export interface FlipBurnCountdown {
@@ -1463,7 +1508,6 @@ export function canonicalCargoGoodSlug(raw: string | null | undefined): string {
 
 export interface DestinationCargoPayout {
   destLabel: string;
-  totalTonnes: number;
   estGrossMinor: number;
   itemSummary: string;
 }
@@ -1552,7 +1596,6 @@ export function estimateDestinationCargoPayout(
     heldBySlug.set(slug, { qty: (prev?.qty ?? 0) + qty, name: prev?.name || displayName });
   }
 
-  let totalTonnes = 0;
   let estGrossMinor = 0;
   const parts: Array<{ gross: number; text: string }> = [];
   for (const [slug, info] of heldBySlug.entries()) {
@@ -1575,19 +1618,40 @@ export function estimateDestinationCargoPayout(
     }
     if (refBidMinor <= 0 || sellableQty <= 0) continue;
     const gross = sellableQty * refBidMinor;
-    totalTonnes += sellableQty;
     estGrossMinor += gross;
-    parts.push({ gross, text: `${sellableQty}t ${info.name}` });
+    parts.push({ gross, text: `${goodAmount(slug, sellableQty)} ${info.name}` });
   }
-  if (totalTonnes <= 0 || estGrossMinor <= 0) return null;
+  if (estGrossMinor <= 0) return null;
 
   parts.sort((a, b) => b.gross - a.gross);
   return {
     destLabel,
-    totalTonnes,
     estGrossMinor,
     itemSummary: parts.map((p) => p.text).join(" + "),
   };
+}
+
+/** What one port pays for a hold, and how long the flight there takes: 0 for this port, null when no chart shows it. */
+export interface PortPayout {
+  portId: string;
+  destLabel: string;
+  grossMinor: number;
+  secs: number | null;
+}
+
+/** Every port that pays for something in `stowage`, the nearest first. What it pays is before the fuel. */
+export function portPayouts(
+  stowage: StowageSnapshot,
+  marketBulletins: MarketBulletinSnapshot | null | undefined,
+  here: string | null,
+  passages: PassagesInView | null | undefined,
+): PortPayout[] {
+  return MARKET_PORT_IDS.flatMap((portId) => {
+    const payout = estimateDestinationCargoPayout(portId, stowage, marketBulletins);
+    if (!payout || payout.estGrossMinor <= 0) return [];
+    const secs = portId === here ? 0 : here === null ? null : flightSecs(passages, here, portId);
+    return [{ portId, destLabel: payout.destLabel, grossMinor: payout.estGrossMinor, secs }];
+  }).sort((a, b) => nearestFirst(a.secs, b.secs));
 }
 
 export interface BestDestinationCargoPayout {
@@ -2514,11 +2578,11 @@ export interface DestinationCargoNetPnl {
 
 /** The profit in words. Cargo with an unknown cost has none, and says so. */
 export function formatCargoNetPnl(net: DestinationCargoNetPnl): string {
-  if (!net.hasBasis) return "cost unknown";
+  if (!net.hasBasis) return "cost unknown, before fuel";
   const whole = Math.floor(Math.abs(net.netPnlMinor) / 100);
   const profit =
-    net.netPnlMinor > 0 ? `+${whole}cr net` : net.netPnlMinor < 0 ? `-${whole}cr net` : "break-even";
-  return net.hasUnknownCost ? `${profit}, some cost unknown` : profit;
+    net.netPnlMinor > 0 ? `+${whole}cr over cost` : net.netPnlMinor < 0 ? `${whole}cr under cost` : "at cost";
+  return `${profit}${net.hasUnknownCost ? ", some cost unknown" : ""}, before fuel`;
 }
 
 /**
@@ -3097,6 +3161,36 @@ export function resolveCanonicalVenuePortId(raw: string | null | undefined): str
   return venueNamed(raw)?.id ?? (raw ?? "").trim().toLowerCase();
 }
 
+const ROUTE_LEGS: ReadonlySet<string> = new Set(Object.values(ROUTES).map(({ from, to }) => `${from} ${to}`));
+
+/** Whether a ship can clear from one port straight for the other. A route has one direction, and not each has its way back. */
+export const hasRoute = (from: string, to: string): boolean =>
+  ROUTE_LEGS.has(`${resolveCanonicalVenuePortId(from)} ${resolveCanonicalVenuePortId(to)}`);
+
+/** The flight time of the chart in view between two ports, in IC seconds, or null when it shows none. */
+export const flightSecs = (passages: PassagesInView | null | undefined, from: string, to: string): number | null =>
+  passages?.port === resolveCanonicalVenuePortId(from) ? (passages.to[resolveCanonicalVenuePortId(to)]?.secs ?? null) : null;
+
+/** For {@link Array.sort}: the nearest port first, and those of an unknown flight time last. */
+export const nearestFirst = (a: number | null, b: number | null): number =>
+  a === b ? 0 : a === null ? 1 : b === null ? -1 : a - b;
+
+/**
+ * A list of runs, sorted with the best first, as goods: the best good first, and all its buyers together, the nearest
+ * first. `limit` counts goods and not rows.
+ */
+export function listByGood<T>(rows: readonly T[], of: (row: T) => { good: string; secs: number | null }, limit = 0): T[] {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const { good } = of(row);
+    const group = groups.get(good);
+    if (group) group.push(row);
+    else groups.set(good, [row]);
+  }
+  const goods = [...groups.values()].slice(0, limit > 0 ? limit : undefined);
+  return goods.flatMap((group) => group.sort((a, b) => nearestFirst(of(a).secs, of(b).secs)));
+}
+
 /** Whether the feed's ship is docked at this port, so that a sale or a delivery takes from its hold. */
 export function shipDockedHere(
   trade: { hullDocked?: boolean; hullPort?: string | null; venueId?: string | null } | null | undefined,
@@ -3176,8 +3270,8 @@ export interface GroundSiteYieldEvaluation<T extends GroundChartSiteInput = Grou
   yieldScore: number;
   estHoldTonnes: number;
   estHoldGrossMinor: number;
+  /** For the way out alone. The way home with ore takes more, and nobody knows it yet. */
   burnTonnes: number;
-  roundTripFuelTonnes: number;
   creditsPerFuelTonne: number;
 }
 
@@ -3187,7 +3281,7 @@ const UNREAD_WORTH = 0.5;
 
 /**
  * Wave MN: Scores planetary ground chart landing sites by live wash-ore market valuation,
- * yield grade multiplier, and round-trip fuel efficiency (`cr/fuel t`), returning both per-site
+ * yield grade multiplier, and the fuel of the way out (`cr/fuel t`), returning both per-site
  * lookups and the ranked order + best hop recommendation.
  */
 export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
@@ -3212,11 +3306,7 @@ export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
     const estHoldTonnes = hasHoldCap ? mkt.freeHoldTonnes : 100;
     const estHoldGrossMinor = oreSaleMinor(mkt, estHoldTonnes);
     const burnTonnes = s.passage_burn_t ?? 0;
-    const roundTripFuelTonnes = burnTonnes > 0 ? burnTonnes * 2 : 0;
-    const creditsPerFuelTonne =
-      roundTripFuelTonnes > 0
-        ? Math.round(estHoldGrossMinor / 100 / roundTripFuelTonnes)
-        : 0;
+    const creditsPerFuelTonne = burnTonnes > 0 ? Math.round(estHoldGrossMinor / 100 / burnTonnes) : 0;
     const ev: GroundSiteYieldEvaluation<T> = {
       site: s,
       oreLabel: mkt.oreLabel,
@@ -3227,7 +3317,6 @@ export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
       estHoldTonnes,
       estHoldGrossMinor,
       burnTonnes,
-      roundTripFuelTonnes,
       creditsPerFuelTonne,
     };
     byLetter.set(s.letter, ev);
@@ -3346,18 +3435,7 @@ export interface OrbitalClusterTransitContext {
   routes?: ReadonlyArray<{
     to?: string | null;
     body?: string | null;
-    loaded?: {
-      total_s?: number | null;
-      burn_t?: number | null;
-      totalSeconds?: number | null;
-      burnTonnes?: number | null;
-    } | null;
-    empty?: {
-      total_s?: number | null;
-      burn_t?: number | null;
-      totalSeconds?: number | null;
-      burnTonnes?: number | null;
-    } | null;
+    full?: { total_s: number; burn_t: number } | null;
   }> | null;
 }
 
@@ -3398,7 +3476,7 @@ export function evaluateOrbitalMiningClusters(
 
   const currentBodyNorm = (transit?.currentBodyId ?? "").trim().toLowerCase();
   const routeList = transit?.routes ?? null;
-  // What the fuel of the round trip costs, for the ranking of the belts.
+  // What the fuel of the way out costs, for the ranking of the belts. The way home with ore takes more.
   const PROP_REF_MINOR_PER_T = GOODS.propellant.reference_minor;
   const resolveAnchorTransit = (
     anchorBody: string,
@@ -3412,22 +3490,8 @@ export function evaluateOrbitalMiningClusters(
         const toNorm = (r.to ?? "").trim().toLowerCase();
         const bodyNorm = (r.body ?? "").trim().toLowerCase();
         if (toNorm === anchorNorm || bodyNorm === anchorNorm) {
-          const p = r.loaded ?? r.empty;
-          const rawSecs = p?.total_s ?? p?.totalSeconds;
-          const rawBurn = p?.burn_t ?? p?.burnTonnes;
-          const secs =
-            typeof rawSecs === "number" && Number.isFinite(rawSecs)
-              ? Math.max(0, Math.round(rawSecs))
-              : null;
-          const burn =
-            typeof rawBurn === "number" && Number.isFinite(rawBurn)
-              ? Math.max(0, Math.ceil(rawBurn))
-              : null;
-          return {
-            transitSeconds: secs,
-            transitFuelTonnes: burn,
-            distanceRank: secs !== null ? secs : burn !== null ? burn * 100 : 1_000_000,
-          };
+          const secs = r.full?.total_s ?? null;
+          return { transitSeconds: secs, transitFuelTonnes: r.full?.burn_t ?? null, distanceRank: secs ?? 1_000_000 };
         }
       }
     }
@@ -3457,9 +3521,7 @@ export function evaluateOrbitalMiningClusters(
     const sellableTonnes = topBidQty > 0 ? Math.min(estTonnes, topBidQty) : estTonnes;
     const estFullHoldMinor = topBidMinor * sellableTonnes;
     const tr = resolveAnchorTransit(d.anchorBody);
-    const roundTripFuelCostMinor =
-      tr.transitFuelTonnes !== null ? tr.transitFuelTonnes * 2 * PROP_REF_MINOR_PER_T : 0;
-    const estNetRunMinor = Math.max(0, estFullHoldMinor - roundTripFuelCostMinor);
+    const estNetRunMinor = Math.max(0, estFullHoldMinor - (tr.transitFuelTonnes ?? 0) * PROP_REF_MINOR_PER_T);
     return {
       clusterId: d.clusterId,
       label: d.label,

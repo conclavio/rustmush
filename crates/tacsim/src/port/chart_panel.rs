@@ -20,8 +20,8 @@
 //! Pulled, never pushed: a `PanelSubscribe` on the feed answers one keyframe for
 //! the asker's vantage (doc 19 §5: the port where their own ship is docked, else the port whose
 //! room they stand in, else the port where the ship they are aboard is docked, else the first
-//! lane port; the panel plans the
-//! port's programme hull **empty** — `+chart` from a helm plans the charter's load). The
+//! lane port). It plans the load of the reader's own ship when she is docked there, and in any case a
+//! full hold (doc 54 unit DP.1): nobody else's ship is read. The
 //! sky moves by the IC day, so a client asks again when it wants a newer one.
 
 use std::collections::BTreeSet;
@@ -35,12 +35,14 @@ use smol_str::SmolStr;
 
 use crate::ephemeris::AU_KM;
 use crate::port::chart::{
-    CHART_RATE_LIMITED, ChartRateLimiter, Vantage, WindowDay, body_of, cached_window_summary,
-    direct_at, format_window_lines_with, plan_at, sky_lines, vantage_for_world,
+    CHART_RATE_LIMITED, ChartRateLimiter, Vantage, WindowDay, cached_window_summary,
+    format_window_lines_with, plan_at, sky_lines, vantage_reading,
 };
 use crate::port::coop::port_name;
+use crate::port::passage::PlanError;
 use crate::port::places::text_of;
-use crate::port::voyage::destinations;
+use crate::port::voyage::{Leaving, destinations};
+use crate::port_feed_wire::merged;
 use crate::sky::epoch_date;
 
 /// The feed. Registered by the tacsim layer whether or not it is enabled, as
@@ -448,7 +450,7 @@ fn chart_frame_inner(
     actor: ObjId,
     include_windows: bool,
 ) -> Result<Value, String> {
-    let v: Vantage<'_> = vantage_for_world(w, actor)?;
+    let v: Vantage<'_> = vantage_reading(w, reads, actor)?;
     let sky = v.sky();
     let now = w.world_ic_now().at;
     let rate = sky.ephemeris().rate_permille();
@@ -497,7 +499,11 @@ fn chart_frame_inner(
     let au_max = bodies.iter().map(|b| b.r_au).fold(1.0_f64, f64::max) * 1.02;
     // The destinations: their bodies, legs and passages now.
     let dests = destinations(w, v.def);
-    let empty_kg = u64::from(v.spec.allowance_kg) * u64::from(v.occupants.max(1));
+    let flights = v.flights(w, &dests, now);
+    // For old clients: her hull with nobody's cargo, fuel or stores.
+    let mut bare = v.full.basis.clone();
+    bare.occupants = v.load().basis.occupants.max(1);
+    bare.payload = u64::from(bare.spec.allowance_kg) * u64::from(bare.occupants);
     let mut routes: Vec<Value> = Vec::new();
     let mut legs: Vec<(CanonicalId, CanonicalId)> = Vec::new();
     let mut windows: Vec<Value> = Vec::new();
@@ -505,32 +511,13 @@ fn chart_frame_inner(
     let passage = |plan: &crate::port::families::PassagePlan| json!({ "total_s": plan.total_s, "burn_t": plan.burn_t, "crew_days": plan.crew_days });
     let day_json =
         |d: WindowDay| json!({ "offset_days": d.offset, "total_s": d.total_s, "burn_t": d.burn_t });
-    for dest in &dests {
-        let place = v.pack.entries().values().find_map(|entry| match entry {
-            crate::pack::PackEntry::Port(port) if port.venue == dest.venue => Some(&port.location),
-            _ => None,
-        });
-        let to = place.and_then(|place| body_of(v.pack, place));
-        let loaded = plan_at(&v, dest, v.payload_kg, now).ok();
-        let summary = if include_windows
-            && rate != 0
-            && let Some(today) = loaded.as_ref()
-        {
-            cached_window_summary(&v, dest, now, today)
-        } else {
-            None
-        };
-        if include_windows && let Some(today) = loaded.as_ref() {
-            window_text.extend(format_window_lines_with(w, &v, dest, now, today, summary));
-        }
-        let Some(to) = to else {
-            continue;
-        };
-        let bare = plan_at(&v, dest, empty_kg, now).ok();
-        // Doc 20 cut SM.2: no direct chord on the vantage's own body (`sky_lines`' rule).
-        let direct = (to != v.body)
-            .then(|| direct_at(&v, &to, v.payload_kg, now))
-            .flatten();
+    for flight in &flights {
+        let dest = flight.dest;
+        let place = &flight.port.location;
+        let plan_of =
+            |leaving: &Result<Leaving, PlanError>| leaving.as_ref().ok().map(|l| l.plan.clone());
+        let (loaded, full) = (plan_of(&flight.now), plan_of(&flight.full));
+        let bare = plan_at(&v, dest, &bare, now).ok();
         let mut route_legs: Vec<Value> = Vec::new();
         if let Some(plan) = loaded.as_ref().or(bare.as_ref()) {
             let mut from = v.body.clone();
@@ -543,15 +530,20 @@ fn chart_frame_inner(
         routes.push(json!({
             "to": dest.port,
             "venue": dest.venue.to_string(),
-            "about": place.and_then(text_of),
-            "body": to.to_string(),
+            "about": text_of(place),
+            "body": flight.body.to_string(),
             "legs": route_legs,
             "loaded": loaded.as_ref().map(passage),
+            "full": full.as_ref().map(|plan| merged(passage(plan), json!({ "cargo_t": v.hold_t }))),
             "empty": bare.as_ref().map(passage),
-            "direct": direct.map(|(km, secs, burn)| json!({ "km": km, "total_s": secs, "burn_t": burn })),
+            "direct": flight.direct.map(|(km, secs, burn)| json!({ "km": km, "total_s": secs, "burn_t": burn })),
         }));
-        // The window: every IC day of the next year, when the sky moves (computed once above).
-        if include_windows && let Some(today) = loaded.as_ref() {
+        // The window: every IC day of the next year with a full hold, when the sky moves.
+        if include_windows && let Some(today) = full.as_ref() {
+            let summary = (rate != 0)
+                .then(|| cached_window_summary(w, &v, dest, now, today))
+                .flatten();
+            window_text.extend(format_window_lines_with(w, &v, dest, now, today, summary));
             let mut window = json!({ "to": dest.port, "now": passage(today) });
             if let Some(summary) = summary {
                 window["fastest"] = day_json(summary.fastest);
@@ -635,7 +627,7 @@ fn chart_frame_inner(
         .collect();
     // The lines `+chart` prints, for a renderer that composes nothing itself.
     let sky = if include_windows {
-        sky_lines(w, reads, &v, now)
+        sky_lines(w, reads, &v, &flights, now)
     } else {
         Vec::new()
     };
@@ -668,8 +660,9 @@ fn chart_frame_inner(
                 "about": text_of(&v.def.location),
                 "body": v.body.to_string(),
                 "hull": v.hull,
-                "payload_kg": v.payload_kg,
-                "occupants": v.occupants,
+                "load": if v.aboard.is_some() { "aboard" } else { "full" },
+                "payload_kg": v.load().basis.payload,
+                "occupants": v.load().basis.occupants,
             },
             "scale": { "kind": "log", "au_max": au_max, "r0_au": R0_AU },
             "bodies": body_rows,

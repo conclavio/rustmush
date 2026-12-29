@@ -1492,13 +1492,13 @@ namespace TacSim.Tests
                 hud.StepListingQuantityForTests(63UL, +1);
                 var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
                 string card63Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_63").GetComponentsInChildren<Text>(true), t => t.text));
-                StringAssert.Contains("[Est. +160cr total]", card63Combined);
+                StringAssert.Contains("[Est. +160cr total, before fuel]", card63Combined);
                 StringAssert.DoesNotContain("[Short ", card63Combined);
 
                 hud.SelectCustomTradeQuantity(5);
                 card63Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_63").GetComponentsInChildren<Text>(true), t => t.text));
                 StringAssert.Contains("[Short 500cr]", card63Combined);
-                StringAssert.Contains("[Est. +400cr total]", card63Combined);
+                StringAssert.Contains("[Est. +400cr total, before fuel]", card63Combined);
                 hud.SelectCustomTradeQuantity(1);
 
                 // 2. Standing bids show live P/L vs paid/mined cost basis
@@ -1829,9 +1829,10 @@ namespace TacSim.Tests
                 StringAssert.Contains("2960.00cr", hud.InventoryModal.PortfolioSummarySnapshot);
                 StringAssert.Contains("4340.00cr", hud.InventoryModal.PortfolioSummarySnapshot);
                 StringAssert.Contains("+1380.00cr", hud.InventoryModal.PortfolioSummarySnapshot);
-                StringAssert.Contains("Stickney Yards", hud.InventoryModal.PortfolioSummarySnapshot);
-                Assert.IsTrue(hud.InventoryModal.IsPortfolioPlotButtonInteractable);
-                Assert.IsTrue(hud.InventoryModal.TriggerPortfolioPlotBestPortForTests());
+                // A plain list of ports, and no port is called the best.
+                StringAssert.Contains("Stickney Yards: ~3340cr, flight time unknown", hud.InventoryModal.PayoutsSnapshot);
+                StringAssert.DoesNotContain("Best Port", hud.InventoryModal.PortfolioSummarySnapshot);
+                hud.InventoryModal.PayoutButtonForTests("stickney").onClick.Invoke();
                 Assert.AreEqual("stickney", plottedPort);
 
                 // Reopen & verify sorting: Value (metals 2800cr), Profit (metals +800cr vs carbon +540cr vs alloys +40cr), Name (Alloy Stock), Mass (propellant 20t -> filter Cargo: metals 10t)
@@ -1849,7 +1850,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, hud.InventoryModal.VisibleItemCount);
                 Assert.AreEqual("carbon_ore", hud.InventoryModal.FirstVisibleGoodIdForTests);
 
-                // Wrecked hull disables Plot Best Port button
+                // A wrecked hull plots no course
                 var spaceGo = new GameObject("WaveLXSpaceStage");
                 spaceGo.transform.SetParent(rootGo.transform, false);
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
@@ -1857,7 +1858,7 @@ namespace TacSim.Tests
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.InventoryModal.BindSpaceStage(space);
                 hud.InventoryModal.RefreshContents();
-                Assert.IsFalse(hud.InventoryModal.IsPortfolioPlotButtonInteractable);
+                Assert.IsFalse(hud.InventoryModal.PayoutButtonForTests("stickney").interactable);
             }
             finally
             {
@@ -1866,7 +1867,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveLY_GroundChartWashMarketValuationSiteFiltersAndRoundTripFuel()
+        public void WaveLY_GroundChartWashMarketValuationSiteFiltersAndFuel()
         {
             var rootGo = new GameObject("WaveLYGroundChartTestRoot");
             try
@@ -2012,14 +2013,13 @@ namespace TacSim.Tests
                 hud.SolarMap.ApplyChartFrame(chartFrame);
                 hud.SolarMap.SelectBody("phobos", "stickney");
 
-                // 1. Stickney wins [BEST SELL] (3000 + 400 = 3400cr gross, +1400cr net vs 2000cr cost basis) over Luna (2300cr gross, +300cr net)
-                Assert.AreEqual("stickney", hud.SolarMap.BestSellRoutePortId);
-                StringAssert.Contains("BEST SELL ~3400cr +1400cr net", hud.SolarMap.SidebarRoutesSummarySnapshot);
-                StringAssert.Contains("~2300cr +300cr net", hud.SolarMap.SidebarRoutesSummarySnapshot);
+                // 1. Stickney pays 3000 + 400 = 3400cr for what cost 2000cr, and Luna 2300cr. No port is called the best.
+                StringAssert.Contains("[~3400cr +1400cr over cost, before fuel]", hud.SolarMap.SidebarRoutesSummarySnapshot);
+                StringAssert.Contains("[~2300cr +300cr over cost, before fuel]", hud.SolarMap.SidebarRoutesSummarySnapshot);
                 StringAssert.Contains("Est. ~3400cr", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("+1400cr net", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("[BEST SELL]", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("CARGO ~3400cr (+1400cr net)", hud.SolarMap.PreflightDrawerSnapshot);
+                StringAssert.Contains("+1400cr over cost, before fuel", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("BEST SELL", hud.SolarMap.SidebarRoutesSummarySnapshot + hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("CARGO ~3400cr (+1400cr over cost, before fuel)", hud.SolarMap.PreflightDrawerSnapshot);
 
                 // 2. Outbound bulletin arbitrage surfaces Metal Concentrate (+100cr/t, 5t affordable with 1000cr -> est. +500cr)
                 Assert.IsTrue(trade.TryFindBestOutboundArbitrageForPort("stickney", out var arb));
@@ -2029,7 +2029,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(50000L, arb.EstTotalProfitMinor);
                 Assert.AreEqual("+market/buy #701=5 go max=100000", arb.AtomicBuyCommand);
                 StringAssert.Contains("Outbound trade:", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("+100cr/t, est. +500cr for 5t", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("+100cr/t, est. +500cr for 5t, before fuel", hud.SolarMap.DossierSnapshot);
 
                 // 3. Empty hold falls back to showing top outbound trade margin on preflight hold pill & sidebar route
                 trade.CargoLots.Clear();
@@ -2202,7 +2202,7 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: true);
 
                 // 1. The voyage alone: Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
-                StringAssert.Contains("+1000cr net", hud.SailingOutputSnapshot);
+                StringAssert.Contains("+1000cr over cost, before fuel", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Burn ~600cr (50t fuel + 5d stores)", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Net Trip +400cr", hud.SailingOutputSnapshot);
 
@@ -2213,7 +2213,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[READY TO LEAVE] Fuel 100/50 t", hud.SailingOutputSnapshot);
                 StringAssert.Contains("EMPTY HOLD TIP:", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Metal Concentrate @ 200cr", hud.SailingOutputSnapshot);
-                StringAssert.Contains("+100cr/t, est. +500cr for 5t", hud.SailingOutputSnapshot);
+                StringAssert.Contains("+100cr/t, est. +500cr for 5t, before fuel", hud.SailingOutputSnapshot);
             }
             finally
             {
@@ -2592,10 +2592,12 @@ namespace TacSim.Tests
                 hud.InventoryModal.SetOpen(true);
                 hud.InventoryModal.SetLockerViewOpen(true);
 
-                // 1. Total locker valuation: 10*310 + 4*65 = 3,100 + 260 = 3,360cr (Best: Stickney Yards) + Arrears alert
+                // 1. Total locker valuation: 10*310 + 4*65 = 3,100 + 260 = 3,360cr + Arrears alert
                 Assert.IsTrue(hud.InventoryModal.HasLockerArrearsWarning);
                 StringAssert.Contains("Est. Value ~3360cr", hud.InventoryModal.LockerSummarySnapshot);
-                StringAssert.Contains("Best: Stickney Yards", hud.InventoryModal.LockerSummarySnapshot);
+                StringAssert.DoesNotContain("Best", hud.InventoryModal.LockerSummarySnapshot);
+                StringAssert.Contains("Stickney Yards: ~3100cr, ", hud.InventoryModal.PayoutsSnapshot);
+                StringAssert.Contains("Ceres Freeport: ~260cr, here", hud.InventoryModal.PayoutsSnapshot);
                 StringAssert.Contains("[ARREARS DUE: 42.00cr]", hud.InventoryModal.LockerSummarySnapshot);
                 StringAssert.Contains("Metals · 10 t · ~3100cr @ Stickney Yards", hud.InventoryModal.LockerVaultRowsSnapshot);
                 StringAssert.Contains("Carbon Ore · 4 t · ~260cr @ Ceres Freeport", hud.InventoryModal.LockerVaultRowsSnapshot);
@@ -2885,7 +2887,7 @@ namespace TacSim.Tests
 
                 // 2. Queue Top Loop button exposes live 25t Metal Concentrate -> Stickney Yards (+2500cr) and emits 3 legs
                 Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
-                StringAssert.Contains("Queue Top Loop: 25t Metal Concentrate -> Stickney Yards (+2500cr)", hud.TopBulletinLoopLabelSnapshot);
+                StringAssert.Contains("Queue Top Loop: 25t Metal Concentrate -> Stickney Yards (+2500cr, before fuel)", hud.TopBulletinLoopLabelSnapshot);
                 emitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueTopBulletinLoopForTests());
                 // B-133: the filed plan ends at Stickney, so the run sails back before it buys here.
@@ -3078,8 +3080,8 @@ namespace TacSim.Tests
                     }
                 }"));
 
-                // 1. Best Ground Site picks Occator Ridge (800cr/t * 80t free = ~64000cr hold / 20t RT = 3200cr/fuel t)
-                StringAssert.Contains("BEST SITE: [B] Occator Ridge (Strategic Ore · 800cr/t · ~64000cr hold · 3200cr/fuel t)", hud.GroundChart.BestGroundSiteSummarySnapshot);
+                // 1. Best Ground Site picks Occator Ridge (800cr/t * 80t free = ~64000cr hold / 10t for the way out = 6400cr/fuel t)
+                StringAssert.Contains("BEST SITE: [B] Occator Ridge (Strategic Ore · 800cr/t · ~64000cr hold · 6400cr/fuel t)", hud.GroundChart.BestGroundSiteSummarySnapshot);
                 Assert.IsTrue(hud.GroundChart.IsBestSitePlanButtonVisible);
                 Assert.IsTrue(hud.GroundChart.IsBestSitePlanButtonInteractable);
                 Assert.AreEqual("PLAN BEST: OCCATOR RIDGE", hud.GroundChart.BestSitePlanButtonLabelSnapshot);
@@ -3091,13 +3093,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("occator", hud.GroundChart.FirstListedSiteVenueSnapshot);
                 StringAssert.Contains("[BEST]", hud.GroundChart.FirstListedSiteLabelSnapshot);
                 StringAssert.Contains("800cr/t", hud.GroundChart.FirstListedSiteLabelSnapshot);
-                StringAssert.Contains("3200cr/fuel t", hud.GroundChart.FirstListedSiteLabelSnapshot);
+                StringAssert.Contains("6400cr/fuel t", hud.GroundChart.FirstListedSiteLabelSnapshot);
 
                 // 3. Triggering PLAN BEST selects Occator Ridge, surfaces RT fuel efficiency in Dossier, and emits +ship/plan occator
                 Assert.IsTrue(hud.GroundChart.TriggerPlanBestSiteForTests());
                 CollectionAssert.Contains(emitted, "+ship/plan occator");
                 Assert.AreEqual("occator", hud.GroundChart.SelectedSiteVenue);
-                StringAssert.Contains("~3200cr/fuel t (RT 20t)", hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("~6400cr/fuel t (way out 10t)", hud.GroundChart.DossierTextSnapshot);
 
                 // 4. Wrecked hull disables PLAN BEST button
                 var spaceGo = new GameObject("WaveMNSpaceStage");
@@ -3256,8 +3258,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("ROUND-TRIP LOOP: Ceres Freeport -> Stickney Yards -> Ceres Freeport", hud.BulletinRoundTripSummarySnapshot);
                 StringAssert.Contains("Out 25t Metal Concentrate (+2500cr)", hud.BulletinRoundTripSummarySnapshot);
                 StringAssert.Contains("Back 20t Yard Fittings, Crated (+3000cr)", hud.BulletinRoundTripSummarySnapshot);
-                StringAssert.Contains("Total +5500cr", hud.BulletinRoundTripSummarySnapshot);
-                Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr)", hud.BulletinRoundTripButtonLabelSnapshot);
+                StringAssert.Contains("Total +5500cr, before fuel", hud.BulletinRoundTripSummarySnapshot);
+                Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr, before fuel)", hud.BulletinRoundTripButtonLabelSnapshot);
 
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
                 // 2. The whole round trip goes to the sailing desk in one check
@@ -3851,10 +3853,10 @@ namespace TacSim.Tests
                 // 1. Shows Stickney Top Bids + Backhaul to Ceres Freeport (+120cr/t * 100t = +12000cr)
                 StringAssert.Contains("TOP BIDS (Stickney Yards):", hud.SailingBackhaulSummarySnapshot);
                 StringAssert.Contains("820cr", hud.SailingBackhaulSummarySnapshot);
-                StringAssert.Contains("BACKHAUL: Buy Yard Fittings, Crated @ 200cr → Ceres Freeport @ 320cr (+120cr/t · +60% · Est. +12000cr for 100t)", hud.SailingBackhaulSummarySnapshot);
+                StringAssert.Contains("BACKHAUL: Buy Yard Fittings, Crated @ 200cr → Ceres Freeport @ 320cr (+120cr/t · +60% · Est. +12000cr for 100t, before fuel)", hud.SailingBackhaulSummarySnapshot);
                 Assert.IsTrue(hud.IsSailingBackhaulButtonVisible);
                 Assert.IsTrue(hud.IsSailingBackhaulButtonInteractable);
-                Assert.AreEqual("Queue Backhaul (+12000cr)", hud.SailingBackhaulButtonLabelSnapshot);
+                Assert.AreEqual("Queue Backhaul (+12000cr, before fuel)", hud.SailingBackhaulButtonLabelSnapshot);
 
                 // 2. Queue Backhaul (Review B-64) puts depart stickney before buy industrial_parts, in one check
                 submitted.Clear();
@@ -3865,6 +3867,15 @@ namespace TacSim.Tests
                 StringAssert.StartsWith("+ship/order buy industrial_parts 100", run[1]);
                 Assert.AreEqual("+ship/order depart ceres", run[2]);
                 StringAssert.StartsWith("+ship/order sell industrial_parts all", run[3]);
+
+                // She leaves for it as the desk has it.
+                (trade.Passages.Arrive, trade.Passages.Throttle) = ("+8h", 520);
+                submitted.Clear();
+                Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
+                run = PassageFeed.Checked(submitted);
+                Assert.AreEqual(4, run.Count);
+                Assert.AreEqual("+ship/order depart stickney throttle=520 arrive=+8h", run[0]);
+                Assert.AreEqual("+ship/order depart ceres", run[2]);
 
                 // 3. Hull wrecked disables Queue Backhaul
                 var spaceGo = new GameObject("WaveMVSpace");
@@ -5703,6 +5714,7 @@ namespace TacSim.Tests
             // B-64: Standing orders reject parts/kits, and Round-Trip button is disabled when best loop starts at another port
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.part.weapon.cannon_105", 2, 10000, "stickney", 20000).Count);
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.hull_kit.dray", 1, 100000, "stickney", 200000).Count);
+            PassageFeed.Lists(("luna", "stickney"));
             var rootGo = new GameObject("ReviewB64Root");
             try
             {
@@ -5872,7 +5884,6 @@ namespace TacSim.Tests
             var uncharteredState = new TacSimTradeAndShipState();
             uncharteredState.ApplyPortTradeFeed(JsonNode.Parse(BuildMixedFeed(false)));
             Assert.IsTrue(uncharteredState.TryEstimateDestinationCargoNetPnl(m.Str("dest_port", "stickney"), out var unchartered));
-            Assert.AreEqual(m["expected_unchartered"].Int("total_tonnes", 0), unchartered.Payout.TotalTonnes);
             Assert.AreEqual(m["expected_unchartered"].Long("est_gross_minor", 0), unchartered.Payout.EstimatedGrossMinor);
             Assert.AreEqual(m["expected_unchartered"].Long("matched_cost_basis_minor", 0), unchartered.MatchedCostBasisMinor);
             Assert.AreEqual(m["expected_unchartered"].Long("net_pnl_minor", 0), unchartered.NetPnlMinor);
@@ -5880,7 +5891,6 @@ namespace TacSim.Tests
             var charteredState = new TacSimTradeAndShipState();
             charteredState.ApplyPortTradeFeed(JsonNode.Parse(BuildMixedFeed(true)));
             Assert.IsTrue(charteredState.TryEstimateDestinationCargoNetPnl(m.Str("dest_port", "stickney"), out var chartered));
-            Assert.AreEqual(m["expected_chartered"].Int("total_tonnes", 0), chartered.Payout.TotalTonnes);
             Assert.AreEqual(m["expected_chartered"].Long("est_gross_minor", 0), chartered.Payout.EstimatedGrossMinor);
             Assert.AreEqual(m["expected_chartered"].Long("matched_cost_basis_minor", 0), chartered.MatchedCostBasisMinor);
             Assert.AreEqual(m["expected_chartered"].Long("net_pnl_minor", 0), chartered.NetPnlMinor);

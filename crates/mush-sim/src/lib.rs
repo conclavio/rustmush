@@ -105,7 +105,7 @@ pub use graph::{
 };
 pub use journey::{
     AfterChange, CarrierHooks, CarrierHooksState, CarrierJourney, CarrierJourneyError,
-    CarrierJourneyWire, JourneyBook, JourneyId, JourneyState, MAX_CARRIER_JOURNEYS,
+    CarrierJourneyWire, CarrierPhase, JourneyBook, JourneyId, JourneyState, MAX_CARRIER_JOURNEYS,
     MAX_CARRIER_SUBTREE, MAX_JOURNEY_ANOMALY_BYTES, MAX_JOURNEYS_VISITED_PER_FIRE,
     MAX_JOURNEYS_WORKED_PER_FIRE, carrier_journey_key, dock_carrier_at_destination,
     fail_carrier_journey, promote_carrier_journey, recouple_carrier_journey,

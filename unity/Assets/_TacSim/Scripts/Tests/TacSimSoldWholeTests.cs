@@ -87,6 +87,7 @@ namespace TacSim.Tests
         [TestCaseSource(nameof(PlanNames))]
         public void ALotSoldWhole_IsNoPartOfThePlan(string name)
         {
+            PassageFeed.Lists(("stickney", "luna"), ("luna", "ceres"));
             var without = Plans[name](Trade(Sold));
             CollectionAssert.IsNotEmpty(Quotes(without));
             var with = Plans[name](Trade(Whole.Concat(Sold)));

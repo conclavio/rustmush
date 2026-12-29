@@ -253,10 +253,10 @@
       (app.tacsim?.trade?.asks?.length ?? 0) > 0;
     const rawItems = routes.map((line, i) => {
       const r = chart.routes[i];
-      const passage = r?.loaded ?? r?.empty ?? null;
+      // `loaded` is of her own ship, or of a full hold when she has none here.
+      const passage = r?.loaded ?? r?.full ?? null;
       const realEta = passage && passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
-      // The chart plans an empty hull (53a B-574). What her own ship takes is in the drawer, from the server.
-      const emptyHull = passage && passage.burn_t > 0 ? `empty hull ${Math.ceil(passage.burn_t)} t` : "";
+      const fullHold = r?.full ? `with a full hold: ${formatRealTransitDuration(r.full.total_s)}, ${r.full.burn_t} t` : "";
       const cargoNetPnl =
         r && liveStowage
           ? estimateDestinationCargoNetPnl(
@@ -293,9 +293,8 @@
         line,
         route: r,
         isQuest: isQuestRoute(r),
-        isBestSell: false,
         realEta,
-        emptyHull,
+        fullHold,
         cargoPayout,
         cargoNetPnl,
         outboundArb,
@@ -303,18 +302,6 @@
         windowSavings,
       };
     });
-    let bestGross = 0;
-    let bestIdx = -1;
-    for (let i = 0; i < rawItems.length; i++) {
-      const gross = rawItems[i]!.cargoPayout?.estGrossMinor ?? 0;
-      if (gross > bestGross) {
-        bestGross = gross;
-        bestIdx = i;
-      }
-    }
-    if (bestIdx >= 0) {
-      rawItems[bestIdx]!.isBestSell = true;
-    }
     if (!questDest) return rawItems;
     return [
       ...rawItems.filter((item) => item.isQuest),
@@ -778,11 +765,11 @@
               {#if pf.check}
                 <span class="pf-pill" class:warn={!pf.check.stocked}><PassageCheck check={pf.check} dest={pf.destName} /></span>
               {/if}
-              {#if pf.item.emptyHull}<span class="pf-pill info">The chart's figure is for an {pf.item.emptyHull}</span>{/if}
+              {#if pf.item.fullHold}<span class="pf-pill info">{pf.item.fullHold}</span>{/if}
               {#if pf.item.cargoPayout}
                 {@const net = pf.item.cargoNetPnl}
                 <span class="pf-pill gold">
-                  {#if pf.item.isBestSell}[BEST SELL]{" "}{/if}★ Est. Cargo ~{Math.floor(pf.item.cargoPayout.estGrossMinor / 100)}cr{#if net}{" "}({formatCargoNetPnl(net)}){/if} ({pf.item.cargoPayout.itemSummary})
+                  ★ Est. Cargo ~{Math.floor(pf.item.cargoPayout.estGrossMinor / 100)}cr{#if net}{" "}({formatCargoNetPnl(net)}){/if} ({pf.item.cargoPayout.itemSummary})
                 </span>
               {:else if liveStowage}
                 <span class="pf-pill info">
@@ -795,7 +782,7 @@
               {@const arb = pf.item.outboundArb}
               <div class="drawer-arb-bar" aria-label="outbound trade arbitrage">
                 <span class="arb-copy">
-                  Outbound Trade: Buy <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → Sell {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
+                  Outbound Trade: Buy <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → Sell {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t, before fuel{/if})
                 </span>
                 {#if arb.buyCommand && arb.loadableQty > 0}
                   {@const cost = formatMinorCredits(arb.totalCostMinor)}
@@ -839,7 +826,7 @@
                       : undefined}
                   onclick={() => prefillRoutePlan(routePort)}
                 >
-                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{#if item.isBestSell}<span class="passage-best">[BEST SELL]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.emptyHull}{" "}<span class="passage-supply">{item.emptyHull}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl}{" "}({formatCargoNetPnl(item.cargoNetPnl)}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
+                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr{#if item.cargoNetPnl}{" "}({formatCargoNetPnl(item.cargoNetPnl)}){/if}</span>{:else if item.outboundArb}{" "}<span class="passage-arb">Load {item.outboundArb.itemLabel} +{Math.floor(item.outboundArb.unitSpreadMinor / 100)}cr/t</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
                 </button>
               </li>
             {/each}
@@ -1215,7 +1202,6 @@
     cursor: pointer;
   }
   .passage-meta,
-  .passage-supply,
   .passage-payout,
   .passage-comms,
   .passage-window {
@@ -1233,27 +1219,10 @@
     background: rgba(30, 58, 138, 0.35);
     border: 1px solid rgba(96, 165, 250, 0.45);
   }
-  .passage-supply.warn {
-    color: #fed7aa;
-    background: rgba(124, 45, 18, 0.45);
-    border: 1px solid rgba(251, 146, 60, 0.6);
-  }
   .passage-payout {
     color: #fde68a;
     background: rgba(113, 63, 18, 0.42);
     border: 1px solid rgba(250, 204, 21, 0.55);
-  }
-  .passage-best {
-    display: inline-block;
-    font-family: var(--mono, monospace);
-    font-size: 0.7rem;
-    font-weight: 700;
-    padding: 0.04rem 0.34rem;
-    border-radius: 4px;
-    color: #6ee7b7;
-    background: rgba(16, 74, 52, 0.55);
-    border: 1px solid rgba(52, 211, 153, 0.65);
-    vertical-align: middle;
   }
   .passage-arb {
     display: inline-block;

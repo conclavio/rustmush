@@ -58,7 +58,7 @@ or held by an org.
 
 `+chart/ground` lists the sites of the body you are on (or the one you name) by
 letter: what each one is, its survey, its tenure, the passage there now for your
-hull and your own best reading of it. `help travel-places` tells more of each. `+chart/ground map` draws that body flat, 56 by 28,
+ship as she is loaded, or for a Dray with a full hold, and your own best reading of it. `help travel-places` tells more of each. `+chart/ground map` draws that body flat, 56 by 28,
 washed by the survey of one kind of ore (`.` barren, `-` lean, `+` fair, `*`
 rich), with the port and the sites by letter.
 

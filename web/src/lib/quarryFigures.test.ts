@@ -62,7 +62,10 @@ describe("the figures of the quarry", () => {
     });
     expect(groundPassage(sites[0]!)).toMatchObject({ burnTonnes: 3 });
     expect(groundPassage(sites[1]!)).toBeNull();
-    expect(evaluateGroundChartSites(sites, "metals", null, null).byLetter.get(sites[0]!.letter)).toMatchObject({ burnTonnes: 3, roundTripFuelTonnes: 6 });
+    expect(evaluateGroundChartSites(sites, "metals", null, null).byLetter.get(sites[0]!.letter)).toMatchObject({ burnTonnes: 3 });
+    // The way out alone: the way home with ore takes more, and nobody knows it yet.
+    const { estHoldGrossMinor, creditsPerFuelTonne } = evaluateGroundChartSites(sites, "metals", null, null).byLetter.get(sites[0]!.letter)!;
+    expect(creditsPerFuelTonne).toBe(Math.round(estHoldGrossMinor / 100 / 3));
   });
 
   it("ranks a site by the grade and the ore of the player's best reading, and one without a reading by neither", () => {

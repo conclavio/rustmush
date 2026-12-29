@@ -136,9 +136,24 @@
     "to": "ahuna"
   },
   "passage": {
-    "arrival_ic": 8741,
+    "arrival_ic": 8781,
+    "arrivals": [
+      {
+        "arrival_ic": 8781,
+        "arrive": null,
+        "burn_t": 1,
+        "coast_ic_secs": 0,
+        "crew_days": 1,
+        "fits": false,
+        "stores_short_crew_days": 2,
+        "tank_short_t": 2,
+        "total_ic_secs": 3641
+      }
+    ],
+    "asked": null,
     "burn_t": 1,
     "can_depart": false,
+    "coast_ic_secs": 0,
     "crew_days": 1,
     "depart_blocked_text": "You undock from aboard the Dry Heron.",
     "duty_estimate_minor": null,
@@ -159,6 +174,10 @@
     "plan_blocked_text": null,
     "room": [],
     "route": "ceres_ahuna",
+    "soonest": {
+      "burn_t": 1,
+      "total_ic_secs": 3641
+    },
     "stores_crew_days": 0,
     "stores_needed_crew_days": 2,
     "stores_short_crew_days": 2,
@@ -172,7 +191,7 @@
       "port_name": "Ahuna Flank",
       "venue": "ahuna"
     },
-    "total_ic_secs": 3601,
+    "total_ic_secs": 3641,
     "waypoints": []
   },
   "port": "ceres_port",

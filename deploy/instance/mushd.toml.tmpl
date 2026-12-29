@@ -531,6 +531,10 @@ key_dir = "__DATA_DIR__/geology-keys"
 # fight exists. It is stated explicitly; `false` is refused at boot.
 [tacsim.surface]
 registry_interlock = true
+# The lode test's one site (docs/ops.md, "The trial at Ahuna Flank"). Commented is off.
+# deploy/instance/render.sh makes the next line live when SURFACE_TRIAL_SITE in instance.env names a
+# port entry. Edit instance.env and not the rendered file, which every deploy writes anew.
+# trial_site = "ahuna_port"
 
 # Doc 17h cut M8f: a House procurement policy's defaults (provisional, Q-M8-6): the monthly
 # budget in minor credits per IC calendar month, and the diversity cap (D-UM-54), per mille of

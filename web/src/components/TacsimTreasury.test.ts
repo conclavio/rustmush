@@ -132,6 +132,22 @@ describe("the Co-op's desk", () => {
     expect(server.commands).toEqual(["+coop/enroll Lark"]);
   });
 
+  it("asks for the license again when the player's money changes, for no hint of it tells of that", async () => {
+    const license = server.frames["port.operations"]!["license"] as Row;
+    const trade = server.frames["port.trade"]!;
+    Object.assign(license, { can_buy: false, buy_blocked_text: "You hold no credit account to pay from." });
+    trade["balance_minor"] = 0;
+    await open();
+    expect(button(card("Prospecting license"), "Extend License").disabled).toBe(true);
+    // They sign on with the Co-op.
+    Object.assign(license, { can_buy: true, buy_blocked_text: null });
+    trade["balance_minor"] = 2_500_000;
+    server.change("port.trade/ship");
+    await pass();
+    await pass();
+    expect(button(card("Prospecting license"), "Extend License").disabled).toBe(false);
+  });
+
   it("buys a term of the license with the server's price", async () => {
     const license = server.frames["port.operations"]!["license"] as Row;
     await open();

@@ -1,7 +1,8 @@
 <script lang="ts">
   // The run of sailing orders that is about to be filed whole (doc 53 unit CL.34). `planDraft.svelte.ts` has its words.
   import type { GameApp } from "$lib/game.svelte";
-  import { leavesAtOnce, leavingWords, utcNow } from "$lib/tacsim/departure";
+  import { leavesAtOnce, leavingWords } from "$lib/tacsim/departure";
+  import { utcNow } from "$lib/tacsim/ownTime";
   import { passageFor, passageShown } from "$lib/tacsim/passage";
   import { FLEET_FEED } from "$lib/tacsim/sailingPlan";
 

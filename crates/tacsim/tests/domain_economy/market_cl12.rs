@@ -974,6 +974,7 @@ fn a_mixed_hold_sells_in_one_press() {
         assert_eq!(goods_left(&mut rig), 0);
         settle(&mut rig);
 
+        let told = trade(&mut rig, pilot)["ship"]["stowage"]["sales"].clone();
         let seller = mush_org::PrincipalId::Object(pilot);
         let sold: Vec<_> = rig
             .tw
@@ -994,6 +995,7 @@ fn a_mixed_hold_sells_in_one_press() {
         let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
         let economy = economy.expect("the economy");
         let mut payments = std::collections::BTreeSet::new();
+        let mut paid = Vec::new();
         for q in &sold {
             let contract = economy.snapshot().contract(q.contract.expect("a contract"));
             let state = contract.map(|contract| contract.state);
@@ -1003,13 +1005,14 @@ fn a_mixed_hold_sells_in_one_press() {
             let cuts: i64 = q.cuts.iter().map(|cut| cut.amount.minor()).sum();
             let lines = &economy.transaction(transaction).expect("a payment").lines;
             let mine = lines.iter().filter(|line| line.account == account);
-            assert_eq!(
-                mine.map(|line| line.delta.minor()).sum::<i64>(),
-                q.total().minor() - cuts
-            );
+            let mine = mine.map(|line| line.delta.minor()).sum::<i64>();
+            assert_eq!(mine, q.total().minor() - cuts);
+            paid.push(json!({ "id": q.id.0, "net_minor": mine }));
             payments.insert(transaction);
         }
         assert_eq!(payments.len(), MIXED.len());
+        // The hold says what each sale brings, after the Co-op's share.
+        assert_eq!(told, Value::Array(paid));
         assert_eq!((money(&rig), matter(&mut rig)), before);
         let hull = ObjId(row.hull);
         crate::driving_rig::board(&mut rig, pilot);

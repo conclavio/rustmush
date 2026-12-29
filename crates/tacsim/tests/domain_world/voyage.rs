@@ -45,8 +45,8 @@ use tacsim::port::apply::room_by_key;
 use tacsim::port::voyage::{
     AT_NOT_YET, CLEARANCE_LAPSED, GOODS_COMING, LANE_UNPLANNED, LAUNCH_GRACE_FIRES, LAUNCH_HELD,
     LEAVE_CLEARED, LISTING_HOLDS, MANUAL_DEPARTURE, NO_ROUTE, NOT_ABOARD, OVERLOADED, PORT_CLOSED,
-    TANK_SHORT, THROTTLE_FITS, UNDOCK_CLEARED, UNDOCK_UNDER_WAY, VIA_UNKNOWN, VOYAGE_DARK,
-    VOYAGE_PREFIX, Voyage, VoyageState, voyage_key,
+    TANK_SHORT, UNDOCK_CLEARED, UNDOCK_UNDER_WAY, VIA_UNKNOWN, VOYAGE_DARK, VOYAGE_PREFIX, Voyage,
+    VoyageState, voyage_key,
 };
 use tacsim::port::{
     HullRow, PortDef, PortHandles, PortMap, PortMapState, PortVenueGate, Ticket, TicketId, room_key,
@@ -901,7 +901,7 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     );
     // Doc 19 cut A.8 (D-19-22): the shipped epoch plan fits, so no `Throttle:` line.
     assert!(
-        !lines.iter().any(|l| l.starts_with("Throttle:")),
+        hint_lines(&plan).is_empty(),
         "the shipped plan fits: {plan}"
     );
     assert!(
@@ -1233,7 +1233,7 @@ fn ic9_undock_refusals_move_nothing() {
     let (pilot, row) = chartered(&mut rig, "Pilot", 1);
     let hull = ObjId(row.hull);
     let vault = hold_vault(&rig.tw, &row);
-    load(&mut rig, &row, 50, 19);
+    load(&mut rig, &row, 40, 19);
     let gallery = c01(&rig.tw);
     teleport(&mut rig.tw, pilot, gallery);
     let (out, queued) = undock(&mut rig, pilot, "+ship/undock stickney");
@@ -1241,11 +1241,11 @@ fn ic9_undock_refusals_move_nothing() {
         out.contains(&NOT_ABOARD.replace("{name}", "Salt Moth")),
         "{out}"
     );
-    assert_nothing_moved(&mut rig, hull, vault, (50, 19), None, &queued);
+    assert_nothing_moved(&mut rig, hull, vault, (40, 19), None, &queued);
     // `at=` a later hour; `via=`.
     let (out, queued) = undock(&mut rig, pilot, "+ship/undock stickney at=+2h");
     assert!(out.contains(AT_NOT_YET), "{out}");
-    assert_nothing_moved(&mut rig, hull, vault, (50, 19), None, &queued);
+    assert_nothing_moved(&mut rig, hull, vault, (40, 19), None, &queued);
     // Doc 19 cut A.2: a waypoint the lane does not know is refused by name, with
     // the lane's places; a known one plans the route that calls there.
     let (out, queued) = undock(&mut rig, pilot, "+ship/undock stickney via=nowhere");
@@ -1257,22 +1257,26 @@ fn ic9_undock_refusals_move_nothing() {
         ),
         "{out}"
     );
-    assert_nothing_moved(&mut rig, hull, vault, (50, 19), None, &queued);
+    assert_nothing_moved(&mut rig, hull, vault, (40, 19), None, &queued);
     let out = run(&mut rig.tw, pilot, "+ship/plan stickney via=kirkwood");
     assert!(
         out.contains("Plan for Stickney Yards, by way of Kirkwood Depot:"),
         "{out}"
     );
-    // B-575: 52 t against today's 50 t is short. A full tank would do as asked, so the
-    // `Throttle:` line is of the 50 t aboard.
-    assert!(out.contains("(tank 50 t; 2 t short, "), "{out}");
-    let hint = throttle_lines(&out);
+    // B-575: 40 t is short, and the `Arrival:` line is of what is aboard.
+    let (burn, _) = plan_numbers(&out, "Burn ", "(tank ").expect(&out);
+    let short = burn - 40;
+    assert!(
+        out.contains(&format!("(tank 40 t; {short} t short, ")),
+        "{out}"
+    );
+    let hint = hint_lines(&out);
     let [hint] = hint[..] else {
-        panic!("one Throttle: line: {out}");
+        panic!("one Arrival: line: {out}");
     };
     let hint = hint.to_owned();
     assert!(
-        hint.starts_with("Throttle: with the tank and locker as they stand, throttle="),
+        hint.starts_with("Arrival: fuel=40 fits what is aboard: there in "),
         "{hint}"
     );
     let out = run(&mut rig.tw, pilot, "+ship/plan stickney throttle=100");
@@ -1285,21 +1289,25 @@ fn ic9_undock_refusals_move_nothing() {
     assert!(out.contains("throttle 500‰"), "{out}");
     let (out, queued) = undock(&mut rig, pilot, "+ship/undock");
     assert!(out.contains("Usage: +ship/undock <port>"), "{out}");
-    assert_nothing_moved(&mut rig, hull, vault, (50, 19), None, &queued);
-    // The tank: the full cargo with 50 t burns 52 t via Kirkwood (L27; the flip law since A.2).
+    assert_nothing_moved(&mut rig, hull, vault, (40, 19), None, &queued);
+    // The tank: what the plan says, and what to buy (L27; the flip law since A.2).
     board(&mut rig, pilot);
     let (out, queued) = undock(&mut rig, pilot, "+ship/undock stickney via=kirkwood");
     assert!(
         out.contains(
             &TANK_SHORT
                 .replace("{port}", "Stickney Yards")
-                .replace("{burn}", "52")
-                .replace("{tank}", "50")
+                .replace("{burn}", &burn.to_string())
+                .replace("{tank}", "40")
+                .replace(
+                    " Nothing",
+                    &format!(" Buy {short} t of reaction mass. Nothing")
+                )
         ),
         "{out}"
     );
-    assert_eq!(throttle_lines(&out), [hint], "the plan's own line: {out}");
-    assert_nothing_moved(&mut rig, hull, vault, (50, 19), None, &queued);
+    assert_eq!(hint_lines(&out), [hint], "the plan's own line: {out}");
+    assert_nothing_moved(&mut rig, hull, vault, (40, 19), None, &queued);
     // No route.
     let (out, queued) = undock(&mut rig, pilot, "+ship/undock pallas");
     assert!(
@@ -1310,10 +1318,10 @@ fn ic9_undock_refusals_move_nothing() {
         ),
         "{out}"
     );
-    assert_nothing_moved(&mut rig, hull, vault, (50, 19), None, &queued);
+    assert_nothing_moved(&mut rig, hull, vault, (40, 19), None, &queued);
     // Overloaded: seeded past the rail (91 t in the tank, 118 crew-days, 101 t of
     // cargo: 192.6 t against the rated 181).
-    seed_pool(&mut rig, vault, "propellant", 41, LotId(905));
+    seed_pool(&mut rig, vault, "propellant", 51, LotId(905));
     seed_pool(&mut rig, vault, "provisions", 99, LotId(906));
     seed_pool(&mut rig, vault, "metals", 1, LotId(907));
     let (out, queued) = undock(&mut rig, pilot, "+ship/undock stickney");
@@ -3141,173 +3149,58 @@ fn plan_numbers(plan: &str, head: &str, open: &str) -> Option<(u64, u64)> {
     Some((first, second))
 }
 
-/// The plan's lines that start `Throttle:`.
-fn throttle_lines(plan: &str) -> Vec<&str> {
+/// The plan's lines that say what would fit.
+fn hint_lines(plan: &str) -> Vec<&str> {
     plan.lines()
-        .filter(|l| l.starts_with("Throttle:"))
+        .filter(|l| l.starts_with("Throttle:") || l.starts_with("Arrival:"))
         .collect()
 }
 
-/// A [`THROTTLE_FITS`] line read back: `(throttle, burn, crew-days, passage)`,
-/// re-rendered through the template so the form is exact.
-fn throttle_fits(line: &str) -> (u32, u64, u64, String) {
-    let field = |after: &str, until: char| -> String {
-        line.split(after)
-            .nth(1)
-            .and_then(|rest| rest.split(until).next())
-            .unwrap_or_else(|| panic!("{after:?} in {line:?}"))
-            .to_owned()
-    };
-    let throttle: u32 = field("throttle=", ' ').parse().expect("a throttle");
-    let burn: u64 = field("burn ", ' ').parse().expect("a burn");
-    let days: u64 = field("t, ", ' ').parse().expect("crew-days");
-    let passage = field("crew-days, ", ' ');
-    let rendered = THROTTLE_FITS
-        .replace("{throttle}", &throttle.to_string())
-        .replace("{burn}", &burn.to_string())
-        .replace("{days}", &days.to_string())
-        .replace("{passage}", &passage);
-    assert_eq!(line, rendered, "the line is THROTTLE_FITS");
-    (throttle, burn, days, passage)
-}
-
-/// **`+ship/plan` names the throttle that fits** (doc 19 cut A.8, D-19-22; the A.8b
-/// review's findings 6 and 32: the line had no world-side test). On a lane where
-/// Ceres lists a direct route to Titan, a Dray with the hold, the tank and the
-/// locker all full plans Titan at the default 1000 permille: the burn is over the
-/// tank, and exactly one `Throttle:` line follows the `Stores ` line, naming a
-/// throttle in the band below 1000 whose burn and crew-days fit the capacities;
-/// the `Burn ` and `Stores ` lines keep their form. One and twenty permille above
-/// it the same line is printed (the bisection's boundary; the payload is re-based
-/// independently of the asked throttle); at it the plan fits, no line is printed,
-/// and, the tank and the locker being full, the `Burn `, `Stores ` and `Passage `
-/// lines read the hint's own burn, crew-days and IC days. (The shipped epoch
-/// Ceres to Stickney plan printing none is asserted in
-/// `ic9_undock_flies_the_lane_and_docks_at_stickney`, and the line of a plan short of
-/// today's tank but fitting a full one in `ic9_undock_refusals_move_nothing`.)
+/// **The soonest flight is one that she can take the fuel for** (doc 54 unit DP.2). On a lane where Ceres
+/// lists a direct route to Titan, thrust all the way takes more than a full tank. A laden Dray with a full one
+/// is planned with the drive off for a while, on what the tank holds, and a bare departure flies that. With
+/// half a tank the plan says what to buy, and one `Arrival:` line after `Stores ` names the fuel aboard.
 #[test]
-#[allow(clippy::too_many_lines)]
-fn a8_the_plan_names_the_throttle_that_fits() {
-    let mut rig = stocked_with(Roster {
-        seed_lane: Some(lane_with_ceres_titan()),
-        ..Roster::default()
-    });
-    let (pilot, row) = chartered(&mut rig, "Pilot", 1);
-    let tank = dray_capacity("propellant", "propellant");
-    let locker = dray_capacity("provisions", "provisions");
-    assert_eq!((tank, locker), (80, 120), "the Dray's tank and locker");
-    load(&mut rig, &row, tank, locker);
-    board(&mut rig, pilot);
+fn the_soonest_flight_to_titan_is_one_on_a_full_tank() {
+    let start = |tank: u64| {
+        let mut rig = stocked_with(Roster {
+            seed_lane: Some(lane_with_ceres_titan()),
+            ..Roster::default()
+        });
+        let (pilot, row) = chartered(&mut rig, "Pilot", 1);
+        load(&mut rig, &row, tank, 120);
+        board(&mut rig, pilot);
+        (rig, pilot, row)
+    };
+    let holds = dray_capacity("propellant", "propellant");
+    let (mut rig, pilot, row) = start(holds);
+    let plan = run(&mut rig.tw, pilot, "+ship/plan titan");
+    assert!(plan.starts_with("Plan for Ligeia Terminal"), "{plan}");
+    let (burn, _) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
+    assert!((holds - 2..=holds).contains(&burn), "{plan}");
+    assert!(plan.contains(" with the drive off and brakes "), "{plan}");
+    assert!(hint_lines(&plan).is_empty(), "it fits: {plan}");
+    let (out, _) = undock(&mut rig, pilot, "+ship/undock titan");
+    let filed = voyage(&rig.tw, ObjId(row.hull)).and_then(|v| v.pending);
+    let filed = filed.expect(&out).plan;
+    assert_eq!((filed.burn_t, filed.asked), (burn, None), "{filed:?}");
+    assert!(filed.legs.iter().any(|leg| leg.coast_s > 0), "{filed:?}");
 
-    // The default throttle: the tank short, one `Throttle:` line after `Stores `.
+    let (mut rig, pilot, _) = start(holds / 2);
     let plan = run(&mut rig.tw, pilot, "+ship/plan titan");
     let lines: Vec<&str> = plan.lines().collect();
+    let stores = lines.iter().position(|line| line.starts_with("Stores "));
+    let hint = lines[stores.expect(&plan) + 1];
     assert!(
-        lines
-            .first()
-            .is_some_and(|l| l.starts_with("Plan for Ligeia Terminal")),
+        hint.starts_with(&format!(
+            "Arrival: fuel={} fits what is aboard: ",
+            holds / 2
+        )),
         "{plan}"
     );
-    let at = |head: &str| -> Vec<usize> {
-        lines
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| l.starts_with(head))
-            .map(|(k, _)| k)
-            .collect()
-    };
-    let (burns, stores, hints) = (at("Burn "), at("Stores "), at("Throttle:"));
-    assert_eq!((burns.len(), stores.len()), (1, 1), "{plan}");
-    assert_eq!(hints.len(), 1, "exactly one Throttle: line: {plan}");
-    assert_eq!(hints[0], stores[0] + 1, "the line follows Stores: {plan}");
-    assert!(burns[0] < stores[0], "{plan}");
-    let (burn, tank_read) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
-    let (crew, locker_read) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
-    assert_eq!(
-        (tank_read, locker_read),
-        (tank, locker),
-        "both full: {plan}"
-    );
-    assert!(burn > tank, "1000 permille burns over the tank: {plan}");
-    let burn_line = lines[burns[0]];
-    assert!(
-        burn_line.starts_with(&format!(
-            "Burn {burn} t (tank {tank} t; {} t short). Flip and burn at ",
-            burn - tank
-        )) && burn_line.contains("throttle 1000‰"),
-        "{plan}"
-    );
-    let left = if crew <= locker {
-        format!("{} left", locker - crew)
-    } else {
-        format!("{} short", crew - locker)
-    };
-    assert_eq!(
-        lines[stores[0]],
-        format!("Stores {crew} crew-days (locker {locker}; {left})."),
-        "{plan}"
-    );
-    let hint = lines[hints[0]];
-    assert!(
-        hint.starts_with("Throttle: with the tank and locker full, throttle="),
-        "{plan}"
-    );
-    let (n, hint_burn, hint_days, hint_passage) = throttle_fits(hint);
-    assert!(
-        (250..1_000).contains(&n),
-        "a throttle in the band below 1000: {hint}"
-    );
-    assert!(hint_burn <= tank && hint_days <= locker, "it fits: {hint}");
-    eprintln!(
-        "a8 Throttle: Ceres -> Titan at the epoch, laden, one soul: 1000 permille burns {burn} t \
-         ({crew} crew-days); throttle={n} fits: {hint_burn} t, {hint_days} crew-days, \
-         {hint_passage} IC days"
-    );
-
-    // One permille above it, and twenty: the same line (the boundary; the asked
-    // throttle does not move the answer).
-    for above in [n + 1, (n + 20).min(1_000)] {
-        let plan = run(
-            &mut rig.tw,
-            pilot,
-            &format!("+ship/plan titan throttle={above}"),
-        );
-        assert!(plan.contains(&format!("throttle {above}‰")), "{plan}");
-        assert_eq!(throttle_lines(&plan), vec![hint], "at {above}: {plan}");
-    }
-
-    // At it: the plan fits the full tank and locker, so no line; the plan's own
-    // lines are the hint's figures.
-    let plan = run(
-        &mut rig.tw,
-        pilot,
-        &format!("+ship/plan titan throttle={n}"),
-    );
-    assert!(throttle_lines(&plan).is_empty(), "at {n} it fits: {plan}");
-    assert!(plan.contains(&format!("throttle {n}‰")), "{plan}");
-    assert_eq!(
-        plan_numbers(&plan, "Burn ", "(tank "),
-        Some((hint_burn, tank)),
-        "{plan}"
-    );
-    assert!(
-        plan.contains(&format!("(tank {tank} t; {} t left)", tank - hint_burn)),
-        "{plan}"
-    );
-    assert_eq!(
-        plan_numbers(&plan, "Stores ", "(locker "),
-        Some((hint_days, locker)),
-        "{plan}"
-    );
-    assert!(
-        plan.lines()
-            .any(|l| l.starts_with(&format!("Passage {hint_passage} IC days"))),
-        "{plan}"
-    );
-    // The shipped route on the same world still prints none.
-    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
-    assert!(plan.contains("Plan for Stickney Yards"), "{plan}");
-    assert!(throttle_lines(&plan).is_empty(), "{plan}");
+    assert_eq!(hint_lines(&plan), [hint], "{plan}");
+    let (burn, _) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
+    assert!(burn > holds / 2 && burn <= holds, "{plan}");
 }
 
 /// The shipped lane with `kirkwood_depot`'s `kirkwood_picket` set to `false` so `ceres_stickney`'s
@@ -19653,6 +19546,11 @@ fn review_t1_space_feeds_match_the_clients_shared_fixtures() {
 #[path = "voyage_held_launch.rs"]
 mod held_launch;
 
+#[path = "voyage_coast.rs"]
+mod coast;
 /// The stories of doc 53 unit CL.7.
 #[path = "voyage_passage_feed.rs"]
 mod passage_feed;
+
+#[path = "voyage_chart.rs"]
+mod charts;

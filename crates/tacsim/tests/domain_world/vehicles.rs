@@ -3873,6 +3873,13 @@ fn sm3a_a_held_unit_record_reads_dark() {
         .replace("{name}", "Salt Moth")
         .replace(tacsim::port::voyage::NOTHING_BURNED, "");
     assert_eq!(out.trim(), dark);
+    // The sky chart has a full hold then, and is not empty (doc 54 unit DP.1).
+    let chart = support::pull_feed(&mut rig.tw, pilot, "sky.chart", serde_json::json!({}));
+    assert_eq!(chart["chart"]["vantage"]["load"], "full", "{chart}");
+    let routes = chart["chart"]["routes"].as_array().expect("the routes");
+    let stickney = routes.iter().find(|route| route["venue"] == "stickney");
+    let stickney = stickney.expect("the Stickney route");
+    assert!(stickney["loaded"]["burn_t"].is_u64(), "{stickney}");
     // The refit's bay check (step 7) comes before its held check: a held record never
     // hides a rig from the yard.
     let out = refit(&mut rig, pilot, "standard");
@@ -4403,7 +4410,7 @@ fn sm12b_a_yard_rig_reads_a_stored_lease_first() {
 
 /// **The site plan prices the leg home with a full hold** (doc 20b RK-1; SM.8's owed planner
 /// cargo mass): a Dray-P with a full tank and locker plans Rheasilvia and reads, beside the leg
-/// home the filing holds back (37 t), the leg home with its 86 t of ore room aboard (49 t): the
+/// home the filing holds back (40 t), the leg home with its 86 t of ore room aboard (52 t): the
 /// propellant a captain who means to fill the hold there bunkers for. On Ceres, Ahuna's laden
 /// leg home costs what the empty one does.
 #[test]
@@ -4423,8 +4430,8 @@ fn rk1_the_site_plan_prices_the_leg_home_with_a_full_hold() {
     let plan = run(&mut rig.tw, pilot, "+ship/plan rheasilvia");
     let lines: Vec<&str> = plan.lines().collect();
     for want in [
-        line("Rheasilvia Commons", SITE_HOME, 37, 9, 365),
-        line("Rheasilvia Commons", SITE_HOME_LADEN, 49, 9, 487),
+        line("Rheasilvia Commons", SITE_HOME, 40, 9, 400),
+        line("Rheasilvia Commons", SITE_HOME_LADEN, 52, 9, 523),
     ] {
         assert!(
             lines.contains(&want.as_str()),

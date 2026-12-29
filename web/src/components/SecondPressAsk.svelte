@@ -3,7 +3,8 @@
   // palette. It says what the act does, over whatever window is open. The window of the button can be closed by now, so
   // it has a button too.
   import type { GameApp } from "$lib/game.svelte";
-  import { leavesAtOnce, leavingWords, utcNow, voyageOf } from "$lib/tacsim/departure";
+  import { leavesAtOnce, leavingWords, voyageOf } from "$lib/tacsim/departure";
+  import { utcNow } from "$lib/tacsim/ownTime";
   import { passageFor, passageShown } from "$lib/tacsim/passage";
   import { FLEET_FEED } from "$lib/tacsim/sailingPlan";
   import SecondPressLine from "./SecondPressLine.svelte";

@@ -2,6 +2,8 @@
 // of the purchase that a quest asks for. The terminal's twin is `tui/full_hold.rs`, and
 // `fixtures/full_hold_words.json` holds both to the same words.
 
+import { goodRef } from "./reference";
+
 /** What the clients say while the goods of a quest are aboard and the server has not recorded their purchase. */
 export const NOT_RECORDED = "The purchase is not recorded yet. Goods that you bought before you accepted the quest do not count.";
 
@@ -28,6 +30,12 @@ export function amount(qty: number, unit: string): string {
   if (unit === "each") return String(qty);
   const name = unitName(unit);
   return `${qty} ${(qty !== 1 && PLURAL[name]) || name}`;
+}
+
+/** `30t`, or `108 cases` of a good that is not counted by the tonne. */
+export function goodAmount(good: string, qty: number): string {
+  const unit = goodRef(good)?.unit ?? "t";
+  return unit === "t" ? `${qty}t` : amount(qty, unit);
 }
 
 /** A good without the note behind its name: `metal ore` of `metal ore, run-of-mine`. */

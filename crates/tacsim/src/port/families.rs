@@ -113,6 +113,22 @@ pub struct LegPlan {
     /// (T1), so the burn's prepare recomputes the same tonnes from the ticket.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub ascent_mps: u32,
+    /// **Doc 54 unit DP.2** — the seconds of the leg with the drive off, between a burn and a brake of
+    /// one length. 0 for a leg that burns all the way, and then absent on the wire.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub coast_s: u32,
+}
+
+/// **Doc 54 unit DP.2** — what the captain asked of a passage: one of the two at least.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AskedPassage {
+    /// The IC second to be there at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrive_ic: Option<i64>,
+    /// The most that she may burn, tonnes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuel_t: Option<u64>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -150,6 +166,9 @@ pub struct PassagePlan {
     /// `crew_days`; 0 for every other passage, and then absent on the wire.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub landed_crew_days: u32,
+    /// The arrival or the fuel that the captain named; `None` for the soonest arrival.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<AskedPassage>,
 }
 
 /// The throttle a plan without one was flown at: full thrust.
@@ -187,6 +206,9 @@ impl PassagePlan {
             }
             if leg.t0.checked_add(i64::from(leg.secs)) != Some(leg.t1) {
                 return Err("a leg of a passage plan ends secs after it begins".to_owned());
+            }
+            if leg.coast_s >= leg.secs || (leg.coast_s > 0 && leg.dist_km == 0) {
+                return Err("a leg of a passage plan coasts for a part of its way".to_owned());
             }
         }
         for pair in self.legs.windows(2) {
@@ -1063,6 +1085,7 @@ mod tests {
             t0,
             t1: t0 + i64::from(secs),
             ascent_mps: 0,
+            coast_s: 0,
         }
     }
 
@@ -1098,6 +1121,7 @@ mod tests {
                 crew_days: 21,
                 throttle_permille: 1_000,
                 landed_crew_days: 0,
+                asked: None,
             },
             order: Some(9),
             attempt: 1,
@@ -1126,6 +1150,24 @@ mod tests {
             serde_json::from_value::<Ticket>(wire.clone()).unwrap(),
             good
         );
+        // Doc 54 unit DP.2: a passage that burns all the way writes what it always did.
+        assert!(wire["plan"].get("asked").is_none());
+        assert!(wire["plan"]["legs"][0].get("coast_s").is_none());
+        let mut coasting = good.clone();
+        coasting.plan.legs[1].coast_s = 500_000;
+        coasting.plan.asked = Some(AskedPassage {
+            arrive_ic: Some(coasting.plan.legs[1].t1),
+            fuel_t: None,
+        });
+        coasting.check().unwrap();
+        let sent = serde_json::to_value(&coasting).unwrap();
+        assert_eq!(serde_json::from_value::<Ticket>(sent).unwrap(), coasting);
+        let mut t = coasting.clone();
+        t.plan.legs[1].coast_s = t.plan.legs[1].secs;
+        refused(&t, "a leg that never burns");
+        let mut t = coasting;
+        t.plan.legs[1].dist_km = 0;
+        refused(&t, "a hop that coasts");
         // Doc 18 cut IC9: `launched` is no longer a field of the wire.
         let mut stale = wire.clone();
         stale

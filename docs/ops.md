@@ -1861,6 +1861,16 @@ charter line. Once the sweep ends the lease, the return arm takes the hull back 
 she is docked at Ceres with an empty hold, and otherwise pages "a revoked hull is
 not back in the pool".
 
+### No way back once a ship coasts (doc 54 unit DP.2)
+
+A departure that names `arrive=` or `fuel=` writes new keys into the voyage, the
+burn ticket and the sailing plan (`coast_s`, `asked`, `arrive`, `fuel_t`). Those
+records refuse keys that they do not know. **A server from before the coast cannot
+read a world that holds such a ship or such an order**, not even after the ship has
+arrived, since her ticket stays. Take a backup before the redeploy that brings it
+(doc 52) if the world is to be kept. Worlds from before it read as they did, and a
+bare departure writes no new key.
+
 ### The play rate: the rate-24 deploy line
 
 Play runs at **24 IC seconds per real second**, and the Rate line refuses
@@ -1957,40 +1967,47 @@ is held until staff repair it. No deployed world ran one by 2026-12-24.
 At one site a sounding tells echoes, and a rig takes one core at a time (`help mining`). It is off by
 default. The goods, the shop `assay` and the odds come with the server; the bids are in the lane pack.
 
+The switch is the key `SURFACE_TRIAL_SITE` in the box's `instance.env` of the repository
+(`deploy/dev1/instance.env`): `ahuna_port` is on, empty is off. Every deploy installs that file on the box and
+`deploy/instance/render.sh` writes the line `trial_site` from it under the one `[tacsim.surface]` table of
+`mushd.toml`. Do not edit `mushd.toml` on the box: the next deploy and the bring-up both write it anew, and a second
+`[tacsim.surface]` table is refused. dev1 has the trial on, and dev2 has it off.
+
+The raids go on during the trial. Where `RAID_DIRECTOR` is true, raiders land at the site when three rigs are out
+there with at least 1 t of ore aboard, whoever owns them, and at most once in 12 IC hours.
+
 **On:**
 
-1. Deploy the server and the Unity client of the same commit. An older client does not know the new goods.
-2. At once after the restart apply `tacsim.cast.ceres_freeport`, then `tacsim.lane.ceres_phobos`, then
-   `tacsim.relay.luna_ceres`, as above. A restart does not apply a pack, and until the lane is applied no ship
+1. Set `SURFACE_TRIAL_SITE=ahuna_port` in the box's `instance.env` and commit it. Deploy the server and the Unity
+   client of the same commit. An older client does not know the new goods.
+2. A fresh world has applied the cast, the lane and the relay by itself at its first boot, so go to step 3. On a
+   world that was kept, at once after the restart apply `tacsim.cast.ceres_freeport`, then
+   `tacsim.lane.ceres_phobos`, then `tacsim.relay.luna_ceres`, as above. A restart does not apply a pack, and until the lane is applied no ship
    can leave a port. The 22 bids follow within some minutes of game ticks.
    `+market/list shop=assay` at Ceres lists them, and `@tacsim/port status` must not name one as missing.
-3. Put this into the server's config, and restart:
-
-   ```toml
-   [tacsim.surface]
-   trial_site = "ahuna_port"
-   ```
-
-4. The log says at the start `the lode test is on`, with the site and whether the table is the shipped one.
+3. The log says at the start `the lode test is on`, with the site and whether the table is the shipped one.
    Sound at Ahuna Flank: the answer must name an echo and no class. If it names a class, the log has one
    error with the reason: a table that fails its checks leaves the site as every other one.
-5. `@atlas/pack plan tacsim.quests.ahuna_minerals` must create two quests and retire none. Then apply it with
-   the fingerprint that it prints. Dov Akintola now asks for five cases of smelling salt, and Ma Petrossian for
-   three cases of bone phosphate, whoever has done the mining step of the tour. No boot applies this pack, on a
-   new world either: without the trial nobody can mine a case. It requires version 10 of the tour.
+4. The quest pack has two commands, on a fresh world too. `@atlas/pack plan tacsim.quests.ahuna_minerals` must
+   create two quests and retire none. Then `@atlas/pack apply <fingerprint>` with the fingerprint that it prints.
+   Dov Akintola now asks for five cases of smelling salt, and Ma Petrossian for three cases of bone phosphate,
+   whoever has done the mining step of the tour. No boot applies this pack, on a new world either: without the
+   trial nobody can mine a case. It requires version 10 of the tour.
 
 **To tune the odds** without a build, copy `crates/tacsim/content/surface/lode_ahuna.json` to the box, set
-`trial_table = "<path>"` beside `trial_site`, change the copy, and restart. A new table changes what lies
+`trial_table = "<path>"` beside `trial_site` in the box's `mushd.toml`, change the copy, and restart. No key of
+`instance.env` carries that line, so add it again after each deploy. A new table changes what lies
 in the holes that nobody emptied, and never their tonnes. Prices and intakes are in the lane pack. Each core
 writes one line to the log, `a core of the lode test`, with the depth, the sign, the grade and the worth.
 
 **Off:** first `@atlas/pack retire tacsim.quests.ahuna_minerals`, so that nobody new is asked for a mineral;
-whoever has accepted one of the two quests can still finish or abandon it. Then remove both keys and restart. A
-core in flight ends as plain ore. Leave the other packs as they are, so that players can sell what they hold. To
-switch the trial on again, plan and apply the quest pack again too.
+whoever has accepted one of the two quests can still finish or abandon it. Then empty `SURFACE_TRIAL_SITE`,
+commit and deploy, which takes both lines out of `mushd.toml`. A core in flight ends as plain ore. Leave the
+other packs as they are, so that players can sell what they hold. To switch the trial on again, plan and apply
+the quest pack again too.
 
-**Back to an older server** needs three things first. Remove both keys, since an older server refuses a config
-with a key that it does not know. Unload every hopper and land every ship: an older server cannot read an
+**Back to an older server** needs three things first. Take both lines out of `mushd.toml`, since an older server
+refuses a config with a key that it does not know. Unload every hopper and land every ship: an older server cannot read an
 unload of more than 8 goods or a voyage with more than 16. And a hold that sold more than 128 times within a
 real day has a longer ring of markers than an older server reads. An older server also starts the log of each
 rig that took a core anew.

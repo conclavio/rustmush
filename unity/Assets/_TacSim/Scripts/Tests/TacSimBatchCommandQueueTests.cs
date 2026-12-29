@@ -189,7 +189,7 @@ namespace TacSim.Tests
 
         // ---- The sale of a whole hold --------------------------------------------------------------------------------
 
-        private const string Soon = @"""can_sell"":false,""sell_waits"":true,""sell_blocked_text"":""It still settles your sales.""";
+        private const string Soon = @"""can_sell"":false,""sell_waits"":true,""sell_blocked_text"":""Too many sales, so nothing was sold.""";
         private const string Never = @"""can_sell"":false,""sell_waits"":false,""sell_blocked_text"":""That house has no money.""";
 
         /// <summary>One good in the hold and the bid that takes it, 0 for none. What is sold has not left yet.</summary>
@@ -254,7 +254,7 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "7" }, Sent());
             Changes(Lot("metal_ore", 40, 0, sold: 40));
             Assert.AreEqual(1, _ends);
-            StringAssert.StartsWith("The sale of the hold is over. 2 of 2 went out. Sold, but still in the hold: metal_ore.", _stops.Single());
+            StringAssert.StartsWith("All 2 lots are sold. Sold, but still in the hold: metal_ore.", _stops.Single());
         }
 
         [Test]
@@ -269,14 +269,14 @@ namespace TacSim.Tests
             Pass(TacSimBatchCommandQueue.AskEverySeconds + 1f);
             Pass(TacSimBatchCommandQueue.AskEverySeconds + 1f);
             CollectionAssert.IsEmpty(Sent());
-            CollectionAssert.AreEqual(new[] { "It still settles your sales. The rest then goes out by itself." }, _stops);
+            CollectionAssert.AreEqual(new[] { "2 of 3 lots are sold so far. " + Waits }, _stops);
             // Nothing tells that it takes more again, so the run asks.
             Holds(Lot("metal_ore", 40, 5));
             Pass(TacSimBatchCommandQueue.AskEverySeconds + 1f);
             Pass();
             CollectionAssert.AreEqual(new[] { "5" }, Sent());
             Changes();
-            Assert.AreEqual((1, 1), (_ends, _stops.Count));
+            Assert.AreEqual((1, "All 3 lots are sold."), (_ends, _stops.Last()));
 
             _stops.Clear();
             Holds(Lot("carbon_ore", 5, 8), Lot("metal_ore", 40, 5), Lot("ice_ore", 10, 7));
@@ -284,7 +284,7 @@ namespace TacSim.Tests
             SellsAll(("carbon_ore", 8), ("metal_ore", 5), ("ice_ore", 7));
             Changes(Lot("metal_ore", 40, 5, Soon), Lot("ice_ore", 10, 7, Never));
             Pass(TacSimBatchCommandQueue.RoomSeconds + 1f);
-            Assert.AreEqual("It still settles your sales. 1 of 3 went out. Not sold: ice_ore. That house has no money. Not sold: metal_ore. It did not go out.", _stops.Last());
+            Assert.AreEqual("The buyers did not settle the last sales in time. 1 of 3 went out. Not sold: ice_ore. That house has no money. Not sold: metal_ore. It did not go out.", _stops.Last());
             Assert.IsFalse(_queue.IsInFlight);
         }
 
@@ -314,7 +314,48 @@ namespace TacSim.Tests
             Changes(Lot(Plant, 3, 14));
             CollectionAssert.IsEmpty(Sent());
             Assert.AreEqual((1, false), (_ends, _queue.IsInFlight));
-            CollectionAssert.IsEmpty(_stops);
+            CollectionAssert.AreEqual(new[] { $"1 of 2 lots are sold whole. Still aboard, for a part is sold by itself: 3 × {Plant}." }, _stops);
+
+            // The parts that stay are not counted as sold while the run waits either.
+            _stops.Clear();
+            Changes(Lot(Plant, 4, 14), Lot("ice_ore", 10, 7));
+            SellsAll((Plant, 14), ("ice_ore", 7));
+            Changes(Lot(Plant, 3, 14), Lot("ice_ore", 10, 7, Soon));
+            CollectionAssert.AreEqual(new[] { "0 of 2 lots are sold so far. " + Waits }, _stops);
+            _queue.Stop(null);
+
+            Changes(Lot(Plant, 2, 14));
+            SellsAll((Plant, 14));
+            Changes(Lot(Plant, 1, 14));
+            Assert.AreEqual($"Only some of the lot is sold. Still aboard, for a part is sold by itself: 1 × {Plant}.", _stops.Last());
+        }
+
+        private const string Waits = "The buyers are still settling the last sales, and the rest goes out by itself in a minute or two.";
+
+        /// <summary>What the server says that the sales out of the hold bring.</summary>
+        private void Brings(params (int Id, int Net)[] sales) =>
+            _server.Frames["port.trade"]["ship"]["stowage"]["sales"] = JsonNode.Parse($"[{string.Join(",", sales.Select(sale => $@"{{""id"":{sale.Id},""net_minor"":{sale.Net}}}"))}]");
+
+        [Test]
+        public void TheEndSaysHowManyLotsAreSoldAndWhatTheyBringByTheServer_AndThatAFindStays()
+        {
+            string find = Lot("flight_recorder", 1, 13);
+            Brings((40, 900));
+            Holds(Lot("metal_ore", 40, 5), Lot("ice_ore", 10, 7), find);
+            SellsAll(("metal_ore", 5), ("ice_ore", 7));
+            Brings((40, 900), (41, 280000));
+            Changes(Lot("ice_ore", 10, 7), find);
+            // The rest of a lot is no lot more.
+            Brings((40, 900), (41, 280000), (42, 50000));
+            Changes(Lot("ice_ore", 4, 7, Soon), find);
+            CollectionAssert.AreEqual(new[] { "1 of 2 lots are sold so far. " + Waits }, _stops);
+            Holds(Lot("ice_ore", 4, 7), find);
+            Pass(TacSimBatchCommandQueue.AskEverySeconds + 1f);
+            Pass(TacSimBatchCommandQueue.AskEverySeconds + 1f);
+            Pass();
+            Brings((40, 900), (41, 280000), (42, 50000), (43, 39));
+            Changes(find);
+            Assert.AreEqual((1, "All 2 lots are sold. They bring you 3,300.39cr. Still aboard, for a find is sold by itself: flight_recorder."), (_ends, _stops.Last()));
         }
 
         [Test]

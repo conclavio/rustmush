@@ -8,8 +8,7 @@ import type { SectionView } from "../stores/portFeeds.svelte";
 import type { Passage, Voyage } from "./passage";
 import { sailingPlan } from "./sailingPlan";
 import { icRate } from "./icRate.svelte";
-
-const DAY_SECS = 86_400;
+import { ownClock, ownDay } from "./ownTime";
 
 /** A voyage that a line begins. */
 export interface Departing extends Voyage {
@@ -26,7 +25,29 @@ export function voyageOf(line: string): Departing | null {
   const to = rest.find((word) => !word.includes("="));
   if (!to || !(filed || verb === "+ship/undock" || verb === "+ship/lift")) return null;
   const after = (key: string): string | null => rest.find((word) => word.startsWith(key))?.slice(key.length) || null;
-  return { to, via: after("via="), throttle: Number(after("throttle=")) || null, hasHour: after("at=") !== null, filed };
+  const [at, arrive, fuel] = [after("at="), after("arrive="), Number(after("fuel=")) || null];
+  return {
+    to,
+    via: after("via="),
+    throttle: Number(after("throttle=")) || null,
+    ...(arrive ? { arrive: arriveAfter(at, arrive) } : {}),
+    ...(fuel ? { fuel } : {}),
+    hasHour: at !== null,
+    filed,
+  };
+}
+
+/**
+ * When she is to be there, as the server is asked for it. It counts from now, so for a departure at `at` an hour of the
+ * clock is the time between the two. Any other `at` leaves the hour as it is, and {@link leavingWords} says nothing.
+ */
+function arriveAfter(at: string | null, arrive: string): string {
+  const minutes = (hour: string | null): number | null => {
+    const [, hh, mm] = /^(\d\d):(\d\d)$/.exec(hour ?? "") ?? [];
+    return hh === undefined ? null : Number(hh) * 60 + Number(mm);
+  };
+  const [from, to] = [minutes(at), minutes(arrive)];
+  return from === null || to === null ? arrive : `+${(to - from + 1_440) % 1_440 || 1_440}m`;
 }
 
 /**
@@ -43,24 +64,20 @@ export function leavesAtOnce(hulls: SectionView): boolean | null {
 
 /**
  * One line of figures, or "" while the port or the time is unknown. When she does not leave `atOnce`, nobody can say when
- * she arrives, and the orders before it can change her load.
+ * she arrives, and the orders before it can change her load. For an hour of the clock the figures are those of a ship that
+ * leaves now, so there are none for one that leaves later.
  */
 export function leavingWords(it: Passage, nowUtc: number, hasHour: boolean, atOnce = true): string {
   if (!it.toName || it.icSecs === null || !it.time) return "";
-  const there = Math.floor(nowUtc + it.icSecs / icRate());
-  const days = Math.floor(there / DAY_SECS) - Math.floor(nowUtc / DAY_SECS);
-  const day = days <= 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
-  const hour = new Date(there * 1_000).toISOString().slice(11, 16);
+  if (it.arrivesUtc !== null && (hasHour || !atOnce)) return "";
+  const there = it.arrivesUtc ?? Math.floor(nowUtc + it.icSecs / icRate());
   const takes = [
     ...(it.burnT === null || it.tankT === null ? [] : [`${it.burnT} of ${it.tankT} t of fuel`]),
     ...(it.crewDays === null || it.storesDays === null ? [] : [`${it.crewDays} of ${it.storesDays} d of provisions`]),
   ];
   return [
-    `${atOnce ? "" : "At her load now: "}${it.toName}: ${it.time}${hasHour || !atOnce ? "" : `, there about ${hour} UTC ${day}`}.`,
+    `${atOnce ? "" : "At her load now: "}${it.toName}: ${it.time}${hasHour || !atOnce ? "" : `, there about ${ownClock(there)} ${ownDay(there, nowUtc)}`}.`,
     ...(takes.length > 0 ? [`Takes ${takes.join(" and ")}.`] : []),
     ...(it.dutyText ? [`Duty about ${it.dutyText}.`] : []),
   ].join(" ");
 }
-
-/** The second of now, for {@link leavingWords}. */
-export const utcNow = (): number => Math.floor(Date.now() / 1_000);

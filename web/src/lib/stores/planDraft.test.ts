@@ -40,6 +40,31 @@ describe("the words of a plan to file", () => {
   });
 });
 
+describe("a departure that names its arrival (doc 54 unit DP.2)", () => {
+  afterEach(() => void vi.restoreAllMocks());
+  const answerTo = (what: Row, summary = "depart for Ceres Freeport") => {
+    const order = { number: 1, typed_text: "depart ceres", summary, refused_text: null, forecast: null, what: { kind: "depart", to: { venue: "ceres", port_name: "Ceres Freeport" }, when: "now", ...what } };
+    return planAnswer(frameOf("port_plan", { "/now_utc": 1_798_280_940, "/orders": [order] }))!;
+  };
+
+  it("asks what that voyage takes, and not what the soonest does", () => {
+    // 05:10 UTC of the next day, and a departure at 20:10 UTC before it.
+    const [there, leaves] = [1_798_348_200, 1_798_315_800];
+    expect(answerTo({ arrive_after_utc_secs: 28_800 }).leaves).toMatchObject({ arrive: "+480m", hasHour: false });
+    expect(answerTo({ arrive_utc: there }).leaves).toMatchObject({ arrive: "05:10" });
+    expect(answerTo({ arrive_utc: there, when: "at", not_before_utc: leaves }).leaves).toMatchObject({ arrive: "+540m", hasHour: true });
+    expect(answerTo({ fuel_t: 30 }).leaves).toMatchObject({ fuel: 30 });
+    expect(answerTo({}).leaves).not.toHaveProperty("arrive");
+  });
+
+  it("says its hours in the player's own time", () => {
+    vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(420);
+    expect(answerTo({}, "depart for Ceres Freeport now, to be there by 05:10 UTC tomorrow").rows[0]!.head).toBe(
+      "1. depart for Ceres Freeport now, to be there by 22:10 (05:10 UTC) today",
+    );
+  });
+});
+
 describe("filing it", () => {
   let sent: string[];
   let draft: PlanDraftStore;

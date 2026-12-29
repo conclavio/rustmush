@@ -1621,6 +1621,37 @@ fn sm9_chart_ground_prints_the_list_and_the_map() {
     no_refused_writes(&rig.tw);
 }
 
+/// **The passage to each site is that of the reader's own ship at her load, else of a full hold** (doc 54
+/// unit DP.1), by the figures of the sky chart.
+#[test]
+fn the_ground_chart_has_the_passages_of_the_sky_chart() {
+    let mut rig = stocked();
+    let captain = pilot(&mut rig, "Captain", 1);
+    let out = run(&mut rig.tw, captain, "+coop/enroll Salt Moth");
+    assert!(out.contains("now the Salt Moth"), "{out}");
+    let walker = pilot(&mut rig, "Walker", 3);
+    for (who, load, words) in [
+        (captain, "aboard", " at this load, burn "),
+        (walker, "full", " with a full hold, burn "),
+    ] {
+        let sky = support::pull_feed(&mut rig.tw, who, "sky.chart", json!({}))["chart"].clone();
+        assert_eq!(sky["vantage"]["load"], load, "{}", sky["vantage"]);
+        let ground = ground(&mut rig, who, json!({ "body": "ceres" }));
+        let sites = ground["ground"]["sites"].as_array().expect("sites");
+        assert!(!sites.is_empty());
+        for site in sites {
+            let routes = sky["routes"].as_array().expect("the routes");
+            let route = routes.iter().find(|route| route["venue"] == site["venue"]);
+            let now = &route.expect("the site's route")["loaded"];
+            assert_eq!(site["passage_burn_t"], now["burn_t"], "{site}");
+            assert_eq!(site["passage_ic_secs"], now["total_s"], "{site}");
+            assert_eq!(site["passage_loaded"], load == "aboard", "{site}");
+            let told = site["passage"].as_str().expect("words");
+            assert!(told.contains(words), "{told}");
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Q4. `+chart/body` untouched
 // ---------------------------------------------------------------------------

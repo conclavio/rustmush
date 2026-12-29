@@ -84,6 +84,7 @@ import { destinationsOf, type Passage, passageFor, passageShown, nextPort, showP
 import { portRef } from "./tacsim/reference";
 import { estimateDestinationCargoPayout } from "./tacsim/trade";
 import { isAwayOrCleared, passageOf, voyageLine } from "./tacsim/voyageStrip";
+import { OPERATIONS_FEED } from "./tacsim/worldFeeds";
 import { storageDel, storageGet, storageGetJson, storageSet, storageSetJson } from "./storage";
 import { ChannelsStore } from "./stores/channels.svelte";
 import { CockpitStore, MAP_ASK_MS } from "./stores/cockpit.svelte";
@@ -1487,7 +1488,10 @@ export class GameApp {
       this.planDraft.observe(d.data);
     } else if (d.feed === PORT_TRADE_FEED) {
       if (d.kind === "keyframe") {
+        const { hasCreditBalance, creditsMinor } = this.tacsim.trade;
         this.tacsim.observePortTrade(d.data);
+        // Whether the player may buy a license goes by their account too, and no hint of the license tells of that.
+        if (hasCreditBalance && this.tacsim.trade.creditsMinor !== creditsMinor) this.portFeeds.refresh(OPERATIONS_FEED, ["license"]);
         if (this.tacsim.isAboardShip) this.quests.observeBerth(this.tacsim.ambient);
         if (this.quests.needsPadMap) this.#askPadMap();
         this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));

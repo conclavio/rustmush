@@ -818,6 +818,11 @@ pub struct JourneyBook {
     pub held: BTreeMap<SmolStr, String>,
 }
 
+/// **What a carrier does on her way now**, in a sentence, such as whether her drive burns. The module that
+/// plans her passages puts it in its state slot; `+travel/status` ends with it.
+#[derive(Clone, Copy, Debug)]
+pub struct CarrierPhase(pub fn(&World, ObjId) -> Option<String>);
+
 impl JourneyBook {
     /// The journey a carrier root is on, if any.
     #[must_use]

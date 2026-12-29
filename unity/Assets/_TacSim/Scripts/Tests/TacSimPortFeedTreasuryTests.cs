@@ -209,6 +209,25 @@ namespace TacSim.Tests
             Assert.AreEqual("In memory of the first crew.", hud.DetailModalBodySnapshot);
         }
 
+        [Test]
+        public void ThePlayersMoneyChanged_SoTheLicenseIsAskedForAgain()
+        {
+            var license = Section("port.operations", "license");
+            Set(license, @"{""can_buy"":false,""buy_blocked_text"":""You hold no credit account to pay from.""}");
+            _server.Frames["port.trade"]["balance_minor"] = JsonNode.FromLong(0);
+            OpenClient();
+            Follow();
+            OpenVehicleBay();
+            Follow();
+            StringAssert.Contains("You hold no credit account", _coord.Hud.DetailModalBodySnapshot);
+            // They sign on with the Co-op, and no hint of the license says so.
+            Set(license, @"{""can_buy"":true,""buy_blocked_text"":null}");
+            _server.Frames["port.trade"]["balance_minor"] = JsonNode.FromLong(2_500_000);
+            Hint("balance", "port.trade");
+            Follow();
+            StringAssert.DoesNotContain("You hold no credit account", _coord.Hud.DetailModalBodySnapshot);
+        }
+
         private void OpenVehicleBay()
         {
             var bay = new GameObject("Bay").AddComponent<TacSim.World.WorldInteractable>();

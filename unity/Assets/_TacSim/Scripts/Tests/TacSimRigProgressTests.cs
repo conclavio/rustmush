@@ -484,6 +484,38 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AFieldThatIsOpenHereIsSaidOnTheCard_AndTheButtonsWaitUntilItSettles()
+        {
+            const string line = "Field 1 is being fought on Ahuna Flank. Surface work there waits until it settles.";
+            void Open(string at)
+            {
+                _server.Frames["port.operations"]["open_fields"]["rows"] = JsonNode.Parse($@"[{{ ""ordinal"": 1, ""site"": ""x"", ""port_name"": ""{at}"" }}]");
+                _server.Change("port.operations/open_fields");
+                Follow();
+                // The answer is read in the next frame.
+                Follow();
+            }
+            bool CardSays() => _coord.Hud.GetComponentsInChildren<Text>(true).Any(text => text.text.Contains(line));
+            _server.Frames["port.operations"]["aboard_docked_port_name"] = JsonNode.FromString("Ahuna Flank");
+            OnThePadWithTwoRigs();
+            Open("Occator Rim");
+            SurfaceMap(@"""run"": null, ""doing"": null");
+            RigSays(1, "out", "null");
+            Follow();
+            Assert.AreEqual((false, "CORE / DRILL"), (CardSays(), Says(Surface("Btn_CORE / DRILL"))));
+
+            Open("Ahuna Flank");
+            Assert.IsTrue(CardSays());
+            foreach (string name in new[] { "SCAN 9 FIELDS", "SOUND POCKETS", "CORE / DRILL", "UNLOAD HOPPER", "3. DRIVE" })
+                Assert.AreEqual("off: Field 1 is open", Says(Surface($"Btn_{name}")), name);
+            Assert.AreEqual("RECOVER RAMP", Says(Surface("Btn_RECOVER RAMP")), "a rig that has left the field comes home");
+            Assert.AreEqual(line, _coord.Hud.RigProgress.WhyNot("+tv/1 drive 4,5 go"));
+
+            Open("Occator Rim");
+            Assert.AreEqual((false, "CORE / DRILL"), (CardSays(), Says(Surface("Btn_CORE / DRILL"))));
+        }
+
+        [Test]
         public void APressOrAClickForABusyRigSaysWhatItDoes_AndATypedOrderGoesToTheServer()
         {
             float was = Time.unscaledTime;

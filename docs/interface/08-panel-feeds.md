@@ -39,7 +39,7 @@ each kind on the board and four that the player took, `port_jobs_passage.json` w
 port than the one where the player stands, and `port_jobs_crew.json` with people for hire and a person
 hired.
 
-What that captain has none of, or did not ask for, is in twenty-seven more files, each with only the sections
+What that captain has none of, or did not ask for, is in twenty-eight more files, each with only the sections
 it is about:
 
 | File | Shows |
@@ -56,6 +56,7 @@ it is about:
 | `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a mind whose claim is on its way, a player in processing after capture, and a passenger delivered |
 | `port_passage.json` | A voyage from Stickney to Ceres before it is filed |
 | `port_passage_site.json` | One to a mining site, with the leg home, that she cannot leave on |
+| `port_passage_coast.json` | One that coasts to be there in 8 hours, with every arrival to choose from and the one that fits what is aboard |
 | `port_plan.json` | A sailing plan of three orders that is checked, with what its buys can spend |
 | `port_plan_refused.json` | One with two orders that cannot be filed |
 | `port_fleet_captives.json` | Four captives: two aboard the ship of the captain who reads it, in port, and two aboard one that is in none, of whom one cannot be let go there |
@@ -565,6 +566,11 @@ there. It edits, launches or leaves that other ship, so send none for this row.
   `"under_way"` with `arrival_ic`. `is_held` is true when her clearance is filed and the passage cannot
   begin. She stays `"departing"` until staff mend the cause or stand the clearance down.
   `voyage.pending.held_text` is the line with which the pilot was told, and null while nothing holds her.
+  `phases` is the whole passage in order, all legs together: a `kind`, `"burn"`, `"coast"` or `"brake"`, and
+  `until_ic_secs`, when it is over, counted from the departure. Every leg burns and brakes, and one with
+  time to spare coasts between the two. It is null before she leaves, and when she flies no plan of her
+  own, as after staff sent her off. `ship.voyage` of `port.trade` has the same key.
+  `voyage.pending.plan.coast_ic_secs` is how long a filed passage will coast.
 - **`voyage.legs`** has every leg of her passage, in order: `to_name` is where it ends, `ic_secs` how long
   it takes, and `is_done` whether she has passed its end. `due_ic` is when she will, so it is null for a
   leg that is done. It moves back while something on the way holds her, as `passage.arrival_ic` does. The
@@ -676,6 +682,10 @@ stop, or after a step that would hold. It is null for every step in three cases:
 | | `can_skip` | `skip_blocked_text` | `+ship/order skip <id>` |
 | | `can_move` | `move_blocked_text` | `+ship/order move <id>=<place>`, with a place from `move_min` to `move_max`. They count as `position` does |
 
+A `what` of the kind `depart` has `arrive_utc`, the second that a clock hour was fixed to, or
+`arrive_after_utc_secs`, so long after she leaves, and `fuel_t`, the most that she may burn. Each is null when it
+was not named. She does not wait for her hour: when it cannot be kept she sails for another, and the log says so.
+
 A plan holds `max_step_count` steps. When it is full, a new step takes the place of a finished one, and
 is refused when there is none.
 
@@ -683,9 +693,11 @@ is refused when there is none.
 
 ### Asking what it takes
 
-`port.passage` answers for the ship that `+ship` acts on, at the load that she has. It has no `sections`.
+`port.passage` answers for the ship that `+ship` acts on. It has no `sections`.
 Its parameters are `to`, the `venue` word of a port or the name of a place in open space, `via`, a place on
-the way, and `throttle`, from 250 to 1000. Each is read as `+ship/undock` reads it. Beside the usual keys
+the way, `throttle`, from 250 to 1000, `arrive`, the text of `arrive=` (`+8h`, `+90m`, or `07:10` in UTC),
+and `fuel`, the most tonnes that she may burn. Each is read as `+ship/undock` reads it. **The server knows no
+player's time zone:** turn an hour that the player names into UTC, and say every hour in the player's own time. Beside the usual keys
 the header has:
 
 | Key | Meaning |
@@ -700,20 +712,25 @@ the header has:
 header alone, and that is not limited. A passage takes work, so a player gets one 8 times at once and then
 once in 2 seconds.
 
-`passage` has the figures that `+ship/plan` prints. A captain who stands ashore gets them too, counted as
-aboard, because fuel is bought there.
+`passage` has the figures of `+ship/plan`, for the weight that she **leaves** with: what is aboard, or what the
+voyage takes where that is more. So an arrival burns the same before and after its fuel is bought. A captain
+who stands ashore gets them too, counted as aboard, because fuel is bought there.
 
 | Key | Meaning |
 | --- | --- |
-| `can_depart`, `depart_blocked_text` | Whether `+ship/undock` with the same words takes her now, or the line with which it refuses. It is the departure's own check. When the tank or the locker is short, a second line names the throttle that would do, or says what is missing. From ashore it is always false |
+| `can_depart`, `depart_blocked_text` | Whether `+ship/undock` with the same words takes her now, or the line with which it refuses. It is the departure's own check. When the tank or the locker is short, it says what to buy, and a second line names the `fuel=` that fits, or for a mining site the throttle, or says what is missing. From ashore it is always false |
 | `plan_blocked_text` | Why there are no figures, for instance a rig that is out or a hold that is too heavy. Those that need a plan are then null |
 | `route`, `waypoints`, `throttle_permille` | The way she would take, the places that she calls at before the end, and the throttle. For a place in open space the server may choose a lower one than was asked |
 | `burn_t`, `crew_days`, `total_ic_secs`, `arrival_ic` | The fuel, the provisions and the time |
+| `coast_ic_secs` | How much of `total_ic_secs` she flies with the drive off. 0 for a flight under thrust all the way. The soonest arrival coasts too where its fuel is still to be bought and more would make her no sooner |
+| `asked` | What `arrive` and `fuel` asked for: `arrive_ic` and `fuel_t`, each null when it was not named, and `is_met`. Null without them. When it cannot be met `plan_blocked_text` says why and the figures are null |
+| `soonest` | `total_ic_secs` and `burn_t` of the soonest arrival, whatever was asked |
+| `arrivals` | What the player can choose, a plain array: the soonest, with a null `arrive`, and those 4, 6, 8 and 10 hours after she leaves that are later. While its fuel is still to be bought, the soonest is on the least fuel that is as soon to a minute, and never on more than a full tank. `arrive` is what the parameter takes. Each has `total_ic_secs`, `arrival_ic`, `burn_t`, `crew_days` and `coast_ic_secs`, and in `tank_short_t` and `stores_short_crew_days` what is still to be bought for it. When the soonest takes more than is aboard, one more row has `fits` true: the soonest on what is aboard. The array stays when the arrival that was asked for is refused, and does not depend on it. One row means that there is nothing to choose: a hop on one body, a place in open space, or a clock that stands still. It is empty when nothing can be planned |
 | `home_leg` | For a mining site: what the departure holds back for the leg home, since nothing is sold there. `laden` in it is that leg with `cargo_t` tonnes of ore, which is not held back. It is null for a ship that takes no ore, and its figures are null when she could not lift with it |
-| `tank_t`, `tank_needed_t`, `tank_short_t` | What is in the tank, what this voyage needs with the leg home, and what is missing. When something is missing, the weight of the fuel and the stores to be bought is counted, so she can leave once `tank_short_t` is bought, and `tank_needed_t` is more than `burn_t` with the leg home. A need that is more than the tank takes means that she cannot leave at this throttle |
+| `tank_t`, `tank_needed_t`, `tank_short_t` | What is in the tank, what this voyage needs with the leg home, and what is missing. When something is missing, the weight of the fuel and the stores to be bought is counted, so she can leave once `tank_short_t` is bought, and `tank_needed_t` is more than `burn_t` with the leg home. What a haul has in the tank is counted in `tank_t` and in `tank_needed_t`, since she may not burn it. A need that is more than the tank takes means that she cannot leave for this arrival |
 | `stores_crew_days`, `stores_needed_crew_days`, `stores_short_crew_days` | The same for the locker |
 | `payload_kg`, `max_payload_kg` | Her load and the most she may leave with |
-| `throttle_that_fits` | The highest throttle at which **what is aboard** is enough, with the passage at it. Null when it is enough as asked, when no throttle fits, and for a place in open space |
+| `throttle_that_fits` | For a mining site alone, whose leg home is held back: the highest throttle at which **what is aboard** is enough, with the passage at it. Null when it is enough as asked, when no throttle fits, and for every other place: take the row of `arrivals` that fits |
 | `duty_estimate_minor` | The duty at Kirkwood on what is aboard, or null when none is due |
 | `room` | For each good that the other port deals in, how many units still fit in her, and in `cut_by_text` what stops more. The goods are those of the daily bulletin, with no price. The bulletin in `port.trade` has the prices |
 
@@ -2486,7 +2503,28 @@ used to read out of them:
 | | `site.readings` | The player's own readings of the family, the 12 nearest first. In the drive view too they are of the whole site, so `cell` can be off the map that is shown. `m` is from the rig there, and from the pad in the site view |
 | | A row of `site.readings` | `family`, a word that the `family` parameter takes, and `grade`, which is `"lean"`, `"fair"` or `"rich"`. A field can read two words, with the truth one of them: `grade_low` is then the worse one, which can be `"barren"`, and otherwise the same |
 | | A row of `site.ground` | `number`, which `+tv/<slot> pickup` and `+tv/<slot> scrap` take. Null for a wreck, and for what is only remembered |
-| `body.ground` | A row of `ground.sites` | `passage_ic_secs`, `passage_burn_t` and `passage_loaded` (at the player's own load, or empty), null when no passage is planned. `best_family`, `best_grade` and `best_grade_low` of the player's best reading, where `best_grade` can also be `"barren"`, and null means that they have none. `open_block_count`, `commons_block_count`, `claimed_block_count` and `held_block_count`, 16 in all. `about` is [what the site is](#what-a-place-is) |
+| `body.ground` | A row of `ground.sites` | `passage_ic_secs`, `passage_burn_t` and `passage_loaded` (true at the load of the player's own ship, false with a full hold, as in [`sky.chart`](#skychart)), null when no passage is planned. `best_family`, `best_grade` and `best_grade_low` of the player's best reading, where `best_grade` can also be `"barren"`, and null means that they have none. `open_block_count`, `commons_block_count`, `claimed_block_count` and `held_block_count`, 16 in all. `about` is [what the site is](#what-a-place-is) |
+
+## sky.chart
+
+The solar chart. **Every time and every burn in it is for a ship with cargo or fuel aboard,** and none
+burns more than a full tank: where the soonest arrival would, it is the soonest one on a full tank, with a
+coast. Only `loaded` to a mining site is not cut to the tank, since the departure holds the leg home back
+too: ask `port.passage` whether she can go. Where she cannot carry the fuel for both ways, it is the way out
+alone.
+
+| Key of `chart` | Meaning |
+| --- | --- |
+| `vantage.load` | `"aboard"` when `loaded` is for the player's own ship, which lies at this port and is theirs to command. `"full"` when they have none here, or when their ship cannot be read: `loaded` is then the same as `full` |
+| `vantage.hull` | The name of that ship, or the design of the hull with the full hold |
+| `vantage.payload_kg` | What is aboard of her now. With a full hold, the cargo and one soul, without the fuel |
+| `routes[].loaded` | `total_s`, `burn_t` and `crew_days` of the passage now, for the weight that she leaves with, as in [`port.passage`](#a-voyage-before-it-is-filed) |
+| `routes[].full` | The same with a full hold and the fuel for that trip, and in `cargo_t` that hold. It is for a hull of the player's own ship while she lies here, else for a Dray. **Take a trade run from this one.** To a mining site it is the way out alone |
+| `routes[].direct` | The straight way at the weight of `loaded`. Null on the same body, and beside a passage on a full tank |
+| `window[]` | `now`, `fastest`, `cheapest` and `worst` of the next 365 IC days, all with a full hold |
+| `routes[].empty` | Only for clients from before: a hull with nothing aboard. Show it nowhere as the time of a trip |
+
+A passage that cannot be planned is null. Nothing in the frame is of another player's ship.
 
 ## port.trade
 
@@ -2539,6 +2577,10 @@ used to read out of them:
   much of its `qty` is sold and has not left the hold yet, 0 most of the time. The next sweep of the
   market, within about a minute, asks again for goods that did not leave. So a sale is taken when `qty` less
   `handing_over_qty` is smaller than before it, and nobody has to sell those goods again.
+- **What the sales of the hold bring.** `sales` in `stowage` has what the player sold into bids out of that hold, the
+  newest 64 by their `id`: `net_minor` is what the player gets for it, after the Co-op's share and the fees. It is
+  there as soon as the sale is made, before the money comes. A sale that is given back leaves the list. So the sales of
+  a run are those with an `id` above all that were there when it began.
 - **`stays_aboard`** in `stowage` is why the cargo cannot go into a locker, in the words that `@inv/move` refuses it
   with, and null when it can. `charter_locked` is true with it.
 - **`ship`** is the ship that the player is aboard, whoever's she is, and then the one they act from. Her

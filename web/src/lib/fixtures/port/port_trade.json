@@ -1731,6 +1731,7 @@
           "unit_volume_l": 400
         }
       ],
+      "sales": [],
       "stays_aboard": "Cargo on a Co-op charter is sold from the ship, so the Co-op gets its share. It cannot go into a locker.",
       "stores_days": 0,
       "stores_limit_days": 120,

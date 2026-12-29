@@ -708,10 +708,8 @@ export class TacsimPortStore {
     this.icClock = { icNow: frame.chart.ic_now };
     const { vantage, routes } = frame.chart;
     const to: Record<string, PassageHere> = {};
-    for (const route of routes) {
-      const passage = route.loaded ?? route.empty;
-      // The server counts the stores of all aboard, each the same days.
-      if (passage) to[route.venue] = { secs: passage.total_s, soloDays: passage.crew_days / Math.max(1, vantage.occupants) };
+    for (const { venue, full } of routes) {
+      if (full) to[venue] = { secs: full.total_s, soloDays: full.crew_days, burnT: full.burn_t };
     }
     this.#chart = { port: venueNamed(vantage.port)?.id ?? "", venues: routes.map((route) => route.venue), to };
     this.trade = this.#withClearedVenues(this.trade);

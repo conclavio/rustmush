@@ -336,7 +336,7 @@ fn travel_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// `n` is the leg being flown (`min(cursor + 1, m)`), the destination the last
 /// leg's place, `d` the IC days to arrival to one decimal (truncated), and the
 /// real-time parenthesis the atlas's own `about …` render at the current rate —
-/// `while the clock is stopped` at rate 0. `None` when the actor rides nothing
+/// `while the clock is stopped` at rate 0 — and what she does now ([`mush_sim::CarrierPhase`]). `None` when the actor rides nothing
 /// under way, or the record cannot answer an arrival.
 ///
 /// A journey that is paused (`Promoted`) names no passage: she may have left it for free flight,
@@ -365,8 +365,12 @@ pub(crate) fn aboard_line(w: &mush_core::World, actor: ObjId) -> Option<String> 
     } else {
         about_real(travel::real_until(w, arrival))
     };
+    let phase = w
+        .module_state::<mush_sim::CarrierPhase>()
+        .and_then(|phase| (phase.0)(w, root))
+        .map_or_else(String::new, |phase| format!(" {phase}"));
     Some(format!(
-        "You are aboard the {}, under way: leg {n} of {m}, bound for {}; it arrives in {}.{} IC days ({real}).",
+        "You are aboard the {}, under way: leg {n} of {m}, bound for {}; it arrives in {}.{} IC days ({real}).{phase}",
         display_name(w, root),
         display_name(w, destination),
         tenths / 10,

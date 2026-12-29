@@ -75,17 +75,19 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheSailingDesk_SaysTheKindOfEachPort_AndTheTextOfThePickedOneOverItsFigures()
+        public void TheSailingDesk_SaysTheKindOfEachPort_AndTheTextOfThePickedOneUnderItsFigures()
         {
             PassageFeed.Tell(_places);
             OpenDesk("luna", "stickney");
             Chips().Single(chip => Words(chip) == "Aitken Highport\nOrbital port over the Moon").onClick.Invoke();
             Assert.AreEqual("luna", _trade.SelectedDestinationPort);
-            InOrder(_hud.SailingOutputSnapshot, _places["luna"].Str("about"), _places["luna"].Str("why"), "[");
+            // The arrivals are what the captain chooses from, so they stand over all that is only to read.
+            StringAssert.StartsWith("<size=12>* Soonest: ", _hud.SailingOutputSnapshot);
+            InOrder(_hud.SailingOutputSnapshot, "* Soonest: ", TacSimQuestJournal.DepartureMarkup(_trade, "luna"), _places["luna"].Str("about"), _places["luna"].Str("why"));
             StringAssert.Contains(TacSimQuestJournal.DepartureMarkup(_trade, "luna"), _hud.SailingOutputSnapshot);
             // This sample has no text of Stickney, as for a port that a builder adds.
             PickedAfterScrolling(_hud.SailingOutputSnapshot, Chips().Single(chip => Words(chip) == "Stickney Yards").onClick.Invoke);
-            StringAssert.StartsWith(TacSimQuestJournal.DepartureMarkup(_trade, "stickney"), _hud.SailingOutputSnapshot);
+            InOrder(_hud.SailingOutputSnapshot, "* Soonest: ", TacSimQuestJournal.DepartureMarkup(_trade, "stickney"));
         }
 
         [TestCase(true, false, 2)]

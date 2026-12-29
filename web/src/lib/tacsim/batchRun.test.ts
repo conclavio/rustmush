@@ -178,7 +178,12 @@ function sellsAll(...lots: Lot[]): void {
 const sent = () => server.commands.splice(0);
 const ORE = ["metal_ore", 40, 5] as const;
 const ICE = ["ice_ore", 10, 7] as const;
-const SOON = { can_sell: false, sell_blocked_text: "It still settles your sales.", sell_waits: true };
+const SOON = { can_sell: false, sell_blocked_text: "Too many sales, so nothing was sold.", sell_waits: true };
+const WAITS = "The buyers are still settling the last sales, and the rest goes out by itself in a minute or two.";
+/** What the server says that the sales out of the hold bring. */
+const brings = (...sales: [id: number, net: number][]) => {
+  ((server.frames["port.trade"]!["ship"] as Row)["stowage"] as Row)["sales"] = sales.map(([id, net_minor]) => ({ id, net_minor }));
+};
 
 it("sells the whole hold, and goes on without a sale that does not show or that no bid takes", () => {
   sellsAll(["carbon_ore", 5, 8], ORE, ICE);
@@ -209,7 +214,7 @@ it("takes goods as sold that have not left yet, and says at the end that they ar
   expect(sent()).toEqual(["+market/sell 7=all"]);
   changes(["metal_ore", 40, 0, undefined, 40]);
   expect(end).toHaveBeenCalledOnce();
-  expect(said()).toContain("The sale of the hold is over. 2 of 2 went out. Sold, but still in the hold: metal_ore.");
+  expect(said()).toContain("All 2 lots are sold. Sold, but still in the hold: metal_ore.");
 });
 
 it("sells to the others first where a sale has to wait, and then waits for it", () => {
@@ -220,7 +225,8 @@ it("sells to the others first where a sale has to wait, and then waits for it", 
   changes([...ORE, SOON]);
   pass(ASK_EVERY_MS * 4);
   expect(sent()).toEqual([]);
-  expect(said()).toContain("It still settles your sales. The rest then goes out by itself.");
+  expect(said()).toContain(`2 of 3 lots are sold so far. ${WAITS}`);
+  expect(said()).not.toContain("nothing was sold");
   // Nothing tells that it takes more again, so the run asks.
   holds(ORE);
   pass(ASK_EVERY_MS + ANSWERED_MS);
@@ -235,9 +241,31 @@ it("sells to the others first where a sale has to wait, and then waits for it", 
   pass(ROOM_MS + ASK_EVERY_MS);
   expect(sent()).toEqual([]);
   expect(said()).toContain(
-    "It still settles your sales. 1 of 3 went out. Not sold: ice_ore. That house has no money. " +
+    "The buyers did not settle the last sales in time. 1 of 3 went out. Not sold: ice_ore. That house has no money. " +
       "Not sold: metal_ore. It did not go out.",
   );
+});
+
+it("says at the end how many lots are sold, what they bring by the server, and that a find stays", () => {
+  const FIND = ["flight_recorder", 1, 13] as const;
+  end.mockClear();
+  brings([40, 900]);
+  holds(ORE, ICE, FIND);
+  const sales = new Map([["+market/sell 5=all", { good: "metal_ore", label: "x" }], ["+market/sell 7=all", { good: "ice_ore", label: "y" }]]);
+  server.app.tacsim.startBatch([...sales.keys()], (cmd) => server.app.submit(cmd), end, sales);
+  pass();
+  brings([40, 900], [41, 280000]);
+  changes(ICE, FIND);
+  // The rest of a lot is no lot more.
+  brings([40, 900], [41, 280000], [42, 50000]);
+  changes(["ice_ore", 4, 7, SOON], FIND);
+  expect(said()).toContain(`1 of 2 lots are sold so far. ${WAITS}`);
+  holds(["ice_ore", 4, 7], FIND);
+  pass(ASK_EVERY_MS + ANSWERED_MS);
+  brings([40, 900], [41, 280000], [42, 50000], [43, 39]);
+  changes(FIND);
+  expect(end).toHaveBeenCalledOnce();
+  expect(said()).toContain("All 2 lots are sold. They bring you 3,300.39 Cr. Still aboard, for a find is sold by itself: flight_recorder.");
 });
 
 it("sells the rest to a buyer that took only a part, and says what stays when it takes no more", () => {
@@ -264,6 +292,17 @@ it("sells one part of several, for the player agreed to one", () => {
   expect(sent()).toEqual([]);
   expect(end).toHaveBeenCalledOnce();
   expect(said()).not.toContain("Not sold");
+  expect(said()).toContain(`1 of 2 lots are sold whole. Still aboard, for a part is sold by itself: 3 × ${plant}.`);
+
+  // The parts that stay are not counted as sold while the run waits either.
+  sellsAll([plant, 4, 14], ICE);
+  changes([plant, 3, 14], [...ICE, SOON]);
+  expect(said()).toContain(`0 of 2 lots are sold so far. ${WAITS}`);
+  server.app.tacsim.batch.stop(null);
+
+  sellsAll([plant, 2, 14]);
+  changes([plant, 1, 14]);
+  expect(said()).toContain(`Only some of the lot is sold. Still aboard, for a part is sold by itself: 1 × ${plant}.`);
 });
 
 it("says what was left out when the window closes while the last sale is out", () => {

@@ -3,35 +3,49 @@
 use super::*;
 
 /// What `port.passage` answers `who`, two seconds after the last question.
-fn feed_passage(rig: &mut Rig, who: ObjId, asked: serde_json::Value) -> serde_json::Value {
+pub(super) fn feed_passage(
+    rig: &mut Rig,
+    who: ObjId,
+    asked: serde_json::Value,
+) -> serde_json::Value {
     let now = rig.tw.world().now();
     rig.tw.set_now(now + 2);
     let feed = tacsim::port_passage_feed::PORT_PASSAGE_FEED;
     support::pull_feed(&mut rig.tw, who, feed, asked)
 }
 
-/// B-575: `+ship/plan` and the refusal `why` have the same `Throttle:` line, and when it is of what is
-/// aboard it names the throttle that `port.passage` has, or what is missing when there is none.
-/// A body in open space has no such line, since the server chooses the throttle.
-fn hold_the_throttle_line(
+/// B-575: `+ship/plan` and the refusal `why` have the same line of what would fit. Of a mining site it is
+/// of a throttle, and when that is of what is aboard it is the one that `port.passage` has, or what is
+/// missing when there is none. Of another port it is of the fuel aboard, and the frame has the arrival
+/// that fits. A body in open space has no such line, since the server chooses the throttle.
+fn hold_the_hint(
     rig: &mut Rig,
     who: ObjId,
     asked: &str,
     (passage, why): (&serde_json::Value, &str),
 ) {
     let plan = run(&mut rig.tw, who, &format!("+ship/plan {asked}"));
-    let told = throttle_lines(why);
-    assert_eq!(told, throttle_lines(&plan), "{why}\n{plan}");
+    let told = hint_lines(why);
+    assert_eq!(told, hint_lines(&plan), "{why}\n{plan}");
     if !plan.starts_with("Plan for ") {
-        assert!(
-            told.is_empty(),
-            "no throttle for a body in open space: {why}"
-        );
+        assert!(told.is_empty(), "no line for a body in open space: {why}");
         return;
     }
     let [told] = told[..] else {
-        panic!("one Throttle: line: {why}");
+        panic!("one line of what would fit: {why}");
     };
+    if told.starts_with("Arrival:") {
+        let tank = passage["tank_t"].as_u64().expect("a figure");
+        let rows = passage["arrivals"].as_array().expect("the arrivals");
+        let fits = rows.iter().find(|row| row["fits"] == true);
+        assert_eq!(
+            told.contains(&format!("fuel={tank} fits")),
+            fits.is_some(),
+            "{told}"
+        );
+        assert!(fits.is_none_or(|row| row["tank_short_t"] == 0), "{fits:?}");
+        return;
+    }
     if told.contains("the tank and locker full") {
         return;
     }
@@ -94,7 +108,7 @@ fn hold_the_passage(
     let (out, _) = undock(rig, who, &format!("+ship/undock {to}{typed}"));
     if let Some(why) = why {
         assert_eq!(out.trim(), why, "{to}");
-        hold_the_throttle_line(rig, who, &format!("{to}{typed}"), (passage, why));
+        hold_the_hint(rig, who, &format!("{to}{typed}"), (passage, why));
         assert_eq!(voyage(&rig.tw, hull).and_then(|v| v.pending), None);
         return false;
     }
@@ -114,11 +128,12 @@ fn hold_the_passage(
 }
 
 /// **For every destination, `can_depart` of `port.passage` is what `+ship/undock` then does**, with a
-/// full ship, an empty one and one that is short of fuel. Of the last the feed names the throttle that
-/// fits what is aboard, and she leaves at it, and not at one more. The query writes nothing.
+/// full ship, an empty one and one that is short of fuel. The last leaves at the highest throttle that
+/// fits what is aboard, and not at one more. The query writes nothing.
 #[test]
 fn the_passage_query_agrees_with_the_departure() {
     let mut rig = stocked();
+    set_rate(&mut rig.tw, 24);
     let mut held = std::collections::BTreeSet::new();
     for (n, (who, ship, tank, locker)) in [
         ("Full", "Salt Moth", 80, 120),
@@ -172,10 +187,23 @@ fn the_passage_query_agrees_with_the_departure() {
         let burn = passage["burn_t"].as_u64().expect("a figure");
         assert_eq!(short > 0, burn > tank, "{passage}");
         assert!(short >= burn.saturating_sub(tank), "{passage}");
-        let fits = &passage["throttle_that_fits"]["throttle_permille"];
-        assert_eq!(fits.is_u64(), who == "Short", "{passage}");
-        if let Some(fits) = fits.as_u64() {
-            assert!(short > 0 && fits < 1_000, "{passage}");
+        assert_eq!(passage["throttle_that_fits"], serde_json::Value::Null);
+        if who == "Short" {
+            // The highest throttle at which what is aboard is enough: a slower flight still is one.
+            let burn_at = |rig: &mut Rig, throttle: u64| {
+                let ask = serde_json::json!({ "to": "stickney", "throttle": throttle });
+                let passage = &feed_passage(rig, pilot, ask)["passage"];
+                passage["tank_short_t"].as_u64().expect("a figure")
+            };
+            let (mut fits, mut over) = (250, 1_000);
+            while over - fits > 1 {
+                let mid = (fits + over) / 2;
+                if burn_at(&mut rig, mid) == 0 {
+                    fits = mid;
+                } else {
+                    over = mid;
+                }
+            }
             assert!(hold_the_passage(
                 &mut rig,
                 pilot,
@@ -205,8 +233,8 @@ fn the_passage_query_agrees_with_the_departure() {
     }
 }
 
-/// **The fuel that she is short of is enough once it is aboard** (tour of 2026-12-27): it weighs too, so
-/// it is more than the burn is over the tank. A tonne less is refused. `+ship/plan` says the same.
+/// **The fuel that she is short of is enough once it is aboard** (tour of 2026-12-27): it weighs too, and
+/// the burn is that of the ship with it aboard. Less is refused. `+ship/plan` says the same.
 #[test]
 fn the_fuel_short_is_enough_when_it_is_bought() {
     for (seed, throttle) in [(1, None), (2, Some(500))] {
@@ -227,16 +255,16 @@ fn the_fuel_short_is_enough_when_it_is_bought() {
         let figure = |key: &str| passage[key].as_u64().expect(key);
         let short = figure("tank_short_t");
         assert_eq!(figure("tank_needed_t"), 6 + short, "{passage}");
-        assert!(short > figure("burn_t") - 6, "{passage}");
+        assert_eq!(short, figure("burn_t") - 6, "{passage}");
         let plan = run(&mut rig.tw, pilot, &format!("+ship/plan stickney{typed}"));
         let said = format!("(tank 6 t; {short} t short, the weight of that fuel counted)");
         assert!(plan.contains(&said), "{said}: {plan}");
 
-        seed_pool(&mut rig, hold, "propellant", short - 1, LotId(904));
+        seed_pool(&mut rig, hold, "propellant", short - 6, LotId(904));
         let nearly = feed_passage(&mut rig, pilot, ask.clone())["passage"].clone();
         assert_eq!(nearly["can_depart"], false, "{nearly}");
-        assert_eq!(nearly["tank_short_t"], 1, "{nearly}");
-        seed_pool(&mut rig, hold, "propellant", 1, LotId(905));
+        assert_eq!(nearly["tank_short_t"], 6, "{nearly}");
+        seed_pool(&mut rig, hold, "propellant", 6, LotId(905));
         let enough = feed_passage(&mut rig, pilot, ask)["passage"].clone();
         assert_eq!(enough["can_depart"], true, "{enough}");
         assert_eq!(enough["tank_short_t"], 0, "{enough}");

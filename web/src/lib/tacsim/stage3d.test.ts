@@ -205,6 +205,8 @@ describe("faults of the scenes that players reported (docs/design/53a)", () => {
   });
 });
 
+const COASTING = [{ kind: "burn", untilIcSecs: 100 }, { kind: "coast", untilIcSecs: 900 }, { kind: "brake", untilIcSecs: 1_000 }] as const;
+
 describe("the outside view of a ship (CL.32)", () => {
   it("lights the drive on a passage, at a departure and by the throttle, and not for a ship that stopped", () => {
     const stage = new TacsimStage3D(document.createElement("canvas"), {
@@ -217,7 +219,7 @@ describe("the outside view of a ship (CL.32)", () => {
     });
     const intern = stage as unknown as { orbitalPlumeMesh: THREE.Mesh; stepOrbitalTransit(dt: number): void };
     const id = "neighborhood.ceres_freeport";
-    const lit = (burning: boolean, departureStartedAtMs: number | null): boolean => {
+    const lit = (burning: boolean, departureStartedAtMs: number | null, progress01 = 0): boolean => {
       stage.syncWorldState({
         stationPack: parseNeighborhoodPack(readRepoContent(`atlas/${id}.json`), id),
         shipTemplate: parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray"),
@@ -230,12 +232,14 @@ describe("the outside view of a ship (CL.32)", () => {
         actorComposing: {},
         stowageCargoKg: 0,
         holotankData: null,
-        orbitalMode: { active: true, departureStartedAtMs, destination: null, progress01: 0, burning },
+        orbitalMode: { active: true, departureStartedAtMs, destination: null, progress01, phases: COASTING, burning },
       });
       intern.stepOrbitalTransit(0.1);
       return intern.orbitalPlumeMesh.visible;
     };
     expect([lit(true, null), lit(false, null), lit(false, Date.now()), lit(false, null)]).toEqual([true, false, true, false]);
+    // It is dark while she coasts, and burns again when she brakes.
+    expect([lit(true, null, 0.05), lit(true, null, 0.5), lit(true, null, 0.95)]).toEqual([true, false, true]);
     stage.dispose();
   });
 });

@@ -1809,7 +1809,7 @@ fn ic11_the_queue_runs_the_day_unattended() {
     // The hold after the Stickney buys.
     assert_eq!(pool(&mut rig.tw, hold, "metals"), 0);
     assert_eq!(pool(&mut rig.tw, hold, "volatiles"), 0);
-    assert_eq!(pool(&mut rig.tw, hold, "propellant"), 40);
+    assert_eq!(pool(&mut rig.tw, hold, "propellant"), 34);
     assert_eq!(pool(&mut rig.tw, hold, "provisions"), 4);
     assert_eq!(pool(&mut rig.tw, hold, "industrial_parts"), 49);
     // 17 t since doc 19 cut A.2: the costlier bunkering leaves less for the alloys; 2 t since
@@ -1869,8 +1869,9 @@ fn ic11_the_queue_runs_the_day_unattended() {
     );
     // 49 t of fuel and 17 t of alloys since doc 19 cut A.2 (the return's fill is 50 t
     // under the flip law, one aboard; the slice's were 36 and 20); 2 t of alloys since doc 39
-    // cut IN.1 (lane v20's ladder); 39 t of fuel and 4 crew-days under Wave 168's 1g direct route.
-    let before_alloys = start - ceres + nets - 39 * fuel - 4 * food - 49 * parts;
+    // cut IN.1 (lane v20's ladder); 4 crew-days under Wave 168's 1g direct route, and 33 t of fuel since
+    // doc 54 unit DP.2: more would make her no sooner.
+    let before_alloys = start - ceres + nets - 33 * fuel - 4 * food - 49 * parts;
     assert_eq!(
         before_alloys / alloys,
         i64::try_from(alloys_loaded).expect("fits"),
@@ -1946,11 +1947,11 @@ fn ic11_the_queue_runs_the_day_unattended() {
     assert_eq!(
         log[3],
         BOUGHT_FILL_TANK
-            .replace("{qty}", "39")
+            .replace("{qty}", "33")
             .replace("{label}", "reaction mass")
             .replace("{price}", &cr(fuel))
-            .replace("{total}", &cr(39 * fuel))
-            .replace("{after}", "40")
+            .replace("{total}", &cr(33 * fuel))
+            .replace("{after}", "34")
             .replace("{limit}", "80")
             .replace("{cargo}", "73")
     );
@@ -3040,20 +3041,20 @@ fn ic11_a_depart_short_of_fuel_holds_and_burns_nothing() {
     let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
     let (empty_burn, empty_tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
     assert_eq!(empty_tank, 0);
-    seed_pool(&mut rig, hold, "propellant", empty_burn - 1, LotId(970));
+    seed_pool(&mut rig, hold, "propellant", empty_burn - 5, LotId(970));
     seed_pool(&mut rig, hold, "provisions", 100, LotId(971));
     let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
     let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
     assert!(tank < burn, "short: {tank} < {burn}");
     let _ = order(&mut rig, pilot, "depart stickney");
-    // B-575: the plan names the throttle that would do, for the passage and under the order.
+    // B-575: the plan names the fuel that would do, for the passage and under the order.
     let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
     let named: Vec<&str> = plan
         .lines()
-        .filter(|l| l.contains("Throttle: with the tank and locker as they stand, throttle="))
+        .filter(|l| l.contains(&format!("Arrival: fuel={tank} fits what is aboard: ")))
         .collect();
     let [passage, under_the_order] = named[..] else {
-        panic!("two Throttle: lines: {plan}");
+        panic!("two Arrival: lines: {plan}");
     };
     assert_eq!(under_the_order, format!("    {passage}"), "{plan}");
     disconnect(&mut rig.tw, pilot);
@@ -3078,7 +3079,11 @@ fn ic11_a_depart_short_of_fuel_holds_and_burns_nothing() {
         &TANK_SHORT
             .replace("{port}", "Stickney Yards")
             .replace("{burn}", &burn.to_string())
-            .replace("{tank}", &tank.to_string()),
+            .replace("{tank}", &tank.to_string())
+            .replace(
+                " Nothing",
+                &format!(" Buy {} t of reaction mass. Nothing", burn - tank),
+            ),
     );
     let log = log_texts(&rig.tw, hull);
     assert_eq!(log, vec![waits.clone()]);
@@ -3117,7 +3122,7 @@ fn b575_a_slower_departure_goes_in_the_place_of_the_one_that_waits() {
     board(&mut rig, pilot, "Salt Moth");
     let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
     let (burn, _) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
-    seed_pool(&mut rig, hold, "propellant", burn - 1, LotId(970));
+    seed_pool(&mut rig, hold, "propellant", burn - 5, LotId(970));
     seed_pool(&mut rig, hold, "provisions", 100, LotId(971));
     let _ = order(&mut rig, pilot, "depart stickney");
     let _ = order(&mut rig, pilot, "sell metals all");
@@ -3185,6 +3190,9 @@ fn ic11_a_depart_with_no_route_holds_until_edited() {
 // ---------------------------------------------------------------------------
 // 5. The clamp, the reserve and fill (lenses 4–7)
 // ---------------------------------------------------------------------------
+
+#[path = "orders_coast.rs"]
+mod coast;
 
 /// The Dray's compartments, read from the hold's pools as the planning core reads
 /// them.
@@ -4039,7 +4047,7 @@ fn ic11_the_plan_dry_runs_the_queue() {
         listing_of(&rig.tw, "stickney_port", "kasei", "structural_alloys"),
     );
     let a0 = pilot_available(&rig.tw, pilot);
-    let fill_t = 41 - tank;
+    let fill_t = 35 - tank;
     let fill_d = 4 - locker;
     let k = (a0
         - i64::try_from(fill_t).expect("t") * fuel
@@ -4081,7 +4089,7 @@ fn ic11_the_plan_dry_runs_the_queue() {
     for want in [
         "The sailing plan from order 1, as it stands now:".to_owned(),
         format!(
-            "  Order 1, buy reaction mass, fill: {fill_t} t, tank 41/80, for the 93 t your orders can load."
+            "  Order 1, buy reaction mass, fill: {fill_t} t, tank 35/80, for the 93 t your orders can load."
         ),
         format!(
             "  Order 2, buy voyage provisions, fill: {fill_d} crew-days, locker 4/120, for the 93 t your orders can load."
@@ -4123,22 +4131,18 @@ fn ic11_the_plan_dry_runs_the_queue() {
     let k_t = u64::try_from(k).expect("tonnes");
     let payload = 38 * mass("industrial_parts")
         + k_t * mass("structural_alloys")
-        + 41 * mass("propellant")
+        + 35 * mass("propellant")
         + 4 * mass("provisions")
         + allowance;
+    // What the `fill` bought is the least that is as soon (doc 54 unit DP.2), so she coasts a little.
     let planner = lane_planner(0, "stickney_port", "ceres");
-    let plan = planner(payload, 1, ic_now(&rig.tw)).expect("the return plans");
-    assert!(
-        plan.burn_t <= 41 && u64::from(plan.crew_days) <= 4,
-        "{plan:?}"
-    );
+    let thrust = planner(payload, 1, ic_now(&rig.tw)).expect("the return plans");
+    assert!(thrust.burn_t > 35, "{thrust:?}");
     let tenths = (payload + 50) / 100;
     let depart = format!(
-        "  Order 5, depart for Ceres Freeport: payload {}.{} t, burn {} t, {} crew-days.",
+        "  Order 5, depart for Ceres Freeport: payload {}.{} t, burn 34 t, 4 crew-days.",
         tenths / 10,
         tenths % 10,
-        plan.burn_t,
-        plan.crew_days
     );
     assert!(
         lines.iter().any(|l| *l == depart),
@@ -4384,8 +4388,12 @@ fn ic11_the_status_line_names_the_departure_hour() {
     let planner = lane_planner(0, "ceres_port", "stickney");
     let due_ic = rig.tw.world().world_timeline().current().ic_at(at);
     let targets = targets_for(&live, &BTreeMap::new(), &planner, due_ic);
+    // Where fuel is still to be bought it is no more than makes her sooner (doc 54 unit DP.2).
+    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
+    let (burn, _) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
+    assert!(burn < targets.tank, "{burn}: {plan}");
     let ask = |good: &str| lowest_ask(&rig, "ceres_port", &cid(good)).expect("an ask");
-    let reserve = i64::try_from(targets.tank - tank0).expect("t") * ask("propellant")
+    let reserve = i64::try_from(burn - tank0).expect("t") * ask("propellant")
         + i64::try_from(targets.locker - locker0).expect("d") * ask("provisions");
     assert!(reserve > 0, "an empty tank and locker need filling");
     let a0 = pilot_available(&rig.tw, pilot);

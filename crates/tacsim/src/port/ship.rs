@@ -887,18 +887,27 @@ fn with_readings<T>(
     view: &HullView<'_>,
     render: impl FnOnce(&GoodsTable, &[Reading]) -> Result<T, String>,
 ) -> Result<T, String> {
-    let goods = ctx
-        .world()
-        .module_state::<TacsimStore>()
-        .and_then(TacsimStore::goods)
-        .ok_or_else(|| "the goods table is not loaded".to_owned())?;
-    let vault = hold_vault(ctx.world(), view);
+    let goods = goods_of(ctx.world())?;
     // Doc 48e (48c #6): the hold shows what it holds, a divisible good's lots too.
     let read = |endpoint: EndpointRef, good: &CanonicalId| {
         crate::port_tick::read_held(ctx, endpoint, good)
     };
-    let readings = readings_with(goods, compartments(view), vault, &read)?;
-    render(goods, &readings)
+    render(goods, &readings_by(ctx.world(), view, &read)?)
+}
+
+fn goods_of(w: &World) -> Result<&GoodsTable, String> {
+    w.module_state::<TacsimStore>()
+        .and_then(TacsimStore::goods)
+        .ok_or_else(|| "the goods table is not loaded".to_owned())
+}
+
+/// [`readings_of`] by any reader of a pool.
+pub(crate) fn readings_by(
+    w: &World,
+    view: &HullView<'_>,
+    read: &dyn Fn(EndpointRef, &CanonicalId) -> Result<u64, PoolReadError>,
+) -> Result<Vec<Reading>, String> {
+    readings_with(goods_of(w)?, compartments(view), hold_vault(w, view), read)
 }
 
 /// **The hull's compartment readings** (doc 18 cut IC9: `+ship/plan` reads the same reading the
@@ -921,7 +930,10 @@ fn status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         let Some(view) = hull_view(ctx.w, charter.hull) else {
             return Err(no_charter(ctx.w, actor));
         };
-        let first = ship_line(ctx.w, &view);
+        let mut first = ship_line(ctx.w, &view);
+        if let Some(phase) = crate::port::voyage::phase_text(ctx.w, view.hull()) {
+            first = format!("{first} {phase}");
+        }
         let hold = match with_readings(ctx, &view, |goods, readings| {
             gauges::ship_hold_line(goods, readings).map_err(|e| e.to_string())
         }) {
@@ -2133,6 +2145,9 @@ pub(crate) fn simulator_lobby_json(
     }))
 }
 
+/// The most sales of one hold that `stowage` lists: more than a hold sells in one run.
+const MAX_SALES_LISTED: usize = 64;
+
 struct StowageItemCtx<'a, 'c> {
     ctx: &'a HookReadContext<'c>,
     w: &'a World,
@@ -2343,8 +2358,14 @@ pub(crate) fn hull_stowage_json(
     }
     let charter_locked =
         vault.is_some_and(|v| crate::port::proceeds::is_chartered_hold(w, EndpointRef(v)));
+    let sales: Vec<_> = vault
+        .into_iter()
+        .flat_map(|hold| mush_market::sales_out_of(w, actor, EndpointRef(hold), MAX_SALES_LISTED))
+        .map(|(id, net)| serde_json::json!({ "id": id.0, "net_minor": net.minor() }))
+        .collect();
     Some(serde_json::json!({
         "vault_id": vault_id,
+        "sales": sales,
         "charter_locked": charter_locked,
         "stays_aboard": charter_locked.then_some(crate::port::market::MOVE_CHARTER_CARGO),
         "cargo_kg": cargo_kg,

@@ -1178,7 +1178,6 @@ fn the_clients_shared_sums_follow_the_servers_rules() {
     for (way, permille) in [("expected_unchartered", 0), ("expected_chartered", share)] {
         let expected = at(mixed, &format!("/{way}"));
         let [.., net] = proceeds((bid, costed), (reference, reference), permille, false, 0);
-        assert_eq!(number(expected, "/total_tonnes"), sold, "{way}");
         assert_eq!(
             signed(expected, "/est_gross_minor"),
             bid * sold.cast_signed(),

@@ -8,12 +8,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import places from "../fixtures/places.json";
 import { LATENCY_MS, RecordedServer, sample } from "../fixtures/recordedServer";
 import { GATHER_MS, PASSAGE_FEED, WHOLE, type SectionView } from "../stores/portFeeds.svelte";
+import { arrivalWords, LATER_ARRIVALS, savesWords, spanName } from "./arrivals";
 import { leavingWords, voyageOf } from "./departure";
 import { destinationsIn, destinationsOf, leavesFrom, nextPort, passageFor, passageOfView, passageShown, showPassages } from "./passage";
 
 type Row = Record<string, unknown>;
-interface Case { name: string; sample: string; set?: Row; drop?: string[]; says: Row; now_utc?: number; has_hour?: boolean; at_once?: boolean; leaves?: string }
-const { cases } = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/passage.json"), "utf8")) as { cases: Case[] };
+interface Case { name: string; sample: string; set?: Row; drop?: string[]; says: Row; now_utc?: number; has_hour?: boolean; at_once?: boolean; leaves?: string; own_says?: Row; own_leaves?: string }
+interface Choice { name: string; sample: string; set?: Row; now_utc: number; rows: string[]; own_rows: string[]; saves: [number | null, string][] }
+interface Line { line: string; to: string; arrive: string | null; fuel: number | null; has_hour: boolean; filed: boolean }
+const words = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/passage.json"), "utf8")) as {
+  zone_minutes: number; cases: Case[]; choices: Choice[]; voyages: Line[]; later_arrivals: [string, string][]; spans: [string, string][];
+};
+const { cases } = words;
+
+/** The player is at the zone of the file. */
+const inTheirZone = () => vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-words.zone_minutes);
+afterEach(() => void vi.restoreAllMocks());
 
 function sampled(file: string, set: Row = {}, drop: readonly string[] = []): SectionView {
   const frame = sample(`${file}.json`);
@@ -36,6 +46,34 @@ describe("the words of a passage", () => {
 
   it.each(cases.filter((it) => it.leaves !== undefined))("before she leaves: $name", ({ sample: file, set, drop, now_utc, has_hour, at_once, leaves }) => {
     expect(leavingWords(passageOfView(sampled(file, set, drop)), now_utc!, has_hour!, at_once)).toBe(leaves);
+  });
+
+  it.each(cases)("in the player's own time: $name", ({ sample: file, set, drop, says, own_says, now_utc, has_hour, at_once, leaves, own_leaves }) => {
+    inTheirZone();
+    const it = passageOfView(sampled(file, set, drop));
+    expect({ reason: it.reason, advice: it.advice }).toEqual({ reason: says["reason"], advice: says["advice"], ...own_says });
+    if (leaves !== undefined) expect(leavingWords(it, now_utc!, has_hour!, at_once)).toBe(own_leaves ?? leaves);
+  });
+
+  it.each(words.choices)("the arrivals to choose from: $name", ({ sample: file, set, now_utc, rows, own_rows, saves }) => {
+    const it = passageOfView(sampled(file, set));
+    const said = () => it.arrivals.map((row) => arrivalWords(row, now_utc));
+    expect(said()).toEqual(rows);
+    for (const [from, line] of saves) expect(savesWords(it.arrivals, from === null ? it : it.arrivals[from]!)).toBe(line);
+    inTheirZone();
+    expect(said()).toEqual(own_rows);
+  });
+
+  it("names a span, and the arrivals of a voyage whose load nobody knows", () => {
+    expect(LATER_ARRIVALS.map((arrive) => [arrive, spanName(arrive)])).toEqual(words.later_arrivals);
+    for (const [arrive, name] of words.spans) expect(spanName(arrive)).toBe(name);
+  });
+
+  it.each(words.voyages)("asks for what is named: $line", ({ line, to, arrive, fuel, has_hour, filed }) => {
+    const it = voyageOf(line)!;
+    expect(it).toMatchObject({ to, hasHour: has_hour, filed });
+    expect([it.arrive ?? null, it.fuel ?? null]).toEqual([arrive, fuel]);
+    expect(passageShown(it)[2]).toEqual({ to, ...(arrive ? { arrive } : {}), ...(fuel ? { fuel } : {}) });
   });
 
   it("knows the voyage that a line begins", () => {

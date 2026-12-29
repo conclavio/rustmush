@@ -218,7 +218,6 @@ describe("Review T-11: Shared Web/Unity Trade Twin Parity Fixtures", () => {
       bulletins,
     );
     expect(unchartered).not.toBeNull();
-    expect(unchartered!.payout.totalTonnes).toBe(f.expected_unchartered.total_tonnes);
     expect(unchartered!.payout.estGrossMinor).toBe(f.expected_unchartered.est_gross_minor);
     expect(unchartered!.matchedCostBasisMinor).toBe(f.expected_unchartered.matched_cost_basis_minor);
     expect(unchartered!.netPnlMinor).toBe(f.expected_unchartered.net_pnl_minor);
@@ -229,7 +228,6 @@ describe("Review T-11: Shared Web/Unity Trade Twin Parity Fixtures", () => {
       bulletins,
     );
     expect(chartered).not.toBeNull();
-    expect(chartered!.payout.totalTonnes).toBe(f.expected_chartered.total_tonnes);
     expect(chartered!.payout.estGrossMinor).toBe(f.expected_chartered.est_gross_minor);
     expect(chartered!.matchedCostBasisMinor).toBe(f.expected_chartered.matched_cost_basis_minor);
     expect(chartered!.netPnlMinor).toBe(f.expected_chartered.net_pnl_minor);

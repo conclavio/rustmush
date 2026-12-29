@@ -14,8 +14,8 @@
   "ic_rate": 24,
   "most_minor": 100000,
   "most_text": "1000.00cr",
-  "now_ic": 293027,
-  "now_utc": 293027,
+  "now_ic": 293089,
+  "now_utc": 293089,
   "orders": [
     {
       "forecast": {
@@ -72,14 +72,17 @@
       "most_text": null,
       "number": 3,
       "refused_text": null,
-      "summary": "depart for Ceres Freeport at 11:23 UTC today, via Kirkwood Depot",
+      "summary": "depart for Ceres Freeport at 11:24 UTC today, via Kirkwood Depot",
       "typed_text": "depart ceres at=+2h via=kirkwood",
       "what": {
+        "arrive_after_utc_secs": null,
+        "arrive_utc": null,
         "crew_ids": [],
         "daily_utc_secs": null,
         "daily_utc_text": null,
+        "fuel_t": null,
         "kind": "depart",
-        "not_before_utc": 300227,
+        "not_before_utc": 300289,
         "on_fail": "hold",
         "throttle_permille": null,
         "to": {

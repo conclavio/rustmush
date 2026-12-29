@@ -129,6 +129,7 @@
     classifyFlipBurnPhase,
     computeCorridorLightLagSeconds,
     computeFlipBurnCountdown,
+    flightWords,
     estimateDestinationCargoPayout,
     evaluateOrbitalOreHoldReturn,
     formatLightLagText,
@@ -365,6 +366,7 @@
         departureStartedAtMs: app.tacsim.departureStartedAtMs,
         destination: activeVoyage?.destination ?? null,
         progress01: passage01,
+        phases: onPassage ? (activeVoyage?.phases ?? null) : null,
         burning: onPassage || app.tacsim.spaceFire.thrustPermille > 5,
       },
     });
@@ -567,8 +569,18 @@
     app.tacsim.departureStartedAtMs !== null && nowMs - app.tacsim.departureStartedAtMs < 10_500,
   );
   const voyageFlipPhase = $derived(
-    classifyFlipBurnPhase(isDepartingStation, passage01),
+    classifyFlipBurnPhase(isDepartingStation, passage01, onPassage ? activeVoyage?.phases : null),
   );
+  /** What the drive does now, by the plan that she flies. Without one the old words stay. */
+  const flightText = $derived(
+    onPassage && !isDepartingStation ? flightWords(activeVoyage?.phases, voyageProgress01(activeVoyage, nowMs)) : null,
+  );
+  const flightLabel = $derived(flightText ?? voyageFlipPhase.label);
+  /** Where on the bar she begins to brake for the last time. */
+  const turnPct = $derived.by((): number => {
+    const phases = activeVoyage?.phases;
+    return phases && phases.length > 1 ? (phases.at(-2)!.untilIcSecs * 100) / phases.at(-1)!.untilIcSecs : 50;
+  });
   const showsBurn = $derived(onPassage || isDepartingStation);
   const isFinalApproach = $derived(voyageFlipPhase.phase === "approach");
   const showOrbitalCruise3D = $derived(
@@ -598,7 +610,7 @@
       app.tacsim.spaceFire.picket?.hailed === true,
   );
   const liveVoyageFlipCountdown = $derived(
-    onPassage && activeVoyage ? computeFlipBurnCountdown(passage01, secondsToArrival(activeVoyage, nowMs)) : null,
+    onPassage && activeVoyage && flightText === null ? computeFlipBurnCountdown(passage01, secondsToArrival(activeVoyage, nowMs)) : null,
   );
   const liveVoyageProgressPct = $derived(Math.min(100, Math.max(3, Math.round(passage01 * 100))));
   const liveTransitLightLagText = $derived.by(() => {
@@ -4066,7 +4078,7 @@
                   class:approaching={voyageFlipPhase.phase === "approach"}
                   data-phase={voyageFlipPhase.phase}
                 >
-                  {voyageFlipPhase.label}
+                  {flightLabel}
                 </span>
                 <span class="ot-pct">{liveVoyageProgressPct}%</span>
                 {/if}
@@ -4141,7 +4153,7 @@
               {#if showsBurn}
               <div
                 class="ot-progress-track"
-                aria-label="transit flip-and-burn progress ({voyageFlipPhase.label}, {liveVoyageProgressPct}%)"
+                aria-label="transit flip-and-burn progress ({flightLabel}, {liveVoyageProgressPct}%)"
               >
                 <div
                   class="ot-progress-fill"
@@ -4152,9 +4164,10 @@
                 ></div>
                 <span
                   class="ot-flip-marker"
-                  class:passed={liveVoyageProgressPct >= 50}
-                  title="50% Midpoint Flip Turnover (180° braking burn)"
-                  aria-label="50% flip turnover midpoint"
+                  class:passed={liveVoyageProgressPct >= turnPct}
+                  style="left: {turnPct}%;"
+                  title="Here she begins to brake"
+                  aria-label="where she begins to brake"
                 ></span>
               </div>
               {/if}

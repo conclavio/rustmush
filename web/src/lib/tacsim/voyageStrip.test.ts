@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { combatRow } from "./combatRow.fixture";
 import { RecordedServer } from "../fixtures/recordedServer";
-import { decodePortTradeFeed, emptyPortTradeSnapshot } from "./trade";
+import { classifyFlipBurnPhase, decodePortTradeFeed, emptyPortTradeSnapshot, flightPhases, flightWords } from "./trade";
 import { voyageLine, voyageProgress01 } from "./voyageStrip";
 
 interface Case {
@@ -182,5 +182,40 @@ describe("a voyage without a line of text", () => {
     const text = "Salt Moth docks at Stickney Yards.";
     server.deliver("sys", [{ text, tag: "tacsim" }]);
     expect(line()).toBe(before);
+  });
+});
+
+describe("the parts of a passage (doc 54 unit DP.2)", () => {
+  interface Flight { name: string; progress_permille: number; phases: [string, number][] | null; words: string | null; drive: boolean }
+  const { flights } = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/passage.json"), "utf8")) as { flights: Flight[] };
+  const phasesOf = (phases: Flight["phases"]) => flightPhases(phases?.map(([kind, until]) => ({ kind, until_ic_secs: until })));
+
+  it.each(flights)("says what the drive does: $name", ({ progress_permille, phases, words, drive }) => {
+    const at = progress_permille / 1_000;
+    expect(flightWords(phasesOf(phases), at)).toBe(words);
+    expect(classifyFlipBurnPhase(false, at, phasesOf(phases)).plumeScale > 0).toBe(drive);
+  });
+
+  it("come with the voyage of the ship", () => {
+    const phases = [{ kind: "burn", until_ic_secs: 10 }, { kind: "coast", until_ic_secs: 80 }, { kind: "brake", until_ic_secs: 90 }];
+    const ship = { hull_id: "#1", docked: false, berth_state: "under_way", voyage: { status: "under_way", destination: "Ceres Freeport", phases } };
+    const read = (of: object) => decodePortTradeFeed({ enabled: true, ship: { ...ship, ...of } }, new Map(), emptyPortTradeSnapshot(), false).voyage?.phases;
+    expect(read({})).toEqual([{ kind: "burn", untilIcSecs: 10 }, { kind: "coast", untilIcSecs: 80 }, { kind: "brake", untilIcSecs: 90 }]);
+    expect(read({ voyage: { ...ship.voyage, phases: null } })).toBeNull();
+  });
+
+  it("turn her in the last tenth of the coast, and once in each leg", () => {
+    const yaw = (phases: Flight["phases"], at: number) => classifyFlipBurnPhase(false, at, phasesOf(phases)).yawDeg;
+    const coasting: Flight["phases"] = [["burn", 100], ["coast", 900], ["brake", 1_000]];
+    expect([0.05, 0.5, 0.81, 0.86, 0.95].map((at) => yaw(coasting, at))).toEqual([0, 0, 0, 90, 180]);
+    const twoLegs: Flight["phases"] = [["burn", 200], ["brake", 400], ["burn", 700], ["brake", 1_000]];
+    expect([0.1, 0.2, 0.3, 0.5, 0.7, 0.8].map((at) => yaw(twoLegs, at))).toEqual([0, 90, 180, 0, 90, 180]);
+    // A bare passage of one leg turns where it always did.
+    const bare: Flight["phases"] = [["burn", 500], ["brake", 1_000]];
+    for (const at of [0, 0.46, 0.48, 0.5, 0.52, 0.54, 0.89, 0.91, 1]) {
+      const [now, before] = [classifyFlipBurnPhase(false, at, phasesOf(bare)), classifyFlipBurnPhase(false, at)];
+      expect(now.phase, String(at)).toBe(before.phase);
+      expect(now.yawDeg).toBeCloseTo(before.yawDeg, 1);
+    }
   });
 });

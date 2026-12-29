@@ -55,10 +55,10 @@ header spells the mechanism out with `__KEY__` tokens; that is exactly the rule
 the test applies, so the shell and the test cannot disagree about what a
 complete render is.
 
-Two `instance.env` keys are not `__TOKEN__`s, because each decides whether a
-line of the template's commented `[tacsim.minds]` block is rendered live, and a
-token can only fill a line that is already there. `render.sh` reads them itself
-(doc 44 cut MW.1):
+Three `instance.env` keys are not `__TOKEN__`s, because each decides whether a
+commented line of the template is rendered live, and a token can only fill a
+line that is already there. `render.sh` reads them itself (the first two since
+doc 44 cut MW.1):
 
 - `MINDS_LAUNCH` is `on` or `off` (empty is off; anything else refuses the
   render). On, **and with the box's launch document at `<DATA_DIR>/launch.json`**,
@@ -69,8 +69,12 @@ token can only fill a line that is already there. `render.sh` reads them itself
 - `REGISTRY_PULSE_MS`, when it is not empty, renders the header and
   `registry_pulse_ms = <value>` live. dev1 and dev2 set 50, so a Registry
   rating takes minutes; empty is the server's 1,000 (about three hours).
+- `SURFACE_TRIAL_SITE`, when it is not empty, renders
+  `trial_site = "<value>"` live under `[tacsim.surface]`: the lode test
+  (`docs/ops.md`, "The trial at Ahuna Flank"). dev1 sets `ahuna_port`.
+  Anything but a port entry (`a-z`, `0-9`, `_`) refuses the render.
 
-With `MINDS_LAUNCH` off and `REGISTRY_PULSE_MS` empty the render is the plain
+With `MINDS_LAUNCH` off and the other two empty or absent the render is the plain
 substitution above, byte for byte (`scripts/tests/render-launch.sh` holds it
 against the shipped template, and `shipped_configs.rs` applies the same rule).
 See *Named launch and the player market* below for what turns the launch on.

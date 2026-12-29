@@ -188,9 +188,11 @@ namespace TacSim.UI
             bool sheet = CharacterSheet != null && CharacterSheet.IsOpen;
             bool advisor = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry && EconomyPanels.IsProfitAdvisorOpen;
             _boundTradeState?.Charter.Follow(feeds, sheet || advisor,
-                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen);
+                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen,
+                _boundTradeState.KnownCreditsMinor);
             CoopOffer.Follow(feeds);
             QuestJournal?.FollowFeeds(feeds);
+            if (RigProgress != null && RigProgress.FollowField(feeds)) Overlays?.RefreshSurfaceHud();
             RigProgress?.Step();
             BookedPassenger.Follow(feeds);
             // The loops of the other tabs go behind the filed plan too.
@@ -257,6 +259,8 @@ namespace TacSim.UI
         {
             _twice.Disarm();
             OnCommandSubmitted?.Invoke(command);
+            if (_boundTradeState != null && command.StartsWith("+ship/order file ", StringComparison.Ordinal) && PlanDraft.Orders.Exists(order => order.Text.StartsWith("depart ", StringComparison.Ordinal)))
+                _boundTradeState.Passages.ForgetPick();
             _hullsFeed.Refresh();
         }
 
@@ -966,7 +970,9 @@ namespace TacSim.UI
         private int _sailingAwaitRigSlot;
         private int _sailingAwaitUntilHours;
         private int _sailingDepartAtIndex;
-        private int _sailingDepartThrottleIndex;
+        /// <summary>When the departure of the leg builder is to be there: null for the soonest, a span, or an empty text for the hour that is typed.</summary>
+        private string _sailingLegArrive;
+        private InputField _sailingLegHourInput;
         private string _sailingDepartAtCustom = string.Empty;
         private string _sailingDepartUntilCustom = string.Empty;
         /// <summary>The port that was picked for the departure of the leg builder, and nothing for the one of the desk.</summary>
@@ -976,6 +982,9 @@ namespace TacSim.UI
         private string _sailingDepartViaOverride;
         private Button _sailingThrottleBtn;
         private Text _sailingThrottleLbl;
+        private Button _sailingArriveBtn;
+        private Text _sailingArriveLbl;
+        private InputField _sailingHourInput;
         private int _sailingLegGoodIndex;
         private string _sailingLegQtyMode = "count";
         private int _sailingLegClampQty;
@@ -1054,7 +1063,14 @@ namespace TacSim.UI
         public bool IsSailingViaToggleVisible => _sailingViaToggleBtn != null && _sailingViaToggleBtn.gameObject.activeSelf;
         public string SailingViaToggleLabelSnapshot => _sailingViaToggleLbl != null ? _sailingViaToggleLbl.text : string.Empty;
         public void ToggleSailingViaModeForTests() => NextSailingWay();
-        public void TriggerSailingThrottleForTests() => NextSailingThrottle();
+        public bool IsSailingThrottleShown => _sailingThrottleBtn != null && _sailingThrottleBtn.gameObject.activeSelf;
+        public string SailingThrottleLabelSnapshot => _sailingThrottleLbl != null ? _sailingThrottleLbl.text : string.Empty;
+        public void TriggerSailingThrottleForTests() => _sailingThrottleBtn.onClick.Invoke();
+        public void TriggerSailingArrivalForTests() => _sailingArriveBtn.onClick.Invoke();
+        public void TypeSailingHourForTests(string hour) => _sailingHourInput.text = hour;
+        public bool IsSailingArrivalShown => _sailingArriveBtn != null && _sailingArriveBtn.gameObject.activeSelf;
+        public bool IsSailingHourShown => _sailingHourInput != null && _sailingHourInput.gameObject.activeSelf;
+        public string SailingArrivalLabelSnapshot => _sailingArriveLbl != null ? _sailingArriveLbl.text : string.Empty;
         public void TriggerSailingUndockForTests() => _sailingUndockBtn.onClick.Invoke();
         public void TriggerSailingQueueDepartForTests() => _sailingDepartBtn.onClick.Invoke();
         public bool IsSailingUndockShown => _sailingUndockBtn != null && _sailingUndockBtn.gameObject.activeSelf;
@@ -1088,7 +1104,7 @@ namespace TacSim.UI
             string destPort,
             string departAt = "",
             string departUntil = "",
-            int? throttlePermille = null,
+            string arrive = null,
             string via = null)
         {
             _sailingLegAction = "depart";
@@ -1097,8 +1113,9 @@ namespace TacSim.UI
             _sailingDepartAtCustom = (departAt ?? string.Empty).Trim();
             _sailingDepartUntilCustom = (departUntil ?? string.Empty).Trim();
             _sailingDepartViaOverride = via;
-            int tIdx = Array.IndexOf(TacSimEconomyParsers.DepartThrottlePresets, throttlePermille);
-            _sailingDepartThrottleIndex = tIdx >= 0 ? tIdx : 0;
+            bool byTheClock = arrive?.IndexOf(':') > 0;
+            _sailingLegArrive = byTheClock ? string.Empty : arrive;
+            if (byTheClock) _sailingLegHourInput.text = arrive;
             if (_sailingLegQtyInput != null) _sailingLegQtyInput.text = _sailingDepartAtCustom;
             if (_sailingLegLimitInput != null) _sailingLegLimitInput.text = _sailingDepartUntilCustom;
             RefreshSailingLegPreview();
@@ -1137,7 +1154,12 @@ namespace TacSim.UI
         }
         public bool TriggerQueueCustomSailingLegForTests()
         {
-            return !string.IsNullOrEmpty(_sailingLegPreviewCmd) && FileStep(_sailingLegPreviewCmd);
+            string command = _sailingLegPreviewCmd;
+            if (string.IsNullOrEmpty(command) || !FileStep(command)) return false;
+            // The next departure begins with the soonest arrival again. One that waits for its second press keeps its own.
+            if (_sailingLegAction == "depart" && !TacSimSecondPress.Asks(command)) _sailingLegArrive = null;
+            RefreshSailingLegPreview();
+            return true;
         }
         public Color SailingUndockColorSnapshot =>
             _sailingUndockBtn != null && _sailingUndockBtn.GetComponent<Image>() != null
@@ -2264,11 +2286,11 @@ namespace TacSim.UI
                 {
                     float prog = trade.GetVoyageProgress01();
                     int pct = Mathf.RoundToInt(prog * 100f);
-                    string phase = ShipInteriorController.ClassifyTransitBurnPhase(prog);
                     string dest = MushProtocol.EscapeUnityRichText(trade.VoyageDestination ?? "Corridor");
                     string flipCue = trade.FormatFlipBurnCountdown(Time.unscaledTime);
-                    string flipPart = !string.IsNullOrEmpty(flipCue) ? $"Flip @ 50% · {flipCue}" : "Flip @ 50%";
-                    _bridgeHoloReadoutText.text = $"<color=#77EEFF>Bridge Holo · {mag} [Z]</color> · <color=#FFCC55>{phase}</color> ({pct}% → {dest} · {flipPart})";
+                    string phase = trade.VoyageFlight != null ? flipCue : ShipInteriorController.ClassifyTransitBurnPhase(prog);
+                    string flipPart = trade.VoyageFlight != null ? string.Empty : !string.IsNullOrEmpty(flipCue) ? $" · Flip @ 50% · {flipCue}" : " · Flip @ 50%";
+                    _bridgeHoloReadoutText.text = $"<color=#77EEFF>Bridge Holo · {mag} [Z]</color> · <color=#FFCC55>{phase}</color> ({pct}% → {dest}{flipPart})";
                 }
                 else
                 {
@@ -2346,8 +2368,11 @@ namespace TacSim.UI
                 IsHelmPreflightLowFuelWarning = false;
                 float prog01 = trade.GetVoyageProgress01(unscaledTimeS);
                 int pct = Mathf.RoundToInt(prog01 * 100f);
-                SpaceFlightController.ComputeFlipBurnTelemetry(false, prog01, out var burnPhase, out _, out _);
-                string phaseTag = SpaceFlightController.FormatOrbitalBurnPhaseTag(burnPhase);
+                var flight = trade.VoyageFlight;
+                SpaceFlightController.ComputeFlipBurnTelemetry(false, prog01, out var burnPhase, out _, out _, flight);
+                // The words of the plan say what comes next, too.
+                string phaseTag = flight?.Words(prog01) ?? SpaceFlightController.FormatOrbitalBurnPhaseTag(burnPhase);
+                float brakes01 = flight?.LastBrake01 ?? 0.5f;
                 string phaseHex = burnPhase == OrbitalBurnPhase.FlipTurnover
                         ? "#FFCC44"
                         : burnPhase == OrbitalBurnPhase.BrakingBurn
@@ -2357,7 +2382,7 @@ namespace TacSim.UI
                                 : "#66DDFF";
                 if (_helmPrimarySummaryText != null)
                 {
-                    string flipCountdown = onPassage && burnPhase == OrbitalBurnPhase.AccelBurn
+                    string flipCountdown = onPassage && flight == null && burnPhase == OrbitalBurnPhase.AccelBurn
                         ? trade.FormatFlipBurnCountdown(unscaledTimeS)
                         : string.Empty;
                     string flipNote = !string.IsNullOrEmpty(flipCountdown)
@@ -2396,11 +2421,18 @@ namespace TacSim.UI
                 }
                 if (_helmTransitFlipMarkerImg != null)
                 {
-                    _helmTransitFlipMarkerImg.color = prog01 >= 0.5f
+                    _helmTransitFlipMarkerImg.rectTransform.anchorMin = new Vector2(brakes01 - 0.005f, 0f);
+                    _helmTransitFlipMarkerImg.rectTransform.anchorMax = new Vector2(brakes01 + 0.005f, 1f);
+                    // Late on the bar the label has its room before the mark.
+                    bool late = brakes01 > 0.6f;
+                    _helmTransitFlipLabel.alignment = late ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
+                    SetRect(_helmTransitFlipLabel.rectTransform, new Vector2(late ? 0f : brakes01 + 0.005f, 0f), new Vector2(late ? brakes01 - 0.005f : 1f, 1f),
+                        new Vector2(late ? 0f : 4f, 0f), new Vector2(late ? -4f : 0f, 0f));
+                    _helmTransitFlipMarkerImg.color = prog01 >= brakes01
                         ? new Color(1f, 1f, 1f, 0.92f)
                         : new Color(1f, 0.84f, 0.22f, 0.92f);
                     // Ahead of the ship only: behind her the bar is filled under the words.
-                    _helmTransitFlipLabel.gameObject.SetActive(prog01 < 0.5f);
+                    _helmTransitFlipLabel.gameObject.SetActive(prog01 < (late ? 0.4f : brakes01));
                 }
                 if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(false);
                 if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(false);
@@ -2979,8 +3011,19 @@ namespace TacSim.UI
             _sailingViaToggleBtn.gameObject.SetActive(false);
             CreateButton(row2.transform, "+ Sell Volatiles (all)", new Color(0.46f, 0.34f, 0.14f), () => FileStep("+ship/order sell volatiles all"));
             CreateButton(row2.transform, "+ Sell Alloys (all)", new Color(0.46f, 0.34f, 0.14f), () => FileStep("+ship/order sell structural_alloys all"));
-            _sailingThrottleBtn = CreateButton(row2.transform, "Throttle 1000", new Color(0.16f, 0.36f, 0.52f), () => NextSailingThrottle());
+            _sailingThrottleBtn = CreateButton(row2.transform, "Full Throttle", new Color(0.16f, 0.36f, 0.52f), () => NextSailingThrottle());
             _sailingThrottleLbl = _sailingThrottleBtn.GetComponentInChildren<Text>();
+            _sailingThrottleBtn.gameObject.SetActive(false);
+            _sailingArriveBtn = CreateButton(row2.transform, "Arrive: Soonest", new Color(0.16f, 0.36f, 0.52f), () => NextSailingArrival());
+            _sailingArriveLbl = _sailingArriveBtn.GetComponentInChildren<Text>();
+            _sailingHourInput = CreateInputField(row2.transform, "07:10, your time", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _sailingHourInput.onValueChanged.AddListener(_ =>
+            {
+                if (_boundTradeState == null || !IsHour(_boundTradeState.Passages.Arrive)) return;
+                _boundTradeState.Passages.Arrive = TypedHour(_sailingHourInput);
+                RefreshSailingOutputBox();
+            });
+            _sailingHourInput.gameObject.SetActive(false);
             _sailingDepartBtn = CreateButton(row2.transform, "File Sailing Plan", new Color(0.16f, 0.50f, 0.42f), () =>
             {
                 if (SailTo == null || IsSailingPlanBlocked(out _)) return;
@@ -3078,6 +3121,7 @@ namespace TacSim.UI
                 if (ports.Count == 0) return;
                 string now = LegDest;
                 _sailingLegDest = ports[(ports.FindIndex(port => port.Venue == now) + 1) % ports.Count].Venue;
+                _sailingLegArrive = null;
                 RefreshSailingLegPreview();
             });
             _sailingLegDestBtnLbl = _sailingLegDestBtn.GetComponentInChildren<Text>();
@@ -3098,7 +3142,7 @@ namespace TacSim.UI
                 }
                 else if (_sailingLegAction == "depart")
                 {
-                    _sailingDepartThrottleIndex = (_sailingDepartThrottleIndex + 1) % TacSimEconomyParsers.DepartThrottlePresets.Length;
+                    _sailingLegArrive = NextArrival(TacSimArrival.Later, _sailingLegArrive);
                 }
                 else
                 {
@@ -3117,6 +3161,9 @@ namespace TacSim.UI
             _sailingLegQtyInput.onValueChanged.AddListener(_ => RefreshSailingLegPreview());
             _sailingLegLimitInput = CreateInputField(row3.transform, "Max/Min cr", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             _sailingLegLimitInput.onValueChanged.AddListener(_ => RefreshSailingLegPreview());
+            _sailingLegHourInput = CreateInputField(row3.transform, "07:10, your time", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _sailingLegHourInput.onValueChanged.AddListener(_ => RefreshSailingLegPreview());
+            _sailingLegHourInput.gameObject.SetActive(false);
             _sailingLegQueueBtn = CreateButton(row3.transform, "+ Queue Leg", new Color(0.14f, 0.54f, 0.38f), () => TriggerQueueCustomSailingLegForTests());
             _sailingLegQueueBtnLbl = _sailingLegQueueBtn.GetComponentInChildren<Text>();
             CreateButton(row3.transform, "Sched Depart", new Color(0.16f, 0.42f, 0.48f), () =>
@@ -7423,15 +7470,69 @@ namespace TacSim.UI
             RefreshSailingOutputBox();
         }
 
-        /// <summary>One press asks for one passage. The throttle that is enough for what is aboard comes first, when the server names one.</summary>
+        /// <summary>An hour of the clock, or an empty text for one that is not typed yet. The other arrivals are spans, and null is the soonest.</summary>
+        private static bool IsHour(string arrive) => arrive != null && !arrive.StartsWith("+", StringComparison.Ordinal);
+
+        private static string TypedHour(InputField input) => TacSimOwnTime.TypedAsUtc(input.text, TacSimOwnTime.Now) ?? string.Empty;
+
+        /// <summary>After the soonest come <paramref name="later"/>, then an hour that is typed, and then the soonest again.</summary>
+        private static string NextArrival(IReadOnlyList<string> later, string now)
+        {
+            if (IsHour(now)) return null;
+            int next = now == null ? 0 : later.ToList().IndexOf(now) + 1;
+            return next < later.Count ? later[next] : string.Empty;
+        }
+
+        /// <summary>The arrivals of the voyage on the desk. They stand while the figures for another one of them are asked for.</summary>
+        private List<TacSimArrival> _sailingArrivals = new List<TacSimArrival>();
+        private string _sailingArrivalsOf;
+
+        /// <summary>
+        /// For a mining site whose leg home does not fit: the throttle that the server names, and then full thrust again. Any other
+        /// throttle is typed.
+        /// </summary>
         private void NextSailingThrottle()
         {
             if (_boundTradeState == null) return;
-            var passages = _boundTradeState.Passages;
-            var presets = TacSimEconomyParsers.DepartThrottlePresets;
-            int at = Array.IndexOf(presets, passages.Throttle);
-            passages.Throttle = SailPassage.ThrottleThatFits ?? presets[(at + 1) % presets.Length];
+            _boundTradeState.Passages.Throttle = SailPassage.ThrottleThatFits ?? 1000;
             RefreshSailingOutputBox();
+        }
+
+        /// <summary>One press asks for one passage.</summary>
+        private void NextSailingArrival()
+        {
+            if (_boundTradeState == null) return;
+            var passages = _boundTradeState.Passages;
+            passages.Arrive = NextArrival(_sailingArrivals.Where(row => row.Arrive != null).Select(row => row.Arrive).ToList(), passages.Arrive);
+            if (IsHour(passages.Arrive)) passages.Arrive = TypedHour(_sailingHourInput);
+            RefreshSailingOutputBox();
+        }
+
+        /// <summary>
+        /// The arrivals to choose from, each with its fuel, its stores and its hour, and what a later one saves. Nothing when there is
+        /// one alone, and then the soonest is the one. Plain text.
+        /// </summary>
+        private string DrawSailingArrivals(TacSimPassage passage)
+        {
+            var passages = _boundTradeState.Passages;
+            string voyage = $"{SailTo} {SailVia}";
+            if (passage.Tag != "[UNKNOWN]" || _sailingArrivalsOf != voyage) (_sailingArrivals, _sailingArrivalsOf) = (passage.Arrivals, voyage);
+            bool any = _sailingArrivals.Count > 1 && !_boundTradeState.HasPassage;
+            if (_sailingArrivals.Count == 1) passages.Arrive = null;
+            string arrive = passages.Arrive;
+            bool byTheClock = any && IsHour(arrive);
+            _sailingArriveBtn.gameObject.SetActive(any);
+            _sailingHourInput.gameObject.SetActive(byTheClock);
+            _sailingArriveLbl.text = $"Arrive: {(byTheClock ? "At an hour" : TacSimArrival.SpanName(arrive))}";
+            if (!any) return string.Empty;
+            long now = TacSimOwnTime.Now;
+            var lines = _sailingArrivals.Select(row => $"{(row.Arrive == arrive ? "* " : "   ")}{row.Words(now)}").ToList();
+            string typed = _sailingHourInput.text.Trim();
+            if (byTheClock) lines.Add(arrive.Length > 0 ? $"* At {typed} {(typed == arrive ? "UTC" : $"({arrive} UTC)")}" : "* At an hour: type it in your own time, such as 07:10. Until then she is there as soon as she can be.");
+            var picked = _sailingArrivals.Find(row => row.Arrive == arrive);
+            string saves = TacSimArrival.SavesWords(_sailingArrivals, picked?.IcSecs ?? passage.IcSecs, picked?.BurnT ?? passage.BurnT);
+            if (saves.Length > 0) lines.Add(saves);
+            return string.Join("\n", lines);
         }
 
         /// <summary>The button says itself that it waits for its second press: its question stands at the foot of the screen.</summary>
@@ -9576,7 +9677,7 @@ namespace TacSim.UI
                             ? $" @ {profitPlan.RemoteUnitBidMinor / 100.0:0}cr bid"
                             : string.Empty;
                         _exchangeProfitLoadText.text =
-                            $"<color=#55EE99><b>{badge}</b></color> <b>{profitPlan.Quantity} {MushProtocol.EscapeUnityRichText(itemShort)}</b> → {MushProtocol.EscapeUnityRichText(profitPlan.DestinationLabel)}{bidNote}  <color=#FFEE88>(Est. +{estProfitCr}cr profit{reserveNote})</color>";
+                            $"<color=#55EE99><b>{badge}</b></color> <b>{profitPlan.Quantity} {MushProtocol.EscapeUnityRichText(itemShort)}</b> → {MushProtocol.EscapeUnityRichText(profitPlan.DestinationLabel)}{bidNote}  <color=#FFEE88>(Est. +{estProfitCr}cr over cost, before fuel{reserveNote})</color>";
                     }
                     if (_exchangeProfitPlotBtnLbl != null)
                     {
@@ -9652,7 +9753,6 @@ namespace TacSim.UI
                 if (listings[i].IsWantedBid) bidListingCount++;
                 else askListingCount++;
             }
-            _boundTradeState.ReadPassagesOfRuns(_exchangeListingFilter == ExchangeListingFilter.Spreads);
             var allBulletinSpreads = _boundTradeState.ComputeBulletinSpreadMatrix(
                 searchQuery: null,
                 onlyFromCurrentPort: false,
@@ -9709,11 +9809,11 @@ namespace TacSim.UI
                     long backCr = (long)Math.Round(lp.BackProfitMinor / 100.0);
                     long totalCr = (long)Math.Round(lp.CombinedProfitMinor / 100.0);
                     BulletinRoundTripSummarySnapshot =
-                        $"ROUND-TRIP LOOP: {lp.PortAName} -> {lp.PortBName} -> {lp.PortAName} | Out {lp.OutQty}t {lp.OutGoodLabel} (+{outCr}cr) · Back {lp.BackQty}t {lp.BackGoodLabel} (+{backCr}cr) · Total +{totalCr}cr";
+                        $"ROUND-TRIP LOOP: {lp.PortAName} -> {lp.PortBName} -> {lp.PortAName} | Out {lp.OutQty}t {lp.OutGoodLabel} (+{outCr}cr) · Back {lp.BackQty}t {lp.BackGoodLabel} (+{backCr}cr) · Total +{totalCr}cr, before fuel";
                     if (_bulletinRoundTripText != null)
                     {
                         _bulletinRoundTripText.text =
-                            $"<color=#FFDD55><b>[ROUND-TRIP LOOP]</b></color> <b>{MushProtocol.EscapeUnityRichText(lp.PortAName)} → {MushProtocol.EscapeUnityRichText(lp.PortBName)} → {MushProtocol.EscapeUnityRichText(lp.PortAName)}</b> · Out {lp.OutQty}t {MushProtocol.EscapeUnityRichText(lp.OutGoodLabel)} (+{outCr}cr) · Back {lp.BackQty}t {MushProtocol.EscapeUnityRichText(lp.BackGoodLabel)} (+{backCr}cr) · <color=#66FFAA><b>Total +{totalCr}cr</b></color>";
+                            $"<color=#FFDD55><b>[ROUND-TRIP LOOP]</b></color> <b>{MushProtocol.EscapeUnityRichText(lp.PortAName)} → {MushProtocol.EscapeUnityRichText(lp.PortBName)} → {MushProtocol.EscapeUnityRichText(lp.PortAName)}</b> · Out {lp.OutQty}t {MushProtocol.EscapeUnityRichText(lp.OutGoodLabel)} (+{outCr}cr) · Back {lp.BackQty}t {MushProtocol.EscapeUnityRichText(lp.BackGoodLabel)} (+{backCr}cr) · <color=#66FFAA><b>Total +{totalCr}cr</b></color>, before fuel";
                     }
                     if (_bulletinRoundTripBtn != null)
                     {
@@ -9725,7 +9825,7 @@ namespace TacSim.UI
                                 ? planBlockedLabel
                                 : (!lp.StartsAtCurrentPort
                                     ? $"STARTS AT {lp.PortAName.ToUpperInvariant()}"
-                                    : $"QUEUE ROUND-TRIP (+{totalCr}cr)");
+                                    : $"QUEUE ROUND-TRIP (+{totalCr}cr, before fuel)");
                         }
                         if (_bulletinRoundTripBtnBg != null)
                         {
@@ -9745,7 +9845,7 @@ namespace TacSim.UI
                 {
                     var sp = visibleSpreads[i];
                     var slot = GetOrCreatePooledSpreadCard(i);
-                    slot.Root.name = $"Spread_{sp.GoodSlug}";
+                    slot.Root.name = $"Spread_{sp.GoodSlug}_{sp.BuyPortId}_{sp.SellPortId}";
                     slot.Background.color = sp.IsBuyAtCurrentPort
                         ? new Color(0.06f, 0.22f, 0.17f, 0.96f)
                         : new Color(0.05f, 0.13f, 0.20f, 0.95f);
@@ -9758,10 +9858,10 @@ namespace TacSim.UI
                     string hereBadge = sp.IsBuyAtCurrentPort ? "<color=#55EE99><b>[BUY HERE]</b></color> " : string.Empty;
                     string titleLine = $"{hereBadge}<b>{MushProtocol.EscapeUnityRichText(sp.GoodLabel.ToUpperInvariant())}</b>  <color=#66EEAA>+{sp.UnitSpreadMinor / 100.0:0}cr/t (+{sp.RoiPercent:0}%)</color>";
                     string holdPart = sp.HoldLoadQty > 0
-                        ? $"  |  <color=#FFEE88>Hold {sp.HoldLoadQty}t → Est. +{sp.EstLoadProfitMinor / 100.0:0}cr</color>"
+                        ? $"  |  <color=#FFEE88>Hold {sp.HoldLoadQty}t → Est. +{sp.EstLoadProfitMinor / 100.0:0}cr, before fuel</color>"
                         : $"  |  <color=#99B8CC>Book {sp.BookDepthQty}t</color>";
                     string netPart = sp.RouteDays > 0.0
-                        ? $"  |  ~{sp.RouteDays:0.0}d (-{sp.EstTripCostMinor / 100.0:0}cr fuel/stores) → Net {(sp.EstNetLoadProfitMinor >= 0 ? "+" : string.Empty)}{sp.EstNetLoadProfitMinor / 100.0:0}cr ({(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100.0:0}cr/d)"
+                        ? $"  |  ~{sp.RouteDays:0.0}d (-{sp.EstTripCostMinor / 100.0:0}cr fuel/stores with a full hold) → Net {(sp.EstNetLoadProfitMinor >= 0 ? "+" : string.Empty)}{sp.EstNetLoadProfitMinor / 100.0:0}cr ({(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100.0:0}cr/d)"
                         : string.Empty;
                     string refinePart = !string.IsNullOrEmpty(sp.RefinedProductLabel) && sp.RefinedExtraPerInputMinor > 0L
                         ? $"  |  Refine → {MushProtocol.EscapeUnityRichText(sp.RefinedProductLabel)} (+{sp.RefinedExtraPerInputMinor / 100.0:0}cr/t {TacSimTradeAndShipState.BeforeWorksFee})"
@@ -10025,7 +10125,7 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(marginHint))
                         askGuidance += $"  <color=#66EEAA>{MushProtocol.EscapeUnityRichText(marginHint)}</color>";
                     if (buyQty > 1 && _boundTradeState.TryComputeAskResaleProfit(venueForHint, row, buyQty, out long projProfitMinor, out _) && projProfitMinor > 0)
-                        askGuidance += $"  <color=#66EEAA>[Est. +{projProfitMinor / 100.0:0}cr total]</color>";
+                        askGuidance += $"  <color=#66EEAA>[Est. +{projProfitMinor / 100.0:0}cr total, before fuel]</color>";
                     if (room.HasValue)
                     {
                         askGuidance += buyQty > room
@@ -10191,7 +10291,9 @@ namespace TacSim.UI
             _sailingAwaitRigSlot = 0;
             _sailingAwaitUntilHours = 0;
             _sailingDepartAtIndex = 0;
-            _sailingDepartThrottleIndex = 0;
+            _sailingLegArrive = null;
+            if (_sailingLegHourInput != null) _sailingLegHourInput.text = string.Empty;
+            if (_sailingHourInput != null) _sailingHourInput.text = string.Empty;
             _sailingDepartAtCustom = string.Empty;
             _sailingDepartUntilCustom = string.Empty;
             _sailingLegDest = string.Empty;
@@ -10219,6 +10321,7 @@ namespace TacSim.UI
         private void DrawSailingLeg()
         {
             if (_sailingLegDestBtn != null) _sailingLegDestBtn.gameObject.SetActive(_sailingLegAction == "depart");
+            if (_sailingLegHourInput != null) _sailingLegHourInput.gameObject.SetActive(_sailingLegAction == "depart" && IsHour(_sailingLegArrive));
             if (_sailingLegAction == "depart")
             {
                 string destPort = LegDest;
@@ -10230,29 +10333,36 @@ namespace TacSim.UI
                 string untilTok = _sailingLegLimitInput != null && !string.IsNullOrWhiteSpace(_sailingLegLimitInput.text)
                     ? _sailingLegLimitInput.text.Trim()
                     : _sailingDepartUntilCustom;
-                int th = TacSimEconomyParsers.DepartThrottlePresets[Mathf.Clamp(_sailingDepartThrottleIndex, 0, TacSimEconomyParsers.DepartThrottlePresets.Length - 1)];
+                // Nobody knows the load of a later leg, so its arrivals have no figures.
+                string arrive = IsHour(_sailingLegArrive) ? TypedHour(_sailingLegHourInput) : _sailingLegArrive;
                 string way = _sailingDepartViaOverride ?? (destPort == SailTo ? SailVia : null);
                 if (_sailingLegActionBtnLbl != null)
                     _sailingLegActionBtnLbl.text = "LEG: DEPART";
                 if (_sailingLegGoodBtnLbl != null)
                     _sailingLegGoodBtnLbl.text = string.IsNullOrEmpty(atTok) ? "At: Now" : $"At: {atTok}";
                 if (_sailingLegQtyModeBtnLbl != null)
-                    _sailingLegQtyModeBtnLbl.text = $"Thr: {th / 10}%";
-                _sailingLegPreviewCmd = TacSimEconomyParsers.FormatSailingOrderLegCommand(
+                    _sailingLegQtyModeBtnLbl.text = $"There: {(IsHour(_sailingLegArrive) ? "At an hour" : TacSimArrival.SpanName(_sailingLegArrive))}";
+                bool wantsHour = arrive?.Length == 0;
+                _sailingLegPreviewCmd = wantsHour ? string.Empty : TacSimEconomyParsers.FormatSailingOrderLegCommand(
                     "depart",
                     destPortId: destPort,
                     via: way,
-                    departAt: atTok,
+                    departAt: TacSimOwnTime.TokenAsUtc(atTok, TacSimOwnTime.Now),
                     departUntil: untilTok,
-                    throttlePermille: th);
+                    arrive: arrive);
                 _sailingLegClampQty = 0;
                 if (_sailingLegPreviewStrip != null && _sailingLegPreviewLabel != null)
                 {
                     bool invalid = string.IsNullOrEmpty(_sailingLegPreviewCmd);
                     string departTag = invalid ? "<color=#FF7766><b>[INVALID SCHEDULE]</b></color>" : "<color=#55EECC><b>[SCHEDULED DEPART]</b></color>";
-                    _sailingLegPreviewLabel.text = invalid
-                        ? $"{departTag} Check at= (now|HH:MM|daily HH:MM|+Nh|+Nm) and until= (+Nh|+Nm <= 24h)"
-                        : $"{departTag} {MushProtocol.EscapeUnityRichText(_sailingLegPreviewCmd)}";
+                    // The order has its hours in UTC, and the player typed them in their own time.
+                    string hours = string.Join(", ", new[] { ("leaves at", atTok), ("there by", IsHour(_sailingLegArrive) ? _sailingLegHourInput.text.Trim() : string.Empty) }
+                        .Where(hour => hour.Item2.IndexOf(':') > 0).Select(hour => $"{hour.Item1} {hour.Item2}"));
+                    _sailingLegPreviewLabel.text = wantsHour
+                        ? $"{departTag} Type the hour of the arrival in your own time, such as 07:10"
+                        : invalid
+                        ? $"{departTag} Check at= (now|HH:MM|daily HH:MM|+Nh|+Nm) and until= (+Nh|+Nm <= 24h). Hours are in your own time. A daily departure takes no hour of arrival."
+                        : $"{departTag} {MushProtocol.EscapeUnityRichText($"{_sailingLegPreviewCmd}{(hours.Length > 0 ? $" (UTC). In your own time: {hours}" : string.Empty)}")}";
                     SetRect(_sailingLegPreviewLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-12f, -2f));
                     if (_sailingLegPreviewBg != null)
                         _sailingLegPreviewBg.color = invalid ? new Color(0.24f, 0.13f, 0.08f, 0.96f) : new Color(0.05f, 0.16f, 0.22f, 0.96f);
@@ -10373,9 +10483,11 @@ namespace TacSim.UI
                 if (_sailingViaToggleLbl != null)
                     _sailingViaToggleLbl.text = $"Route: {port?.Via.Find(way => way.Id == SailVia).Label ?? "The fastest"}";
             }
+            string arrivals = DrawSailingArrivals(passage);
+            LayOutSailingOutput();
             int throttle = _boundTradeState.Passages.Throttle;
-            if (_sailingThrottleLbl != null)
-                _sailingThrottleLbl.text = passage.ThrottleThatFits is int fits ? $"Throttle {throttle}, take {fits}" : $"Throttle {throttle}";
+            _sailingThrottleBtn.gameObject.SetActive(passage.ThrottleThatFits.HasValue || throttle < 1000);
+            _sailingThrottleLbl.text = passage.ThrottleThatFits is int fits ? $"Throttle {fits}" : $"Full Throttle (now {throttle})";
 
             var sb = new StringBuilder(640);
             bool onVoyage = _boundTradeState.HasPassage;
@@ -10389,8 +10501,12 @@ namespace TacSim.UI
             }
             else
             {
-                if (SailAbout is TacSimPlaceAbout about) sb.Append($"<size=12>{about.Markup}</size>");
+                // The arrivals are what the captain chooses from, so they stand first, and the text of the place last.
+                if (arrivals.Length > 0) sb.AppendLine($"<size=12>{MushProtocol.EscapeUnityRichText(arrivals)}</size>");
+                string about = SailAbout is TacSimPlaceAbout place ? $"<size=12>{place.Markup}</size>" : string.Empty;
+                if (arrivals.Length == 0) sb.Append(about);
                 sb.AppendLine(TacSimQuestJournal.DepartureMarkup(_boundTradeState, destCode, passage));
+                if (arrivals.Length > 0) sb.Append(about);
                 if (passage.DutyText.Length > 0) sb.AppendLine($"Duty about {MushProtocol.EscapeUnityRichText(passage.DutyText)}");
             }
 
@@ -10522,7 +10638,7 @@ namespace TacSim.UI
                 if (!blockedForLoad && _boundTradeState.TryFindBestOutboundArbitrageForPort(destCode, out var emptyArb))
                 {
                     string qtyHint = emptyArb.LoadableQty > 0
-                        ? $", est. +{emptyArb.EstTotalProfitMinor / 100}cr for {emptyArb.LoadableQty}t"
+                        ? $", est. +{emptyArb.EstTotalProfitMinor / 100}cr for {emptyArb.LoadableQty}t, before fuel"
                         : string.Empty;
                     sb.AppendFormat("<color=#66EEAA><b>EMPTY HOLD TIP:</b></color> Load {0} @ {1}cr → Sell {2} @ {3}cr (+{4}cr/t{5}) before departing.\n",
                         MushProtocol.EscapeUnityRichText(emptyArb.ItemLabel),
@@ -10575,7 +10691,7 @@ namespace TacSim.UI
                     {
                         _sailingBackhaulBtnLbl.text = blocked
                             ? blockedLbl
-                            : $"Queue Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero):0}cr)";
+                            : $"Queue Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero):0}cr, before fuel)";
                     }
                 }
             }
@@ -10625,16 +10741,15 @@ namespace TacSim.UI
         private List<string> BackhaulCommands()
         {
             var b = _cachedDestBackhaul;
-            bool needsPreDepart = BackhaulNeedsDeparture;
-            return TacSimEconomyParsers.BuildArbitrageLoopCommands(
+            var commands = TacSimEconomyParsers.BuildArbitrageLoopCommands(
                 b.GoodSlug,
                 b.LoadableQty,
                 b.BuyAskMinor,
                 b.SellPortId,
-                b.SellBidMinor,
-                includeConsumableFill: false,
-                preDepartPortId: needsPreDepart ? b.DestPortId : null,
-                preDepartVia: needsPreDepart ? SailVia : null);
+                b.SellBidMinor);
+            // The departure of the desk, with the arrival, the throttle and the way that are picked there.
+            if (commands.Count > 0 && BackhaulNeedsDeparture) commands.Insert(0, _boundTradeState.Passages.Command("+ship/order depart", b.DestPortId));
+            return commands;
         }
 
         private void RefreshSailingOrderCards()
@@ -10643,15 +10758,12 @@ namespace TacSim.UI
             _hasTopSailingLoop = false;
             if (_sailingTopLoopBtn != null)
             {
-                var spreads = _boundTradeState.ComputeBulletinSpreadMatrix(onlyFromCurrentPort: true);
-                for (int i = 0; i < spreads.Count; i++)
+                var spreads = _boundTradeState.ComputeBulletinSpreadMatrix(onlyFromCurrentPort: true)
+                    .FindAll(run => run.HoldLoadQty > 0 && run.EstLoadProfitMinor > 0 && _boundTradeState.Passages.CanClearFor(run.SellPortId));
+                if (TacSimTradeAndShipState.BestRun(spreads) is TacSimTradeAndShipState.BulletinCommoditySpreadRow top)
                 {
-                    if (spreads[i].HoldLoadQty > 0 && spreads[i].EstLoadProfitMinor > 0 && _boundTradeState.Passages.CanClearFor(spreads[i].SellPortId))
-                    {
-                        _cachedTopSailingLoop = spreads[i];
-                        _hasTopSailingLoop = true;
-                        break;
-                    }
+                    _cachedTopSailingLoop = top;
+                    _hasTopSailingLoop = true;
                 }
                 _sailingTopLoopBtn.gameObject.SetActive(_hasTopSailingLoop);
                 if (_hasTopSailingLoop)
@@ -10662,7 +10774,7 @@ namespace TacSim.UI
                     {
                         _sailingTopLoopBtnLbl.text = blocked
                             ? blockedLbl
-                            : $"Queue Top Loop: {_cachedTopSailingLoop.HoldLoadQty}t {_cachedTopSailingLoop.GoodLabel} -> {_cachedTopSailingLoop.SellPortName} (+{Math.Round(_cachedTopSailingLoop.EstLoadProfitMinor / 100.0):0}cr)";
+                            : $"Queue Top Loop: {_cachedTopSailingLoop.HoldLoadQty}t {_cachedTopSailingLoop.GoodLabel} -> {_cachedTopSailingLoop.SellPortName} (+{Math.Round(_cachedTopSailingLoop.EstLoadProfitMinor / 100.0):0}cr, before fuel)";
                     }
                 }
             }
@@ -10696,9 +10808,9 @@ namespace TacSim.UI
         private void LayOutSailingOutput()
         {
             if (_sailingTextScrollViewportRect == null) return;
-            // Under the text of a place, three lines show: the departure with why she cannot leave, and one more.
-            float answersHeight = SailAbout is TacSimPlaceAbout about
-                ? Math.Max(80f, 14f * (TacSimSocialAndMailModal.LinesOf(about.About, 160) + TacSimSocialAndMailModal.LinesOf(about.Why, 160)) + 48f)
+            // All arrivals show, or the text of the place. Under them three lines: the departure with why she cannot leave, and one more.
+            float answersHeight = _sailingArrivals.Count > 1 && !_boundTradeState.HasPassage ? 14f * (_sailingArrivals.Count + 1) + 48f
+                : SailAbout is TacSimPlaceAbout about ? Math.Max(80f, 14f * (TacSimSocialAndMailModal.LinesOf(about.About, 160) + TacSimSocialAndMailModal.LinesOf(about.Why, 160)) + 48f)
                 : 80f;
             _sailingOutputViewportRect.offsetMax = new Vector2(0f, (IsSailingLegPreviewVisible ? -218f : -182f) + _sailingRowsShift);
             // The window has a fixed size, and the other two are stretched in it.
@@ -10707,7 +10819,8 @@ namespace TacSim.UI
             float height = 8f;
             foreach (RectTransform row in _sailingOrderCardsContent)
                 if (row.gameObject.activeSelf) height += row.sizeDelta.y + 4f;
-            height = Math.Min(height, room - 12f - answersHeight);
+            // One row of the plan with its buttons always shows; what then has no room is a turn of the wheel away.
+            height = Math.Min(height, Math.Max(room - 12f - answersHeight, 50f));
             _sailingOrdersCardsRt.offsetMin = new Vector2(8f, -(height + 6f));
             _sailingTextScrollViewportRect.offsetMax = new Vector2(0f, -(height + 12f));
         }
