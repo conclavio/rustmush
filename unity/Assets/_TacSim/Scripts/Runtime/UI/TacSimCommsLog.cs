@@ -10,7 +10,7 @@ namespace TacSim.UI
     /// <summary>
     /// The lines of the chat window, and the pane that shows them. A new line goes below the others, and the pane follows it
     /// only while the player is at the end. The text stands in blocks: one Text draws some 16,000 characters and no more, a
-    /// page of the help has up to 62,000, and a new line draws only the last block again.
+    /// page of the help has up to 62,000, and a new line measures and draws only the last block again.
     /// </summary>
     internal sealed class TacSimCommsLog
     {
@@ -33,7 +33,17 @@ namespace TacSim.UI
             public int Begins;
         }
 
-        private readonly Func<Transform, Text> _newText;
+        /// <summary>
+        /// A text whose width nobody asks for: the column gives each its own width. A Text remembers one measure, and a
+        /// column that asks for its width and then its height makes it lay out all its words twice, at every new line and
+        /// in every block. Asked only for the height, a block that did not change answers from memory.
+        /// </summary>
+        internal sealed class BlockText : Text
+        {
+            public override float preferredWidth => 0f;
+        }
+
+        private readonly Font _font;
         private readonly ScrollRect _scroll;
         private readonly RectTransform _view;
         private readonly RectTransform _content;
@@ -54,12 +64,12 @@ namespace TacSim.UI
         private float _answerPlace;
 
         /// <param name="newBelow">The button that shows while lines wait below what the player reads.</param>
-        public TacSimCommsLog(ScrollRect scroll, RectTransform content, Func<Transform, Text> newText, Button newBelow)
+        public TacSimCommsLog(ScrollRect scroll, RectTransform content, Font font, Button newBelow)
         {
             _scroll = scroll;
             _view = scroll.viewport;
             _content = content;
-            _newText = newText;
+            _font = font;
             // The text hangs from its lower end, so that a line which the log drops at the top moves nothing.
             content.anchorMin = Vector2.zero;
             content.anchorMax = new Vector2(1f, 0f);
@@ -250,8 +260,14 @@ namespace TacSim.UI
 
         private Block AddBlock()
         {
-            var block = new Block { Text = _newText(_content) };
-            TacSimEconomyPanels.LetGrow(block.Text);
+            var text = new GameObject("Text", typeof(RectTransform), typeof(BlockText)).GetComponent<BlockText>();
+            text.transform.SetParent(_content, false);
+            text.font = _font;
+            text.fontSize = 13;
+            text.color = new Color(0.84f, 0.90f, 0.95f);
+            text.raycastTarget = false;
+            TacSimEconomyPanels.LetGrow(text);
+            var block = new Block { Text = text };
             _blocks.Add(block);
             return block;
         }

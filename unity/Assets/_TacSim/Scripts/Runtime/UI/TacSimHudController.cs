@@ -1911,8 +1911,7 @@ namespace TacSim.UI
             var newBelowBtn = CreateButton(commsViewport.transform, "new lines below", new Color(0.14f, 0.38f, 0.48f), null);
             SetRect(newBelowBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-124f, 0f), new Vector2(-10f, 18f));
             newBelowBtn.GetComponentInChildren<Text>().fontSize = 10;
-            CommsLog = new TacSimCommsLog(commsScroll, commsColumn,
-                at => CreateText(at, string.Empty, 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.90f, 0.95f)), newBelowBtn);
+            CommsLog = new TacSimCommsLog(commsScroll, commsColumn, _uiFont, newBelowBtn);
 
             // Wave 213: Dynamic Room NPC Quick-Address Bar (auto-hidden when 0 active NPCs are in room)
             _roomNpcAddressRow = CreatePanel(commsPanel.transform, "RoomNpcAddressBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 62f), new Vector2(-10f, 80f), new Color(0.05f, 0.11f, 0.18f, 0.90f));

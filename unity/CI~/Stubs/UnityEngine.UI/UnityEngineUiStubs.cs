@@ -107,6 +107,7 @@ namespace UnityEngine
             public int resizeTextMaxSize { get; set; } = 40;
             public float lineSpacing { get; set; } = 1f;
             public float pixelsPerUnit => 1f;
+            public virtual float preferredWidth => 8f * text.Length;
             public TextGenerator cachedTextGeneratorForLayout { get; } = new TextGenerator();
             public TextGenerationSettings GetGenerationSettings(Vector2 extents) => new TextGenerationSettings { generationExtents = extents, fontSize = fontSize };
         }

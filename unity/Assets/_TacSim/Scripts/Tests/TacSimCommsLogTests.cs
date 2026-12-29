@@ -33,13 +33,7 @@ namespace TacSim.Tests
             _column = TacSimReadingPane.AddColumn(_root, 0f, rowsHaveOwnHeight: false);
             _below = new GameObject("Below", typeof(RectTransform), typeof(Button)).GetComponent<Button>();
             _below.transform.SetParent(_root.transform, false);
-            _log = new TacSimCommsLog(_root.GetComponent<ScrollRect>(), _column, at =>
-            {
-                var text = new GameObject("Text", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
-                text.transform.SetParent(at, false);
-                text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-                return text;
-            }, _below);
+            _log = new TacSimCommsLog(_root.GetComponent<ScrollRect>(), _column, Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"), _below);
         }
 
         [TearDown]
@@ -177,6 +171,16 @@ namespace TacSim.Tests
             Say(0, 1);
             for (int i = 0; i < blocks.Count - 1; i++) Assert.AreSame(texts[i], blocks[i].text);
             CollectionAssert.AreEqual(blocks, _log.Blocks.Take(blocks.Count));
+        }
+
+        /// <summary>A Text keeps one measure in memory. To ask for its width drops that of its height, so each new line would measure the whole log.</summary>
+        [Test]
+        public void NoBlockLaysOutItsWordsForAWidth()
+        {
+            Say(0, 1);
+            _log.Append(ChatLogTab.Local, Page("ships"));
+            foreach (var block in _log.Blocks) Assert.AreEqual(0f, block.preferredWidth);
+            Assert.IsTrue(_column.GetComponent<VerticalLayoutGroup>().childForceExpandWidth, "each still gets the width of the column");
         }
 
         [Test]
