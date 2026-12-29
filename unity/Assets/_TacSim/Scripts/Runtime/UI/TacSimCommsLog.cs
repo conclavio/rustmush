@@ -41,6 +41,9 @@ namespace TacSim.UI
         private readonly List<(ChatLogTab tab, string line)> _lines = new List<(ChatLogTab, string)>();
         private readonly List<Block> _blocks = new List<Block>();
         private int _chars;
+        /// <summary>What the player fetched of older lines. The log holds that much more, or it would drop just these.</summary>
+        private int _fetchedLines;
+        private int _fetchedChars;
         private ChatLogTab _tab = ChatLogTab.All;
         private string _query = string.Empty;
         /// <summary>Lines that the log has dropped and that the first block still shows.</summary>
@@ -81,7 +84,7 @@ namespace TacSim.UI
         public void Clear()
         {
             _lines.Clear();
-            _chars = 0;
+            _chars = _fetchedLines = _fetchedChars = 0;
             _tab = ChatLogTab.All;
             _query = string.Empty;
             Matches = 0;
@@ -134,9 +137,11 @@ namespace TacSim.UI
         public void Prepend(IReadOnlyList<(ChatLogTab tab, string line)> older)
         {
             _lines.InsertRange(0, older);
-            _chars += older.Sum(one => one.line.Length);
+            int chars = older.Sum(one => one.line.Length);
+            _chars += chars;
+            _fetchedLines += older.Count;
+            _fetchedChars += chars;
             Draw();
-            DropOldest();
             MoveTo(Place);
         }
 
@@ -213,7 +218,7 @@ namespace TacSim.UI
         private void DropOldest()
         {
             int drop = 0;
-            while (_lines.Count - drop > MaxLines || _chars > MaxChars && drop < _lines.Count - 1)
+            while (_lines.Count - drop > MaxLines + _fetchedLines || _chars > MaxChars + _fetchedChars && drop < _lines.Count - 1)
             {
                 var (tab, line) = _lines[drop++];
                 _chars -= line.Length;

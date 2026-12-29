@@ -212,6 +212,33 @@ namespace TacSim.Tests
             Assert.AreEqual("older 2", _log.Shown);
         }
 
+        [Test]
+        public void AFullLogKeepsTheOlderLinesThatThePlayerFetches()
+        {
+            Say(0, TacSimCommsLog.MaxLines);
+            string Older(int batch) => string.Join("\n", Enumerable.Range(0, 30).Select(i => $"older {batch}, {i}"));
+            void Fetch(int batch) => _log.Prepend(Older(batch).Split('\n').Select(line => (ChatLogTab.Local, line)).ToList());
+
+            Fetch(1);
+            Assert.AreEqual(TacSimCommsLog.MaxLines + 30, _log.Lines.Count);
+            _log.Show(ChatLogTab.Local, string.Empty);
+            StringAssert.StartsWith(Older(1) + "\nline 0\n", _log.Shown);
+            Fetch(2);
+            StringAssert.StartsWith(Older(2) + "\n" + Older(1) + "\nline 0\n", _log.Shown);
+
+            Say(1000, 40);
+            Assert.AreEqual(TacSimCommsLog.MaxLines + 60, _log.Lines.Count, "new lines still push the oldest out");
+            _log.Clear();
+            Say(0, 1000);
+            Assert.AreEqual(TacSimCommsLog.MaxLines, _log.Lines.Count);
+
+            _log.Clear();
+            _log.Append(ChatLogTab.Local, new string('a', TacSimCommsLog.MaxChars));
+            Fetch(3);
+            Say(0, 1);
+            StringAssert.Contains("older 3, 29\n", _log.Shown);
+        }
+
         // ---- In the client ----------------------------------------------------------------------------------
 
         private static ScreenStage Stage()
