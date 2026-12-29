@@ -4545,9 +4545,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
 
-    // 1. Live sky.chart route fuel/stores preflight warns when fuel (12t) < 66t and stores (3d) < 6d
+    // 1. Live sky.chart route fuel/stores preflight warns when fuel (12t) < 56t and stores (3d) < 6d
     const preflightPill = screen.getByRole("status", { name: "live route fuel preflight" });
-    expect(preflightPill.textContent).toContain("Fuel 12/66 t (54 t short)");
+    expect(preflightPill.textContent).toContain("Fuel 12/56 t (44 t short)");
     expect(preflightPill.textContent).toContain("Provisions 3/6 d (3 d short)");
     await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (Refuel)" }));
     expect(sent).toContain("+ship/leave");
@@ -4868,17 +4868,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #42=50 go max=200000"))).toBe(true);
 
-    // 2. Exchange modal shows live sky.chart Route Top-Up banner (20t vs 66t Stickney burn with a full hold -> +46t)
+    // 2. Exchange modal shows live sky.chart Route Top-Up banner (20t vs 56t Stickney burn with a full hold -> +36t)
     app.tacsim.openModal("trade");
     await tick();
     const banner = screen.getByRole("status", { name: "route supply top-up" });
-    expect(banner.textContent).toContain("Top Up +46t Fuel");
+    expect(banner.textContent).toContain("Top Up +36t Fuel");
     for (const press of [1, 2]) {
-      await fireEvent.click(screen.getByRole("button", { name: /Top Up \+46t Fuel/i }));
-      expect(socket.sent.some((raw) => raw.includes("+market/buy #42=46"))).toBe(press === 2);
+      await fireEvent.click(screen.getByRole("button", { name: /Top Up \+36t Fuel/i }));
+      expect(socket.sent.some((raw) => raw.includes("+market/buy #42=36"))).toBe(press === 2);
     }
     await tick();
-    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=46 go max=184000"))).toBe(true);
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=36 go max=144000"))).toBe(true);
 
     // 3. Full 80/80t tank suppresses impossible buy button and shows Fuel tank full
     app.tacsim.observePortTrade({
@@ -5580,7 +5580,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(document.querySelectorAll(".dest-card").length).toBeGreaterThan(2);
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
     expect(preflight.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
-    expect(preflight.textContent).toContain("Fuel 20/66 t (46 t short)");
+    expect(preflight.textContent).toContain("Fuel 20/56 t (36 t short)");
     expect(preflight.textContent).toContain("Provisions 3/6 d (3 d short)");
 
     // She is short, so the server would refuse her, and the button says why
@@ -5767,15 +5767,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const profitBanner = screen.getByRole("status", { name: "profitable corridor cargo loader" });
     expect(profitBanner.textContent).toContain("[BULLETIN TRADE]");
-    expect(profitBanner.textContent).toContain("16 Metals → Stickney Yards");
-    expect(profitBanner.textContent).toContain("Est. +1280cr over cost, before fuel");
-    expect(profitBanner.textContent).toContain("reserving 1840cr for fuel/stores");
+    expect(profitBanner.textContent).toContain("18 Metals → Stickney Yards");
+    expect(profitBanner.textContent).toContain("Est. +1440cr over cost, before fuel");
+    expect(profitBanner.textContent).toContain("reserving 1440cr for fuel/stores");
 
-    const loadBtn = screen.getByRole("button", { name: /Load 16 Metals \(3200\.00cr\)/i });
+    const loadBtn = screen.getByRole("button", { name: /Load 18 Metals \(3600\.00cr\)/i });
     await fireEvent.click(loadBtn);
     await fireEvent.click(loadBtn);
     await tick();
-    expect(socket.sent.some((raw) => raw.includes("+market/buy #201=16 go max=320000"))).toBe(true);
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #201=18 go max=360000"))).toBe(true);
 
     // 3. Step 2 Refit Dray-P suppresses [CORRIDOR CARGO]
     socket.deliver(

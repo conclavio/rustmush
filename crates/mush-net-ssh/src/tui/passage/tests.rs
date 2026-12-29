@@ -189,7 +189,7 @@ fn the_sailing_tab_steps_through_the_arrivals_and_leaves_for_the_one_that_is_cho
     let screen = server.screen();
     assert!(screen.contains("> Stickney Yards"), "{screen}");
     assert!(
-        screen.contains("Arrival: Soonest: 42 t, 4 d, there "),
+        screen.contains("Arrival: Soonest: 36 t, 4 d, there "),
         "{screen}"
     );
     assert!(screen.contains(" UTC"), "{screen}");

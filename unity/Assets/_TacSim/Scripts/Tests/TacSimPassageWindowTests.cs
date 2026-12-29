@@ -96,7 +96,7 @@ namespace TacSim.Tests
             var hud = _coord.Hud;
             Assert.IsTrue(hud.IsSailingArrivalShown);
             Assert.AreEqual("Arrive: Soonest", hud.SailingArrivalLabelSnapshot);
-            StringAssert.Contains("* Soonest: 42 t, 4 d, there ", hud.SailingOutputSnapshot);
+            StringAssert.Contains("* Soonest: 36 t, 4 d, there ", hud.SailingOutputSnapshot);
             StringAssert.Contains("8 h: 9 t, 8 d, there ", hud.SailingOutputSnapshot);
             StringAssert.Contains(" more saves ", hud.SailingOutputSnapshot);
             foreach (string label in new[] { "4 h", "6 h", "8 h", "10 h" })
