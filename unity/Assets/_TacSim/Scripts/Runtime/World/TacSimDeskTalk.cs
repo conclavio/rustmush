@@ -31,12 +31,15 @@ namespace TacSim.World
             return one.Desks.Exists(desk => IsLive(desk) && IsBefore(desk, eye));
         }
 
-        private static bool IsBefore(WorldInteractable desk, Vector3 eye)
+        private static bool IsBefore(WorldInteractable desk, Vector3 eye) => DistanceTo(desk, eye) <= desk.maxInteractDistance;
+
+        /// <summary>How far it is to the nearest place along a desk.</summary>
+        private static float DistanceTo(WorldInteractable desk, Vector3 eye)
         {
             Vector3 at = Middle(desk);
             float half = desk.transform.lossyScale.x * 0.5f;
             at.x = Mathf.Clamp(eye.x, at.x - half, at.x + half);
-            return Vector3.Distance(at, eye) <= desk.maxInteractDistance;
+            return Vector3.Distance(at, eye);
         }
 
         /// <summary>A counter runs from west to east. It is between two who stand on different sides of it.</summary>
@@ -77,8 +80,8 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// What [E] uses here, and whom [F] talks to. In this order: the person that the player has targeted, the one in the
-        /// middle of the view, and what is nearest. Is that a manned desk, it is its person who has something for the player, and
+        /// What [E] uses here, and whom [F] talks to. In this order: the person that the player has targeted, if this
+        /// is not the desk of another, the one in the middle of the view, and what is nearest. Is that a manned desk, it is its person who has something for the player, and
         /// else the desk.
         /// </summary>
         /// <param name="near">What has a body near the player. A thing may stand in it twice.</param>
@@ -86,9 +89,7 @@ namespace TacSim.World
         public static (WorldInteractable Use, WorldInteractable Talk) Pick(IEnumerable<WorldInteractable> near, WorldInteractable selected,
             Vector3 eye, Vector3 viewFrom, Vector3 viewDir, bool aims, Func<WorldInteractable, bool> hasSomething)
         {
-            if (IsLive(selected) && IsPerson(selected) && IsInReach(selected, eye)) return (selected, selected);
-
-            WorldInteractable aimed = null, best = null;
+            WorldInteractable aimed = null, best = null, manned = null;
             float bestScore = float.MaxValue;
             void Aim(WorldInteractable who)
             {
@@ -98,6 +99,7 @@ namespace TacSim.World
             foreach (var one in near)
             {
                 if (!IsLive(one) || !IsInReach(one, eye)) continue;
+                if (one.People.Exists(IsLive) && (manned == null || DistanceTo(one, eye) < DistanceTo(manned, eye))) manned = one;
                 if (aims)
                 {
                     Aim(one);
@@ -109,6 +111,12 @@ namespace TacSim.World
                 float score = dist + (dist > 0.1f ? (1f - Vector3.Dot(viewDir, delta / dist)) * 1.6f : 0f);
                 if (score < bestScore) (best, bestScore) = (one, score);
             }
+            // A target stays when the player walks on. At the desk of another a keeper gives way, and whoever has no desk gives way
+            // to one who is looked at or has something for the player.
+            if (IsLive(selected) && IsPerson(selected) && IsInReach(selected, eye) &&
+                (manned == null || selected.Desks.Contains(manned) ||
+                 (selected.Desks.Count == 0 && aimed == null && !manned.People.Exists(who => IsLive(who) && hasSomething != null && hasSomething(who)))))
+                return (selected, selected);
             if (aimed != null) return (aimed, aimed);
             if (best == null) return (null, null);
 

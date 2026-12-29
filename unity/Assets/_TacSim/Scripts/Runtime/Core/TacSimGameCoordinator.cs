@@ -1389,6 +1389,8 @@ namespace TacSim.Core
 
             if (wi.kind == InteractableKind.NpcActor)
             {
+                // A target from the next desk is in reach, and [E] is for the desk here.
+                string key = Player?.FocusedInteractable == null || Player.FocusedInteractable == wi ? "[E] " : string.Empty;
                 string rawName = !string.IsNullOrEmpty(wi.commandOrKey)
                     ? wi.commandOrKey
                     : (wi.promptTitle ?? "Actor").Replace("Talk to ", string.Empty);
@@ -1428,7 +1430,7 @@ namespace TacSim.Core
                         rawName,
                         qm.QuestTitle,
                         inRange ? 1f : rangeFrac,
-                        inRange ? $"{distM:0.0}m — [E] TALK" : $"{distM:0.0}m — WALK CLOSER",
+                        inRange ? $"{distM:0.0}m — {key}TALK" : $"{distM:0.0}m — WALK CLOSER",
                         qm.IsPassenger ? new Color(0.22f, 0.84f, 0.48f, 0.95f) : new Color(0.32f, 0.78f, 0.94f, 0.95f),
                         "TALK",
                         () => OpenNpcConversationModal(wi),
@@ -1478,7 +1480,7 @@ namespace TacSim.Core
                             rawName,
                             $"Turn In: {qTitle}{stepSuffix}{moreSuffix}",
                             inRange ? 1f : rangeFrac,
-                            inRange ? $"{distM:0.0}m — [E] TURN IN" : $"{distM:0.0}m — WALK CLOSER",
+                            inRange ? $"{distM:0.0}m — {key}TURN IN" : $"{distM:0.0}m — WALK CLOSER",
                             new Color(0.22f, 0.84f, 0.48f, 0.95f),
                             "TURN IN",
                             () =>
@@ -1500,7 +1502,7 @@ namespace TacSim.Core
                             rawName,
                             $"Offer: {qTitle}{stepSuffix}{moreSuffix}",
                             inRange ? 1f : rangeFrac,
-                            inRange ? $"{distM:0.0}m — [E] QUEST" : $"{distM:0.0}m — WALK CLOSER",
+                            inRange ? $"{distM:0.0}m — {key}QUEST" : $"{distM:0.0}m — WALK CLOSER",
                             new Color(0.94f, 0.74f, 0.22f, 0.95f),
                             "QUEST",
                             () =>
@@ -1706,7 +1708,7 @@ namespace TacSim.Core
                         rawName,
                         $"Active: {qTitle}{stepSuffix}{moreSuffix}",
                         inRange ? 1f : rangeFrac,
-                        inRange ? $"{distM:0.0}m — [E] TALK" : $"{distM:0.0}m — WALK CLOSER",
+                        inRange ? $"{distM:0.0}m — {key}TALK" : $"{distM:0.0}m — WALK CLOSER",
                         new Color(0.46f, 0.68f, 0.86f, 0.95f),
                         "TALK",
                         () => OpenNpcConversationModal(wi),
@@ -1727,7 +1729,7 @@ namespace TacSim.Core
                     rawName,
                     !string.IsNullOrEmpty(wi.promptSubtitle) ? wi.promptSubtitle : "Station Cast",
                     inRange ? 1f : rangeFrac,
-                    inRange ? $"{distM:0.0}m — [E] TALK" : $"{distM:0.0}m — WALK CLOSER",
+                    inRange ? $"{distM:0.0}m — {key}TALK" : $"{distM:0.0}m — WALK CLOSER",
                     new Color(0.24f, 0.78f, 0.52f, 0.95f),
                     "TALK",
                     () => HandleWorldInteractable(wi),
@@ -4110,6 +4112,10 @@ namespace TacSim.Core
                         topics.Add((shop.OpenLabel, () => OpenShop(shop, suggestedQty)));
                     }
                 }
+                // Before the desks are added: the name of the desk of the Registry has the word too.
+                bool alreadyHasCoopAction = topics.Exists(t =>
+                    !string.IsNullOrEmpty(t.Item1) &&
+                    t.Item1.IndexOf("Co-op", StringComparison.OrdinalIgnoreCase) >= 0);
                 foreach (var counter in CountersOf(wi.actorId))
                 {
                     // Of an older server the shop has its button above.
@@ -4119,9 +4125,6 @@ namespace TacSim.Core
                 if (name.IndexOf("Ilse", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     bool hasShipHull = TradeState != null && !string.IsNullOrEmpty(TradeState.ShipHullId);
-                    bool alreadyHasCoopAction = topics.Exists(t =>
-                        !string.IsNullOrEmpty(t.Item1) &&
-                        t.Item1.IndexOf("Co-op", StringComparison.OrdinalIgnoreCase) >= 0);
                     if (!hasShipHull && !alreadyHasCoopAction)
                     {
                         topics.Insert(0, ("[CHARTER DRAY SHIP] Enroll Co-op Dray", () =>

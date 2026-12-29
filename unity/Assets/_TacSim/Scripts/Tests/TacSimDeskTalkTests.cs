@@ -191,18 +191,53 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ThePersonThatIsTargetedIsTheOneThatETalksTo()
+        public void ThePersonThatIsTargetedIsTheOneThatETalksTo_AtTheirOwnDesk()
         {
             Shows(Ceres, Exchange, Margit, Rosalind);
             Player.SelectTarget(Person(Margit));
             StandsBefore("Ice and fuel");
+            Assert.AreEqual("[E]  Ice and fuel     [F]  Talk to Rosalind Qureshi-Mbeki", Prompt, "the target stays when the player walks on");
+            StandsBefore("Metals and ore");
             Assert.AreEqual("[E]  Talk to Margit Søndergaard-Achebe", Prompt);
             Player.PressUse();
             StringAssert.Contains(Margit, Hud.DetailModalBodySnapshot);
             Hud.TryCloseTopmostModal();
             Player.ClearSelectedTarget();
-            StandsBefore("Ice and fuel");
-            StringAssert.StartsWith("[E]  Ice and fuel ", Prompt);
+            StandsBefore("Metals and ore");
+            StringAssert.StartsWith("[E]  Metals and ore ", Prompt);
+        }
+
+        [Test]
+        public void ATargetFromTheNextDeskDoesNotKeepThePlayerFromMargit()
+        {
+            Tracks(Margit, "market_purchase", Exchange, isReady: true);
+            Shows(Ceres, Exchange, Margit, Rosalind);
+            Player.SelectTarget(Person(Rosalind));
+            StandsBefore("Metals and ore");
+            Assert.IsTrue(TacSimDeskTalk.IsInReach(Person(Rosalind), ThirdPersonPlayerController.EyeAt(Player.transform.position)), "she is in reach from here");
+            Assert.AreEqual("[E]  Metals and ore     [F]  Talk to Margit Søndergaard-Achebe", Prompt);
+            string words = string.Join("|", Hud.GetComponentsInChildren<Text>().Select(text => text.text));
+            StringAssert.Contains("m — TALK", words, "her frame does not name the key");
+            StringAssert.DoesNotContain("[E] TALK", words);
+            Marks(Margit, "turn_in");
+            StandsBefore("Metals and ore");
+            Player.PressUse();
+            Assert.AreEqual(Id(Margit), Hud.QuestJournal.DialogNpcId);
+        }
+
+        [Test]
+        public void ATargetWithoutADeskGivesWayToAKeeperWhoHasSomethingOrIsLookedAt()
+        {
+            const string visitor = "A visitor";
+            Shows(Ceres, Exchange, Margit, Rosalind, visitor);
+            var desk = Desk("Ice and fuel");
+            var other = Person(visitor);
+            Assert.IsEmpty(other.Desks);
+            Vector3 feet = desk.customTargetRingWorldPos + new Vector3(-0.42f, 0f, 0.3f);
+            other.transform.position = feet + new Vector3(2f, 0f, 0f);
+            Assert.AreSame(other, Pick(Station, desk, feet, false, selected: other).Use);
+            Assert.AreSame(Person(Rosalind), Pick(Station, desk, feet, true, selected: other).Use, "she has something");
+            Assert.AreSame(Person(Rosalind), Pick(Station, desk, feet, false, pitchDeg: 4f, selected: other).Use, "she is looked at");
         }
 
         [Test]
@@ -242,6 +277,15 @@ namespace TacSim.Tests
             Press("Open desk: Registry & Co-op Desk");
             Assert.IsFalse(Hud.QuestJournal.IsQuestDialogOpen);
             StringAssert.Contains("CO-OP FIRST CAPTAIN DESK", string.Join("|", Hud.GetComponentsInChildren<Text>().Select(text => text.text)));
+        }
+
+        [Test]
+        public void WithoutAShipIlseStillOffersToEnroll()
+        {
+            Shows(Ceres, Registry, Ilse);
+            StandsBefore("Registry & Co-op Desk");
+            Player.PressTalk();
+            CollectionAssert.IsSubsetOf(new[] { "[CHARTER DRAY SHIP] Enroll Co-op Dray", "Open desk: Registry & Co-op Desk" }, Buttons);
         }
 
         [Test]
