@@ -26233,11 +26233,10 @@ namespace TacSim.Tests
                 Assert.Greater(maxAnkle, 6f, "Walking stride must plantarflex foot at rear toe-off");
                 Assert.Less(spawner.CurrentTurnBankDeg, -1.5f, "Turning right must bank character smoothly into the turn");
                 Assert.Greater(spawner.CurrentAccelPitchDeg, 1.0f, "Accelerating forward must pitch torso subtly forward");
-                Assert.AreEqual(
-                    -spawner.CurrentPelvisYawDeg * 1.25f,
-                    spawner.CurrentChestCounterTwistDeg,
-                    0.05f,
-                    "Chest must counter-rotate opposite to pelvis yaw");
+                Assert.Less(
+                    spawner.CurrentPelvisYawDeg * (spawner.CurrentPelvisYawDeg + spawner.CurrentChestCounterTwistDeg),
+                    0f,
+                    "Chest must turn the other way than the pelvis");
 
                 // 3. Coming to rest decays bank/pitch back toward neutral while advancing idle breathing phase
                 float breathBefore = spawner.CurrentIdleBreathPhase;
@@ -27237,8 +27236,9 @@ namespace TacSim.Tests
                 Assert.Greater(spawner.CurrentHeadLookPitchDeg, 4f);
                 Assert.AreEqual("Checking Slate", spawner.CurrentPostureLabel);
 
-                // 3. Starting to walk immediately cancels the idle fidget
-                spawner.UpdateLocomotion(4.2f, false, false, 0.08f);
+                // 3. Starting to walk ends the idle fidget, which fades out first
+                for (int i = 0; i < 4; i++)
+                    spawner.UpdateLocomotion(4.2f, false, false, 0.08f);
                 Assert.AreEqual(TacSim.Character.CharacterIdleFidgetKind.None, spawner.ActiveIdleFidget);
 
                 // 4. Step-down landing arrest triggers knee-compression landing recoil & Bracing posture

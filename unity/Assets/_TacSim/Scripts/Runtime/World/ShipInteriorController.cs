@@ -1647,7 +1647,7 @@ namespace TacSim.World
 
                 if (dist > 0.02f)
                 {
-                    float stepSpeed = 3.2f;
+                    float stepSpeed = Gait.PaceOver(dist);
                     actorGo.transform.position = Vector3.MoveTowards(curPos, targetPos, stepSpeed * dt);
                     Vector3 flat = new Vector3(delta.x, 0f, delta.z);
                     if (flat.sqrMagnitude > 0.001f)
