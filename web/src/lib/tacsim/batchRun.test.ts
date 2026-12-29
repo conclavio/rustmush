@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LATENCY_MS, RecordedServer } from "../fixtures/recordedServer";
 import { GATHER_MS } from "../stores/portFeeds.svelte";
 import { ACT_MS, ASK_EVERY_MS, HAND_OVER_MS, ROOM_MS } from "./batchRun.svelte";
+import { isPartGood } from "./trade";
 
 type Row = Record<string, unknown>;
 const ANSWERED_MS = GATHER_MS + LATENCY_MS;
@@ -166,10 +167,10 @@ function changes(...lots: Lot[]): void {
   server.change("port.trade/ship");
   pass();
 }
-/** The sale of all that the hold has bids for. */
+/** The sale of all that the hold has bids for, and of one part, as the window sends it. */
 function sellsAll(...lots: Lot[]): void {
   holds(...lots);
-  const sales = lots.map(([good, , listing]) => [`+market/sell ${listing}=all`, { good, label: good }] as const);
+  const sales = lots.map(([good, , listing]) => [`+market/sell ${listing}=${isPartGood(good) ? 1 : "all"}`, { good, label: good }] as const);
   end.mockClear();
   server.app.tacsim.startBatch(sales.map(([cmd]) => cmd), (cmd) => server.app.submit(cmd), end, new Map(sales));
   pass();
@@ -251,6 +252,18 @@ it("sells the rest to a buyer that took only a part, and says what stays when it
   expect(said()).toContain(
     "The sale of the hold is over. 3 of 4 went out. Not sold: the rest of metal_ore. Its bid takes no more of it.",
   );
+});
+
+it("sells one part of several, for the player agreed to one", () => {
+  const plant = "tacsim.part.plant.light_mk1";
+  sellsAll([plant, 4, 14], ICE);
+  expect(sent()).toEqual(["+market/sell 14=1"]);
+  changes([plant, 3, 14], ICE);
+  expect(sent()).toEqual(["+market/sell 7=all"]);
+  changes([plant, 3, 14]);
+  expect(sent()).toEqual([]);
+  expect(end).toHaveBeenCalledOnce();
+  expect(said()).not.toContain("Not sold");
 });
 
 it("says what was left out when the window closes while the last sale is out", () => {

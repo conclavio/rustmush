@@ -309,7 +309,8 @@ export class BatchRun {
     if (!isTaken) {
       if (tries < TRIES && saleHeldUp(ship, sale.good, act.id) === null) return this.#sendSale(act, sale, ship, tries + 1);
       this.#leaveOut(act, "The game does not show that it was sold.");
-    } else if (now.free > 0) {
+    } else if (now.free > 0 && act.cmd.endsWith("=all")) {
+      // A part sells by its number, and the player agreed to no more of them.
       this.#acts.splice(this.#sent, 0, { ...act, isRest: true });
       this.#count += 1;
     }
