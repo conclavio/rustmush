@@ -154,6 +154,7 @@ namespace UnityEngine
         }
         public static Vector3 Cross(Vector3 a, Vector3 b) =>
             new Vector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+        public static float SignedAngle(Vector3 from, Vector3 to, Vector3 axis) => 0f;
         public static Vector3 ProjectOnPlane(Vector3 vector, Vector3 planeNormal)
         {
             float sqrMag = Dot(planeNormal, planeNormal);
@@ -191,6 +192,9 @@ namespace UnityEngine
         public float x, y, z, w;
         public static Vector4 zero => new Vector4(0f, 0f, 0f, 0f);
         public Vector4(float x, float y, float z, float w) { this.x = x; this.y = y; this.z = z; this.w = w; }
+        public static Vector4 one => new Vector4(1f, 1f, 1f, 1f);
+        public static Vector4 operator +(Vector4 a, Vector4 b) => new Vector4(a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w);
+        public static Vector4 operator *(Vector4 a, float d) => new Vector4(a.x * d, a.y * d, a.z * d, a.w * d);
         public static implicit operator Vector4(Color c) => new Vector4(c.r, c.g, c.b, c.a);
         public static bool operator ==(Vector4 a, Vector4 b) => a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
         public static bool operator !=(Vector4 a, Vector4 b) => !(a == b);
@@ -1054,6 +1058,7 @@ namespace UnityEngine
             this.depth = depth;
             this.format = format;
         }
+        public static RenderTexture active { get; set; }
         public bool Create() => true;
         public void Release() { }
     }
@@ -1145,10 +1150,15 @@ namespace UnityEngine
         public Bounds bounds { get; set; }
         public Rendering.ShadowCastingMode shadowCastingMode { get; set; }
         public bool receiveShadows { get; set; } = true;
+        public bool forceRenderingOff { get; set; }
     }
 
     public class MeshRenderer : Renderer { }
-    public class SkinnedMeshRenderer : Renderer { }
+    public class SkinnedMeshRenderer : Renderer
+    {
+        public Mesh sharedMesh { get; set; }
+        public void BakeMesh(Mesh mesh, bool useScale) { }
+    }
 
     public class LineRenderer : Renderer
     {
@@ -1211,6 +1221,8 @@ namespace UnityEngine
 
     public class Camera : Behaviour
     {
+        public void Render() { }
+
         private static readonly List<Camera> RegisteredCameras = new List<Camera>();
 
         internal static void Register(Camera cam)
@@ -1274,7 +1286,7 @@ namespace UnityEngine
     {
         Hips, LeftUpperLeg, RightUpperLeg, LeftLowerLeg, RightLowerLeg, LeftFoot, RightFoot,
         Spine, Chest, UpperChest, Neck, Head,
-        LeftShoulder, RightShoulder, LeftUpperArm, RightUpperArm, LeftLowerArm, RightLowerArm, LeftHand, RightHand
+        LeftShoulder, RightShoulder, LeftUpperArm, RightUpperArm, LeftLowerArm, RightLowerArm, LeftHand, RightHand, LeftToes, RightToes
     }
 
     public class Animation : Behaviour

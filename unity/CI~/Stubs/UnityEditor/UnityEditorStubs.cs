@@ -49,6 +49,11 @@ namespace UnityEditor
         public static void SetString(string key, string value) { }
     }
 
+    public static class ShaderUtil
+    {
+        public static bool allowAsyncCompilation { get; set; }
+    }
+
     public static class EditorUtility
     {
         public static void SetDirty(UnityEngine.Object target) { }
