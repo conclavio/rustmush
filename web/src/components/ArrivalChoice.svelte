@@ -30,6 +30,7 @@
     value={draft.typed}
     onchange={(ev) => (draft = { ...draft, typed: ev.currentTarget.value })}
   />
+  <span>your own time</span>
   {#if !draft.typed}<span>Name an hour of your own time. Until then she sails for the soonest arrival.</span>{/if}
 {/if}
 

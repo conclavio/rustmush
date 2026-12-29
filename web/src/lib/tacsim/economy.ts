@@ -833,9 +833,8 @@ export function buildArbitrageLoopCommands(opts: {
   includeConsumableFill?: boolean;
   /** A place on the way, from `via_options` of `port.passage`. */
   via?: string | null;
-  /** Review B-64: Optional port to depart to BEFORE executing the buy leg (e.g. Backhaul from destination). */
-  preDepartPortId?: string | null;
-  preDepartVia?: string | null;
+  /** Review B-64: The departure before the buy leg, as a whole command (e.g. Backhaul from destination). */
+  preDepart?: string | null;
 }): string[] {
   const good = (opts.goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
   const dest = (opts.destPortId ?? "").trim().toLowerCase();
@@ -850,15 +849,7 @@ export function buildArbitrageLoopCommands(opts: {
       : null;
 
   const out: string[] = [];
-  const preDepart = (opts.preDepartPortId ?? "").trim().toLowerCase();
-  if (preDepart) {
-    const preCmd = formatSailingOrderLegCommand({
-      action: "depart",
-      destPortId: preDepart,
-      via: opts.preDepartVia ?? null,
-    });
-    if (preCmd) out.push(preCmd);
-  }
+  if (opts.preDepart) out.push(opts.preDepart);
   // Review B-171: Use `short=hold` on buy legs so a 0-fill buy safely pauses the plan
   // instead of skipping straight to `depart` and deadheading empty (`executor.rs:2368-2388`).
   const buyCmd = formatSailingOrderLegCommand({

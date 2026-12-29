@@ -1760,6 +1760,8 @@
   const sailBare = $derived(sailTo ? { to: sailTo, via: sailVia, throttle: sailThrottle } : null);
   const sailRows = $derived(passageFor(app.portFeeds, sailBare).arrivals);
   const sailArrive = $derived(sailRows.length > 1 ? arriveOf(sailArrival, sailRows, sailNow) : null);
+  /** Another route or throttle has other rows. Until they came nobody knows what the pick is, and it is not dropped unsaid. */
+  const pickUnread = $derived(sailArrival.pick !== "" && sailRows.length === 0 ? "The arrivals for this route are not known yet." : null);
   const sailVoyage = $derived(sailBare && { ...sailBare, arrive: sailArrive });
   $effect(() =>
     sailBare && sailVoyage && (onSailing || (asksPassage && sailArrive !== null))
@@ -2538,7 +2540,7 @@
     sailingUndockBlock?.reason ?? whyNoPort ?? (sailPassage.canDepart ? null : sailPassage.reason || "Whether she can leave is unknown."),
   );
   const stopped = $derived(stoppedText(planView));
-  const departNotFiled = $derived(sailingPlanBlock?.reason ?? whyNoPort ?? whyNotFiled(plan, 1));
+  const departNotFiled = $derived(sailingPlanBlock?.reason ?? whyNoPort ?? pickUnread ?? whyNotFiled(plan, 1));
   const legNotFiled = $derived(whyNotFiled(plan, 1));
   const departLegBlocked = $derived(legActionDraft === "depart" && sailingPlanBlock !== null);
 
@@ -9955,10 +9957,9 @@
                     destPortId: bh.sellPortId,
                     remoteUnitBidMinor: bh.sellBidMinor,
                     includeConsumableFill: false,
-                    preDepartPortId: needsPreDepart ? selectedDestBackhaul.destPortId : null,
-                    preDepartVia: needsPreDepart ? sailVia : null,
+                    preDepart: needsPreDepart ? departure("order depart") : null,
                   })}
-                  {@const bhNotFiled = sailingPlanBlock?.reason ?? whyNotFiled(plan, bhNeedSlots)}
+                  {@const bhNotFiled = sailingPlanBlock?.reason ?? (needsPreDepart ? pickUnread : null) ?? whyNotFiled(plan, bhNeedSlots)}
                   <button
                     type="button"
                     class="sbh-queue-btn"

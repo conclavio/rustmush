@@ -676,7 +676,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(capped!.totalCostMinor).toBe(600_000);
     expect(capped!.buyCommand).toBe("+market/buy #701=12 go max=600000");
 
-    // B-64: Parts/kits rejected from standing orders & round-trip loops; preDepartPortId prepends depart leg
+    // B-64: Parts/kits rejected from standing orders & round-trip loops; preDepart prepends depart leg
     expect(isStandingOrderEligibleGood("tacsim.part.weapon.cannon_105")).toBe(false);
     expect(isStandingOrderEligibleGood("tacsim.hull_kit.dray")).toBe(false);
     expect(
@@ -694,7 +694,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       askUnitPriceMinor: 20_000,
       destPortId: "ceres",
       remoteUnitBidMinor: 32_000,
-      preDepartPortId: "stickney",
+      preDepart: "+ship/order depart stickney",
     });
     expect(withPreDepart[0]).toBe("+ship/order depart stickney");
     expect(withPreDepart[1]).toMatch(/^\+ship\/order buy industrial_parts 10/);
