@@ -229,13 +229,14 @@ pub use trade::{
     HOUSE_CANNOT_PAY, MANAGED_CORE_SALE, MAX_LAPSED_SWEEP_PER_CALL, MAX_OPEN_SALES_PER_BUYER,
     MAX_OPEN_SELLS_PER_VENDOR, NAME_SOURCE, NOT_AS_HELD, NOT_BUYING, NOT_SELLERS_GOODS,
     ONE_LOT_A_SALE, OVER_INTAKE, PORT_ONLY_ENDPOINT, QUOTE_TTL_LIVE, QUOTE_TTL_REMOTE,
-    QuoteRequest, QuoteWindow, SALE_DISPUTE_REFUSED, SALES_STANDING, SELL_BUSY, SELL_HANDED_OVER,
-    SELL_NEEDS_APPROVAL, SELL_NONE_HELD, SELL_NOT_AGREED, SELL_PREVIEW, SELL_PREVIEW_ALL,
-    SELL_PREVIEW_NONE, SELL_QUEUE_FULL, SELL_REMEDY, SELL_SHORT, SELL_USAGE, SELLS_NOT_BUYS,
-    SOLD_GENERIC, SOURCE_UNREADABLE, STALE_QUOTE, SaleDisputeGuard, UNFUNDED, UNSETTLEABLE,
-    WANTED_IS_A_BID, accept, accept_at, accept_into, artefact_stamp, being_handed_over, best_bid,
-    bid_take, bid_units, is_current, may_ask_again, may_quote, may_sell_all, quote,
-    restage_deliver, restage_draw, sale_waits, sell, sell_into_bid, terms_stand,
+    QuoteRequest, QuoteWindow, SALE_DISPUTE_REFUSED, SALES_SETTLING, SALES_STANDING, SELL_BUSY,
+    SELL_HANDED_OVER, SELL_NEEDS_APPROVAL, SELL_NONE_HELD, SELL_NOT_AGREED, SELL_PREVIEW,
+    SELL_PREVIEW_ALL, SELL_PREVIEW_NONE, SELL_QUEUE_FULL, SELL_REMEDY, SELL_SHORT, SELL_USAGE,
+    SELLS_NOT_BUYS, SOLD_GENERIC, SOURCE_UNREADABLE, STALE_QUOTE, SaleDisputeGuard, UNFUNDED,
+    UNSETTLEABLE, WANTED_IS_A_BID, accept, accept_at, accept_into, artefact_stamp,
+    being_handed_over, best_bid, bid_take, bid_units, is_current, may_ask_again, may_quote,
+    may_sell_all, quote, restage_deliver, restage_draw, sale_waits, sell, sell_into_bid,
+    terms_stand,
 };
 pub use trade::{WHOLE_LOT, sells_quantity};
 // Doc 48e (exchange G2): whether a hold-backed listing's sale is in force.

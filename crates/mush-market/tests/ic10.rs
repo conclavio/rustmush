@@ -2754,7 +2754,7 @@ fn refusal(r: &mut Rig, bid: ListingId) -> Option<(String, bool)> {
     let pat = r.pat;
     with_probe(&mut r.tw, pat, move |ctx| {
         let why = mush_market::may_sell_all(ctx, pat, bid, Presence::Here).err()?;
-        Some((why.to_string(), mush_market::sale_waits(ctx.w, pat, &why)))
+        Some((why.to_string(), mush_market::sale_waits(&why)))
     })
 }
 
@@ -2780,8 +2780,8 @@ fn every_open_sale_of_a_seller_can_hand_its_goods_over() {
         assert_eq!(ways_out(&r.tw, pat), n + 1);
         land(&mut r.tw, 0x10 + u8::try_from(n).expect("small")).expect("it lands");
     }
-    let (why, waits) = refusal(&mut r, other).expect("a refusal");
-    assert!(why.contains("most open contracts") && waits, "{why}");
+    let told = refusal(&mut r, other);
+    assert_eq!(told, Some((mush_market::SALES_SETTLING.to_owned(), true)));
     let start = r.tw.world().now();
     for step in 1..=4 {
         at(&mut r.tw, start + step * 31);

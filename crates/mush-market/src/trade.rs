@@ -147,6 +147,11 @@ pub const MAX_OPEN_SALES_PER_BUYER: usize = 12;
 /// The refusal past [`MAX_OPEN_SALES_PER_BUYER`]. It ends by itself ([`sale_waits`]).
 pub const SALES_STANDING: &str = "That buyer is still settling your last sales, so nothing was sold. Sell more in a minute or two.";
 
+/// The refusal when the seller or the buyer has as many contracts open as are allowed, and some of them are
+/// sales of this seller that are not settled. It ends by itself ([`sale_waits`]).
+pub const SALES_SETTLING: &str =
+    "Too many sales are still being settled, so nothing was sold. Sell more in a minute or two.";
+
 /// **A governed core is not sold here** (doc 47 CO.13): its managed title moves only with it,
 /// through the stored-core sale's own closed family.
 pub const MANAGED_CORE_SALE: &str =
@@ -2599,18 +2604,27 @@ pub fn being_handed_over(
 /// **Whether a refused sale into a bid can be made a little later**, with nothing to do for the seller
 /// but wait: they have as many sales open as are taken at once, and those settle by themselves.
 #[must_use]
-pub fn sale_waits(w: &World, seller: ObjId, refusal: &MarketError) -> bool {
-    let seller = PrincipalId::Object(seller);
-    match refusal {
-        MarketError::Bad(why) => why == SALES_STANDING,
-        // The cap counts contracts of every kind, and of those only a sale ends by itself.
-        MarketError::Contract(mush_economy::ContractError::TooLarge(_)) => w
-            .module_state::<MarketStore>()
+pub fn sale_waits(refusal: &MarketError) -> bool {
+    matches!(refusal, MarketError::Bad(why) if why == SALES_STANDING || why == SALES_SETTLING)
+}
+
+/// Why the contract of a sale is refused: [`SALES_SETTLING`] at a cap that the seller's own sales will make
+/// room under. The cap counts contracts of every kind, and of those only a sale ends by itself.
+fn sale_refused(
+    w: &World,
+    seller: &PrincipalId,
+    refusal: mush_economy::ContractError,
+) -> MarketError {
+    let settles = || {
+        w.module_state::<MarketStore>()
             .into_iter()
-            .flat_map(|s| s.quotes_of_seller(&seller))
-            .any(|q| awaits_goods(w, q)),
-        MarketError::NoStanding(_) | MarketError::Contract(_) | MarketError::Economy(_) => false,
+            .flat_map(|s| s.quotes_of_seller(seller))
+            .any(|q| awaits_goods(w, q))
+    };
+    if matches!(refusal, mush_economy::ContractError::TooLarge(_)) && settles() {
+        return MarketError::bad(SALES_SETTLING);
     }
+    MarketError::Contract(refusal)
 }
 
 /// Whether `q` is a sale into a bid that is in force and not settled.
@@ -3287,7 +3301,7 @@ pub fn may_sell_all(
     agreed_sale(ctx, actor, &req, &bid)?;
     let seller = PrincipalId::Object(actor);
     mush_economy::may_offer_contract(ctx.world(), &seller, &bid.listing.seller)
-        .map_err(MarketError::Contract)?;
+        .map_err(|e| sale_refused(ctx.world(), &seller, e))?;
     Ok(quantity)
 }
 
@@ -3461,7 +3475,7 @@ pub fn sell_into_bid(ctx: &mut Ctx<'_>, req: &BidSaleRequest) -> Result<BidSale,
             if personal {
                 del_quote(ctx, quote);
             }
-            return Err(MarketError::Contract(e));
+            return Err(sale_refused(ctx.w, &seller, e));
         }
     };
     if contract.0 != peeked {

@@ -892,6 +892,7 @@ fn sell_the_hold(
         let bid = &row["bid_here"];
         if bid["can_sell"] == false {
             assert_eq!(bid["sell_waits"], true, "{bid}");
+            assert_eq!(bid["sell_blocked_text"], mush_market::SALES_SETTLING);
             waits += 1;
             assert!(waits < 20, "it waits for ever: {bid}");
             sweep(&mut rig.tw, 10);

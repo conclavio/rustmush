@@ -1879,10 +1879,7 @@ fn ex1a_the_issuer_cap_binds_a_player_selling_into_bids() {
         sal.who,
         &format!("+market/sell {last_bid}=1 from={}", sal.vault.vault().0),
     );
-    assert!(
-        refused.contains("that issuer already has the most open contracts allowed"),
-        "{refused}"
-    );
+    assert!(refused.contains(mush_market::SALES_SETTLING), "{refused}");
     assert_eq!(held(&r.tw, last_bidder.account), before, "nothing escrowed");
     assert_eq!(heard(), [], "the bidder does not learn that it was tried");
     assert_eq!(
