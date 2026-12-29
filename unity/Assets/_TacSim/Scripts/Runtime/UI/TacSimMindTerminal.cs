@@ -1818,7 +1818,7 @@ namespace TacSim.UI
             // Horizontal ScrollRect supporting all 20 library minds (`48d H-43`).
             var namesVp = CreatePanel(_workshopPane.transform, "OwnedNamesViewport", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -40f), new Color(0.02f, 0.05f, 0.09f, 0.72f));
             namesVp.AddComponent<RectMask2D>();
-            var namesSr = namesVp.AddComponent<ScrollRect>();
+            var namesSr = TacSimScroll.AddTo(namesVp);
             var namesContent = new GameObject("OwnedNamesContent", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
             namesContent.transform.SetParent(namesVp.transform, false);
             var nRt = namesContent.GetComponent<RectTransform>();
@@ -1853,7 +1853,7 @@ namespace TacSim.UI
             // Scrollable Rhai Source Editor (removes 20-line truncation; `U-H27`).
             var editorVp = CreatePanel(_workshopPane.transform, "RhaiEditorViewport", new Vector2(0f, 0.38f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(0f, -172f), new Color(0.04f, 0.08f, 0.14f, 0.96f));
             editorVp.AddComponent<RectMask2D>();
-            var editorSr = editorVp.AddComponent<ScrollRect>();
+            var editorSr = TacSimScroll.AddTo(editorVp);
 
             var editorBox = CreatePanel(editorVp.transform, "RhaiEditorBox", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Color.clear);
             var editorRt = editorBox.GetComponent<RectTransform>();
@@ -1896,7 +1896,7 @@ namespace TacSim.UI
             // Scrollable Diagnostics & 6-Picture Reports Output Pane (`U-H26`).
             var diagVp = CreatePanel(_workshopPane.transform, "WorkshopOutputViewport", new Vector2(0f, 0f), new Vector2(1f, 0.38f), Vector2.zero, new Vector2(0f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.94f));
             diagVp.AddComponent<RectMask2D>();
-            var diagSr = diagVp.AddComponent<ScrollRect>();
+            var diagSr = TacSimScroll.AddTo(diagVp);
             _workshopOutputText = CreateTxt(diagVp.transform, "Diagnostics and isolated picture reports will appear here after Check or Save.", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.94f, 1f));
             _workshopOutputText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _workshopOutputText.verticalOverflow = VerticalWrapMode.Overflow;
@@ -1938,7 +1938,7 @@ namespace TacSim.UI
 
             var vp = CreatePanel(_tracePane.transform, "TraceViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, -44f), new Color(0.02f, 0.05f, 0.09f, 0.90f));
             vp.AddComponent<RectMask2D>();
-            var sr = vp.AddComponent<ScrollRect>();
+            var sr = TacSimScroll.AddTo(vp);
             _traceOutputText = CreateTxt(vp.transform, "Enter a unit or ship # above to inspect source-free Think diagnostics (`arena.mind`).", 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 1f));
             _traceOutputText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _traceOutputText.verticalOverflow = VerticalWrapMode.Overflow;
@@ -1963,7 +1963,7 @@ namespace TacSim.UI
         {
             var vp = CreatePanel(parent, name, new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, topInset), new Color(0.02f, 0.05f, 0.09f, 0.88f));
             vp.AddComponent<RectMask2D>();
-            var sr = vp.AddComponent<ScrollRect>();
+            var sr = TacSimScroll.AddTo(vp);
 
             var contentGo = new GameObject(name + "_Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             contentGo.transform.SetParent(vp.transform, false);

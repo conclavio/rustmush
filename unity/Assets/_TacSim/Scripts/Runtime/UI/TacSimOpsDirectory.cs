@@ -1479,7 +1479,7 @@ namespace TacSim.UI
         {
             var vp = CreatePanel(parent, name, Vector2.zero, Vector2.one, offMin, offMax, new Color(0.02f, 0.05f, 0.09f, 0.85f));
             vp.AddComponent<RectMask2D>();
-            var scroll = vp.AddComponent<ScrollRect>();
+            var scroll = TacSimScroll.AddTo(vp);
 
             var content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             content.transform.SetParent(vp.transform, false);

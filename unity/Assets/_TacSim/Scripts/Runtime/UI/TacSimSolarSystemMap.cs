@@ -302,7 +302,7 @@ namespace TacSim.UI
 
             var listViewport = CreatePanel(rightPane.transform, "DestinationsViewport", new Vector2(0f, 0.60f), new Vector2(1f, 1f), new Vector2(10f, 4f), new Vector2(-10f, -34f), new Color(0.02f, 0.04f, 0.07f, 0.92f));
             listViewport.AddComponent<RectMask2D>();
-            var listScroll = listViewport.AddComponent<ScrollRect>();
+            var listScroll = TacSimScroll.AddTo(listViewport);
             var contentGo = new GameObject("DestinationsContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             contentGo.transform.SetParent(listViewport.transform, false);
             var contentRt = contentGo.GetComponent<RectTransform>();
