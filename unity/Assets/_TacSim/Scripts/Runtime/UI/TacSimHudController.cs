@@ -2824,11 +2824,11 @@ namespace TacSim.UI
             var handleGo = CreatePanel(scrollbarGo.transform, "Handle", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.28f, 0.72f, 0.92f, 0.95f));
             var scrollbar = TacSimScroll.AddBar(listScroll, scrollbarGo, handleGo);
             scrollbar.size = 0.35f;
-            scrollbar.value = 1f;
             _listingsScrollbar = scrollbar;
 
             listScroll.viewport = listViewport.GetComponent<RectTransform>();
             listScroll.content = contentRt;
+            scrollbar.value = 1f;
             listScroll.horizontal = false;
             listScroll.vertical = true;
             listScroll.movementType = ScrollRect.MovementType.Clamped;

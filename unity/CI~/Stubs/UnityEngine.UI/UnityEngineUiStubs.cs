@@ -206,7 +206,20 @@ namespace UnityEngine
             public enum Direction { LeftToRight, RightToLeft, BottomToTop, TopToBottom }
             public RectTransform handleRect { get; set; }
             public Direction direction { get; set; }
-            public float value { get; set; }
+            /// <summary>The pane that this bar moves.</summary>
+            internal ScrollRect Moves;
+            private float _value;
+            public float value
+            {
+                get => _value;
+                set
+                {
+                    // A bar moves its pane at once, and Unity throws while the pane has no content.
+                    if (value != _value && Moves != null && Moves.content == null)
+                        throw new System.NullReferenceException("a bar moved a ScrollRect that has no content yet");
+                    _value = value;
+                }
+            }
             public float size { get; set; } = 0.2f;
             public int numberOfSteps { get; set; }
         }
@@ -249,7 +262,16 @@ namespace UnityEngine
             public float scrollSensitivity { get; set; } = 1f;
             public Vector2 normalizedPosition { get; set; }
             public float verticalNormalizedPosition { get; set; }
-            public Scrollbar verticalScrollbar { get; set; }
+            private Scrollbar _verticalScrollbar;
+            public Scrollbar verticalScrollbar
+            {
+                get => _verticalScrollbar;
+                set
+                {
+                    _verticalScrollbar = value;
+                    if (value != null) value.Moves = this;
+                }
+            }
             public ScrollbarVisibility verticalScrollbarVisibility { get; set; }
             public float verticalScrollbarSpacing { get; set; }
             public UnityEvent<Vector2> onValueChanged { get; } = new UnityEvent<Vector2>();
