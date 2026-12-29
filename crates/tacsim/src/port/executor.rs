@@ -4093,7 +4093,7 @@ fn rigs_out(ctx: &Ctx<'_>, hull: ObjId, slot: Option<u8>) -> Vec<u8> {
     out
 }
 
-/// [`HOUR_NOT_KEPT`] for a passage that is not there by the hour that `aim` names, when she leaves at
+/// [`crate::port::aim::HOUR_NOT_KEPT`] for a passage that is not there by the hour that `aim` names, when she leaves at
 /// `leaves_utc`. An hour that is missed by less than the minute that is told is kept.
 fn hour_not_kept(
     w: &World,
