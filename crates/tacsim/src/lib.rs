@@ -887,6 +887,8 @@ impl GameModule for TacsimRuleset {
         // Doc 20 cut SM.10 (D5): the claim orders the tenure authority re-plans at the offer, RAM
         // only (the `ActOrders` precedent).
         reg.state(port::claims::ClaimOrders::default());
+        // What a ship does now on her passage, for `+travel/status` (doc 54 unit DP.2).
+        reg.state(mush_sim::CarrierPhase(port::voyage::phase_text));
         reg.state(port::census::money_census_hook()); // Doc 48 cut EX.0: Q-48-17's categories
         reg.state(
             match_::mind_tape::TapeStore::new(self.cfg.arena.tape_retained_max_bytes)

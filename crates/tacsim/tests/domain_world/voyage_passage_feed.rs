@@ -234,7 +234,7 @@ fn the_passage_query_agrees_with_the_departure() {
 }
 
 /// **The fuel that she is short of is enough once it is aboard** (tour of 2026-12-27): it weighs too, and
-/// the burn is that of the ship with it aboard. A tonne less is refused. `+ship/plan` says the same.
+/// the burn is that of the ship with it aboard. Less is refused. `+ship/plan` says the same.
 #[test]
 fn the_fuel_short_is_enough_when_it_is_bought() {
     for (seed, throttle) in [(1, None), (2, Some(500))] {
@@ -260,11 +260,11 @@ fn the_fuel_short_is_enough_when_it_is_bought() {
         let said = format!("(tank 6 t; {short} t short, the weight of that fuel counted)");
         assert!(plan.contains(&said), "{said}: {plan}");
 
-        seed_pool(&mut rig, hold, "propellant", short - 1, LotId(904));
+        seed_pool(&mut rig, hold, "propellant", short - 6, LotId(904));
         let nearly = feed_passage(&mut rig, pilot, ask.clone())["passage"].clone();
         assert_eq!(nearly["can_depart"], false, "{nearly}");
-        assert_eq!(nearly["tank_short_t"], 1, "{nearly}");
-        seed_pool(&mut rig, hold, "propellant", 1, LotId(905));
+        assert_eq!(nearly["tank_short_t"], 6, "{nearly}");
+        seed_pool(&mut rig, hold, "propellant", 6, LotId(905));
         let enough = feed_passage(&mut rig, pilot, ask)["passage"].clone();
         assert_eq!(enough["can_depart"], true, "{enough}");
         assert_eq!(enough["tank_short_t"], 0, "{enough}");

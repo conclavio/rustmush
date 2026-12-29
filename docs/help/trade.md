@@ -223,8 +223,8 @@ runs about 52 to 65 IC days — the sky decides, so plan it. One soul is the
 rule: two need twice the crew-days, and in a slow season more than the locker
 holds, so take a second only when `+ship/plan` reads the stores inside the
 locker. Pass the throttle to `+ship/plan`, `+ship/undock` and the sailing
-plan's departure (`help orders`). Or coast: with `fuel=80` she leaves on a full
-tank and is there as soon as that allows, and with `arrive=` she burns less
+plan's departure (`help orders`). Or coast: with a full tank a bare departure
+is there as soon as that allows, and with `arrive=` she burns less
 (`help ships`).
 
 Ligeia sells the cheapest reaction mass in the system and the dearest

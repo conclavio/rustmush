@@ -2024,7 +2024,8 @@ pub(crate) fn order_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     .replace("{summary}", &summary)
                     .replace("{rev}", &rev.to_string()),
             );
-            replies.extend(cost);
+            let late = crate::port::executor::hour_out_of_reach(ctx, &orders, id);
+            replies.extend(late.or(cost));
             if fires_next(ctx.w, &orders, id) {
                 replies.push(ORDER_FIRES_NEXT.replace("{n}", &id.to_string()));
             }

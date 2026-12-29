@@ -930,7 +930,10 @@ fn status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         let Some(view) = hull_view(ctx.w, charter.hull) else {
             return Err(no_charter(ctx.w, actor));
         };
-        let first = ship_line(ctx.w, &view);
+        let mut first = ship_line(ctx.w, &view);
+        if let Some(phase) = crate::port::voyage::phase_text(ctx.w, view.hull()) {
+            first = format!("{first} {phase}");
+        }
         let hold = match with_readings(ctx, &view, |goods, readings| {
             gauges::ship_hold_line(goods, readings).map_err(|e| e.to_string())
         }) {

@@ -63,7 +63,8 @@ Some lanes are not posted, and the corridor knows why:
                           to Aitken and Voltaire; from the Belt the passage
                           would want a slower throttle still.
 
-Titan's lanes fit a Dray's tank only throttled (`help trade`).
+Titan's lanes fit a Dray's tank only throttled, or with a coast on the way
+(`help trade`).
 
 ## Ceres Freeport
 

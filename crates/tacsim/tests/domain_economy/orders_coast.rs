@@ -264,3 +264,65 @@ fn a_fill_buys_for_an_hour_just_before_the_soonest() {
         assert!(plan.burn_t > 5, "{minutes}: {plan:?}");
     }
 }
+
+/// **An hour that is past keeping is told when it is filed**, for a span as for a clock hour, when it is the
+/// next departure from the port where she lies. One that can be kept, and one of a later port, is not.
+#[test]
+fn an_hour_that_cannot_be_kept_is_told_when_it_is_filed() {
+    let told = |lines: &[&str]| {
+        let (mut rig, pilot, _) = ready(5, 60);
+        let now = rig.tw.world().now();
+        let mut said = String::new();
+        for line in lines {
+            let line = line.replace("clock", &hhmm(now + 2 * 3_600));
+            said = order(&mut rig, pilot, &line);
+        }
+        said
+    };
+    let late = "She cannot be at Stickney Yards by ";
+    for lines in [
+        &["depart stickney arrive=+2h"][..],
+        &["depart stickney arrive=clock"],
+        &["buy propellant fill", "depart stickney arrive=+2h"],
+        &["file buy propellant fill; depart stickney arrive=+2h"],
+    ] {
+        let said = told(lines);
+        assert!(said.contains(late), "{lines:?}: {said}");
+        assert!(
+            said.contains("even if she leaves on time: the soonest is "),
+            "{said}"
+        );
+        assert!(said.contains("Add fuel=<tonnes> to limit"), "{said}");
+        assert!(!said.contains("If she leaves too late"), "{said}");
+    }
+    assert!(!told(&["depart stickney arrive=+2h fuel=20"]).contains("Add fuel="));
+    for lines in [
+        &["depart stickney arrive=+8h"][..],
+        &["depart stickney", "depart ceres arrive=+2h"],
+    ] {
+        assert!(
+            !told(lines).contains("even if she leaves on time"),
+            "{lines:?}"
+        );
+    }
+}
+
+/// **A `fill` before a bare departure buys no fuel that makes her no sooner**, and she sails on it.
+#[test]
+fn a_fill_buys_no_fuel_for_nothing() {
+    let (mut rig, pilot, row) = ready(5, 60);
+    let hull = ObjId(row.hull);
+    let _ = order(&mut rig, pilot, "buy propellant fill");
+    let _ = order(&mut rig, pilot, "depart stickney");
+    let soonest = sails(&mut rig, hull, 2);
+    let (mut full, pilot, row) = ready(80, 60);
+    let hull = ObjId(row.hull);
+    let _ = order(&mut full, pilot, "depart stickney");
+    let thrust = sails(&mut full, hull, 1);
+    assert!(thrust.legs.iter().all(|leg| leg.coast_s == 0), "{thrust:?}");
+    assert!(soonest.burn_t < thrust.burn_t, "{soonest:?} {thrust:?}");
+    assert!(
+        soonest.total_s < thrust.total_s + 60 * 24,
+        "{soonest:?} {thrust:?}"
+    );
+}

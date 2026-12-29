@@ -1685,6 +1685,124 @@ pub(crate) fn plan_passage_from_place(
     Ok(plan)
 }
 
+/// **The soonest passage in free flight that burns no more than `most_t` tonnes** (doc 54 unit DP.2):
+/// [`plan_passage_from`], or, where that burns more, one with the drive off on a part of the way. Without
+/// it a ship that left her passage in mid-coast, with fuel for the brake alone, would drift for good.
+///
+/// # Errors
+///
+/// [`plan_passage_from`]'s, and [`PlanError::FuelTooLittle`] when none of up to
+/// [`MAX_COAST_SEARCH_S`] burns so little.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+pub fn plan_passage_from_on(
+    sky: &Sky,
+    pack: &RulesPack,
+    pos_km: PosKm,
+    vel_mps: [i32; 3],
+    target_place: &CanonicalId,
+    drive: &HullDrive,
+    dry_kg: u64,
+    payload_kg: u64,
+    occupants: u32,
+    depart_ic: i64,
+    most_t: u64,
+) -> Result<PassagePlan, PlanError> {
+    let soonest = plan_passage_from(
+        sky,
+        pack,
+        pos_km,
+        vel_mps,
+        target_place,
+        drive,
+        dry_kg,
+        payload_kg,
+        occupants,
+        depart_ic,
+    )?;
+    if soonest.burn_t <= most_t {
+        return Ok(soonest);
+    }
+    let leg = soonest.legs.first().ok_or(PlanError::Overflow)?;
+    let accel = flip_accel_mps2(drive, dry_kg, payload_kg)
+        .filter(|a| *a > 0.0 && a.is_finite())
+        .ok_or(PlanError::Overflow)?;
+    let ascent_mps = match site_end(pack, target_place) {
+        Some(end) => site_end_ascent(drive, dry_kg, payload_kg, target_place, end)?,
+        None => 0,
+    };
+    let coasting = |total_s: i64| -> Result<Option<PassagePlan>, PlanError> {
+        let t1 = depart_ic.checked_add(total_s).ok_or(PlanError::Overflow)?;
+        let to_km = sky
+            .position_km(&leg.body, t1)
+            .ok_or_else(|| PlanError::UnknownBody {
+                place: target_place.to_string(),
+            })?;
+        let to_mps = sky.velocity_mps(&leg.body, t1).unwrap_or([0, 0, 0]);
+        let shed_mps = free_flight_velocity_dv_mps(pos_km, to_km, vel_mps, to_mps)?;
+        let detour = detour_km(pos_km, to_km, KEEP_OUT_AU * AU_KM as f64);
+        let dist_km = detour.max(pos_km.distance_km(to_km));
+        // As the plan at full burn counts it: the speed that she sheds takes time, and then her way.
+        let way_s = total_s as f64 - (f64::from(shed_mps) / accel).ceil();
+        let least_s = 2.0 * (dist_km as f64 * 1_000.0 / accel).sqrt();
+        if dist_km == 0 || way_s < least_s {
+            return Ok(None);
+        }
+        let secs = u32::try_from(total_s).map_err(|_| PlanError::Overflow)?;
+        let coast_s = (way_s * way_s - least_s * least_s).sqrt().floor() as u32;
+        let legs = vec![LegPlan {
+            dist_km,
+            secs,
+            t1,
+            ascent_mps: ascent_mps
+                .checked_add(shed_mps)
+                .ok_or(PlanError::Overflow)?
+                .max(1),
+            coast_s: coast_s.min(secs.saturating_sub(1)),
+            ..leg.clone()
+        }];
+        let plan = PassagePlan {
+            total_s,
+            burn_t: passage_burn(drive, dry_kg, payload_kg, &legs)?,
+            crew_days: crew_days(occupants, &legs)?,
+            legs,
+            ..soonest.clone()
+        };
+        plan.check().map_err(|_| PlanError::Overflow)?;
+        Ok(Some(plan))
+    };
+    let mut least_t = soonest.burn_t;
+    let mut high = soonest.total_s;
+    let mut found = loop {
+        high = high.saturating_add(COAST_STEP_S);
+        if high > MAX_COAST_SEARCH_S {
+            return Err(PlanError::FuelTooLittle {
+                fuel_t: most_t,
+                least_t,
+            });
+        }
+        if let Some(plan) = coasting(high)? {
+            if plan.burn_t <= most_t {
+                break plan;
+            }
+            least_t = least_t.min(plan.burn_t);
+        }
+    };
+    let mut low = high.saturating_sub(COAST_STEP_S);
+    while high.saturating_sub(low) > 1 {
+        let mid = low.midpoint(high);
+        match coasting(mid)? {
+            Some(plan) if plan.burn_t <= most_t => (high, found) = (mid, plan),
+            _ => low = mid,
+        }
+    }
+    Ok(found)
+}
+
 /// **Computed return-reserve figure (`RETURN_RESERVE`, `SF.R4`, `D-35-6`)**: the cheapest passage
 /// from the ship's live `(pos_km, vel_mps)` to any open port in `open_ports`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1993,6 +2111,20 @@ pub fn phases(plan: &PassagePlan) -> Vec<(&'static str, i64)> {
         rows.push(("brake", end));
     }
     rows
+}
+
+/// **What she does `elapsed_s` after the departure of `plan`**: the phase of [`phases`] that she is in, the
+/// IC second at which it is over, and the phase after it.
+#[must_use]
+pub fn phase_at(
+    plan: &PassagePlan,
+    elapsed_s: i64,
+) -> Option<(&'static str, i64, Option<&'static str>)> {
+    let rows = phases(plan);
+    let index = rows.iter().position(|(_, until)| elapsed_s < *until)?;
+    let (kind, until) = *rows.get(index)?;
+    let next = rows.get(index.saturating_add(1)).map(|(kind, _)| *kind);
+    Some((kind, until, next))
 }
 
 /// **The seconds that `plan` burns**: all of them, and those behind her `elapsed_s` after the

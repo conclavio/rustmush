@@ -626,8 +626,12 @@ pub(crate) fn draft_cmd(ctx: &mut Ctx<'_>, asked: &Asked<'_>) -> Result<(), CmdE
                     .replace("{ids}", &ids_text(&draft.rows))
                     .replace("{rev}", &plan.rev.to_string()),
             );
-            let rows = draft.rows.iter().filter_map(|row| row.what.as_ref().ok());
-            said.extend(rows.filter_map(orders::hour_may_cost));
+            said.extend(draft.rows.iter().filter_map(|row| {
+                let late = row
+                    .id
+                    .and_then(|id| executor::hour_out_of_reach(ctx, plan, id));
+                late.or_else(|| orders::hour_may_cost(row.what.as_ref().ok()?))
+            }));
         } else {
             said.push(DRAFT_GOOD.replace("{m}", &draft.rows.len().to_string()));
             for (n, row) in (1..).zip(&draft.rows) {

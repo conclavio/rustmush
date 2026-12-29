@@ -192,7 +192,9 @@ fn the_arrivals_are_for_the_weight_that_she_leaves_with() {
     let why = one["depart_blocked_text"].as_str().expect("a line");
     assert!(why.starts_with("To be at Stickney Yards by "), "{why}");
     assert!(
-        why.contains("the tank holds 5 t. Nothing was burned.\nArrival: "),
+        why.contains(&format!(
+            "the tank holds 5 t. Buy {short} t of reaction mass. Nothing was burned.\nArrival: "
+        )),
         "{why}"
     );
 
@@ -390,4 +392,316 @@ fn a_bare_plan_names_the_later_arrivals() {
     }
     let hop = run(&mut rig.tw, pilot, "+ship/plan ahuna");
     assert!(!hop.contains("Later: "), "{hop}");
+}
+
+/// The number before `unit` in what a refusal says to buy.
+fn to_buy(line: &str, unit: &str) -> Option<u64> {
+    let (_, buy) = line.split_once(" Buy ")?;
+    let (buy, _) = buy.split_once(". ")?;
+    let part = buy.split(" and ").find(|part| part.ends_with(unit))?;
+    part.split_whitespace().next()?.parse().ok()
+}
+
+/// **She buys what the refusal names, and then she leaves** (play of 2026-12-28): from an empty tank and from
+/// a part of one, with and without stores, for the soonest arrival, a span, a clock hour, a limit of fuel and
+/// a way with a stop. The plan and the panel name the same burn, before and after.
+#[test]
+fn what_a_refusal_says_to_buy_is_enough() {
+    for (tank, locker, more) in [
+        (0, 60, ""),
+        (3, 60, ""),
+        (0, 60, "arrive=+8h"),
+        (2, 1, "arrive=+8h"),
+        (3, 60, "arrive=clock"),
+        (0, 60, "fuel=25"),
+        (0, 60, "via=kirkwood"),
+        (2, 1, "via=kirkwood arrive=+9h"),
+        (3, 60, "throttle=600"),
+    ] {
+        let (mut rig, pilot, row) = at_the_live_rate(tank, locker);
+        let hull = ObjId(row.hull);
+        let hold = hold_vault(&rig.tw, &row);
+        let at = rig.tw.world().now() + 9 * 3_600;
+        let clock = format!("arrive={:02}:{:02}", at / 3_600 % 24, at / 60 % 60);
+        let more = more.replace("arrive=clock", &clock);
+        let line = format!("+ship/undock stickney {more}");
+        let told = format!("{tank} t, {locker} crew-days, {more}");
+        let (out, queued) = undock(&mut rig, pilot, &line);
+        assert!(queued.is_empty(), "{told}: {out}");
+        let fuel = to_buy(&out, "t of reaction mass").unwrap_or_else(|| panic!("{told}: {out}"));
+        let stores = to_buy(&out, "crew-days of stores").unwrap_or(0);
+        assert_eq!(stores > 0, locker == 1, "{told}: {out}");
+        let plan = format!("+ship/plan stickney {more}");
+        let burn = |plan: &str| plan_numbers(plan, "Burn ", "(tank ").expect(plan).0;
+        let passage_line = |plan: &str| {
+            let line = plan.lines().find(|line| line.starts_with("Passage "));
+            line.expect("the time").to_owned()
+        };
+        let before = run(&mut rig.tw, pilot, &plan);
+        assert_eq!(burn(&before), tank + fuel, "{told}: {before}");
+        assert!(
+            before.contains(&format!("; {fuel} t short")),
+            "{told}: {before}"
+        );
+
+        seed_pool(&mut rig, hold, "propellant", fuel, LotId(980));
+        if stores > 0 {
+            seed_pool(&mut rig, hold, "provisions", stores, LotId(981));
+        }
+        let after = run(&mut rig.tw, pilot, &plan);
+        assert_eq!(burn(&after), burn(&before), "{told}: {after}");
+        assert_eq!(passage_line(&after), passage_line(&before), "{told}");
+        let (out, _) = undock(&mut rig, pilot, &line);
+        let filed = voyage(&rig.tw, hull).and_then(|v| v.pending);
+        assert_eq!(
+            filed.expect(&told).plan.burn_t,
+            tank + fuel,
+            "{told}: {out}"
+        );
+    }
+    // The least that a flight takes is for a ship with it aboard.
+    let (mut rig, pilot, row) = at_the_live_rate(0, 60);
+    let hold = hold_vault(&rig.tw, &row);
+    let (out, _) = undock(&mut rig, pilot, "+ship/undock stickney fuel=1");
+    let (_, least) = out.split_once("she needs at least ").expect(&out);
+    let least: u64 = least
+        .split(' ')
+        .next()
+        .and_then(|n| n.parse().ok())
+        .expect(&out);
+    seed_pool(&mut rig, hold, "propellant", least, LotId(980));
+    let (out, _) = undock(
+        &mut rig,
+        pilot,
+        &format!("+ship/undock stickney fuel={least}"),
+    );
+    assert!(
+        out.contains("Clearance filed for Stickney Yards"),
+        "{least}: {out}"
+    );
+}
+
+/// **The soonest that a refusal names is that of the ship with the fuel aboard**: the one of the panel, and
+/// she is there by it once the fuel is bought.
+#[test]
+fn the_soonest_is_for_the_weight_that_she_leaves_with() {
+    let (mut rig, pilot, row) = at_the_live_rate(0, 60);
+    let hold = hold_vault(&rig.tw, &row);
+    let (soon, _) = undock(&mut rig, pilot, "+ship/undock stickney arrive=+2h");
+    let tail = |line: &str| {
+        let (_, tail) = line.split_once("The soonest is ").expect(line);
+        tail.split(" t.").next().expect(line).to_owned()
+    };
+    let feed = passage(
+        &mut rig,
+        pilot,
+        json!({ "to": "stickney", "arrive": "+2h" }),
+    );
+    let burn = figure(&feed["soonest"], "burn_t");
+    assert!(
+        tail(&soon).ends_with(&format!(", on {burn}")),
+        "{burn}: {soon}"
+    );
+    let blocked = feed["plan_blocked_text"].as_str().expect("a line");
+    assert_eq!(tail(blocked), tail(&soon));
+    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney arrive=+2h");
+    assert_eq!(tail(&plan), tail(&soon));
+
+    seed_pool(
+        &mut rig,
+        hold,
+        "propellant",
+        u64::try_from(burn).expect("a figure"),
+        LotId(980),
+    );
+    let (out, _) = undock(&mut rig, pilot, "+ship/undock stickney");
+    let told = tail(&soon);
+    let (hour, _) = told.split_once(", on ").expect(&told);
+    assert!(out.contains(&format!("about {hour}")), "{hour}: {out}");
+}
+
+/// **Where fuel is still to be bought, the soonest flight takes none that makes her no sooner.** No limit of
+/// fuel is there more than a minute before it, and no later row of the choice is as early. With the fuel
+/// for full thrust aboard she flies as she always did.
+#[test]
+fn the_soonest_takes_no_fuel_for_nothing() {
+    for to in ["stickney", "luna"] {
+        let (mut rig, pilot, _) = at_the_live_rate(0, 60);
+        let bare = passage(&mut rig, pilot, json!({ "to": to }));
+        let rows = bare["arrivals"].as_array().expect("the arrivals").clone();
+        let soonest = &rows[0];
+        assert_eq!(soonest["arrive"], Value::Null);
+        let (best, burn) = (figure(soonest, "total_ic_secs"), figure(soonest, "burn_t"));
+        let minute = 24 * 60;
+        let mut sooner = 0;
+        for fuel in 20..=80 {
+            let row = passage(&mut rig, pilot, json!({ "to": to, "fuel": fuel }));
+            let Some(secs) = row["total_ic_secs"].as_i64() else {
+                continue;
+            };
+            assert!(
+                secs + minute >= best,
+                "{to} on {fuel} t: {secs} before {best}"
+            );
+            if fuel < burn {
+                assert!(secs > best, "{to} on {fuel} t is as soon as on {burn}");
+            }
+            sooner += i64::from(secs <= best);
+        }
+        assert!(sooner > 0, "{to}");
+        for row in &rows[1..] {
+            assert!(figure(row, "total_ic_secs") > best, "{to}: {rows:?}");
+        }
+        let (mut full, pilot, _) = at_the_live_rate(80, 60);
+        let bare = passage(&mut full, pilot, json!({ "to": to }));
+        assert_eq!(bare["coast_ic_secs"], 0, "{bare}");
+        assert!(figure(&bare, "burn_t") > burn, "{to}: {bare}");
+    }
+}
+
+/// `+ship` and `+travel/status` say what she does now, from the plan that she flies.
+#[test]
+fn a_ship_under_way_says_what_she_does_now() {
+    let (mut rig, pilot, row) = at_the_live_rate(80, 60);
+    let hull = ObjId(row.hull);
+    let (_, queued) = undock(&mut rig, pilot, "+ship/undock stickney arrive=+8h");
+    let plan = voyage(&rig.tw, hull)
+        .and_then(|v| v.pending)
+        .expect("a clearance")
+        .plan;
+    land_all(&mut rig, &queued);
+    let _ = fire_quietly(&mut rig);
+    let leg = &plan.legs[0];
+    let turn = i64::from(leg.secs - leg.coast_s) / 2;
+    let brakes = turn + i64::from(leg.coast_s);
+    for (at, says) in [
+        (0, "Burning; the drive goes off in "),
+        (turn + 3_600, "Coasting, drive off; brakes in "),
+        (brakes + 3_600, "Braking."),
+    ] {
+        let _ = to_ic(&mut rig, plan.depart_ic + at);
+        for ask in ["+ship", "+travel/status"] {
+            let said = run(&mut rig.tw, pilot, ask);
+            assert!(said.contains(says), "{at} {ask}: {said}");
+        }
+    }
+    // A bare flight turns, and one that is not away says nothing of it.
+    let (mut rig, pilot, row) = at_the_live_rate(80, 60);
+    assert!(!run(&mut rig.tw, pilot, "+ship").contains("Burning"));
+    let _ = undock_and_burn(&mut rig, pilot, ObjId(row.hull));
+    let _ = fire_quietly(&mut rig);
+    let said = run(&mut rig.tw, pilot, "+ship");
+    assert!(said.contains("Burning; she turns to brake in "), "{said}");
+}
+
+/// A ship half way to Stickney on a passage of eight days that took all her fuel, with the drive off. She had
+/// `locker` crew-days when she left.
+fn in_mid_coast_on_the_last_of_her_fuel(locker: u64) -> (Rig, ObjId, ObjId) {
+    let (mut rig, pilot, row) = at_the_live_rate(0, locker);
+    let hull = ObjId(row.hull);
+    let hold = hold_vault(&rig.tw, &row);
+    let line = "+ship/undock stickney arrive=+8h";
+    let (out, _) = undock(&mut rig, pilot, line);
+    let fuel = to_buy(&out, "t of reaction mass").expect(&out);
+    seed_pool(&mut rig, hold, "propellant", fuel, LotId(980));
+    let (out, queued) = undock(&mut rig, pilot, line);
+    land_all(&mut rig, &queued);
+    let filed = voyage(&rig.tw, hull).and_then(|v| v.pending).expect(&out);
+    assert_eq!(filed.plan.burn_t, fuel, "all of it: {out}");
+    let _ = fire_quietly(&mut rig);
+    let _ = to_ic(&mut rig, filed.plan.depart_ic + 5 * 12 * 3_600);
+    (rig, pilot, hull)
+}
+
+/// **A ship that leaves the lanes in mid-coast is not lost** (play of 2026-12-28): the answer and
+/// `+helm/status` say what is credited to her, and the autopilot takes her in on that, with the drive off on
+/// the way.
+#[test]
+fn a_decouple_in_mid_coast_leaves_a_way_in() {
+    let (mut rig, pilot, hull) = in_mid_coast_on_the_last_of_her_fuel(60);
+    let said = run(&mut rig.tw, pilot, "+helm/decouple");
+    assert!(said.contains("Decoupled from corridor leg"), "{said}");
+    let book = rig
+        .tw
+        .world()
+        .module_state::<tacsim::space::SpaceBubbleBook>();
+    let credit = book.expect("the book").free_flights[&hull].prepaid_unflown_t;
+    let told =
+        format!("{credit} t of the fuel for that passage is credited to her next +helm/autopilot.");
+    assert!(said.contains(&told), "{said}");
+    let status = run(&mut rig.tw, pilot, "+helm/status");
+    assert!(status.contains(&told), "{status}");
+    let out = run(&mut rig.tw, pilot, "+helm/autopilot stickney");
+    assert!(
+        out.contains("Autopilot engaged for Stickney Yards"),
+        "{out}"
+    );
+    let flown = voyage(&rig.tw, hull)
+        .and_then(|v| v.departed)
+        .and_then(|departed| departed.plan)
+        .expect("the plan");
+    assert!(flown.burn_t <= credit, "{credit}: {flown:?}");
+    assert!(flown.legs[0].coast_s > 0, "{flown:?}");
+}
+
+/// **Where nothing aboard would stop her, a decouple asks once more**, and does nothing before the answer.
+#[test]
+fn a_decouple_that_strands_her_asks_first() {
+    let (mut rig, pilot, hull) = in_mid_coast_on_the_last_of_her_fuel(8);
+    let asked = run(&mut rig.tw, pilot, "+helm/decouple");
+    assert!(
+        asked.contains("She cannot stop at any port from here: the tank holds 0 t, and "),
+        "{asked}"
+    );
+    assert!(asked.contains("type: +helm/decouple go"), "{asked}");
+    let adrift = |rig: &Rig| {
+        let book = rig
+            .tw
+            .world()
+            .module_state::<tacsim::space::SpaceBubbleBook>();
+        book.is_some_and(|book| book.free_flight_for_hull(hull).is_some())
+    };
+    assert!(!adrift(&rig));
+    let said = run(&mut rig.tw, pilot, "+helm/decouple go");
+    assert!(said.contains("Decoupled from corridor leg"), "{said}");
+    assert!(adrift(&rig));
+}
+
+/// **An hour that is far off is asked about once more**, with how long it is; one that is near is not. The
+/// answer to `go` names the length too.
+#[test]
+fn an_hour_of_tomorrow_is_asked_about_once_more() {
+    let (mut rig, pilot, row) = at_the_live_rate(80, 60);
+    let hull = ObjId(row.hull);
+    let past = (rig.tw.world().now() - 600).rem_euclid(86_400);
+    let clock = format!("{:02}:{:02}", past / 3_600, past / 60 % 60);
+    let line = format!("+ship/undock stickney arrive={clock}");
+    let (asked, queued) = undock(&mut rig, pilot, &line);
+    assert!(queued.is_empty(), "{asked}");
+    assert_eq!(voyage(&rig.tw, hull).and_then(|v| v.pending), None);
+    assert!(asked.starts_with("That is 23 h "), "{asked}");
+    assert!(
+        asked.trim_end().ends_with(&format!("type: {line} go")),
+        "{asked}"
+    );
+    let (said, queued) = undock(&mut rig, pilot, &format!("{line} go"));
+    assert_eq!(queued.len(), 1, "{said}");
+    assert!(said.contains(" That is 23 h "), "{said}");
+
+    let (mut rig, pilot, _) = at_the_live_rate(80, 60);
+    let (said, queued) = undock(&mut rig, pilot, "+ship/undock stickney arrive=+20h");
+    assert_eq!(queued.len(), 1, "a span is what it says: {said}");
+}
+
+/// A way with a stop is told as two legs, with the place where she stops.
+#[test]
+fn a_plan_with_a_stop_speaks_of_two_legs() {
+    let (mut rig, pilot, _) = at_the_live_rate(80, 60);
+    let two = " She flies it in two legs, with a stop at Kirkwood Depot.";
+    for more in ["via=kirkwood", "via=kirkwood arrive=+10h"] {
+        let plan = run(&mut rig.tw, pilot, &format!("+ship/plan stickney {more}"));
+        assert!(plan.contains(two), "{plan}");
+    }
+    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney arrive=+8h");
+    assert!(!plan.contains(" legs"), "{plan}");
 }

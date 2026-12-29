@@ -40,6 +40,15 @@ pub const ONE_TIME: &str = "The hop to {port} has one time, {span}. Leave out ar
 /// A queued departure that is not there by its hour: `{hour}`, `{port}`, `{burn}`, `{at}`.
 pub const HOUR_NOT_KEPT: &str =
     "{hour} UTC cannot be met. She sails for {port} on {burn} t and is there about {at}.";
+/// Said when a departure is filed whose hour is past keeping: `{port}`, `{hour}`, `{soonest}`, `{burn}`.
+pub const HOUR_OUT_OF_REACH: &str = "She cannot be at {port} by {hour}, even if she leaves on time: the soonest is {soonest}, on {burn} t. She sails all the same, as soon as she can.";
+/// Said after it where no `fuel=` was filed.
+pub const LIMIT_IT: &str = " Add fuel=<tonnes> to limit what she burns.";
+/// Asked before a live departure for a clock hour that is far off: `{span}`, `{hour}`, `{burn}`, `{days}`,
+/// `{command}`.
+pub const FAR_HOUR: &str = "That is {span} from now: she is there about {hour}, on {burn} t and {days} crew-days. To leave, type: {command}";
+/// A clock hour further off than this is asked about once more, real seconds.
+pub const FAR_HOUR_SECS: i64 = 12 * 3_600;
 /// Said when a departure with a clock hour and no `fuel=` is filed: `{hour}`.
 pub const HOUR_MAY_COST: &str = "If she leaves too late for {hour} UTC, she sails as soon as she can and may burn all her fuel. Add fuel=<tonnes> to limit it.";
 

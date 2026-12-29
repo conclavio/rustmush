@@ -20,16 +20,14 @@ use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::pack::RulesPack;
 use crate::port::aim::{self, Aim};
 use crate::port::board::{label_of, money};
 use crate::port::bulletin;
 use crate::port::chart::{CHART_RATE_LIMITED, ChartRateLimiter, PLAN_WINDOW_DAYS};
 use crate::port::coop::name_of;
 use crate::port::def::PortDef;
-use crate::port::families::PassagePlan;
 use crate::port::gauges::Reading;
-use crate::port::passage::{HomeReserve, PlanError};
+use crate::port::passage::HomeReserve;
 use crate::port::places::text_of_venue;
 use crate::port::ship::{
     Berth, HullView, Sails, berth_of, command_refusal, hull_view, no_charter, readings_of,
@@ -43,7 +41,6 @@ use crate::port_feed_wire::{
     Sections, disabled_frame, enabled_store, merged, open_port_frame, panel_reply,
     port_of_venue_word,
 };
-use crate::sky::Sky;
 use crate::space::duty;
 use crate::store::TacsimStore;
 use mush_core::panel_wire::decode_closed_params;
@@ -290,16 +287,6 @@ impl<'a> Voyage<'a> {
             .replace(NOTHING_BURNED, "")
     }
 
-    /// The passage on `basis`, with what a stay on a pad has cost.
-    fn plan(&self, lane: (&Sky, &RulesPack), basis: &Basis) -> Result<PassagePlan, PlanError> {
-        let (w, hull) = (self.world(), self.view.hull());
-        let mut plan = voyage::plan_bound_on_sky(w, lane, basis, self.def, &self.bound)?;
-        if let Berth::Docked { def, map } = berth_of(w, hull) {
-            voyage::charge_stay(w, hull, (def, map), basis, &mut plan)?;
-        }
-        Ok(plan)
-    }
-
     /// The mining site that she is bound for, if it is one, or the line that `+ship/plan` prints when it
     /// plans nothing.
     fn site(&self) -> Result<Option<&'a PortDef>, String> {
@@ -326,15 +313,20 @@ impl<'a> Voyage<'a> {
             )
         };
         let from = &self.def.venue;
-        let plan = |lane: (&Sky, &RulesPack), basis: &Basis| self.plan(lane, basis);
-        let to_site = site.map(|site| (site, from));
-        let leaving =
-            voyage::passage_leaving(w, basis, readings, &plan, to_site).map_err(refused)?;
+        let leaving = voyage::bound_leaving(w, hull, basis, readings, self.def, &self.bound, site)
+            .map_err(refused)?;
         let home = match site {
             None => None,
             Some(site) => {
                 let days = PLAN_WINDOW_DAYS;
-                let reserve = voyage::site_reserve(w, basis, &leaving.plan, site, from, days);
+                let reserve = voyage::site_reserve(
+                    w,
+                    &leaving.loaded(basis),
+                    &leaving.plan,
+                    site,
+                    from,
+                    days,
+                );
                 Some((site, reserve.map_err(refused)?))
             }
         };
@@ -351,7 +343,7 @@ impl<'a> Voyage<'a> {
         site: Option<&PortDef>,
     ) -> (Value, Value) {
         let w = self.world();
-        let plan = |lane: (&Sky, &RulesPack), basis: &Basis| self.plan(lane, basis);
+        let plan = voyage::with_stay(w, self.view.hull(), self.def, &self.bound);
         let to_site = site.map(|site| (site, &self.def.venue));
         let row = |after: Option<u32>, leaving: &Leaving, fits: bool| {
             let plan = &leaving.plan;
@@ -381,14 +373,11 @@ impl<'a> Voyage<'a> {
             .iter()
             .map(|(after, leaving)| row(*after, leaving, false))
             .collect();
-        let goods = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
-        if let (Some(goods), None, None, false) =
-            (goods, site, &self.bound.body, aim::clock_is_stopped(w))
-        {
-            let (routes, on_pad) = (&self.bound.dest.routes, self.def.site.is_some());
-            let fit = voyage::arrival_that_fits(w, goods, basis, readings, routes, on_pad);
-            let fit = fit.and_then(|fit| {
-                let least = fit.plan.ok()?;
+        if let (None, None, false) = (site, &self.bound.body, aim::clock_is_stopped(w)) {
+            let routes = &self.bound.dest.routes;
+            let fit = voyage::arrival_that_fits(w, basis, readings, routes);
+            let fit = fit.and_then(|(_, least)| {
+                let least = least.ok()?;
                 let real_s = voyage::real_until(w, least.depart_ic.saturating_add(least.total_s))?;
                 // The next whole minute, which is what `arrive=` takes.
                 let after = u32::try_from(real_s).ok()?.div_ceil(60).checked_mul(60)?;
@@ -419,7 +408,8 @@ impl<'a> Voyage<'a> {
         };
         let from = &self.def.venue;
         let plan = &figures.leaving.plan;
-        let laden = voyage::laden_home(self.ctx, self.view, basis, plan, site, from);
+        let filled = figures.leaving.loaded(basis);
+        let laden = voyage::laden_home(self.ctx, self.view, &filled, plan, site, from);
         let laden = laden.map(|(cargo_t, reserve)| {
             merged(leg(reserve.as_ref().ok()), json!({ "cargo_t": cargo_t }))
         });

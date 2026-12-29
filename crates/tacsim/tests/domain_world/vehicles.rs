@@ -4410,7 +4410,7 @@ fn sm12b_a_yard_rig_reads_a_stored_lease_first() {
 
 /// **The site plan prices the leg home with a full hold** (doc 20b RK-1; SM.8's owed planner
 /// cargo mass): a Dray-P with a full tank and locker plans Rheasilvia and reads, beside the leg
-/// home the filing holds back (37 t), the leg home with its 86 t of ore room aboard (49 t): the
+/// home the filing holds back (40 t), the leg home with its 86 t of ore room aboard (52 t): the
 /// propellant a captain who means to fill the hold there bunkers for. On Ceres, Ahuna's laden
 /// leg home costs what the empty one does.
 #[test]
@@ -4430,8 +4430,8 @@ fn rk1_the_site_plan_prices_the_leg_home_with_a_full_hold() {
     let plan = run(&mut rig.tw, pilot, "+ship/plan rheasilvia");
     let lines: Vec<&str> = plan.lines().collect();
     for want in [
-        line("Rheasilvia Commons", SITE_HOME, 37, 9, 365),
-        line("Rheasilvia Commons", SITE_HOME_LADEN, 49, 9, 487),
+        line("Rheasilvia Commons", SITE_HOME, 40, 9, 400),
+        line("Rheasilvia Commons", SITE_HOME_LADEN, 52, 9, 523),
     ] {
         assert!(
             lines.contains(&want.as_str()),

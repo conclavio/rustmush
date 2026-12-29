@@ -48,7 +48,7 @@ use crate::port::readiness::report_ports;
 use crate::port::ship::{Berth, berth_of, hull_view, readings_by};
 use crate::port::voyage::{
     Basis, Destination, Leaving, basis_of_unit, basis_with, charge_stay, destinations,
-    match_destination, plan_on_sky, real_span, site_port, soonest_flyable, souls_with,
+    match_destination, plan_on_sky, real_span, site_port, soonest_flyable, souls_with, way_to_site,
 };
 use crate::services::haul;
 use crate::sky::{Sky, epoch_date};
@@ -342,8 +342,10 @@ impl Load {
             }
             Ok(plan)
         };
-        let site = self.ship.and_then(|_| site_port(w, &dest.venue));
-        let site = site.map(|(_, site)| (site, &v.def.venue));
+        let site = site_port(w, &dest.venue).map(|(_, site)| (site, &v.def.venue));
+        if site.is_some() && self.ship.is_none() {
+            return way_to_site(w, &basis, &self.readings, &plan);
+        }
         soonest_flyable(w, &basis, &self.readings, &plan, site)
     }
 }

@@ -86,9 +86,12 @@ itself, the stores — counts; the stores are crew-days for the souls aboard.
   +ship/plan <port> via=<place>           a route that calls at that place
                                           (Kirkwood Depot, for one)
 
-A bare departure is there as soon as she can be, under thrust all the way. Name
-an hour and she burns, shuts the drive off, coasts and brakes, on the least fuel
-that is there by then:
+A bare departure is there as soon as she can be: with the fuel aboard, under
+thrust all the way. While you still have to buy fuel, the soonest flight is the one
+on the least fuel that is as soon to a minute, since more fuel is only weight. So she
+may coast for a while. For a mining site it is thrust all the way. Name an hour and
+she burns, shuts the drive off, coasts and brakes, on the least fuel that is there
+by then:
 
   +ship/plan <port> arrive=+8h            there 8 hours after she leaves (+Nh or
                                           +Nm, up to 24 hours)
@@ -101,18 +104,20 @@ hours more often save half the fuel: the Later: line of a bare plan says what
 some later arrivals burn. A longer passage takes more stores. A short hop on one
 body has one time.
 
-`+ship/undock` takes the same words. `+ship/plan` ends with a window line when the
-sky moves: the best departure in the next thirty IC days against today's.
+`+ship/undock` takes the same words. A clock hour that is more than 12 hours off, as
+one that has just passed and is read as tomorrow's, is asked about once more: the
+answer says how long it is, and the same line with `go` at the end leaves.
+`+ship/plan` ends with a window line when the sky moves: the best departure in the next thirty IC days against today's.
 
 When the tank or the locker is short, `+ship/plan` prints one more line after the
 stores, beginning Arrival:. It names the `fuel=` that fits what is aboard, and
 when she is there on it, or it says how much she needs at least. So a captain with
-no money for fuel can still leave, and is there later. When the soonest flight
-takes more than a full tank holds, as to Titan, the line is of a full tank. When
-`+ship/undock` refuses for a short tank or locker, it ends with this line too.
+no money for fuel can still leave, and is there later. When `+ship/undock` refuses for a short tank or locker, it ends with this line too.
 
-The line of the burn says how much fuel is short. The fuel that you still have to buy
-weighs too and is counted, so buying that much is enough.
+The plan is for the weight that she leaves with: the fuel and the stores that you
+still have to buy are counted in the time and in the burn. The line of the burn says
+how much fuel is short, and a refusal of `+ship/undock` says what to buy. That much is
+enough. A clock hour comes nearer while you buy, so it can take a tonne more by then.
 
 The line is advice and changes nothing: pass `fuel=` or `arrive=` yourself. A
 sailing plan's departure that names neither waits and says only what it is short
@@ -164,7 +169,8 @@ you type goes out at once.
 
 Docking is automatic: the ship arrives at the far port's berth gallery when it
 is due, and every room aboard hears it. Under way, `+travel/status` aboard says
-where the ship has got to.
+where the ship has got to. It and `+ship` say what she does now: burning, coasting
+with the drive off and when she brakes, or braking.
 
 ## Settling at a site
 
