@@ -434,6 +434,15 @@ export function fieldCards(fields: SectionView): FieldCard[] {
 export const openFieldNames = (fields: unknown): string[] =>
   (listOf(fields) ?? []).map((row) => `${said(row["port_name"])} (field #${said(row["ordinal"])})`);
 
+/** The field that is open at the site where the ship stands, by `open_fields`: the server's own words for it, and short ones. Or null. */
+export function fieldHere(fields: SectionView): { line: string; short: string } | null {
+  if (fields.state !== "data") return null;
+  const here = said(fields.frame["aboard_docked_port_name"]);
+  const row = here ? listOf(fields.data)?.find((one) => one["port_name"] === here) : undefined;
+  const short = `Field ${said(row?.["ordinal"])}`;
+  return row ? { short: `${short} is open`, line: `${short} is being fought on ${here}. Surface work there waits until it settles.` } : null;
+}
+
 /** Inside a field the server refuses both. */
 export const IN_FIELD = "This opens a field, and you are in one: mark a party of it, and fire from your cockpit.";
 export const FIELD_UNKNOWN = "It is not known whether you are in a field, and this opens one.";

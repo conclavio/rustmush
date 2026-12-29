@@ -277,6 +277,41 @@ namespace TacSim.World
 
         private static readonly Regex Order = new Regex(@"^\+tv/(\d+)[ /](\w+)(.*)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        /// <summary>The field that is open at the site of the ship: the server's own words for it, and short ones for a button.</summary>
+        public (string Line, string OnButton)? Field { get; private set; }
+
+        /// <summary>
+        /// Reads `open_fields` of `port.operations`, or null where the ship is at no site. True when that is news.
+        /// </summary>
+        public bool ReadField(JsonNode openFields, JsonNode frame)
+        {
+            string here = frame?.Str("aboard_docked_port_name", string.Empty) ?? string.Empty;
+            var row = here.Length > 0 ? openFields?["rows"].AsArray()?.Find(one => one.Str("port_name") == here) : null;
+            string name = $"Field {row?.Int("ordinal", 0)}";
+            var field = row == null ? ((string, string)?)null : ($"{name} is being fought on {here}. Surface work there waits until it settles.", $"{name} is open");
+            if (field == Field) return false;
+            Field = field;
+            Changes++;
+            return true;
+        }
+
+        /// <summary>
+        /// The field that is open here, when the server refuses this order because of it, or null. The rule is that of the calls
+        /// of `field_gate` in `port/tv.rs`. A rig that has left the field still comes home.
+        /// </summary>
+        public (string Line, string OnButton)? FieldRefuses(string order)
+        {
+            var words = Order.Match(order ?? string.Empty);
+            if (Field == null || !words.Success) return null;
+            string rest = words.Groups[3].Value.Trim();
+            return words.Groups[2].Value.ToLowerInvariant() switch
+            {
+                "launch" or "scan" or "sound" or "dump" or "drive" or "unload" or "tow" or "pickup" or "scrap" => Field,
+                "mine" => rest == "stop" ? null : Field,
+                _ => null,
+            };
+        }
+
         /// <summary>
         /// The rig that this order is for, when the server refuses it because of what the rig does now, or null. The rule is that
         /// of `busy_refusal`, `run_refusal` and `plan_holds` in `surface/act/commands.rs`: a rig does one act at a time, and one

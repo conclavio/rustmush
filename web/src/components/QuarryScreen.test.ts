@@ -12,13 +12,13 @@ import { resolve } from "node:path";
 import { cleanup, fireEvent, screen, within } from "@testing-library/svelte";
 
 import { claimsWith, ownClaim, rigsAt } from "$lib/fixtures/claims";
-import { heldFeeds } from "$lib/fixtures/heldFeeds";
+import { heldFeeds, list } from "$lib/fixtures/heldFeeds";
 import { render } from "$lib/fixtures/passages";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
 import QuarryScreen from "./QuarryScreen.svelte";
-import type { GameApp } from "$lib/game.svelte";
+import { GameApp } from "$lib/game.svelte";
 import { QuarryStore } from "$lib/stores/quarry.svelte";
 import { QuestsStore } from "$lib/stores/quests.svelte";
 
@@ -2428,7 +2428,7 @@ describe("QuarryScreen's side pane", () => {
 
 describe("the quarry on the pad of a landing site", () => {
   /** The screen with `done` steps of the mining quest, a pocket of carbon some way off, and rig 1 out. */
-  function onPad(done: number, act: string | null = null, cargo: object[] = [], toast = vi.fn()) {
+  function onPad(done: number, act: string | null = null, cargo: object[] = [], toast = vi.fn(), portFeeds?: GameApp["portFeeds"]) {
     const quests = new QuestsStore();
     const steps = ["scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore"];
     quests.applyFrame({
@@ -2447,7 +2447,7 @@ describe("the quarry on the pad of a landing site", () => {
     const focusComposer = vi.fn();
     const stowage = { cargoKg: 0, propellantKg: 5000, provisionsCrewDays: 10, cargoLines: cargo };
     const tacsim = { isAboardShip: true, ambient: { docked: true, settledPad: true, port: "ahuna_port" }, trade: { stowage } };
-    render(QuarryScreen, { props: { app: { quarry, quests, tacsim, focusComposer, toast, refreshQuarry: vi.fn() } as unknown as GameApp } });
+    render(QuarryScreen, { props: { app: { quarry, quests, tacsim, focusComposer, toast, refreshQuarry: vi.fn(), ...(portFeeds && { portFeeds }) } as unknown as GameApp } });
     return focusComposer;
   }
   const lit = () => [...document.querySelectorAll(".sp-step.active")].map((it) => it.textContent?.trim());
@@ -2461,6 +2461,45 @@ describe("the quarry on the pad of a landing site", () => {
     expect(lit()).toEqual([]);
     first!.click();
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 drive C117 go");
+  });
+
+  it("says that a field is open here, and turns off what waits until it settles", () => {
+    const at = (port: string): GameApp["portFeeds"] =>
+      heldFeeds(
+        { "port.operations/open_fields": list({ ordinal: 1, site: "ahuna_port", port_name: "Ahuna Flank" }) },
+        { aboard_docked_port_name: port },
+      );
+    const says = "Field 1 is being fought on Ahuna Flank. Surface work there waits until it settles.";
+    const toast = vi.fn();
+    const focusComposer = onPad(2, null, [], toast, at("Ahuna Flank"));
+    expect(screen.getByRole("status", { name: "open field" }).textContent).toBe(says);
+    const button = (name: RegExp) => within(bar()).getByRole<HTMLButtonElement>("button", { name });
+    for (const name of [/Sound Pocket/, /Core \/ Drill/, /Unload Hopper/]) {
+      expect(button(name).disabled).toBe(true);
+      expect(button(name).textContent).toContain("Field 1 is open");
+    }
+    // A rig that has left the field comes home.
+    expect(button(/Ramp Recover/).disabled).toBe(false);
+    cleanup();
+    onPad(2, null, [], toast, at("Occator Rim"));
+    expect(screen.queryByRole("status", { name: "open field" })).toBeNull();
+    expect(button(/Sound Pocket/).disabled).toBe(false);
+    expect(focusComposer).not.toHaveBeenCalled();
+  });
+
+  it("asks for the map again when the ship lands, for the one from under way shows no site", async () => {
+    const app = new GameApp();
+    const raw: Partial<ReturnType<typeof fixture>> = fixture("site_map_other.json");
+    delete raw.site;
+    app.quarry.applySite(raw, Date.now());
+    const asks = vi.spyOn(app, "refreshQuarry").mockImplementation(() => {});
+    app.tacsim.isAboardShip = true;
+    render(QuarryScreen, { props: { app } });
+    await tick();
+    expect(asks).not.toHaveBeenCalled();
+    app.tacsim.ambient = { ...app.tacsim.ambient, settledPad: true };
+    await tick();
+    expect(asks).toHaveBeenCalledOnce();
   });
 
   it("offers nothing as next while the rig works", () => {

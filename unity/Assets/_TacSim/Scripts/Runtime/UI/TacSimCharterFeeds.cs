@@ -17,12 +17,19 @@ namespace TacSim.UI
         /// <summary>The charter for the planners.</summary>
         public ParsedCoopStatement Statement => TacSimTreasury.StatementOf(Coop, _charter.View("credit"));
 
-        /// <summary>It may run in every frame.</summary>
-        public void Follow(PortFeedStore feeds, bool charter, bool license)
+        private long? _credits;
+
+        /// <summary>
+        /// It may run in every frame. <paramref name="credits"/> is what the player has to spend, or null while nobody has said:
+        /// whether they may buy a license goes by that too, and no hint of the license tells of it.
+        /// </summary>
+        public void Follow(PortFeedStore feeds, bool charter, bool license, long? credits = null)
         {
             _charter.Follow(charter, feeds);
             _license.Follow(license, feeds);
             if (license && _again.IsDue(License)) _license.Refresh();
+            if (_credits != null && credits != null && credits != _credits) _license.Refresh();
+            _credits = credits ?? _credits;
         }
 
         public void AskCharter() => _charter.Refresh();
