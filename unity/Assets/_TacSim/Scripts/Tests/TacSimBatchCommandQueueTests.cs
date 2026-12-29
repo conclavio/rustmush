@@ -288,6 +288,31 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ABuyerThatTookOnlyAPartGetsTheRest_AndThePlayerReadsWhatStays()
+        {
+            Holds(Lot("metal_ore", 40, 5), Lot("ice_ore", 10, 7));
+            SellsAll(("metal_ore", 5), ("ice_ore", 7));
+            CollectionAssert.AreEqual(new[] { "5" }, Sent());
+            Changes(Lot("metal_ore", 25, 5), Lot("ice_ore", 10, 7));
+            CollectionAssert.AreEqual(new[] { "5" }, Sent());
+            Changes(Lot("metal_ore", 15, 0), Lot("ice_ore", 10, 7));
+            CollectionAssert.AreEqual(new[] { "7" }, Sent());
+            Changes(Lot("metal_ore", 15, 0));
+            CollectionAssert.AreEqual(new[] { "The sale of the hold is over. 3 of 4 went out. Not sold: the rest of metal_ore. Its bid takes no more of it." }, _stops);
+        }
+
+        [Test]
+        public void WhatWasLeftOutIsTold_WhenTheWindowClosesWhileTheLastSaleIsOut()
+        {
+            Holds(Lot("carbon_ore", 5, 8), Lot("metal_ore", 40, 5), Lot("ice_ore", 10, 7));
+            SellsAll(("carbon_ore", 8), ("metal_ore", 5), ("ice_ore", 7));
+            Changes(Lot("metal_ore", 40, 0), Lot("ice_ore", 10, 7));
+            CollectionAssert.AreEqual(new[] { "8", "7" }, Sent());
+            _queue.Stop("The window closed.");
+            CollectionAssert.AreEqual(new[] { "The window closed. 2 of 3 went out. Not sold: metal_ore. Its bid takes no more of it." }, _stops);
+        }
+
+        [Test]
         public void ARunThatEndsWithItsWindowSaysWhatWasNotSent_AndIsSilentWhenAllWentOut()
         {
             Listings(1, 2);

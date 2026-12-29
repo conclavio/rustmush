@@ -14,7 +14,7 @@ namespace TacSim.UI
     /// twin is `batchRun.svelte.ts` of the web.
     /// <para><b>The sales of a whole hold</b> go by their goods (plan PT15), and one of them does not stop the others. A
     /// sale is done when its goods are out, or sold and on their way out. Where the server says that a sale has to wait, the
-    /// run sells to the others first, and then waits. One that cannot be made is left out. The end says which ones, and
+    /// run sells to the others first, and then waits. A buyer that took only a part gets the rest too, if it takes more. One that cannot be made is left out. The end says which ones, and
     /// why.</para>
     /// </summary>
     public sealed class TacSimBatchCommandQueue
@@ -129,6 +129,8 @@ namespace TacSim.UI
             /// <summary>The press that began the run has asked for it, or it needs none.</summary>
             public bool MayGo;
             public HoldSale Sale;
+            /// <summary>A sale before it took only a part of the good.</summary>
+            public bool IsRest;
         }
 
         /// <summary>The sale that is out: what the hold had of its good before, when it went, and how often.</summary>
@@ -230,13 +232,13 @@ namespace TacSim.UI
         private void Stop(string reason, bool always)
         {
             if (!IsInFlight) return;
-            End(reason != null && (always || PendingCount > 0) ? Told(reason) : null);
+            End(reason != null && (always || PendingCount > 0 || _leftOut.Count > 0) ? Told(reason) : null);
         }
 
         /// <summary>How the run ended, what did not go out and why, and what is still on its way.</summary>
         private string Told(string reason)
         {
-            foreach (var act in _acts.Skip(_sent).Where(act => act.Sale != null)) LeaveOut(act.Sale, "It did not go out.");
+            foreach (var act in _acts.Skip(_sent).Where(act => act.Sale != null)) LeaveOut(act, "It did not go out.");
             var lines = new List<string> { $"{reason} {_sent} of {_count} went out." };
             lines.AddRange(_leftOut);
             if (OnTheWay() is string there) lines.Add(there);
@@ -320,7 +322,7 @@ namespace TacSim.UI
                 _acts.RemoveAt(at);
                 if (why != null)
                 {
-                    LeaveOut(act.Sale, why);
+                    LeaveOut(act, why);
                     continue;
                 }
                 _acts.Insert(_sent, act);
@@ -393,14 +395,20 @@ namespace TacSim.UI
                     SendSale(sale.Act, ship, sale.Tries + 1);
                     return;
                 }
-                LeaveOut(sale.Act.Sale, "The game does not show that it was sold.");
+                LeaveOut(sale.Act, "The game does not show that it was sold.");
+            }
+            else if (held.Free > 0)
+            {
+                var act = sale.Act;
+                _acts.Insert(_sent, new Act { Command = act.Command, Words = act.Words, Kind = act.Kind, Send = act.Send, MayGo = act.MayGo, Sale = act.Sale, IsRest = true });
+                _count++;
             }
             SendNext();
         }
 
-        private void LeaveOut(HoldSale sale, string why)
+        private void LeaveOut(Act act, string why)
         {
-            string line = $"Not sold: {sale.Label}. {why}";
+            string line = $"Not sold: {(act.IsRest ? "the rest of " : "")}{act.Sale.Label}. {why}";
             if (!_leftOut.Contains(line)) _leftOut.Add(line);
         }
 

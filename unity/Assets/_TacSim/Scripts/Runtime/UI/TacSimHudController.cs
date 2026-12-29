@@ -8269,8 +8269,9 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>The server says whether `=all` can go out, and it sells as much as the buyer can pay for by then.</summary>
         private static string SellCommand(SellableCargoOffer o) =>
-            $"+market/sell {o.Bid.ListingId}={(o.SellAll ? "all" : o.SellQuantity.ToString(CultureInfo.InvariantCulture))}";
+            TacSimTradeAndShipState.SellCommandFor(o.Bid, o.SellQuantity, sellAll: true);
 
         private string SellAllCommands()
         {
@@ -8320,7 +8321,7 @@ namespace TacSim.UI
             BatchQueue.Enqueue(sellCmds, cmd =>
             {
                 if (offerByCmd.TryGetValue(cmd, out var offer))
-                    OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, offer.SellAll);
+                    OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, true);
             }, _ => OnRefreshTradeRequested?.Invoke(), sales);
             RefreshTradeTerminal();
             return true;
