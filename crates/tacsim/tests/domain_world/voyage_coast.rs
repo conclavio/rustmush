@@ -460,25 +460,28 @@ fn what_a_refusal_says_to_buy_is_enough() {
         );
     }
     // The least that a flight takes is for a ship with it aboard.
-    let (mut rig, pilot, row) = at_the_live_rate(0, 60);
-    let hold = hold_vault(&rig.tw, &row);
-    let (out, _) = undock(&mut rig, pilot, "+ship/undock stickney fuel=1");
-    let (_, least) = out.split_once("she needs at least ").expect(&out);
-    let least: u64 = least
-        .split(' ')
-        .next()
-        .and_then(|n| n.parse().ok())
-        .expect(&out);
-    seed_pool(&mut rig, hold, "propellant", least, LotId(980));
-    let (out, _) = undock(
-        &mut rig,
-        pilot,
-        &format!("+ship/undock stickney fuel={least}"),
-    );
-    assert!(
-        out.contains("Clearance filed for Stickney Yards"),
-        "{least}: {out}"
-    );
+    let mut wrong = Vec::new();
+    for way in [
+        "stickney",
+        "luna",
+        "stickney via=kirkwood",
+        "stickney throttle=500",
+        "luna throttle=400",
+    ] {
+        let (mut rig, pilot, row) = at_the_live_rate(0, 60);
+        let hold = hold_vault(&rig.tw, &row);
+        let (out, _) = undock(&mut rig, pilot, &format!("+ship/undock {way} fuel=1"));
+        let (_, least) = out.split_once("she needs at least ").expect(&out);
+        let least = least.split(' ').next().and_then(|n| n.parse::<u64>().ok());
+        let least = least.expect(&out);
+        seed_pool(&mut rig, hold, "propellant", least, LotId(980));
+        let line = format!("+ship/undock {way} fuel={least}");
+        let (out, _) = undock(&mut rig, pilot, &line);
+        if !out.contains("Clearance filed for ") {
+            wrong.push(format!("{line}: {out}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// **The soonest that a refusal names is that of the ship with the fuel aboard**: the one of the panel, and
@@ -506,6 +509,15 @@ fn the_soonest_is_for_the_weight_that_she_leaves_with() {
     assert_eq!(tail(blocked), tail(&soon));
     let plan = run(&mut rig.tw, pilot, "+ship/plan stickney arrive=+2h");
     assert_eq!(tail(&plan), tail(&soon));
+    // What an hour takes, where it is more than the fuel that is named with it.
+    for hour in ["+250m", "+260m", "+270m", "+5h"] {
+        let feed = passage(&mut rig, pilot, json!({ "to": "stickney", "arrive": hour }));
+        let burn = figure(&feed, "burn_t");
+        let line = format!("+ship/undock stickney arrive={hour} fuel=2");
+        let (out, _) = undock(&mut rig, pilot, &line);
+        let takes = format!(" takes {burn} t of reaction mass, more than fuel=2.");
+        assert!(out.contains(&takes), "{hour}, {takes}: {out}");
+    }
 
     seed_pool(
         &mut rig,

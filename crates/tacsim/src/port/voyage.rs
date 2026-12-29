@@ -3206,7 +3206,6 @@ pub(crate) fn arrival_that_fits(
         ..on_fuel(&bare, fuel_t)
     };
     let plan = plan_on_sky((&sky, pack), &limited, routes);
-    let plan = plan.map_err(|error| honest(w, &bare, readings, &planned, None, error));
     Some((fuel_t, plan))
 }
 
@@ -3333,7 +3332,7 @@ pub(crate) fn departing(
 }
 
 /// `error` with the figures of a ship that has the fuel for them aboard, where it says when she could be
-/// there or what that takes.
+/// there or what the hour takes.
 fn honest(
     w: &World,
     basis: &Basis,
@@ -3375,27 +3374,9 @@ fn honest(
                 Err(_) => error,
             }
         }
-        PlanError::FuelTooLittle {
-            fuel_t,
-            mut least_t,
-        } => {
-            // Fuel that she has to buy weighs too, so the least with it aboard can be a little more.
-            for _ in 0..LEAST_FUEL_PASSES {
-                match passage_leaving(w, &on_fuel(basis, least_t), readings, plan, site) {
-                    Err(PlanError::FuelTooLittle { least_t: more, .. }) if more > least_t => {
-                        least_t = more;
-                    }
-                    _ => break,
-                }
-            }
-            PlanError::FuelTooLittle { fuel_t, least_t }
-        }
         other => other,
     }
 }
-
-/// How often [`honest`] weighs the least fuel again.
-const LEAST_FUEL_PASSES: usize = 6;
 
 /// The arrivals that a captain is offered besides the soonest, in real hours after she leaves.
 const LATER_HOURS: [u32; 4] = [4, 6, 8, 10];

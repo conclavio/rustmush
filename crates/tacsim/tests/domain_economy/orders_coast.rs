@@ -315,6 +315,10 @@ fn a_fill_buys_no_fuel_for_nothing() {
     let _ = order(&mut rig, pilot, "buy propellant fill");
     let _ = order(&mut rig, pilot, "depart stickney");
     let soonest = sails(&mut rig, hull, 2);
+    assert!(
+        soonest.legs.iter().any(|leg| leg.coast_s > 0),
+        "{soonest:?}"
+    );
     let (mut full, pilot, row) = ready(80, 60);
     let hull = ObjId(row.hull);
     let _ = order(&mut full, pilot, "depart stickney");
