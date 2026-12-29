@@ -19,7 +19,7 @@ import {
   saveLocalAvatar,
   type AvatarProfile,
 } from "../tacsim/avatar";
-import { BatchRun } from "../tacsim/batchRun.svelte";
+import { BatchRun, type HoldSale } from "../tacsim/batchRun.svelte";
 import { isValidHullDbref } from "../tacsim/economyLines";
 import {
   areRoomsConnectedWithinHops,
@@ -1348,16 +1348,23 @@ export class TacsimPortStore {
   }
 
   /** Sends several commands one by one. A run that is out must end first. `onEnd` runs after the board was asked for again. */
-  startBatch(commands: readonly string[], send: (cmd: string) => void, onEnd?: () => void): void {
-    this.batch.start(commands, send, (stopped) => {
-      if (stopped !== null) {
-        // The scrollback has it too, since the run also ends when its dialog closes (53a B-229).
-        this.#pushModalLine(stopped);
-        this.#hooks.notice?.(stopped);
-      }
+  startBatch(
+    commands: readonly string[],
+    send: (cmd: string) => void,
+    onEnd?: () => void,
+    sales?: ReadonlyMap<string, HoldSale>,
+  ): void {
+    // The scrollback has it too, since the run also ends when its dialog closes (53a B-229).
+    const say = (line: string) => {
+      this.#pushModalLine(line);
+      this.#hooks.notice?.(line);
+    };
+    const ends = (stopped: string | null) => {
+      if (stopped !== null) say(stopped);
       this.requestPortTrade();
       onEnd?.();
-    });
+    };
+    this.batch.start(commands, send, ends, sales, say);
   }
 
   sellListing(

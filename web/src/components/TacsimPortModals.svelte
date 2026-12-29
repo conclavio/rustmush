@@ -2058,7 +2058,10 @@
   function handleSellAllHoldClick(): void {
     if (!holdLiquidation || holdLiquidation.totalLotCount < 2 || portAshoreBlocked) return;
     if (!twice.press(sellAllHoldCmds, sellAllHoldNames)) return;
-    dispatchPacedBatch(sellAllHoldCmds);
+    const { offers } = holdLiquidation;
+    const goods = offers.map(({ bid }) => ({ good: canonicalCargoGoodSlug(bid.goodId), label: bid.itemName }));
+    const sales = new Map(goods.map((sale, i) => [sellAllHoldCmds[i]!, sale]));
+    app.tacsim.startBatch(sellAllHoldCmds, sendCmd, undefined, sales);
   }
   const aboardSlugs = $derived(new Set(st.cargoLines.filter((line) => line.qty > 0).map((line) => normalizeGoodSlug(line.good))));
   /** The quest's row first, then the bids for what lies in the hold. */

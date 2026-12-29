@@ -163,6 +163,8 @@ export interface CargoLine {
   qty: number;
   /** What one `@inv/move` can take: 0 for a part and for a sealed lot. */
   movableQty?: number;
+  /** How much of `qty` is sold and has not left the hold yet. */
+  handingOverQty?: number;
   unit: string;
   massKg: number;
   category?: string;
@@ -1862,6 +1864,7 @@ export function parseStowageItem(
     totalCostText,
     costSource,
     isSupply,
+    ...("handing_over_qty" in ln ? { handingOverQty: asNum(ln["handing_over_qty"], 0) } : {}),
     ...("bid_here" in ln ? { bidHere: parseBidHere(ln["bid_here"]) } : {}),
   };
 }

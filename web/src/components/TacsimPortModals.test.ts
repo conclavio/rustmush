@@ -6213,7 +6213,15 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(sellAllBtn.textContent).toContain("Confirm Sell All (2)");
 
     await fireEvent.click(sellAllBtn);
-    expect(app.tacsim.startBatch).toHaveBeenCalledExactlyOnceWith(["+market/sell 801=all", "+market/sell 802=all"], onCmd);
+    expect(app.tacsim.startBatch).toHaveBeenCalledExactlyOnceWith(
+      ["+market/sell 801=all", "+market/sell 802=all"],
+      onCmd,
+      undefined,
+      new Map([
+        ["+market/sell 801=all", { good: "strategic_ore", label: "Strategic Ore" }],
+        ["+market/sell 802=all", { good: "metals", label: "Metal Concentrate" }],
+      ]),
+    );
     r1.unmount();
 
     // 3. Wrecked hull disables Sell All button
@@ -6253,7 +6261,15 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const strip = within(screen.getByRole("status", { name: "sell cargo payday" }));
     await fireEvent.click(strip.getByRole("button", { name: "Sell All 2 Lots (+250cr)" }));
     await fireEvent.click(strip.getByRole("button", { name: "Confirm Sell All (2)" }));
-    expect(app.tacsim.startBatch).toHaveBeenCalledExactlyOnceWith(["+market/sell 804=all", "+market/sell 803=all"], onCmd);
+    expect(app.tacsim.startBatch).toHaveBeenCalledExactlyOnceWith(
+      ["+market/sell 804=all", "+market/sell 803=all"],
+      onCmd,
+      undefined,
+      new Map([
+        ["+market/sell 804=all", { good: "metal_ore", label: "metal ore" }],
+        ["+market/sell 803=all", { good: "star_iron_ore", label: "star iron" }],
+      ]),
+    );
     await fireEvent.click(strip.getByRole("button", { name: /^Sell 1 case star window/ }));
     expect(onCmd).toHaveBeenLastCalledWith("+market/sell 801=all");
     await fireEvent.click(strip.getByRole("button", { name: /^Sell 1 case lost survey rover/ }));

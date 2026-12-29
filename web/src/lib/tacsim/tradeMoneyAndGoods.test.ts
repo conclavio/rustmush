@@ -418,6 +418,12 @@ describe("sales and deliveries take from where the server takes them (B-042)", (
     expect(buildCargoLiquidationPlan(sealed).rows[0]!.sellLocalCommand).toBe("+market/sell 134=5");
     expect(signal(sealed).sellPeakCommand).toBe("+market/sell 134=5");
     expect(computeSellableCargoOffers(sealed.bids, sealed.stowage)[0]).toMatchObject({ sellQty: 5, sellAll: false });
+    // Goods that are sold and have not left yet are not for sale again, and the server names the bid for the rest.
+    const [line] = sealed.stowage.cargoLines;
+    const offered = (over: object) => computeSellableCargoOffers(sealed.bids, { ...sealed.stowage, cargoLines: [{ ...line!, ...over }] });
+    expect(offered({ handingOverQty: 5 })).toEqual([]);
+    expect(offered({ bidHere: { listingId: 134, unitPriceMinor: 1, priceText: "", qty: 5 } })).toHaveLength(1);
+    expect(offered({ bidHere: { listingId: 9, unitPriceMinor: 1, priceText: "", qty: 5 } })).toEqual([]);
     const parts = desk([{ good: PLANT, qty: 4, movable_qty: 0 }], [], { ...HOUSE, good: PLANT });
     expect(buildCargoLiquidationPlan(parts).rows[0]!.sellLocalCommand).toBe("+market/sell 134=1");
     expect(computeSellableCargoOffers(parts.bids, parts.stowage)[0]).toMatchObject({ sellQty: 1, sellAll: false });
