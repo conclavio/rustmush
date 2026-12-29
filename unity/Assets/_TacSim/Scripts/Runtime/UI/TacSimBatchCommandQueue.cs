@@ -14,8 +14,8 @@ namespace TacSim.UI
     /// twin is `batchRun.svelte.ts` of the web.
     /// <para><b>The sales of a whole hold</b> go by their goods (plan PT15), and one of them does not stop the others. A
     /// sale is done when its goods are out, or sold and on their way out. Where the server says that a sale has to wait, the
-    /// run sells to the others first, and then waits. A buyer that took only a part gets the rest too, if it takes more. One that cannot be made is left out. The end says which ones, and
-    /// why.</para>
+    /// run sells to the others first, and then waits. A buyer that took only a part gets the rest too, if it
+    /// takes more. One that cannot be made is left out. The end says which ones, and why.</para>
     /// </summary>
     public sealed class TacSimBatchCommandQueue
     {

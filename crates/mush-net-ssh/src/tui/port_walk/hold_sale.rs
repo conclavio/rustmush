@@ -2,7 +2,8 @@
 //! at a time, so the next command goes out only when the hold, read again, shows that the last sale was taken: its
 //! goods are out, or sold and on their way out. Where the server says that a sale has to wait, the run sells to the
 //! others first, and then waits. A buyer that took only a part gets the rest too, if it takes more. A sale that cannot
-//! be made is left out, and the end says which ones and why. No line of the server is read. The twins are `BatchRun` of the web client and `TacSimBatchCommandQueue` in Unity.
+//! be made is left out, and the end says which ones and why. No line of the server is read. The twins are `BatchRun` of the
+//! web client and `TacSimBatchCommandQueue` in Unity.
 
 use super::super::port_feeds::{Params, PortFeedStore, SectionView};
 use super::*;
