@@ -9,6 +9,8 @@
   //
   // **Click-to-prefill, never submit**: a site cell prefills `+tv/<n> drive <x>,<y>`, a reading
   // `+tv/<n> drive <target>`, a ground site `+ship/plan <venue>` — each into the composer.
+  import { untrack } from "svelte";
+
   import type { GameApp } from "$lib/game.svelte";
   import { passageFor, showPassages } from "$lib/tacsim/passage";
   import { portRef } from "$lib/tacsim/reference";
@@ -56,6 +58,8 @@
   } from "$lib/tacsim/economyLines";
   import { canRenew, claimFacts, claimsAt, claimsDesk, claimSites, OWN_CLAIMS, registryDesk, rigPlaces } from "$lib/tacsim/fieldDesk";
   import { deeperLabel, hopperWords } from "$lib/tacsim/lode";
+  import { isRefusedInField } from "$lib/tacsim/rigDoing";
+  import { fieldHere } from "$lib/tacsim/squadFeeds";
   import { OPERATIONS_FEED } from "$lib/tacsim/worldFeeds";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
@@ -381,6 +385,26 @@
   // The player's claims, the blocks of the site on the screen, and where their rigs are.
   $effect(() => app.portFeeds.show(OPERATIONS_FEED, ["claims"], OWN_CLAIMS));
   $effect(() => app.portFeeds.show(OPERATIONS_FEED, ["rigs"]));
+  // Those with a ship or a rig at a site are told when a field opens there and when it settles.
+  $effect(() => app.portFeeds.show(OPERATIONS_FEED, ["open_fields"]));
+  const field = $derived(quarryOnPad ? fieldHere(app.portFeeds.view(OPERATIONS_FEED, "open_fields")) : null);
+  /** Why the server would refuse this order of a rig now: what the rig does, or the field that is open here. */
+  const rigBusy = (line: string): string | null => app.quests.rigBusy(line) ?? (field && isRefusedInField(line) ? field.short : null);
+  /** For the button that sends this line, as `rigOrder` of the quests. */
+  function rigOrder(line: string | null): { disabled?: true; "data-busy"?: string } {
+    const busy = line && rigBusy(line);
+    return busy ? { disabled: true, "data-busy": busy } : {};
+  }
+  // The map that was asked for before the landing is of no site, or of another one. So is the port that the open fields
+  // came with, and a landing has no hint for them.
+  let wasOnPad: boolean | null = null;
+  $effect(() => {
+    if (quarryOnPad && wasOnPad === false) {
+      untrack(() => app.refreshQuarry());
+      app.portFeeds.refresh(OPERATIONS_FEED, ["open_fields"]);
+    }
+    wasOnPad = quarryOnPad;
+  });
   /** On the chart of the ground, the site whose blocks the player looks at. */
   let registryPick = $state("");
   const registryOf = $derived(q.mode === "ground" ? registryPick : (block?.site ?? ""));
@@ -767,7 +791,7 @@
     ];
     // The title is the line that the button sends.
     return slots.map((slot) => {
-      const busy = app.quests.rigBusy(slot.title ?? "");
+      const busy = rigBusy(slot.title ?? "");
       return busy ? { ...slot, badge: busy, tone: "default", disabled: true } : slot;
     });
   });
@@ -870,7 +894,7 @@
 
   function prefill(line: string): void {
     // The marks on the map are no buttons that could be off, so a line says why.
-    const busy = app.quests.rigBusyLine(line);
+    const busy = app.quests.rigBusyLine(line) ?? (field && isRefusedInField(line) ? field.line : null);
     if (busy) app.toast(busy);
     else app.focusComposer(line);
   }
@@ -898,6 +922,7 @@
 </script>
 
 <div class="quarry-shell">
+{#if field}<p class="field-open" role="status" aria-label="open field">{field.line}</p>{/if}
 <div class="quarry">
   <div class="rigs">
     <h3>rigs</h3>
@@ -918,7 +943,7 @@
               type="button"
               class="ft-btn {rigFleetTriage.nextAction.tone}"
               title={`Prefill ${rigFleetTriage.nextAction.command}`}
-              {...app.quests.rigOrder(rigFleetTriage.nextAction.command)}
+              {...rigOrder(rigFleetTriage.nextAction.command)}
               onclick={() => prefill(rigFleetTriage.nextAction!.command)}
             >
               {rigFleetTriage.nextAction.label}
@@ -951,7 +976,7 @@
                     type="button"
                     class="mini-pin-btn launch"
                     title={`Prefill ${rigPrefill(r.slot, "launch go")}`}
-                    {...app.quests.rigOrder(rigPrefill(r.slot, "launch go"))}
+                    {...rigOrder(rigPrefill(r.slot, "launch go"))}
                     onclick={() => prefill(rigPrefill(r.slot, "launch go"))}
                   >
                     Launch
@@ -970,7 +995,7 @@
                     type="button"
                     class="mini-pin-btn warn"
                     title={`Prefill ${rigPrefill(r.slot, "dump")}`}
-                    {...app.quests.rigOrder(rigPrefill(r.slot, "dump"))}
+                    {...rigOrder(rigPrefill(r.slot, "dump"))}
                     onclick={() => prefill(rigPrefill(r.slot, "dump"))}
                   >
                     Dump
@@ -981,7 +1006,7 @@
                     type="button"
                     class="mini-pin-btn"
                     title={`Prefill ${rigPrefill(r.slot, "unload go")}`}
-                    {...app.quests.rigOrder(rigPrefill(r.slot, "unload go"))}
+                    {...rigOrder(rigPrefill(r.slot, "unload go"))}
                     onclick={() => prefill(rigPrefill(r.slot, "unload go"))}
                   >
                     Unload
@@ -992,7 +1017,7 @@
                     type="button"
                     class="mini-pin-btn warn"
                     title={`Prefill ${rigPrefill(r.slot, "recover go")}`}
-                    {...app.quests.rigOrder(rigPrefill(r.slot, "recover go"))}
+                    {...rigOrder(rigPrefill(r.slot, "recover go"))}
                     onclick={() => prefill(rigPrefill(r.slot, "recover go"))}
                   >
                     Recover
@@ -1037,7 +1062,7 @@
                   class="sp-auto-btn ready"
                   disabled={yes === null}
                   title={yes ?? r.ask.text}
-                  {...app.quests.rigOrder(yes)}
+                  {...rigOrder(yes)}
                   onclick={() => yes && app.press(yes)}
                 >
                   {deeperLabel(r.ask)}
@@ -1092,9 +1117,9 @@
             </button>
           {:else}
             {#if questMiningHoldState === "recover" && !padStep}
-              <button type="button" class="qm-action" {...app.quests.rigOrder(app.quests.recoverRigCommand)} onclick={() => prefill(app.quests.recoverRigCommand)}>Next: Recover Rig First</button>
+              <button type="button" class="qm-action" {...rigOrder(app.quests.recoverRigCommand)} onclick={() => prefill(app.quests.recoverRigCommand)}>Next: Recover Rig First</button>
             {:else if rigStep?.command}
-              <button type="button" class="qm-action" title={`Prefill ${rigStep.command}`} {...app.quests.rigOrder(rigStep.command)} onclick={() => prefill(rigStep.command!)}>
+              <button type="button" class="qm-action" title={`Prefill ${rigStep.command}`} {...rigOrder(rigStep.command)} onclick={() => prefill(rigStep.command!)}>
                 Next: {rigStep.label}
               </button>
             {/if}
@@ -1104,7 +1129,7 @@
                 type="button"
                 class="qm-plan"
                 title={`Prefill ${rigPrefill(q.selectedRig, `drive ${firstQuestReading.target}`)}`}
-                {...app.quests.rigOrder(rigPrefill(q.selectedRig, `drive ${firstQuestReading.target}`))}
+                {...rigOrder(rigPrefill(q.selectedRig, `drive ${firstQuestReading.target}`))}
                 onclick={() => prefill(rigPrefill(q.selectedRig, `drive ${firstQuestReading.target}`))}
               >
                 Drive: {firstQuestReading.target}
@@ -1407,7 +1432,7 @@
                 class:active={stg.active && !stg.urgent}
                 class:urgent={stg.urgent}
                 title={`Prefill ${stg.command}`}
-                {...app.quests.rigOrder(stg.command)}
+                {...rigOrder(stg.command)}
                 onclick={() => prefill(stg.command)}
               >
                 {#if stg.done}✓{:else if stg.active}▸{/if}{" "}{stg.label}
@@ -1446,7 +1471,7 @@
               class:rich={!bestSurfaceReading.isQuest && bestSurfaceReading.grade.grade === "rich"}
               aria-label="drive to nearest ore pocket"
               title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, `drive ${bestSurfaceReading.reading.target}`)}`}
-              {...app.quests.rigOrder(rigPrefill(surfacePipeline.rigSlot, `drive ${bestSurfaceReading.reading.target}`))}
+              {...rigOrder(rigPrefill(surfacePipeline.rigSlot, `drive ${bestSurfaceReading.reading.target}`))}
               onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, `drive ${bestSurfaceReading.reading.target}`))}
             >
               {bestSurfaceReading.buttonLabel}
@@ -1458,7 +1483,7 @@
               class="sp-drive-btn top-value"
               aria-label="drive to highest value ore pocket"
               title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, `drive ${topValueSurfaceReading.reading.target}`)}`}
-              {...app.quests.rigOrder(rigPrefill(surfacePipeline.rigSlot, `drive ${topValueSurfaceReading.reading.target}`))}
+              {...rigOrder(rigPrefill(surfacePipeline.rigSlot, `drive ${topValueSurfaceReading.reading.target}`))}
               onclick={() =>
                 prefill(rigPrefill(surfacePipeline.rigSlot, `drive ${topValueSurfaceReading.reading.target}`))}
             >
@@ -1472,7 +1497,7 @@
                   type="button"
                   class="sp-auto-btn launch"
                   title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, "launch go")}`}
-                  {...app.quests.rigOrder(rigPrefill(surfacePipeline.rigSlot, "launch go"))}
+                  {...rigOrder(rigPrefill(surfacePipeline.rigSlot, "launch go"))}
                   onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, "launch go"))}
                 >
                   Launch Rig #{surfacePipeline.rigSlot}
@@ -1525,7 +1550,7 @@
                   type="button"
                   class="sp-auto-btn dump"
                   title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, "dump")}`}
-                  {...app.quests.rigOrder(rigPrefill(surfacePipeline.rigSlot, "dump"))}
+                  {...rigOrder(rigPrefill(surfacePipeline.rigSlot, "dump"))}
                   onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, "dump"))}
                 >
                   Dump Spoil ({surfacePipeline.hopperT}t)
@@ -1554,7 +1579,7 @@
               <button
                 type="button"
                 class="gsb-btn warn"
-                {...app.quests.rigOrder(rigPrefill(surfacePipeline.rigSlot, "recover go"))}
+                {...rigOrder(rigPrefill(surfacePipeline.rigSlot, "recover go"))}
                 onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, "recover go"))}
               >
                 Recover Rig
@@ -1836,7 +1861,7 @@
                 type="button"
                 class="row"
                 class:quest-match={isQuestReading}
-                {...app.quests.rigOrder(rigPrefill(q.selectedRig, `drive ${r.target}`))}
+                {...rigOrder(rigPrefill(q.selectedRig, `drive ${r.target}`))}
                 onclick={() => prefill(rigPrefill(q.selectedRig, `drive ${r.target}`))}
               >
                 <span class="grade-pill" style={`border-color: ${rGrade.color}; color: ${rGrade.color}`}>{rGrade.label}</span>{" "}
@@ -1847,7 +1872,7 @@
                   type="button"
                   class="mini-pin-btn"
                   title={`Prefill ${rigPrefill(q.selectedRig, `drive ${r.target}`)}`}
-                  {...app.quests.rigOrder(rigPrefill(q.selectedRig, `drive ${r.target}`))}
+                  {...rigOrder(rigPrefill(q.selectedRig, `drive ${r.target}`))}
                   onclick={() => prefill(rigPrefill(q.selectedRig, `drive ${r.target}`))}
                 >
                   Drive
@@ -1905,7 +1930,7 @@
                 type="button"
                 class="mini-pin-btn"
                 title={formatSurfaceQuietSoundCommand(activeSlot, true)}
-                {...app.quests.rigOrder(formatSurfaceQuietSoundCommand(activeSlot, true))}
+                {...rigOrder(formatSurfaceQuietSoundCommand(activeSlot, true))}
                 onclick={() => prefill(formatSurfaceQuietSoundCommand(activeSlot, true))}
               >
                 Quiet Sound
@@ -1995,7 +2020,7 @@
               disabled={surfaceDrillBlockedReason !== null}
               title={surfaceDrillBlockedReason ??
                 formatSurfaceTargetedMineCommand(activeSlot, surfaceMineFamilyDraft, Number.isFinite(parsedCycles) ? parsedCycles : null, true)}
-              {...app.quests.rigOrder(rigPrefill(activeSlot, "mine go"))}
+              {...rigOrder(rigPrefill(activeSlot, "mine go"))}
               onclick={() => {
                 if (surfaceDrillBlockedReason) return;
                 prefill(
@@ -2038,7 +2063,7 @@
               type="button"
               class="mini-pin-btn mine"
               disabled={surfaceMindLaunchCmd === null}
-              {...app.quests.rigOrder(surfaceMindLaunchCmd)}
+              {...rigOrder(surfaceMindLaunchCmd)}
               onclick={() => surfaceMindLaunchCmd && prefill(surfaceMindLaunchCmd)}
             >
               Launch Sealed
@@ -2077,7 +2102,7 @@
             <button
               type="button"
               class="mini-pin-btn"
-              {...app.quests.rigOrder(formatSurfaceFieldRecoveryCommand(activeSlot, "tow", surfaceRecoveryTargetDraft, true))}
+              {...rigOrder(formatSurfaceFieldRecoveryCommand(activeSlot, "tow", surfaceRecoveryTargetDraft, true))}
               onclick={() =>
                 prefill(formatSurfaceFieldRecoveryCommand(activeSlot, "tow", surfaceRecoveryTargetDraft, true))}
             >
@@ -2100,7 +2125,7 @@
             <button
               type="button"
               class="mini-pin-btn"
-              {...app.quests.rigOrder(formatSurfaceFieldRecoveryCommand(activeSlot, "pickup", surfaceRecoveryTargetDraft, true))}
+              {...rigOrder(formatSurfaceFieldRecoveryCommand(activeSlot, "pickup", surfaceRecoveryTargetDraft, true))}
               onclick={() =>
                 prefill(formatSurfaceFieldRecoveryCommand(activeSlot, "pickup", surfaceRecoveryTargetDraft, true))}
             >
@@ -2110,7 +2135,7 @@
               type="button"
               class="mini-pin-btn warn"
               class:armed={twice.armed(scrapWreckCmd)}
-              {...app.quests.rigOrder(scrapWreckCmd)}
+              {...rigOrder(scrapWreckCmd)}
               onclick={() => prefillTwice(scrapWreckCmd)}
             >
               {twice.armed(scrapWreckCmd) ? "Confirm Scrap" : "Scrap Wreck"}
@@ -2244,6 +2269,12 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
+  }
+  .field-open {
+    margin: 0;
+    padding: 0.35rem 0.75rem;
+    color: #fca5a5;
+    font-weight: 600;
   }
   .quarry {
     display: flex;

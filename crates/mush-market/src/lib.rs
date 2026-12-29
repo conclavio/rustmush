@@ -235,8 +235,8 @@ pub use trade::{
     SELLS_NOT_BUYS, SOLD_GENERIC, SOURCE_UNREADABLE, STALE_QUOTE, SaleDisputeGuard, UNFUNDED,
     UNSETTLEABLE, WANTED_IS_A_BID, accept, accept_at, accept_into, artefact_stamp,
     being_handed_over, best_bid, bid_take, bid_units, is_current, may_ask_again, may_quote,
-    may_sell_all, quote, restage_deliver, restage_draw, sale_waits, sell, sell_into_bid,
-    terms_stand,
+    may_sell_all, quote, restage_deliver, restage_draw, sale_waits, sales_out_of, sell,
+    sell_into_bid, terms_stand,
 };
 pub use trade::{WHOLE_LOT, sells_quantity};
 // Doc 48e (exchange G2): whether a hold-backed listing's sale is in force.

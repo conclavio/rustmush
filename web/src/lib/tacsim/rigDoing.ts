@@ -85,6 +85,16 @@ export function doneOf(doing: RigDoing, nowIc: number | null): number {
 
 const ORDER = /^\+tv\/(\d+)[ /](\w+)(.*)$/i;
 
+/**
+ * Whether the server refuses this order of a rig while a field is open at its site. The rule is that of the calls of
+ * `field_gate` in `port/tv.rs`. A rig that has left the field still comes home.
+ */
+export function isRefusedInField(line: string): boolean {
+  const [, , verb = "", rest = ""] = ORDER.exec(line.trim()) ?? [];
+  const isStop = verb.toLowerCase() === "mine" && rest.trim().toLowerCase() === "stop";
+  return /^(launch|scan|sound|dump|drive|mine|unload|tow|pickup|scrap)$/i.test(verb) && !isStop;
+}
+
 /** The rig that this line orders, or null when it orders none. */
 export const rigOrdered = (line: string): number | null => (ORDER.test(line) ? Number(ORDER.exec(line)![1]) : null);
 

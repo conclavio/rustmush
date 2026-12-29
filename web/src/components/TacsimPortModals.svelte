@@ -224,7 +224,7 @@
     WORKS_RECIPES,
     YARD_RECIPES,
   } from "$lib/tacsim/economy";
-  import { amount, type BidHere, buyBlock, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
+  import { amount, type BidHere, buyBlock, goodAmount, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
   import { holdSoldHere, purchaseUnrecorded, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
   import { foldLine, isFolded, questShop, shopOfRoom, shopPlace, shopsKeptBy, shopTitle, stapleAsk } from "$lib/tacsim/shops";
   import {
@@ -3854,7 +3854,7 @@
                         {/if}
                         {#if postPricing.holdQty > 0 && postPricing.estHoldProceedsMinor > 0}
                           <span class="muted">
-                            Hold {postPricing.holdQty}t ≈ <strong>{formatMinorCredits(postPricing.estHoldProceedsMinor)}</strong>
+                            Hold {goodAmount(postPricing.goodSlug, postPricing.holdQty)} ≈ <strong>{formatMinorCredits(postPricing.estHoldProceedsMinor)}</strong>
                           </span>
                         {/if}
                       </div>
@@ -5099,7 +5099,7 @@
                   {/if}
                   {#if historyLiveCtx.holdQty > 0}
                     <span class="hls-item hold">
-                      Hold: <strong>{historyLiveCtx.holdQty}{historyLiveCtx.goodSlug === "provisions" ? "d" : "t"}</strong>
+                      Hold: <strong>{historyLiveCtx.goodSlug === "provisions" ? `${historyLiveCtx.holdQty}d` : goodAmount(historyLiveCtx.goodSlug, historyLiveCtx.holdQty)}</strong>
                       {#if historyLiveCtx.estHoldLocalProceedsMinor > 0}
                         (~{Math.round(historyLiveCtx.estHoldLocalProceedsMinor / 100)}cr here)
                       {/if}
@@ -5132,7 +5132,7 @@
                       class="sellbtn sm"
                       onclick={() => jumpFromHistoryToExchange(historyLiveCtx.goodSlug, true)}
                     >
-                      Sell Held ({historyLiveCtx.holdQty}t)
+                      Sell Held ({goodAmount(historyLiveCtx.goodSlug, historyLiveCtx.holdQty)})
                     </button>
                   {/if}
                 </div>
@@ -6955,7 +6955,7 @@
                             {cr.bestActionLabel} · {formatMinorCreditsCompact(cr.bestValueMinor)}
                           </span>
                           <span class="muted">
-                            {cr.totalQty}t ({cr.holdQty} hold{#if cr.lockerQty > 0}, {cr.lockerQty} locker{/if})
+                            {goodAmount(cr.goodId, cr.totalQty)} ({cr.holdQty} hold{#if cr.lockerQty > 0}, {cr.lockerQty} locker{/if})
                             {#if cr.localValueMinor > 0}
                               {" "}· Local {formatMinorCreditsCompact(cr.localValueMinor)}{#if cr.localUnsoldQty > 0}{" "}({cr.localUnsoldQty} unsold){/if}
                             {/if}

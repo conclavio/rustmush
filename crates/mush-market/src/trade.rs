@@ -2601,6 +2601,47 @@ pub fn being_handed_over(
         .fold(0_u64, |sum, q| sum.saturating_add(q.quantity))
 }
 
+/// **What `seller` sold into bids out of `source`**, the newest `max` in id order, each with what its contract
+/// pays them. A sale that was given back is not among them.
+#[must_use]
+pub fn sales_out_of(
+    w: &World,
+    seller: ObjId,
+    source: mush_inventory::EndpointRef,
+    max: usize,
+) -> Vec<(QuoteId, Amount)> {
+    let seller = PrincipalId::Object(seller);
+    let (Some(market), Some(economy)) = (
+        w.module_state::<MarketStore>(),
+        w.module_state::<EconomyStore>(),
+    ) else {
+        return Vec::new();
+    };
+    let book = economy.snapshot();
+    let is_theirs =
+        |id: mush_economy::AccountId| book.account(id).is_some_and(|it| it.owner == seller);
+    let mut sales: Vec<_> = market
+        .quotes_of_seller(&seller)
+        .filter(|q| q.settled.is_some() || awaits_goods(w, q))
+        .filter(|q| {
+            let lot = q.lot.as_ref();
+            lot.is_some_and(|l| l.kind == PaidKind::Deliver && l.source.0 == source)
+        })
+        .filter_map(|q| {
+            let terms = &book.contract(q.contract?)?.consent.terms;
+            let paid = terms.outcomes.iter().flat_map(|outcome| &outcome.payouts);
+            let net = paid.filter_map(|payout| match payout.share {
+                Share::Exact(amount) if is_theirs(payout.to) => Some(amount.minor()),
+                _ => None,
+            });
+            Some((q.id, Amount::from_minor(net.fold(0, i64::saturating_add))))
+        })
+        .collect();
+    sales.sort_unstable_by_key(|(id, _)| *id);
+    sales.drain(..sales.len().saturating_sub(max));
+    sales
+}
+
 /// **Whether a refused sale into a bid can be made a little later**, with nothing to do for the seller
 /// but wait: they have as many sales open as are taken at once, and those settle by themselves.
 #[must_use]

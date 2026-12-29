@@ -13,6 +13,7 @@ import {
   type StowageSnapshot,
 } from "./spatial";
 
+import { goodAmount } from "./fullHold";
 import { icRate } from "./icRate.svelte";
 import {
   bestPostedBid,
@@ -1507,7 +1508,6 @@ export function canonicalCargoGoodSlug(raw: string | null | undefined): string {
 
 export interface DestinationCargoPayout {
   destLabel: string;
-  totalTonnes: number;
   estGrossMinor: number;
   itemSummary: string;
 }
@@ -1596,7 +1596,6 @@ export function estimateDestinationCargoPayout(
     heldBySlug.set(slug, { qty: (prev?.qty ?? 0) + qty, name: prev?.name || displayName });
   }
 
-  let totalTonnes = 0;
   let estGrossMinor = 0;
   const parts: Array<{ gross: number; text: string }> = [];
   for (const [slug, info] of heldBySlug.entries()) {
@@ -1619,16 +1618,14 @@ export function estimateDestinationCargoPayout(
     }
     if (refBidMinor <= 0 || sellableQty <= 0) continue;
     const gross = sellableQty * refBidMinor;
-    totalTonnes += sellableQty;
     estGrossMinor += gross;
-    parts.push({ gross, text: `${sellableQty}t ${info.name}` });
+    parts.push({ gross, text: `${goodAmount(slug, sellableQty)} ${info.name}` });
   }
-  if (totalTonnes <= 0 || estGrossMinor <= 0) return null;
+  if (estGrossMinor <= 0) return null;
 
   parts.sort((a, b) => b.gross - a.gross);
   return {
     destLabel,
-    totalTonnes,
     estGrossMinor,
     itemSummary: parts.map((p) => p.text).join(" + "),
   };

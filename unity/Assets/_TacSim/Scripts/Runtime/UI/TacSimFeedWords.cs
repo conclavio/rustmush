@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.World;
 
 namespace TacSim.UI
 {
@@ -67,6 +68,13 @@ namespace TacSim.UI
             string word = UnitWord(unit);
             if (quantity == 1) return $"1 {(word == "crew-days" ? "crew-day" : word)}";
             return $"{quantity} {(word == "box" ? "boxes" : word == "case" || word == "canister" || word == "round" ? word + "s" : word)}";
+        }
+
+        /// <summary>`30t`, or `108 cases` of a good that is not counted by the tonne.</summary>
+        public static string GoodAmount(string good, long quantity)
+        {
+            string unit = TacSimReference.HasGood(good) ? TacSimReference.Text("goods", good, "unit") : "t";
+            return unit == "t" ? $"{quantity}t" : Amount(quantity, unit);
         }
 
         /// <summary>How long ago, as the server says it: 42s, 5m, 3h, 2d.</summary>

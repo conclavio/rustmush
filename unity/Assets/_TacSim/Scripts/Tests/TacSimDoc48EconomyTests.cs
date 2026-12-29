@@ -5884,7 +5884,6 @@ namespace TacSim.Tests
             var uncharteredState = new TacSimTradeAndShipState();
             uncharteredState.ApplyPortTradeFeed(JsonNode.Parse(BuildMixedFeed(false)));
             Assert.IsTrue(uncharteredState.TryEstimateDestinationCargoNetPnl(m.Str("dest_port", "stickney"), out var unchartered));
-            Assert.AreEqual(m["expected_unchartered"].Int("total_tonnes", 0), unchartered.Payout.TotalTonnes);
             Assert.AreEqual(m["expected_unchartered"].Long("est_gross_minor", 0), unchartered.Payout.EstimatedGrossMinor);
             Assert.AreEqual(m["expected_unchartered"].Long("matched_cost_basis_minor", 0), unchartered.MatchedCostBasisMinor);
             Assert.AreEqual(m["expected_unchartered"].Long("net_pnl_minor", 0), unchartered.NetPnlMinor);
@@ -5892,7 +5891,6 @@ namespace TacSim.Tests
             var charteredState = new TacSimTradeAndShipState();
             charteredState.ApplyPortTradeFeed(JsonNode.Parse(BuildMixedFeed(true)));
             Assert.IsTrue(charteredState.TryEstimateDestinationCargoNetPnl(m.Str("dest_port", "stickney"), out var chartered));
-            Assert.AreEqual(m["expected_chartered"].Int("total_tonnes", 0), chartered.Payout.TotalTonnes);
             Assert.AreEqual(m["expected_chartered"].Long("est_gross_minor", 0), chartered.Payout.EstimatedGrossMinor);
             Assert.AreEqual(m["expected_chartered"].Long("matched_cost_basis_minor", 0), chartered.MatchedCostBasisMinor);
             Assert.AreEqual(m["expected_chartered"].Long("net_pnl_minor", 0), chartered.NetPnlMinor);

@@ -6456,6 +6456,8 @@ namespace TacSim.UI
             if (_surfUnloadBtnBg != null) _surfUnloadBtnBg.color = isHopperFull ? new Color(0.76f, 0.44f, 0.12f) : new Color(0.22f, 0.40f, 0.48f);
             if (_surfRecoverBtnBg != null) _surfRecoverBtnBg.color = isLowBattery ? new Color(0.76f, 0.22f, 0.18f) : new Color(0.28f, 0.28f, 0.44f);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
+            if (_tradeState?.Rigs.Field is { } field)
+                sb.AppendLine($"<color=#FF7766><b>{MushProtocol.EscapeUnityRichText(field.Line)}</b></color>");
             TellOfTheCore(sb);
             if (isRigInBay)
                 sb.AppendLine($"<color=#77FFBB><b>[IN VEHICLE BAY — LAUNCH RIG {_surface.AddressedRigSlot}]</b></color> Click LAUNCH RIG to drive down the ramp onto the site.");

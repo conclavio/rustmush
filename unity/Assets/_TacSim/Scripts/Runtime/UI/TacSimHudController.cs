@@ -188,9 +188,11 @@ namespace TacSim.UI
             bool sheet = CharacterSheet != null && CharacterSheet.IsOpen;
             bool advisor = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry && EconomyPanels.IsProfitAdvisorOpen;
             _boundTradeState?.Charter.Follow(feeds, sheet || advisor,
-                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen);
+                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen,
+                _boundTradeState.KnownCreditsMinor);
             CoopOffer.Follow(feeds);
             QuestJournal?.FollowFeeds(feeds);
+            if (RigProgress != null && RigProgress.FollowField(feeds)) Overlays?.RefreshSurfaceHud();
             RigProgress?.Step();
             BookedPassenger.Follow(feeds);
             // The loops of the other tabs go behind the filed plan too.
