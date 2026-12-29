@@ -2537,18 +2537,17 @@ fn ic11_a_lapsed_charter_holds_and_stages_nothing() {
         .contract;
     let _ = run(&mut rig.tw, GOD, &format!("@contract/cancel #{}", lease.0));
     assert_eq!(tacsim::port::live_charter(rig.tw.world(), pilot), None);
-    let mut market_legs = 0;
     for _ in 0..20 {
-        let (_, queued) = fire(&mut rig);
-        market_legs += queued
-            .iter()
-            .filter(|s| s.action.key().owner.as_str() == "market")
-            .count();
+        let (_, mut queued) = fire(&mut rig);
+        // The market's own sweep asks for the goods, which are still the pilot's. It is lost too.
+        queued.retain(|s| s.action.key().owner.as_str() != "market");
         land_quietly(&mut rig, &queued);
     }
+    let restaged = orders(&rig.tw, hull).inflight.map(|i| i.restaged);
     assert_eq!(
-        market_legs, 0,
-        "nothing re-staged while the charter is ended"
+        restaged,
+        Some(0),
+        "the plan re-stages nothing while the charter is ended"
     );
     let waits = HELD_LINE.replace("{n}", "1").replace(
         "{reason}",
@@ -2583,13 +2582,9 @@ fn ic11_a_lapsed_charter_holds_and_stages_nothing() {
             break;
         }
         sweep(&mut rig.tw, 900);
-        let queued = drain(&mut rig.tw);
-        assert!(
-            queued
-                .iter()
-                .all(|s| s.action.key().owner.as_str() != "market"),
-            "nothing staged during the sweeps"
-        );
+        let _lost = drain(&mut rig.tw);
+        let restaged = orders(&rig.tw, hull).inflight.map(|i| i.restaged);
+        assert!(restaged.is_none_or(|n| n == 0), "the plan stages nothing");
     }
     assert!(
         state_of(&rig.tw, contract).is_some_and(|s| s.is_terminal()),
@@ -2664,12 +2659,11 @@ fn ic11_a_false_second_miss_heals_itself() {
     assert_eq!(doc.order(1).map(|o| o.state), Some(OrderState::Inflight));
     assert_eq!(doc.inflight.as_ref().map(|i| i.restaged), Some(2));
     // L6's cadence, exactly: the stage, the re-stage at the first deadline and the one
-    // at the second — never a re-stage per fire.
-    assert_eq!(
-        legs.len(),
-        3,
-        "staged, then re-staged at each of the two deadlines"
-    );
+    // at the second — never a re-stage per fire. The market's own sweep asks besides, once a
+    // minute at the most.
+    let minutes = rig.tw.world().now().saturating_sub(staged_utc) / 60;
+    let most = 3 + usize::try_from(minutes).expect("a while") + 1;
+    assert!((4..=most).contains(&legs.len()), "{} of {most}", legs.len());
     assert!(
         doc.hold.as_ref().is_some_and(|h| h.since
             >= staged_utc

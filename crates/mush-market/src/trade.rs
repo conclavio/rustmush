@@ -131,6 +131,22 @@ const UNDELIVERABLE: &str = "That cannot be delivered to you right now, so the s
 /// the offerer.
 pub const MAX_OPEN_SELLS_PER_VENDOR: usize = 4;
 
+/// The most sales into bids that one seller may have open with one buyer.
+///
+/// A hold sells good by good, and one house of a port buys up to twelve goods of a mixed hold, so
+/// this is not the four of [`MAX_OPEN_SELLS_PER_VENDOR`], which bounds offers that pin a vendor's
+/// money for a day. A sale into a bid pins it only until the goods are in and the sweeps have
+/// settled it, about two minutes, and for [`DRAW_WINDOW_SECS`] at the most. What it protects is the
+/// buyer: each open sale takes one of the holds of its account
+/// (`mush_economy::MAX_ACTIVE_HOLDS_PER_ACCOUNT`, 64) and one of its live contracts
+/// (`mush_economy::MAX_LIVE_CONTRACTS_PER_PARTY`, 100), so one seller must not take them all. The
+/// sales of one seller with every buyer together are bounded by
+/// `mush_economy::MAX_OPEN_CONTRACTS_PER_ISSUER`. No sweep or record is sized by it.
+pub const MAX_OPEN_SALES_PER_BUYER: usize = 12;
+
+/// The refusal past [`MAX_OPEN_SALES_PER_BUYER`]. It ends by itself ([`sale_waits`]).
+pub const SALES_STANDING: &str = "That buyer is still settling your last sales, so nothing was sold. Sell more in a minute or two.";
+
 /// **A governed core is not sold here** (doc 47 CO.13): its managed title moves only with it,
 /// through the stored-core sale's own closed family.
 pub const MANAGED_CORE_SALE: &str =
@@ -2178,6 +2194,9 @@ pub const SELL_PREVIEW_ALL: &str = "+market/sell {listing}=all sells {take} for 
 pub const SELL_PREVIEW_NONE: &str = "+market/sell {listing}=all would sell nothing now.";
 /// `=all` with nothing held at the source (doc 20 cut SM.5).
 pub const SELL_NONE_HELD: &str = "You have none of that there to sell, so nothing was sold.";
+/// Nothing is left to sell because what lies there is sold already and its hand-over is still to
+/// come; `{qty}` is filled in.
+pub const SELL_HANDED_OVER: &str = "You sold that already. {qty} of it is being handed over now, so there is nothing more to sell.";
 /// The market's own sale line when no proceeds policy speaks (cut IC10). `{cuts}` is
 /// `"; {label} {amount}"` per cut, and empty with none.
 pub const SOLD_GENERIC: &str = "Sold {qty} × {name} to {shop} at {price} each: {gross}{cuts}; you receive {net} when the goods are in.";
@@ -2551,25 +2570,59 @@ fn held_for_sale(
     let Ok(pool) = crate::lot::pool_available(ctx, source, commodity) else {
         return Err(MarketError::bad(SOURCE_UNREADABLE));
     };
-    let seller = PrincipalId::Object(actor);
-    let in_flight = ctx
-        .world()
+    Ok(pool.saturating_sub(being_handed_over(ctx, actor, source, commodity)))
+}
+
+/// **How much of `commodity` at `source` `seller` has sold into bids and not handed over yet.** It
+/// still lies there, and is nobody's to sell again.
+#[must_use]
+pub fn being_handed_over(
+    ctx: &impl Reads,
+    seller: ObjId,
+    source: mush_inventory::EndpointRef,
+    commodity: &mush_core::CanonicalId,
+) -> u64 {
+    let seller = PrincipalId::Object(seller);
+    ctx.world()
         .module_state::<MarketStore>()
-        .map(|s| {
-            s.quotes_of_seller(&seller)
-                .filter(|q| {
-                    q.lot
-                        .as_ref()
-                        .is_some_and(|l| l.source.0 == source && l.commodity.0 == *commodity)
-                })
-                .cloned()
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default()
         .into_iter()
+        .flat_map(|s| s.quotes_of_seller(&seller))
+        .filter(|q| {
+            q.lot
+                .as_ref()
+                .is_some_and(|l| l.source.0 == source && l.commodity.0 == *commodity)
+        })
         .filter(|q| delivery_pending(ctx, q))
-        .fold(0_u64, |sum, q| sum.saturating_add(q.quantity));
-    Ok(pool.saturating_sub(in_flight))
+        .fold(0_u64, |sum, q| sum.saturating_add(q.quantity))
+}
+
+/// **Whether a refused sale into a bid can be made a little later**, with nothing to do for the seller
+/// but wait: they have as many sales open as are taken at once, and those settle by themselves.
+#[must_use]
+pub fn sale_waits(w: &World, seller: ObjId, refusal: &MarketError) -> bool {
+    let seller = PrincipalId::Object(seller);
+    match refusal {
+        MarketError::Bad(why) => why == SALES_STANDING,
+        // The cap counts contracts of every kind, and of those only a sale ends by itself.
+        MarketError::Contract(mush_economy::ContractError::TooLarge(_)) => w
+            .module_state::<MarketStore>()
+            .into_iter()
+            .flat_map(|s| s.quotes_of_seller(&seller))
+            .any(|q| awaits_goods(w, q)),
+        MarketError::NoStanding(_) | MarketError::Contract(_) | MarketError::Economy(_) => false,
+    }
+}
+
+/// Whether `q` is a sale into a bid that is in force and not settled.
+fn awaits_goods(w: &World, q: &Quote) -> bool {
+    q.activated
+        && q.settled.is_none()
+        && q.lot.as_ref().is_some_and(|l| l.kind == PaidKind::Deliver)
+        && q.contract.is_some_and(|c| {
+            w.module_state::<EconomyStore>()
+                .and_then(|s| s.snapshot().contract(c))
+                .is_some_and(|k| !k.state.is_terminal())
+        })
 }
 
 /// **What the seller holds for a bid, the house's rule applied** (doc 48 unit PL.8): step 11's
@@ -2752,6 +2805,8 @@ pub struct BidTake {
     pub remaining: u64,
     /// What the seller holds for sale at the source (pool less in-flight sales).
     pub held: u64,
+    /// What the seller has sold from there already and not handed over yet ([`being_handed_over`]).
+    pub handing_over: u64,
     /// How many whole units the house can fund at the price.
     pub house_units: u64,
     /// How many units one sale can hand over: one of a part ([`ONE_LOT_A_SALE`]), and what a
@@ -2770,6 +2825,18 @@ impl BidTake {
             .min(self.house_units)
             .min(self.room)
     }
+
+    /// Why nothing is held there although the goods still lie there, when they are sold already.
+    #[must_use]
+    pub fn handed_over_line(&self) -> Option<String> {
+        handed_over_line(self.held, self.handing_over)
+    }
+}
+
+/// [`SELL_HANDED_OVER`], when nothing is free of a good because it is sold and on its way out.
+fn handed_over_line(held: u64, handing_over: u64) -> Option<String> {
+    (held == 0 && handing_over > 0)
+        .then(|| SELL_HANDED_OVER.replace("{qty}", &handing_over.to_string()))
 }
 
 /// **What a sale into a standing bid could take now** (doc 20 cut SM.5, §7.2; lead
@@ -2852,6 +2919,7 @@ pub fn bid_take(
         price: listing.price,
         remaining: listing.quantity,
         held,
+        handing_over: being_handed_over(ctx, actor, source, &commodity),
         house_units,
         room: most_a_sale(ctx.world(), &commodity),
         source,
@@ -3030,10 +3098,13 @@ fn agreed_sale(
     let held = held_as_taken(ctx, actor, source, commodity, &takes)?;
     let seller = PrincipalId::Object(actor);
     if held < quantity {
+        let handing_over = being_handed_over(ctx, actor, source, commodity);
         return Err(MarketError::bad(
-            SELL_SHORT
-                .replace("{held}", &held.to_string())
-                .replace("{qty}", &quantity.to_string()),
+            handed_over_line(held, handing_over).unwrap_or_else(|| {
+                SELL_SHORT
+                    .replace("{held}", &held.to_string())
+                    .replace("{qty}", &quantity.to_string())
+            }),
         ));
     }
     // Doc 39 cut IN.11: an indivisible good sells one lot a sale, the lot itself handed over.
@@ -3070,31 +3141,12 @@ fn agreed_sale(
     let standing = ctx
         .world()
         .module_state::<MarketStore>()
-        .map(|s| {
-            s.quotes_of_seller(&seller)
-                .filter(|q| {
-                    q.buyer == listing.seller
-                        && q.activated
-                        && q.settled.is_none()
-                        && q.lot.as_ref().is_some_and(|l| l.kind == PaidKind::Deliver)
-                })
-                .filter_map(|q| q.contract)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default()
         .into_iter()
-        .filter(|c| {
-            ctx.world()
-                .module_state::<EconomyStore>()
-                .and_then(|s| s.snapshot().contract(*c).map(|k| !k.state.is_terminal()))
-                .unwrap_or(false)
-        })
+        .flat_map(|s| s.quotes_of_seller(&seller))
+        .filter(|q| q.buyer == listing.seller && awaits_goods(ctx.world(), q))
         .count();
-    if standing >= MAX_OPEN_SELLS_PER_VENDOR {
-        return Err(MarketError::bad(
-            "You have as many offers standing with that vendor as it takes at once; let one \
-             complete or cancel it.",
-        ));
+    if standing >= MAX_OPEN_SALES_PER_BUYER {
+        return Err(MarketError::bad(SALES_STANDING));
     }
     if ctx
         .world()
@@ -3201,12 +3253,11 @@ pub(crate) fn all_it_takes(
     let take = bid_take(ctx, actor, listing, source, presence)?;
     let units = take.take();
     if units == 0 {
-        return Err(MarketError::bad(if take.remaining == 0 {
-            NOT_BUYING
-        } else if take.house_units == 0 {
-            UNFUNDED
-        } else {
-            SELL_NONE_HELD
+        return Err(MarketError::bad(match take.handed_over_line() {
+            _ if take.remaining == 0 => NOT_BUYING.to_owned(),
+            _ if take.house_units == 0 => UNFUNDED.to_owned(),
+            Some(line) => line,
+            None => SELL_NONE_HELD.to_owned(),
         }));
     }
     Ok(units)
@@ -3745,6 +3796,20 @@ pub fn may_ask_again(
         Some(Ok(None)) => Ok(()),
         Some(Err(_)) | None => Err(MarketError::bad(DELIVER_UNCONFIRMED)),
     })
+}
+
+/// **Whether the hand-over of `q`, a sale into a bid of `seller`'s, would go through if it were asked
+/// for now**: they may ask, the goods lie where they were sold from, and the buyer's store has room.
+pub(crate) fn can_hand_over(ctx: &impl Reads, seller: ObjId, q: &Quote) -> bool {
+    let Some(lot) = &q.lot else {
+        return false;
+    };
+    let good = &lot.commodity.0;
+    matches!(may_ask_again(ctx, seller, q), Some(Ok(())))
+        && (lot.lot.is_some()
+            || crate::lot::pool_available(ctx, lot.source.0, good)
+                .is_ok_and(|lies| lies >= q.quantity))
+        && personal_bid_fits(ctx, lot.destination.vault(), good, q.quantity).is_ok()
 }
 
 // ---- the settlement ear -----------------------------------------------------

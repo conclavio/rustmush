@@ -162,10 +162,11 @@ pub use ids::{
     ListingId, MAX_MARKET_ID_BYTES, MarketId, MarketSourceId, QuoteId, VendorId, parse_u64,
 };
 pub use lot::{
-    ACTION_LOT, HoldStanding, LOT_REFUSED, LapsedHold, LotError, LotOp, MAX_LOT_ENDPOINT_CHOICES,
-    MAX_PAID_ENTRIES_PER_KIND, OUTCOME_ID as LOT_OUTCOME_ID, action_ref as lot_action_ref,
-    draw_fact_id, hold_ttl_real_secs, is_listing_hold, lapsed_holds, lapsed_holds_where,
-    listing_holder, listing_holder_text, listing_reservation, release_lapsed_hold,
+    ACTION_LOT, HoldStanding, LOT_REFUSED, LapsedHold, LotError, LotOp, MAX_DELIVER_ENTRIES,
+    MAX_LOT_ENDPOINT_CHOICES, MAX_PAID_ENTRIES_PER_KIND, OUTCOME_ID as LOT_OUTCOME_ID,
+    action_ref as lot_action_ref, draw_fact_id, hold_ttl_real_secs, is_listing_hold, lapsed_holds,
+    lapsed_holds_where, listing_holder, listing_holder_text, listing_reservation,
+    release_lapsed_hold,
 };
 pub use module::{
     AssetSale, AvailabilityProvider, CapacityPlan, CapacityProvider, CapacityReadError,
@@ -225,15 +226,16 @@ pub use trade::{
     BID_LAPSED, BUY_NEEDS_APPROVAL, BUY_NOT_AGREED, BidSale, BidSaleRequest, BidTake, CANNOT_COVER,
     CAPACITY_UNREADABLE, DEAL_WINDOW_SECS, DELIVER_LANDED, DELIVER_TOO_LATE, DELIVER_UNCONFIRMED,
     DRAW_SETTLE_MARGIN_SECS, DRAW_TOO_LATE, DRAW_WINDOW_SECS, GRADED_BID, HOLD_ONLY_SOURCE,
-    HOUSE_CANNOT_PAY, MANAGED_CORE_SALE, MAX_LAPSED_SWEEP_PER_CALL, MAX_OPEN_SELLS_PER_VENDOR,
-    NAME_SOURCE, NOT_AS_HELD, NOT_BUYING, NOT_SELLERS_GOODS, ONE_LOT_A_SALE, OVER_INTAKE,
-    PORT_ONLY_ENDPOINT, QUOTE_TTL_LIVE, QUOTE_TTL_REMOTE, QuoteRequest, QuoteWindow,
-    SALE_DISPUTE_REFUSED, SELL_BUSY, SELL_NEEDS_APPROVAL, SELL_NONE_HELD, SELL_NOT_AGREED,
-    SELL_PREVIEW, SELL_PREVIEW_ALL, SELL_PREVIEW_NONE, SELL_QUEUE_FULL, SELL_REMEDY, SELL_SHORT,
-    SELL_USAGE, SELLS_NOT_BUYS, SOLD_GENERIC, SOURCE_UNREADABLE, STALE_QUOTE, SaleDisputeGuard,
-    UNFUNDED, UNSETTLEABLE, WANTED_IS_A_BID, accept, accept_at, accept_into, artefact_stamp,
-    best_bid, bid_take, bid_units, is_current, may_ask_again, may_quote, may_sell_all, quote,
-    restage_deliver, restage_draw, sell, sell_into_bid, terms_stand,
+    HOUSE_CANNOT_PAY, MANAGED_CORE_SALE, MAX_LAPSED_SWEEP_PER_CALL, MAX_OPEN_SALES_PER_BUYER,
+    MAX_OPEN_SELLS_PER_VENDOR, NAME_SOURCE, NOT_AS_HELD, NOT_BUYING, NOT_SELLERS_GOODS,
+    ONE_LOT_A_SALE, OVER_INTAKE, PORT_ONLY_ENDPOINT, QUOTE_TTL_LIVE, QUOTE_TTL_REMOTE,
+    QuoteRequest, QuoteWindow, SALE_DISPUTE_REFUSED, SALES_STANDING, SELL_BUSY, SELL_HANDED_OVER,
+    SELL_NEEDS_APPROVAL, SELL_NONE_HELD, SELL_NOT_AGREED, SELL_PREVIEW, SELL_PREVIEW_ALL,
+    SELL_PREVIEW_NONE, SELL_QUEUE_FULL, SELL_REMEDY, SELL_SHORT, SELL_USAGE, SELLS_NOT_BUYS,
+    SOLD_GENERIC, SOURCE_UNREADABLE, STALE_QUOTE, SaleDisputeGuard, UNFUNDED, UNSETTLEABLE,
+    WANTED_IS_A_BID, accept, accept_at, accept_into, artefact_stamp, being_handed_over, best_bid,
+    bid_take, bid_units, is_current, may_ask_again, may_quote, may_sell_all, quote,
+    restage_deliver, restage_draw, sale_waits, sell, sell_into_bid, terms_stand,
 };
 pub use trade::{WHOLE_LOT, sells_quantity};
 // Doc 48e (exchange G2): whether a hold-backed listing's sale is in force.

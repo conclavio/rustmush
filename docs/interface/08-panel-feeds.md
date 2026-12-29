@@ -2532,6 +2532,13 @@ used to read out of them:
   what lies there free to sell (a port's own bid takes no worn part). Aboard the ship it is null, because
   nobody trades from there. How much a buyer can still pay for can change without a hint, and so can
   the law, and which parts are held for another sale.
+- **The sale of a hold row.** `can_sell` of `bid_here` is the gate of `+market/sell <listing>=all`, and
+  `sell_blocked_text` says why it is closed. `sell_waits` is true when it opens by itself: the player has
+  as many sales open as are taken at once, 12 with one buyer and 16 in all, and those settle in a minute or two. That
+  comes without a hint, so a client that waits asks for `ship` again. `handing_over_qty` of the row is how
+  much of its `qty` is sold and has not left the hold yet, 0 most of the time. The next sweep of the
+  market, within about a minute, asks again for goods that did not leave. So a sale is taken when `qty` less
+  `handing_over_qty` is smaller than before it, and nobody has to sell those goods again.
 - **`stays_aboard`** in `stowage` is why the cargo cannot go into a locker, in the words that `@inv/move` refuses it
   with, and null when it can. `charter_locked` is true with it.
 - **`ship`** is the ship that the player is aboard, whoever's she is, and then the one they act from. Her

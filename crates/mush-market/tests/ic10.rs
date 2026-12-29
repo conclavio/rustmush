@@ -348,6 +348,30 @@ fn with_probe<T: Send + 'static>(
 
 // ---- the rig ---------------------------------------------------------------
 
+/// Room for twelve, by a plan of 2,000 bytes.
+#[derive(Debug)]
+struct LargePlans;
+
+impl mush_market::CapacityProvider for LargePlans {
+    fn plan(&self, _w: &mush_core::World, _at: EndpointRef) -> Option<mush_market::CapacityPlan> {
+        Some(mush_market::CapacityPlan(json!("x".repeat(1_998))))
+    }
+    fn check(
+        &self,
+        _plan: &mush_market::CapacityPlan,
+        commodity: &mush_core::CanonicalId,
+        quantity: u64,
+        read_pool: &mut dyn FnMut(
+            &mush_core::CanonicalId,
+        ) -> Result<u64, mush_market::CapacityReadError>,
+    ) -> Result<(), mush_market::CapacityRefusal> {
+        match read_pool(commodity) {
+            Ok(lies) if lies + quantity <= 12 => Ok(()),
+            _ => Err(mush_market::CapacityRefusal::Unreadable),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Opts {
     /// Compose `InventoryFactProvider` (the "no inventory namespace" roster leaves it
@@ -361,6 +385,8 @@ struct Opts {
     min_grade: u8,
     /// How long the bid stands, in real seconds.
     bid_ttl_secs: i64,
+    /// Every vault has a capacity plan, nearly as large as a plan may be.
+    large_plans: bool,
 }
 
 impl Default for Opts {
@@ -371,6 +397,7 @@ impl Default for Opts {
             intake: INTAKE,
             min_grade: 0,
             bid_ttl_secs: 86_400,
+            large_plans: false,
         }
     }
 }
@@ -415,13 +442,18 @@ fn rig_with(opts: Opts) -> Rig {
         .with_party_cap_source(Arc::new(TestCapSource))
         // Doc 18 cut IC14 row 7: the production composition's dispute veto.
         .with_dispute_guard(Arc::new(mush_market::SaleDisputeGuard))
+        // A person's bid pays out of its own escrow.
+        .with_standing_acceptance(Arc::new(mush_market::ListingAcceptance))
         .with_observers(vec![Arc::new(mush_market::MarketObserver)])
         .with_facts(facts);
-    let market = mush_market::MarketModule::new()
+    let mut market = mush_market::MarketModule::new()
         .with_inventory(Arc::clone(&cell))
         .with_catalog_sources(vec![Arc::new(TestCatalog)])
         .with_venue_gate(Arc::new(TestGate(Arc::clone(&cfg))))
         .with_proceeds_policy(Arc::new(TestProceeds(Arc::clone(&policy))));
+    if opts.large_plans {
+        market = market.with_capacity_provider(Arc::new(LargePlans));
+    }
     let mut tw = TestWorld::with_modules(vec![
         Box::new(mush_org::OrgModule::new()),
         Box::new(economy),
@@ -2630,13 +2662,14 @@ fn cl47b_the_gate_of_a_sale_is_the_commands_own() {
     };
     // As many escrows as one account holds.
     let paying_house: Stage = |r| {
-        let each = mush_market::MAX_OPEN_SELLS_PER_VENDOR;
-        for n in 0..mush_economy::MAX_ACTIVE_HOLDS_PER_ACCOUNT / each {
+        let each = mush_market::MAX_OPEN_SALES_PER_BUYER;
+        let holds = mush_economy::MAX_ACTIVE_HOLDS_PER_ACCOUNT;
+        for n in 0..holds.div_ceil(each) {
             let (who, _, hold) = seller(&mut r.tw, &format!("Seller{n}"), r.faucet);
             let lot = LotId(0x100 + u64::try_from(n).expect("small"));
             seed_rooted_pool(&mut r.tw, &r.families, hold, HELD, lot);
             r.cfg.lock().expect("cfg").holds.push((who, hold));
-            for _ in 0..each {
+            for _ in 0..each.min(holds - n * each) {
                 ok(&mut r.tw, who, &format!("+market/sell {}=1", r.bid));
                 // The leg is left unlanded, so the sale stays live.
                 let _ = r.tw.engine_mut().take_authoritative_submit();
@@ -2694,4 +2727,179 @@ fn cl47b_the_gate_of_a_sale_is_the_commands_own() {
             Err(why) => assert_eq!(err(&mut r.tw, seller, &line).trim(), why),
         }
     }
+}
+
+// ---- many sales at once --------------------------------------------------------------
+
+/// How many sales the seller's offer lets the goods of go.
+fn ways_out(tw: &TestWorld, seller: ObjId) -> usize {
+    lot_offer(tw, seller)
+        .and_then(|offer| choices(&offer, "contract"))
+        .map_or(0, |contracts| contracts.len())
+}
+
+/// A new person's bid for four of the good, and its listing.
+fn person_bids(r: &mut Rig, name: &str) -> ListingId {
+    let faucet = r.faucet;
+    let (who, _, into) = seller(&mut r.tw, name, faucet);
+    let into = into.vault().0;
+    let line = format!("+market/bid ic10:iron qty=4 price=1 into={into} market=luna");
+    ok(&mut r.tw, who, &line);
+    let bids = market_of(&r.tw).live_listings().map(|l| l.id);
+    bids.max().expect("the bid")
+}
+
+/// Why Pat cannot sell all into `bid` now, and whether waiting is enough.
+fn refusal(r: &mut Rig, bid: ListingId) -> Option<(String, bool)> {
+    let pat = r.pat;
+    with_probe(&mut r.tw, pat, move |ctx| {
+        let why = mush_market::may_sell_all(ctx, pat, bid, Presence::Here).err()?;
+        Some((why.to_string(), mush_market::sale_waits(ctx.w, pat, &why)))
+    })
+}
+
+/// **Every sale that one seller may have open can hand its goods over**: sixteen, though those that have
+/// landed wait to settle. With eight entries in the offer the ninth sale was taken and its goods
+/// stayed. One buyer has twelve of them at the most, and that refusal ends by itself, as does the one of
+/// the sixteen, for they all settle.
+#[test]
+fn every_open_sale_of_a_seller_can_hand_its_goods_over() {
+    let mut r = rig();
+    let (pat, house) = (r.pat, r.bid);
+    let person = person_bids(&mut r, "Bea");
+    let other = person_bids(&mut r, "Cal");
+    for n in 0..mush_economy::MAX_OPEN_CONTRACTS_PER_ISSUER {
+        let bid = if n < mush_market::MAX_OPEN_SALES_PER_BUYER {
+            house
+        } else {
+            let told = refusal(&mut r, house);
+            assert_eq!(told, Some((mush_market::SALES_STANDING.to_owned(), true)));
+            person
+        };
+        ok(&mut r.tw, pat, &format!("+market/sell {bid}=1"));
+        assert_eq!(ways_out(&r.tw, pat), n + 1);
+        land(&mut r.tw, 0x10 + u8::try_from(n).expect("small")).expect("it lands");
+    }
+    let (why, waits) = refusal(&mut r, other).expect("a refusal");
+    assert!(why.contains("most open contracts") && waits, "{why}");
+    let start = r.tw.world().now();
+    for step in 1..=4 {
+        at(&mut r.tw, start + step * 31);
+    }
+    assert_eq!(refusal(&mut r, other), None, "all of them have settled");
+    assert_eq!(r.policy.lock().expect("policy").settled.len(), 16);
+    no_settlement_pages(&r.tw);
+
+    // Sixteen drafts that never settle are nothing to wait for.
+    for n in 0..mush_economy::MAX_OPEN_CONTRACTS_PER_ISSUER {
+        ok(&mut r.tw, pat, &format!("@contract/draft Deal {n}"));
+    }
+    assert_eq!(refusal(&mut r, house).map(|(_, waits)| waits), Some(false));
+}
+
+/// **The entries of the sales never outgrow the offer**, which would then be refused whole. With the
+/// largest plans a seller has eight ways out at once, and the rest get theirs when those have settled.
+#[test]
+fn the_entries_of_the_sales_fit_the_offer() {
+    let mut r = rig_with(Opts {
+        large_plans: true,
+        ..Opts::default()
+    });
+    let (pat, house) = (r.pat, r.bid);
+    let mut legs = Vec::new();
+    for _ in 0..mush_market::MAX_OPEN_SALES_PER_BUYER {
+        ok(&mut r.tw, pat, &format!("+market/sell {house}=1"));
+        legs.push(take(&mut r.tw));
+    }
+    let fits = ways_out(&r.tw, pat);
+    assert!((8..12).contains(&fits), "{fits}");
+    let mut landed = 0;
+    let start = r.tw.world().now();
+    let mut token = 0x10;
+    for step in 0..12 {
+        for leg in &legs {
+            token += 1;
+            landed += usize::from(land_submit(&mut r.tw, leg, token).is_ok());
+        }
+        at(&mut r.tw, start + step * 31);
+        while r.tw.engine_mut().take_authoritative_submit().is_some() {}
+    }
+    assert_eq!(landed, legs.len(), "each once");
+    assert_eq!(pool(&mut r.tw, &r.families, r.shop), 12);
+
+    // The store is full now, so the sweep does not ask for more, which would be refused every minute.
+    ok(&mut r.tw, pat, &format!("+market/sell {house}=1"));
+    let _ = take(&mut r.tw);
+    let now = r.tw.world().now();
+    at(&mut r.tw, now + 61);
+    assert!(!r.tw.engine().has_authoritative_submit());
+}
+
+/// **A hand-over that was lost is asked for again by the next sweep**, without a word of the seller: the
+/// same request as the first, one for each seller in a fire, and the next one in the fire after. Until
+/// then a second press is told that the goods are sold. Goods that are in are not asked for, nor goods
+/// that would be refused, and nothing runs into what the seller has under way.
+#[test]
+fn a_lost_hand_over_is_asked_for_again_by_the_sweep() {
+    let mut r = rig();
+    let (pat, bid) = (r.pat, r.bid);
+    let start = r.tw.world().now();
+    let mut lost = Vec::new();
+    for units in [30, 20] {
+        ok(&mut r.tw, pat, &format!("+market/sell {bid}={units}"));
+        lost.push(take(&mut r.tw));
+    }
+    let handed = mush_market::SELL_HANDED_OVER.replace("{qty}", "50");
+    for quantity in ["all", "5"] {
+        let said = err(&mut r.tw, pat, &format!("+market/sell {bid}={quantity}"));
+        assert!(said.contains(&handed), "{said}");
+    }
+    let shown = ok(&mut r.tw, pat, &format!("+market/sell {bid}"));
+    assert!(shown.contains(&handed), "{shown}");
+
+    let mut asked = Vec::new();
+    for fire in 1..=2_u8 {
+        at(&mut r.tw, start + i64::from(fire) * 61);
+        let submit = take(&mut r.tw);
+        assert!(!r.tw.engine().has_authoritative_submit(), "one a fire");
+        land_submit(&mut r.tw, &submit, 0x50 + fire).expect("it lands");
+        asked.push(submit);
+    }
+    for submits in [&mut asked, &mut lost] {
+        submits.sort_by_key(|submit| submit.key.as_str().to_owned());
+    }
+    assert_eq!(asked, lost, "the same requests");
+    for fire in 3..=5 {
+        at(&mut r.tw, start + fire * 61);
+        assert!(!r.tw.engine().has_authoritative_submit());
+    }
+    assert_eq!(r.policy.lock().expect("policy").settled.len(), 2);
+    assert_eq!(pool(&mut r.tw, &r.families, r.shop), HELD);
+    no_settlement_pages(&r.tw);
+
+    // Quinn sells ten and the hand-over is lost. While she has something else under way it waits.
+    let quinn = r.quinn;
+    ok(&mut r.tw, quinn, &format!("+market/sell {bid}=10"));
+    let _ = take(&mut r.tw);
+    let start = r.tw.world().now();
+    ok(&mut r.tw, quinn, &format!("+market/sell {bid}=1"));
+    r.tw.set_now(start + 61);
+    let events = r.tw.fire_due((start + 61) * 1000);
+    let heard = r.tw.seen_by(&events, quinn).join(" ");
+    assert!(!heard.contains("committing"), "{heard}");
+    let own = take(&mut r.tw);
+    assert_eq!(own.parameters["quantity"], json!(1));
+    assert!(!r.tw.engine().has_authoritative_submit());
+    land_submit(&mut r.tw, &own, 0x60).expect("it lands");
+    // Then her goods leave the hold another way, and there is nothing to ask for.
+    let (from, to) = (r.quinn_hold.vault().0, r.pat_hold.vault().0);
+    let moved = format!("@inv/move {from}/iron:1={to}");
+    for token in 0..45 {
+        ok(&mut r.tw, GOD, &moved);
+        land(&mut r.tw, 0x80 + token).expect("a staff move lands");
+        let now = r.tw.world().now();
+        r.tw.set_now(now + 1);
+    }
+    at(&mut r.tw, start + 122);
+    assert!(!r.tw.engine().has_authoritative_submit());
 }
