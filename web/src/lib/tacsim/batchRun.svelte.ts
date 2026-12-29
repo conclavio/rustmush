@@ -1,7 +1,8 @@
 import type { PortFeedStore } from "../stores/portFeeds.svelte";
 import { INDUSTRY_FEED } from "./bayDesk";
+import { goodRef } from "./reference";
 import { letGo, mayGo } from "./secondPress.svelte";
-import { canonicalCargoGoodSlug, PORT_TRADE_FEED } from "./trade";
+import { canonicalCargoGoodSlug, formatMinorCredits, PORT_TRADE_FEED } from "./trade";
 import { EVERY_ORDER } from "./worksDesk";
 import { asRow, FINANCE_FEED, listOf, said, type Row } from "./worldFeeds";
 
@@ -126,6 +127,12 @@ function heldOf(ship: unknown, good: string): { all: number; free: number } {
   return { all, free: all - sold };
 }
 
+/** What was sold out of the hold, by the number of each sale: what the player gets for it, or null when the server does not say. */
+const salesOf = (ship: unknown): Map<number, number> | null => {
+  const sales = asRow(asRow(ship)["stowage"])["sales"];
+  return Array.isArray(sales) ? new Map(sales.map(asRow).map((row) => [Number(row["id"]), Number(row["net_minor"])])) : null;
+};
+
 /** Why the sale of `good` into the bid `id` cannot go out now, and whether waiting is enough. Null when it can. */
 function saleHeldUp(ship: unknown, good: string, id: string): { why: string; waits: boolean } | null {
   const bids = itemsOf(ship).filter((row) => isOf(row, good)).map((row) => asRow(row["bid_here"]));
@@ -151,7 +158,7 @@ function stepOf(cmd: string): Omit<Act, "mayGo"> {
  * **The sales of a whole hold** go by their goods (plan PT15), and one of them does not stop the others. A sale is done
  * when its goods are out, or sold and on their way out. Where the server says that a sale has to wait, the run sells to
  * the others first, and then waits. A buyer that took only a part gets the rest too, if it takes more. One that cannot be
- * made is left out. The end says which ones, and why.
+ * made is left out. The end says which ones, and why, or that every lot is sold and what they bring by `sales`.
  */
 export class BatchRun {
   /** Whether a run is on. */
@@ -161,6 +168,10 @@ export class BatchRun {
   #count = 0;
   /** What was not sold, and why. */
   #leftOut: string[] = [];
+  /** The goods of a sale of the hold, those that were left out, and the newest sale before it. */
+  #lots = new Set<string>();
+  #unsold = new Set<string>();
+  #soldBefore: number | null = null;
   /** The sale that is out: what the hold had of its good before, when it went, and how often. */
   #sale: { sale: HoldSale; act: Act; all: number; free: number; at: number; tries: number } | null = null;
   /** When the run stops waiting for the server to take more sales. */
@@ -177,9 +188,9 @@ export class BatchRun {
   constructor(private feeds: () => PortFeedStore | undefined) {}
 
   /**
-   * Begins, unless a run is on. `onEnd` hears how many went out and what was not sent, or null when there is
-   * nothing to tell. `sales` names the goods of the commands that sell the whole hold, and `onWait` hears why those
-   * have to wait.
+   * Begins, unless a run is on. `onEnd` hears how many went out and what was not sent, or how the sale of a hold
+   * went, or null when there is nothing to tell. `sales` names the goods of the commands that sell the whole hold,
+   * and `onWait` hears it when those have to wait.
    */
   start(
     commands: readonly string[],
@@ -193,6 +204,9 @@ export class BatchRun {
     this.#acts = commands.map((cmd) => ({ ...stepOf(cmd), mayGo: mayGo(cmd), sale: sales.get(cmd) }));
     this.#count = commands.length;
     this.#leftOut = [];
+    this.#lots = new Set(this.#acts.flatMap((act) => (act.sale ? [act.sale.good] : [])));
+    this.#unsold = new Set();
+    this.#soldBefore = null;
     this.#sale = null;
     this.#roomUntil = null;
     this.#onWait = onWait;
@@ -228,7 +242,7 @@ export class BatchRun {
 
   #next(): void {
     const act = this.#acts[this.#sent];
-    if (!act) return this.#end(this.#leftOut.length > 0 || this.#onTheWay() ? this.#told("The sale of the hold is over.") : null);
+    if (!act) return this.#end(this.#leftOut.length > 0 ? this.#told("The sale of the hold is over.") : this.#allSold());
     if (act.sale) return this.#nextSale();
     this.#wait("The game did not answer.");
     const data = this.#section(act.kind);
@@ -250,7 +264,8 @@ export class BatchRun {
       const why = "The game did not answer.";
       return this.#roomUntil === null ? this.#wait(why) : this.#askAgain(why);
     }
-    let heldUp: string | null = null;
+    this.#soldBefore ??= Math.max(0, ...(salesOf(ship)?.keys() ?? []));
+    let isHeldUp = false;
     for (let at = this.#sent; at < this.#acts.length; ) {
       const act = this.#acts[at]!;
       const now = act.sale ? saleHeldUp(ship, act.sale.good, act.id) : null;
@@ -266,15 +281,15 @@ export class BatchRun {
         this.#acts.splice(at, 1);
         continue;
       }
-      heldUp ??= now?.why ?? null;
+      isHeldUp ||= now !== null;
       at += 1;
     }
-    if (heldUp === null) return this.#next();
+    if (!isHeldUp) return this.#next();
     if (this.#roomUntil === null) {
       this.#roomUntil = Date.now() + ROOM_MS;
-      this.#onWait(`${heldUp} The rest then goes out by itself.`);
+      this.#onWait(`${this.#soldLots()} The buyers are still settling the last sales, and the rest goes out by itself in a minute or two.`);
     }
-    this.#askAgain(heldUp);
+    this.#askAgain("The buyers did not settle the last sales in time.");
   }
 
   /** Looks at the hold again in a while, or ends when the run has waited long enough. */
@@ -317,7 +332,28 @@ export class BatchRun {
     this.#next();
   }
 
+  /** `16 of 17 lots are sold so far.` A lot that a buyer took a part of is not sold. */
+  #soldLots(): string {
+    const left = this.#acts.slice(this.#sent).flatMap((act) => (act.sale ? [act.sale.good] : []));
+    const { size } = new Set([...this.#unsold, ...left]);
+    return `${this.#lots.size - size} of ${this.#lots.size} lots are sold so far.`;
+  }
+
+  /** The end of a sale of the hold that left nothing out: the lots, what they bring, and what is still aboard. Else null. */
+  #allSold(): string | null {
+    if (this.#lots.size === 0) return null;
+    const ship = this.#section(hold);
+    const isOne = this.#lots.size === 1;
+    const lines = [isOne ? "The lot is sold." : `All ${this.#lots.size} lots are sold.`];
+    const nets = [...(salesOf(ship) ?? [])].filter(([id]) => id > (this.#soldBefore ?? 0)).map(([, net]) => net);
+    if (nets.length > 0) lines.push(`${isOne ? "It brings" : "They bring"} you ${formatMinorCredits(nets.reduce((sum, net) => sum + net, 0))}.`);
+    const finds = itemsOf(ship).filter((row) => goodRef(canonicalCargoGoodSlug(said(row["good"])))?.is_find && Number(row["qty"]) > Number(row["handing_over_qty"] ?? 0));
+    if (finds.length > 0) lines.push(`Still aboard, for a find is sold by itself: ${finds.map((row) => said(row["label"])).join(", ")}.`);
+    return [...lines, this.#onTheWay()].filter(Boolean).join(" ");
+  }
+
   #leaveOut({ sale, isRest }: Act, why: string): void {
+    this.#unsold.add(sale!.good);
     const line = `Not sold: ${isRest ? "the rest of " : ""}${sale!.label}. ${why}`;
     if (!this.#leftOut.includes(line)) this.#leftOut.push(line);
   }

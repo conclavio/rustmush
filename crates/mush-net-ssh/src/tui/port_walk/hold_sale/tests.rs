@@ -109,7 +109,7 @@ fn the_next_sale_goes_out_when_the_last_one_shows_in_the_hold() {
     assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
     changes(&mut server, &[]);
     assert_eq!(sent(&mut server), [""; 0]);
-    says(&mut server, "The sale of the hold is over.");
+    says(&mut server, "lots are sold.");
 }
 
 /// Two of the three parts are worn, so the bid is gone once the sound one is sold.
@@ -179,7 +179,7 @@ fn no_more_parts_are_sold_than_the_player_agreed_to() {
     assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
     changes(&mut server, &[(PLANT, 3, 999)]);
     assert_eq!(sent(&mut server), [""; 0]);
-    says(&mut server, "The sale of the hold is over.");
+    says(&mut server, "lots are sold.");
 }
 
 /// The server may have been busy, so the sale goes out once more. Then the others go on without it.
@@ -215,7 +215,7 @@ fn a_sale_whose_goods_stay_in_the_hold_is_sold() {
     row(&mut server, "metal_ore")["handing_over_qty"] = 40.into();
     server.change(&["port.trade/ship"]);
     server.pass(ANSWERED * 2);
-    says(&mut server, "The sale of the hold is over.");
+    says(&mut server, "All 2 lots are sold.");
     says(&mut server, "Sold, but still in the hold: metal_ore.");
 }
 
@@ -230,7 +230,7 @@ fn a_sale_that_has_to_wait_goes_out_later() {
     refuses(
         &mut server,
         "metal_ore",
-        "It still settles your sales.",
+        "Too many sales, so nothing was sold.",
         true,
     );
     server.change(&["port.trade/ship"]);
@@ -240,7 +240,7 @@ fn a_sale_that_has_to_wait_goes_out_later() {
     refuses(
         &mut server,
         "metal_ore",
-        "It still settles your sales.",
+        "Too many sales, so nothing was sold.",
         true,
     );
     server.change(&["port.trade/ship"]);
@@ -248,7 +248,7 @@ fn a_sale_that_has_to_wait_goes_out_later() {
     assert_eq!(sent(&mut server), [""; 0]);
     says(
         &mut server,
-        "It still settles your sales. The rest then goes out",
+        "2 of 3 lots are sold so far. The buyers are still settling",
     );
     // Nothing tells that it takes more again, so the run asks.
     holds(&mut server, &[ORE]);
@@ -258,13 +258,18 @@ fn a_sale_that_has_to_wait_goes_out_later() {
     let mut server = sells(&[CARBON, ORE, ICE]);
     holds(&mut server, &[ORE, ICE]);
     refuses(&mut server, "metal_ore", "That house has no money.", false);
-    refuses(&mut server, "ice_ore", "It still settles your sales.", true);
+    refuses(
+        &mut server,
+        "ice_ore",
+        "Too many sales, so nothing was sold.",
+        true,
+    );
     server.change(&["port.trade/ship"]);
     server.pass(ROOM_WAIT + ANSWERED * 2);
     assert_eq!(sent(&mut server), ["+market/sell 8=all"]);
     says(
         &mut server,
-        "It still settles your sales. 1 of 3 sales went out.",
+        "The buyers did not settle the last sales in time. 1 of 3 sales",
     );
     says(&mut server, "Not sold: metal_ore. That house has no money.");
     says(&mut server, "Not sold: ice_ore. It did not go out.");
@@ -301,17 +306,38 @@ fn a_find_is_not_sold_with_the_rest() {
     assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
     changes(&mut server, &[FIND, ICE]);
     assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
+    let frame = server.frames.get_mut(PORT_TRADE_FEED).unwrap();
+    frame["ship"]["stowage"]["sales"] = json!([
+        { "id": 41, "net_minor": 280_000 }, { "id": 42, "net_minor": 50_039 },
+    ]);
     changes(&mut server, &[FIND]);
     assert_eq!(sent(&mut server), [""; 0]);
-    says(&mut server, "The sale of the hold is over.");
+    says(
+        &mut server,
+        "All 2 lots are sold. They bring you 3300.39 cr.",
+    );
+    says(&mut server, "a find is sold by itself: star_window.");
 }
 
 #[test]
 fn the_key_sells_again_when_the_sale_is_over() {
     let mut server = sells(&[ORE]);
+    let brings = |server: &mut RecordedServer, sales: Value| {
+        let frame = server.frames.get_mut(PORT_TRADE_FEED).unwrap();
+        frame["ship"]["stowage"]["sales"] = sales;
+    };
     assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
+    brings(&mut server, json!([{ "id": 41, "net_minor": 280_000 }]));
     changes(&mut server, &[]);
+    says(&mut server, "The lot is sold. It brings you 2800.00 cr.");
     changes(&mut server, &[ORE]);
     twice(&mut server);
     assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
+    // The first sale is not counted again.
+    brings(
+        &mut server,
+        json!([{ "id": 41, "net_minor": 280_000 }, { "id": 42, "net_minor": 100 }]),
+    );
+    changes(&mut server, &[]);
+    says(&mut server, "It brings you 1.00 cr.");
 }

@@ -11,7 +11,7 @@
 //! (`Exchange`, `Jobs`, `Works`, `Sailing`, `Co-op`, `Simulator`, `Talk`).
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -1145,6 +1145,8 @@ pub struct PortWalkState {
     hold_charter_locked: bool,
     /// Why the cargo cannot go into a locker, in the server's words.
     hold_stays_aboard: Option<String>,
+    /// What was sold out of the hold: the number of each sale, and what the player gets for it.
+    hold_sales: Vec<(i64, i64)>,
     stowage_details: Vec<super::trade_desk::StowageItemDetail>,
     supply_details: Vec<super::trade_desk::StowageItemDetail>,
     locker: Option<super::trade_desk::LockerState>,
@@ -1317,6 +1319,7 @@ impl PortWalkState {
             hold_vault_id: None,
             hold_charter_locked: false,
             hold_stays_aboard: None,
+            hold_sales: Vec::new(),
             stowage_details: Vec::new(),
             supply_details: Vec::new(),
             locker: None,
@@ -1571,6 +1574,7 @@ impl PortWalkState {
         self.hold_vault_id = None;
         self.hold_charter_locked = false;
         self.hold_stays_aboard = None;
+        self.hold_sales.clear();
         self.stowage_details.clear();
         self.supply_details.clear();
         let picked = self.picked_listing();
@@ -8256,6 +8260,12 @@ impl PortWalkState {
             .unwrap_or(false);
         let stays = st.get("stays_aboard").and_then(Value::as_str);
         self.hold_stays_aboard = stays.map(sanitize).filter(|words| !words.is_empty());
+        let sales = st.get("sales").and_then(Value::as_array);
+        self.hold_sales = sales
+            .into_iter()
+            .flatten()
+            .filter_map(|sale| Some((sale["id"].as_i64()?, sale["net_minor"].as_i64()?)))
+            .collect();
         if let Some(items) = st.get("items").and_then(Value::as_array) {
             self.decode_cargo_items_arr(items);
             self.stowage_details = items

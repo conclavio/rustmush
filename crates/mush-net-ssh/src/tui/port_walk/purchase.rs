@@ -409,7 +409,7 @@ impl PortWalkState {
         }
         // What this tab goes by is read with the hold. The board may not be on the screen.
         if self.confirms(&sends, &terms, &["ship"], now) {
-            self.hold_sale = HoldSale::new(sales);
+            self.hold_sale = HoldSale::new(sales, self.newest_sale());
         }
     }
 
