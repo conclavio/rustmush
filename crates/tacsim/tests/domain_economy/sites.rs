@@ -2396,7 +2396,10 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
                 .replace("{port}", "Rheasilvia Commons")
                 .replace("{burn}", "108")
                 .replace("{tank}", "80")
-                .replace(" Nothing", " She is 28 t of reaction mass short. Nothing")
+                .replace(
+                    " Nothing",
+                    " She is 28 t of reaction mass short. Her tank takes 80 t at most. Nothing"
+                )
         )
     );
     let (out, queued) = command(&mut rig, pilot, "+ship/undock rheasilvia throttle=457");
@@ -2409,7 +2412,10 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
                 .replace("{port}", "Rheasilvia Commons")
                 .replace("{burn}", "84")
                 .replace("{tank}", "80")
-                .replace(" Nothing", " She is 4 t of reaction mass short. Nothing")
+                .replace(
+                    " Nothing",
+                    " She is 4 t of reaction mass short. Her tank takes 80 t at most. Nothing"
+                )
         )
     );
 
@@ -2561,7 +2567,10 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
         .replace("{port}", "Rheasilvia Commons")
         .replace("{burn}", "108")
         .replace("{tank}", "80")
-        .replace(" Nothing", " She is 28 t of reaction mass short. Nothing");
+        .replace(
+            " Nothing",
+            " She is 28 t of reaction mass short. Her tank takes 80 t at most. Nothing",
+        );
     assert_eq!(out, format!("{short}\n{later}"));
     // The queue's dry run reads the filing's refusal (without its last sentence), never the
     // hint: a waiting note keeps the bare sentence.
@@ -2578,7 +2587,8 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
     assert!(
         dry.ends_with(
             "; it would hold: The passage to Rheasilvia Commons and the leg home burn 108 t of \
-             reaction mass; the tank holds 80 t. She is 28 t of reaction mass short."
+             reaction mass; the tank holds 80 t. She is 28 t of reaction mass short. Her \
+             tank takes 80 t at most."
         ),
         "{dry}"
     );

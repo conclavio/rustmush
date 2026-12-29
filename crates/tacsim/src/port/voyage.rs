@@ -62,7 +62,9 @@ use crate::port::capacity::{self, Compartment, format_m3, format_tonnes};
 use crate::port::chart::PLAN_WINDOW_DAYS;
 use crate::port::coop::{helm_of, name_of, port_name};
 use crate::port::def::PortDef;
-use crate::port::executor::{FillError, FillTargets, fuel_to_be_soonest, limit_of, needed_targets};
+use crate::port::executor::{
+    FILL_ITERATIONS, FillError, FillTargets, fuel_to_be_soonest, limit_of, needed_targets,
+};
 use crate::port::families::{
     AskedPassage, MAX_TICKET_OCCUPANTS, PassagePlan, PortHandles, Ticket, TicketId,
 };
@@ -3133,8 +3135,15 @@ fn plan_block(
     // Doc 19 cut A.3 (§5): the window — the best departure in the next thirty IC
     // days against today's, when the sky moves.
     if basis.asked.is_none()
-        && let Ok(today) = plan_on(w, &laden, &dest.routes)
-        && let Some(window) = crate::port::chart::plan_window_line(w, &laden, &dest.routes, &today)
+        && let Some(window) =
+            crate::port::chart::plan_window_line(w, &laden, &dest.routes, plan, |depart_ic| {
+                let later = Basis {
+                    depart_ic,
+                    ..basis.clone()
+                };
+                let leaving = soonest_flyable(w, &later, &readings, &planned, site);
+                leaving.ok().map(|leaving| leaving.plan)
+            })
     {
         lines.push(window);
     }
@@ -3161,6 +3170,9 @@ pub(crate) fn fit_hint(
     let plan = match plan {
         Ok(plan) => plan,
         Err(error) => {
+            let planned =
+                |lane: (&Sky, &crate::pack::RulesPack), b: &Basis| plan_on_sky(lane, b, routes);
+            let error = honest(w, basis, readings, &planned, None, error);
             let line = aim::refused_line(w, "", port, &error)?;
             return Some(format!("Arrival: {}", line.replace(NOTHING_BURNED, "")));
         }
@@ -3242,17 +3254,16 @@ pub(crate) fn way_to_site(
     plan: &Planned<'_>,
 ) -> Result<Leaving, PlanError> {
     match passage_leaving(w, basis, readings, plan, None) {
-        Ok(leaving) if leaving.tank <= tank_holds(w, readings) => Ok(leaving),
+        Ok(leaving) if leaving.tank <= most_of(w, readings, Consumable::Propellant) => Ok(leaving),
         _ => soonest_flyable(w, basis, readings, plan, None),
     }
 }
 
-/// What a full tank of these compartments holds, tonnes.
-fn tank_holds(w: &World, readings: &[gauges::Reading]) -> u64 {
+/// What these compartments hold of `kind` from empty: tonnes of fuel, or crew-days of stores.
+fn most_of(w: &World, readings: &[gauges::Reading], kind: Consumable) -> u64 {
     let goods = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
     goods.map_or(0, |goods| {
-        consumable_good(goods, Consumable::Propellant)
-            .map_or(0, |good| limit_of(goods, readings, &good))
+        consumable_good(goods, kind).map_or(0, |good| limit_of(goods, readings, &good))
     })
 }
 
@@ -3301,7 +3312,7 @@ pub(crate) fn soonest_flyable(
         let mut leaving = passage_leaving(w, &on_fuel(basis, fuel_t), readings, plan, None).ok()?;
         // The planner of a place in open space takes no limit.
         let limit = leaving.plan.asked.take()?;
-        let holds = tank_holds(w, readings);
+        let holds = most_of(w, readings, Consumable::Propellant);
         if at_once.as_ref().is_ok_and(|leaving| leaving.tank > holds) {
             leaving.plan.asked = Some(limit);
         }
@@ -3332,7 +3343,7 @@ pub(crate) fn departing(
 }
 
 /// `error` with the figures of a ship that has the fuel for them aboard, where it says when she could be
-/// there or what the hour takes.
+/// there, what the hour takes or what she needs at least.
 fn honest(
     w: &World,
     basis: &Basis,
@@ -3373,6 +3384,22 @@ fn honest(
                 }
                 Err(_) => error,
             }
+        }
+        PlanError::FuelTooLittle {
+            fuel_t,
+            mut least_t,
+        } => {
+            // The least fuel weighs too, so it can take more than itself.
+            for _ in 0..FILL_ITERATIONS {
+                let enough = on_fuel(basis, least_t);
+                match passage_leaving(w, &enough, readings, plan, site) {
+                    Err(PlanError::FuelTooLittle { least_t: more, .. }) => {
+                        least_t = more.max(least_t.saturating_add(1));
+                    }
+                    Ok(_) | Err(_) => break,
+                }
+            }
+            PlanError::FuelTooLittle { fuel_t, least_t }
         }
         other => other,
     }
@@ -4504,7 +4531,7 @@ fn hold_back(
 }
 
 /// **The refusal of a departure whose tank or locker is short** of what she `needs`, tonnes and crew-days,
-/// and what to buy, where it is sold here and her tank takes it; `None` when both are enough. For the passage
+/// and what to buy, where it is sold here and she can hold it; `None` when both are enough. For the passage
 /// to `port` from `here`, by the `hour` that was named, or with the leg home from a mining site
 /// (`with_home`).
 #[allow(clippy::too_many_arguments)] // the refusal's whole context
@@ -4550,11 +4577,19 @@ fn short_of(
     let all_sold = lacks.clone().all(|(_, _, kind)| sold(*kind));
     let list: Vec<String> = lacks.map(|(n, unit, _)| format!("{n} {unit}")).collect();
     let list = list.join(" and ");
-    let fits = needs.0.saturating_add(basis.held) <= tank_holds(w, readings);
-    let to_buy = if all_sold && fits {
+    let tank = most_of(w, readings, Consumable::Propellant);
+    let locker = most_of(w, readings, Consumable::Provisions);
+    let mut most = String::new();
+    if needs.0.saturating_add(basis.held) > tank {
+        most.push_str(&format!(" Her tank takes {tank} t at most."));
+    }
+    if needs.1 > locker {
+        most.push_str(&format!(" Her locker takes {locker} crew-days at most."));
+    }
+    let to_buy = if all_sold && most.is_empty() {
         format!(" Buy {list}.")
     } else {
-        format!(" She is {list} short.")
+        format!(" She is {list} short.{most}")
     };
     let line = basis
         .told_tank(&line)
@@ -4640,8 +4675,7 @@ pub(crate) fn cleared_plan(
     let planned = plan_bound(w, hull, basis, def, bound).map_err(|refused| (refused, None));
     let (refused, plan) = match planned.and_then(checked) {
         Err((refused, plan))
-            if bound.body.is_none()
-                && matches!(refused.kind, K::TankShort | K::StoresShort | K::Unkept) =>
+            if matches!(refused.kind, K::TankShort | K::StoresShort | K::Unkept) =>
         {
             (refused, plan)
         }

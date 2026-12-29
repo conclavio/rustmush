@@ -3292,13 +3292,11 @@ fn helm_decouple(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let left = free_flight_from_corridor(ctx, hull, true)?;
     let credit_t = left.flight.prepaid_unflown_t;
     let go = ctx.args.raw().trim().eq_ignore_ascii_case("go");
-    if !go && !can_stop_at_a_port(ctx, hull, &left.flight)? {
-        let (_, live_kg) = live_hull_basis_and_propellant_kg(ctx, hull)?;
+    if !go && let Some(short) = short_of_every_port(ctx, hull, &left.flight)? {
         let command = "+helm/decouple go";
         return Err(CmdError::offer(
             format!(
-                "She cannot stop at any port from here: the tank holds {} t, and {credit_t} t of the fuel for this passage is credited to her next one. She would drift. To decouple all the same, type: {command}",
-                live_kg / 1_000
+                "She cannot stop at any port from here: {short}. She would drift. To decouple all the same, type: {command}"
             ),
             command,
         ));
@@ -3325,23 +3323,34 @@ fn credit_text(credit_t: u64) -> String {
     format!("{credit_t} t of the fuel for that passage is credited to her next +helm/autopilot.")
 }
 
-/// Whether `hull` in free flight as `flight` has the fuel and the stores for a passage to some open port:
-/// what `+helm/autopilot` would take.
-fn can_stop_at_a_port(
+/// What `hull` in free flight as `flight` is short of for a passage to any open port, as
+/// `+helm/autopilot` would fly it: the stores, where the fuel takes her to one, else the fuel. `None` when
+/// she has enough for one.
+fn short_of_every_port(
     ctx: &Ctx<'_>,
     hull: ObjId,
     flight: &SpaceFreeFlightRecord,
-) -> Result<bool, CmdError> {
+) -> Result<Option<String>, CmdError> {
     let (basis, live_kg) = live_hull_basis_and_propellant_kg(ctx, hull)?;
     let now_ic = ctx.w.world_ic_now().at;
-    let start = (
-        flight.pos_km,
-        flight.vel_mps,
-        flight.prepaid_credit_t(now_ic),
-    );
-    Ok(open_port_places(ctx.w).iter().any(|(place, label, ..)| {
-        port_passage_from(ctx.w, hull, (&basis, live_kg), start, (place, label), true).is_ok()
-    }))
+    let credit_t = flight.prepaid_credit_t(now_ic);
+    let start = (flight.pos_km, flight.vel_mps, credit_t);
+    let ports = open_port_places(ctx.w);
+    let stores = ports.iter().filter_map(|(place, label, ..)| {
+        let way = port_passage_from(ctx.w, hull, (&basis, live_kg), start, (place, label), true);
+        way.ok().map(|(plan, _)| u64::from(plan.crew_days))
+    });
+    let have = basis.locker;
+    Ok(match stores.min() {
+        Some(least) if least <= have => None,
+        Some(least) => Some(format!(
+            "that takes {least} crew-days of stores at least, and the locker holds {have}"
+        )),
+        None => Some(format!(
+            "the tank holds {} t, and {credit_t} t of the fuel for this passage is credited to her next one",
+            live_kg / 1_000
+        )),
+    })
 }
 
 /// A hull that leaves her corridor: the free flight that she enters, and the two ends of the leg.
@@ -4597,11 +4606,11 @@ fn owed_interdicted_leg(
 /// **The passage from where `hull` is in free flight to a port**, and what it takes from her tank, tonnes. She
 /// starts at a position, with a velocity and with fuel credited to her. It is at full thrust, or at the
 /// least where that takes more than she has, or, where she `may_coast`, with the drive off on a part of the
-/// way (doc 54 unit DP.2).
+/// way (doc 54 unit DP.2). The stores are the caller's to check.
 ///
 /// # Errors
 ///
-/// The planner's, or what she is short of.
+/// The planner's, or that the fuel is short.
 fn port_passage_from(
     w: &World,
     hull: ObjId,
@@ -4675,12 +4684,6 @@ fn port_passage_from(
             "Insufficient propellant for autopilot passage to {port_label}: requires {charge_t} t, tank holds {live_tank_t} t."
         )));
     }
-    if basis.locker < u64::from(plan.crew_days) {
-        return Err(CmdError::msg(format!(
-            "Insufficient provisions for autopilot passage to {port_label}: requires {} crew-days, locker holds {}.",
-            plan.crew_days, basis.locker
-        )));
-    }
     Ok((plan, charge_t))
 }
 
@@ -4746,6 +4749,12 @@ pub(crate) fn engage_port_autopilot(
         (&target_place, &port_label),
         may_coast,
     )?;
+    if basis.locker < u64::from(plan.crew_days) {
+        return Err(CmdError::msg(format!(
+            "Insufficient provisions for autopilot passage to {port_label}: requires {} crew-days, locker holds {}.",
+            plan.crew_days, basis.locker
+        )));
+    }
 
     let dest_domain = ctx
         .w

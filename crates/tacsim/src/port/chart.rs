@@ -1143,13 +1143,15 @@ pub(crate) fn chart_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
 /// **`+ship/plan`'s window line** (doc 19 §5): the best departure in the next
 /// [`PLAN_WINDOW_DAYS`] IC days against this one, when the sky moves; `None`
-/// under a constant sky (every day is today).
+/// under a constant sky (every day is today). The day is the fastest at the weight of `basis`, and
+/// `flown` is the flight that she would make on it, as `today` is.
 #[must_use]
 pub(crate) fn plan_window_line(
     w: &World,
     basis: &Basis,
     routes: &[CanonicalId],
     today: &PassagePlan,
+    flown: impl Fn(i64) -> Option<PassagePlan>,
 ) -> Option<String> {
     let store = w.module_state::<TacsimStore>()?;
     if store.config().time.ephemeris.rate == 0 {
@@ -1162,6 +1164,7 @@ pub(crate) fn plan_window_line(
         later.depart_ic = basis.depart_ic.saturating_add(offset.saturating_mul(DAY));
         crate::port::voyage::plan_on_sky((&sky, pack), &later, routes).ok()
     })?;
+    let plan = flown(plan.depart_ic)?;
     let dh = today.total_s - plan.total_s;
     #[allow(clippy::cast_possible_wrap)]
     let dt = today.burn_t as i64 - plan.burn_t as i64;

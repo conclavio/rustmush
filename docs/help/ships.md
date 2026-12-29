@@ -119,7 +119,8 @@ for a short tank or locker, it ends with this line too.
 The plan is for the weight that she leaves with: the fuel and the stores that you
 still have to buy are counted in the time and in the burn. The line of the burn says
 how much fuel is short, and a refusal of `+ship/undock` says what to buy. That much is
-enough. A clock hour comes nearer while you buy, so it can take a tonne more by then.
+enough. Where she cannot hold it, the refusal says how much she takes at most. A clock
+hour comes nearer while you buy, so it can take a tonne more by then.
 
 The line is advice and changes nothing: pass `fuel=` or `arrive=` yourself. A
 sailing plan's departure that names neither waits and says only what it is short

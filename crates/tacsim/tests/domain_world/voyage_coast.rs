@@ -459,21 +459,30 @@ fn what_a_refusal_says_to_buy_is_enough() {
             "{told}: {out}"
         );
     }
-    // The least that a flight takes is for a ship with it aboard.
+    // The least that a flight takes is for a ship with it aboard, in the hint too.
     let mut wrong = Vec::new();
-    for way in [
-        "stickney",
-        "luna",
-        "stickney via=kirkwood",
-        "stickney throttle=500",
-        "luna throttle=400",
+    for (way, more_t) in [
+        ("stickney", 0),
+        ("luna", 0),
+        ("stickney via=kirkwood", 0),
+        ("stickney throttle=500", 0),
+        ("luna throttle=400", 0),
+        ("luna throttle=300", 30),
     ] {
         let (mut rig, pilot, row) = at_the_live_rate(0, 60);
         let hold = hold_vault(&rig.tw, &row);
+        if more_t > 0 {
+            seed_pool(&mut rig, hold, "metals", more_t, LotId(981));
+        }
         let (out, _) = undock(&mut rig, pilot, &format!("+ship/undock {way} fuel=1"));
-        let (_, least) = out.split_once("she needs at least ").expect(&out);
-        let least = least.split(' ').next().and_then(|n| n.parse::<u64>().ok());
-        let least = least.expect(&out);
+        let said = out.split("she needs at least ").skip(1);
+        let said: Vec<u64> = said
+            .filter_map(|least| least.split(' ').next()?.parse().ok())
+            .collect();
+        let [least, hint] = said[..] else {
+            panic!("{out}");
+        };
+        assert_eq!(hint, least, "{out}");
         seed_pool(&mut rig, hold, "propellant", least, LotId(980));
         let line = format!("+ship/undock {way} fuel={least}");
         let (out, _) = undock(&mut rig, pilot, &line);
@@ -482,6 +491,92 @@ fn what_a_refusal_says_to_buy_is_enough() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// **So does one that is bound for a place in open space**, by the figures of the panel.
+#[test]
+fn what_a_refusal_says_to_buy_is_enough_for_open_space() {
+    for (to, tank, throttle) in [
+        ("ceres_halo", 0, 500),
+        ("pallas_inclined_belt", 0, 500),
+        ("pallas_inclined_belt", 3, 500),
+        ("neptune", 0, 1_000),
+        ("neptune", 3, 1_000),
+        ("saturn", 0, 500),
+    ] {
+        let (mut rig, pilot, row) = at_the_live_rate(tank, 120);
+        let hold = hold_vault(&rig.tw, &row);
+        let line = format!("+ship/undock {to} throttle={throttle}");
+        let told = format!("{line} on {tank} t");
+        let (out, _) = undock(&mut rig, pilot, &line);
+        let fuel = to_buy(&out, "t of reaction mass").unwrap_or_else(|| panic!("{told}: {out}"));
+        let ask = json!({ "to": to, "throttle": throttle });
+        let sent = passage(&mut rig, pilot, ask);
+        assert_eq!(sent["tank_short_t"], json!(fuel), "{told}: {out}");
+        let blocked = sent["depart_blocked_text"].as_str().expect(&told);
+        assert_eq!(to_buy(blocked, "t of reaction mass"), Some(fuel), "{told}");
+        seed_pool(&mut rig, hold, "propellant", fuel, LotId(980));
+        let (out, queued) = undock(&mut rig, pilot, &line);
+        assert_eq!(queued.len(), 1, "{told}: {out}");
+    }
+}
+
+/// **A refusal never says to buy more stores than the locker takes.** It says how much that is.
+#[test]
+fn a_refusal_says_what_the_locker_takes() {
+    let (mut rig, pilot, row) = at_the_live_rate(80, 60);
+    for who in ["Asha", "Bram", "Cleo", "Dima", "Esme", "Finn"] {
+        let guest = rig.tw.spawn_player(who);
+        teleport(&mut rig.tw, guest, room_of(&row, "airlock"));
+    }
+    let (out, _) = undock(&mut rig, pilot, "+ship/undock saturn throttle=250");
+    assert_eq!(to_buy(&out, "crew-days of stores"), None, "{out}");
+    assert!(
+        out.contains(" crew-days of stores short. Her locker takes 120 crew-days at most. Nothing"),
+        "{out}"
+    );
+}
+
+/// **The window line speaks of the flight that the plan shows**: with fuel still to be bought, the day that
+/// it names takes what the plan of that day says.
+#[test]
+fn the_window_is_of_the_flight_that_she_would_make() {
+    let mut named = 0;
+    for to in ["stickney", "luna"] {
+        let mut rig = stocked_with(Roster {
+            sky_rate: 1_000,
+            ..Roster::default()
+        });
+        let (pilot, row) = chartered(&mut rig, "Pilot", 1);
+        load(&mut rig, &row, 0, 60);
+        set_rate(&mut rig.tw, 24);
+        board(&mut rig, pilot);
+        let start = ic_now(&rig.tw);
+        let ask = format!("+ship/plan {to}");
+        let plan = run(&mut rig.tw, pilot, &ask);
+        let window = plan.lines().find(|line| line.starts_with("Window: "));
+        let window = window.unwrap_or_else(|| panic!("{plan}")).to_owned();
+        let Some((_, day)) = window.split_once("(in ") else {
+            continue;
+        };
+        let (days, rest) = day.split_once(" IC days): ").expect(&window);
+        let (_, burn) = rest.split_once(" and ").expect(&window);
+        let burn: u64 = burn
+            .split(' ')
+            .next()
+            .and_then(|n| n.parse().ok())
+            .expect(&window);
+        let days: i64 = days.parse().expect(&window);
+        let _ = to_ic(&mut rig, start + days * 86_400);
+        let then = run(&mut rig.tw, pilot, &ask);
+        assert_eq!(
+            plan_numbers(&then, "Burn ", "(tank ").map(|(burn, _)| burn),
+            Some(burn),
+            "{window}: {then}"
+        );
+        named += 1;
+    }
+    assert!(named > 0, "no better day");
 }
 
 /// **The soonest that a refusal names is that of the ship with the fuel aboard**: the one of the panel, and
@@ -606,9 +701,9 @@ fn a_ship_under_way_says_what_she_does_now() {
     assert!(said.contains("Burning; she turns to brake in "), "{said}");
 }
 
-/// A ship half way to Stickney on a passage of eight days that took all her fuel, with the drive off. She had
+/// A ship `hours` IC hours out on a passage of eight days to Stickney that took all her fuel. She had
 /// `locker` crew-days when she left.
-fn in_mid_coast_on_the_last_of_her_fuel(locker: u64) -> (Rig, ObjId, ObjId) {
+fn away_on_the_last_of_her_fuel(locker: u64, hours: i64) -> (Rig, ObjId, ObjId) {
     let (mut rig, pilot, row) = at_the_live_rate(0, locker);
     let hull = ObjId(row.hull);
     let hold = hold_vault(&rig.tw, &row);
@@ -621,7 +716,7 @@ fn in_mid_coast_on_the_last_of_her_fuel(locker: u64) -> (Rig, ObjId, ObjId) {
     let filed = voyage(&rig.tw, hull).and_then(|v| v.pending).expect(&out);
     assert_eq!(filed.plan.burn_t, fuel, "all of it: {out}");
     let _ = fire_quietly(&mut rig);
-    let _ = to_ic(&mut rig, filed.plan.depart_ic + 5 * 12 * 3_600);
+    let _ = to_ic(&mut rig, filed.plan.depart_ic + hours * 3_600);
     (rig, pilot, hull)
 }
 
@@ -630,7 +725,7 @@ fn in_mid_coast_on_the_last_of_her_fuel(locker: u64) -> (Rig, ObjId, ObjId) {
 /// the way.
 #[test]
 fn a_decouple_in_mid_coast_leaves_a_way_in() {
-    let (mut rig, pilot, hull) = in_mid_coast_on_the_last_of_her_fuel(60);
+    let (mut rig, pilot, hull) = away_on_the_last_of_her_fuel(60, 60);
     let said = run(&mut rig.tw, pilot, "+helm/decouple");
     assert!(said.contains("Decoupled from corridor leg"), "{said}");
     let book = rig
@@ -656,15 +751,23 @@ fn a_decouple_in_mid_coast_leaves_a_way_in() {
     assert!(flown.legs[0].coast_s > 0, "{flown:?}");
 }
 
-/// **Where nothing aboard would stop her, a decouple asks once more**, and does nothing before the answer.
+/// **Where nothing aboard would stop her, a decouple asks once more**, says which store is short, and does
+/// nothing before the answer.
 #[test]
 fn a_decouple_that_strands_her_asks_first() {
-    let (mut rig, pilot, hull) = in_mid_coast_on_the_last_of_her_fuel(8);
+    let cannot = "She cannot stop at any port from here: ";
+    let (mut rig, pilot, _) = away_on_the_last_of_her_fuel(60, 24);
     let asked = run(&mut rig.tw, pilot, "+helm/decouple");
-    assert!(
-        asked.contains("She cannot stop at any port from here: the tank holds 0 t, and "),
-        "{asked}"
-    );
+    let fuel = format!("{cannot}the tank holds 0 t, and ");
+    assert!(asked.contains(&fuel), "{asked}");
+    assert!(!asked.contains("crew-days"), "{asked}");
+
+    let (mut rig, pilot, hull) = away_on_the_last_of_her_fuel(8, 60);
+    let asked = run(&mut rig.tw, pilot, "+helm/decouple");
+    let stores = format!("{cannot}that takes ");
+    let have = " crew-days of stores at least, and the locker holds 0. She would drift.";
+    assert!(asked.contains(&stores) && asked.contains(have), "{asked}");
+    assert!(!asked.contains("the tank"), "{asked}");
     assert!(asked.contains("type: +helm/decouple go"), "{asked}");
     let adrift = |rig: &Rig| {
         let book = rig
