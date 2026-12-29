@@ -324,7 +324,21 @@ namespace UnityEngine
 
         public static class LayoutRebuilder
         {
-            public static void ForceRebuildLayoutImmediate(RectTransform layoutRoot) { }
+            /// <summary>
+            /// Whether a column gets the height of its texts, as in the engine: 60 letters to a row, 15 pixels high. The tests
+            /// of the chat go by it, and the others count on a column without a height.
+            /// </summary>
+            public static bool Measures;
+
+            public static void ForceRebuildLayoutImmediate(RectTransform layoutRoot)
+            {
+                if (!Measures || layoutRoot.GetComponent<VerticalLayoutGroup>() == null) return;
+                float height = 0f;
+                foreach (var text in layoutRoot.GetComponentsInChildren<Text>())
+                    foreach (string row in System.Text.RegularExpressions.Regex.Replace(text.text, "<[^<>]*>", string.Empty).Split('\n'))
+                        height += 15f * Math.Max(1, (row.Length + 59) / 60);
+                layoutRoot.sizeDelta = new Vector2(layoutRoot.sizeDelta.x, height);
+            }
         }
 
         public class Outline : EventSystems.UIBehaviour

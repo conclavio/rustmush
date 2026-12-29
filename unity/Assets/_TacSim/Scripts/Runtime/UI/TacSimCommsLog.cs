@@ -1,0 +1,293 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace TacSim.UI
+{
+    /// <summary>
+    /// The lines of the chat window, and the pane that shows them. A new line goes below the others, and the pane follows it
+    /// only while the player is at the end. The text stands in blocks: one Text draws some 16,000 characters and no more, a
+    /// page of the help has up to 62,000, and a new line draws only the last block again.
+    /// </summary>
+    internal sealed class TacSimCommsLog
+    {
+        internal const int BlockChars = 4000;
+        internal const int MaxLines = 300;
+        /// <summary>Three times the longest page of the help.</summary>
+        internal const int MaxChars = 200000;
+        /// <summary>How long after `help` its answer opens at its beginning. A page is two lines, and the list of all pages four.</summary>
+        private const float AnswerSeconds = 5f;
+        /// <summary>A page up or down leaves this much of the text in sight.</summary>
+        private const float Overlap = 30f;
+
+        private static readonly Regex AsksForHelp = new Regex(@"^\s*\+?help(\s|$)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex Tag = new Regex(@"<(/?)(b|i|size|color)(=[^<>]*)?>", RegexOptions.Compiled);
+
+        private sealed class Block
+        {
+            public Text Text;
+            /// <summary>How many lines of the log begin in it.</summary>
+            public int Begins;
+        }
+
+        private readonly Func<Transform, Text> _newText;
+        private readonly ScrollRect _scroll;
+        private readonly RectTransform _view;
+        private readonly RectTransform _content;
+        private readonly GameObject _newBelow;
+        private readonly List<(ChatLogTab tab, string line)> _lines = new List<(ChatLogTab, string)>();
+        private readonly List<Block> _blocks = new List<Block>();
+        private int _chars;
+        private ChatLogTab _tab = ChatLogTab.All;
+        private string _query = string.Empty;
+        /// <summary>Lines that the log has dropped and that the first block still shows.</summary>
+        private int _dropped;
+        private float _askedAt = float.NegativeInfinity;
+        /// <summary>The height of what came since the player asked for help, and where that put the pane.</summary>
+        private float _answerHeight;
+        private float _answerPlace;
+
+        /// <param name="newBelow">The button that shows while lines wait below what the player reads.</param>
+        public TacSimCommsLog(ScrollRect scroll, RectTransform content, Func<Transform, Text> newText, Button newBelow)
+        {
+            _scroll = scroll;
+            _view = scroll.viewport;
+            _content = content;
+            _newText = newText;
+            // The text hangs from its lower end, so that a line which the log drops at the top moves nothing.
+            content.anchorMin = Vector2.zero;
+            content.anchorMax = new Vector2(1f, 0f);
+            content.pivot = new Vector2(0.5f, 0f);
+            _newBelow = newBelow.gameObject;
+            newBelow.onClick.AddListener(ToEnd);
+            scroll.onValueChanged.AddListener(_ => { if (AtEnd) _newBelow.SetActive(false); });
+            Clear();
+        }
+
+        public IReadOnlyList<(ChatLogTab tab, string line)> Lines => _lines;
+        /// <summary>How many lines the tab and the search let through.</summary>
+        public int Matches { get; private set; }
+        public int LinesInTab => _lines.Count(one => InTab(one.tab));
+        public string Shown => string.Join("\n", _blocks.Select(block => block.Text.text));
+        internal IEnumerable<Text> Blocks => _blocks.Select(block => block.Text);
+        internal bool AtEnd => Place > -4f;
+        internal bool SaysNewBelow => _newBelow.activeSelf;
+        /// <summary>The distance from the end of the text to the lower edge of the pane, below zero.</summary>
+        internal float Place => _content.anchoredPosition.y;
+
+        public void Clear()
+        {
+            _lines.Clear();
+            _chars = 0;
+            _tab = ChatLogTab.All;
+            _query = string.Empty;
+            Matches = 0;
+            _askedAt = float.NegativeInfinity;
+            Empty();
+            AddBlock();
+            ToEnd();
+        }
+
+        public void Show(ChatLogTab tab, string query)
+        {
+            _tab = tab;
+            _query = query;
+            _askedAt = float.NegativeInfinity;
+            Draw();
+            ToEnd();
+        }
+
+        public void Append(ChatLogTab tab, string line)
+        {
+            _lines.Add((tab, line));
+            _chars += line.Length;
+            if (Passes(tab, line))
+            {
+                bool answers = Time.unscaledTime - _askedAt < AnswerSeconds && Mathf.Abs(Place - _answerPlace) < 1f;
+                bool follows = AtEnd;
+                float before = Matches == 0 ? 0f : _content.rect.height;
+                if (Matches++ == 0) Empty();
+                Write(line);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+                float grew = _content.rect.height - before;
+                if (answers)
+                {
+                    // The command stays at the top of the pane, and what it brings goes on below it.
+                    _answerHeight += grew;
+                    MoveTo(Mathf.Min(0f, _view.rect.height - _answerHeight));
+                    _answerPlace = Place;
+                }
+                else if (follows) MoveTo(0f);
+                else
+                {
+                    MoveTo(Place - grew);
+                    _newBelow.SetActive(true);
+                }
+            }
+            DropOldest();
+        }
+
+        /// <summary>Older lines, that the player asked for. What they read stays where it is.</summary>
+        public void Prepend(IReadOnlyList<(ChatLogTab tab, string line)> older)
+        {
+            _lines.InsertRange(0, older);
+            _chars += older.Sum(one => one.line.Length);
+            Draw();
+            DropOldest();
+            MoveTo(Place);
+        }
+
+        /// <summary>The player gives a command: they see its answer, and that to `help` from its first line.</summary>
+        public void Sent(string command)
+        {
+            ToEnd();
+            _askedAt = AsksForHelp.IsMatch(command) ? Time.unscaledTime : float.NegativeInfinity;
+            _answerHeight = 0f;
+            _answerPlace = 0f;
+        }
+
+        public void ToEnd()
+        {
+            MoveTo(0f);
+            _newBelow.SetActive(false);
+        }
+
+        /// <summary>One page up (-1) or down (1).</summary>
+        public void Page(int down)
+        {
+            MoveTo(Place + down * (_view.rect.height - Overlap));
+            if (AtEnd) _newBelow.SetActive(false);
+        }
+
+        /// <summary>The lower edge of the pane went up by this much, for a row of buttons. The text that is read stays.</summary>
+        public void BottomRose(float by)
+        {
+            if (!AtEnd) MoveTo(Place - by);
+        }
+
+        private void MoveTo(float place)
+        {
+            float hidden = Mathf.Max(0f, _content.rect.height - _view.rect.height);
+            _content.anchoredPosition = new Vector2(_content.anchoredPosition.x, Mathf.Clamp(place, -hidden, 0f));
+        }
+
+        private bool InTab(ChatLogTab tab) => _tab == ChatLogTab.All || _tab == tab;
+
+        private bool Passes(ChatLogTab tab, string line) => InTab(tab) &&
+            (_query.Length == 0 || TacSimHudController.StripUnityRichTextTags(line).IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0);
+
+        private void Draw()
+        {
+            Empty();
+            Matches = 0;
+            foreach (var (tab, line) in _lines)
+            {
+                if (!Passes(tab, line)) continue;
+                Matches++;
+                Write(line);
+            }
+            if (Matches == 0)
+                AddBlock().Text.text = _query.Length > 0
+                    ? $"<color=#6888A0>No matches for \"{Net.MushProtocol.EscapeUnityRichText(_query)}\" in {_tab}.</color>"
+                    : $"<color=#6888A0>No {_tab.ToString().ToLowerInvariant()} entries yet.</color>";
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+        }
+
+        private void Write(string line)
+        {
+            bool begins = true;
+            foreach (string piece in Pieces(line, BlockChars))
+            {
+                var block = _blocks.Count > 0 ? _blocks[_blocks.Count - 1] : AddBlock();
+                if (block.Text.text.Length > 0 && block.Text.text.Length + piece.Length >= BlockChars) block = AddBlock();
+                block.Text.text = block.Text.text.Length == 0 ? piece : block.Text.text + "\n" + piece;
+                if (begins) block.Begins++;
+                begins = false;
+            }
+        }
+
+        /// <summary>The oldest lines leave the log, and a block leaves the pane when none of its lines is left.</summary>
+        private void DropOldest()
+        {
+            int drop = 0;
+            while (_lines.Count - drop > MaxLines || _chars > MaxChars && drop < _lines.Count - 1)
+            {
+                var (tab, line) = _lines[drop++];
+                _chars -= line.Length;
+                if (!Passes(tab, line)) continue;
+                Matches--;
+                _dropped++;
+            }
+            if (drop == 0) return;
+            _lines.RemoveRange(0, drop);
+            bool left = false;
+            while (_blocks.Count > 1 && _dropped >= _blocks[0].Begins)
+            {
+                _dropped -= _blocks[0].Begins;
+                UnityEngine.Object.DestroyImmediate(_blocks[0].Text.gameObject);
+                _blocks.RemoveAt(0);
+                left = true;
+            }
+            if (!left) return;
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+            MoveTo(Place);
+        }
+
+        private void Empty()
+        {
+            foreach (var block in _blocks) UnityEngine.Object.DestroyImmediate(block.Text.gameObject);
+            _blocks.Clear();
+            _dropped = 0;
+        }
+
+        private Block AddBlock()
+        {
+            var block = new Block { Text = _newText(_content) };
+            TacSimEconomyPanels.LetGrow(block.Text);
+            _blocks.Add(block);
+            return block;
+        }
+
+        /// <summary>
+        /// A line in pieces that each fit in a block, cut at the end of a row or else between two words. A color or a bold
+        /// face that is open at a cut ends there and goes on in the next piece.
+        /// </summary>
+        internal static IEnumerable<string> Pieces(string line, int most)
+        {
+            var open = new List<(string name, string tag)>();
+            for (int at = 0; at < line.Length;)
+            {
+                string before = string.Concat(open.Select(one => one.tag));
+                int end = line.Length, next = line.Length;
+                // The tags that are put in at both ends need room too.
+                int room = Math.Max(most / 2, most - 100 - before.Length);
+                if (line.Length - at > room)
+                {
+                    end = line.LastIndexOf('\n', at + room, room);
+                    if (end < 0) end = line.LastIndexOf(' ', at + room, room);
+                    next = end + 1;
+                    if (end < 0)
+                    {
+                        end = at + room;
+                        int tag = line.LastIndexOf('<', end - 1, Math.Min(room - 1, 40));
+                        if (tag > at && line.IndexOf('>', tag) >= end) end = tag;
+                        else if (char.IsLowSurrogate(line[end])) end--;
+                        next = end;
+                    }
+                }
+                string piece = line.Substring(at, end - at);
+                foreach (Match tag in Tag.Matches(piece))
+                {
+                    string name = tag.Groups[2].Value;
+                    if (tag.Groups[1].Length == 0) open.Add((name, tag.Value));
+                    else if (open.FindLastIndex(one => one.name == name) is int last && last >= 0) open.RemoveAt(last);
+                }
+                yield return before + piece + string.Concat(Enumerable.Reverse(open).Select(one => $"</{one.name}>"));
+                at = next;
+            }
+        }
+    }
+}

@@ -401,8 +401,7 @@ namespace TacSim.Tests
                 hud.AppendLogLine("Sensitive previous session line");
                 hud.ShowLoginOverlay(true, "Disconnected");
                 Assert.AreEqual(string.Empty, passInput.text);
-                var commsTxt = typeof(TacSimHudController).GetField("_commsLogText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud) as Text;
-                Assert.AreEqual(string.Empty, commsTxt.text, "ShowLoginOverlay(true) must clear previous session comms log");
+                Assert.AreEqual(string.Empty, hud.CommsLog.Shown, "ShowLoginOverlay(true) must clear previous session comms log");
 
                 // Character selection in ShowCharacterPicker resets prior state BEFORE OnCharacterSelected runs,
                 // so a [CONNECTED] banner appended during selection is preserved.
@@ -419,8 +418,8 @@ namespace TacSim.Tests
                 hud.OnCharacterSelected += (_, _, _) => hud.AppendLogLine("[CONNECTED] Attached as Vanguard");
                 hud.ShowCharacterPicker(authSession);
                 FindButton(rootGo.transform, "ENTER WORLD AS  VANGUARD  (#42)").onClick.Invoke();
-                StringAssert.DoesNotContain("Stale previous character line", commsTxt.text);
-                StringAssert.Contains("[CONNECTED] Attached as Vanguard", commsTxt.text);
+                StringAssert.DoesNotContain("Stale previous character line", hud.CommsLog.Shown);
+                StringAssert.Contains("[CONNECTED] Attached as Vanguard", hud.CommsLog.Shown);
                 Assert.IsNull(hud.ActiveHullRef);
             }
             finally

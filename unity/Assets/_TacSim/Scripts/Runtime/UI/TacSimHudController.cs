@@ -356,7 +356,7 @@ namespace TacSim.UI
         public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
         public bool IsCommsSearchOpen => _commsSearchRow != null && _commsSearchRow.activeSelf;
         public string CommsSearchQuery => _commsSearchQuery ?? string.Empty;
-        public int VisibleFilteredLineCount { get; private set; }
+        public int VisibleFilteredLineCount => CommsLog?.Matches ?? 0;
         public int NarrativeBacklogLoadedCount => _seenBacklogSeqs.Count;
         public ulong? OldestNarrativeBacklogSeq => _oldestNarrativeBacklogSeq;
         public bool HasMoreNarrativeBacklog => _hasMoreNarrativeBacklog;
@@ -541,7 +541,6 @@ namespace TacSim.UI
         private readonly HashSet<ulong> _seenBacklogSeqs = new HashSet<ulong>();
         private ulong? _oldestNarrativeBacklogSeq;
         private bool _hasMoreNarrativeBacklog = true;
-        private readonly List<(ChatLogTab tab, string line)> _categorizedLogEntries = new List<(ChatLogTab, string)>();
         private readonly List<Image> _chatTabImages = new List<Image>();
         private readonly bool[] _chatTabUnread = new bool[5];
         private readonly List<string> _commandHistory = new List<string>();
@@ -1211,11 +1210,8 @@ namespace TacSim.UI
         private Button _dockAbortBtn;
 
         // Comms drawer
-        private Text _commsLogText;
-        private ScrollRect _commsScrollRect;
+        internal TacSimCommsLog CommsLog { get; private set; }
         private InputField _chatInput;
-        private readonly Queue<string> _logLines = new Queue<string>();
-        private const int MaxLogLines = 45;
 
         private void Awake()
         {
@@ -1381,14 +1377,11 @@ namespace TacSim.UI
             if (_helmFlightBar != null) _helmFlightBar.SetActive(false);
             if (_bridgeHoloCtrlStrip != null) _bridgeHoloCtrlStrip.SetActive(false);
 
-            _logLines.Clear();
-            _categorizedLogEntries.Clear();
             _offers?.Clear();
             _seenBacklogSeqs.Clear();
             _oldestNarrativeBacklogSeq = null;
             _hasMoreNarrativeBacklog = true;
             _commsSearchQuery = string.Empty;
-            VisibleFilteredLineCount = 0;
             if (_commsSearchInput != null) _commsSearchInput.SetTextWithoutNotify(string.Empty);
             if (_commsSearchRow != null) _commsSearchRow.SetActive(false);
             UpdateCommsViewportInsets();
@@ -1396,7 +1389,7 @@ namespace TacSim.UI
             for (int i = 0; i < _chatTabUnread.Length; i++) _chatTabUnread[i] = false;
             ActiveChatTab = ChatLogTab.All;
             RefreshChatTabHighlights();
-            if (_commsLogText != null) _commsLogText.text = string.Empty;
+            CommsLog?.Clear();
             if (_chatInput != null) _chatInput.text = string.Empty;
             if (_npcSayInput != null) _npcSayInput.text = string.Empty;
             if (_passwordInput != null) _passwordInput.text = string.Empty;
@@ -1908,28 +1901,18 @@ namespace TacSim.UI
 
             var commsViewport = CreatePanel(commsPanel.transform, "CommsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 64f), new Vector2(-12f, -32f), Color.clear);
             _commsViewportRect = commsViewport.GetComponent<RectTransform>();
-            commsViewport.AddComponent<RectMask2D>();
-            _commsScrollRect = commsViewport.AddComponent<ScrollRect>();
-
-            _commsLogText = CreateText(commsViewport.transform, "<color=#66BBFF>[COMMS]</color> Welcome to Ceres Freeport, 2350.", 13, FontStyle.Normal, TextAnchor.LowerLeft, new Color(0.84f, 0.90f, 0.95f));
-            _commsLogText.supportRichText = true;
-            _commsLogText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _commsLogText.verticalOverflow = VerticalWrapMode.Overflow;
-            var commsFitter = _commsLogText.gameObject.AddComponent<ContentSizeFitter>();
-            commsFitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-            commsFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            _commsLogText.rectTransform.anchorMin = new Vector2(0f, 0f);
-            _commsLogText.rectTransform.anchorMax = new Vector2(1f, 0f);
-            _commsLogText.rectTransform.pivot = new Vector2(0.5f, 0f);
-            _commsLogText.rectTransform.offsetMin = Vector2.zero;
-            _commsLogText.rectTransform.offsetMax = Vector2.zero;
-
-            _commsScrollRect.viewport = commsViewport.GetComponent<RectTransform>();
-            _commsScrollRect.content = _commsLogText.rectTransform;
-            _commsScrollRect.horizontal = false;
-            _commsScrollRect.vertical = true;
-            _commsScrollRect.movementType = ScrollRect.MovementType.Clamped;
-            _commsScrollRect.scrollSensitivity = 28f;
+            var commsColumn = TacSimReadingPane.AddColumn(commsViewport, 0f, rowsHaveOwnHeight: false);
+            commsColumn.offsetMin = Vector2.zero;
+            commsColumn.offsetMax = new Vector2(-10f, 0f);
+            var commsScroll = commsViewport.GetComponent<ScrollRect>();
+            var commsTrack = CreatePanel(commsViewport.transform, "CommsScrollbar", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-7f, 0f), Vector2.zero, new Color(0.08f, 0.14f, 0.20f, 0.92f));
+            TacSimScroll.AddBar(commsScroll, commsTrack, CreatePanel(commsTrack.transform, "Handle", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.28f, 0.72f, 0.92f, 0.95f)));
+            commsScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+            var newBelowBtn = CreateButton(commsViewport.transform, "new lines below", new Color(0.14f, 0.38f, 0.48f), null);
+            SetRect(newBelowBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-124f, 0f), new Vector2(-10f, 18f));
+            newBelowBtn.GetComponentInChildren<Text>().fontSize = 10;
+            CommsLog = new TacSimCommsLog(commsScroll, commsColumn,
+                at => CreateText(at, string.Empty, 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.90f, 0.95f)), newBelowBtn);
 
             // Wave 213: Dynamic Room NPC Quick-Address Bar (auto-hidden when 0 active NPCs are in room)
             _roomNpcAddressRow = CreatePanel(commsPanel.transform, "RoomNpcAddressBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 62f), new Vector2(-10f, 80f), new Color(0.05f, 0.11f, 0.18f, 0.90f));
@@ -2814,7 +2797,7 @@ namespace TacSim.UI
             var listViewport = CreatePanel(_exchangeTabBody.transform, "ListingsViewport", new Vector2(0f, 0f), new Vector2(0.655f, 1f), new Vector2(0f, 0f), new Vector2(-4f, -78f), new Color(0.02f, 0.05f, 0.09f, 0.85f));
             _listingsViewportRect = listViewport.GetComponent<RectTransform>();
             listViewport.AddComponent<RectMask2D>();
-            var listScroll = listViewport.AddComponent<ScrollRect>();
+            var listScroll = TacSimScroll.AddTo(listViewport);
             _listingsScrollRect = listScroll;
 
             var contentGo = new GameObject("ListingsContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
@@ -2839,14 +2822,8 @@ namespace TacSim.UI
             csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             var scrollbarGo = CreatePanel(listViewport.transform, "ListingsScrollbar", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-14f, 4f), new Vector2(-2f, -4f), new Color(0.08f, 0.14f, 0.20f, 0.92f));
-            var slidingArea = new GameObject("SlidingArea", typeof(RectTransform));
-            slidingArea.transform.SetParent(scrollbarGo.transform, false);
-            SetRect(slidingArea.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(1f, 2f), new Vector2(-1f, -2f));
-            var handleGo = CreatePanel(slidingArea.transform, "Handle", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.28f, 0.72f, 0.92f, 0.95f));
-            var scrollbar = scrollbarGo.AddComponent<Scrollbar>();
-            scrollbar.handleRect = handleGo.GetComponent<RectTransform>();
-            scrollbar.targetGraphic = handleGo.GetComponent<Image>();
-            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+            var handleGo = CreatePanel(scrollbarGo.transform, "Handle", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.28f, 0.72f, 0.92f, 0.95f));
+            var scrollbar = TacSimScroll.AddBar(listScroll, scrollbarGo, handleGo);
             scrollbar.size = 0.35f;
             scrollbar.value = 1f;
             _listingsScrollbar = scrollbar;
@@ -2857,7 +2834,6 @@ namespace TacSim.UI
             listScroll.vertical = true;
             listScroll.movementType = ScrollRect.MovementType.Clamped;
             listScroll.scrollSensitivity = 36f;
-            listScroll.verticalScrollbar = scrollbar;
             listScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
             listScroll.verticalNormalizedPosition = 1f;
             _listingsContentRoot = contentGo.transform;
@@ -2898,7 +2874,7 @@ namespace TacSim.UI
 
             var holdViewport = CreatePanel(holdPane.transform, "VendorHoldViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(4f, 4f), new Vector2(-4f, -36f), new Color(0.02f, 0.05f, 0.09f, 0.88f));
             holdViewport.AddComponent<RectMask2D>();
-            var holdScroll = holdViewport.AddComponent<ScrollRect>();
+            var holdScroll = TacSimScroll.AddTo(holdViewport);
 
             var holdContentGo = new GameObject("VendorHoldContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             holdContentGo.transform.SetParent(holdViewport.transform, false);
@@ -3240,7 +3216,7 @@ namespace TacSim.UI
             var sailTextViewport = CreatePanel(sailViewport.transform, "SailingTextScrollViewport", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
             _sailingTextScrollViewportRect = sailTextViewport.GetComponent<RectTransform>();
             sailTextViewport.AddComponent<RectMask2D>();
-            var sailScroll = sailTextViewport.AddComponent<ScrollRect>();
+            var sailScroll = TacSimScroll.AddTo(sailTextViewport);
             _sailingPlanOutputText = CreateText(sailTextViewport.transform, "Select a corridor destination above to preview burn & stores or queue captain's standing orders.", 14, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 1f));
             _sailingPlanOutputText.supportRichText = true;
             _sailingPlanOutputText.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -3344,7 +3320,7 @@ namespace TacSim.UI
 
             var viewport = CreatePanel(_tradeHelpView.transform, "TradeHelpViewport", Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, -38f), new Color(0.02f, 0.05f, 0.09f, 0.85f));
             viewport.AddComponent<RectMask2D>();
-            _tradeHelpScroll = viewport.AddComponent<ScrollRect>();
+            _tradeHelpScroll = TacSimScroll.AddTo(viewport);
             var content = new GameObject("TradeHelpContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             content.transform.SetParent(viewport.transform, false);
             var contentRt = content.GetComponent<RectTransform>();
@@ -3469,7 +3445,7 @@ namespace TacSim.UI
             var modalViewport = CreatePanel(_modalPanel.transform, "ModalViewport", new Vector2(0f, 0.28f), new Vector2(1f, 1f), new Vector2(20f, 8f), new Vector2(-20f, -54f), new Color(0f, 0f, 0f, 0.02f));
             _modalViewportRect = modalViewport.GetComponent<RectTransform>();
             modalViewport.AddComponent<RectMask2D>();
-            _modalScrollRect = modalViewport.AddComponent<ScrollRect>();
+            _modalScrollRect = TacSimScroll.AddTo(modalViewport);
 
             _modalBodyText = CreateText(modalViewport.transform, "", 14, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.93f, 0.97f));
             _modalBodyText.supportRichText = true;
@@ -4124,10 +4100,19 @@ namespace TacSim.UI
             if (_commsViewportRect != null)
             {
                 Vector2 offMin = _commsViewportRect.offsetMin;
-                offMin.y = showOffer ? (showNpc ? 110f : 90f) : (showNpc ? 84f : 64f);
+                float bottom = showOffer ? (showNpc ? 110f : 90f) : (showNpc ? 84f : 64f);
+                float rose = bottom - offMin.y;
+                offMin.y = bottom;
                 _commsViewportRect.offsetMin = offMin;
+                CommsLog?.BottomRose(rose);
             }
         }
+
+        /// <summary>The chat is on the screen, and no field but its own has the keys.</summary>
+        internal bool CommsTakesPageKeys =>
+            _commsPanelRect.gameObject.activeInHierarchy &&
+            (_commsPanelRect.GetComponent<CanvasGroup>() is not { } group || group.alpha > 0f) &&
+            (_chatInput.isFocused || !IsTextInputFocused);
 
         private void MoveChatCaretToEnd()
         {
@@ -4871,6 +4856,12 @@ namespace TacSim.UI
                     RecallCommandHistory(+1);
             }
 
+            if (CommsTakesPageKeys)
+            {
+                if (Input.GetKeyDown(KeyCode.PageUp)) CommsLog.Page(-1);
+                else if (Input.GetKeyDown(KeyCode.PageDown)) CommsLog.Page(1);
+            }
+
             // WoW/EQ 1-9 numbered Action Hotbar, F5-F8 Custom Macros & Tab target cycling when no modal, docking collar, or text box is active
             bool gameplayHotkeysReady = !IsTextInputFocused &&
                 !IsDockingHudVisible &&
@@ -5054,12 +5045,10 @@ namespace TacSim.UI
         public List<string> GetRecentCommsLogLines(int maxCount = 25)
         {
             var result = new List<string>();
-            if (maxCount <= 0 || _categorizedLogEntries.Count == 0)
-                return result;
-            int start = Math.Max(0, _categorizedLogEntries.Count - maxCount);
-            for (int i = start; i < _categorizedLogEntries.Count; i++)
+            if (maxCount <= 0) return result;
+            foreach (var (_, line) in CommsLog.Lines.Skip(Math.Max(0, CommsLog.Lines.Count - maxCount)))
             {
-                string raw = _categorizedLogEntries[i].line ?? string.Empty;
+                string raw = line ?? string.Empty;
                 // Strip Unity rich-text tags so server-queued log excerpts stay clean plain text
                 string plain = System.Text.RegularExpressions.Regex.Replace(raw, "<[^>]+>", string.Empty).Trim();
                 if (!string.IsNullOrEmpty(plain))
@@ -5236,7 +5225,6 @@ namespace TacSim.UI
                 PlayerPrefs.Save();
             }
             RefreshCommsToolbarVisuals();
-            RebuildVisibleCommsLog();
         }
 
         public void RequestEarlierNarrativeBacklog()
@@ -5291,25 +5279,9 @@ namespace TacSim.UI
                 }
             }
 
-            if (prepended.Count > 0)
-            {
-                var mergedQueue = new List<string>(prepended.Count + _logLines.Count);
-                for (int i = 0; i < prepended.Count; i++)
-                    mergedQueue.Add(prepended[i].line);
-                foreach (string existing in _logLines)
-                    mergedQueue.Add(existing);
-                _logLines.Clear();
-                int qStart = Mathf.Max(0, mergedQueue.Count - MaxLogLines);
-                for (int i = qStart; i < mergedQueue.Count; i++)
-                    _logLines.Enqueue(mergedQueue[i]);
-
-                _categorizedLogEntries.InsertRange(0, prepended);
-                while (_categorizedLogEntries.Count > MaxLogLines * 2)
-                    _categorizedLogEntries.RemoveAt(_categorizedLogEntries.Count - 1);
-            }
-
+            if (prepended.Count > 0) CommsLog.Prepend(prepended);
             RefreshCommsToolbarVisuals();
-            RebuildVisibleCommsLog();
+            RefreshCommsSearchCount();
         }
 
         private void UpdateCommsViewportInsets()
@@ -5331,48 +5303,12 @@ namespace TacSim.UI
 
         private void RebuildVisibleCommsLog()
         {
-            if (_commsLogText == null) return;
-            string q = _commsSearchQuery ?? string.Empty;
-            bool hasQuery = !string.IsNullOrEmpty(q);
-            int totalInTab = 0;
-            var visible = new List<string>();
-
-            if (ActiveChatTab == ChatLogTab.All)
-            {
-                foreach (string line in _logLines)
-                {
-                    totalInTab++;
-                    if (!hasQuery || StripUnityRichTextTags(line).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
-                        visible.Add(line);
-                }
-            }
-            else
-            {
-                for (int i = 0; i < _categorizedLogEntries.Count; i++)
-                {
-                    if (_categorizedLogEntries[i].tab != ActiveChatTab) continue;
-                    totalInTab++;
-                    string line = _categorizedLogEntries[i].line;
-                    if (!hasQuery || StripUnityRichTextTags(line).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
-                        visible.Add(line);
-                }
-            }
-
-            VisibleFilteredLineCount = visible.Count;
-            if (_commsSearchCountText != null)
-                _commsSearchCountText.text = hasQuery ? $"{visible.Count}/{totalInTab}" : string.Empty;
-
-            if (visible.Count > 0)
-                _commsLogText.text = string.Join("\n", visible);
-            else if (hasQuery)
-                _commsLogText.text = $"<color=#6888A0>No matches for \"{MushProtocol.EscapeUnityRichText(q)}\" in {ActiveChatTab}.</color>";
-            else
-                _commsLogText.text = $"<color=#6888A0>No {ActiveChatTab.ToString().ToLowerInvariant()} entries yet.</color>";
-
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_commsLogText.rectTransform);
-            if (_commsScrollRect != null)
-                _commsScrollRect.verticalNormalizedPosition = 0f;
+            CommsLog.Show(ActiveChatTab, CommsSearchQuery);
+            RefreshCommsSearchCount();
         }
+
+        private void RefreshCommsSearchCount() =>
+            _commsSearchCountText.text = CommsSearchQuery.Length > 0 ? $"{CommsLog.Matches}/{CommsLog.LinesInTab}" : string.Empty;
 
         public bool TriggerQuickActionSlot(int slotIndex)
         {
@@ -5529,19 +5465,14 @@ namespace TacSim.UI
             }
         }
 
-        public string ChatLogSnapshot => string.Join("\n", _logLines);
+        public string ChatLogSnapshot => string.Join("\n", CommsLog.Lines.Select(one => one.line));
 
         public void AppendLogLine(string richLine)
         {
             if (string.IsNullOrWhiteSpace(richLine)) return;
             ChatLogTab cat = ClassifyLogCategory(richLine);
             string displayLine = ShowCommsTimestamps ? FormatTimestampPrefix() + richLine : richLine;
-            _logLines.Enqueue(displayLine);
-            while (_logLines.Count > MaxLogLines) _logLines.Dequeue();
-
-            _categorizedLogEntries.Add((cat, displayLine));
-            while (_categorizedLogEntries.Count > MaxLogLines * 2)
-                _categorizedLogEntries.RemoveAt(0);
+            CommsLog.Append(cat, displayLine);
 
             if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != cat)
             {
@@ -5551,7 +5482,7 @@ namespace TacSim.UI
                 RefreshChatTabHighlights();
             }
 
-            RebuildVisibleCommsLog();
+            RefreshCommsSearchCount();
         }
 
         private enum QuickActionTone { Default, Quest, Ready, Warn, Recover }

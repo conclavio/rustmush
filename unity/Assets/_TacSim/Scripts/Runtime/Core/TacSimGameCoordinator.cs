@@ -5348,6 +5348,7 @@ namespace TacSim.Core
 
             if (Hud != null) Hud.SceneIntelModal?.CloseVoidOffer();
             string echo = $"<color=#66CCFF>> {MushProtocol.EscapeUnityRichText(cmd)}</color>";
+            Hud.CommsLog.Sent(cmd);
             Hud.AppendLogLine(echo);
             if (Hud.IsModalOpen) Hud.AppendModalResponseLine(echo, resetPreviousResponses: true);
 

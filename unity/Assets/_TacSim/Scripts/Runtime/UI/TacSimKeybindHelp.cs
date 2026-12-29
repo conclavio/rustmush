@@ -108,7 +108,7 @@ namespace TacSim.UI
                 "<b>[E]</b> Interact (NPC / Airlock / Helm / Desk)\n" +
                 "<b>[1–9]</b> Trigger Numbered Action Hotbar\n" +
                 "<b>[Minimap Click]</b> Walk There. A movement key or Esc ends WALK.\n" +
-                "<b>[Enter / Up / Down]</b> Chat & Command History\n" +
+                "<b>[Enter / Up / Down]</b> Chat & Command History   <b>[PgUp / PgDn]</b> Scroll Chat\n" +
                 "An act that spends or ends something asks for a second press.";
             BuildKeybindCard(
                 grid.transform,

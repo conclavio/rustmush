@@ -58,6 +58,7 @@ in `Scripts/Runtime/UI`.
 | F10 | mind market, holdings, workshop and live trace | `TacSimMindTerminal` |
 | F12 | report a bug, with a screenshot | `TacSimBugReportModal` |
 | Shift+F8 | Content Studio, for staff | `TacSimContentStudioModal` |
+| PageUp, PageDown | scroll the chat, as the mouse wheel does | `TacSimCommsLog` |
 
 The trade terminal (`TacSimEconomyPanels`) opens from a desk in the station or from the palette. Its
 tabs are the exchange, price history, jobs, industry and the sailing plan.
