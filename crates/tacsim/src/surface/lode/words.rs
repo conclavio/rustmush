@@ -139,21 +139,21 @@ fn notes_of(w: &World, actor: ObjId) -> impl Iterator<Item = &CoreNotes> {
         })
 }
 
-/// **What `actor` heard the drill say of a hole**, while its depth is still the one they left: the
-/// family and the depth that their core began at. With no `family` it is the hole's last one.
-fn heard_at(
-    w: &World,
-    actor: ObjId,
+/// **What the drill said of a hole**, by the `notes` of a pilot's rigs, while its depth is still the one
+/// they left: the family and the depth that their core began at. With no `family` it is the hole's last one.
+fn heard_at<'a>(
+    mut notes: impl Iterator<Item = &'a CoreNotes>,
     pocket: (i64, i64),
     family: Option<OreFamily>,
     drawn: &dyn Fn(OreFamily) -> u32,
 ) -> Option<(OreFamily, u32)> {
-    notes_of(w, actor)
-        .flat_map(|notes| notes.heard.iter().rev())
-        .find(|heard| {
-            heard.pocket == [pocket.0, pocket.1]
-                && family.is_none_or(|family| family == heard.family)
-                && drawn(heard.family) == heard.depth_t
+    notes
+        .find_map(|notes| {
+            notes.heard.iter().rev().find(|heard| {
+                heard.pocket == [pocket.0, pocket.1]
+                    && family.is_none_or(|family| family == heard.family)
+                    && drawn(heard.family) == heard.depth_t
+            })
         })
         .map(|heard| (heard.family, heard.from_t))
 }
@@ -180,10 +180,11 @@ pub(crate) fn risk(
 ) -> Option<String> {
     let drawn = |family| drawn_of(reads, &site.entry, site.scheme(), pocket, family);
     let depth_t = drawn(family);
-    let heard = heard_at(w, actor, pocket, Some(family), &drawn).and_then(|(_, from_t)| {
-        let (lode, core, _) = site.core_at(pocket, family, from_t)?;
-        Some(lode.question(core.sign?, core.odd_below, depth_t))
-    });
+    let heard =
+        heard_at(notes_of(w, actor), pocket, Some(family), &drawn).and_then(|(_, from_t)| {
+            let (lode, core, _) = site.core_at(pocket, family, from_t)?;
+            Some(lode.question(core.sign?, core.odd_below, depth_t))
+        });
     heard.or_else(|| Some(site.lode.as_ref()?.heat_text(depth_t)))
 }
 
@@ -242,10 +243,10 @@ impl Ask {
 const WAITS: &str = "Rig {n} waits for your answer at {addr}. {ask}";
 
 /// **`ask`: whether to go deeper**, for the pilot of the rig's last act. There is a question when the
-/// rig is idle and stands in a pocket with ore left where that act was a core, or where the drill
-/// spoke to this pilot before and nobody has drilled since. Its `yes` names the hole and the depth,
-/// so an old answer starts nothing; it is `null` with too little room in the hopper, or when somebody
-/// else drills there or has drilled there since that core.
+/// rig is idle and stands in a pocket with ore left where that act was a core, or where this rig took
+/// a core before and nobody has drilled since. Another rig of the same pilot at that hole has none. Its
+/// `yes` names the hole and the depth, so an old answer starts nothing; it is `null` with too little
+/// room in the hopper, or when somebody else drills there or has drilled there since that core.
 pub(crate) fn ask(
     w: &World,
     reads: &dyn SurfaceReads,
@@ -280,7 +281,10 @@ pub(crate) fn ask(
         .as_ref()
         .filter(|mined| last.result == ActResult::Done && mined.pocket == [px, py])
         .and_then(|mined| Some((family_of(&mined.good)?, mined.core_from_t?)));
-    let (family, from_t) = just.or_else(|| heard_at(w, actor, (px, py), None, &drawn_of))?;
+    let (family, from_t) = just.or_else(|| {
+        let of_this_rig = notes_on(w, tv, actor).into_iter();
+        heard_at(of_this_rig, (px, py), None, &drawn_of)
+    })?;
     let (lode, core, _) = site.core_at((px, py), family, from_t)?;
     let sign = core.sign?;
     let drawn = drawn_of(family);
@@ -289,10 +293,21 @@ pub(crate) fn ask(
     if drawn < due {
         return None;
     }
-    let taken = world_rigs(w)
+    let drillers: Vec<ObjId> = world_rigs(w)
         .into_iter()
         .filter(|other| *other != tv)
-        .any(|other| runs_on(reads, other, &last.site, [px, py]) != Ok(false));
+        .filter(|other| runs_on(reads, *other, &last.site, [px, py]) != Ok(false))
+        .collect();
+    let is_own = |other: &ObjId| {
+        let lease = crate::port::yard::rig_lease(w, *other);
+        lease.is_some_and(|lease| lease.live() && lease.pilot == actor)
+    };
+    // The pilot's other rig works this hole, or took its last core: the question is that rig's.
+    let is_deeper = drawn > due && left_at(w, actor, (px, py), family) == drawn;
+    if is_deeper || drillers.iter().any(is_own) {
+        return None;
+    }
+    let taken = !drillers.is_empty();
     let addr = scheme.pocket_address(px, py)?;
     let (heat, crush_pct) = lode.heat(drawn);
     let slot = last.slot;
@@ -368,7 +383,7 @@ pub(crate) fn waiting(w: &World, reads: &dyn SurfaceReads, actor: ObjId) -> Vec<
         .collect()
 }
 
-/// Another rig is at that hole, or it is deeper than this pilot left it.
+/// The rig of another pilot is at that hole, or it is deeper than this pilot left it.
 const DRILLED_SINCE: &str = "Someone else has drilled here since.";
 /// The hopper has no room for one more core: `{n}`, `{room}`.
 const HOPPER_FULL: &str =

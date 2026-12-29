@@ -664,6 +664,41 @@ fn a_pilot_who_comes_back_to_a_hole_decides_on_what_they_heard() {
     no_refused_writes(&rig.tw);
 }
 
+/// **The question stands at the rig that took the last core.** The pilot's other rig in the same hole has
+/// none, not while the first one drills nor after it, and no rig calls the pilot somebody else.
+#[test]
+fn only_the_rig_of_the_last_core_asks() {
+    let mut rig = trial();
+    let (pilot, _, tvs) = on_pad(&mut rig, 2);
+    let truth = Truth::of(&rig.tw);
+    let all = picks(&mut rig.tw, AHUNA);
+    let at = pick(&all, "TWO", |p| metal(p) && truth.cores(p).len() > 3);
+    launched(&mut rig, pilot, 1, tvs[0]);
+    launched(&mut rig, pilot, 2, tvs[1]);
+    let _ = sounded_at(&mut rig, pilot, 1, tvs[0], &at);
+    to_cell(&mut rig, tvs[1], at.stand);
+    let asks = |rig: &mut Rig| -> [bool; 2] {
+        let frame = map_frame(rig, pilot, json!({ "view": "site", "family": "metals" }));
+        let status = ["+tv/1", "+tv/2"]
+            .map(|line| run(&mut rig.tw, pilot, line))
+            .concat();
+        let all = format!("{frame}{status}");
+        assert!(!all.contains("Someone else"), "{all}");
+        [0, 1].map(|n| frame["site"]["rigs"][n]["ask"]["yes"].is_string())
+    };
+    assert_eq!(asks(&mut rig), [false, false]);
+    for (slot, tv, answers) in [
+        (1, tvs[0], [true, false]),
+        (1, tvs[0], [true, false]),
+        (2, tvs[1], [false, true]),
+    ] {
+        let _ = act_go(&mut rig, pilot, &format!("+tv/{slot} mine metals go"));
+        assert_eq!(asks(&mut rig), [false, false], "rig {slot} drills");
+        let _ = cycle(&mut rig, tv, pilot);
+        assert_eq!(asks(&mut rig), answers, "after the core of rig {slot}");
+    }
+}
+
 /// **An odd echo whose cause is up is a hole like any other one**: it reads as its family and depth
 /// with the tonnes, has no star and no first place, for its pilot and for every other one who sounded
 /// it. The typed map names the family once, and its legend has no digits.
