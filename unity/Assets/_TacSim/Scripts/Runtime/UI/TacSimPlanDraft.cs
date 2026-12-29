@@ -59,7 +59,8 @@ namespace TacSim.UI
             if (schema.Str("id") != TacSimPlanDraft.Feed || schema.StrictInt("version", -1) != 1) return null;
             var orders = frame["orders"].AsArray() ?? new List<JsonNode>();
             long? refused = frame["refused_count"].IsNumber ? frame.Long("refused_count") : (long?)null;
-            string whole = frame.Str("refused_text") ?? string.Empty;
+            long now = frame.Long("now_utc", 0);
+            string whole = TacSimOwnTime.Said(frame.Str("refused_text"), now);
             string kind = frame.Str("act_kind");
             int departs = orders.FindIndex(row => row["what"].Str("kind") == "depart");
             var it = new TacSimPlanAnswer
@@ -70,38 +71,24 @@ namespace TacSim.UI
                 Asks = kind != "plain",
                 Spends = kind == "spending",
                 Departs = departs >= 0 || kind == "ending",
-                Leaves = departs >= 0 ? LeavesFor(orders[departs]["what"], departs == 0) : null,
+                Leaves = departs >= 0 ? TacSimDeparting.Of(orders[departs]["what"]) : null,
                 Rev = frame["rev"].IsNumber ? frame.Long("rev") : (long?)null,
                 From = frame["from"].Str("venue")
             };
+            if (it.Leaves != null) it.Leaves.First = departs == 0;
             it.Summary = whole.Length > 0 ? whole
                 : it.Good ? it.DoesWords(frame)
                 : $"{refused?.ToString() ?? "Some"} of {orders.Count} orders are refused, so none is filed.";
             foreach (var row in orders)
             {
-                string why = row.Str("refused_text") ?? string.Empty;
-                string words = row.Str("summary") ?? string.Empty;
+                string why = TacSimOwnTime.Said(row.Str("refused_text"), now);
+                string words = TacSimOwnTime.Said(row.Str("summary"), now);
                 if (words.Length == 0) words = row.Str("typed_text") ?? TacSimFeedWords.Unknown;
                 it.Rows.Add(($"{row.Str("number")}. {words}", why.Length > 0 ? why : row["forecast"].IsNull ? string.Empty : TacSimSailingPlan.ForecastWords(row), why.Length > 0));
             }
             return it;
         }
 
-        private static TacSimDeparting LeavesFor(JsonNode what, bool first)
-        {
-            string to = what["to"].Str("venue");
-            if (string.IsNullOrEmpty(to)) return null;
-            return new TacSimDeparting
-            {
-                To = to,
-                Via = what["via"].IsNull ? null : what.Str("via"),
-                Throttle = what["throttle_permille"].IsNumber ? (int)what.Long("throttle_permille") : 1000,
-                HasHour = what.Str("when") != "now",
-                Filed = true,
-                Name = what["to"].Str("port_name") ?? TacSimFeedWords.Unknown,
-                First = first
-            };
-        }
 
         private string DoesWords(JsonNode frame)
         {

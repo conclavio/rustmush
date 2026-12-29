@@ -71,6 +71,7 @@ namespace TacSim.Tests
         [Test]
         public void BuildTriangleTradeLoopPlan_Discovers3LegLoopWithOperatingAndCoopDeductions()
         {
+            PassageFeed.Lists(("stickney", "luna"), ("luna", "ceres"));
             var trade = BuildTradeFixture();
             var coop = CharterFeed.Statement();
 
@@ -117,6 +118,7 @@ namespace TacSim.Tests
             var root = new GameObject("WavePARoot");
             try
             {
+                PassageFeed.Lists(("stickney", "luna"), ("luna", "ceres"));
                 var trade = BuildTradeFixture();
                 var hud = root.AddComponent<TacSimHudController>();
                 var emitted = new List<string>();

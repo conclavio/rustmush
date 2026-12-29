@@ -102,6 +102,7 @@ namespace TacSim.Tests
             foreach (bool on in new[] { false, true })
             {
                 PassageFeed.Reset();
+                PassageFeed.Lists(("stickney", "luna"), ("luna", "ceres"));
                 if (!on) PassageFeed.ClearsOnlyFor("titan");
                 var root = new GameObject("AdvisorSafetyLoops");
                 try
@@ -136,6 +137,7 @@ namespace TacSim.Tests
         public void TradeRuns_GoToTheDeskWhereTheyAreCheckedAndFiledWhole()
         {
             var root = new GameObject("AdvisorSafetyRuns");
+            PassageFeed.Lists(("luna", "ceres"));
             try
             {
                 var emitted = new List<string>();
@@ -201,7 +203,7 @@ namespace TacSim.Tests
             var files = System.IO.Directory.GetFiles(runtime, "*.cs", System.IO.SearchOption.AllDirectories);
             Assert.Greater(files.Length, 50);
             var clearing = new List<string>();
-            // The chart plans the port's empty hull (`port/chart.rs`), so no screen may tick its figures off. Only the server's
+            // The chart plans her as she is loaded, or a full hold (`port/chart.rs`), so no screen may tick its figures off. Only the server's
             // `can_depart` clears a ship.
             const string Clears = "(?i:PRE-FLIGHT OK|Cleared to Depart|Pad Return Ready)|SHIP READY|Ready to Board →|Corridor Ready|" +
                 "Ready →|READY →|Round-Trip Fuel OK|One-Way Only|Ready to Hop|1-Way OK|Board Ship \\(Ready\\)|✓ (?:FUEL|STORES) \\{|(?:Need|need)(?:Fuel|Stores)[A-Z]?\\}[td] \\[OK\\]|" +

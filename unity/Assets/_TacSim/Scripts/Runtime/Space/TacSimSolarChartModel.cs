@@ -13,8 +13,9 @@ namespace TacSim.Space
         public string Port = string.Empty;
         public string Body = string.Empty;
         public string Hull = string.Empty;
+        /// <summary>`loaded` is for the player's own ship, which lies at this port. Otherwise it is for a full hold, as `full` is.</summary>
+        public bool IsAboard;
         public double PayloadKg;
-        public int Occupants = 1;
         /// <summary>What the port is where the ship lies, or null.</summary>
         public TacSimPlaceAbout About;
     }
@@ -65,8 +66,10 @@ namespace TacSim.Space
         /// <summary>What an order names. The server's <see cref="To"/> is the port's name, as in "Stickney Yards".</summary>
         public string PortId => string.IsNullOrEmpty(Venue) ? To : Venue;
         public readonly List<SolarChartLeg> Legs = new List<SolarChartLeg>();
+        /// <summary>Now, at the load of <see cref="SolarChartVantage"/>, or null when it cannot be planned.</summary>
         public SolarChartPassage Loaded;
-        public SolarChartPassage Empty;
+        /// <summary>Now, with a full hold and the fuel for that trip. A trade run is of this one.</summary>
+        public SolarChartPassage Full;
         public SolarChartDirect Direct;
         /// <summary>What the port or site is, or null.</summary>
         public TacSimPlaceAbout About;
@@ -142,8 +145,8 @@ namespace TacSim.Space
                     Port = v.Str("port", string.Empty),
                     Body = v.Str("body", string.Empty),
                     Hull = v.Str("hull", string.Empty),
+                    IsAboard = v.Str("load", string.Empty) == "aboard",
                     PayloadKg = v.Double("payload_kg", 0.0),
-                    Occupants = Math.Max(1, v.Int("occupants", 1)),
                     About = TacSimPlaceAbout.Of(v)
                 };
             }
@@ -219,7 +222,7 @@ namespace TacSim.Space
                         Venue = rn.Str("venue", string.Empty),
                         Body = rn.Str("body", string.Empty),
                         Loaded = ParsePassage(rn["loaded"]),
-                        Empty = ParsePassage(rn["empty"]),
+                        Full = ParsePassage(rn["full"]),
                         About = TacSimPlaceAbout.Of(rn)
                     };
 
@@ -621,39 +624,12 @@ namespace TacSim.Space
                     for (int i = 0; i < route.Legs.Count; i++) hops.Add(route.Legs[i].To);
                     sb.Append("Legs: ").Append(string.Join(" -> ", hops)).Append('\n');
                 }
-                if (route.Loaded != null)
-                {
-                    sb.AppendFormat(CultureInfo.InvariantCulture,
-                        "Loaded ({0} t on {1}): <b>{2}</b> | Burn <b>{3:0.0} t</b> | {4:0.0} crew-d\n",
-                        Math.Floor(Vantage.PayloadKg / 1000.0),
-                        string.IsNullOrEmpty(Vantage.Hull) ? "hull" : Vantage.Hull.Replace("tacsim.unit.", string.Empty),
-                        FormatHours(route.Loaded.TotalSeconds),
-                        route.Loaded.BurnTonnes,
-                        route.Loaded.CrewDays);
-                }
-                else
-                {
-                    sb.Append("<color=#FF8866>Not plannable at current payload mass.</color>\n");
-                }
-                if (route.Empty != null)
-                {
-                    sb.AppendFormat(CultureInfo.InvariantCulture,
-                        "Empty hull: {0} | Burn {1:0.0} t\n",
-                        FormatHours(route.Empty.TotalSeconds),
-                        route.Empty.BurnTonnes);
-                    if (route.Loaded != null)
-                    {
-                        double extraBurn = route.Loaded.BurnTonnes - route.Empty.BurnTonnes;
-                        double extraHrs = (route.Loaded.TotalSeconds - route.Empty.TotalSeconds) / 3600.0;
-                        if (extraBurn >= 0.5 || extraHrs >= 0.5)
-                        {
-                            sb.AppendFormat(CultureInfo.InvariantCulture,
-                                "Cargo load delta: +{0:0.0} t burn | +{1:0.0} h\n",
-                                Math.Max(0.0, extraBurn),
-                                Math.Max(0.0, extraHrs));
-                        }
-                    }
-                }
+                string hull = string.IsNullOrEmpty(Vantage.Hull) ? "hull" : Vantage.Hull.Replace("tacsim.unit.", string.Empty);
+                void Passage(string load, SolarChartPassage it) => sb.Append(it != null
+                    ? string.Format(CultureInfo.InvariantCulture, "{0}: <b>{1}</b> | Burn <b>{2:0.0} t</b> | {3:0.0} crew-d\n", load, FormatHours(it.TotalSeconds), it.BurnTonnes, it.CrewDays)
+                    : $"<color=#FF8866>{load}: not plannable.</color>\n");
+                if (Vantage.IsAboard) Passage($"At her load now ({Math.Floor(Vantage.PayloadKg / 1000.0)} t on {hull})", route.Loaded);
+                Passage(Vantage.IsAboard ? "With a full hold" : $"{hull} with a full hold", route.Full);
                 if (route.Direct != null)
                 {
                     sb.AppendFormat(CultureInfo.InvariantCulture,
@@ -666,7 +642,7 @@ namespace TacSim.Space
                 var win = FindWindowForPort(route.To);
                 if (win != null)
                 {
-                    sb.Append("\n<color=#66DDFF><b>1-YEAR LAUNCH WINDOW</b></color>\n");
+                    sb.Append("\n<color=#66DDFF><b>1-YEAR LAUNCH WINDOW, WITH A FULL HOLD</b></color>\n");
                     if (win.Fastest == null)
                     {
                         sb.Append("Constant sky — launch cost is identical any day.\n");

@@ -109,7 +109,7 @@ namespace TacSim.Tests
             Assert.IsFalse(depart.interactable);
         }
 
-        /// <summary>The pills show the voyage at the throttle of the sailing desk, so the buttons below them must mean the same one.</summary>
+        /// <summary>The pills show the voyage with the arrival of the sailing desk, so the buttons below them must mean the same one.</summary>
         [Test]
         public void TheButtonsOfTheChartsAskForTheVoyageThatIsPickedOnTheSailingDesk()
         {
@@ -118,13 +118,13 @@ namespace TacSim.Tests
             hud.SolarMap.OnCommandRequested += sent.Add;
             hud.GroundChart.OnCommandRequested += sent.Add;
             trade.SelectedDestinationPort = "stickney";
-            trade.Passages.Throttle = 750;
+            trade.Passages.Arrive = "+8h";
             hud.SolarMap.SelectBody("phobos");
             hud.SolarMap.DispatchPlotCourse();
             hud.SolarMap.DispatchQueueDepart();
             hud.GroundChart.SelectSite("stickney", string.Empty);
             hud.GroundChart.DispatchPlanPassage();
-            CollectionAssert.AreEqual(new[] { "+ship/plan stickney throttle=750", "+ship/order depart stickney throttle=750", "+ship/plan stickney throttle=750" }, sent);
+            CollectionAssert.AreEqual(new[] { "+ship/plan stickney arrive=+8h", "+ship/order depart stickney arrive=+8h", "+ship/plan stickney arrive=+8h" }, sent);
         }
 
         /// <summary>The trade feed while the ship is at a port, or under way when no port is given.</summary>

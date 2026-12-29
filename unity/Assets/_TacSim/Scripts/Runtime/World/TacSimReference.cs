@@ -58,6 +58,19 @@ namespace TacSim.World
         public static int Int(params string[] keys) => At(keys).AsInt();
         public static string Text(params string[] keys) => At(keys).AsString(string.Empty);
 
+        private static readonly Lazy<HashSet<(string From, string To)>> RouteEnds = new Lazy<HashSet<(string, string)>>(() =>
+        {
+            var ends = new HashSet<(string, string)>();
+            foreach (var route in At("routes").AsObject().Values) ends.Add((route["from"].AsString(), route["to"].AsString()));
+            return ends;
+        });
+
+        /// <summary>Whether a ship can clear from one port straight for the other, by their ids. A route has one direction, and not each has its way back.</summary>
+        public static bool HasRoute(string from, string to) => RouteEnds.Value.Contains((from, to)) || MoreRoutesForTests.Contains((from, to));
+
+        /// <summary>Passages that the atlas does not have, for tests of a loop.</summary>
+        internal static readonly HashSet<(string From, string To)> MoreRoutesForTests = new HashSet<(string, string)>();
+
         /// <summary>One of the server's named constants.</summary>
         public static int Constant(string name) => Int("constants", name);
 

@@ -44,7 +44,9 @@ namespace TacSim.Space
         AccelBurn = 2,
         FlipTurnover = 3,
         BrakingBurn = 4,
-        FinalApproach = 5
+        FinalApproach = 5,
+        /// <summary>The drive is off.</summary>
+        Coast = 6
     }
 
     public readonly struct OrbitalRadarBlip
@@ -677,6 +679,8 @@ namespace TacSim.Space
         public bool IsInOrbitalCruiseMode { get; private set; }
         public bool IsDestinationApproachActive { get; private set; }
         public OrbitalBurnPhase CurrentOrbitalBurnPhase { get; private set; } = OrbitalBurnPhase.Idle;
+        /// <summary>The plan that she flies on her passage, or null.</summary>
+        private TacSimFlight _flight;
         public float CurrentOrbitalShipYawDeg { get; private set; }
         public float DeparturePhaseProgress01 { get; private set; }
         public bool DepartureStationVisible => _departureStationAnchor != null && _departureStationAnchor.gameObject.activeSelf;
@@ -1543,12 +1547,14 @@ namespace TacSim.Space
         /// Wave 169: Classifies a brachistochrone flip-and-burn corridor transit into its flight phase,
         /// hull turnover yaw (0 deg prograde accel -> 180 deg retrograde braking burn), and drive plume scale.
         /// </summary>
+        /// <param name="flight">The plan that she flies. The fixed limits here are for a passage without one.</param>
         public static void ComputeFlipBurnTelemetry(
             bool isDeparting,
             float progress01,
             out OrbitalBurnPhase phase,
             out float yawDeg,
-            out float plumeScaleMul)
+            out float plumeScaleMul,
+            TacSimFlight flight = null)
         {
             float p = Mathf.Clamp01(float.IsNaN(progress01) ? 0f : progress01);
             if (isDeparting)
@@ -1558,24 +1564,31 @@ namespace TacSim.Space
                 plumeScaleMul = 1.28f;
                 return;
             }
-            if (p < 0.47f)
+            var (kind, turned, isLast) = flight?.Now(p)
+                ?? (p < 0.5f ? TacSimFlight.Part.Burn : TacSimFlight.Part.Brake, Mathf.Clamp01((p - 0.47f) / 0.06f), true);
+            float turnedDeg = Mathf.Round(turned * turned * (3f - 2f * turned) * 1800f) * 0.1f;
+            if (kind == TacSimFlight.Part.Coast)
+            {
+                phase = OrbitalBurnPhase.Coast;
+                yawDeg = turnedDeg;
+                plumeScaleMul = 0f;
+                return;
+            }
+            if (turned <= 0f)
             {
                 phase = OrbitalBurnPhase.AccelBurn;
                 yawDeg = 0f;
                 plumeScaleMul = 0.96f;
                 return;
             }
-            if (p < 0.53f)
+            if (turned < 1f)
             {
-                float t = (p - 0.47f) / 0.06f;
-                float smooth = t * t * (3f - 2f * t);
-                float distFromMid = Mathf.Abs(t - 0.5f) * 2f;
                 phase = OrbitalBurnPhase.FlipTurnover;
-                yawDeg = Mathf.Round(smooth * 1800f) * 0.1f;
-                plumeScaleMul = 0.20f + distFromMid * 0.65f;
+                yawDeg = turnedDeg;
+                plumeScaleMul = 0.20f + Mathf.Abs(turned - 0.5f) * 2f * 0.65f;
                 return;
             }
-            if (p < FinalApproachStartProgress01)
+            if (!isLast || p < FinalApproachStartProgress01)
             {
                 phase = OrbitalBurnPhase.BrakingBurn;
                 yawDeg = 180f;
@@ -1596,6 +1609,7 @@ namespace TacSim.Space
                 case OrbitalBurnPhase.FlipTurnover: return "FLIP TURNOVER";
                 case OrbitalBurnPhase.BrakingBurn: return "BRAKING BURN";
                 case OrbitalBurnPhase.FinalApproach: return "FINAL APPROACH";
+                case OrbitalBurnPhase.Coast: return "COAST";
                 default: return "ORBITAL CRUISE";
             }
         }
@@ -1875,8 +1889,9 @@ namespace TacSim.Space
         /// The view of a passage, or its end. At the end `destinationPort` is the port that the ship came to, and empty for a
         /// ship that left the lane: she keeps the body that she had behind her.
         /// </summary>
-        public void SetOrbitalTransitCruise(bool underWay, string destinationPort, float progress01, string originPort = null)
+        public void SetOrbitalTransitCruise(bool underWay, string destinationPort, float progress01, string originPort = null, TacSimFlight flight = null)
         {
+            _flight = flight;
             if (!underWay)
             {
                 IsDepartureSequenceActive = false;
@@ -1912,7 +1927,7 @@ namespace TacSim.Space
                 _departureStationAnchor.gameObject.SetActive(_origin.HasStation);
             _transitProgress01 = Mathf.Clamp01(progress01);
             IsInOrbitalCruiseMode = true;
-            ComputeFlipBurnTelemetry(IsDepartureSequenceActive, _transitProgress01, out var phase, out float yawDeg, out _);
+            ComputeFlipBurnTelemetry(IsDepartureSequenceActive, _transitProgress01, out var phase, out float yawDeg, out _, _flight);
             CurrentOrbitalBurnPhase = phase;
             CurrentOrbitalShipYawDeg = yawDeg;
             if (PlayerShipTransform != null)
@@ -2010,7 +2025,7 @@ namespace TacSim.Space
             }
             else if (IsInOrbitalCruiseMode)
             {
-                ComputeFlipBurnTelemetry(false, _transitProgress01, out var phase, out float yawDeg, out float plumeScaleMul);
+                ComputeFlipBurnTelemetry(false, _transitProgress01, out var phase, out float yawDeg, out float plumeScaleMul, _flight);
                 CurrentOrbitalBurnPhase = phase;
                 CurrentOrbitalShipYawDeg = yawDeg;
                 IsDestinationApproachActive = phase == OrbitalBurnPhase.FinalApproach;
@@ -2023,7 +2038,7 @@ namespace TacSim.Space
                     _approachStationRing.Rotate(Vector3.forward, -dt * 9.5f, UnityEngine.Space.Self);
 
                 // Keep a living brachistochrone torch burn (throttled through midpoint flip, softened on approach; suppressed when wrecked or docking)
-                bool cruiseAllowPlume = !IsHullWrecked && !IsDockingActive;
+                bool cruiseAllowPlume = !IsHullWrecked && !IsDockingActive && phase != OrbitalBurnPhase.Coast;
                 float pulseAmp = phase == OrbitalBurnPhase.FlipTurnover ? 0.03f : 0.08f;
                 if (_mainDrivePlume != null)
                 {
@@ -4685,7 +4700,7 @@ namespace TacSim.Space
 
         private void UpdateDrivePlume()
         {
-            bool burning = !IsHullWrecked && !IsDockingActive && (ThrottlePermille > 5f || IsDepartureSequenceActive || IsInOrbitalCruiseMode);
+            bool burning = !IsHullWrecked && !IsDockingActive && CurrentOrbitalBurnPhase != OrbitalBurnPhase.Coast && (ThrottlePermille > 5f || IsDepartureSequenceActive || IsInOrbitalCruiseMode);
             float effectiveThrottle = ThrottlePermille > 5f
                 ? ThrottlePermille
                 : (IsDepartureSequenceActive ? 820f : (IsInOrbitalCruiseMode ? 360f : 0f));

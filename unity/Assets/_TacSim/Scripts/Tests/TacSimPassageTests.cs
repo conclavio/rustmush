@@ -29,7 +29,11 @@ namespace TacSim.Tests
         }
 
         [TearDown]
-        public void TearDown() => _server.Dispose();
+        public void TearDown()
+        {
+            _server.Dispose();
+            TacSimOwnTime.ZoneMinutesForTests = 0;
+        }
 
         internal static JsonNode Words(string file) =>
             JsonNode.Parse(File.ReadAllText(TacSimDeadControlTests.RepoPath("web/src/lib/fixtures/" + file)));
@@ -52,13 +56,21 @@ namespace TacSim.Tests
 
         private static TacSimPassage Read(JsonNode frame) => TacSimPassage.Read(new PortSectionView(PortSectionState.Data, frame, frame));
 
-        [Test]
-        public void SaysTheWordsThatEveryClientSays()
+        /// <summary>The player is at the zone of the entry, or else of the file. One at 0 reads the words of the terminal.</summary>
+        private static void PutAt(JsonNode one, bool own) =>
+            TacSimOwnTime.ZoneMinutesForTests = own ? one.Int("zone_minutes", Words("passage.json").Int("zone_minutes")) : 0;
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SaysTheWordsThatEveryClientSays(bool own)
         {
             foreach (var one in Words("passage.json")["cases"].AsArray())
             {
+                PutAt(one, own);
                 var it = Read(Sampled(one));
                 var says = one["says"];
+                if (own)
+                    foreach (var word in one["own_says"].AsObject() ?? new Dictionary<string, JsonNode>()) says[word.Key] = word.Value;
                 string name = one.Str("name");
                 Assert.AreEqual(says.Str("tag"), it.Tag, name);
                 Assert.AreEqual(says.Str("supplies"), it.Supplies, name);
@@ -69,16 +81,96 @@ namespace TacSim.Tests
             }
         }
 
-        [Test]
-        public void SaysBeforeSheLeaves_WhatTheVoyageTakes()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SaysBeforeSheLeaves_WhatTheVoyageTakes(bool own)
         {
             var cases = Words("passage.json")["cases"].AsArray().Where(one => one.ContainsKey("leaves")).ToList();
             Assert.Greater(cases.Count, 5);
             foreach (var one in cases)
             {
-                var now = System.DateTimeOffset.FromUnixTimeSeconds(one.Long("now_utc")).UtcDateTime;
-                Assert.AreEqual(one.Str("leaves"), Read(Sampled(one)).LeavingWords(now, one.Bool("has_hour"), !one.ContainsKey("at_once") || one.Bool("at_once")), one.Str("name"));
+                PutAt(one, own);
+                Assert.AreEqual(one.Str(own && one.ContainsKey("own_leaves") ? "own_leaves" : "leaves"),
+                    Read(Sampled(one)).LeavingWords(one.Long("now_utc"), one.Bool("has_hour"), !one.ContainsKey("at_once") || one.Bool("at_once")), one.Str("name"));
             }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SaysTheArrivalsToChooseFrom_AndWhatALaterOneSaves(bool own)
+        {
+            foreach (var one in Words("passage.json")["choices"].AsArray())
+            {
+                PutAt(one, own);
+                var passage = Read(Sampled(one));
+                CollectionAssert.AreEqual(one[own ? "own_rows" : "rows"].AsArray().Select(row => row.AsString()), passage.Arrivals.Select(row => row.Words(one.Long("now_utc"))), one.Str("name"));
+                foreach (var saves in one["saves"].AsArray())
+                {
+                    var after = saves.AsArray()[0].IsNull ? null : passage.Arrivals[saves.AsArray()[0].AsInt()];
+                    Assert.AreEqual(saves.AsArray()[1].AsString(),
+                        TacSimArrival.SavesWords(passage.Arrivals, after?.IcSecs ?? passage.IcSecs, after?.BurnT ?? passage.BurnT), $"{one.Str("name")} {saves.ToJson()}");
+                }
+            }
+            CollectionAssert.AreEqual(Words("passage.json")["later_arrivals"].AsArray().Select(row => row.AsArray()[0].AsString()), TacSimArrival.Later);
+            foreach (var row in Words("passage.json")["later_arrivals"].AsArray().Concat(Words("passage.json")["spans"].AsArray()))
+                Assert.AreEqual(row.AsArray()[1].AsString(), TacSimArrival.SpanName(row.AsArray()[0].AsString()));
+            Assert.AreEqual("Soonest", TacSimArrival.SpanName(null));
+        }
+
+        [Test]
+        public void SaysTheHoursOfTheServerInThePlayersOwnTime_AndTakesThemSo()
+        {
+            foreach (var one in Words("passage.json")["lines"].AsArray())
+            {
+                PutAt(one, true);
+                Assert.AreEqual(one.Str("own"), TacSimOwnTime.Said(one.Str("line"), one.Long("now_utc")));
+            }
+            foreach (var one in Words("passage.json")["typed_hours"].AsArray())
+            {
+                PutAt(one, true);
+                Assert.AreEqual(one["arrive"].IsNull ? null : one.Str("arrive"), TacSimOwnTime.TypedAsUtc(one.Str("typed"), one.Long("now_utc")), one.ToJson());
+            }
+            TacSimOwnTime.ZoneMinutesForTests = null;
+            long summer = 1_782_000_000L;
+            Assert.AreEqual((long)System.TimeZoneInfo.Local.GetUtcOffset(System.DateTimeOffset.FromUnixTimeSeconds(summer)).TotalMinutes == 0,
+                !TacSimOwnTime.Clock(summer).Contains("("), "the zone is that of this computer");
+        }
+
+        [Test]
+        public void SaysWhatTheDriveDoes_AndWhatComesNext()
+        {
+            foreach (var one in Words("passage.json")["flights"].AsArray())
+            {
+                var phases = JsonNode.NewArray();
+                foreach (var part in one["phases"].AsArray() ?? new List<JsonNode>())
+                {
+                    var row = JsonNode.NewObject();
+                    (row["kind"], row["until_ic_secs"]) = (part.AsArray()[0], part.AsArray()[1]);
+                    phases.Add(row);
+                }
+                var flight = TacSimFlight.Read(one["phases"].IsNull ? one["phases"] : phases);
+                float progress = one.Int("progress_permille") / 1000f;
+                Assert.AreEqual(one["words"].IsNull ? null : one.Str("words"), flight?.Words(progress), one.Str("name"));
+                TacSim.Space.SpaceFlightController.ComputeFlipBurnTelemetry(false, progress, out var phase, out _, out float plume, flight);
+                Assert.AreEqual(one.Bool("drive"), plume > 0f, one.Str("name"));
+                Assert.AreEqual(one.Bool("drive"), phase != TacSim.Space.OrbitalBurnPhase.Coast, one.Str("name"));
+            }
+        }
+
+        [Test]
+        public void TurnsInTheLastTenthOfACoast_AndOnceInEachLeg()
+        {
+            float Yaw(TacSimFlight flight, float progress)
+            {
+                TacSim.Space.SpaceFlightController.ComputeFlipBurnTelemetry(false, progress, out _, out float yaw, out _, flight);
+                return yaw;
+            }
+            TacSimFlight Of(params (string, int)[] parts) => TacSimFlight.Read(JsonNode.Parse("[" + string.Join(",", parts.Select(part => $@"{{""kind"":""{part.Item1}"",""until_ic_secs"":{part.Item2}}}")) + "]"));
+            var coasts = Of(("burn", 100), ("coast", 900), ("brake", 1000));
+            Assert.AreEqual((0f, 0f, 90f, 180f), (Yaw(coasts, 0.05f), Yaw(coasts, 0.81f), Mathf.Round(Yaw(coasts, 0.86f)), Yaw(coasts, 0.91f)));
+            Assert.AreEqual(0.9f, coasts.LastBrake01, 0.001f);
+            var twice = Of(("burn", 200), ("brake", 400), ("burn", 700), ("brake", 1000));
+            Assert.AreEqual((0f, 90f, 180f, 0f, 90f, 180f), (Yaw(twice, 0.1f), Mathf.Round(Yaw(twice, 0.2f)), Yaw(twice, 0.3f), Yaw(twice, 0.5f), Mathf.Round(Yaw(twice, 0.7f)), Yaw(twice, 0.8f)));
         }
 
         [Test]
@@ -91,6 +183,27 @@ namespace TacSim.Tests
             Assert.AreEqual(("ceres", (string)null, 1000, true, true), Of("+ship/order depart ceres at=daily 20:00"));
             foreach (string line in new[] { "+ship/undock", "+ship/plan ceres", "+ship/order skip 2", "+ship/order depart", "+helm/autopilot ceres", "" })
                 Assert.IsNull(Of(line), line);
+        }
+
+        [Test]
+        public void KnowsTheArrivalAndTheFuelThatALineNames()
+        {
+            foreach (var one in Words("passage.json")["voyages"].AsArray())
+            {
+                var it = TacSimDeparting.Of(one.Str("line"));
+                Assert.AreEqual((one.Str("to"), one["arrive"].IsNull ? null : one.Str("arrive"), one["fuel"].IsNull ? (int?)null : one.Int("fuel"), one.Bool("has_hour"), one.Bool("filed")),
+                    (it.To, it.Arrive, it.FuelT, it.HasHour, it.Filed), one.Str("line"));
+            }
+        }
+
+        [Test]
+        public void KnowsTheArrivalOfAnOrderInAFeed()
+        {
+            string Arrives(string rest) => TacSimDeparting.Of(JsonNode.Parse($@"{{ ""kind"": ""depart"", ""to"": {{ ""venue"": ""ceres"" }}, ""via"": null, ""throttle_permille"": null, {rest} }}")).Arrive;
+            Assert.AreEqual("+8h", Arrives(@"""when"": ""now"", ""not_before_utc"": null, ""arrive_utc"": null, ""arrive_after_utc_secs"": 28800"));
+            Assert.AreEqual("10:29", Arrives(@"""when"": ""now"", ""not_before_utc"": null, ""arrive_utc"": 1798280940, ""arrive_after_utc_secs"": null"));
+            Assert.AreEqual("+90m", Arrives(@"""when"": ""at"", ""not_before_utc"": 1798275540, ""arrive_utc"": 1798280940, ""arrive_after_utc_secs"": null"));
+            Assert.IsNull(Arrives(@"""when"": ""now"", ""not_before_utc"": null"));
         }
 
         [Test]
@@ -160,24 +273,43 @@ namespace TacSim.Tests
             Assert.IsEmpty(Said("+ship/order resume", free));
         }
 
-        /// <summary>The quest said FUEL SHORT for full throttle while the desk said READY TO LEAVE at the one that was picked.</summary>
+        /// <summary>The quest said FUEL SHORT for the soonest arrival while the desk said READY TO LEAVE for the one that was picked.</summary>
         [Test]
-        public void EveryCardAsksAtTheThrottleAndTheWayOfTheSailingDesk_ForThePortThatItIsOn()
+        public void EveryCardAsksForTheArrivalAndTheWayOfTheSailingDesk_ForThePortThatItIsOn()
         {
             _trade.SelectedDestinationPort = "ceres";
             _trade.Passages.Follow(_server.Client.PortFeeds);
             Assert.IsNull(_trade.Passages.Ports);
             Pass(300);
             Asked.Clear();
-            _trade.Passages.Throttle = 750;
+            _trade.Passages.Arrive = "+8h";
             _trade.PreferredVia = "kirkwood_depot";
             _trade.Passages.To("Ceres");
             _trade.Passages.To("isidis");
             Pass(300);
             CollectionAssert.AreEquivalent(
-                new[] { $@"{Feed} {{""to"":""ceres"",""via"":""kirkwood_depot"",""throttle"":750}}", $@"{Feed} {{""to"":""isidis""}}" }, Asked);
-            Assert.AreEqual("+ship/undock ceres via=kirkwood_depot throttle=750", _trade.Passages.Command("+ship/undock", "ceres"));
+                new[] { $@"{Feed} {{""to"":""ceres"",""via"":""kirkwood_depot"",""arrive"":""+8h""}}", $@"{Feed} {{""to"":""isidis""}}" }, Asked);
+            Assert.AreEqual("+ship/undock ceres via=kirkwood_depot arrive=+8h", _trade.Passages.Command("+ship/undock", "ceres"));
             Assert.AreEqual("+ship/undock isidis", _trade.Passages.Command("+ship/undock", "isidis"));
+
+            // Another port, and the next voyage, begin with the soonest arrival.
+            _trade.SelectedDestinationPort = "isidis";
+            Assert.IsNull(_trade.Passages.Arrive);
+            _trade.SelectedDestinationPort = "ceres";
+            Assert.IsNull(_trade.Passages.Arrive, "the desk was on another port meanwhile");
+            _trade.Passages.Arrive = "+8h";
+            _trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#77"", ""docked"": false, ""voyage"": { ""destination"": ""Ceres"", ""status"": ""under_way"", ""leg"": 1, ""legs"": 1 } } }"));
+            Pass(50);
+            Assert.IsNull(_trade.Passages.Arrive);
+        }
+
+        [Test]
+        public void TheQuestionBeforeSheLeaves_AsksForTheArrivalAndTheFuelOfTheLine()
+        {
+            _trade.Passages.Follow(_server.Client.PortFeeds);
+            _trade.Passages.Leaving(TacSimDeparting.Of("+ship/undock ceres arrive=+8h fuel=30"), null);
+            Pass(300);
+            CollectionAssert.AreEqual(new[] { $@"{Feed} {{""to"":""ceres"",""arrive"":""+8h"",""fuel"":30}}" }, Asked);
         }
 
         [Test]

@@ -56,8 +56,8 @@ namespace TacSim.UI
         {
             if (!FieldsOf.TryGetValue(type, out FieldInfo[] fields))
             {
-                // The moment a feed came in is not drawn, and it differs in two equal feeds. So does what holds the feeds: a
-                // desk draws what was read from them.
+                // The moment a feed came in is not drawn, and it differs in two equal feeds. So does the clock of the game, which each
+                // frame sets, and what holds the feeds: a desk draws what was read from them.
                 fields = Array.FindAll(
                     type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic),
                     field => !field.Name.Contains("CapturedAt") && !HoldsFeeds(field.FieldType));
@@ -68,7 +68,7 @@ namespace TacSim.UI
 
         private static bool HoldsFeeds(Type type) =>
             type == typeof(PortFeedStore) || type == typeof(PortFeedPane) || type == typeof(PortSectionView) || type == typeof(JsonNode) ||
-            type == typeof(TacSimSentTrades) || type == typeof(TacSimBatchCommandQueue) || type == typeof(TacSim.World.TacSimPassages) || Array.Exists(type.GetGenericArguments(), HoldsFeeds);
+            type == typeof(TacSimSentTrades) || type == typeof(TacSimBatchCommandQueue) || type == typeof(TacSim.World.TacSimPassages) || type == typeof(TacSim.World.TacSimGameClock) || Array.Exists(type.GetGenericArguments(), HoldsFeeds);
 
         private static void AddText(ref ulong hash, string text)
         {

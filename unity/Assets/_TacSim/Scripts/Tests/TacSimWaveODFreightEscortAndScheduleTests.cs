@@ -51,14 +51,17 @@ namespace TacSim.Tests
             Assert.IsFalse(TacSimEconomyParsers.TryNormalizeDepartUntilToken("+30h", out _));
 
             Assert.AreEqual(
-                "+ship/order depart stickney at=+1h until=+4h via=kirkwood_depot throttle=500",
-                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "stickney", via: "kirkwood_depot", departAt: "+1h", departUntil: "+4h", throttlePermille: 500));
+                "+ship/order depart stickney at=+1h until=+4h via=kirkwood_depot arrive=+8h",
+                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "stickney", via: "kirkwood_depot", departAt: "+1h", departUntil: "+4h", arrive: "+8h"));
             Assert.AreEqual(
                 "+ship/order depart ceres at=daily 20:00",
-                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "ceres", departAt: "daily 20:00", throttlePermille: 1000));
+                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "ceres", departAt: "daily 20:00"));
             Assert.AreEqual(
                 string.Empty,
-                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "ceres", throttlePermille: 100));
+                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "ceres", departAt: "daily 20:00", arrive: "07:10"), "a day has no one hour of arrival");
+            Assert.AreEqual(
+                "+ship/order depart ceres at=20:00 arrive=07:10",
+                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "ceres", departAt: "20:00", arrive: "07:10"));
         }
 
         [Test]
@@ -85,9 +88,20 @@ namespace TacSim.Tests
                 // 3. Scheduled departure leg in Sailing Plan builder
                 hud.BindTradeState(new TacSim.World.TacSimTradeAndShipState());
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
-                hud.SetSailingDepartLegForTests("stickney", "+1h", "+4h", throttlePermille: 500, via: "kirkwood_depot");
+                hud.SetSailingDepartLegForTests("stickney", "+1h", "+4h", arrive: "+8h", via: "kirkwood_depot");
                 Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
-                Assert.IsTrue(sent.Contains("+ship/order depart stickney at=+1h until=+4h via=kirkwood_depot throttle=500"), string.Join(" | ", sent));
+                Assert.IsTrue(sent.Contains("+ship/order depart stickney at=+1h until=+4h via=kirkwood_depot arrive=+8h"), string.Join(" | ", sent));
+
+                // The hours are typed in the player's own time, and sent in UTC.
+                TacSim.World.TacSimOwnTime.ZoneMinutesForTests = -420;
+                hud.SetSailingDepartLegForTests("stickney", "daily 13:00", arrive: "+8h");
+                Assert.AreEqual("+ship/order depart stickney at=daily 20:00 arrive=+8h", hud.SailingLegPreviewCommandSnapshot);
+                hud.SetSailingDepartLegForTests("stickney", "13:00", arrive: "00:10");
+                Assert.AreEqual("+ship/order depart stickney at=20:00 arrive=07:10", hud.SailingLegPreviewCommandSnapshot);
+                StringAssert.Contains("In your own time: leaves at 13:00, there by 00:10", hud.SailingLegPreviewSummarySnapshot);
+                hud.SetSailingDepartLegForTests("stickney", "13:00", arrive: "soon:");
+                Assert.IsEmpty(hud.SailingLegPreviewCommandSnapshot);
+                StringAssert.Contains("Type the hour", hud.SailingLegPreviewSummarySnapshot);
             }
             finally
             {

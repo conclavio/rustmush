@@ -25,6 +25,10 @@ namespace TacSim.World
         /// <summary>The way that it takes, or null for the fastest.</summary>
         public string Via;
         public int Throttle = 1000;
+        /// <summary>When to be there, as `port.passage` takes it: `+8h`, or `07:10` in UTC. Null for the soonest.</summary>
+        public string Arrive;
+        /// <summary>The most that she may burn, in tonnes, or null.</summary>
+        public int? FuelT;
         /// <summary>It leaves at an hour of its own, so nobody can say when she arrives.</summary>
         public bool HasHour;
         /// <summary>It goes on the sailing plan, and does not take her out now.</summary>
@@ -44,13 +48,63 @@ namespace TacSim.World
             string After(string key) => words.Find(word => word.StartsWith(key, StringComparison.Ordinal))?.Substring(key.Length);
             string to = words.Find(word => word.IndexOf('=') < 0);
             if (to == null) return null;
+            int? Whole(string key) => int.TryParse(After(key), NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number > 0 ? number : (int?)null;
             return new TacSimDeparting
             {
                 To = to,
                 Via = After("via="),
-                Throttle = int.TryParse(After("throttle="), NumberStyles.None, CultureInfo.InvariantCulture, out int throttle) ? throttle : 1000,
+                Throttle = Whole("throttle=") ?? 1000,
+                Arrive = ArriveAfter(After("at="), After("arrive=")),
+                FuelT = Whole("fuel="),
                 HasHour = !string.IsNullOrEmpty(After("at=")),
                 Filed = filed
+            };
+        }
+
+        /// <summary>
+        /// When she is to be there, as the server is asked for it. It counts from now, so for a departure at <paramref name="at"/> an
+        /// hour of the clock is the time between the two. Any other `at=` leaves the hour as it is, and the question has no figures.
+        /// </summary>
+        private static string ArriveAfter(string at, string arrive)
+        {
+            int? Minutes(string hour) => TimeSpan.TryParseExact(hour, "hh\\:mm", CultureInfo.InvariantCulture, out var time) ? (int)time.TotalMinutes : (int?)null;
+            if (string.IsNullOrEmpty(arrive)) return null;
+            return Minutes(at) is int from && Minutes(arrive) is int to ? Span(to - from) : arrive;
+        }
+
+        /// <summary>A span of so many minutes, or of that much on the next day.</summary>
+        private static string Span(long minutes)
+        {
+            minutes = (minutes % 1_440 + 1_440) % 1_440;
+            return $"+{(minutes == 0 ? 1_440 : minutes)}m";
+        }
+
+        /// <summary>The voyage of a `depart` order in a feed, or null when nobody can say where to.</summary>
+        internal static TacSimDeparting Of(JsonNode what)
+        {
+            string to = what["to"].Str("venue");
+            if (string.IsNullOrEmpty(to)) return null;
+            string arrive = null;
+            if (what["arrive_after_utc_secs"].IsNumber)
+            {
+                // As the desk asks for it, so that the answer is held already.
+                long after = what.Long("arrive_after_utc_secs");
+                arrive = after % 3_600 == 0 ? $"+{after / 3_600}h" : $"+{after / 60}m";
+            }
+            else if (what["arrive_utc"].IsNumber)
+                arrive = what["not_before_utc"].IsNumber
+                    ? Span((what.Long("arrive_utc") - what.Long("not_before_utc")) / 60)
+                    : DateTimeOffset.FromUnixTimeSeconds(what.Long("arrive_utc")).UtcDateTime.ToString("HH:mm", CultureInfo.InvariantCulture);
+            return new TacSimDeparting
+            {
+                To = to,
+                Via = what["via"].IsNull ? null : what.Str("via"),
+                Throttle = what["throttle_permille"].IsNumber ? (int)what.Long("throttle_permille") : 1000,
+                Arrive = arrive,
+                FuelT = what["fuel_t"].IsNumber ? what.Int("fuel_t") : (int?)null,
+                HasHour = what.Str("when") != "now",
+                Filed = true,
+                Name = what["to"].Str("port_name") ?? "unknown"
             };
         }
     }
@@ -71,9 +125,14 @@ namespace TacSim.World
         public string Time = string.Empty;
         /// <summary>Why she cannot leave, in the server's words.</summary>
         public string Reason = string.Empty;
-        /// <summary>The throttle at which what is aboard is enough, or nothing.</summary>
+        /// <summary>With what she can leave when something is short, or nothing: the arrival that fits, or a throttle for a mining site.</summary>
         public string Advice = string.Empty;
+        /// <summary>The throttle at which what is aboard is enough for a mining site and back, or null.</summary>
         public int? ThrottleThatFits;
+        /// <summary>What the player can choose. It does not depend on the arrival that was asked for.</summary>
+        public List<TacSimArrival> Arrivals = new List<TacSimArrival>();
+        /// <summary>The second when she is there, for an hour of the clock that was asked for and can be kept. Null for any other passage.</summary>
+        public long? ArrivesUtc;
         /// <summary>Whether `+ship/undock` takes her now. Null is unknown.</summary>
         public bool? CanDepart;
         /// <summary>The figures, or null where the server gave none. What is needed has the leg home from a mining site in it.</summary>
@@ -106,19 +165,18 @@ namespace TacSim.World
         /// What a player reads before the second press of a departure (Q-53-7, the owner's ruling of 2026-12-26): where she
         /// goes, how long it takes, when she is there, and what it takes. The second press matches the command and not these
         /// figures. When she does not leave <paramref name="atOnce"/>, nobody can say when she arrives, and the orders before it
-        /// can change her load. Nothing while the port or the time is unknown, and the question never waits for it.
+        /// can change her load. For an hour of the clock the figures are those of a ship that leaves now, so there are none for one
+        /// that leaves later. Nothing while the port or the time is unknown, and the question never waits for it.
         /// </summary>
-        public string LeavingWords(DateTime nowUtc, bool hasHour, bool atOnce)
+        public string LeavingWords(long nowUtc, bool hasHour, bool atOnce)
         {
-            if (ToName.Length == 0 || Time.Length == 0) return string.Empty;
-            var there = nowUtc.AddSeconds(IcSecs.Value / TacSimIcRate.Now);
-            int days = (there.Date - nowUtc.Date).Days;
-            string day = days <= 0 ? "today" : days == 1 ? "tomorrow" : $"in {days} days";
+            if (ToName.Length == 0 || Time.Length == 0 || (ArrivesUtc.HasValue && (hasHour || !atOnce))) return string.Empty;
+            long there = ArrivesUtc ?? (long)Math.Floor(nowUtc + IcSecs.Value / TacSimIcRate.Now);
             var takes = new List<string>();
             if (BurnT.HasValue && TankT.HasValue) takes.Add($"{BurnT} of {TankT} t of fuel");
             if (CrewDays.HasValue && StoresDays.HasValue) takes.Add($"{CrewDays} of {StoresDays} d of provisions");
             return $"{(atOnce ? string.Empty : "At her load now: ")}{ToName}: {Time}" +
-                   (hasHour || !atOnce ? "." : $", there about {there.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC {day}.") +
+                   (hasHour || !atOnce ? "." : $", there about {TacSimOwnTime.Clock(there)} {TacSimOwnTime.Day(there, nowUtc)}.") +
                    (takes.Count > 0 ? $" Takes {string.Join(" and ", takes)}." : string.Empty) +
                    (DutyText.Length > 0 ? $" Duty about {DutyText}." : string.Empty);
         }
@@ -135,7 +193,8 @@ namespace TacSim.World
             var frame = view.Frame;
             if (!frame.ContainsKey("passage")) return new TacSimPassage { Reason = "unknown" };
             var row = frame["passage"];
-            if (row.IsNull) return new TacSimPassage { Tag = "[NO PASSAGE]", Reason = frame.Str("refused_text") ?? string.Empty };
+            long now = frame.Long("now_utc", 0);
+            if (row.IsNull) return new TacSimPassage { Tag = "[NO PASSAGE]", Reason = TacSimOwnTime.Said(frame.Str("refused_text"), now) };
             var it = new TacSimPassage
             {
                 TankT = Number(row, "tank_t"),
@@ -149,10 +208,11 @@ namespace TacSim.World
                 CrewDays = Number(row, "crew_days"),
                 CanDepart = row.ContainsKey("can_depart") && !row["can_depart"].IsNull ? row.Bool("can_depart") : (bool?)null,
                 DutyText = row.Str("duty_estimate_text") ?? string.Empty,
-                ToName = row["to"].Str("port_name") ?? string.Empty
+                ToName = row["to"].Str("port_name") ?? string.Empty,
+                Arrivals = TacSimArrival.In(row)
             };
             it.LeavesOutFuelToBuy = it.TankShortT > 0 && it.TankNeededT <= it.BurnT + (Number(row["home_leg"], "burn_t") ?? 0);
-            if (it.CanDepart != true) it.Reason = Text(row, "plan_blocked_text") ?? Text(row, "depart_blocked_text") ?? string.Empty;
+            if (it.CanDepart != true) it.Reason = TacSimOwnTime.Said(Text(row, "plan_blocked_text") ?? Text(row, "depart_blocked_text"), now);
             it.Tag = TagOf(it);
             if (it.TankNeededT.HasValue || it.StoresNeededDays.HasValue)
                 it.Supplies = $"Fuel {Supply(it.TankT, it.TankNeededT, it.TankShortT, "t")} · Provisions {Supply(it.StoresDays, it.StoresNeededDays, it.StoresShortDays, "d")}";
@@ -161,13 +221,21 @@ namespace TacSim.World
                 long secs = row.Long("total_ic_secs");
                 it.IcSecs = secs;
                 it.Time = $"{(secs / 86_400.0).ToString("0.0", CultureInfo.InvariantCulture)} IC days, {TacSimTradeAndShipState.FormatRealTransitDuration(secs)}";
+                // The figures of an hour of the clock count from the answer, and not from the question that shows them.
+                if (frame["params"].Str("arrive", string.Empty).IndexOf(':') > 0) it.ArrivesUtc = (long)Math.Floor(now + secs / TacSimIcRate.Now);
             }
-            var fits = row["throttle_that_fits"];
-            it.ThrottleThatFits = Number(fits, "throttle_permille");
-            // The line with which `+ship/undock` refuses for want of fuel names the throttle too.
-            if (it.ThrottleThatFits.HasValue && it.Reason.IndexOf("Throttle:", StringComparison.Ordinal) < 0)
-                it.Advice = $"At throttle {it.ThrottleThatFits} what is aboard is enough: {Number(fits, "burn_t")} t of fuel and {Number(fits, "crew_days")} d of provisions.";
+            it.ThrottleThatFits = Number(row["throttle_that_fits"], "throttle_permille");
+            it.Advice = AdviceOf(it, row["throttle_that_fits"], now);
             return it;
+        }
+
+        private static string AdviceOf(TacSimPassage it, JsonNode throttle, long now)
+        {
+            // The line with which `+ship/undock` refuses for want of fuel says what fits too.
+            if (it.Reason.Split('\n').Any(line => line.StartsWith("Arrival:", StringComparison.Ordinal) || line.StartsWith("Throttle:", StringComparison.Ordinal))) return string.Empty;
+            if (it.ThrottleThatFits.HasValue)
+                return $"At throttle {it.ThrottleThatFits} what is aboard is enough: {Number(throttle, "burn_t")} t of fuel and {Number(throttle, "crew_days")} d of provisions.";
+            return (it.IsShort ? it.Arrivals.Find(row => row.Fits)?.FitsWords(now) : null) ?? string.Empty;
         }
 
         private static string TagOf(TacSimPassage it)
@@ -227,10 +295,19 @@ namespace TacSim.World
         /// <summary>Answers in place of a server, for tests of a window without one: the ship, the request, and the answer or null.</summary>
         internal static Func<TacSimTradeAndShipState, JsonNode, JsonNode> AnswersForTests;
 
-        /// <summary>From 250 to 1000. The player picks it on the sailing desk, and it holds for the voyage that is planned there.</summary>
-        public int Throttle = 1000;
+        /// <summary>
+        /// When to be there, as `arrive=` takes it, or null for the soonest. The player picks it on the sailing desk, and it holds for
+        /// the voyage to the port that the desk is on until she is filed or the desk goes to another port.
+        /// </summary>
+        public string Arrive { get; set; }
 
-        private (int, string, string) _drawnAt;
+        /// <summary>From 250 to 1000, for the same voyage as <see cref="Arrive"/>. The desk offers it for a mining site alone.</summary>
+        public int Throttle { get; set; } = 1000;
+
+        /// <summary>Another voyage begins with the soonest arrival at full thrust.</summary>
+        internal void ForgetPick() => (Arrive, Throttle) = (null, 1000);
+
+        private (string, int, string, string) _drawnAt;
 
         internal TacSimPassages(TacSimTradeAndShipState trade)
         {
@@ -238,12 +315,13 @@ namespace TacSim.World
             _drawnAt = OfTheDesk;
         }
 
-        private (int, string, string) OfTheDesk => (Throttle, _trade.PreferredVia, _trade.SelectedDestinationPort);
+        private (string, int, string, string) OfTheDesk => (Arrive, Throttle, _trade.PreferredVia, _trade.SelectedDestinationPort);
 
         /// <summary>It may run in every frame. The passage of a ship that has left is no news, so nobody asks for it.</summary>
         public void Follow(PortFeedStore store)
         {
             _store = store;
+            if (_trade.HasPassage) ForgetPick();
             float now = TacSim.Time.unscaledTime;
             foreach (var asked in _asked)
             {
@@ -270,20 +348,17 @@ namespace TacSim.World
         public const string FuelIsSpent = "Fuel for this trip is already spent.";
 
         /// <summary>
-        /// The voyage as the server has it for her now. To the port that the sailing desk is on it goes at the throttle and by the
-        /// way that are picked there, so that every card says the same of it. A ship on a voyage is short of nothing.
+        /// The voyage as the server has it for her now. To the port that the sailing desk is on it has the arrival and the way that
+        /// are picked there, so that every card says the same of it. A ship on a voyage is short of nothing.
         /// </summary>
         public TacSimPassage To(string port)
         {
             if (string.IsNullOrWhiteSpace(port)) return new TacSimPassage();
             if (_trade.HasPassage) return new TacSimPassage { Tag = "[IN TRANSIT]", Reason = $"{_trade.VoyageLine}. {FuelIsSpent}", TankShortT = 0, StoresShortDays = 0 };
             string at = port.Trim().ToLowerInvariant();
-            var (via, throttle) = Picked(at);
-            return View(at, via, throttle).Passage;
+            var (via, throttle, arrive) = Picked(at);
+            return View(at, via, throttle, arrive).Passage;
         }
-
-        /// <summary>The voyage at full throttle by the fastest way, as a trade run files it.</summary>
-        internal TacSimPassage AtFullThrottle(string port) => View(port, null, 1000).Passage;
 
         /// <summary>
         /// The line of figures under the question before <paramref name="voyage"/>, or nothing. A departure for the plan has them
@@ -294,7 +369,7 @@ namespace TacSim.World
         {
             if (voyage == null || _trade.HasPassage || (voyage.Filed && leavesAtOnce == null)) return string.Empty;
             bool atOnce = !voyage.Filed || (voyage.First && leavesAtOnce == true);
-            return $"{View(voyage.To, voyage.Via, voyage.Throttle).Passage.LeavingWords(DateTime.UtcNow, voyage.HasHour, atOnce)} {_trade.RigWarning(voyage.To)}".Trim();
+            return $"{View(voyage.To, voyage.Via, voyage.Throttle, voyage.Arrive, voyage.FuelT).Passage.LeavingWords(TacSimOwnTime.Now, voyage.HasHour, atOnce)} {_trade.RigWarning(voyage.To)}".Trim();
         }
 
         /// <summary>The command for the voyage that <see cref="To"/> tells of. A window without a ship has none picked.</summary>
@@ -303,22 +378,22 @@ namespace TacSim.World
         /// <summary>The command for the voyage that <see cref="To"/> tells of.</summary>
         public string Command(string verb, string port)
         {
-            var (via, throttle) = Picked(port);
-            return TacSimTradeAndShipState.FormatCorridorSailCommand(verb, port, via, throttle);
+            var (via, throttle, arrive) = Picked(port);
+            return TacSimTradeAndShipState.FormatCorridorSailCommand(verb, port, via, throttle, arrive);
         }
 
-        private (string Via, int Throttle) Picked(string port)
+        private (string Via, int Throttle, string Arrive) Picked(string port)
         {
-            if (Throttle >= 1000 && string.IsNullOrEmpty(_trade.PreferredVia)) return (null, 1000);
+            if (Arrive == null && Throttle >= 1000 && string.IsNullOrEmpty(_trade.PreferredVia)) return (null, 1000, null);
             string desk = Next(_trade.SelectedDestinationPort);
-            return string.Equals(desk, port.Trim(), StringComparison.OrdinalIgnoreCase) ? (Via(desk), Throttle) : (null, 1000);
+            return string.Equals(desk, port.Trim(), StringComparison.OrdinalIgnoreCase) ? (Via(desk), Throttle, Arrive) : (null, 1000, null);
         }
 
         /// <summary>The ports that she can clear for, or null while nobody has said.</summary>
-        public List<TacSimDestination> Ports => View(null, null, 1000).Ports;
+        public List<TacSimDestination> Ports => View(null).Ports;
 
         /// <summary>The market where she lies, or null while nobody has said, and at sea.</summary>
-        public string From => View(null, null, 1000).From;
+        public string From => View(null).From;
 
         public bool CanClearFor(string port) => Ports?.Exists(at => string.Equals(at.Venue, port, StringComparison.OrdinalIgnoreCase)) ?? false;
 
@@ -347,9 +422,9 @@ namespace TacSim.World
         /// <summary>Asks again for what is on the screen: before a press, when nothing tells that the sky has moved.</summary>
         public void Refresh() => _store?.Refresh(PortFeedStore.PassageFeed, PortFeedStore.WholeFrame);
 
-        private Asked View(string to, string via, int throttle)
+        private Asked View(string to, string via = null, int throttle = 1000, string arrive = null, int? fuelT = null)
         {
-            string key = $"{to} {via} {throttle}";
+            string key = $"{to} {via} {throttle} {arrive} {fuelT}";
             var asked = _asked.Find(held => held.Key == key);
             if (asked == null)
             {
@@ -364,6 +439,8 @@ namespace TacSim.World
                 if (to != null) query["to"] = JsonNode.FromString(to);
                 if (!string.IsNullOrEmpty(via)) query["via"] = JsonNode.FromString(via);
                 if (throttle < 1000) query["throttle"] = JsonNode.FromLong(throttle);
+                if (!string.IsNullOrEmpty(arrive)) query["arrive"] = JsonNode.FromString(arrive);
+                if (fuelT.HasValue) query["fuel"] = JsonNode.FromLong(fuelT.Value);
                 _asked.Add(asked = new Asked { Key = key, Params = query });
             }
             asked.ReadAt = TacSim.Time.unscaledTime;
