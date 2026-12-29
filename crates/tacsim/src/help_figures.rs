@@ -911,3 +911,90 @@ fn the_help_quotes_the_ground_as_it_is() {
         ),
     ]);
 }
+
+/// The odds of the lode test, which `help mining` prints, are those of its table.
+#[test]
+fn the_trial_at_ahuna_tells_its_own_odds() {
+    let table: Value =
+        serde_json::from_str(crate::surface::lode::LODE_JSON).expect("the table is JSON");
+    let at = |path: &str| number(&table, path);
+    let in_100 = |path: &str| at(path) / 10;
+    // How good a first core is behind a faint or a strong echo, in 100 pockets.
+    let first = |echo: &str| {
+        let ground = ["plain", "mixed", "veined", "lode"];
+        [0, 1, 2, 3].map(|grade| {
+            let sum: u64 = ground
+                .iter()
+                .map(|kind| {
+                    at(&format!("/quality_pm/{echo}/{kind}"))
+                        * at(&format!("/grade_pm/{kind}/{grade}"))
+                })
+                .sum();
+            (sum + 5_000) / 10_000
+        })
+    };
+    let [dull, fair, good, rich] = first("faint");
+    assert!(rich <= 1);
+    let faint = format!("| Faint | {dull} | {fair} | {good} | 1 or less |");
+    let [dull, fair, good, rich] = first("strong");
+    let strong = format!("| Strong | {dull} | {fair} | {good} | {rich} |");
+    let rows = [
+        format!("(1 pocket in {} is heavy)", 1_000 / at("/echo/heavy_pm")),
+        format!(
+            "Shallow is a pocket of 3 to {} t, deep is {} t and more",
+            at("/echo/shallow_max_t"),
+            at("/echo/deep_min_t")
+        ),
+        format!(
+            "An odd echo, 1 pocket in {}, matches nothing: {} in 100 are a find, {} are the best \
+             ground there is from that depth down, and {} are only a slab",
+            1_000 / at("/echo/odd_pm"),
+            in_100("/odd/find_pm"),
+            in_100("/odd/nest_pm"),
+            in_100("/odd/slab_pm")
+        ),
+        format!(
+            "one core of {} or {} t there, in {} IC s on any ground, and always needs {} t of room",
+            at("/core/tonnes/0"),
+            at("/core/tonnes/1"),
+            at("/core/secs"),
+            at("/core/room_t")
+        ),
+        faint,
+        strong,
+        format!(
+            "From 2 t down the ground of a core is a grade better {}, and from 5 t down in {} of 100.",
+            match in_100("/one_grade_better_pm/from_2t") {
+                100 => "every time".to_owned(),
+                n => format!("in {n} of 100"),
+            },
+            in_100("/one_grade_better_pm/from_5t")
+        ),
+        format!(
+            "Rich ground has that prize in {} of 100 cores when it is metallic, {} heavy, {} briny and \
+             {} dark",
+            in_100("/best_case_pm/metallic"),
+            in_100("/best_case_pm/heavy"),
+            in_100("/best_case_pm/briny"),
+            in_100("/best_case_pm/dark")
+        ),
+        format!(
+            "richer, the same or leaner, in {} of 100 cores",
+            in_100("/sign/tell_pm")
+        ),
+        format!(
+            "from {} t it crushes {} cores in 100, from {} t {} and from {} t {}.",
+            at("/heat/1/from_t"),
+            in_100("/heat/1/crush_pm"),
+            at("/heat/2/from_t"),
+            in_100("/heat/2/crush_pm"),
+            at("/heat/3/from_t"),
+            in_100("/heat/3/crush_pm")
+        ),
+        format!(
+            "The rig waits {} IC days for your answer",
+            days(crate::surface::plan::CORE_WAIT_IC_SECS)
+        ),
+    ];
+    hold(rows.into_iter().map(|row| ("mining", row)).collect());
+}

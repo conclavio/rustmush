@@ -357,10 +357,17 @@ pub(super) fn category_label(def: &QuestDef) -> &str {
     def.category.as_deref().unwrap_or("optional")
 }
 
-/// The guided series before the side quests, and then by key.
+/// The guided series before the side quests, the favors of the lode test after them, and then by key.
+/// The mark over a person and the clients lead to the first.
 pub(super) fn guided_first(a: &QuestDef, b: &QuestDef) -> std::cmp::Ordering {
+    let of_the_trial = |def: &QuestDef| {
+        def.key
+            .split_once('/')
+            .is_some_and(|(pack, _)| pack == super::packs::AHUNA_MINERALS_PACK)
+    };
     b.is_guided()
         .cmp(&a.is_guided())
+        .then_with(|| of_the_trial(a).cmp(&of_the_trial(b)))
         .then_with(|| a.key.cmp(&b.key))
 }
 

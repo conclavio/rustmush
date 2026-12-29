@@ -367,6 +367,9 @@ pub struct TacsimStore {
     /// at `on_world_loaded`. RAM only, never persisted; `None` only on a build
     /// fault, and every gauge then reads dark.
     pub(crate) goods: Option<std::sync::Arc<crate::definitions::GoodsTable>>,
+    /// The lode test's checked table, when `[tacsim.surface].trial_site` names a site. RAM only,
+    /// handed to the slot as the goods table is.
+    pub(crate) lode: Option<std::sync::Arc<crate::surface::lode::Lode>>,
     /// **Doc 34 cut CS.5e** — standalone tables published in Content Studio. The game reads only
     /// `market/goods.json` again (into [`Self::goods`]); the rest wait here for the next build. RAM
     /// only, keyed by `repo_path`.

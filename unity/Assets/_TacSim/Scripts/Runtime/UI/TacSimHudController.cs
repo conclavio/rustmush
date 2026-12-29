@@ -855,6 +855,8 @@ namespace TacSim.UI
         private Text _emptyListingsText;
         private GameObject _loadMoreListingsRow;
         private Text _loadMoreListingsText;
+        /// <summary>One for each shop whose bids the whole port does not list.</summary>
+        private readonly List<GameObject> _foldedShopRows = new List<GameObject>();
         private GameObject _exchangeQuestBanner;
         private Image _exchangeQuestBannerImg;
         private Text _exchangeQuestBannerText;
@@ -1464,6 +1466,7 @@ namespace TacSim.UI
             _emptyListingsText = null;
             _loadMoreListingsRow = null;
             _loadMoreListingsText = null;
+            _foldedShopRows.Clear();
             _loadMoreAction = null;
             _lastListingsSignature = null;
             _lastQuickActionKey = null;
@@ -8142,7 +8145,7 @@ namespace TacSim.UI
             var good = _boundTradeState.FindGoodByNameOrCode(ask.GoodCode);
             return room == 0 && good?.Stowage != "stow.propellant" && good?.Stowage != "stow.provisions"
                 ? "HOLD FULL"
-                : $"Room for {room} {TacSimFeedWords.UnitWord(good?.LedgerUnit)}";
+                : $"Room for {TacSimFeedWords.Amount(room.Value, good?.LedgerUnit)}";
         }
 
         private bool TriggerExchangeProfitLoadBuy()
@@ -8365,8 +8368,9 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>The server says whether `=all` can go out, and it sells as much as the buyer can pay for by then.</summary>
         private static string SellCommand(SellableCargoOffer o) =>
-            $"+market/sell {o.Bid.ListingId}={(o.SellAll ? "all" : o.SellQuantity.ToString(CultureInfo.InvariantCulture))}";
+            TacSimTradeAndShipState.SellCommandFor(o.Bid, o.SellQuantity, sellAll: true);
 
         private string SellAllCommands()
         {
@@ -8397,6 +8401,7 @@ namespace TacSim.UI
             // Review B-154: Pace multi-lot Sell All authoritative commands sequentially on server commits.
             var sellCmds = new List<string>(_exchangeLiquidationOffers.Count);
             var offerByCmd = new Dictionary<string, SellableCargoOffer>(StringComparer.Ordinal);
+            var sales = new Dictionary<string, TacSimBatchCommandQueue.HoldSale>(StringComparer.Ordinal);
             for (int i = 0; i < _exchangeLiquidationOffers.Count; i++)
             {
                 var o = _exchangeLiquidationOffers[i];
@@ -8406,6 +8411,7 @@ namespace TacSim.UI
                     if (!offerByCmd.ContainsKey(key))
                     {
                         offerByCmd[key] = o;
+                        sales[key] = new TacSimBatchCommandQueue.HoldSale { Good = TacSimTradeAndShipState.CanonicalCargoGoodSlug(o.Bid.GoodCode), Label = o.Bid.ItemName };
                         sellCmds.Add(key);
                     }
                 }
@@ -8414,8 +8420,8 @@ namespace TacSim.UI
             BatchQueue.Enqueue(sellCmds, cmd =>
             {
                 if (offerByCmd.TryGetValue(cmd, out var offer))
-                    OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, offer.SellAll);
-            }, _ => OnRefreshTradeRequested?.Invoke());
+                    OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, true);
+            }, _ => OnRefreshTradeRequested?.Invoke(), sales);
             RefreshTradeTerminal();
             return true;
         }
@@ -8871,7 +8877,7 @@ namespace TacSim.UI
                         else if (netMinor < 0)
                             pnlPart = $" <color=#FF8877>(-{Math.Abs(netMinor) / 100.0:0}cr)</color>";
                     }
-                    bidSuffix = $" · <color=#FFCC66>Sells here: {MushProtocol.EscapeUnityRichText(matchingBid.UnitPriceText)}/{MushProtocol.EscapeUnityRichText(unitWord)}</color>{pnlPart}";
+                    bidSuffix = $" · <color=#FFCC66>Sells here: {MushProtocol.EscapeUnityRichText(TacSimFeedWords.Rate(matchingBid.UnitPriceText, unitWord))}</color>{pnlPart}";
                 }
                 else if (!lot.IsSupply && _boundTradeState.TryGetBestBulletinBid(lot.GoodId, out var bestRemote, qty: lot.Quantity) &&
                          bestRemote.BestBidMinor.HasValue && bestRemote.BestBidMinor.Value > 0)
@@ -8891,7 +8897,7 @@ namespace TacSim.UI
                 {
                     bidSuffix = string.Empty;
                 }
-                slot.InfoText.text = $"<b>{safeName}</b>  <color=#77FFBB><b>×{lot.Quantity}{MushProtocol.EscapeUnityRichText(unitWord)}</b></color>\n<color=#99B8CC>{paidPart}{bidSuffix}</color>";
+                slot.InfoText.text = $"<b>{safeName}</b>  <color=#77FFBB><b>×{(unitWord == "d" || unitWord == "t" ? lot.Quantity + unitWord : MushProtocol.EscapeUnityRichText(TacSimFeedWords.Amount(lot.Quantity, lot.Unit)))}</b></color>\n<color=#99B8CC>{paidPart}{bidSuffix}</color>";
 
                 if (sumSb.Length > 0) sumSb.Append(", ");
                 sumSb.Append(lot.GoodId).Append('=').Append(lot.Quantity);
@@ -8981,6 +8987,37 @@ namespace TacSim.UI
             btn.colors = colors;
         }
 
+        /// <summary>Behind the rows of the whole port, a line with a button for each shop with bids that are not listed there. Returns the height they take.</summary>
+        private float DrawFoldedShops(List<IGrouping<string, MarketListingRow>> folded, List<MarketListingRow> listed)
+        {
+            const float height = 42f;
+            for (int i = 0; i < folded.Count; i++)
+            {
+                if (i == _foldedShopRows.Count)
+                {
+                    var made = CreatePanel(_listingsContentRoot, "FoldedShopRow", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.13f, 0.10f, 0.06f, 0.94f));
+                    var le = made.AddComponent<LayoutElement>();
+                    le.minHeight = le.preferredHeight = height;
+                    le.flexibleHeight = 0f;
+                    var words = CreateText(made.transform, string.Empty, 14, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.88f, 0.70f));
+                    SetRect(words.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(-136f, 0f));
+                    var open = CreateButton(made.transform, "OPEN SHOP", new Color(0.16f, 0.42f, 0.58f), () => { });
+                    SetRect(open.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
+                    _foldedShopRows.Add(made);
+                }
+                var shop = _boundTradeState.ShopNamed(folded[i].Key);
+                var row = _foldedShopRows[i];
+                row.GetComponentInChildren<Text>(true).text = MushProtocol.EscapeUnityRichText(TacSimShops.FoldLine(
+                    shop, folded[i].Count(), listed.Exists(one => one.IsWantedBid && one.Shop == shop.Id), _boundTradeState.NextAfterListingId.HasValue));
+                var button = row.GetComponentInChildren<Button>(true);
+                button.onClick.RemoveAllListeners();
+                button.onClick.AddListener(() => ShowShop(shop.Id));
+                row.transform.SetAsLastSibling();
+                row.SetActive(true);
+            }
+            return folded.Count * (height + 6f);
+        }
+
         private bool IsBidForTheHold(MarketListingRow row) =>
             row.IsWantedBid && row.IsFunded && row.Quantity > 0 &&
             TacSimTradeAndShipState.UnitsOf(_boundTradeState.CargoLots, !string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName, lot => lot.Quantity) > 0;
@@ -9050,6 +9087,9 @@ namespace TacSim.UI
 
             var shop = _boundTradeState.OpenShop;
             var listings = _boundTradeState.RowsOf(shop);
+            var folded = (shop == null ? _boundTradeState.Listings.Where(row => _boundTradeState.IsFolded(row) && PassesExchangeFilter(row, false)) : Enumerable.Empty<MarketListingRow>())
+                .GroupBy(row => row.Shop).ToList();
+            _foldedShopRows.ForEach(row => row.SetActive(false));
             DrawShopButton(shop);
 
             QuestTradeNeed questNeed = default;
@@ -9519,7 +9559,7 @@ namespace TacSim.UI
                         : $" → {MushProtocol.EscapeUnityRichText(sellOffer.Bid.VendorName)}";
                     string capPart = sellOffer.SellAll
                         ? string.Empty
-                        : $" · {sellOffer.SellQuantity} of {sellOffer.HeldQuantity} {sellOffer.Unit} aboard";
+                        : $" · {sellOffer.SellQuantity} of {TacSimFeedWords.Amount(sellOffer.HeldQuantity, sellOffer.Unit)} aboard";
                     string grossTxt = $"{sellOffer.GrossMinor / 100.0:0.00}cr";
 
                     var plainSb = new StringBuilder(160);
@@ -9556,12 +9596,12 @@ namespace TacSim.UI
                     {
                         SetRect(_exchangeSellCargoText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(showSellAllBtn ? -456f : -248f, 0f));
                         _exchangeSellCargoText.text =
-                            $"<color=#FFCC44><b>[SELL CARGO]</b></color> <b>{sellOffer.SellQuantity} {sellOffer.Unit} {MushProtocol.EscapeUnityRichText(itemShort)}</b>{vendorPart}  <color=#88FFAA>(+{grossTxt}{capPart})</color>{pnlRich}{multiLotRich}{holdBackRich}";
+                            $"<color=#FFCC44><b>[SELL CARGO]</b></color> <b>{TacSimFeedWords.Amount(sellOffer.SellQuantity, sellOffer.Unit)} {MushProtocol.EscapeUnityRichText(itemShort)}</b>{vendorPart}  <color=#88FFAA>(+{grossTxt}{capPart})</color>{pnlRich}{multiLotRich}{holdBackRich}";
                     }
                     if (_exchangeSellCargoBtnLbl != null)
                     {
                         _exchangeSellCargoBtnLbl.text =
-                            $"SELL {sellOffer.SellQuantity} {sellOffer.Unit} (+{grossTxt})";
+                            $"SELL {TacSimFeedWords.Amount(sellOffer.SellQuantity, sellOffer.Unit)} (+{grossTxt})";
                     }
                     if (_exchangeSellAllBtn != null)
                     {
@@ -9937,7 +9977,7 @@ namespace TacSim.UI
                 return;
             }
 
-            if (totalListingCount == 0)
+            if (totalListingCount == 0 && folded.Count == 0)
             {
                 for (int i = 0; i < _listingCardPool.Count; i++)
                     _listingCardPool[i].Root.SetActive(false);
@@ -9974,7 +10014,7 @@ namespace TacSim.UI
 
             int visibleCount = visibleListings.Count;
             VisibleExchangeListingCardCount = visibleCount;
-            if (visibleCount == 0)
+            if (visibleCount == 0 && folded.Count == 0)
             {
                 for (int i = 0; i < _listingCardPool.Count; i++)
                     _listingCardPool[i].Root.SetActive(false);
@@ -10212,6 +10252,7 @@ namespace TacSim.UI
             }
 
             bool showLoadMore = _boundTradeState.NextAfterListingId.HasValue;
+            float foldedHeight = DrawFoldedShops(folded, visibleListings);
             float loadMoreHeight = DrawLoadMoreRow(contentRt, showLoadMore);
 
             if (contentRt != null)
@@ -10224,7 +10265,7 @@ namespace TacSim.UI
                     _emptyListingsRow.SetActive(true);
                     _emptyListingsRow.transform.SetAsFirstSibling();
                 }
-                float computedHeight = 16f + (stale != null ? 64f : 0f) + visibleCount * 58f + Math.Max(0, visibleCount - 1) * 6f + loadMoreHeight;
+                float computedHeight = 16f + (stale != null ? 64f : 0f) + visibleCount * 58f + Math.Max(0, visibleCount - 1) * 6f + foldedHeight + loadMoreHeight;
                 contentRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, computedHeight);
                 LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
             }

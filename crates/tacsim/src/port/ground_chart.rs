@@ -45,7 +45,8 @@ use crate::pack::{LocationDef, PackEntry, RulesPack};
 use crate::port::chart::{CHART_NOWHERE, Vantage, hours_text};
 use crate::port::chart_panel::run_length;
 use crate::port::site_map::{
-    BestReading, Grade, MAX_LINE_COLUMNS, SurfaceReads, best_reading, family_param, family_params,
+    BestReading, Grade, MAX_LINE_COLUMNS, SurfaceReads, best_reading, drawn_of, family_param,
+    family_params,
 };
 use crate::store::TacsimStore;
 use crate::surface::geology::{OreFamily, PROVINCE_COLUMNS, PROVINCE_ROWS, Word, province_word};
@@ -447,11 +448,22 @@ pub(crate) fn ground_frame(
         let tenure = counts.words(pack);
         let row = reads.chart(actor, &mark.entry)?;
         let (best, words, dark) = match crate::surface::chart::site_context(w, &mark.entry) {
-            Ok(site) => match best_reading(&site, row.as_ref()) {
+            Ok(site) => match best_reading(&site, row.as_ref(), &|pocket, family| {
+                // The pits show to whoever is at the site. From afar a pilot knows the depth that
+                // they left a hole at, and not that somebody else went on.
+                if here {
+                    drawn_of(reads, &mark.entry, site.scheme(), pocket, family)
+                } else {
+                    crate::surface::lode::words::left_at(w, actor, pocket, family)
+                }
+            }) {
                 BestReading::None => (None, [None; 3], false),
                 BestReading::Barren => {
                     let barren = Some(Word::Barren.name());
                     (Some("barren".to_owned()), [None, barren, barren], false)
+                }
+                BestReading::Echo(text, family) => {
+                    (Some(text), [Some(family_param(family)), None, None], false)
                 }
                 BestReading::Pocket(text, grade) | BestReading::Field(text, grade) => {
                     (Some(text), Grade::words(Some(grade)), false)

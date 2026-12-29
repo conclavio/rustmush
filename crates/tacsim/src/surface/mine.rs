@@ -465,6 +465,10 @@ pub struct MineChoice {
     pub word: Option<String>,
     /// The count named, `1..=99` as typed.
     pub cycles: Option<u8>,
+    /// A hand's order: at the lode test's site it takes one core. A plan and a crew dig plain ore.
+    pub core: bool,
+    /// The hole that the question was about, `C117` with 7 t drawn: another one is refused.
+    pub at: Option<(String, u32)>,
 }
 
 /// **One mining run, planned against the world** (`crate::surface::act::mine_plan`; the SM.7
@@ -542,6 +546,10 @@ pub struct MinePlan {
     /// **The site's side** (doc 32 cut S.1): the scheme `number`, `letter` and `addr` are named
     /// under.
     pub(crate) side: u16,
+    /// A core of the lode test begins at this depth, tonnes; `None` for every other run.
+    pub(crate) core_from_t: Option<u32>,
+    /// The echo that the operator's own reading tells of a core's pocket; `None` for an unread one.
+    pub(crate) echo: Option<crate::surface::lode::Echo>,
 }
 
 impl MinePlan {
@@ -834,6 +842,7 @@ mod tests {
             last: None,
             run: run.map(|(ordinal, _, number, letter)| Run {
                 side: 256,
+                core_from_t: None,
                 ordinal,
                 operator: ObjId(42),
                 hull: ObjId(500),

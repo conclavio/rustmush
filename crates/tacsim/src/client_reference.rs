@@ -104,6 +104,8 @@ fn goods() -> Table {
                 "consumable": good["consumable"].is_string(),
                 "reference_minor": minor(good, "/reference_major"),
                 "rounds_per_unit": good.pointer("/munitions/rounds_per_unit"),
+                "is_find": good["is_find"] == true,
+                "prize": good["prize"] == true,
             });
             (text(good, "/id").to_owned(), row)
         })
@@ -533,6 +535,7 @@ fn shops(port: &Value) -> Vec<Value> {
             "rooms": rooms,
             "goods": shop["goods"],
             "parts": shop.get("parts").unwrap_or(&json!(false)),
+            "own_list": shop.get("own_list").unwrap_or(&json!(false)),
         })
     })
     .collect()

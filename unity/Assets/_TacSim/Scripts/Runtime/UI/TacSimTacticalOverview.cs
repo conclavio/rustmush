@@ -549,10 +549,10 @@ namespace TacSim.UI
                         if (ActiveFilter == TacticalOverviewFilter.Secondary && bc.IsRich) continue;
 
                         float distM = Vector3.Distance(roverPos, bc.WorldPos);
-                        string badge = isQuest ? "Q-ORE" : (bc.IsRich ? "RICH" : "ORE");
+                        string badge = isQuest ? "Q-ORE" : bc.Echo?.Word.ToUpperInvariant() ?? (bc.IsRich ? "RICH" : "ORE");
                         Color col = isQuest
                             ? new Color(1.0f, 0.86f, 0.24f)
-                            : (bc.IsRich ? new Color(0.28f, 1.0f, 0.58f) : new Color(0.40f, 0.88f, 1.0f));
+                            : bc.Echo?.Color ?? (bc.IsRich ? new Color(0.28f, 1.0f, 0.58f) : new Color(0.40f, 0.88f, 1.0f));
                         _entries.Add(new OverviewRowEntry(
                             $"{bc.SiteCellX},{bc.SiteCellY}",
                             string.IsNullOrEmpty(bc.Label) ? $"Cell ({bc.SiteCellX},{bc.SiteCellY})" : bc.Label,

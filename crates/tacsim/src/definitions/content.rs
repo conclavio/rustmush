@@ -998,7 +998,9 @@ pub const LANE_PACK: &str = "tacsim.lane.ceres_phobos";
 /// bid, and its torpedo, spinal-round and point-defence stock and asks; **v38 since doc 48 unit
 /// EX.3**: the port orgs' market roles (`roles: ["acceptor"]` on the orgs the board accepts
 /// for, Q-48-9); **v56 since doc 53 unit CL.13b**: Stickney Yards' decoy canisters (Q-53-13), a
-/// process, a stock row and an ask beside its torpedoes'. The port readiness report
+/// process, a stock row and an ask beside its torpedoes'; **v57 since the lode test**: Ceres bids
+/// for the 18 minerals and the four finds, the Exchange, Occator, the Works and the Co-op each in
+/// its own trade, and the programme has a fixed `reference_minor` for each. The port readiness report
 /// (`crate::port::readiness`) reads the latched version against it, and every test
 /// that names the lane's version reads it here.
 ///

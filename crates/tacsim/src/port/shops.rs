@@ -33,6 +33,8 @@ const SHOPS_VERSION: u32 = 1;
 /// How `+market/list` names the shops of the port: `{shops}` each of them, with the room of its
 /// keeper, and `{shop}` one of them.
 const SHOPS_LINE: &str = "Shops here: {shops}. One shop: +market/list shop={shop}";
+/// The sentence after it for a shop with a list of its own: `{name}`, and `{shop}` its id.
+const OWN_LIST_LINE: &str = " {name} are not on this list: +market/list shop={shop}";
 
 /// **One shop of a port.**
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -51,6 +53,9 @@ pub struct Shop {
     /// Whether it deals in every part too.
     #[serde(default)]
     pub parts: bool,
+    /// Whether the whole `+market/list` leaves its goods out: only `shop=<id>` prints them.
+    #[serde(default)]
+    pub own_list: bool,
 }
 
 impl Shop {
@@ -200,7 +205,9 @@ pub(crate) fn shops_line(w: &World, def: &PortDef, map: Option<&PortMap>) -> Opt
             _ => groups.push((room, vec![shop.id.as_str()])),
         }
     }
-    let example = *groups.last()?.1.last()?;
+    let (own, whole): (Vec<&Shop>, Vec<&Shop>) =
+        shops_of(def).iter().partition(|shop| shop.own_list);
+    let example = whole.last().or(own.last())?.id.as_str();
     let shops: Vec<String> = groups
         .iter()
         .map(|(room, ids)| match room {
@@ -208,11 +215,22 @@ pub(crate) fn shops_line(w: &World, def: &PortDef, map: Option<&PortMap>) -> Opt
             None => ids.join(", "),
         })
         .collect();
-    Some(
-        SHOPS_LINE
-            .replace("{shops}", &shops.join(", "))
-            .replace("{shop}", example),
-    )
+    let mut line = SHOPS_LINE
+        .replace("{shops}", &shops.join(", "))
+        .replace("{shop}", example);
+    // A world whose lane has no counter for it buys none of its goods.
+    for shop in own
+        .into_iter()
+        .filter(|shop| rooms_of(map, shop).next().is_some())
+    {
+        line.push('.');
+        line.push_str(
+            &OWN_LIST_LINE
+                .replace("{name}", &shop.name)
+                .replace("{shop}", shop.id.as_str()),
+        );
+    }
+    Some(line)
 }
 
 #[cfg(test)]
@@ -232,7 +250,7 @@ mod tests {
     #[test]
     fn the_shipped_shops_load_and_each_rule_refuses_a_bad_table() {
         let table = ShopTable::load("shops.json", SHOPS_JSON).expect("the shipped shops load");
-        assert_eq!(table.at("ceres").len(), 4);
+        assert_eq!(table.at("ceres").len(), 5);
         assert!(table.at("nowhere").is_empty());
         for (want, wrong) in [
             (

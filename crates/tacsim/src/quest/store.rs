@@ -174,6 +174,34 @@ pub(crate) fn actor_needs_surface_mine(engine: &Engine, actor: ObjId) -> bool {
     }
     false
 }
+/// **The one ore that `actor`'s active quests still ask to be mined**; `None` with none or with
+/// several. Read from the RAM projection, as every display is.
+pub(crate) fn wanted_ore(w: &World, actor: ObjId) -> Option<crate::surface::geology::OreFamily> {
+    let mut wanted: Vec<_> = w
+        .module_state::<Projection>()?
+        .rows
+        .iter()
+        .filter(|row| row.actor == actor && row.is_active())
+        .flat_map(|row| {
+            row.definition
+                .checkpoints
+                .iter()
+                .filter(|cp| !row.checks.iter().any(|check| check.checkpoint == cp.id))
+        })
+        .filter_map(|cp| match &cp.objective {
+            super::model::Objective::SurfaceMine { commodity, .. } => {
+                crate::surface::geology::family_of_word(commodity)
+            }
+            _ => None,
+        })
+        .collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    match wanted.as_slice() {
+        [one] => Some(*one),
+        _ => None,
+    }
+}
 fn project_scope(
     projection: &mut Projection,
     actor: ObjId,

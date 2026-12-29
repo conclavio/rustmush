@@ -22,6 +22,10 @@ pub struct BidHere {
     pub qty: i64,
     pub unit_price_minor: i64,
     pub price_text: String,
+    /// Why a sale into it is refused now, or `None`.
+    pub blocked: Option<String>,
+    /// Whether that ends by itself.
+    pub waits: bool,
 }
 
 impl BidHere {
@@ -33,6 +37,10 @@ impl BidHere {
             qty: number("qty")?,
             unit_price_minor: number("unit_price_minor").unwrap_or(0),
             price_text: raw["price_text"].as_str().map(sanitize).unwrap_or_default(),
+            blocked: (raw["can_sell"] == false)
+                .then(|| raw["sell_blocked_text"].as_str().map(sanitize))
+                .map(|why| why.unwrap_or_else(|| "It cannot be sold now.".to_owned())),
+            waits: raw["sell_waits"] == true,
         })
     }
 }
@@ -42,13 +50,16 @@ fn unit_name(unit: &str) -> String {
     unit.replace('_', "-")
 }
 
-/// `51 t` or `117 crew-days`.
+/// `51 t` or `117 crew-days`; a good that is counted by itself is `3`.
 #[must_use]
 pub fn amount(qty: i64, unit: &str) -> String {
+    if unit == "each" {
+        return qty.to_string();
+    }
     let name = unit_name(unit);
     let ending = match name.as_str() {
         _ if qty == 1 => "",
-        "crew-day" | "canister" | "round" => "s",
+        "crew-day" | "case" | "canister" | "round" => "s",
         "box" => "es",
         _ => "",
     };
@@ -70,10 +81,18 @@ fn short_by(minor: i64) -> String {
     }
 }
 
+/// `70.00cr/t` or `300.00cr each`.
+fn rate(price_text: &str, unit: &str) -> String {
+    match unit {
+        "each" => format!("{price_text} each"),
+        unit => format!("{price_text}/{}", unit_name(unit)),
+    }
+}
+
 /// `Sells here: 70.00cr/t`.
 #[must_use]
 pub fn sells_here(price_text: &str, unit: &str) -> String {
-    format!("Sells here: {price_text}/{}", unit_name(unit))
+    format!("Sells here: {}", rate(price_text, unit))
 }
 
 /// What a purchase takes, and what there is for it. `None` is what nobody has said, and that holds up nothing.
@@ -147,11 +166,8 @@ pub fn in_the_way(buy: &Purchase, hold: &[SoldHere<'_>]) -> Option<String> {
         // A good without the note behind its name: `metal ore` of `metal ore, run-of-mine`.
         let name = row.label.split(',').next().unwrap_or(row.label).trim();
         let sold = amount(row.qty.min(row.bid.qty), row.unit);
-        let unit = unit_name(row.unit);
-        format!(
-            "Sell {sold} of {name} here first ({}/{unit}).",
-            row.bid.price_text
-        )
+        let rate = rate(&row.bid.price_text, row.unit);
+        format!("Sell {sold} of {name} here first ({rate}).")
     }));
     Some(said.join(" "))
 }
@@ -199,6 +215,7 @@ mod tests {
                         qty: bid["qty"].as_i64().expect("qty"),
                         unit_price_minor: 0,
                         price_text: text(bid, "price_text"),
+                        ..BidHere::default()
                     };
                     (row, bid)
                 })

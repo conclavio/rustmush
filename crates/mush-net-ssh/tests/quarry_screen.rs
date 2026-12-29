@@ -852,3 +852,53 @@ fn the_ground_view_says_what_each_site_is_over_its_coordinates() {
     );
     assert_eq!(right, expected);
 }
+
+/// At a site with echoes `m` fills in the order for the next core, whole, and a find rings once, on any screen.
+#[test]
+fn the_drill_key_takes_the_next_core_and_a_find_rings() {
+    let echoes = json_of(include_str!(
+        "../../../web/src/lib/fixtures/site/site_map_echoes.json"
+    ));
+    let mut app = app_with(&BOTH);
+    let status = |find: &Value| {
+        let rig = json!({ "tv": 4711, "slot": 1, "state": "out", "doing": null, "find": find });
+        keyframe("tv.status", json!({ "rig": rig }))
+    };
+    let _ = app.apply_event(&status(&Value::Null));
+    assert_eq!(app.take_sound_bytes(), b"");
+    let _ = app.apply_event(&status(&echoes["site"]["rigs"][0]["find"]));
+    assert_eq!(app.take_sound_bytes(), b"\x07");
+    let _ = app.apply_event(&keyframe("site.map", echoes));
+    assert_eq!(app.take_sound_bytes(), b"", "the map has the same find");
+    assert!(frame_text(&mut app, 120, 56).contains("Rig 1 brought up a find: SEALED CRATE"));
+    let _ = app.feed_input(b"\x1bq");
+    let _ = app.feed_input(b"m");
+    assert_eq!(app.input_text(), "+tv/1 mine metals at=N241:5 go");
+}
+
+/// Two rigs wait on an answer: only the row of the rig that `m` drills with offers the key.
+#[test]
+fn the_key_for_the_next_core_stands_under_the_rig_that_it_drills_with() {
+    let mut echoes = json_of(include_str!(
+        "../../../web/src/lib/fixtures/site/site_map_echoes.json"
+    ));
+    let mut second = echoes["site"]["rigs"][0].clone();
+    second["slot"] = json!(2);
+    second["ask"]["yes"] = json!("+tv/2 mine metals at=G25:9 go");
+    second["ask"]["crush_pct"] = json!(50);
+    let rigs = echoes["site"]["rigs"].as_array_mut().expect("rigs");
+    rigs.push(second);
+    let mut app = app_with(&BOTH);
+    let _ = app.apply_event(&keyframe("site.map", echoes));
+    let _ = app.feed_input(b"\x1bq");
+    let offers = |app: &mut TuiApp, risk: u8| {
+        let shown = frame_text(app, 120, 56);
+        shown.contains(&format!("m: go deeper ({risk} in"))
+    };
+    assert!(offers(&mut app, 82) && !offers(&mut app, 50));
+    // `t` takes the next rig.
+    let _ = app.feed_input(b"t");
+    assert!(!offers(&mut app, 82) && offers(&mut app, 50));
+    let _ = app.feed_input(b"m");
+    assert_eq!(app.input_text(), "+tv/2 mine metals at=G25:9 go");
+}

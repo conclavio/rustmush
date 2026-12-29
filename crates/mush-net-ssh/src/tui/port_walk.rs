@@ -1582,7 +1582,10 @@ impl PortWalkState {
         self.hold_stays_aboard = None;
         self.stowage_details.clear();
         self.supply_details.clear();
+        let picked = self.picked_listing();
         self.cargo_lots.clear();
+        // Which bids the whole port shows goes by the hold.
+        self.sort_trade_listings(picked);
         // B-145: switching or unassigning ships must not diff the new hull against the old hull.
         self.last_trade_snapshot = None;
     }
@@ -7039,7 +7042,7 @@ impl PortWalkState {
     fn trade_row_count(&self) -> usize {
         match self.trade_subtab {
             0 => self.shown_asks().len(),
-            1 => self.shown_bids().len(),
+            1 => self.shown_bids().len() + self.folded_shops().len(),
             2 if self.locker_pane_right => self.locker.as_ref().map_or(0, |l| l.items.len()),
             2 => self.filtered_hold_items().len(),
             _ => self.current_arbitrage_opps().len(),
@@ -8971,7 +8974,9 @@ impl PortWalkState {
                         }
                     }
                 } else if self.trade_subtab == 1 {
-                    if self.shown_bids().is_empty() {
+                    let folded = self.folded_shops();
+                    let list_rows = list_rows.saturating_sub(folded.len()).max(1);
+                    if self.shown_bids().is_empty() && folded.is_empty() {
                         if self.trade_note.is_none() {
                             lines.push(Line::from(Span::styled(
                                 self.empty_board(),
@@ -9078,6 +9083,19 @@ impl PortWalkState {
                                 )));
                             }
                         }
+                    }
+                    for (nth, (shop, count)) in folded.into_iter().enumerate() {
+                        let sel = self.cursor_row == self.shown_bids().len() + nth;
+                        let (mark, style) = if sel {
+                            (
+                                "> ",
+                                Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
+                            )
+                        } else {
+                            ("  ", Style::new().fg(Color::Gray))
+                        };
+                        let row = format!("{mark}{}", self.fold_line(shop, count));
+                        lines.push(Line::styled(truncate_str(&row, inner_w), style));
                     }
                 } else if self.trade_subtab == 2 {
                     // Wave C & H: Cargo Hold & Port Locker Transfer Pane

@@ -1066,6 +1066,10 @@ namespace TacSim.World
             if (overlayGlyph == '3') return new Color(0.20f, 0.92f, 0.55f); // Rich ore reading
             if (overlayGlyph == '2') return new Color(0.32f, 0.78f, 0.88f); // Fair ore reading
             if (overlayGlyph == '1') return new Color(0.45f, 0.62f, 0.85f); // Lean ore reading
+            // At a site with echoes: odd, strong and faint, in place of the three grades.
+            if (overlayGlyph == '*') return new Color(0.78f, 0.40f, 0.80f);
+            if (overlayGlyph == '!') return new Color(0.32f, 0.78f, 0.88f);
+            if (overlayGlyph == ';') return new Color(0.45f, 0.62f, 0.85f);
             if (overlayGlyph == 'v' || overlayGlyph == 'V') return new Color(0.48f, 0.30f, 0.18f); // Worked pit
             if (overlayGlyph == '#') return new Color(0.82f, 0.65f, 0.22f); // Claim boundary
 

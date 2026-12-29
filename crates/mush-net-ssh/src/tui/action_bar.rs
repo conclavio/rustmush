@@ -115,6 +115,8 @@ pub struct ActionBarInput<'a> {
     pub dest_port: &'a str,
     pub dest_label: &'a str,
     pub rig_slot: u8,
+    /// The order to drill at a site with echoes.
+    pub drill: Option<&'a str>,
     /// The ship stands on the pad of a landing site, where nobody steps out.
     pub on_pad: bool,
     /// She lies at the berth of a station.
@@ -814,7 +816,11 @@ impl ContextActionBar {
                     } else {
                         ActionSlotTone::Ready
                     },
-                    ActionSlotCommand::Prefill(format!("+tv/{rig} mine go")),
+                    ActionSlotCommand::Prefill(
+                        input
+                            .drill
+                            .map_or_else(|| format!("+tv/{rig} mine go"), str::to_owned),
+                    ),
                 )
                 .with_badge(
                     (input.quest_mining_step == Some("mine")).then_some("Next"),

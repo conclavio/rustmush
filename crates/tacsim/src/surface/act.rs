@@ -645,11 +645,11 @@ use self::commands::*;
 #[cfg(test)]
 pub(crate) use self::commands::{ActOrder, PlanOrder, tenure_verdict};
 pub(crate) use self::commands::{
-    ActOrders, Authored, PlanWords, TenureBar, aboard_site, act_cmd, authored_of, claim_live,
-    drill_of, drive_cmd, end_why, excursion_counts, file_compiled, leg_home, licence_end_line,
-    licence_verdict, load_words, mine_cmd, mine_plan, mine_stop_cmd, mine_tenure, parked_short,
-    pass_why, plan_ask, plan_clear_cmd, plan_cmd, plan_show_cmd, prune_mine_orders, rig_drill_id,
-    site_def_of, unload_cmd, wait_why, want_cold,
+    ActOrders, Authored, PlanWords, TenureBar, aboard_site, act_cmd, and_list, authored_of,
+    claim_live, drill_of, drive_cmd, end_why, excursion_counts, file_compiled, hopper_room,
+    leg_home, licence_end_line, licence_verdict, load_words, mine_cmd, mine_plan, mine_stop_cmd,
+    mine_tenure, parked_short, pass_why, plan_ask, plan_clear_cmd, plan_cmd, plan_show_cmd,
+    prune_mine_orders, rig_drill_id, runs_on, site_def_of, unload_cmd, wait_why, want_cold,
 };
 pub use self::commands::{
     mine_order_for_tests, plan_counts_for_tests, plan_order_for_tests, unload_order_for_tests,

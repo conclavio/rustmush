@@ -1827,15 +1827,15 @@ fn ex1a_the_party_cap_binds_a_player_seller() {
 }
 
 /// **The economy's 16-an-issuer cap binds a player selling into bids** (Q-48-44): the seller
-/// is each sale's issuer, so with 16 sales open across four players' bids (four a bid, the
-/// per-bid cap), the 17th is refused at the offer and nothing is escrowed.
+/// is each sale's issuer, so with 16 sales open across two players' bids (twelve a bid at the
+/// most), the 17th is refused at the offer and nothing is escrowed.
 #[test]
 fn ex1a_the_issuer_cap_binds_a_player_selling_into_bids() {
     let mut r = rig();
     let sal = r.sal;
     let faucet = r.faucet;
     seed_pool(&mut r.tw, &r.families, sal.vault, "iron", 100, LotId(0xf0));
-    let per_bid = mush_market::MAX_OPEN_SELLS_PER_VENDOR;
+    let per_bid = mush_market::MAX_OPEN_SALES_PER_BUYER;
     let cap = mush_economy::MAX_OPEN_CONTRACTS_PER_ISSUER;
     let mut bids = Vec::new();
     for n in 0..=(cap / per_bid) {
@@ -1844,7 +1844,7 @@ fn ex1a_the_issuer_cap_binds_a_player_selling_into_bids() {
             &mut r.tw,
             bidder.who,
             &format!(
-                "+market/bid ex1a:iron qty=10 price=10 into={} market=luna",
+                "+market/bid ex1a:iron qty=12 price=10 into={} market=luna",
                 bidder.vault.vault().0
             ),
         );
@@ -1872,22 +1872,19 @@ fn ex1a_the_issuer_cap_binds_a_player_selling_into_bids() {
             sold += 1;
         }
     }
-    let (last_bidder, last_bid) = *bids.last().expect("a fifth bid");
+    let (last_bidder, last_bid) = *bids.last().expect("a second bid");
     let before = held(&r.tw, last_bidder.account);
     let refused = err(
         &mut r.tw,
         sal.who,
         &format!("+market/sell {last_bid}=1 from={}", sal.vault.vault().0),
     );
-    assert!(
-        refused.contains("that issuer already has the most open contracts allowed"),
-        "{refused}"
-    );
+    assert!(refused.contains(mush_market::SALES_SETTLING), "{refused}");
     assert_eq!(held(&r.tw, last_bidder.account), before, "nothing escrowed");
     assert_eq!(heard(), [], "the bidder does not learn that it was tried");
     assert_eq!(
         market(&r.tw).listing(last_bid).map(|l| l.quantity),
-        Some(10)
+        Some(12 - 4)
     );
 }
 

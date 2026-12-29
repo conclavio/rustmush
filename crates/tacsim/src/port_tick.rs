@@ -3667,21 +3667,24 @@ impl EventHook for ReconnectNotices {
             let Some(store) = ctx.w.module_state_mut::<TacsimStore>() else {
                 return;
             };
-            match store.notices.remove(&actor) {
-                Some(queue) if !queue.lines.is_empty() => queue,
-                _ => return,
-            }
+            store.notices.remove(&actor)
         };
-        ctx.out.sys_to_actor(actor, "tacsim", NOTICE_HEADING);
-        for line in queue.lines {
-            ctx.out.sys_to_actor(actor, "tacsim", line.text);
+        if let Some(queue) = queue.filter(|queue| !queue.lines.is_empty()) {
+            ctx.out.sys_to_actor(actor, "tacsim", NOTICE_HEADING);
+            for line in queue.lines {
+                ctx.out.sys_to_actor(actor, "tacsim", line.text);
+            }
+            push_op(
+                ctx.out,
+                mush_core::ModuleWrite::Del {
+                    key: notice_key(actor),
+                },
+            );
         }
-        push_op(
-            ctx.out,
-            mush_core::ModuleWrite::Del {
-                key: notice_key(actor),
-            },
-        );
+        // The lode test: a question that no line was queued for.
+        for line in crate::surface::lode::words::waiting(ctx.w, &*ctx, actor) {
+            ctx.out.sys_to_actor(actor, "tacsim", line);
+        }
     }
 }
 

@@ -18,13 +18,14 @@ export interface BidHere {
   netUnitMinor?: number;
 }
 
-const PLURAL: Readonly<Record<string, string>> = { "crew-day": "crew-days", box: "boxes", canister: "canisters", round: "rounds" };
+const PLURAL: Readonly<Record<string, string>> = { "crew-day": "crew-days", box: "boxes", case: "cases", canister: "canisters", round: "rounds" };
 
 /** The name of a unit, for one of it: `crew-day`. */
 export const unitName = (unit: string): string => unit.replaceAll("_", "-");
 
-/** `51 t` or `117 crew-days`. */
+/** `51 t` or `117 crew-days`; a good that is counted by itself is `3`. */
 export function amount(qty: number, unit: string): string {
+  if (unit === "each") return String(qty);
   const name = unitName(unit);
   return `${qty} ${(qty !== 1 && PLURAL[name]) || name}`;
 }
@@ -35,7 +36,10 @@ export const shortName = (label: string): string => label.split(",")[0]!.trim();
 const shortBy = (minor: number): string =>
   `Short ${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: minor % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 })} cr`;
 
-export const sellsHere = (priceText: string, unit: string): string => `Sells here: ${priceText}/${unitName(unit)}`;
+/** `70.00cr/t` or `300.00cr each`. */
+const rate = (priceText: string, unit: string): string => (unit === "each" ? `${priceText} each` : `${priceText}/${unitName(unit)}`);
+
+export const sellsHere = (priceText: string, unit: string): string => `Sells here: ${rate(priceText, unit)}`;
 
 /** What a purchase takes, and what there is for it. Null is what nobody has said, and that holds up nothing. */
 export interface Purchase {
@@ -79,7 +83,7 @@ export function inTheWay(buy: Purchase, hold: readonly HeldRow[]): string | null
   const [first] = hold.filter((row) => row.bidHere).sort((a, b) => b.massKg - a.massKg);
   if (first?.bidHere) {
     const { qty, priceText } = first.bidHere;
-    said.push(`Sell ${amount(Math.min(first.qty, qty), first.unit)} of ${shortName(first.label)} here first (${priceText}/${unitName(first.unit)}).`);
+    said.push(`Sell ${amount(Math.min(first.qty, qty), first.unit)} of ${shortName(first.label)} here first (${rate(priceText, first.unit)}).`);
   }
   return said.join(" ");
 }

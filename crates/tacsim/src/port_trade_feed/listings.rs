@@ -1,7 +1,9 @@
-//! The `listings` section of `port.trade`: a page of what the reader may trade.
+//! The `listings` section of `port.trade`: a page of what the reader may trade. The goods of a shop
+//! with a list of its own ([`crate::port::shops::Shop::own_list`]) come beside the page and do not
+//! fill it, so the rest of the port stands on the page where it stood without them.
 
 use mush_core::{ObjId, World};
-use mush_market::{ListingId, MARKET_PAGE, MarketFilter, MarketStore, Supply};
+use mush_market::{ListingId, MARKET_PAGE, MARKET_PAGE_MAX, MarketFilter, MarketStore, Supply};
 use serde_json::{Value, json};
 
 use super::format_price;
@@ -21,13 +23,18 @@ pub(super) fn build_listings_json(
     let Some((market_store, venue)) = w.module_state::<MarketStore>().zip(venue) else {
         return (Vec::new(), None);
     };
-    let filter = MarketFilter::Market(venue.clone());
     let after = after.map(ListingId);
-    let page = mush_market::visible(w, actor, Some(&filter), MARKET_PAGE, after);
+    let read = |filter, rows| mush_market::visible(w, actor, Some(&filter), rows, after);
+    let next = read(MarketFilter::Board(venue.clone()), MARKET_PAGE).next;
+    // Every row of the same stretch of the board, from `after` down to `next`.
+    let ids = read(MarketFilter::Market(venue.clone()), MARKET_PAGE_MAX).ids;
     let goods = store.goods();
     let mut listings_json = Vec::new();
-    for id in &page.ids {
-        let Some(l) = market_store.listing(*id) else {
+    for id in ids
+        .into_iter()
+        .filter(|id| next.is_none_or(|next| *id >= next))
+    {
+        let Some(l) = market_store.listing(id) else {
             continue;
         };
         let summary = mush_market::summarize_listing(w, l);
@@ -88,5 +95,5 @@ pub(super) fn build_listings_json(
             "wanted_qty": is_bid.then_some(l.quantity),
         }));
     }
-    (listings_json, page.next.map(|id| id.0))
+    (listings_json, next.map(|id| id.0))
 }

@@ -738,6 +738,10 @@ pub fn atlas_module_builder(cfg: mush_atlas::AtlasConfig) -> mush_atlas::AtlasMo
         Ok(packs) => shelf.extend(packs),
         Err(error) => tracing::error!(%error, "guided quest shelf packs refused"),
     }
+    match crate::quest::packs::trial_packs() {
+        Ok(packs) => shelf.extend(packs),
+        Err(error) => tracing::error!(%error, "trial quest shelf packs refused"),
+    }
     mush_atlas::AtlasModule::with_config(cfg).with_shelf(shelf)
 }
 

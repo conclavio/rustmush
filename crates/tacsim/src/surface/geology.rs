@@ -531,7 +531,11 @@ impl Lattice {
     }
 
     /// A pocket x on the lattice: level 2's normalisation, by `columns`.
-    fn norm_pocket(&self, x: i64) -> Result<i64, GeologyError> {
+    ///
+    /// # Errors
+    ///
+    /// [`GeologyError::OffLattice`] for a body with no columns.
+    pub fn norm_pocket(&self, x: i64) -> Result<i64, GeologyError> {
         x.checked_rem_euclid(self.columns)
             .ok_or(GeologyError::OffLattice)
     }
@@ -625,7 +629,11 @@ pub(crate) fn draw(
     message.extend_from_slice(&x.to_le_bytes());
     message.extend_from_slice(&y.to_le_bytes());
     message.push(family.code());
-    let bytes = mac.draw(&message);
+    words_of(mac.draw(&message))
+}
+
+/// One HMAC as four little-endian `u64`s.
+pub(crate) fn words_of(bytes: [u8; 32]) -> [u64; 4] {
     let mut out = [0_u64; 4];
     // `as_chunks` (clippy's form of `chunks_exact(8)`): four whole 8-byte words, no indexing.
     let (words, _) = bytes.as_chunks::<8>();

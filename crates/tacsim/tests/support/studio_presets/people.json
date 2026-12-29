@@ -307,6 +307,28 @@
           ]
         },
         {
+          "id": "tacsim.quests.ahuna_minerals",
+          "repo_path": "quests/ahuna_minerals.json",
+          "adds": [
+            {
+              "at": "/entries/quest.dov_smelling_salt/def/title",
+              "value": "An empty jar again"
+            },
+            {
+              "at": "/entries/quest.dov_smelling_salt/def/checkpoints/0/title",
+              "value": "Sell 5 cases of smelling salt on Ceres again"
+            },
+            {
+              "at": "/entries/quest.ma_bone_phosphate/def/title",
+              "value": "Beans under a lamp again"
+            },
+            {
+              "at": "/entries/quest.ma_bone_phosphate/def/checkpoints/0/title",
+              "value": "Sell 3 cases of bone phosphate on Ceres again"
+            }
+          ]
+        },
+        {
           "id": "tacsim.quests.first_steps",
           "repo_path": "quests/first_steps.json",
           "adds": [

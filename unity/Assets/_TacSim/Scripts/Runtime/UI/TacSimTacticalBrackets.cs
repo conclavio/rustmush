@@ -1135,8 +1135,8 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    Color col = bc.IsRich ? new Color(0.24f, 1.0f, 0.58f, 0.94f) : new Color(0.95f, 0.78f, 0.28f, 0.88f);
-                    ConfigureBracket(_pool[used], pos, 46f, col, bc.IsRich ? "RICH ORE" : "ORE VEIN", $"{distM:0} m", string.Empty, false, false, interactive: false);
+                    Color col = bc.Echo?.Color ?? (bc.IsRich ? new Color(0.24f, 1.0f, 0.58f, 0.94f) : new Color(0.95f, 0.78f, 0.28f, 0.88f));
+                    ConfigureBracket(_pool[used], pos, 46f, col, bc.Echo != null ? $"{bc.Echo.Word} ECHO".ToUpperInvariant() : bc.IsRich ? "RICH ORE" : "ORE VEIN", $"{distM:0} m", string.Empty, false, false, interactive: false);
                 }
                 used++;
             }

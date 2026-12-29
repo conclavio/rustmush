@@ -2543,12 +2543,15 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
 - **Times.** An open quote's `expires_at` does not say its clock. It is UTC.
 - **Lists.** They are plain arrays, and `listings` comes in pages. Send `next_after` back as the
   parameter `after` for the next one.
+- **Pages.** A page has the next 20 rows of the port. The rows of a shop with a list of its own, the
+  minerals and finds of Ceres, come beside those, so a page can be longer. `next_after` is right for both.
 - **Shops.** `shops` comes with `listings`: the shops of the port where the player stands, in the order to
   show them, and `[]` aboard, on a pad and away from every port. A shop is a view over the goods of the
   port. `shop` of a row is the `id` of the one that deals in its good, whoever posted the row, and null when
   none does. A shop has its `name`, `keeper_id` and `keeper_name`, its `rooms` (`room_id`, `room_entry`, the
   entry of the station's pack, and `room_name`), the keeper's first, and `is_here`, whether the player
-  stands in one of them. The keeper is null while this world does not have that person. **No shop refuses a
+  stands in one of them. `own_list` marks a shop whose list stands apart, as in `+market/list`: a window on
+  the whole port shows of its bids only those for goods in the player's hold, and one line for the others. The keeper is null while this world does not have that person. **No shop refuses a
   trade:** every row can be traded from any room of the port, so `is_here` is for the look of a window and
   not for a button. An answer without `shops` is from an older server, which has none. The shops of every port
   are also in the clients' reference data, under `ports.<venue>.shops`, with the goods of each.
@@ -2567,6 +2570,13 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
   what lies there free to sell (a port's own bid takes no worn part). Aboard the ship it is null, because
   nobody trades from there. How much a buyer can still pay for can change without a hint, and so can
   the law, and which parts are held for another sale.
+- **The sale of a hold row.** `can_sell` of `bid_here` is the gate of `+market/sell <listing>=all`, and
+  `sell_blocked_text` says why it is closed. `sell_waits` is true when it opens by itself: the player has
+  as many sales open as are taken at once, 12 with one buyer and 16 in all, and those settle in a minute or two. That
+  comes without a hint, so a client that waits asks for `ship` again. `handing_over_qty` of the row is how
+  much of its `qty` is sold and has not left the hold yet, 0 most of the time. The next sweep of the
+  market, within about a minute, asks again for goods that did not leave. So a sale is taken when `qty` less
+  `handing_over_qty` is smaller than before it, and nobody has to sell those goods again.
 - **`stays_aboard`** in `stowage` is why the cargo cannot go into a locker, in the words that `@inv/move` refuses it
   with, and null when it can. `charter_locked` is true with it.
 - **`ship`** is the ship that the player is aboard, whoever's she is, and then the one they act from. Her

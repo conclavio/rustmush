@@ -2006,6 +2006,8 @@ pub struct TacsimConfig {
     /// **Doc 23 cut S.1** — the part of `[tacsim.surface]` the game reads: the black box's
     /// line cap. **Live.**
     pub surface: SurfaceConfig,
+    /// `[tacsim.surface].trial_site` and `trial_table`: the lode test. `None` is off. **Live.**
+    pub lode: Option<crate::surface::lode::LodeTrial>,
     /// **Doc 17h cut M8f** — `[tacsim.procurement]`: a procurement policy's defaults.
     /// **Live** (`crate::procurement`).
     pub procurement: ProcurementConfig,

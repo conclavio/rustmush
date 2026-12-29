@@ -1281,11 +1281,16 @@ fn ic11_the_verbs_edit_the_plan() {
                 // Doc 20 cut SM.3a: goods v3's four ores; doc 36 cut GC.7: goods v4's four
                 // munitions; doc 48 unit PL.3: goods v9's three space munitions; doc 48 unit
                 // PL.2b: goods v10's relay blank closes the list; doc 53 unit CL.13b: goods v11's
-                // decoy canister.
+                // decoy canister; the lode test: goods v12's minerals and finds.
                 "metals, volatiles, structural_alloys, industrial_parts, propellant, provisions, \
                  instrument_boards, carbon_feedstock, metal_ore, ice_ore, carbon_ore, \
                  strategic_ore, ammo_ap_30, ammo_ball_762, ammo_he_105, ammo_missile, torpedo, \
-                 spinal_round, pd_box, decoy_canister, relay_blank",
+                 spinal_round, pd_box, decoy_canister, relay_blank, rust_cake_ore, star_iron_ore, penny_copper_ore, cobalt_bloom_ore, \
+                 sky_silver_ore, magnet_sand_ore, wire_gold_ore, iridium_shot_ore, \
+                 soda_streak_ore, smelling_salt_ore, bluewater_ice_ore, lithium_rime_ore, \
+                 ice_opal_ore, boot_clay_ore, lamp_shale_ore, amber_tar_ore, bone_phosphate_ore, \
+                 black_diamond_ore, survey_rover, sealed_crate, flight_recorder, \
+                 star_window",
             ),
         ),
         (
@@ -2533,18 +2538,17 @@ fn ic11_a_lapsed_charter_holds_and_stages_nothing() {
         .contract;
     let _ = run(&mut rig.tw, GOD, &format!("@contract/cancel #{}", lease.0));
     assert_eq!(tacsim::port::live_charter(rig.tw.world(), pilot), None);
-    let mut market_legs = 0;
     for _ in 0..20 {
-        let (_, queued) = fire(&mut rig);
-        market_legs += queued
-            .iter()
-            .filter(|s| s.action.key().owner.as_str() == "market")
-            .count();
+        let (_, mut queued) = fire(&mut rig);
+        // The market's own sweep asks for the goods, which are still the pilot's. It is lost too.
+        queued.retain(|s| s.action.key().owner.as_str() != "market");
         land_quietly(&mut rig, &queued);
     }
+    let restaged = orders(&rig.tw, hull).inflight.map(|i| i.restaged);
     assert_eq!(
-        market_legs, 0,
-        "nothing re-staged while the charter is ended"
+        restaged,
+        Some(0),
+        "the plan re-stages nothing while the charter is ended"
     );
     let waits = HELD_LINE.replace("{n}", "1").replace(
         "{reason}",
@@ -2579,13 +2583,9 @@ fn ic11_a_lapsed_charter_holds_and_stages_nothing() {
             break;
         }
         sweep(&mut rig.tw, 900);
-        let queued = drain(&mut rig.tw);
-        assert!(
-            queued
-                .iter()
-                .all(|s| s.action.key().owner.as_str() != "market"),
-            "nothing staged during the sweeps"
-        );
+        let _lost = drain(&mut rig.tw);
+        let restaged = orders(&rig.tw, hull).inflight.map(|i| i.restaged);
+        assert!(restaged.is_none_or(|n| n == 0), "the plan stages nothing");
     }
     assert!(
         state_of(&rig.tw, contract).is_some_and(|s| s.is_terminal()),
@@ -2660,12 +2660,11 @@ fn ic11_a_false_second_miss_heals_itself() {
     assert_eq!(doc.order(1).map(|o| o.state), Some(OrderState::Inflight));
     assert_eq!(doc.inflight.as_ref().map(|i| i.restaged), Some(2));
     // L6's cadence, exactly: the stage, the re-stage at the first deadline and the one
-    // at the second — never a re-stage per fire.
-    assert_eq!(
-        legs.len(),
-        3,
-        "staged, then re-staged at each of the two deadlines"
-    );
+    // at the second — never a re-stage per fire. The market's own sweep asks besides, once a
+    // minute at the most.
+    let minutes = rig.tw.world().now().saturating_sub(staged_utc) / 60;
+    let most = 3 + usize::try_from(minutes).expect("a while") + 1;
+    assert!((4..=most).contains(&legs.len()), "{} of {most}", legs.len());
     assert!(
         doc.hold.as_ref().is_some_and(|h| h.since
             >= staged_utc

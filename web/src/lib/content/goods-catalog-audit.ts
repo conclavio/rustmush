@@ -47,6 +47,9 @@ function asRecord(val: unknown): Record<string, unknown> {
     : {};
 }
 
+/** A good counted in cases, or a find: a core or a drill brings up a few of them, and nobody mills them or fills a hold. */
+const isCasesOrFind = (good: Record<string, unknown>): boolean => good["ledger_unit"] === "case" || good["is_find"] === true;
+
 /**
  * Audit every row of `market/goods.json` for pricing integrity, physical mass/volume
  * density bounds, stowage distribution, and full Dray hold credit valuation.
@@ -154,6 +157,7 @@ export function auditGoodsCatalog(doc: JsonValue | null): GoodsCatalogAuditRepor
       : Math.round(stow.drayMaxUnits * Math.max(0, referenceMajor));
     if (
       !isHullKit &&
+      !isCasesOrFind(g) &&
       (stowage === "stow.bulk" || stowage === "stow.ore") &&
       goodClass === "trade" &&
       drayHoldValueCr > 250_000
@@ -730,7 +734,7 @@ export function analyzeGoodsValueChain(doc: JsonValue | null): GoodsValueChainRe
     if (goodClass === "kit" || stowage === "stow.kit") continue;
     const isMunitions =
       family === "munitions" || (g.munitions !== undefined && g.munitions !== null);
-    if (isMunitions) continue;
+    if (isMunitions || isCasesOrFind(g)) continue;
 
     const measures = asRecord(g.measures);
     const massKg = typeof measures["si.mass_kg"] === "number" ? measures["si.mass_kg"] : 0;

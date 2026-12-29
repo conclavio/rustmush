@@ -31,7 +31,7 @@
 //! `unwrap`, `expect` or panicking index anywhere in the file, and a delivery that
 //! cannot run pages the economy's own level-2 ladder rather than parking on staff.
 
-use mush_core::Ctx;
+use mush_core::{Ctx, ObjId};
 use mush_economy::{ContractState, EconomyStore};
 
 use crate::ids::{ListingId, QuoteId};
@@ -91,12 +91,81 @@ pub const MAX_LOT_RECONCILED_PER_FIRE: usize = 32;
 /// backstop.
 pub const MAX_DRAWS_MIRRORED_PER_FIRE: usize = 64;
 
-/// The `Coarse` sweep tick — **three arms on one existing tick**, never a second tick.
+/// The most sellers one sweep fire asks for a hand-over again. Each ask takes a place in the engine's
+/// queue of 64 submissions, which players need too.
+pub const MAX_HAND_OVERS_ASKED_PER_FIRE: usize = 16;
+
+/// How long a sale's first hand-over has to land before a sweep asks for it again, in real seconds.
+const HAND_OVER_GRACE_SECS: i64 = 5;
+
+/// The `Coarse` sweep tick — **four arms on one existing tick**, never a second tick.
 pub(crate) fn sweep_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core::SceneId>) {
     fold_healed_sales(ctx);
     sweep(ctx, MAX_SWEPT_PER_FIRE);
     reconcile_lot_holds(ctx, MAX_LOT_RECONCILED_PER_FIRE);
     reconcile_draws(ctx, MAX_DRAWS_MIRRORED_PER_FIRE);
+    ask_for_hand_overs(ctx, MAX_HAND_OVERS_ASKED_PER_FIRE);
+}
+
+/// **Ask again for the goods of a sale into a bid that did not leave.** A sale stages its hand-over
+/// once, and a restart or a full queue loses it: the money then stayed in escrow, the goods in the hold
+/// and the ship at her berth until the seller typed `+market/accept`.
+///
+/// It is that command, given for the seller (`trade::restage_deliver`): the same request under the
+/// same key, so goods that have left never leave twice. It is not asked for when it would be refused
+/// (`trade::can_hand_over`), because the seller would hear that every minute. One actor has one
+/// submission in the engine at a time, so a seller with something under way waits for the next fire,
+/// and one with several such sales has one of them asked for each fire, in turn.
+fn ask_for_hand_overs(ctx: &mut Ctx<'_>, budget: usize) {
+    let now = ctx.w.now();
+    let waiting: Vec<(ObjId, QuoteId)> = ctx
+        .w
+        .module_state::<MarketStore>()
+        .into_iter()
+        .flat_map(|s| s.quotes.values())
+        .filter_map(|q| {
+            let mush_org::PrincipalId::Object(seller) = q.seller else {
+                return None;
+            };
+            let accepted_at = q.lot.as_ref()?.accepted_at;
+            (now.saturating_sub(accepted_at) >= HAND_OVER_GRACE_SECS
+                && crate::trade::can_hand_over(ctx, seller, q))
+            .then_some((seller, q.id))
+        })
+        .collect();
+    let mut sellers = std::collections::BTreeMap::<ObjId, Vec<QuoteId>>::new();
+    for (seller, quote) in waiting {
+        sellers.entry(seller).or_default().push(quote);
+    }
+    // Whose turn it is goes by the clock, so nothing has to be kept between two fires.
+    let period = i64::try_from(crate::module::SWEEP_PERIOD_SECS).unwrap_or(i64::MAX);
+    let fire = usize::try_from(now.checked_div(period).unwrap_or(0)).unwrap_or(0);
+    let first = fire
+        .wrapping_mul(budget)
+        .checked_rem(sellers.len())
+        .unwrap_or(0);
+    let in_turn = sellers.iter().cycle().skip(first).take(sellers.len());
+    for (seller, quotes) in in_turn.take(budget) {
+        if ctx.authoritative_queue_full() {
+            return;
+        }
+        let turn = fire.checked_rem(quotes.len()).unwrap_or(0);
+        let Some(quote) = quotes.get(turn) else {
+            continue;
+        };
+        if ctx.authoritative_pending(*seller) {
+            continue;
+        }
+        let sweeper = std::mem::replace(&mut ctx.actor, *seller);
+        let asked = crate::trade::restage_deliver(ctx, *quote);
+        ctx.actor = sweeper;
+        tracing::info!(
+            quote = quote.0,
+            seller = seller.0,
+            asked = matches!(asked, Ok(Some(_))),
+            "market: a sale's goods had not left; the sweep asked for the hand-over again"
+        );
+    }
 }
 
 /// ---- doc 18 cut IC14 row 9: a boot-healed settlement folds once ----

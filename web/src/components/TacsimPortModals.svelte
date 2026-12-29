@@ -226,7 +226,7 @@
   } from "$lib/tacsim/economy";
   import { amount, type BidHere, buyBlock, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
   import { holdSoldHere, purchaseUnrecorded, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
-  import { questShop, shopOfRoom, shopPlace, shopsKeptBy, shopTitle, stapleAsk } from "$lib/tacsim/shops";
+  import { foldLine, isFolded, questShop, shopOfRoom, shopPlace, shopsKeptBy, shopTitle, stapleAsk } from "$lib/tacsim/shops";
   import {
     buildSimAiClassCommand,
     buildSimMindProfileCommand,
@@ -249,6 +249,8 @@
     computeDockedTurnaroundPlan,
     computeMaxFitQuantity,
     evaluateExchangeHoldLiquidation,
+    isFindOffer,
+    isPartGood,
     computeRouteSupplyTopUps,
     computeSellableCargoOffers,
     type BulletinCommoditySpreadRow,
@@ -768,7 +770,7 @@
   const shops = $derived(app.tacsim.trade.shops ?? []);
   const openShop = $derived(app.tacsim.activeModal === "trade" ? (shops.find((shop) => shop.id === shopId) ?? null) : null);
   const lastShop = $derived(shops.find((shop) => shop.id === lastShopId) ?? null);
-  const inShop = (row: PortListingRow): boolean => openShop === null || row.shop === openShop.id;
+  const inShop = (row: PortListingRow): boolean => (openShop === null ? !isFolded(row, shops, aboardSlugs) : row.shop === openShop.id);
   /** Behind a row of the whole port: its shop and where that is. */
   function placeOf(row: PortListingRow): string {
     const shop = openShop ? undefined : shops.find(({ id }) => id === row.shop);
@@ -2085,14 +2087,19 @@
   // (suppressed while Step 2 Refit hold-clearing banner is active to avoid duplicate sell prompts).
   const sellableCargoOffers = $derived.by(() => {
     if (!holdSellsHere || refitClearActions.length > 0) return [];
-    return computeSellableCargoOffers(trade.bids, st);
+    // The bid that the server names may be on a page of the board that is not read.
+    const named = st.cargoLines.flatMap((line) => (line.bidHere ? [bidRowOf(line, line.bidHere)] : []));
+    return computeSellableCargoOffers([...trade.bids, ...named], st);
   });
+  /** The best two lots, and then every find, for Sell All leaves those out. */
+  const stripOffers = $derived([...sellableCargoOffers.filter((offer) => !isFindOffer(offer)).slice(0, 2), ...sellableCargoOffers.filter(isFindOffer)]);
   const holdLiquidation = $derived.by(() =>
     evaluateExchangeHoldLiquidation(sellableCargoOffers, trade, st),
   );
+  // The server says whether `=all` can go out, and it sells as much as the buyer can pay for by then.
   const sellAllHoldCmds = $derived(
-    (holdLiquidation?.offers ?? []).map((offer) =>
-      formatOneClickSellCommand(offer.bid.listingId, offer.sellQty, offer.sellAll),
+    (holdLiquidation?.offers ?? []).map(({ bid, sellQty }) =>
+      formatOneClickSellCommand(bid.listingId, sellQty, !isPartGood(bid.goodId)),
     ),
   );
   const sellAllHoldNames = $derived(
@@ -2103,7 +2110,10 @@
   function handleSellAllHoldClick(): void {
     if (!holdLiquidation || holdLiquidation.totalLotCount < 2 || portAshoreBlocked) return;
     if (!twice.press(sellAllHoldCmds, sellAllHoldNames)) return;
-    dispatchPacedBatch(sellAllHoldCmds);
+    const { offers } = holdLiquidation;
+    const goods = offers.map(({ bid }) => ({ good: canonicalCargoGoodSlug(bid.goodId), label: bid.itemName }));
+    const sales = new Map(goods.map((sale, i) => [sellAllHoldCmds[i]!, sale]));
+    app.tacsim.startBatch(sellAllHoldCmds, sendCmd, undefined, sales);
   }
   const aboardSlugs = $derived(new Set(st.cargoLines.filter((line) => line.qty > 0).map((line) => normalizeGoodSlug(line.good))));
   /** The quest's row first, then the bids for what lies in the hold. */
@@ -2133,6 +2143,15 @@
     : `${openShop.name} ${does} nothing here now.`;
   const filteredAsks = $derived(orderedAsks.filter((r) => passesFilter(r, st, false)));
   const filteredBids = $derived(orderedBids.filter((r) => passesFilter(r, sellStock, true)));
+  /** In place of the bids that the whole port does not list: their shops, each with the line for it. */
+  const foldedShops = $derived.by(() => {
+    if (openShop) return [];
+    const folded = trade.bids.filter((row) => isFolded(row, shops, aboardSlugs) && passesFilter(row, sellStock, true));
+    return shops
+      .map((shop) => ({ shop, count: folded.filter((row) => row.shop === shop.id).length }))
+      .filter(({ count }) => count > 0)
+      .map(({ shop, count }) => ({ shop, line: foldLine(shop, count, filteredBids.some((row) => row.shop === shop.id), trade.hasMore) }));
+  });
   /** What the filter hides, in words, or null. */
   const hiddenByFilter = $derived.by((): string | null => {
     const asks = orderedAsks.length - filteredAsks.length;
@@ -3471,15 +3490,15 @@
             </div>
           {/if}
 
-          {#if sellableCargoOffers.length > 0}
+          {#if stripOffers.length > 0}
             <div class="quest-banner sell-payday" role="status" aria-label="sell cargo payday">
               <div class="qb-text">
                 <span class="qtag">[SELL CARGO]</span>
                 <strong>
-                  {amount(sellableCargoOffers[0]!.sellQty, sellableCargoOffers[0]!.unit)} {sellableCargoOffers[0]!.bid.itemName} → {sellableCargoOffers[0]!.bid.vendorName}
+                  {amount(stripOffers[0]!.sellQty, stripOffers[0]!.unit)} {stripOffers[0]!.bid.itemName} → {stripOffers[0]!.bid.vendorName}
                 </strong>
                 <span class="muted">
-                  +{(sellableCargoOffers[0]!.grossMinor / 100).toFixed(2)}cr ({sellableCargoOffers[0]!.bid.unitPriceText}){#if !sellableCargoOffers[0]!.sellAll}{" "}· {sellableCargoOffers[0]!.sellQty} of {amount(sellableCargoOffers[0]!.heldQty, sellableCargoOffers[0]!.unit)} aboard{/if}
+                  +{(stripOffers[0]!.grossMinor / 100).toFixed(2)}cr ({stripOffers[0]!.bid.unitPriceText}){#if !stripOffers[0]!.sellAll}{" "}· {stripOffers[0]!.sellQty} of {amount(stripOffers[0]!.heldQty, stripOffers[0]!.unit)} aboard{/if}
                 </span>
                 {#if holdLiquidation?.hasCostBasis}
                   <span
@@ -3535,7 +3554,7 @@
                     {/if}
                   </button>
                 {/if}
-                {#each sellableCargoOffers.slice(0, 2) as offer (offer.bid.listingId)}
+                {#each stripOffers as offer (offer.bid.listingId)}
                   <button
                     type="button"
                     class="qbtn-gold"
@@ -4679,7 +4698,9 @@
                 {#if activeSellFromVaultId}
                   <p class="muted">{HOUSE_NEEDS_HOLD_HINT}. A player's own bid takes them from the locker.</p>
                 {/if}
-                {#if filteredBids.length === 0}
+                {#if filteredBids.length === 0 && foldedShops.length > 0}
+                  <!-- The lines behind the list stand for the bids. -->
+                {:else if filteredBids.length === 0}
                   {#if hasExchangeFilterActive && orderedBids.length > 0}
                     <p class="muted">No standing bids match current filter.</p>
                   {:else}
@@ -4798,6 +4819,12 @@
                     {/each}
                   </div>
                 {/if}
+                {#each foldedShops as { shop, line } (shop.id)}
+                  <p class="act-row" role="note" aria-label={`bids of ${shop.name}`}>
+                    {line}
+                    <button type="button" class="ghost sm" onclick={() => setShop(shop.id)}>Open {shop.name}</button>
+                  </p>
+                {/each}
               </section>
             </div>
 

@@ -29,6 +29,7 @@ mod progress;
 mod tour;
 
 pub use milestones::{QuestMilestone, QuestMilestoneKind, QuestMilestoneTracker};
+pub(super) use progress::reference;
 pub use progress::{StepProgress, WorksFacts};
 
 /// Panel feed id carrying structured quest state.

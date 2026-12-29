@@ -19,6 +19,12 @@ const CHANDLERY = "room.c08_chandlery";
 const DOCKMASTER = "room.c14_dockmaster";
 const KEEPERS = { metals: "#327", ice: "#326", stores: "#317", arms: "#330" };
 
+/** In the hold, with the bid of the port that the server names for them. */
+const FITTINGS = {
+  good: "industrial_parts", label: "yard fittings, crated", qty: 3,
+  bid_here: { listing: 18, qty: 3, unit_price_minor: 60_000, price_text: "600.00cr", can_sell: true },
+};
+
 let server: RecordedServer;
 beforeEach(() => {
   vi.useFakeTimers();
@@ -88,6 +94,40 @@ it("shows the rows of the open shop alone, and in the whole port where each row 
   expect(text()).not.toContain("· Ship's stores, Co-op Chandlery");
 });
 
+it("has one line in the whole port for the minerals that are not aboard, and its button opens their shop", async () => {
+  const [sample] = frame()["listings"] as Json[];
+  const bid = (id: number, good: string, shop: string) => ({ ...sample, id, side: "bid", good, good_label: good, shop });
+  frame()["listings"] = [
+    bid(9, "metal_ore", "metals"),
+    bid(8, "rust_cake_ore", "assay"),
+    bid(7, "star_iron_ore", "assay"),
+    bid(6, "smelling_salt_ore", "assay"),
+  ];
+  frame()["next_after"] = null;
+  const line = () => screen.queryByLabelText("bids of Minerals and finds")?.textContent!.replace(/\s+/g, " ").trim();
+  await open(EXCHANGE, null);
+  expect(rows().bids).toEqual(["metal_ore"]);
+  expect(line()).toBe("Minerals and finds: 3 bids at the Registry & Co-op Desk Open Minerals and finds");
+  // What the filter hides of the rest is not counted, and no filter says that the folded bids are hidden.
+  await press("In Hold");
+  expect(line()).toBeUndefined();
+  expect(text()).toContain("1 bid to sell to is hidden.");
+  await press("All");
+  await press("Open Minerals and finds");
+  expect(title()).toBe("MINERALS AND FINDS (MATTHIAS KALU)");
+  expect(rows().bids).toEqual(["rust_cake_ore", "star_iron_ore", "smelling_salt_ore"]);
+  expect(line()).toBeUndefined();
+
+  const [item] = ((frame()["ship"] as Json)["stowage"] as Json)["items"] as Json[];
+  Object.assign(item!, { good: "smelling_salt_ore", label: "smelling salt", unit: "case", qty: 5 });
+  server.change("port.trade/ship");
+  await pass();
+  expect(rows().bids).toEqual(["smelling_salt_ore", "rust_cake_ore", "star_iron_ore"]);
+  await press("Whole Port");
+  expect(rows().bids).toEqual(["smelling_salt_ore", "metal_ore"]);
+  expect(line()).toContain("Minerals and finds: 2 more bids at the Registry & Co-op Desk");
+});
+
 it("opens on the shop of the quest's good, else on the one whose room this is, else on the whole port", async () => {
   const opened = async (room: string) => {
     server.app.tacsim.closeModal();
@@ -127,7 +167,7 @@ it("names the shop of the quest's good, and opens it at once", async () => {
 it("keeps the strip that sells the hold in every shop", async () => {
   const stowage = (frame()["ship"] as Json)["stowage"] as Json;
   const [item] = stowage["items"] as Json[];
-  Object.assign(item!, { good: "industrial_parts", label: "yard fittings, crated", qty: 3 });
+  Object.assign(item!, { ...FITTINGS });
   await open(DOCKMASTER, "arms");
   const strip = within(screen.getByLabelText("sell cargo payday"));
   expect(strip.getByRole("button", { name: /^Sell 3/ })).toBeTruthy();
@@ -160,7 +200,7 @@ it("shows the whole port to a player on an older server", async () => {
 it("offers in the talk window only what the keeper's own shop trades", async () => {
   // Rows of the second page: the ores that Margit buys.
   const [metals] = ((frame()["ship"] as Json)["stowage"] as Json)["items"] as Json[];
-  Object.assign(metals!, { good: "industrial_parts", label: "yard fittings, crated", qty: 3 });
+  Object.assign(metals!, { ...FITTINGS });
   const talk = async (shop: keyof typeof KEEPERS) => {
     server.app.tacsim.closeModal();
     await tick();

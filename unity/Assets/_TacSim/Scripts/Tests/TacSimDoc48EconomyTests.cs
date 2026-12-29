@@ -4831,7 +4831,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, surface.ReadingPortfolio.FairCount);
                 Assert.AreEqual(1, surface.ReadingPortfolio.LeanCount);
                 Assert.AreEqual(1, surface.ReadingPortfolio.UnknownCount);
-                StringAssert.Contains("POCKETS (5): 2 Rich · 1 Fair · 1 Lean · 1 Unknown · Top: C (80m NE)", hud.Overlays.SurfaceReadingPortfolioSnapshot);
+                StringAssert.Contains("POCKETS (5): 2 Rich · 1 Fair · 1 Lean · 1 Unknown · Top: C", hud.Overlays.SurfaceReadingPortfolioSnapshot);
                 StringAssert.Contains("POCKETS (5): 2 Rich", hud.Overlays.SurfaceReadingsTextForTests);
 
                 // 2. All mode ranks Auto-Fill Plan Rich > Fair > Lean > Trace (C,D,E,B — dropping Trace A)

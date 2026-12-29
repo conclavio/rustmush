@@ -178,6 +178,59 @@ fn no_key_trades_a_row_that_the_open_shop_does_not_show() {
     }
 }
 
+/// **The whole port stays short**: of the shop whose list stands apart it has the bids for what lies in the hold, and one
+/// row for the others, which opens the shop. There every bid stands, those for the hold first.
+#[test]
+fn the_bids_of_a_list_apart_are_one_row_of_the_whole_port() {
+    let mut frame = frame(&[
+        row(9, "bid", "metal_ore", Some("metals")),
+        row(8, "bid", "rust_cake_ore", Some("assay")),
+        row(7, "bid", "star_iron_ore", Some("assay")),
+        row(6, "bid", "smelling_salt_ore", Some("assay")),
+        row(5, "bid", "ice_ore", Some("ice")),
+    ]);
+    let hold = |frame: &mut Value, good: &str| {
+        frame["ship"]["stowage"]["items"][0]["good"] = good.into();
+    };
+    hold(&mut frame, "metals");
+    let mut st = at(EXCHANGE, &frame);
+    open(&mut st);
+    let _ = press(&mut st, Key::Right);
+    assert_eq!(ids(&st).1, [9, 5]);
+    let line = "Minerals and finds: 3 bids at the Registry & Co-op Desk  (Enter: open)";
+    says(&st, &["[1/2]", line]);
+    // Neither key of the row sells anything.
+    for key in [Key::Enter, Key::Char('o')] {
+        for _ in 0..4 {
+            let _ = press(&mut st, Key::Down);
+        }
+        says(&st, &[&format!("> {line}"), "(o: Minerals and finds)"]);
+        assert!(press(&mut st, key).commands.is_empty());
+        assert_eq!(st.shop.as_deref(), Some("assay"));
+        assert_eq!(ids(&st).1, [8, 7, 6]);
+        assert!(!drawn(&st).contains("3 bids at"));
+        st.set_shop(None);
+    }
+
+    hold(&mut frame, "smelling_salt_ore");
+    let _ = st.observe_port_trade(&frame, Instant::now());
+    assert_eq!(ids(&st).1, [6, 9, 5]);
+    says(
+        &st,
+        &[
+            "/3]",
+            "Minerals and finds: 2 more bids at the Registry & Co-op Desk",
+        ],
+    );
+    st.set_shop(Some("assay".into()));
+    assert_eq!(ids(&st).1, [6, 8, 7], "what is aboard stands first");
+
+    // Without a ship there is no hold, and nothing of it stays on the board.
+    st.set_shop(None);
+    st.reset_stowage();
+    assert_eq!(ids(&st).1, [9, 5]);
+}
+
 #[test]
 fn a_general_opener_goes_by_the_quest_and_then_by_the_room() {
     let shop = |room: &str, needs: Vec<QuestTradeNeed>| {
@@ -375,7 +428,7 @@ fn every_shop_of_every_port_opens_on_a_row() {
             opened += 1;
         }
     }
-    assert_eq!(opened, 18);
+    assert_eq!(opened, 19);
 }
 
 #[test]
@@ -384,9 +437,9 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
     let plant = "tacsim.part.plant.light_mk1";
     let rows = full["listings"].as_array_mut().expect("rows");
     rows.push(row(12, "bid", plant, Some("arms")));
-    let stowage = &mut full["ship"]["stowage"];
+    let sample = full["ship"]["stowage"]["items"][0].clone();
     let lot = |good: &str, qty: i64, loose: i64, bid: Value| {
-        let mut lot = stowage["items"][0].clone();
+        let mut lot = sample.clone();
         lot["good"] = good.into();
         lot["label"] = good.into();
         lot["qty"] = qty.into();
@@ -402,7 +455,7 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
         lot("ice_ore", 50, 10, bid(7, 99, 3_500)),
         lot("carbon_ore", 8, 0, bid(4, 99, 3_500)),
     ]);
-    stowage["items"] = items;
+    full["ship"]["stowage"]["items"] = items;
     let mut st = at(DOCKMASTER, &full);
     open(&mut st);
     assert_eq!(st.shop.as_deref(), Some("arms"));
@@ -436,6 +489,29 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
     let mut st = at(DOCKMASTER, &full);
     st.open_trade_subtab(2, &[], &mut Vec::new());
     says(&st, &["sell the 3 lots that sell here for 5750.00 cr"]);
+
+    // A find is in no row, count or total of it, and sells by its own row.
+    let find = lot("star_window", 1, 1, bid(13, 1, 250_000));
+    let ore = lot("star_iron_ore", 10, 10, bid(14, 400, 400));
+    full["ship"]["stowage"]["items"] = json!([find, ore]);
+    let mut st = at(DOCKMASTER, &full);
+    st.open_trade_subtab(2, &[], &mut Vec::new());
+    says(
+        &st,
+        &["sell the 1 lot that sells here, but no find, for 40.00 cr"],
+    );
+    full["ship"]["stowage"]["items"]
+        .as_array_mut()
+        .expect("the hold")
+        .pop();
+    let mut st = at(DOCKMASTER, &full);
+    st.open_trade_subtab(2, &[], &mut Vec::new());
+    let _ = press(&mut st, Key::Char('v'));
+    says(
+        &st,
+        &["[SELL] Only a find sells here. Sell it on its own row."],
+    );
+    assert!(!st.hold_sale.is_on());
 
     let mut empty = at(DOCKMASTER, &board());
     empty.open_trade_subtab(2, &[], &mut Vec::new());

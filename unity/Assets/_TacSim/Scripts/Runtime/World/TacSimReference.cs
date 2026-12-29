@@ -80,6 +80,8 @@ namespace TacSim.World
         public static long GoodPrice(string id) => Long("goods", id, "reference_minor");
         public static int GoodMassKg(string id) => Int("goods", id, "mass_kg");
         public static int GoodVolumeL(string id) => Int("goods", id, "volume_l");
+        /// <summary>What a drill stopped on that is no ore: a thing to keep or to sell by itself.</summary>
+        public static bool IsFind(string id) => HasGood(id) && At("goods", id, "is_find").AsBool();
 
         // ── Recipes and hull bills ──
 

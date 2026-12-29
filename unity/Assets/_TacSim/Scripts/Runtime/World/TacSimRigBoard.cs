@@ -117,6 +117,13 @@ namespace TacSim.World
             public bool UnloadsNext;
             /// <summary>What it did last, once that has ended.</summary>
             public string LastAct = string.Empty;
+            /// <summary>What is in its hopper, or null while nobody has said. Only the map says it.</summary>
+            public IReadOnlyList<TacSimHopperRow> Contents;
+            /// <summary>What all of that brings, in credits.</summary>
+            public long HopperWorth;
+            /// <summary>Null when it asks nothing.</summary>
+            public TacSimCoreAsk Ask;
+            public TacSimCoreFind Find;
             /// <summary>The ship that it is of, or empty when nobody has said.</summary>
             internal string Hull = string.Empty;
 
@@ -138,6 +145,13 @@ namespace TacSim.World
         private readonly Dictionary<(string Hull, int Slot), JsonNode> _told = new Dictionary<(string, int), JsonNode>();
         /// <summary>The ship where the player is, or empty ashore.</summary>
         private string _hull = string.Empty;
+
+        /// <summary>A find or a mineral of the best kind came up while the player was there to hear of it. Says which.</summary>
+        public event Action<string> OnTreasure;
+        private readonly HashSet<string> _findsHeard = new HashSet<string>();
+        /// <summary>The rigs of which this session has read what they found, and how much of the best minerals each had.</summary>
+        private readonly HashSet<(string Hull, int Slot)> _heardOf = new HashSet<(string, int)>();
+        private readonly Dictionary<(string Hull, int Slot), IReadOnlyList<TacSimHopperRow>> _hadAboard = new Dictionary<(string, int), IReadOnlyList<TacSimHopperRow>>();
 
         /// <summary>Counts what was read, so that a window sees that there is something new.</summary>
         public int Changes { get; private set; }
@@ -197,6 +211,9 @@ namespace TacSim.World
         public void Clear()
         {
             _told.Clear();
+            _findsHeard.Clear();
+            _heardOf.Clear();
+            _hadAboard.Clear();
             ReadRoom(null);
             Clock.Clear();
         }
@@ -213,19 +230,41 @@ namespace TacSim.World
             {
                 if (!_rigs.TryGetValue(row.Int("slot", 0), out var rig)) continue;
                 rig.UnloadsNext = row.Str("queued", string.Empty).Length > 0;
-                ReadDoing(rig, row);
+                ReadDoing(rig, row, isMap: true);
             }
         }
 
-        private void ReadDoing(Rig of, JsonNode rig)
+        private void ReadDoing(Rig of, JsonNode rig, bool isMap = false)
         {
             var doing = TacSimRigDoing.Read(rig);
             if (of.Told != null && doing?.Kind != of.Told.Kind) of.LastAct = of.Told.Kind;
             of.Told = doing;
             // One that parks still holds the rig, until it has come home and unloaded.
             of.WorksPlan = rig["plan"].Str("state") is "live" or "parking";
+            ReadLode(of, rig, isMap);
             Changes++;
             if (doing?.StartedIc != null) Clock.AtLeast(doing.StartedIc.Value);
+        }
+
+        /// <summary>
+        /// What the drill asks and what came up. What a rig had when the player came in is shown, and is no news.
+        /// </summary>
+        private void ReadLode(Rig of, JsonNode rig, bool isMap)
+        {
+            var key = (_hull, of.Slot);
+            of.Ask = TacSimCoreAsk.Read(rig["ask"]);
+            of.Find = TacSimCoreFind.Read(rig["find"]);
+            bool isNew = of.Find != null && _findsHeard.Add(of.Find.Id);
+            if (!_heardOf.Add(key) && isNew) OnTreasure?.Invoke(of.Find.Title);
+            // A `tv.status` does not say what is in the hopper, and what is known of that stays.
+            if (!isMap) return;
+            of.Contents = TacSimHopperRow.Read(rig["contents"]);
+            of.HopperWorth = rig.Long("hopper_worth_cr", 0);
+            if (of.Contents == null) return;
+            if (_hadAboard.TryGetValue(key, out var had) && of.Find == null)
+                foreach (var row in of.Contents.Where(row => row.IsPrize && row.Quantity > had.Where(was => was.Good == row.Good).Sum(was => was.Quantity)))
+                    OnTreasure?.Invoke(row.Words.ToUpperInvariant());
+            _hadAboard[key] = of.Contents;
         }
 
         private bool IsHere(string hull) => hull.Length == 0 || _hull.Length == 0 || hull == _hull;

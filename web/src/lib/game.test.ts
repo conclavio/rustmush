@@ -2350,6 +2350,21 @@ describe("the quarry (doc 20 cut SM.9)", () => {
     expect(press("scan")).toEqual([[], Array(4).fill("Rig 1: Scanning.")]);
   });
 
+  it("a find that a tv.status brings is told on every screen, and the key to drill takes the next core", () => {
+    const { app, ws } = boot(QUARRY_PANELS);
+    const status = (find: unknown) => ({ rig: { tv: 4711, slot: 1, state: "out", doing: null, find } });
+    ws.deliver(panel(6, "tv.status", "keyframe", status(null)));
+    expect(app.toasts).toEqual([]);
+    const echoes = JSON.parse(readFileSync(resolve(__dirname, "fixtures/site/site_map_echoes.json"), "utf8")) as { site: { rigs: { find: unknown }[] } };
+    ws.deliver(panel(7, "tv.status", "keyframe", status(echoes.site.rigs[0]!.find)));
+    ws.deliver(panel(8, "site.map", "keyframe", echoes));
+    expect(app.toasts.map((t) => t.text)).toEqual(["Rig 1 brought up a find: SEALED CRATE"]);
+    app.act({ kind: "screenKey", key: "q" });
+    const focus = vi.spyOn(app, "focusComposer");
+    app.runBinding("m");
+    expect(focus).toHaveBeenCalledWith("+tv/1 mine metals at=N241:5 go");
+  });
+
   it("a tv.status keyframe re-pulls the site map on the quarry, and nowhere else", () => {
     const { app, ws } = boot(QUARRY_PANELS);
     const status = { schema: { id: "tv.status", shape: "status", version: 1 }, rig: {} };

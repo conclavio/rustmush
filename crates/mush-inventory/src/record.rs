@@ -97,8 +97,9 @@ pub const MAX_RETAINED_MARKERS_PER_ENDPOINT: usize = 32;
 pub const MARKER_RETENTION_SECS: i64 = 86_400;
 /// The ring's hard cap (doc 18 cut IC14, row 1): a ring of this many entries
 /// none of which may yet be evicted refuses the next marker-writing move out
-/// of that endpoint — fail closed, never evict a young marker.
-pub const MAX_MARKER_RING: usize = 128;
+/// of that endpoint — fail closed, never evict a young marker. 512 lets one hold sell twenty kinds
+/// of goods some twenty-five times in a real day.
+pub const MAX_MARKER_RING: usize = 512;
 /// How many aged entries one push may evict (doc 18 cut IC14, row 1), so a
 /// bundle's write set stays small; an aged ring drains over a few moves.
 pub const MAX_RING_EVICTIONS_PER_PUSH: usize = 8;

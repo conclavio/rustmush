@@ -43,7 +43,8 @@ fn sm3b_every_refusal_word_has_a_message() {
     // seven prepare refusals); 63 → 64 at the lead's pre-commit round (item 1:
     // `unload_markers`, the queued unload's start while the hopper's unload log is full).
     // Doc 36 cut GC.8a: 64 → 65 (`bay_held`, a rig under a repair order).
-    assert_eq!(REFUSAL_CODES.len(), 65);
+    // The lode test: 65 → 66 (`hole_changed`).
+    assert_eq!(REFUSAL_CODES.len(), 66);
     assert_eq!(
         Refusal::PlanLive { n: 1, no: 2 }.code(),
         "that rig is working a plan"
@@ -53,27 +54,27 @@ fn sm3b_every_refusal_word_has_a_message() {
             n: 1,
             q: 9,
             fit: 3,
-            ore: "Metal ore".to_owned(),
+            load: "3 t of Metal ore".to_owned(),
         }
         .line(),
-        "9 t do not fit: rig 1 can unload 3 t of Metal ore now — +tv/1 unload 3, or +tv/1 \
+        "9 do not fit: rig 1 can unload 3 t of Metal ore now — +tv/1 unload 3, or +tv/1 \
          unload with no number."
     );
     assert_eq!(
         Refusal::UnloadNoStock {
             n: 1,
             fit: 4,
-            ore: "ice ore".to_owned(),
+            load: "4 cases of amber tar".to_owned(),
         }
         .line(),
-        "Rig 1's hopper holds only 4 t of ice ore: +tv/1 unload 4, or +tv/1 unload with no \
-         number."
+        "Rig 1's hopper holds only 4 cases of amber tar: +tv/1 unload 4, or +tv/1 unload with \
+         no number."
     );
     assert_eq!(
         Refusal::UnloadNoStock {
             n: 1,
             fit: 4,
-            ore: String::new(),
+            load: String::new(),
         }
         .code(),
         "the hopper holds less than that"
@@ -819,6 +820,7 @@ fn f02_a_launch_that_never_left_owes_its_claim_close() {
         hopper: None,
         hold: None,
         epoch: None,
+        core: None,
     };
     let claimed = || {
         let mut record = RigRecord::fresh_unread(ObjId(7));
@@ -1091,5 +1093,52 @@ fn m17_active_world_rigs_prunes_idle_rigs_past_1024_and_done_provider_never_lock
             .and_then(|r| r.get(leased_tv.0.to_string()))
             .is_some(),
         "NPC operator's active leased rig is present in offer"
+    );
+}
+
+/// **The family that a hand cores without a name** at the trial site: a quest's ore, else the hole
+/// that is open, else the odd echo, else the loud one, else the usual order. A family that is worked
+/// out comes last, and a barren one never.
+#[test]
+fn a_bare_core_takes_the_ore_that_the_pilot_would_name() {
+    use crate::surface::geology::PocketRow;
+    use crate::surface::lode::{Echo, Group, Strength};
+    use OreFamily::{CarbonFeedstock, Metals, StrategicElements, Volatiles};
+    let echo = |strength| {
+        Some(Echo {
+            drawn_t: 0,
+            group: Group::Metallic,
+            strength,
+            depth: "deep",
+        })
+    };
+    let truth = PocketRow {
+        classes: [Word::Lean, Word::Rich, Word::Barren, Word::Barren],
+        tonnes: [5, 20, 0, 0],
+    };
+    let chosen = |metals, ice, wanted, drawn: [u32; 2]| {
+        let drawn_of = |family| match family {
+            Metals => drawn[0],
+            Volatiles => drawn[1],
+            CarbonFeedstock | StrategicElements => 0,
+        };
+        let echoes = [echo(metals), echo(ice), None, None];
+        super::commands::core_family(&echoes, wanted, &drawn_of, &truth)
+    };
+    let (faint, strong, odd) = (Strength::Faint, Strength::Strong, Strength::Odd);
+    assert_eq!(chosen(faint, faint, None, [0, 0]), Some(Metals));
+    assert_eq!(chosen(faint, strong, None, [0, 0]), Some(Volatiles));
+    assert_eq!(chosen(odd, strong, None, [0, 0]), Some(Metals));
+    assert_eq!(chosen(odd, faint, None, [0, 2]), Some(Volatiles));
+    assert_eq!(chosen(faint, odd, Some(Metals), [0, 2]), Some(Metals));
+    assert_eq!(
+        chosen(odd, faint, Some(CarbonFeedstock), [0, 0]),
+        Some(Metals)
+    );
+    assert_eq!(chosen(odd, faint, Some(Metals), [5, 0]), Some(Volatiles));
+    let none = [None; 4];
+    assert_eq!(
+        super::commands::core_family(&none, None, &|_| 0, &PocketRow::BARREN),
+        None
     );
 }

@@ -19,6 +19,8 @@ pub const SURVEY_WORK_JSON: &str = include_str!("../../content/quests/survey_wor
 pub const GUIDED_ONBOARDING_PACK: &str = "tacsim.quests.guided_onboarding";
 pub const GUIDED_ONBOARDING_JSON: &str =
     include_str!("../../content/quests/guided_onboarding.json");
+pub const AHUNA_MINERALS_PACK: &str = "tacsim.quests.ahuna_minerals";
+pub const AHUNA_MINERALS_JSON: &str = include_str!("../../content/quests/ahuna_minerals.json");
 
 /// Dependency order: the real traveller exists before a quest refers to her.
 pub fn packs() -> Result<Vec<Pack>, String> {
@@ -38,6 +40,14 @@ pub fn guided_packs() -> Result<Vec<Pack>, String> {
             mush_content::load_pack(json).map_err(|error| format!("guided quest pack: {error}"))
         })
         .collect()
+}
+
+/// The favors that ask for a mineral of the lode test. They are on the shelf and in no boot list: staff
+/// apply them with the trial (`docs/ops.md`), for without it nobody can mine a case.
+pub fn trial_packs() -> Result<Vec<Pack>, String> {
+    mush_content::load_pack(AHUNA_MINERALS_JSON)
+        .map(|pack| vec![pack])
+        .map_err(|error| format!("trial quest pack: {error}"))
 }
 
 #[cfg(test)]
@@ -292,6 +302,84 @@ mod tests {
             checkpoints[0]["objective"],
             serde_json::json!({"kind": "survey_commission"})
         );
+    }
+
+    /// **Nobody is asked for a mineral while the trial is off**: no boot applies the pack that asks. What it
+    /// asks for is sold at the counter that its text names, and lies in the ground that its text names.
+    #[test]
+    fn the_favors_for_minerals_wait_for_the_trial() {
+        let boot = crate::composition::boot_pack_list(true, true).unwrap();
+        assert!(
+            boot.iter()
+                .all(|pack| pack.manifest().id().as_str() != AHUNA_MINERALS_PACK)
+        );
+        let [pack] = trial_packs().unwrap().try_into().unwrap();
+        assert_eq!(pack.entries().len(), 2);
+        let table: serde_json::Value =
+            serde_json::from_str(include_str!("../../content/surface/lode_ahuna.json")).unwrap();
+        for (key, npc, ground, name, cases) in [
+            (
+                "quest.dov_smelling_salt",
+                "npc.akintola",
+                "briny",
+                "five cases",
+                5,
+            ),
+            (
+                "quest.ma_bone_phosphate",
+                "npc.petrossian",
+                "dark",
+                "three cases",
+                3,
+            ),
+        ] {
+            let def = pack
+                .entry(&CanonicalId::new(key).unwrap())
+                .unwrap()
+                .def_value();
+            assert_eq!(def["npc"], npc);
+            assert_eq!(
+                def["prerequisite"]["completed"]["quest"],
+                format!("{GUIDED_ONBOARDING_PACK}/quest.guide_06_surface_mining")
+            );
+            let objective = &def["checkpoints"][0]["objective"];
+            assert_eq!(
+                (
+                    &objective["kind"],
+                    &objective["market"],
+                    &objective["quantity"]
+                ),
+                (&"market_sale".into(), &"ceres".into(), &cases.into())
+            );
+            assert!(
+                table["groups"][ground]
+                    .as_array()
+                    .unwrap()
+                    .contains(&objective["commodity"]),
+                "{key}"
+            );
+            let told = def["introduction"].as_str().unwrap();
+            for words in [
+                ground,
+                name,
+                "Ahuna Flank",
+                "Matthias Kalu",
+                "Registry & Co-op Desk",
+            ] {
+                assert!(told.contains(words), "{key}: {words}: {told}");
+            }
+            let shops =
+                crate::port::shops::ShopTable::load("shops", crate::port::shops::SHOPS_JSON);
+            let shops = shops.unwrap();
+            let good = objective["commodity"].as_str().unwrap();
+            let shop = shops
+                .at("ceres")
+                .iter()
+                .find(|shop| shop.takes(good))
+                .unwrap();
+            let steps = def["checkpoints"][0]["instructions"].as_str().unwrap();
+            assert!(steps.contains(&format!("shop={}", shop.id)) && steps.contains(&shop.name));
+        }
     }
 
     #[test]

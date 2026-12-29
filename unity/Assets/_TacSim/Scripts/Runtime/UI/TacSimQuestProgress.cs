@@ -50,7 +50,7 @@ namespace TacSim.UI
             TacSimReference.RecipesOf("works").Find(recipe => recipe.Id == step.Objective.Recipe);
 
         private static string Goods(long amount, string good) =>
-            $"{amount} {TacSimFeedWords.UnitWord(TacSimReference.HasGood(good) ? TacSimReference.Text("goods", good, "unit") : null)} of {good.Replace('_', ' ')}";
+            $"{TacSimFeedWords.Amount(amount, TacSimReference.HasGood(good) ? TacSimReference.Text("goods", good, "unit") : null)} of {good.Replace('_', ' ')}";
 
         /// <summary>
         /// What to do now for an order at the works: `Order 5 runs of metal ore milling`. <paramref name="orders"/> is what

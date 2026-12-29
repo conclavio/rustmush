@@ -30,6 +30,21 @@
         "rooms": ["dockmaster"],
         "goods": ["ammo_ap_30", "ammo_ball_762", "ammo_he_105", "ammo_missile"],
         "parts": true
+      },
+      {
+        "id": "assay",
+        "name": "Minerals and finds",
+        "keeper": "npc.kalu",
+        "rooms": ["registry"],
+        "goods": [
+          "rust_cake_ore", "star_iron_ore", "penny_copper_ore", "cobalt_bloom_ore",
+          "sky_silver_ore", "magnet_sand_ore", "wire_gold_ore", "iridium_shot_ore",
+          "soda_streak_ore", "smelling_salt_ore", "bluewater_ice_ore", "lithium_rime_ore",
+          "ice_opal_ore", "boot_clay_ore", "lamp_shale_ore", "amber_tar_ore",
+          "bone_phosphate_ore", "black_diamond_ore", "survey_rover", "sealed_crate",
+          "flight_recorder", "star_window"
+        ],
+        "own_list": true
       }
     ],
     "stickney": [
