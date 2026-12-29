@@ -166,6 +166,22 @@ fn a_sale_that_took_only_a_part_is_sold_again() {
     );
 }
 
+/// The board does not show this bid, so the player agreed to one part. The others stay.
+#[test]
+fn no_more_parts_are_sold_than_the_player_agreed_to() {
+    let mut server = sells(&[(PLANT, 4, 999), ICE]);
+    says(
+        &mut server,
+        "[SELL] 1 t of tacsim.part.plant.light_mk1 for ",
+    );
+    assert_eq!(sent(&mut server), ["+market/sell 999=1"]);
+    changes(&mut server, &[(PLANT, 3, 999), ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
+    changes(&mut server, &[(PLANT, 3, 999)]);
+    assert_eq!(sent(&mut server), [""; 0]);
+    says(&mut server, "The sale of the hold is over.");
+}
+
 /// The server may have been busy, so the sale goes out once more. Then the others go on without it.
 #[test]
 fn a_sale_that_does_not_show_does_not_stop_the_rest() {

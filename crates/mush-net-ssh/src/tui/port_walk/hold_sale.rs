@@ -161,6 +161,8 @@ impl PortWalkState {
             let run = &mut self.hold_sale;
             if let Some(Sent { sale, .. }) = run.out.take()
                 && free > 0
+                // A part sells by its number, and the player agreed to no more of them.
+                && sale.command.ends_with("=all")
                 && !run.left.iter().any(|next| next.good == sale.good)
             {
                 run.count += 1;
