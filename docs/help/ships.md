@@ -107,12 +107,14 @@ body has one time.
 `+ship/undock` takes the same words. A clock hour that is more than 12 hours off, as
 one that has just passed and is read as tomorrow's, is asked about once more: the
 answer says how long it is, and the same line with `go` at the end leaves.
-`+ship/plan` ends with a window line when the sky moves: the best departure in the next thirty IC days against today's.
+`+ship/plan` ends with a window line when the sky moves: the best departure in the
+next thirty IC days against today's.
 
 When the tank or the locker is short, `+ship/plan` prints one more line after the
 stores, beginning Arrival:. It names the `fuel=` that fits what is aboard, and
 when she is there on it, or it says how much she needs at least. So a captain with
-no money for fuel can still leave, and is there later. When `+ship/undock` refuses for a short tank or locker, it ends with this line too.
+no money for fuel can still leave, and is there later. When `+ship/undock` refuses
+for a short tank or locker, it ends with this line too.
 
 The plan is for the weight that she leaves with: the fuel and the stores that you
 still have to buy are counted in the time and in the burn. The line of the burn says
