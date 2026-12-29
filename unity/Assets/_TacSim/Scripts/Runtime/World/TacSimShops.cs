@@ -25,6 +25,12 @@ namespace TacSim.World
         /// <summary>Its list stands apart: of its bids the whole port has only those for what lies in the hold.</summary>
         public bool OwnList;
 
+        /// <summary>What opens a desk that is no shop of the server's, such as the one of the room itself. Null for a shop.</summary>
+        public string DeskCommand;
+
+        /// <summary>The button that leads from the keeper to it. Plain text.</summary>
+        public string OpenLabel => (DeskCommand == null || DeskCommand.StartsWith(TacSimShops.Desk, StringComparison.Ordinal) ? "Open shop: " : "Open desk: ") + Name;
+
         /// <summary>`ICE AND FUEL (ROSALIND QURESHI-MBEKI)`. Plain text.</summary>
         public string Title => (string.IsNullOrEmpty(KeeperName) ? Name : $"{Name} ({KeeperName})").ToUpperInvariant();
         /// <summary>`Ice and fuel, Exchange Hall`. Plain text.</summary>
@@ -81,6 +87,9 @@ namespace TacSim.World
         /// <summary>The shop that someone of this name keeps from this room, or null. Of two shops it is the first.</summary>
         public static string CounterOf(string roomEntry, string keeperName) =>
             InRoom(roomEntry).FirstOrDefault(shop => shop["rooms"].AsArray()[0].AsString() == roomEntry && shop.Str("keeper_name", null) == keeperName)?.Str("id", null);
+
+        /// <summary>Who keeps a shop with a counter in this room, by name, or null. The keeper of two rooms is in one of them.</summary>
+        public static string KeeperOf(string roomEntry, string shopId) => InRoom(roomEntry).FirstOrDefault(shop => shop.Str("id", null) == shopId)?.Str("keeper_name", null);
 
         private static string GoodsLine(JsonNode shop)
         {

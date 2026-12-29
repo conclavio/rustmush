@@ -343,19 +343,19 @@ namespace TacSim.Core
                 StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
                 if (Player != null)
                 {
-                    if (Player.FocusedInteractable != null)
-                        Hud?.SetFocusedInteractable(Player.FocusedInteractable);
+                    ShowFocus();
                     if (Player.EffectiveTarget != null)
                         SyncTargetFrameForInteractable(Player.EffectiveTarget);
                 }
                 SyncMinimapQuestObjective();
             };
 
+            Player.HasSomethingForPlayer = HasSomethingForPlayer;
             Player.OnFocusedInteractableChanged += wi =>
             {
                 if (Hud != null)
                 {
-                    Hud.SetFocusedInteractable(wi);
+                    Hud.SetFocusedInteractable(wi, Player.TalkPartner);
                     SyncTargetFrameForInteractable(Player.EffectiveTarget);
                 }
             };
@@ -1072,8 +1072,9 @@ namespace TacSim.Core
             {
                 Hud.QuestJournal.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.QuestJournal.OnRefreshRequested += AskQuests;
-                Hud.QuestJournal.ShopsOfKeeper = Hud.ShopsOfKeeper;
-                Hud.QuestJournal.OnOpenShopRequested += shop => OpenShop(shop);
+                if (StationWorld != null) StationWorld.PersonToSeeIn = Hud.QuestJournal.PersonToSeeIn;
+                Hud.QuestJournal.ShopsOfKeeper = CountersOf;
+                Hud.QuestJournal.OnOpenShopRequested += OpenCounter;
                 Hud.QuestJournal.OnPrefillCommandRequested += cmd => Hud?.PrefillChatInput(cmd);
                 Hud.QuestJournal.OnWayfinderRoomRequested += targetRoom =>
                 {
@@ -1102,8 +1103,7 @@ namespace TacSim.Core
                     SyncQuestDestinationToBridgeHolo();
                     if (Player != null)
                     {
-                        if (Player.FocusedInteractable != null)
-                            Hud?.SetFocusedInteractable(Player.FocusedInteractable);
+                        ShowFocus();
                         if (Player.EffectiveTarget != null)
                             SyncTargetFrameForInteractable(Player.EffectiveTarget);
                     }
@@ -1382,7 +1382,9 @@ namespace TacSim.Core
             float distM = Player != null
                 ? Vector3.Distance(Player.transform.position, wi.transform.position)
                 : 0f;
-            bool inRange = distM <= wi.maxInteractDistance;
+            bool inRange = distM <= wi.maxInteractDistance || TacSimDeskTalk.IsInReach(wi, ThirdPersonPlayerController.EyeAt(Player.transform.position));
+            // At a desk whose person has something for the player, [E] talks to them.
+            bool usesByKey = Player == null || !wi.People.Contains(Player.FocusedInteractable);
             float rangeFrac = Mathf.Clamp01(1f - (distM / 28f));
 
             if (wi.kind == InteractableKind.NpcActor)
@@ -1754,9 +1756,9 @@ namespace TacSim.Core
                 wi.promptTitle ?? "Target",
                 wi.promptSubtitle ?? string.Empty,
                 useBlocked ? 0f : (inRange ? 1.0f : rangeFrac),
-                useBlocked ? blockedReason : (inRange ? $"{distM:0.0}m — PRESS [E]" : $"{distM:0.0}m — WALK CLOSER"),
+                useBlocked ? blockedReason : (inRange ? $"{distM:0.0}m — {(usesByKey ? "PRESS [E]" : "IN REACH")}" : $"{distM:0.0}m — WALK CLOSER"),
                 useBlocked ? new Color(0.84f, 0.24f, 0.22f, 0.95f) : new Color(0.86f, 0.68f, 0.24f, 0.95f),
-                "[E] USE",
+                usesByKey ? "[E] USE" : "USE",
                 () => HandleWorldInteractable(wi),
                 "LOOK",
                 () => ExecutePlayerCommand("look"),
@@ -3568,15 +3570,7 @@ namespace TacSim.Core
 
                 case InteractableKind.NpcActor:
                 {
-                    var qMarker = !string.IsNullOrEmpty(wi.actorId)
-                        ? StationWorld?.GetNpcQuestMarker(wi.actorId)
-                        : null;
-                    bool directQuestDialog = qMarker != null &&
-                        (string.Equals(qMarker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(qMarker.Marker, "available", StringComparison.OrdinalIgnoreCase)) &&
-                        Hud?.QuestJournal != null &&
-                        Hud.QuestJournal.HasQuestForNpc(wi.actorId);
-                    if (directQuestDialog)
+                    if (HasQuestAct(wi.actorId))
                     {
                         Audio?.PlayUiClick();
                         Hud.QuestJournal.OpenNpcQuestDialog(wi.actorId);
@@ -4113,8 +4107,13 @@ namespace TacSim.Core
                     foreach (var shop in shops)
                     {
                         int suggestedQty = shop.Id == questRow?.Shop ? capturedSuggestedQty : 0;
-                        topics.Add(($"Open shop: {shop.Name}", () => OpenShop(shop, suggestedQty)));
+                        topics.Add((shop.OpenLabel, () => OpenShop(shop, suggestedQty)));
                     }
+                }
+                foreach (var counter in CountersOf(wi.actorId))
+                {
+                    // Of an older server the shop has its button above.
+                    if (counter.DeskCommand != null && vendorShopTitle.Length == 0) topics.Add((counter.OpenLabel, () => OpenCounter(counter)));
                 }
 
                 if (name.IndexOf("Ilse", StringComparison.OrdinalIgnoreCase) >= 0)

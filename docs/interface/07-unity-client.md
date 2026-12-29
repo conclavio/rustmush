@@ -72,6 +72,9 @@ first row, and so the one that Enter runs, when no entry holds your words.
 
 A window that is already open still closes on its key, except G while docking.
 
+**At a counter E opens the desk and F talks to who stands behind it** (`TacSimDeskTalk`). When that person has a
+quest for the player, E talks to them, and their window has a button for the desk.
+
 **The keys of the bridge** do the same on all three clients. The table is in [the help on
 space](../help/space.md), under "The keys of the bridge". The file
 `web/src/lib/fixtures/space/bridge_keys.json` holds it for the tests: `TacSimBridgeKeyTests.cs` here,

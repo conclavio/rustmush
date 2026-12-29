@@ -15,7 +15,7 @@ namespace TacSim.World
     /// ExitPortalTriggers, the floodlit Visiting Berth Gallery overlooking docked hulls,
     /// world-space boards, and Ida Faber NPC cast spawners.
     /// </summary>
-    public sealed class StationWorldController : MonoBehaviour
+    public sealed partial class StationWorldController : MonoBehaviour
     {
         public TacSimAssetCatalog Catalog;
         public AtlasNeighborhoodPack Pack { get; private set; }
@@ -674,6 +674,7 @@ namespace TacSim.World
             _viewPlanets.Clear();
             _roomCounters.Clear();
             _counterParts.Clear();
+            _desks.Clear();
             _builtHorizontalDoors.Clear();
             _builtVerticalDoors.Clear();
             _builtStairs.Clear();
@@ -2189,6 +2190,7 @@ namespace TacSim.World
         private void AttachServiceDeskInteractable(GameObject counterGo, string roomId, float atlasX, (string Title, string Subtitle, string Command, string Shop) use)
         {
             var wi = counterGo.AddComponent<WorldInteractable>();
+            _desks.Add((roomId, use.Shop, wi));
             wi.kind = InteractableKind.StationServiceDesk;
             wi.promptTitle = use.Title;
             wi.promptSubtitle = use.Subtitle;
@@ -2720,6 +2722,7 @@ namespace TacSim.World
         public void SyncPeople(MushRoomView rv, string selfActorId, string entry)
         {
             SyncRoomOccupants(rv, selfActorId, entry);
+            LinkPeopleToDesks();
             // The people are new; the marks over them come in a frame of their own.
             ApplyQuestMarkers(_lastQuestMarkers, _step6RigRecoveryBlocked);
         }

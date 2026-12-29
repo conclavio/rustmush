@@ -688,6 +688,21 @@ namespace TacSim.Tests
             Assert.AreEqual(goal.y, At.y, 0.2f);
         }
 
+        [Test]
+        public void TheWalkToAKeeperEndsAtTheFrontOfTheirCounter()
+        {
+            Show("room.c05_registry");
+            _coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{""schema"":1,""available"":[],""completed"":[],""active"":[{""key"":""a/b"",""title"":""A sample"",
+                ""turn_in_id"":""#5"",""turn_in_name"":""Rosalind Qureshi-Mbeki"",""ready_to_finish"":true,""next_room_entry"":""room.c07_exchange"",""checkpoints"":[]}]}")));
+            _coord.DispatchCommandForTests("ui:walk_to room.c07_exchange");
+            Run(60f, () => !Walks && _server == "room.c07_exchange");
+            Assert.AreEqual("room.c07_exchange", _server);
+            var desk = _coord.StationWorld.GetComponentsInChildren<WorldInteractable>().Where(one => one.promptTitle == "Ice and fuel")
+                .OrderBy(one => Vector3.Distance(one.transform.position, At)).First();
+            Assert.Less(Vector2.Distance(new Vector2(At.x, At.z), new Vector2(desk.customTargetRingWorldPos.x, desk.customTargetRingWorldPos.z)), 0.6f);
+            Assert.Less(At.z, desk.transform.position.z, "on the side of the room");
+        }
+
         /// <summary>In the pressure lobby, on the way from the berth gallery to the Exchange, and through the door to arrivals.</summary>
         private void WalkUntilThroughTheSecondDoor()
         {
