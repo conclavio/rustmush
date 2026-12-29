@@ -4409,7 +4409,7 @@
                           <div class="spread-row-sub muted">
                             Buy {sp.buyPortName} @ {Math.floor(sp.buyAskMinor / 100)}cr → Sell {sp.sellPortName} @ {Math.floor(sp.sellBidMinor / 100)}cr
                             {#if sp.holdLoadQty > 0}
-                              {" "}· <strong class="spread-load">Hold {sp.holdLoadQty}t → Est. +{Math.floor(sp.estLoadProfitMinor / 100)}cr</strong>
+                              {" "}· <strong class="spread-load">Hold {sp.holdLoadQty}t → Est. +{Math.floor(sp.estLoadProfitMinor / 100)}cr</strong>{#if sp.estNetLoadProfitMinor === null}{" "}before fuel{/if}
                             {:else}
                               {" "}· Book {sp.bookDepthQty}t
                             {/if}
@@ -6475,7 +6475,7 @@
                             {opp.riskTier.toUpperCase()} RISK · {opp.hazardHint}
                           </span>
                           <span class="muted">
-                            ×{opp.recommendedQty} · <strong>+{formatMinorCreditsCompact(opp.tripProfitMinor)}</strong> ({opp.roiPct}% ROI)
+                            ×{opp.recommendedQty} · <strong>+{formatMinorCreditsCompact(opp.tripProfitMinor)}</strong> over cost, before fuel ({opp.roiPct}% ROI){flightText(opp.destPortId)}
                           </span>
                           {#if opp.inspectCorridorCommand}
                             <button
@@ -9937,7 +9937,7 @@
                     {@const bh = selectedDestBackhaul.bestBackhaul}
                     <span class="sbh-leg">
                       <span class="sbh-badge">Backhaul</span>
-                      Buy <strong>{bh.goodLabel}</strong> @ {Math.floor(bh.buyAskMinor / 100)}cr → <strong>{bh.sellPortName}</strong> @ {Math.floor(bh.sellBidMinor / 100)}cr (+{Math.floor(bh.unitSpreadMinor / 100)}cr/t · +{bh.roiPct}% · Est. +{Math.round(bh.estProfitMinor / 100)}cr for {bh.loadableQty}t)
+                      Buy <strong>{bh.goodLabel}</strong> @ {Math.floor(bh.buyAskMinor / 100)}cr → <strong>{bh.sellPortName}</strong> @ {Math.floor(bh.sellBidMinor / 100)}cr (+{Math.floor(bh.unitSpreadMinor / 100)}cr/t · +{bh.roiPct}% · Est. +{Math.round(bh.estProfitMinor / 100)}cr for {bh.loadableQty}t, before fuel)
                     </span>
                   {/if}
                 </div>
@@ -10175,7 +10175,7 @@
                       class="mini-input"
                       aria-label="depart schedule custom at"
                       bind:value={legDepartAtDraft}
-                      placeholder="at= HH:MM | +Nh"
+                      placeholder="HH:MM UTC | +Nh"
                     />
                     <select
                       class="mini-select"

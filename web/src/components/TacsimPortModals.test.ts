@@ -5554,7 +5554,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       },
     };
 
+    app.tacsim.trade.passages = { port: "ceres", to: { stickney: { secs: 462_000, soloDays: 6, burnT: 66 } } };
     const r = render(TacsimPortModals, { props: { app, onCmd } });
+
+    // 0. The advisor says what the profit is, and how long the flight takes
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
+    expect(screen.getByLabelText("corridor trade risk matrix").textContent).toMatch(/over cost, before fuel \(50% ROI\) · ~5h 21m real/);
+    await fireEvent.click(screen.getByRole("button", { name: "Commodity Exchange" }));
 
     // 1. Toggle Spreads (2) -> displays both corridors sorted by hold-scaled profit
     const spreadsToggle = screen.getByRole("button", { name: "Spreads (2)" });
@@ -5562,10 +5569,10 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const matrix = screen.getByLabelText("multi-port bulletin spread matrix");
     expect(matrix.textContent).toContain("Metals");
     expect(matrix.textContent).toContain("+100cr/t (+50%)");
-    expect(matrix.textContent).toContain("Hold 60t → Est. +6000cr");
+    expect(matrix.textContent).toMatch(/Hold 60t → Est\. \+6000cr +· ~5\.3d/);
     expect(matrix.textContent).toContain("Industrial Parts");
     expect(matrix.textContent).toContain("+220cr/t (+55%)");
-    expect(matrix.textContent).toContain("Hold 25t → Est. +5500cr");
+    expect(matrix.textContent).toContain("Hold 25t → Est. +5500cr before fuel");
 
     // 2. Buy From Here scope isolates Ceres-origin Metals run
     const scopeGroup = within(matrix).getByRole("group", { name: "spread matrix scope" });
@@ -6335,7 +6342,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const bhBar = screen.getByRole("status", { name: "destination market and backhaul brief" });
     expect(bhBar.textContent).toContain("Top Bids (Stickney Yards):");
     expect(bhBar.textContent).toContain("820cr");
-    expect(bhBar.textContent).toContain("industrial parts @ 200cr → Ceres Freeport @ 320cr (+120cr/t · +60% · Est. +12000cr for 100t)");
+    expect(bhBar.textContent).toContain("industrial parts @ 200cr → Ceres Freeport @ 320cr (+120cr/t · +60% · Est. +12000cr for 100t, before fuel)");
 
     const qBtn = within(bhBar).getByRole("button", { name: "Queue Backhaul (+12000cr)" }) as HTMLButtonElement;
     expect(qBtn.disabled).toBe(false);
