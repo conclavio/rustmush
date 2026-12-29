@@ -355,6 +355,13 @@ async fn op4_an_untaken_haul_is_carried_by_the_hauling_house() {
         house(&rig),
         plan_log(&rig, hull)
     );
+    // The hand-over settles the contract some fires after the haul says that it is delivered.
+    for _ in 0..20 {
+        if !matches!(contract_state(&rig, job.contract), ContractState::Active) {
+            break;
+        }
+        fires(&mut rig, 1);
+    }
     assert!(
         matches!(
             contract_state(&rig, job.contract),

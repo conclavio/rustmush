@@ -8,7 +8,7 @@
 [files]
 "crates/mush-bot/src/arena/pilot.rs" = 12100
 "crates/mush-net-ssh/src/tui/app.rs" = 22900
-"crates/mush-net-ssh/src/tui/port_walk.rs" = 19200
+"crates/mush-net-ssh/src/tui/port_walk.rs" = 18600
 "crates/mush-net-ssh/src/tui/render.rs" = 10600
 "crates/mush-server/src/world_task/tests.rs" = 14700
 "crates/tacsim/tests/domain_arena/cockpit.rs" = 20700
