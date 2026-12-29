@@ -6,7 +6,7 @@ use super::*;
 
 use tacsim::port::tv::MINE_HOLE_CHANGED;
 use tacsim::surface::geology::BodyGeology;
-use tacsim::surface::lode::{Core, Echo, Hole, Lode, LodeTrial, Strength};
+use tacsim::surface::lode::{Core, Echo, Hole, Lode, LodeTrial, Sign, Strength};
 
 /// The 22 goods that a core is sorted into, and the four ores.
 fn hopper_kinds(tw: &TestWorld) -> Vec<String> {
@@ -72,7 +72,7 @@ impl Truth {
     }
 
     fn echo(&self, at: &Pick) -> Option<Echo> {
-        self.ask(at, OreFamily::Metals, Lode::echo)
+        self.ask(at, OreFamily::Metals, |lode, hole| lode.echo(hole, 0))
     }
 }
 
@@ -85,6 +85,30 @@ fn metal(p: &Pick) -> bool {
 fn rig_frame(rig: &mut Rig, who: ObjId) -> (Value, Value) {
     let frame = map_frame(rig, who, json!({ "view": "site", "family": "metals" }));
     (frame["site"]["rigs"][0].clone(), frame["site"].clone())
+}
+
+/// The one line of the question for a core that `tv` is asked about, with its order.
+fn asked(row: &Value) -> String {
+    format!(
+        "{} Go deeper? {}",
+        row["ask"]["text"].as_str().expect("a question"),
+        row["ask"]["yes"].as_str().expect("an order")
+    )
+}
+
+fn log_of(rig: &mut Rig, tv: ObjId) -> String {
+    let store = store(&rig.tw);
+    let Some(tacsim::surface::TvRecState::Present(rec)) = store.tv_rec(tv) else {
+        panic!("no projection");
+    };
+    rec.log.last().expect("a line").text.clone()
+}
+
+/// `who` loses the connection and logs in again: what they read.
+fn back(rig: &mut Rig, who: ObjId) -> String {
+    crate::plans::disconnect(&mut rig.tw, who);
+    let events = rig.tw.connect(who);
+    said(&rig.tw, &events, who)
 }
 
 fn census(rig: &mut Rig) -> i128 {
@@ -223,7 +247,10 @@ fn a_pocket_is_taken_core_by_core() {
         let (row, site) = rig_frame(&mut rig, pilot);
         let drilled = site["readings"].to_string();
         assert!(
-            drilled.contains(&format!("{echo}, drilled to {held} t")),
+            drilled.contains(&{
+                let now = truth.ask(&at, OreFamily::Metals, |lode, hole| lode.echo(hole, held));
+                format!("{} metals: {}", at.addr, now.expect("an echo").text())
+            }),
             "{drilled}"
         );
         let worth: Vec<u64> = row["contents"]
@@ -243,6 +270,11 @@ fn a_pocket_is_taken_core_by_core() {
                 let (heat, pct) = truth.lode.heat(held);
                 let ask = &row["ask"];
                 order = format!("+tv/1 mine metals at={}:{held} go", at.addr);
+                let mut text = truth.lode.question(sign, core.odd_below, held);
+                if n == 0 {
+                    // The first question of all says that a pilot may leave.
+                    text = format!("{text} {}", truth.lode.first_text());
+                }
                 assert_eq!(
                     ask,
                     &json!({
@@ -251,7 +283,7 @@ fn a_pocket_is_taken_core_by_core() {
                         "odd_below": core.odd_below,
                         "heat": heat,
                         "crush_pct": pct,
-                        "text": truth.lode.question(sign, core.odd_below, held),
+                        "text": text,
                         "yes": order,
                     })
                 );
@@ -260,6 +292,9 @@ fn a_pocket_is_taken_core_by_core() {
                     ask["text"].as_str().expect("a text")
                 );
                 assert!(heard.contains(&question), "{heard}");
+                // The sign is said once, and the rig's log keeps it.
+                assert_eq!(heard.matches(sign.short().trim_end_matches('.')).count(), 1);
+                assert!(log_of(&mut rig, tv).ends_with(sign.short()), "{heard}");
             }
         }
     }
@@ -478,7 +513,9 @@ fn a_question_and_a_find_wait_for_the_pilot() {
     });
     let n = found(&at).expect("a find");
     let core = truth.cores(&at)[n].clone();
-    let (good, title, story, _) = truth.lode.find_of(&core).expect("a find");
+    let find = truth.lode.find_of(&core).expect("a find");
+    let story = &find.stories[usize::from(find.story(core.story, &[]))];
+    let (good, title) = (&find.id, find.title.as_str());
     launched(&mut rig, pilot, 1, tv);
     let _ = sounded_at(&mut rig, pilot, 1, tv, &at);
     for _ in 0..n {
@@ -508,7 +545,9 @@ fn a_question_and_a_find_wait_for_the_pilot() {
     }
     let depth = core.from_t + core.tonnes;
     let yes = format!("+tv/1 mine metals at={}:{depth} go", at.addr);
-    assert!(heard.contains(&format!("Go deeper? {yes}")), "{heard}");
+    let question = format!("Go deeper? {yes}");
+    assert_eq!(heard.matches(&question).count(), 1, "{heard}");
+    assert!(heard.contains(&format!("Rig 1 waits for your answer at {}. ", at.addr)));
     warm(&mut rig, AHUNA);
     let (row, _) = rig_frame(&mut rig, pilot);
     let ordinal = record_of(&mut rig.tw, tv)
@@ -541,6 +580,233 @@ fn a_question_and_a_find_wait_for_the_pilot() {
         Some(ActKind::Recover),
         "home at last"
     );
+}
+
+/// **A sign holds until somebody drills there again.** Its pilot hears it with the odds at a login,
+/// in `+tv/1`, and when the rig comes back from the ship with an empty hopper: in the frame, so on
+/// every client's button, and in the preview. Another pilot at the same hole reads the odds alone, and
+/// after their core the first pilot does too.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_pilot_who_comes_back_to_a_hole_decides_on_what_they_heard() {
+    let mut rig = trial();
+    let (pilot, _, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let (rival, _, rival_tvs) = on_pad_as(&mut rig, "Other", 2, "Tally Moth", 1);
+    let truth = Truth::of(&rig.tw);
+    let all = picks(&mut rig.tw, AHUNA);
+    let at = pick(&all, "BACK", |p| {
+        let cores = truth.cores(p);
+        metal(p) && cores.len() > 2 && !matches!(cores[0].sign, None | Some(Sign::None))
+    });
+    let core = truth.cores(&at)[0].clone();
+    let sign = core.sign.expect("a sign");
+    launched(&mut rig, pilot, 1, tv);
+    let _ = sounded_at(&mut rig, pilot, 1, tv, &at);
+    let _ = act_go(&mut rig, pilot, "+tv/1 mine go");
+    let _ = cycle(&mut rig, tv, pilot);
+    let question = truth.lode.question(sign, core.odd_below, core.tonnes);
+    let (row, _) = rig_frame(&mut rig, pilot);
+    let line = asked(&row);
+    assert!(line.starts_with(&question), "{line}");
+    let waits = format!("Rig 1 waits for your answer at {}. {line}", at.addr);
+    assert_eq!(back(&mut rig, pilot).matches(&waits).count(), 1);
+    warm(&mut rig, AHUNA);
+    let status = run(&mut rig.tw, pilot, "+tv/1");
+    let cored = status.find(&format!("Rig 1 cored {}: ", at.addr));
+    let (asks, hopper) = (status.find(&line), status.find("In the hopper: "));
+    assert!(
+        cored.is_some() && cored < asks && asks < hopper,
+        "the core, the question and the hopper: {status}"
+    );
+    assert!(status.contains("1 t of metal ore") || status.contains("2 t of metal ore"));
+    assert!(!run(&mut rig.tw, pilot, "+tv").contains("Go deeper?"));
+
+    recovered(&mut rig, pilot, tv);
+    assert!(!run(&mut rig.tw, pilot, "+tv/1").contains("Go deeper?"));
+    assert!(!back(&mut rig, pilot).contains("waits for your answer"));
+    launched(&mut rig, pilot, 1, tv);
+    to_cell(&mut rig, tv, at.stand);
+    let (row, _) = rig_frame(&mut rig, pilot);
+    assert_eq!(asked(&row), line);
+    let (preview, _) = command(&mut rig, pilot, "+tv/1 mine metals");
+    assert!(preview.contains(&question), "{preview}");
+
+    // Another pilot sounds the hole. The sign is not theirs to read.
+    let far = pick(&all, "FAR", |p| metal(p) && p.pocket != at.pocket);
+    to_cell(&mut rig, tv, far.stand);
+    launched(&mut rig, rival, 1, rival_tvs[0]);
+    let _ = sounded_at(&mut rig, rival, 1, rival_tvs[0], &at);
+    let (row, _) = rig_frame(&mut rig, rival);
+    assert_eq!(row["ask"], Value::Null);
+    let (preview, _) = command(&mut rig, rival, "+tv/1 mine metals");
+    let heat = truth.lode.heat_text(core.tonnes);
+    assert!(preview.contains(&heat), "{preview}");
+    assert!(!preview.contains(&question), "{preview}");
+    let _ = act_go(&mut rig, rival, "+tv/1 mine metals go");
+    let _ = cycle(&mut rig, rival_tvs[0], rival);
+    to_cell(&mut rig, rival_tvs[0], far.stand);
+    to_cell(&mut rig, tv, at.stand);
+    let (row, _) = rig_frame(&mut rig, pilot);
+    assert_eq!(row["ask"], Value::Null, "the hole is another one now");
+    let (preview, _) = command(&mut rig, pilot, "+tv/1 mine metals");
+    let second = &truth.cores(&at)[1];
+    let heat = truth.lode.heat_text(second.from_t + second.tonnes);
+    assert!(preview.contains(&heat), "{preview}");
+    no_refused_writes(&rig.tw);
+}
+
+/// **An odd echo whose cause is up is a hole like any other one**: it reads as its family and depth
+/// with the tonnes, has no star and no first place, for its pilot and for every other one who sounded
+/// it. The typed map names the family once, and its legend has no digits.
+#[test]
+fn an_odd_echo_loses_its_star_with_its_cause() {
+    let mut rig = trial();
+    let (pilot, _, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let (rival, _, rival_tvs) = on_pad_as(&mut rig, "Other", 2, "Tally Moth", 1);
+    let truth = Truth::of(&rig.tw);
+    let all = picks(&mut rig.tw, AHUNA);
+    let cause = |p: &Pick| truth.cores(p).iter().position(|core| !core.odd_below);
+    let at = pick(&all, "ODD", |p| {
+        metal(p)
+            && truth
+                .echo(p)
+                .is_some_and(|echo| echo.strength == Strength::Odd)
+            && cause(p).is_some_and(|n| (1..=2).contains(&n) && truth.cores(p).len() > n + 1)
+    });
+    launched(&mut rig, rival, 1, rival_tvs[0]);
+    let _ = sounded_at(&mut rig, rival, 1, rival_tvs[0], &at);
+    recovered(&mut rig, rival, rival_tvs[0]);
+    let (away, away_row, away_tvs) = on_pad_as(&mut rig, "Third", 3, "Long Way", 1);
+    launched(&mut rig, away, 1, away_tvs[0]);
+    let _ = sounded_at(&mut rig, away, 1, away_tvs[0], &at);
+    recovered(&mut rig, away, away_tvs[0]);
+    let ticket = file_and_launch(&mut rig, away, ObjId(away_row.hull), "+ship/undock ceres");
+    let _ = to_ic(&mut rig, ticket.plan.depart_ic + ticket.plan.total_s);
+    launched(&mut rig, pilot, 1, tv);
+    let _ = sounded_at(&mut rig, pilot, 1, tv, &at);
+    let row_of = |site: &Value| {
+        let rows = site["readings"].as_array().expect("readings").clone();
+        let n = rows
+            .iter()
+            .position(|row| row["target"] == at.addr.as_str());
+        (n, n.map(|n| rows[n].clone()))
+    };
+    for core in truth.cores(&at) {
+        for who in [pilot, rival] {
+            let (_, site) = rig_frame(&mut rig, who);
+            let (n, row) = row_of(&site);
+            let row = row.expect("the odd echo stands before the cut");
+            assert_eq!((n, &row["hint"]["strength"]), (Some(0), &json!("odd")));
+            assert!(site["print"].to_string().contains(" odd echo, no match"));
+        }
+        let _ = act_go(&mut rig, pilot, "+tv/1 mine metals go");
+        let _ = cycle(&mut rig, tv, pilot);
+        if core.odd_below {
+            continue;
+        }
+        let held = core.from_t + core.tonnes;
+        let echo = truth.ask(&at, OreFamily::Metals, |lode, hole| lode.echo(hole, held));
+        let echo = echo.expect("an echo");
+        for who in [pilot, rival] {
+            let frame = map_frame(&mut rig, who, json!({ "view": "site", "family": "metals" }));
+            let (_, row) = row_of(&frame["site"]);
+            assert!(!frame["site"]["readings"].to_string().contains("no match"));
+            let legend = frame["legend"].to_string();
+            assert!(!legend.contains("odd echo") && !legend.contains("t a cycle"));
+            if let Some(row) = row {
+                assert_eq!(
+                    row["text"],
+                    json!(format!("{} metals: {}", at.addr, echo.text()))
+                );
+                assert_eq!(row["hint"]["group"], json!(echo.group.word()));
+                assert_eq!(row["hint"]["drilled_t"], json!(held));
+            }
+        }
+        break;
+    }
+    let status = run(&mut rig.tw, pilot, "+tv");
+    assert!(!status.contains("no match"), "{status}");
+    // From the port at Ceres nobody learns that somebody was there.
+    let chart = run(&mut rig.tw, away, "+chart/ground ceres");
+    let odd = format!("Your best reading: {} metals: odd echo, no match.", at.addr);
+    assert!(chart.contains(&odd), "{chart}");
+    let chart = run(&mut rig.tw, pilot, "+chart/ground ceres");
+    assert!(chart.contains("Your best reading: ") && !chart.contains("no match"));
+    let map = run(&mut rig.tw, pilot, "+tv/1/map site metals");
+    let readings = map
+        .split("Readings, metals: ")
+        .nth(1)
+        .expect("the readings");
+    assert!(!readings.contains("metals: "), "{map}");
+    assert!(
+        !map.contains("t a cycle") && map.contains("+ other family"),
+        "{map}"
+    );
+    no_refused_writes(&rig.tw);
+}
+
+/// **Two finds of one kind never tell one story**, also when the ground alone would, and from two rigs
+/// of one pilot: in the words, in the frame, and after a login.
+#[test]
+fn the_next_find_of_a_kind_has_another_story() {
+    let mut rig = trial();
+    let (pilot, _, tvs) = on_pad(&mut rig, 2);
+    let truth = Truth::of(&rig.tw);
+    let all = picks(&mut rig.tw, AHUNA);
+    let ores = [
+        (OreFamily::Metals, "metals"),
+        (OreFamily::Volatiles, "volatiles"),
+        (OreFamily::CarbonFeedstock, "carbon"),
+    ];
+    let finds: Vec<(Pick, CanonicalId, u8, Core, &str)> = all
+        .iter()
+        .filter(|p| p.footing != Footing::Rock)
+        .flat_map(|p| ores.map(|(family, word)| (p, family, word)))
+        .filter_map(|(p, family, word)| {
+            let core = truth.ask(p, family, Lode::cores).into_iter().next()?;
+            let find = truth.lode.find_of(&core)?;
+            let story = find.story(core.story, &[]);
+            Some((p.clone(), find.id.clone(), story, core, word))
+        })
+        .collect();
+    let pair = finds.iter().enumerate().find_map(|(n, one)| {
+        let twin = finds[n + 1..]
+            .iter()
+            .find(|two| (&two.1, two.2) == (&one.1, one.2) && two.0.pocket != one.0.pocket)?;
+        Some([one.clone(), twin.clone()])
+    });
+    let pair = pair.expect("two finds with one draw");
+    let mut told: Vec<Value> = Vec::new();
+    for (n, (at, good, _, core, word)) in pair.iter().enumerate() {
+        let (slot, tv) = (u8::try_from(n + 1).expect("a slot"), tvs[n]);
+        launched(&mut rig, pilot, slot, tv);
+        let _ = sounded_at(&mut rig, pilot, slot, tv, at);
+        let _ = act_go(&mut rig, pilot, &format!("+tv/{slot} mine {word} go"));
+        let (heard, _) = cycle(&mut rig, tv, pilot);
+        let frame = map_frame(
+            &mut rig,
+            pilot,
+            json!({ "view": "site", "family": "metals" }),
+        );
+        let find = frame["site"]["rigs"][n]["find"].clone();
+        assert_eq!(find["good"], json!(good.as_str()));
+        for line in find["lines"].as_array().expect("a story") {
+            assert!(heard.contains(line.as_str().expect("a line")), "{heard}");
+        }
+        let stories = &truth.lode.find_of(core).expect("a find").stories;
+        assert!(stories.iter().any(|story| json!(story) == find["lines"]));
+        told.push(find["lines"].clone());
+    }
+    assert_ne!(told[0], told[1]);
+    let status = run(&mut rig.tw, pilot, "+tv/1");
+    let first = told[0][0].as_str().expect("a line");
+    assert!(
+        status.contains(first),
+        "the first one keeps its story: {status}"
+    );
+    no_refused_writes(&rig.tw);
 }
 
 /// **The switch changes no run in flight.** A run that began before it lifts plain ore, by the
@@ -627,7 +893,13 @@ fn a_hopper_of_every_kind_comes_home() {
     assert!(listed.get("ask").is_none() && frame["site"].get("echoes").is_none());
     let (preview, _) = command(&mut rig, pilot, "+tv/1 unload");
     assert!(
-        preview.contains("2 cases of penny copper") && preview.contains("1 t of metal ore"),
+        [
+            "2 cases of penny copper",
+            "1 t of metal ore",
+            "2 sealed crates"
+        ]
+        .iter()
+        .all(|words| preview.contains(words)),
         "{preview}"
     );
     let _ = act_go(&mut rig, pilot, "+tv/1 unload go");
@@ -666,7 +938,7 @@ fn the_minerals_that_two_people_ask_for_are_mined_sold_and_counted() {
     let all = picks(&mut rig.tw, AHUNA);
     launched(&mut rig, pilot, 1, tv);
     let hop = hopper(&rig.tw, tv);
-    // How many cases of it one core of that grade has: `cases_by_rank` of the table.
+    // One core of that grade can have so many cases of it: `cases_by_rank` of the table.
     let asked = [
         (
             "quest.dov_smelling_salt",
@@ -692,7 +964,15 @@ fn the_minerals_that_two_people_ask_for_are_mined_sold_and_counted() {
                 && truth
                     .ask(p, family, Lode::cores)
                     .first()
-                    .is_some_and(|core| core.tonnes >= 2 && core.grade.word() == grade)
+                    .is_some_and(|core| {
+                        let group = truth.ask(p, family, |lode, hole| lode.echo(hole, 0));
+                        let group = group.expect("an echo").group;
+                        let cases = truth.lode.cases(core, group);
+                        core.grade.word() == grade
+                            && cases
+                                .iter()
+                                .any(|(id, n)| id.as_str() == good && *n == need)
+                    })
         });
         let heard = sounded_at(&mut rig, pilot, 1, tv, &at);
         assert!(

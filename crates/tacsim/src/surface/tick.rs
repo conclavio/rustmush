@@ -1629,6 +1629,9 @@ fn carried_for(mut rec: TvRec, operator: ObjId, excursion: Option<ExcursionId>) 
         rec.leg = None;
         rec.run = None;
         rec.plan = None;
+        if was != operator {
+            rec.core_notes = None;
+        }
     }
     rec
 }
@@ -2740,10 +2743,12 @@ fn tell(
         // Doc 20 cut SM.12b: the one lessee reader (`yard::rig_lease`).
         .or_else(|| crate::port::yard::rig_lease(w, record.tv).map(|lease| lease.hull));
     // A core of the lode test has lines of its own. A find waits for a pilot who is offline.
-    let core = crate::surface::lode::words::told(w, &*ctx, record, last);
-    let found = core.as_ref().is_some_and(|core| core.found);
+    let core = crate::surface::lode::words::told(w, &*ctx, record, last, &mut rec.core_notes);
     let line = match (&last.result, &last.span, last.arrived, &last.mined) {
-        _ if core.is_some() => core.map(|core| core.text).unwrap_or_default(),
+        _ if core.is_some() => core
+            .as_ref()
+            .map(crate::surface::lode::words::Told::text)
+            .unwrap_or_default(),
         // Doc 20 cut SM.7 (§1 beat 8's line; the brief's 3.8): a mining cycle's line.
         (_, _, _, Some(mined)) => mine_line(ctx, handles, record.tv, last, mined),
         (ActResult::Done, Some(span), _, None) => reading_block(ctx, handles, record, last, span),
@@ -2759,7 +2764,10 @@ fn tell(
     let wants = (last.kind == ActKind::Drive && last.result == ActResult::Done)
         .then(|| hull.and_then(|hull| crate::surface::hull_home(w, hull)))
         .flatten();
-    let log_line = line.lines().next().unwrap_or_default().to_owned();
+    let log_line = match &core {
+        Some(core) => core.log.clone(),
+        None => line.lines().next().unwrap_or_default().to_owned(),
+    };
     rec.slot = last.slot;
     rec.operator = Some(last.operator);
     rec.hull = hull;
@@ -2786,14 +2794,15 @@ fn tell(
     rec.state = state_for(w, record, hull, Some(stored_state));
     let written = write_projection(ctx, &rec);
     // Doc 20 cut SM.11 (lead ruling 7): the notice budget — offline, only a trip-level line.
-    if found {
-        // Line by line: a queued notice is one short line.
-        for line in line.lines() {
-            let level = crate::port_tick::NoticeLevel::Trip;
-            crate::port_tick::notify_budget(ctx, last.operator, line, level);
+    match core.filter(|core| core.found) {
+        Some(core) if !crate::port_tick::on_watch(ctx.w, last.operator) => {
+            // Line by line: a queued notice is one short line. The login asks the question.
+            for line in &core.lines {
+                let level = crate::port_tick::NoticeLevel::Trip;
+                crate::port_tick::notify_budget(ctx, last.operator, line, level);
+            }
         }
-    } else {
-        crate::port_tick::notify_budget(ctx, last.operator, &line, level_of(last));
+        _ => crate::port_tick::notify_budget(ctx, last.operator, &line, level_of(last)),
     }
     if let Some((site, ramp)) = wants {
         crate::surface::want_home(ctx.w, &site, ramp);
@@ -2986,7 +2995,14 @@ fn mine_line(
             .cloned()
             .filter(|row| row.key() == key);
         let reading = if crate::surface::chart::row_reads_pocket(row.as_ref(), pocket) {
-            crate::surface::chart::pocket_reading(w, &last.site, row.as_ref(), pocket)
+            let scheme = crate::surface::chart::site_scheme(w, &last.site);
+            let drawn = |pocket, family| {
+                crate::port::site_map::drawn_of(ctx, &last.site, scheme, pocket, family)
+            };
+            crate::surface::chart::site_context(w, &last.site).map_or_else(
+                |_| tv::NO_READING.to_owned(),
+                |site| crate::surface::chart::pocket_text(&site, row.as_ref(), pocket, &drawn),
+            )
         } else {
             addr.clone()
         };
@@ -3196,7 +3212,10 @@ fn reading_block(
                 .and_then(|(px, py)| scheme.pocket_address(px, py))
                 .unwrap_or_default();
             let quietly = if *quiet { " quietly" } else { "" };
-            let lines = crate::surface::chart::sound_lines(&site, &row, &pockets);
+            let drawn = |pocket, family| {
+                crate::port::site_map::drawn_of(ctx, &last.site, scheme, pocket, family)
+            };
+            let lines = crate::surface::chart::sound_lines(&site, &row, &pockets, &drawn);
             let head = if lines.is_empty() {
                 tv::SOUNDED_BARREN
             } else {
@@ -3348,7 +3367,10 @@ fn arrival_line(ctx: &Ctx<'_>, handles: &PortHandles, last: &Outcome, cell: [i64
         (Some(pocket), Some(row)) if row.pocket_sounded(pocket) => {
             match crate::surface::chart::site_context(ctx.w, &last.site) {
                 Ok(site) => {
-                    let text = crate::surface::chart::pocket_text(&site, Some(row), pocket);
+                    let drawn = |pocket, family| {
+                        crate::port::site_map::drawn_of(ctx, &last.site, scheme, pocket, family)
+                    };
+                    let text = crate::surface::chart::pocket_text(&site, Some(row), pocket, &drawn);
                     text.strip_prefix(&format!("{addr} "))
                         .map(|words| format!(" ({words})"))
                         .unwrap_or_default()
@@ -4861,11 +4883,15 @@ mod tests {
         }
         let ordinals = |rec: &TvRec| (rec.applied, rec.told, rec.told_cycle, rec.slot, rec.tv);
         // Another operator: nothing of A's log, leg or run; the ordinals carry over.
+        // What a pilot heard of the lode test stays theirs on their next trip, and is nobody else's.
+        stored.core_notes = Some(Box::default());
         let for_b = carried_for(stored.clone(), b, first);
+        assert_eq!(for_b.core_notes, None);
         assert!(for_b.log.is_empty() && for_b.leg.is_none() && for_b.run.is_none());
         assert_eq!(ordinals(&for_b), ordinals(&stored));
         // A again on a new excursion: a clean log too.
         let next = carried_for(stored.clone(), a, second);
+        assert_eq!(next.core_notes, stored.core_notes);
         assert!(next.log.is_empty());
         assert_eq!(ordinals(&next), ordinals(&stored));
         // A on the same excursion: the three lines stand.

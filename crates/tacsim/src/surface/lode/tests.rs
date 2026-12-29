@@ -81,7 +81,7 @@ fn the_cores_of_a_pocket_are_its_tonnes_and_weigh_the_same() -> R {
     each(|lode, hole| {
         let ore = CanonicalId::new(crate::surface::opening::ore_good(hole.family))?;
         let cores = lode.cores(hole);
-        let group = lode.echo(hole).ok_or("an echo")?.group;
+        let group = lode.echo(hole, 0).ok_or("an echo")?.group;
         let mut depth = 0;
         for core in &cores {
             check_eq!(core.from_t, depth);
@@ -130,7 +130,7 @@ fn the_drill_never_lies() -> R {
             told += usize::from(!matches!(sign, Sign::None));
         }
         let odd = lode
-            .echo(hole)
+            .echo(hole, 0)
             .is_some_and(|echo| echo.strength == Strength::Odd);
         let below: Vec<bool> = cores.iter().map(|core| core.odd_below).collect();
         check!(odd || !below.contains(&true));
@@ -171,7 +171,7 @@ fn the_best_mineral_is_as_rare_as_the_table_says() -> R {
     let lode = Lode::load(&trial(Some(table.to_string())), &goods, ROOM_T)?;
     let (mut with, mut without) = (0, 0);
     each(|_, hole| {
-        let group = lode.echo(hole).ok_or("an echo")?.group;
+        let group = lode.echo(hole, 0).ok_or("an echo")?.group;
         let has = matches!(group, Group::Metallic | Group::Heavy);
         let [.., fourth, best] = lode.minerals(group);
         for mut core in lode.cores(hole) {
@@ -181,7 +181,13 @@ fn the_best_mineral_is_as_rare_as_the_table_says() -> R {
             core.crushed = false;
             let cases: BTreeMap<_, _> = lode.cases(&core, group).into_iter().collect();
             check_eq!(cases.get(best), has.then_some(&1));
-            check_eq!(cases.get(fourth), Some(&if has { 4 } else { 5 }));
+            // Without its best case a core has one more of the mineral below it.
+            let mut twin = core.clone();
+            twin.best = !core.best;
+            let twin: BTreeMap<_, _> = lode.cases(&twin, group).into_iter().collect();
+            let more = |cases: &BTreeMap<_, _>| cases.get(fourth).copied().unwrap_or(0);
+            check_eq!(more(&twin).abs_diff(more(&cases)), 1);
+            check_eq!(more(&twin) > more(&cases), has);
             let lost = lode.crushed_text(&core, group, &|good| good.to_string());
             check_eq!(lost.contains(best.as_str()), has);
             *if has { &mut with } else { &mut without } += 1;
@@ -189,6 +195,135 @@ fn the_best_mineral_is_as_rare_as_the_table_says() -> R {
         Ok(())
     })?;
     check!(with > 0 && without > 0);
+    Ok(())
+}
+
+/// **A grade has several mixes that are worth about the same**, so the same line of minerals comes up
+/// at most about six times in 50 first cores, and no mix looks like one of another grade.
+#[test]
+fn first_cores_seldom_repeat() -> R {
+    let goods = goods_table()?;
+    let lode = shipped()?;
+    let price = |good: &CanonicalId| goods.good(good).map_or(0, |good| good.reference_major);
+    for group in [Group::Metallic, Group::Heavy, Group::Briny, Group::Dark] {
+        let mut dearest = 0;
+        for grade in Grade::ALL {
+            let worths: Vec<u64> = lode
+                .of_grade(grade)
+                .iter()
+                .map(|mix| {
+                    let row = lode.minerals(group).iter().zip(mix);
+                    row.map(|(good, n)| price(good) * u64::from(*n)).sum()
+                })
+                .collect();
+            let count = u64::try_from(worths.len())?;
+            let mean = worths.iter().sum::<u64>() / count;
+            check!(count >= 4, "{grade:?} has {count} mixes");
+            for worth in &worths {
+                check!(
+                    worth.abs_diff(mean) <= 16.max(mean / 10),
+                    "{group:?} {grade:?} {worths:?}"
+                );
+                check!(*worth > dearest, "{group:?} {grade:?} {worths:?}");
+            }
+            dearest = worths.into_iter().max().unwrap_or(0);
+        }
+    }
+    let (mut lines, mut tops) = (Vec::new(), Vec::new());
+    each(|lode, hole| {
+        let group = lode.echo(hole, 0).ok_or("an echo")?.group;
+        let core = lode.core_at(hole, 0).ok_or("a core")?;
+        if hole.family == OreFamily::StrategicElements {
+            return Ok(());
+        }
+        lines.push(format!("{:?}", lode.cases(&core, group)));
+        Ok(())
+    })?;
+    for evening in lines.as_chunks::<50>().0 {
+        let mut seen: BTreeMap<&String, usize> = BTreeMap::new();
+        for line in evening {
+            *seen.entry(line).or_default() += 1;
+        }
+        tops.push(seen.into_values().max().unwrap_or(0));
+    }
+    let mean = tops.iter().sum::<usize>() * 10 / tops.len();
+    check!(tops.len() > 50 && mean <= 60, "{mean} in ten: {tops:?}");
+    Ok(())
+}
+
+/// A pilot hears every story of a find before one of them comes again, whatever the ground draws and
+/// from whichever of their rigs.
+#[test]
+fn no_story_comes_again_before_the_others() -> R {
+    let lode = shipped()?;
+    for find in &lode.table.finds {
+        let count = find.stories.len();
+        check!(count >= 8, "{}", find.id);
+        let mut told: Vec<u8> = Vec::new();
+        for n in 0..200_u64 {
+            // The worst ground: it draws the same number again and again.
+            let story = find.story(if n < 100 { 3 } else { n * n }, &told);
+            check!(usize::from(story) < count);
+            let recent = told.iter().rev().take(count - 1);
+            check!(recent.copied().all(|before| before != story), "{told:?}");
+            told.push(story);
+        }
+    }
+    Ok(())
+}
+
+/// The fullest notes fit the room that a rig's projection has for them.
+#[test]
+fn the_notes_of_a_rig_are_bounded() -> R {
+    let lode = shipped()?;
+    let heard = Heard {
+        pocket: [127, 127],
+        family: OreFamily::StrategicElements,
+        from_t: 24,
+        depth_t: 24,
+    };
+    let told = vec![(i64::MIN, 31_u8); MAX_STORIES];
+    let finds = lode.table.finds.iter();
+    let notes = CoreNotes {
+        heard: vec![heard; MAX_HEARD],
+        finds: finds.map(|find| (find.id.clone(), told.clone())).collect(),
+    };
+    let bytes = serde_json::to_vec(&notes)?.len();
+    check!(
+        bytes + 32 <= crate::surface::excursion::MAX_CORE_NOTES_BYTES,
+        "{bytes}"
+    );
+    Ok(())
+}
+
+/// **An odd echo is odd while its cause is down there.** Once the core with it is up, the hole reads
+/// as its family and depth, like any other one. The words go by the public depth alone.
+#[test]
+fn an_odd_echo_is_plain_when_its_cause_is_up() -> R {
+    let mut odd = 0;
+    each(|lode, hole| {
+        let fresh = lode.echo(hole, 0).ok_or("an echo")?;
+        for core in lode.cores(hole) {
+            let end = core.from_t + core.tonnes;
+            let after = lode.echo(hole, end).ok_or("an echo")?;
+            check_eq!((after.group, after.depth), (fresh.group, fresh.depth));
+            check!(after.text().ends_with(&format!(", drilled to {end} t")));
+            check_eq!(after.strength == Strength::Odd, core.odd_below);
+            if fresh.strength == Strength::Odd && !core.odd_below {
+                check!(
+                    after.text().contains(after.group.word()),
+                    "{}",
+                    after.text()
+                );
+                odd += 1;
+            }
+            if fresh.strength != Strength::Odd {
+                check_eq!(after.strength, fresh.strength);
+            }
+        }
+        Ok(())
+    })?;
+    check!(odd > 0);
     Ok(())
 }
 
@@ -208,12 +343,12 @@ fn an_echo_tells_no_class() -> R {
     for x in 0..400 {
         // A lean pocket and a fair one can both hold 6 t; 12 t is fair or rich.
         for (a, b) in [(3, 6), (7, 11), (12, 24)] {
-            check_eq!(lode.echo(&hole(x, a)), lode.echo(&hole(x, b)));
+            check_eq!(lode.echo(&hole(x, a), 0), lode.echo(&hole(x, b), 0));
         }
-        let echo = lode.echo(&hole(x, 7)).ok_or("an echo")?;
+        let echo = lode.echo(&hole(x, 7), 0).ok_or("an echo")?;
         texts.insert(echo.text());
     }
-    check_eq!(lode.echo(&hole(0, 0)), None);
+    check_eq!(lode.echo(&hole(0, 0), 0), None);
     let wanted = [
         "faint heavy echo",
         "faint metallic echo",
@@ -245,7 +380,7 @@ fn the_ground_of_a_test_key_is_pinned() -> R {
             family,
             tonnes,
         };
-        text.push(lode.echo(&hole).ok_or("an echo")?.text());
+        text.push(lode.echo(&hole, 0).ok_or("an echo")?.text());
         text.extend(lode.cores(&hole).iter().map(|core| {
             format!(
                 "{}+{} {}{}{}{} {}",
@@ -259,7 +394,7 @@ fn the_ground_of_a_test_key_is_pinned() -> R {
                 },
                 if core.crushed { " crushed" } else { "" },
                 lode.find_of(core)
-                    .map_or_else(String::new, |(good, ..)| format!(" {good}")),
+                    .map_or_else(String::new, |find| format!(" {}", find.id)),
                 core.sign.map_or("-", Sign::word)
             )
         }));
@@ -337,7 +472,8 @@ fn a_wrong_table_is_refused_whole() -> R {
         },
         "more than the 3 t",
     )?;
-    case(&|t| t["cases_by_rank"]["dull"][0] = json!(6), "10 cases")?;
+    case(&|t| t["cases_by_rank"]["dull"][1][0] = json!(6), "10 cases")?;
+    case(&|t| t["cases_by_rank"]["dull"] = json!([]), "10 cases")?;
     case(
         &|t| t["one_grade_better_pm"]["deep"] = json!(1),
         "not a depth",
@@ -366,7 +502,11 @@ fn a_wrong_table_is_refused_whole() -> R {
         &|t| t["texts"]["richer"] = json!("Richer below."),
         "lacks its",
     )?;
-    case(&|t| t["finds"][0]["stories"] = json!([]), "a story")?;
+    case(&|t| t["finds"][0]["stories"] = json!([]), "1 to 32 stories")?;
+    case(
+        &|t| t["finds"][0]["stories"] = json!(vec![["x"]; 33]),
+        "1 to 32",
+    )?;
     Ok(())
 }
 
@@ -382,6 +522,13 @@ fn the_question_tells_the_odds() -> R {
         lode.question(Sign::None, true, 8),
         "No clear sign from below. 92 in 100 full cores come up crushed here. Whatever made that \
          echo is still below you."
+    );
+    check_eq!(
+        [0, 5].map(|depth| lode.heat_text(depth)),
+        [
+            "The drill is cool.",
+            "The drill is hot: 82 in 100 full cores come up crushed."
+        ]
     );
     check_eq!(
         [0, 1, 2, 4, 5, 7, 8, 24].map(|depth| lode.heat(depth)),

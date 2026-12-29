@@ -1106,6 +1106,7 @@ fn a_bare_core_takes_the_ore_that_the_pilot_would_name() {
     use OreFamily::{CarbonFeedstock, Metals, StrategicElements, Volatiles};
     let echo = |strength| {
         Some(Echo {
+            drawn_t: 0,
             group: Group::Metallic,
             strength,
             depth: "deep",

@@ -27,10 +27,10 @@ fn a_rig_shows_its_mix_its_find_and_the_next_core() {
     assert_eq!(
         words(rig, next),
         [
-            "1 case sealed crate, 3 t metal ore, 4 cases penny copper, 10 cases star iron and 1 more, about 823 cr",
+            "1 sealed crate, 3 t metal ore, 6 cases penny copper, 10 cases star iron and 1 more, about 855 cr",
             "SEALED CRATE",
-            "Painted by hand across the lid: HAPPY BIRTHDAY, WHOEVER IS STILL HERE.",
-            "Something slides when you tilt it.",
+            "The seal is wax, with a thumb pressed in it where a stamp should be.",
+            "The address says only: YOU WILL KNOW.",
             "About the same below, if the core holds: 82 in 100 come up crushed.",
             "m: go deeper (82 in 100 crushed)",
         ]

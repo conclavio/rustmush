@@ -1,7 +1,7 @@
 //! **What a player reads of the lode test**: a hopper's list, the lines of a finished core, the
 //! question whether to go deeper, and the find. All of it is worked out when it is asked for, from
-//! the rig's last act and the keyed ground, and only for the pilot whose act it was. Nothing here is
-//! stored.
+//! the rig's last act and the keyed ground, and only for the pilot whose act it was. What is stored is
+//! which holes a pilot has heard and which stories they were told ([`CoreNotes`]).
 
 use std::collections::BTreeMap;
 
@@ -9,13 +9,15 @@ use mush_core::{CanonicalId, ObjId, World};
 use mush_inventory::record::EndpointRef;
 use serde_json::{Value, json};
 
-use super::{Core, Echo, Lode, Sign, Strength};
-use crate::port::site_map::{SurfaceReads, family_param};
+use super::{Core, CoreNotes, Echo, Find, Heard, Lode, MAX_HEARD, Sign, Strength};
+use crate::port::site_map::{SurfaceReads, drawn_of, family_param};
 use crate::port::tv;
 use crate::store::TacsimStore;
-use crate::surface::act::{Where, runs_on, site_of_domain, where_is, world_rigs};
+use crate::surface::act::{Where, load_words, runs_on, site_of_domain, where_is, world_rigs};
 use crate::surface::chart::{self, SiteContext};
-use crate::surface::excursion::{ActResult, Mined, Outcome, RigRecord, RunEnd, site_cell};
+use crate::surface::excursion::{
+    ActResult, Mined, Outcome, RigRecord, RunEnd, TvRecState, site_cell,
+};
 use crate::surface::geology::OreFamily;
 use crate::surface::opening::ore_good;
 
@@ -126,17 +128,126 @@ fn core_of<'a>(
     Some((lode, core, echo, family, mined))
 }
 
-/// **`ask`: whether to go deeper**, for the pilot of the rig's last act. There is a question when
-/// that act was a core with ore left below it, the rig is idle and still stands in that pocket. Its
-/// `yes` names the hole and the depth, so an old answer starts nothing; it is `null` with too little
-/// room in the hopper, or when somebody else drills there or has drilled there since.
+/// The notes of every rig that `actor` works, for a rule that goes by the pilot.
+fn notes_of(w: &World, actor: ObjId) -> impl Iterator<Item = &CoreNotes> {
+    w.module_state::<TacsimStore>()
+        .into_iter()
+        .flat_map(|store| store.tv_recs.values())
+        .filter_map(move |state| match state {
+            TvRecState::Present(rec) if rec.operator == Some(actor) => rec.core_notes.as_deref(),
+            TvRecState::Present(_) | TvRecState::Unreadable => None,
+        })
+}
+
+/// **What `actor` heard the drill say of a hole**, while its depth is still the one they left: the
+/// family and the depth that their core began at. With no `family` it is the hole's last one.
+fn heard_at(
+    w: &World,
+    actor: ObjId,
+    pocket: (i64, i64),
+    family: Option<OreFamily>,
+    drawn: &dyn Fn(OreFamily) -> u32,
+) -> Option<(OreFamily, u32)> {
+    notes_of(w, actor)
+        .flat_map(|notes| notes.heard.iter().rev())
+        .find(|heard| {
+            heard.pocket == [pocket.0, pocket.1]
+                && family.is_none_or(|family| family == heard.family)
+                && drawn(heard.family) == heard.depth_t
+        })
+        .map(|heard| (heard.family, heard.from_t))
+}
+
+/// The depth at which `actor` left a hole, as far as their notes go; 0 of one that they never drilled.
+pub(crate) fn left_at(w: &World, actor: ObjId, pocket: (i64, i64), family: OreFamily) -> u32 {
+    notes_of(w, actor)
+        .flat_map(|notes| &notes.heard)
+        .filter(|heard| heard.pocket == [pocket.0, pocket.1] && heard.family == family)
+        .map(|heard| heard.depth_t)
+        .max()
+        .unwrap_or(0)
+}
+
+/// **What a core's preview says of the drill**: the sign that this pilot heard here, with the number
+/// of the heat, or the heat alone.
+pub(crate) fn risk(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    site: &SiteContext,
+    pocket: (i64, i64),
+    family: OreFamily,
+) -> Option<String> {
+    let drawn = |family| drawn_of(reads, &site.entry, site.scheme(), pocket, family);
+    let depth_t = drawn(family);
+    let heard = heard_at(w, actor, pocket, Some(family), &drawn).and_then(|(_, from_t)| {
+        let (lode, core, _) = site.core_at(pocket, family, from_t)?;
+        Some(lode.question(core.sign?, core.odd_below, depth_t))
+    });
+    heard.or_else(|| Some(site.lode.as_ref()?.heat_text(depth_t)))
+}
+
+/// **Whether to go deeper**, as a pilot is asked.
+pub(crate) struct Ask {
+    addr: String,
+    sign: Sign,
+    odd_below: bool,
+    heat: String,
+    crush_pct: u16,
+    text: String,
+    yes: Option<String>,
+    /// The hole is as this pilot left it, so there is something to answer.
+    open: bool,
+}
+
+impl Ask {
+    /// The `ask` of a frame.
+    pub(crate) fn value(&self) -> Value {
+        json!({
+            "addr": self.addr,
+            "sign": self.sign.word(),
+            "odd_below": self.odd_below,
+            "heat": self.heat,
+            "crush_pct": self.crush_pct,
+            "text": self.text,
+            "yes": self.yes,
+        })
+    }
+
+    /// The question as a line, with the order that answers it.
+    fn line(&self) -> String {
+        match &self.yes {
+            Some(yes) => format!("{} Go deeper? {yes}", self.text),
+            None => self.text.clone(),
+        }
+    }
+
+    /// The line for a pilot who logs in while it waits.
+    pub(crate) fn waits(&self, slot: u8) -> Option<String> {
+        self.open.then(|| {
+            WAITS
+                .replace("{n}", &slot.to_string())
+                .replace("{addr}", &self.addr)
+                .replace("{ask}", &self.line())
+        })
+    }
+}
+
+/// A question that waits at a login: `{n}`, `{addr}`, `{ask}`.
+const WAITS: &str = "Rig {n} waits for your answer at {addr}. {ask}";
+
+/// **`ask`: whether to go deeper**, for the pilot of the rig's last act. There is a question when the
+/// rig is idle and stands in a pocket with ore left where that act was a core, or where the drill
+/// spoke to this pilot before and nobody has drilled since. Its `yes` names the hole and the depth,
+/// so an old answer starts nothing; it is `null` with too little room in the hopper, or when somebody
+/// else drills there or has drilled there since that core.
 pub(crate) fn ask(
     w: &World,
     reads: &dyn SurfaceReads,
     actor: ObjId,
     tv: ObjId,
     record: &RigRecord,
-) -> Option<Value> {
+) -> Option<Ask> {
     let last = record.last.as_ref().filter(|last| last.operator == actor)?;
     if record.act.is_some()
         || record.run.is_some()
@@ -147,28 +258,27 @@ pub(crate) fn ask(
         return None;
     }
     let site = chart::site_context(w, &last.site).ok()?;
-    let (lode, core, _, family, mined) = core_of(&site, last)?;
-    let sign = core.sign.filter(|_| mined.end != Some(RunEnd::WorkedOut))?;
-    let (scheme, [px, py]) = (site.scheme(), mined.pocket);
+    let scheme = site.scheme();
     let Where::Ground {
         domain, x_cm, y_cm, ..
     } = where_is(w, tv)
     else {
         return None;
     };
-    if site_of_domain(w, domain).as_ref() != Some(&last.site)
-        || scheme.pocket_of_cell(site_cell(x_cm, y_cm)) != Some((px, py))
-    {
+    if site_of_domain(w, domain).as_ref() != Some(&last.site) {
         return None;
     }
-    let letter = scheme.block_letter(px, py)?;
-    let receipt = crate::surface::opening::receipt(&last.site, letter, family);
-    let deposit = mush_industry::derive_system_deposit_id(&receipt).ok()?;
-    let drawn = reads
-        .cursor(deposit)
-        .ok()?
-        .and_then(|cursor| Some(cursor.row(scheme.pocket_number(px, py)?)?.drawn_t))
-        .unwrap_or(0);
+    let (px, py) = scheme.pocket_of_cell(site_cell(x_cm, y_cm))?;
+    let drawn_of = |family| drawn_of(reads, &last.site, scheme, (px, py), family);
+    let just = last
+        .mined
+        .as_ref()
+        .filter(|mined| last.result == ActResult::Done && mined.pocket == [px, py])
+        .and_then(|mined| Some((family_of(&mined.good)?, mined.core_from_t?)));
+    let (family, from_t) = just.or_else(|| heard_at(w, actor, (px, py), None, &drawn_of))?;
+    let (lode, core, _) = site.core_at((px, py), family, from_t)?;
+    let sign = core.sign?;
+    let drawn = drawn_of(family);
     let due = core.from_t.saturating_add(core.tonnes);
     // The ground came back since: there is nothing left of this hole to ask about.
     if drawn < due {
@@ -177,15 +287,30 @@ pub(crate) fn ask(
     let taken = world_rigs(w)
         .into_iter()
         .filter(|other| *other != tv)
-        .any(|other| runs_on(reads, other, &last.site, mined.pocket) != Ok(false));
+        .any(|other| runs_on(reads, other, &last.site, [px, py]) != Ok(false));
     let addr = scheme.pocket_address(px, py)?;
     let (heat, crush_pct) = lode.heat(drawn);
-    let (heat, slot) = (heat.to_owned(), last.slot);
-    let (sign, odd_below, text, yes) = if drawn > due || taken {
-        (Sign::None, false, DRILLED_SINCE.to_owned(), None)
-    } else {
-        let question = lode.question(sign, core.odd_below, drawn);
-        if has_room(w, reads, tv, &mined.good, lode.room_t()) {
+    let slot = last.slot;
+    let open = drawn == due && !taken;
+    let (sign, odd_below, text, yes) = if open {
+        let mut question = lode.question(sign, core.odd_below, drawn);
+        // The first question of all also says that a pilot may leave.
+        let before = notes_of(w, actor)
+            .flat_map(|notes| &notes.heard)
+            .filter(|heard| {
+                (heard.pocket, heard.family, heard.from_t) != ([px, py], family, from_t)
+            })
+            // The last core of a hole asked nothing.
+            .any(|heard| {
+                let pocket = (heard.pocket[0], heard.pocket[1]);
+                site.core_at(pocket, heard.family, heard.from_t)
+                    .is_some_and(|(_, core, _)| core.sign.is_some())
+            });
+        if !before {
+            question = format!("{question} {}", lode.first_text());
+        }
+        let ore = CanonicalId::new(ore_good(family)).ok()?;
+        if has_room(w, reads, tv, &ore, lode.room_t()) {
             let yes = format!(
                 "+tv/{slot} mine {} at={addr}:{drawn} go",
                 family_param(family)
@@ -197,16 +322,45 @@ pub(crate) fn ask(
                 .replace("{room}", &lode.room_t().to_string());
             (sign, core.odd_below, format!("{question} {full}"), None)
         }
+    } else {
+        (Sign::None, false, DRILLED_SINCE.to_owned(), None)
     };
-    Some(json!({
-        "addr": addr,
-        "sign": sign.word(),
-        "odd_below": odd_below,
-        "heat": heat,
-        "crush_pct": crush_pct,
-        "text": text,
-        "yes": yes,
-    }))
+    Some(Ask {
+        addr,
+        sign,
+        odd_below,
+        heat: heat.to_owned(),
+        crush_pct,
+        text,
+        yes,
+        open,
+    })
+}
+
+/// **The questions that wait for a pilot who comes back**, one line for each of their rigs.
+pub(crate) fn waiting(w: &World, reads: &dyn SurfaceReads, actor: ObjId) -> Vec<String> {
+    let Some(store) = w
+        .module_state::<TacsimStore>()
+        .filter(|it| it.lode.is_some())
+    else {
+        return Vec::new();
+    };
+    store
+        .tv_recs
+        .values()
+        .filter_map(|state| match state {
+            TvRecState::Present(rec) if rec.operator == Some(actor) => Some(rec),
+            TvRecState::Present(_) | TvRecState::Unreadable => None,
+        })
+        .filter_map(|rec| {
+            let lease = crate::port::yard::rig_lease(w, rec.tv)?;
+            let record = reads.rig(rec.tv).ok()??;
+            Some(lease.live() && lease.pilot == actor)
+                .filter(|theirs| *theirs)
+                .and_then(|_| ask(w, reads, actor, rec.tv, &record))?
+                .waits(rec.slot)
+        })
+        .collect()
 }
 
 /// Another rig is at that hole, or it is deeper than this pilot left it.
@@ -239,6 +393,82 @@ fn has_room(
     room().unwrap_or(false)
 }
 
+/// **The find that `last` brought up**, with the story that its pilot was told.
+fn found<'a>(
+    w: &World,
+    lode: &'a Lode,
+    core: &Core,
+    last: &Outcome,
+    notes: Option<&CoreNotes>,
+) -> Option<(&'a Find, &'a [String])> {
+    let find = lode
+        .find_of(core)
+        .filter(|find| last.moved.contains_key(&find.id))?;
+    let told = notes
+        .and_then(|notes| notes.finds.get(&find.id))
+        .and_then(|told| told.iter().rev().find(|(at_ic, _)| *at_ic == last.at_ic))
+        .map(|(_, story)| *story);
+    let story = told.unwrap_or_else(|| {
+        // Every rig of this pilot, in the order of the finds.
+        let mut told: Vec<(i64, u8)> = notes_of(w, last.operator)
+            .filter_map(|notes| notes.finds.get(&find.id))
+            .flatten()
+            .copied()
+            .collect();
+        told.sort_unstable();
+        let told: Vec<u8> = told.into_iter().map(|(_, story)| story).collect();
+        find.story(core.story, &told)
+    });
+    let lines = find
+        .stories
+        .get(usize::from(story))
+        .or_else(|| find.stories.first())?;
+    Some((find, lines))
+}
+
+/// **`notes` with what `last` brings**: the core, and the story of a find.
+fn noted(
+    w: &World,
+    lode: &Lode,
+    core: &Core,
+    family: OreFamily,
+    last: &Outcome,
+    mined: &Mined,
+    notes: &mut CoreNotes,
+) {
+    let heard = Heard {
+        pocket: mined.pocket,
+        family,
+        from_t: core.from_t,
+        depth_t: core.from_t.saturating_add(core.tonnes),
+    };
+    if notes.heard.last() != Some(&heard) {
+        notes.heard.push(heard);
+        let over = notes.heard.len().saturating_sub(MAX_HEARD);
+        notes.heard.drain(..over);
+    }
+    if let Some((find, lines)) = found(w, lode, core, last, Some(notes)) {
+        let story = find.stories.iter().position(|story| story == lines);
+        let story = story
+            .and_then(|index| u8::try_from(index).ok())
+            .unwrap_or(0);
+        let told = notes.finds.entry(find.id.clone()).or_default();
+        if told.last() != Some(&(last.at_ic, story)) {
+            told.push((last.at_ic, story));
+            let over = told.len().saturating_sub(find.stories.len());
+            told.drain(..over);
+        }
+    }
+}
+
+/// The notes of `tv`, for the pilot of its last act.
+fn notes_on(w: &World, tv: ObjId, actor: ObjId) -> Option<&CoreNotes> {
+    match w.module_state::<TacsimStore>()?.tv_rec(tv)? {
+        TvRecState::Present(rec) if rec.operator == Some(actor) => rec.core_notes.as_deref(),
+        TvRecState::Present(_) | TvRecState::Unreadable => None,
+    }
+}
+
 /// **`find`: what the rig's last core brought up that is no ore**, for the pilot of that act and
 /// until the rig's next one.
 pub(crate) fn find(w: &World, actor: ObjId, tv: ObjId, record: &RigRecord) -> Option<Value> {
@@ -248,55 +478,104 @@ pub(crate) fn find(w: &World, actor: ObjId, tv: ObjId, record: &RigRecord) -> Op
     }
     let site = chart::site_context(w, &last.site).ok()?;
     let (lode, core, ..) = core_of(&site, last)?;
-    let (good, title, lines, _) = lode
-        .find_of(&core)
-        .filter(|(good, ..)| last.moved.contains_key(*good))?;
+    let (find, lines) = found(w, lode, &core, last, notes_on(w, tv, actor))?;
     Some(json!({
         "id": format!("{}-{}", tv.0, last.ordinal),
-        "good": good.as_str(),
-        "title": title,
+        "good": find.id.as_str(),
+        "title": find.title,
         "lines": lines,
     }))
 }
 
 /// A finished core in words.
 pub(crate) struct Told {
-    /// The lines, the first of them for the rig's log.
-    pub(crate) text: String,
+    /// What came up, the story of a find, and what made an odd echo.
+    pub(crate) lines: Vec<String>,
+    /// The question.
+    ask: Option<String>,
+    /// The one line of the rig's log.
+    pub(crate) log: String,
     /// It brought up a find: the words wait for a pilot who is offline.
     pub(crate) found: bool,
 }
 
-/// **What the pilot is told of a finished core**: what came up, the story of a find, what made an
-/// odd echo, and the question. `None` for any other cycle, and for a core that lifted nothing.
+impl Told {
+    /// All of it.
+    pub(crate) fn text(&self) -> String {
+        let lines: Vec<&str> = self
+            .lines
+            .iter()
+            .chain(&self.ask)
+            .map(String::as_str)
+            .collect();
+        lines.join("\n")
+    }
+}
+
+/// **What the pilot is told of a finished core.** `None` for any other cycle, and for a core that
+/// lifted nothing. `notes` are the rig's, and what this core brings is added to them.
 pub(crate) fn told(
     w: &World,
     reads: &dyn SurfaceReads,
     record: &RigRecord,
     last: &Outcome,
+    notes: &mut Option<Box<CoreNotes>>,
 ) -> Option<Told> {
     if last.moved.is_empty() || !is_trial(w, &last.site) {
         return None;
     }
     let site = chart::site_context(w, &last.site).ok()?;
-    let (lode, core, echo, _, mined) = core_of(&site, last)?;
-    let addr = site
-        .scheme()
-        .pocket_address(mined.pocket[0], mined.pocket[1])?;
-    let find = lode
-        .find_of(&core)
-        .filter(|(good, ..)| last.moved.contains_key(*good));
-    let mut rows = rows(w, &last.moved);
-    rows.sort_by_key(|row| (row.ore, std::cmp::Reverse(row.unit_cr)));
-    let worth = rows
-        .iter()
-        .fold(0_u64, |sum, row| sum.saturating_add(row.worth_cr()));
-    let mut items: Vec<String> = find
-        .iter()
-        .map(|(_, title, ..)| (*title).to_owned())
-        .collect();
+    let (lode, core, echo, family, mined) = core_of(&site, last)?;
+    noted(
+        w,
+        lode,
+        &core,
+        family,
+        last,
+        mined,
+        notes.get_or_insert_default(),
+    );
+    let told = lines_of(w, reads, record, last, notes.as_deref())?;
+    let find = lode.find_of(&core);
+    let (heat, _) = lode.heat(core.from_t);
+    tracing::info!(
+        site = %last.site,
+        tv = record.tv.0,
+        pocket = %site
+            .scheme()
+            .pocket_address(mined.pocket[0], mined.pocket[1])
+            .unwrap_or_default(),
+        from_t = core.from_t,
+        deeper = core.from_t > 0,
+        tonnes = core.tonnes,
+        sign = core.sign.map_or("last", Sign::word),
+        odd = echo.strength == Strength::Odd,
+        heat,
+        grade = core.grade.word(),
+        crushed = core.crushed,
+        find = find.map_or("", |find| find.id.as_str()),
+        great = find.is_some_and(|find| find.great),
+        goods = %items(&rows(w, &last.moved), None).join(", "),
+        worth_cr = worth(&rows(w, &last.moved)),
+        "tacsim: a core of the lode test"
+    );
+    Some(told)
+}
+
+/// The worth of all of `rows`, credits.
+fn worth(rows: &[Row]) -> u64 {
+    rows.iter()
+        .fold(0_u64, |sum, row| sum.saturating_add(row.worth_cr()))
+}
+
+/// `FLIGHT RECORDER, 3 cases star iron, 6 rust cake, 1 t metal ore`: the find's title first, then the
+/// dearest.
+fn items(rows: &[Row], title: Option<&str>) -> Vec<String> {
+    let mut items: Vec<String> = title.map(str::to_owned).into_iter().collect();
     let mut cases = false;
-    for row in rows.iter().filter(|row| !row.is_find) {
+    let mut order: Vec<&Row> = rows.iter().filter(|row| !row.is_find).collect();
+    order.sort_by_key(|row| (row.ore, std::cmp::Reverse(row.unit_cr)));
+    for row in order {
         let unit = if row.ore {
             "t "
         } else if cases {
@@ -309,67 +588,107 @@ pub(crate) fn told(
         cases |= !row.ore;
         items.push(format!("{} {unit}{}", row.qty, row.label));
     }
-    let crushed = if core.crushed {
+    items
+}
+
+/// The words of the core that `last` finished, read again from the ground.
+fn lines_of(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    record: &RigRecord,
+    last: &Outcome,
+    notes: Option<&CoreNotes>,
+) -> Option<Told> {
+    let site = chart::site_context(w, &last.site).ok()?;
+    let (lode, core, echo, _, mined) = core_of(&site, last)?;
+    let addr = site
+        .scheme()
+        .pocket_address(mined.pocket[0], mined.pocket[1])?;
+    let find = found(w, lode, &core, last, notes);
+    let rows = rows(w, &last.moved);
+    let lifted = format!(
+        "{}, about {} cr.",
+        items(&rows, find.map(|(find, _)| find.title.as_str())).join(", "),
+        worth(&rows)
+    );
+    let head = format!("Rig {} cored {addr}: ", last.slot);
+    let (mut first, mut log) = (format!("{head}{lifted}"), format!("{head}{lifted}"));
+    if core.crushed {
         let table = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
         let label = |id: &CanonicalId| {
             table
                 .and_then(|table| table.good(id))
                 .map_or_else(|| id.to_string(), |def| def.label.clone())
         };
-        format!("{} ", lode.crushed_text(&core, echo.group, &label))
-    } else {
-        String::new()
-    };
-    let mut first = format!(
-        "Rig {} cored {addr}: {crushed}{}, about {worth} cr.",
-        last.slot,
-        items.join(", ")
-    );
+        let lost = lode.crushed_text(&core, echo.group, &label);
+        first = format!("{head}{lost} {lifted}");
+        log = format!("{head}crushed. {lifted}");
+    }
+    let ask = ask(w, reads, last.operator, record.tv, record);
     match core.sign.filter(|_| mined.end != Some(RunEnd::WorkedOut)) {
         Some(sign) => {
-            first.push(' ');
-            first.push_str(sign.short());
+            let sign = format!(" {}", sign.short());
+            log.push_str(&sign);
+            // The question says the sign with its odds, so it is not said twice.
+            if !ask.as_ref().is_some_and(|ask| ask.open) {
+                first.push_str(&sign);
+            }
         }
-        None => first.push_str(
-            &tv::RUN_WORKED_OUT
+        None => {
+            let worked_out = tv::RUN_WORKED_OUT
                 .replace("{addr}", &addr)
-                .replace("{ore}", &tv::ore_words(mined.good.as_str())),
-        ),
+                .replace("{ore}", &tv::ore_words(mined.good.as_str()));
+            first.push_str(&worked_out);
+            log.push_str(&worked_out);
+        }
     }
-    let (heat, _) = lode.heat(core.from_t);
-    tracing::info!(
-        site = %last.site,
-        tv = record.tv.0,
-        pocket = %addr,
-        from_t = core.from_t,
-        deeper = core.from_t > 0,
-        tonnes = core.tonnes,
-        sign = core.sign.map_or("last", Sign::word),
-        odd = echo.strength == Strength::Odd,
-        heat,
-        grade = core.grade.word(),
-        crushed = core.crushed,
-        find = find.map_or("", |(good, ..)| good.as_str()),
-        great = find.is_some_and(|(.., great)| great),
-        goods = %items.join(", "),
-        worth_cr = worth,
-        "tacsim: a core of the lode test"
-    );
     let mut lines = vec![first];
-    if let Some((_, _, story, _)) = find {
+    if let Some((_, story)) = find {
         lines.extend(story.iter().cloned());
     }
     lines.extend(lode.odd_text(&core).map(str::to_owned));
-    if let Some(ask) = ask(w, reads, last.operator, record.tv, record) {
-        let text = |key: &str| ask.get(key).and_then(Value::as_str);
-        let question = text("text").unwrap_or_default();
-        lines.push(match text("yes") {
-            Some(yes) => format!("{question} Go deeper? {yes}"),
-            None => question.to_owned(),
-        });
-    }
     Some(Told {
-        text: lines.join("\n"),
+        lines,
+        ask: ask.map(|ask| ask.line()),
+        log,
         found: find.is_some(),
     })
 }
+
+/// **What `+tv/<n>` ends with at the trial site**: the rig's last core, the question that is open, and
+/// what is in the hopper. Only for the pilot of the rig's last act.
+pub(crate) fn status(
+    w: &World,
+    reads: &dyn SurfaceReads,
+    actor: ObjId,
+    tv: ObjId,
+    record: &RigRecord,
+) -> Vec<String> {
+    let Some(last) = record
+        .last
+        .as_ref()
+        .filter(|last| last.operator == actor && is_trial(w, &last.site))
+    else {
+        return Vec::new();
+    };
+    let core = Some(last)
+        .filter(|last| !last.moved.is_empty() && record.act.is_none() && record.run.is_none())
+        .and_then(|last| lines_of(w, reads, record, last, notes_on(w, tv, actor)));
+    let mut lines: Vec<String> = match core {
+        Some(core) => core.text().lines().map(str::to_owned).collect(),
+        None => ask(w, reads, actor, tv, record)
+            .map(|ask| ask.line())
+            .into_iter()
+            .collect(),
+    };
+    let unit = tv::pool_unit(w);
+    let read = |endpoint: EndpointRef, good: &CanonicalId| reads.pool(endpoint, good);
+    let held = tv::hopper_contents_with(w, tv, unit.as_ref(), &read).unwrap_or_default();
+    if !held.is_empty() {
+        lines.push(IN_THE_HOPPER.replace("{load}", &load_words(w, &held)));
+    }
+    lines
+}
+
+/// `{load}`.
+const IN_THE_HOPPER: &str = "In the hopper: {load}.";

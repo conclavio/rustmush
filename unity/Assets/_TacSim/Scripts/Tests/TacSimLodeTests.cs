@@ -186,11 +186,11 @@ namespace TacSim.Tests
             var map = Echoes();
             Maps(map);
             string card = Ground.SurfaceReadingsTextForTests;
-            StringAssert.Contains("1 case sealed crate 500cr · 3 t metal ore 210cr · 4 cases penny copper 68cr · 10 cases star iron 40cr · and 1 more", card);
-            StringAssert.Contains("HOPPER ~823cr:", card);
-            StringAssert.Contains("FLEET HOPPERS: 5/12t (~823cr)", Ground.SurfaceFleetExtractionSnapshot);
+            StringAssert.Contains("1 sealed crate 500cr · 3 t metal ore 210cr · 6 cases penny copper 102cr · 10 cases star iron 40cr · and 1 more", card);
+            StringAssert.Contains("HOPPER ~855cr:", card);
+            StringAssert.Contains("FLEET HOPPERS: 5/12t (~855cr)", Ground.SurfaceFleetExtractionSnapshot);
             Told("null", "null");
-            StringAssert.Contains("HOPPER ~823cr:", Ground.SurfaceReadingsTextForTests, "a status does not say what is in it");
+            StringAssert.Contains("HOPPER ~855cr:", Ground.SurfaceReadingsTextForTests, "a status does not say what is in it");
             StringAssert.StartsWith("SITE ORE MARKET: ", Ground.SurfaceOreMarketSnapshot);
             StringAssert.DoesNotContain("~", Ground.SurfaceOreMarketSnapshot);
 
@@ -284,10 +284,10 @@ namespace TacSim.Tests
             Maps(Echoes());
             Assert.AreNotEqual("SEALED CRATE", callouts.ActiveMilestoneBannerText, "it was there before");
             StringAssert.Contains("SEALED CRATE", Ground.SurfaceReadingsTextForTests);
-            StringAssert.Contains("Something slides when you tilt it.", Ground.SurfaceReadingsTextForTests);
+            StringAssert.Contains("The address says only: YOU WILL KNOW.", Ground.SurfaceReadingsTextForTests);
 
             Told("null", "null");
-            StringAssert.DoesNotContain("Something slides when you tilt it.", Ground.SurfaceReadingsTextForTests);
+            StringAssert.DoesNotContain("The address says only: YOU WILL KNOW.", Ground.SurfaceReadingsTextForTests);
             Told("null", Find("4111-60", "STAR WINDOW"));
             Assert.AreEqual("STAR WINDOW", callouts.ActiveMilestoneBannerText);
             Assert.AreEqual("market_chime", _coord.Audio.LastPlayedSfxKindForTests);

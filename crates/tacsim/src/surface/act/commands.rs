@@ -71,11 +71,7 @@ fn good_words(w: &World, good: &CanonicalId, qty: u64) -> String {
     let table = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
     table.map_or_else(
         || format!("{qty} t of {good}"),
-        |table| {
-            let unit = crate::port::board::units_of(table, good, qty);
-            let label = crate::port::board::label_of(table, good);
-            format!("{qty} {unit} of {label}")
-        },
+        |table| crate::port::board::goods_words(table, good, qty),
     )
 }
 
@@ -2209,7 +2205,7 @@ pub(crate) fn mine_plan(
     let core = site.lode.as_ref().filter(|_| choice.core);
     let echoes = core
         .filter(|_| read)
-        .and_then(|_| site.echoes((px, py), &truth));
+        .and_then(|_| site.echoes((px, py), &truth, &|_, family| drawn_of(family)));
     let family = if read {
         if let Some(named) = choice.family {
             if by_family(classes, named) == Word::Barren {
@@ -2624,7 +2620,16 @@ pub(crate) fn mine_cmd(
         let line = if let Some(echo) = plan.echo {
             let heat = chart::site_context(w, &plan.site)
                 .ok()
-                .and_then(|site| Some(site.lode?.heat(plan.drawn).0.to_owned()))
+                .and_then(|site| {
+                    crate::surface::lode::words::risk(
+                        w,
+                        ctx,
+                        ctx.actor,
+                        &site,
+                        (plan.pocket[0], plan.pocket[1]),
+                        plan.family,
+                    )
+                })
                 .unwrap_or_default();
             tv::CORE_PREVIEW
                 .replace("{n}", &n)

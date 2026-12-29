@@ -695,7 +695,7 @@ pub const MINE_HOLE_CHANGED: &str = "That hole has changed; look again.";
 /// **A core's preview at the trial site**, from the operator's own reading: `{n}`, `{mark}`,
 /// `{addr}`, `{ore}`, `{echo}`, `{secs}`, `{real}`, `{room}`, `{now}`, `{after}`, `{home}`, `{heat}`,
 /// `{arg}`.
-pub const CORE_PREVIEW: &str = "Rig {n} ({mark}) would core {addr} for {ore}, {echo}: 1 core, {secs} IC s{real}; {room} t of room needed; charge {now} → {after} % ({home} % after the trip home). The drill is {heat}. To start it, type: +tv/{n} mine{arg} go";
+pub const CORE_PREVIEW: &str = "Rig {n} ({mark}) would core {addr} for {ore}, {echo}: 1 core, {secs} IC s{real}; {room} t of room needed; charge {now} → {after} % ({home} % after the trip home). {heat} To start it, type: +tv/{n} mine{arg} go";
 /// A count above one at the trial site: `{site}`.
 pub const ONE_CORE: &str = "At {site} a rig takes one core at a time.";
 /// The grammar: `{n}`.
@@ -3299,6 +3299,13 @@ fn status_lines(
         {
             lines.push(ground);
         }
+        if only.is_some()
+            && let Ok(Some(rig)) = crate::port::site_map::SurfaceReads::rig(ctx, record.tv)
+        {
+            lines.extend(crate::surface::lode::words::status(
+                w, ctx, ctx.actor, record.tv, &rig,
+            ));
+        }
     }
     if only.is_none() {
         for rig in unlisted {
@@ -3615,7 +3622,9 @@ fn ground_line(
     let reading = if row.is_some_and(|row| {
         row.rule == crate::surface::READING_RULE_VERSION && row.pocket_sounded(pocket)
     }) {
-        chart::pocket_text(&site, row, pocket)
+        chart::pocket_text(&site, row, pocket, &|pocket, family| {
+            crate::port::site_map::drawn_of(ctx, &berth.entry, scheme, pocket, family)
+        })
     } else if row.is_some_and(|row| {
         row.rule == crate::surface::READING_RULE_VERSION
             && scheme

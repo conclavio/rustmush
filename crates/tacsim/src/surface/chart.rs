@@ -971,11 +971,17 @@ impl SiteContext {
     }
 
     /// **The echoes of a site pocket, one a family**; `None` where no trial runs. The one gate of
-    /// every word and glyph that a sounded pocket shows.
-    pub(crate) fn echoes(&self, pocket: (i64, i64), ground: &PocketRow) -> Option<Echoes> {
+    /// every word and glyph that a sounded pocket shows. `drawn` is the public pits ([`DrawnOf`]).
+    pub(crate) fn echoes(
+        &self,
+        pocket: (i64, i64),
+        ground: &PocketRow,
+        drawn: DrawnOf<'_>,
+    ) -> Option<Echoes> {
         let lode = self.lode.as_ref()?;
         Some(OreFamily::ALL.map(|family| {
-            lode.echo(&self.hole(pocket, family, by_family(ground.tonnes, family))?)
+            let hole = self.hole(pocket, family, by_family(ground.tonnes, family))?;
+            lode.echo(&hole, drawn(pocket, family))
         }))
     }
 
@@ -990,9 +996,16 @@ impl SiteContext {
         let lode = self.lode.as_deref()?;
         let ground = pocket_at(self, pocket).ok()?;
         let hole = self.hole(pocket, family, by_family(ground.tonnes, family))?;
-        Some((lode, lode.core_at(&hole, from_t)?, lode.echo(&hole)?))
+        Some((
+            lode,
+            lode.core_at(&hole, from_t)?,
+            lode.echo(&hole, from_t)?,
+        ))
     }
 }
+
+/// The tonnes drilled out of one family of a site pocket, as every map shows them.
+pub(crate) type DrawnOf<'a> = &'a dyn Fn((i64, i64), OreFamily) -> u32;
 
 /// A pocket's echoes, one a family.
 pub(crate) type Echoes = [Option<Echo>; 4];
@@ -1340,6 +1353,7 @@ pub(crate) fn pocket_text(
     ctx: &SiteContext,
     row: Option<&ChartRecord>,
     (px, py): (i64, i64),
+    drawn: DrawnOf<'_>,
 ) -> String {
     let no = || crate::port::tv::NO_READING.to_owned();
     if !row_reads_pocket(row, (px, py)) {
@@ -1349,7 +1363,7 @@ pub(crate) fn pocket_text(
         return no();
     };
     match pocket_at(ctx, (px, py)) {
-        Ok(ground) => match ctx.echoes((px, py), &ground) {
+        Ok(ground) => match ctx.echoes((px, py), &ground, drawn) {
             Some(echoes) => echo_row_text(&addr, &echoes),
             None => pocket_row_text(&addr, &read_r2(&ground)),
         },
@@ -1385,7 +1399,7 @@ pub fn field_reading(
 }
 
 /// **A pocket's reading for its viewer, from the world** (doc 20 cut SM.4a): `pocket_text`
-/// through the same door as [`field_reading`].
+/// through the same door as [`field_reading`], of a pocket that nobody has drilled.
 #[must_use]
 pub fn pocket_reading(
     w: &World,
@@ -1395,7 +1409,7 @@ pub fn pocket_reading(
 ) -> String {
     let row = row.filter(|row| &row.site == site);
     match site_context(w, site) {
-        Ok(ctx) => pocket_text(&ctx, row, pocket),
+        Ok(ctx) => pocket_text(&ctx, row, pocket, &|_, _| 0),
         Err(_) => crate::port::tv::NO_READING.to_owned(),
     }
 }
@@ -1431,6 +1445,7 @@ pub(crate) fn sound_lines(
     ctx: &SiteContext,
     row: &ChartRecord,
     pockets: &[(i64, i64)],
+    drawn: DrawnOf<'_>,
 ) -> Vec<String> {
     let scheme = ctx.scheme();
     let mut grounds: BTreeMap<(i64, i64), Option<FieldGround>> = BTreeMap::new();
@@ -1458,7 +1473,7 @@ pub(crate) fn sound_lines(
             continue;
         };
         let classes = read_r2(&cell);
-        let echoes = ctx.echoes(*pocket, &cell);
+        let echoes = ctx.echoes(*pocket, &cell, drawn);
         for family in OreFamily::ALL {
             let class = by_family(classes, family);
             if class == Word::Barren {

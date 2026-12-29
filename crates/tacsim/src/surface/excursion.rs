@@ -100,6 +100,8 @@ pub const MAX_TV_LOG_BYTES: usize = 160;
 /// The projection's ceiling, canonical JSON bytes (§8: "at most 4 KiB"), with a leg of at most
 /// [`MAX_LEG_WAYPOINTS`]; a longer leg's record has [`tv_rec_budget`] more.
 pub const MAX_TV_REC_BYTES: usize = 4_096;
+/// The most bytes that the notes of the lode test add to a projection.
+pub const MAX_CORE_NOTES_BYTES: usize = 5_120;
 /// The most waypoints a frozen leg carries on a shipped site (§8; SM.4's slot).
 pub const MAX_LEG_WAYPOINTS: usize = 32;
 /// **The most waypoints a frozen leg carries on a wide site** (doc 32 cut S.2, §20; the owner's
@@ -2535,6 +2537,10 @@ pub struct TvRec {
     /// **The plan notes told** (doc 20 cut SM.11); skipped when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_told: Option<PlanTold>,
+    /// **What this operator has heard and found with the rig at the lode test's site.** It stays for
+    /// their next excursion and is told to no client. Skipped when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_notes: Option<Box<crate::surface::lode::CoreNotes>>,
 }
 
 /// serde's `skip_serializing_if` for [`TvRec::told_cycle`].
@@ -2568,6 +2574,7 @@ impl TvRec {
             log: Vec::new(),
             plan: None,
             plan_told: None,
+            core_notes: None,
         }
     }
 
@@ -2577,20 +2584,32 @@ impl TvRec {
         tv_rec_key(self.tv)
     }
 
-    /// Append one line stamped `at_ic`: newlines become spaces, the text is cut to
-    /// [`MAX_TV_LOG_BYTES`] on a char boundary, and the oldest line is dropped while the ring
-    /// is full.
+    /// Append one line stamped `at_ic`: newlines become spaces, a text past [`MAX_TV_LOG_BYTES`]
+    /// is cut after the last sentence that fits (one long sentence after its last whole word, with
+    /// `…`), and the oldest line is dropped while the ring is full.
     pub fn push_log(&mut self, at_ic: i64, text: &str) {
         let mut flat: String = text
             .chars()
             .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
             .collect();
         if flat.len() > MAX_TV_LOG_BYTES {
-            let mut cut = MAX_TV_LOG_BYTES;
-            while cut > 0 && !flat.is_char_boundary(cut) {
-                cut = cut.saturating_sub(1);
+            const MORE: char = '…';
+            let whole = flat
+                .match_indices(". ")
+                .map(|(at, _)| at.saturating_add(1))
+                .take_while(|end| *end <= MAX_TV_LOG_BYTES)
+                .last();
+            if let Some(end) = whole {
+                flat.truncate(end);
+            } else {
+                let mut cut = MAX_TV_LOG_BYTES.saturating_sub(MORE.len_utf8());
+                while cut > 0 && !flat.is_char_boundary(cut) {
+                    cut = cut.saturating_sub(1);
+                }
+                flat.truncate(cut);
+                flat.truncate(flat.rfind(' ').unwrap_or(cut));
+                flat.push(MORE);
             }
-            flat.truncate(cut);
         }
         while self.log.len() >= MAX_TV_LOG_LINES {
             self.log.remove(0);
@@ -2613,10 +2632,12 @@ impl TvRec {
     }
 
     /// **The projection's ceiling** (doc 32 cut S.2): [`tv_rec_budget`] of its leg's
-    /// waypoints, [`MAX_TV_REC_BYTES`] with none or a shipped leg.
+    /// waypoints, [`MAX_TV_REC_BYTES`] with none or a shipped leg; and room for the notes of the
+    /// lode test, when it has them.
     #[must_use]
     pub fn budget(&self) -> usize {
-        tv_rec_budget(self.leg.as_ref().map_or(0, |leg| leg.waypoints.len()))
+        let notes = self.core_notes.as_ref().map_or(0, |_| MAX_CORE_NOTES_BYTES);
+        tv_rec_budget(self.leg.as_ref().map_or(0, |leg| leg.waypoints.len())) + notes
     }
 
     /// **The projection's bounds**: the schema; at most [`MAX_TV_LOG_LINES`] log lines, each
@@ -3787,6 +3808,20 @@ mod tests {
         long.push_log(0, &"é".repeat(200));
         let text = long.log.first().map(|l| l.text.clone()).unwrap_or_default();
         assert!(text.len() <= MAX_TV_LOG_BYTES && text.len() >= MAX_TV_LOG_BYTES - 1);
+        // A line past the cap ends with its last whole sentence, or else with its last whole word.
+        let head = "Rig 1 cored F221: crushed.";
+        long.push_log(
+            0,
+            &format!("{head} It was rich ground{}.", ", penny copper".repeat(12)),
+        );
+        assert_eq!(long.log.last().map(|l| l.text.as_str()), Some(head));
+        long.push_log(0, &"penny copper ".repeat(20));
+        assert!(
+            long.log
+                .last()
+                .is_some_and(|l| l.text.len() <= MAX_TV_LOG_BYTES
+                    && (l.text.ends_with("penny…") || l.text.ends_with("copper…")))
+        );
         long.push_log(1, "two\nrows");
         assert_eq!(long.log.last().map(|l| l.text.as_str()), Some("two rows"));
         assert_eq!(long.check(), Ok(()));

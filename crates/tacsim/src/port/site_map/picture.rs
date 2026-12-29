@@ -163,8 +163,6 @@ pub(crate) struct CampaignLayer {
     pub claim_cells: Vec<(i64, i64)>,
     /// The public pits at their pockets' cells, `v`/`V`.
     pub pits: Vec<((i64, i64), char)>,
-    /// What each of them has given up so far.
-    pub drawn: super::Drawn,
     /// The viewer's sounded pockets.
     pub sounded: Vec<Sounded>,
     /// The viewer's scanned fields.
@@ -245,7 +243,8 @@ pub(crate) fn campaign_layer(
         .map(|(pocket, glyph)| (pocket_cell(pocket), glyph))
         .collect();
     let row = reads.chart(actor, inputs.entry).ok().flatten();
-    let (mut sounded, mut scanned) = viewer_readings(inputs.site, row.as_ref());
+    let drawn_of = |pocket, family| drawn.get(&(pocket, family)).copied().unwrap_or(0);
+    let (mut sounded, mut scanned) = viewer_readings(inputs.site, row.as_ref(), &drawn_of);
     // Doc 32 §17 (G-7): inside a field, the readings of every principal of the viewer's party
     // join the viewer's own on the map, for display only; the viewer's own reading of a pocket or
     // a field wins, and a mate's never writes the viewer's chart.
@@ -258,7 +257,7 @@ pub(crate) fn campaign_layer(
     });
     for mate in mates {
         let row = reads.chart(mate, inputs.entry).ok().flatten();
-        let (theirs, fields) = viewer_readings(inputs.site, row.as_ref());
+        let (theirs, fields) = viewer_readings(inputs.site, row.as_ref(), &drawn_of);
         for reading in theirs {
             if !sounded.iter().any(|own| own.pocket == reading.pocket) {
                 sounded.push(reading);
@@ -290,7 +289,6 @@ pub(crate) fn campaign_layer(
         claimed,
         claim_cells,
         pits,
-        drawn,
         sounded,
         scanned,
         pad,

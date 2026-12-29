@@ -31,6 +31,11 @@ const DRAW_ECHO: u8 = 1;
 const DRAW_CORE: u8 = 2;
 const DRAW_FATE: u8 = 3;
 const DRAW_SIGN: u8 = 4;
+const DRAW_MIX: u8 = 5;
+
+/// The most stories of one find, and the most cores that a rig's notes keep.
+const MAX_STORIES: usize = 32;
+const MAX_HEARD: usize = 12;
 
 /// `[tacsim.surface].trial_site` and `trial_table`, as the host read them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,13 +114,14 @@ struct QualityRows {
     strong: ByQuality<u16>,
 }
 
+/// The mixes of each grade: the cases of each rank, the cheapest first. A core has one of them.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ByGrade {
-    dull: [u8; 5],
-    fair: [u8; 5],
-    good: [u8; 5],
-    rich: [u8; 5],
+    dull: Vec<[u8; 5]>,
+    fair: Vec<[u8; 5]>,
+    good: Vec<[u8; 5]>,
+    rich: Vec<[u8; 5]>,
 }
 
 /// How often the cases of a group's best mineral are in a core whose grade has them, in 1000. In the
@@ -166,16 +172,65 @@ struct Texts {
     slab: String,
     nest: String,
     crushed: String,
+    first: String,
 }
 
+/// **Something in a core that is no ore.**
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Find {
-    id: CanonicalId,
-    title: String,
+pub struct Find {
+    /// Its good.
+    pub id: CanonicalId,
+    /// Its name as a headline.
+    pub title: String,
     share_pm: u16,
-    great: bool,
-    stories: Vec<Vec<String>>,
+    /// One of the dear ones.
+    pub great: bool,
+    /// What may be told of it, each in some lines.
+    pub stories: Vec<Vec<String>>,
+}
+
+impl Find {
+    /// **Which story a pilot hears**, by the ground's own `draw`: none that was among the last ones
+    /// `told` to them (the newest last), until they have heard all the others.
+    #[must_use]
+    pub fn story(&self, draw: u64, told: &[u8]) -> u8 {
+        let recent = told.iter().rev().take(self.stories.len().saturating_sub(1));
+        let recent: BTreeSet<u8> = recent.copied().collect();
+        let fresh: Vec<u8> = (0_u8..)
+            .take(self.stories.len())
+            .filter(|story| !recent.contains(story))
+            .collect();
+        u64::try_from(fresh.len())
+            .ok()
+            .and_then(|len| usize::try_from(draw.checked_rem(len)?).ok())
+            .and_then(|index| fresh.get(index).copied())
+            .unwrap_or(0)
+    }
+}
+
+/// **A core that a pilot took**: where it began and ended. What the drill said after it is read again
+/// from the ground.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Heard {
+    pocket: [i64; 2],
+    family: OreFamily,
+    from_t: u32,
+    depth_t: u32,
+}
+
+/// **What the operator of a rig has heard and found with it at the trial site**, kept in the rig's
+/// projection: so a sign is told again where it still holds, and a story is not told twice running.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CoreNotes {
+    /// The last cores, the newest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    heard: Vec<Heard>,
+    /// By find: when each came up and which story it told, the newest last.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    finds: BTreeMap<CanonicalId, Vec<(i64, u8)>>,
 }
 
 // ---- what a player reads ----------------------------------------------------------------------
@@ -248,20 +303,26 @@ pub struct Echo {
     pub strength: Strength,
     /// How deep the pocket goes: `shallow`, `middle` or `deep`.
     pub depth: &'static str,
+    /// The tonnes that were drilled out of it, which every map shows as a pit.
+    pub drawn_t: u32,
 }
 
 impl Echo {
-    /// `strong metallic echo, deep`, or `odd echo, no match`.
+    /// `strong metallic echo, deep`, or `odd echo, no match`; of a drilled hole also `, drilled to 7 t`.
     #[must_use]
     pub fn text(self) -> String {
-        if self.strength == Strength::Odd {
-            return "odd echo, no match".to_owned();
-        }
-        let depth = match self.depth {
-            "middle" => String::new(),
-            depth => format!(", {depth}"),
+        let mut text = if self.strength == Strength::Odd {
+            "odd echo, no match".to_owned()
+        } else {
+            format!("{} {} echo", self.strength.word(), self.group.word())
         };
-        format!("{} {} echo{depth}", self.strength.word(), self.group.word())
+        if self.strength != Strength::Odd && self.depth != "middle" {
+            text.push_str(&format!(", {}", self.depth));
+        }
+        if self.drawn_t > 0 {
+            text.push_str(&format!(", drilled to {} t", self.drawn_t));
+        }
+        text
     }
 }
 
@@ -364,10 +425,12 @@ pub struct Core {
     pub crushed: bool,
     /// Its rich ground has the group's best mineral.
     best: bool,
+    /// The draw that picks one of its grade's mixes.
+    mix: u64,
     /// What lay in it that is no ore: an index of the table's finds.
     find: Option<usize>,
     /// The draw that picks the find's story.
-    story: u64,
+    pub story: u64,
     /// What made the echo came up with it.
     pub odd: Option<Odd>,
     /// What made the echo is still further down.
@@ -591,8 +654,9 @@ impl Lode {
         }
         let cases = u64::from(table.core.cases);
         for grade in Grade::ALL {
-            let sum: u64 = self.of_grade(grade).iter().map(|n| u64::from(*n)).sum();
-            if sum != cases || cases == 0 {
+            let mixes = self.of_grade(grade);
+            let whole = |mix: &[u8; 5]| mix.iter().map(|n| u64::from(*n)).sum::<u64>() == cases;
+            if mixes.is_empty() || !mixes.iter().all(whole) || cases == 0 {
                 return Err(format!("{} ground is not {cases} cases", grade.word()));
             }
         }
@@ -665,10 +729,12 @@ impl Lode {
         }
         if self.table.finds.iter().any(|find| {
             find.title.is_empty()
-                || find.stories.is_empty()
+                || !(1..=MAX_STORIES).contains(&find.stories.len())
                 || find.stories.iter().any(Vec::is_empty)
         }) {
-            return Err("every find has a title and a story".to_owned());
+            return Err(format!(
+                "every find has a title and 1 to {MAX_STORIES} stories"
+            ));
         }
         Ok(())
     }
@@ -703,20 +769,36 @@ impl Lode {
             .map_or(("cool", 0), |row| (row.word.as_str(), row.crush_pm / 10))
     }
 
-    /// The cases of each rank in a core of `grade`, cheapest first.
-    fn of_grade(&self, grade: Grade) -> [u8; 5] {
+    /// The heat as a sentence, with its number. A last core of 1 t is never crushed.
+    #[must_use]
+    pub fn heat_text(&self, depth_t: u32) -> String {
+        match self.heat(depth_t) {
+            (word, 0) => format!("The drill is {word}."),
+            (word, n) => {
+                format!("The drill is {word}: {n} in 100 full cores come up crushed.")
+            }
+        }
+    }
+
+    /// The mixes of `grade`: the cases of each rank, cheapest first.
+    fn of_grade(&self, grade: Grade) -> &[[u8; 5]] {
         let rows = &self.table.cases_by_rank;
         match grade {
-            Grade::Dull => rows.dull,
-            Grade::Fair => rows.fair,
-            Grade::Good => rows.good,
-            Grade::Rich => rows.rich,
+            Grade::Dull => &rows.dull,
+            Grade::Fair => &rows.fair,
+            Grade::Good => &rows.good,
+            Grade::Rich => &rows.rich,
         }
     }
 
     /// The cases of each rank in the ground of `core`, cheapest first, before any crushing.
     fn ranks(&self, core: &Core) -> [u8; 5] {
-        let [first, second, third, fourth, best] = self.of_grade(core.grade);
+        let mixes = self.of_grade(core.grade);
+        let [first, second, third, fourth, best] = u64::try_from(mixes.len())
+            .ok()
+            .and_then(|len| usize::try_from(core.mix.checked_rem(len)?).ok())
+            .and_then(|index| mixes.get(index).copied())
+            .unwrap_or_default();
         if core.best {
             [first, second, third, fourth, best]
         } else {
@@ -746,18 +828,29 @@ impl Lode {
         }
     }
 
-    /// **The echo of one family of a pocket**; `None` when it holds none.
+    /// The tonne that the thing behind an odd echo lies in, never the last one: so its core is 2 t or
+    /// more. `None` for a pocket that has no such thing.
+    fn odd_at(&self, hole: &Hole<'_>) -> Option<u32> {
+        let [odd, _, depth, _] = hole.draw(DRAW_ODD, 0);
+        hit(odd, self.table.echo.odd_pm).then(|| {
+            uniform(self.table.odd.depth_t, depth).min(u32::from(hole.tonnes).saturating_sub(2))
+        })
+    }
+
+    /// **The echo of one family of a pocket that is drilled to `drawn_t`**; `None` when it holds none.
+    /// An echo is odd only while its cause is down there. The hole and its depth are on every map, so
+    /// this tells nobody more than a sounding of the hole would.
     #[must_use]
-    pub fn echo(&self, hole: &Hole<'_>) -> Option<Echo> {
+    pub fn echo(&self, hole: &Hole<'_>, drawn_t: u32) -> Option<Echo> {
         if hole.tonnes == 0 {
             return None;
         }
         let rule = &self.table.echo;
-        let [odd, ..] = hole.draw(DRAW_ODD, 0);
         let [strong, heavy, ..] = hole.draw(DRAW_ECHO, 0);
         Some(Echo {
+            drawn_t,
             group: self.group(hole.family, heavy),
-            strength: if hit(odd, rule.odd_pm) {
+            strength: if self.odd_at(hole).is_some_and(|at| drawn_t <= at) {
                 Strength::Odd
             } else if hit(strong, rule.strong_pm) {
                 Strength::Strong
@@ -785,7 +878,7 @@ impl Lode {
     fn cores_from(&self, hole: &Hole<'_>, mut from_t: u32) -> Vec<Core> {
         let table = &self.table;
         let tonnes = u32::from(hole.tonnes);
-        let [odd, odd_kind, odd_depth, _] = hole.draw(DRAW_ODD, 0);
+        let [_, odd_kind, ..] = hole.draw(DRAW_ODD, 0);
         let [strong, heavy, quality, _] = hole.draw(DRAW_ECHO, 0);
         let best_pm = match self.group(hole.family, heavy) {
             Group::Metallic => table.best_case_pm.metallic,
@@ -793,9 +886,7 @@ impl Lode {
             Group::Briny => table.best_case_pm.briny,
             Group::Dark => table.best_case_pm.dark,
         };
-        // The tonne that the odd thing lies in, never the last one: so its core is 2 t or more.
-        let odd_at = hit(odd, table.echo.odd_pm)
-            .then(|| uniform(table.odd.depth_t, odd_depth).min(tonnes.saturating_sub(2)));
+        let odd_at = self.odd_at(hole);
         let kind = pick(
             &[table.odd.find_pm, table.odd.nest_pm, table.odd.slab_pm],
             odd_kind,
@@ -811,6 +902,7 @@ impl Lode {
             let [size, grade, better, find] = hole.draw(DRAW_CORE, from_t);
             let [which, crush, story, best] = hole.draw(DRAW_FATE, from_t);
             let lifts = uniform(table.core.tonnes, size).min(tonnes.saturating_sub(from_t));
+            let [mix, ..] = hole.draw(DRAW_MIX, from_t);
             let end = from_t.saturating_add(lifts);
             let here = odd_at.is_some_and(|at| from_t <= at && at < end);
             let nest = kind == 1 && odd_at.is_some_and(|at| at < end);
@@ -843,6 +935,7 @@ impl Lode {
                 grade: found,
                 crushed: lifts >= 2 && !is_find && !slab && hit(crush, hot.saturating_mul(10)),
                 best: hit(best, best_pm),
+                mix,
                 find: is_find.then(|| pick(&self.find_shares, which)),
                 story,
                 odd: match kind {
@@ -889,7 +982,8 @@ impl Lode {
 
     /// **The cases of a core**: a last core of 1 t is plain ore and has none. A crushed core is all
     /// the group's cheapest mineral. A find takes the place of one case of the cheapest rank there.
-    fn cases(&self, core: &Core, group: Group) -> Vec<(CanonicalId, u64)> {
+    #[must_use]
+    pub fn cases(&self, core: &Core, group: Group) -> Vec<(CanonicalId, u64)> {
         if core.tonnes < 2 {
             return Vec::new();
         }
@@ -997,13 +1091,16 @@ impl Lode {
             )
     }
 
-    /// **The find of a core**: its good, its title, its story, and whether it is a great one.
+    /// **The find of a core.**
     #[must_use]
-    pub fn find_of(&self, core: &Core) -> Option<(&CanonicalId, &str, &[String], bool)> {
-        let find = self.table.finds.get(core.find?)?;
-        let count = u64::try_from(find.stories.len()).ok()?;
-        let story = usize::try_from(core.story.checked_rem(count)?).ok()?;
-        Some((&find.id, &find.title, find.stories.get(story)?, find.great))
+    pub fn find_of(&self, core: &Core) -> Option<&Find> {
+        self.table.finds.get(core.find?)
+    }
+
+    /// The sentence that a pilot's first question ends with: they may leave, and who buys the cases.
+    #[must_use]
+    pub fn first_text(&self) -> &str {
+        &self.table.texts.first
     }
 }
 

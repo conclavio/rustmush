@@ -544,7 +544,14 @@ fn lode_of(
         .min()
         .unwrap_or(0);
     match surface::lode::Lode::load(trial, goods, room_t) {
-        Ok(lode) => Some(std::sync::Arc::new(lode)),
+        Ok(lode) => {
+            tracing::info!(
+                site = %trial.site,
+                table = if trial.table.is_some() { "the operator's own" } else { "shipped" },
+                "tacsim: the lode test is on"
+            );
+            Some(std::sync::Arc::new(lode))
+        }
         Err(error) => {
             tracing::error!(
                 site = %trial.site,

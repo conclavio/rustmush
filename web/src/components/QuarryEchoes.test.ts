@@ -53,8 +53,8 @@ describe("the quarry at a site with echoes", () => {
   it("shows the mix in the hopper with its own worth, and never the worth of one ore", () => {
     mount(sample());
     const hopper = screen.getByRole("status", { name: "hopper of rig 1" });
-    expect(hopper.textContent?.trim()).toBe("1 case sealed crate, 3 t metal ore, 4 cases penny copper, 10 cases star iron and 1 more · about 823 cr");
-    expect(screen.getByRole("status", { name: "fleet extraction estimator" }).textContent).toContain("(~823cr)");
+    expect(hopper.textContent?.trim()).toBe("1 sealed crate, 3 t metal ore, 6 cases penny copper, 10 cases star iron and 1 more · about 855 cr");
+    expect(screen.getByRole("status", { name: "fleet extraction estimator" }).textContent).toContain("(~855cr)");
   });
 
   it("asks for the next core with its risk, and sends the order as the server wrote it", () => {
@@ -74,7 +74,7 @@ describe("the quarry at a site with echoes", () => {
     mount(sample());
     const find = screen.getByRole("status", { name: "find of rig 1" }).textContent;
     expect(find).toContain("SEALED CRATE");
-    expect(find).toContain("Something slides when you tilt it.");
+    expect(find).toContain("The address says only: YOU WILL KNOW.");
   });
 
   it("calls a plan what it is, and offers a drive and no plan beside a pocket", () => {
