@@ -720,7 +720,8 @@ namespace TacSim.UI
 
         /// <summary>
         /// The person whom the quest leads to in this room, by name: who takes it in, who fits the ship out for it, or who gives the
-        /// next step of the tour. Null when the way there is for something else, such as goods.
+        /// next step of the tour. Null when the way there is for something else, such as goods, and for a step to
+        /// meet somebody: the server does not say whom, and it is met by coming into their room.
         /// </summary>
         public string PersonToSeeIn(string roomEntry)
         {
