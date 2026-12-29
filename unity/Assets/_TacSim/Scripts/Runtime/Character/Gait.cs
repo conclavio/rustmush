@@ -120,6 +120,12 @@ namespace TacSim.Character
         };
 
         /// <summary>
+        /// How fast one of the people around the player goes to a place that is this far, in meters a second: a walk. Who is
+        /// far behind, such as a player who has run ahead, hurries until the rest is a walk.
+        /// </summary>
+        public static float PaceOver(float meters) => Mathf.Lerp(1.5f, 4.6f, Mathf.InverseLerp(12f, 18f, meters));
+
+        /// <summary>
         /// 0 in a walk, 1 in a run. The legs of a person are too short to walk much faster than two meters a second: from there
         /// they run, whatever key is down.
         /// </summary>

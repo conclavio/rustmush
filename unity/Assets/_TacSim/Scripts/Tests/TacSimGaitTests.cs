@@ -351,5 +351,18 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(root);
             }
         }
+
+        [Test]
+        public void PeopleWalkToTheirPlace_AndHurryOnlyFromFarBehind()
+        {
+            foreach (float meters in new[] { 0.05f, 2f, 8f, 12f })
+            {
+                Assert.AreEqual(1.5f, Gait.PaceOver(meters), 1e-4f);
+                foreach (var pose in Stride(Gait.PaceOver(meters), Gait.Body.Adult))
+                    Assert.IsTrue(pose.Left.Down || pose.Right.Down, "a walk has a foot down");
+            }
+            Assert.AreEqual(4.6f, Gait.PaceOver(30f), 1e-4f);
+            Assert.That(Gait.PaceOver(15f), Is.InRange(1.6f, 4.5f), "nobody jumps from one pace to the other");
+        }
     }
 }
