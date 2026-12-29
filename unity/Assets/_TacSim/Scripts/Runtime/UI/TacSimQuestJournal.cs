@@ -712,6 +712,26 @@ namespace TacSim.UI
         public const string LicenseStep = "prospecting_license";
         public const string RigStep = "rig_aboard";
 
+        /// <summary>The next step of the tracked quest is the license or the rig.</summary>
+        private static bool IsFitOut(MushQuestCheckpoint step) => step?.Objective?.Kind == LicenseStep || step?.Objective?.Kind == RigStep;
+
+        /// <summary>The tracked quest still wants the license or the rig.</summary>
+        public bool WantsFitOut => Wants(LicenseStep, tracked: true) || Wants(RigStep, tracked: true);
+
+        /// <summary>
+        /// The person whom the quest leads to in this room, by name: who takes it in, who fits the ship out for it, or who gives the
+        /// next step of the tour. Null when the way there is for something else, such as goods, and for a step to
+        /// meet somebody: the server does not say whom, and it is met by coming into their room.
+        /// </summary>
+        public string PersonToSeeIn(string roomEntry)
+        {
+            var quest = GetTrackedActiveQuest();
+            if (quest == null) return TryGetNextGuidedOffer(out var offer) && offer.GiverRoomEntry == roomEntry ? offer.GiverLabel : null;
+            if (ResolveObjectiveRoomEntry(quest) != roomEntry) return null;
+            var step = NextStepOf(quest);
+            return step == null || quest.ReadyToFinish || quest.CanFinishNow || IsFitOut(step) ? quest.TurnInName : null;
+        }
+
         private bool IsAboardHullWrecked => _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
         private bool IsAboardDockingActive => _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
         private bool IsAboardUnderWay => _boundTradeState != null && _boundTradeState.HasActiveVoyage;
@@ -2101,7 +2121,7 @@ namespace TacSim.UI
             for (int i = 0; i < _dlgShopBtns.Count; i++)
             {
                 _dlgShopBtns[i].Button.gameObject.SetActive(i < _dlgShops.Count);
-                if (i < _dlgShops.Count) _dlgShopBtns[i].Label.text = MushProtocol.EscapeUnityRichText($"Open shop: {_dlgShops[i].Name}");
+                if (i < _dlgShops.Count) _dlgShopBtns[i].Label.text = MushProtocol.EscapeUnityRichText(_dlgShops[i].OpenLabel);
             }
             _dlgShopRow.SetActive(_dlgShops.Count > 0);
             _dlgBody.GetComponent<RectTransform>().offsetMin = new Vector2(18f, _dlgShops.Count > 0 ? DialogBodyBottom + 38f : DialogBodyBottom);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TacSim.World;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -38,6 +39,10 @@ namespace TacSim.Character
         public const float TargetDoubleClickWindowSec = 0.45f;
 
         public WorldInteractable FocusedInteractable { get; private set; }
+        /// <summary>Whom [F] talks to, or null: the person at the desk that [E] opens, or the one that [E] talks to as well.</summary>
+        public WorldInteractable TalkPartner { get; private set; }
+        /// <summary>Whether a person has a quest or the like for the player. Then they come before their desk.</summary>
+        public Func<WorldInteractable, bool> HasSomethingForPlayer { get; set; }
         public WorldInteractable SelectedTarget { get; private set; }
         public WorldInteractable EffectiveTarget =>
             (SelectedTarget != null && SelectedTarget.isActiveAndEnabled) ? SelectedTarget : FocusedInteractable;
@@ -65,6 +70,7 @@ namespace TacSim.Character
         private bool _hasLastGroundedPosition;
         private float _lastTargetClickTime = -10f;
         private readonly Collider[] _overlapBuffer = new Collider[64];
+        private readonly List<WorldInteractable> _near = new List<WorldInteractable>();
 
         public void SelectTarget(WorldInteractable target)
         {
@@ -188,6 +194,7 @@ namespace TacSim.Character
                 if (FocusedInteractable != null)
                 {
                     FocusedInteractable = null;
+                    TalkPartner = null;
                     OnFocusedInteractableChanged?.Invoke(null);
                 }
                 if (SelectedTarget != null)
@@ -387,16 +394,11 @@ namespace TacSim.Character
             {
                 if (Input.GetKeyDown(KeyCode.E))
                 {
-                    if (FocusedInteractable != null)
-                    {
-                        FocusedInteractable.TriggerInteraction();
-                    }
-                    else if (SelectedTarget != null &&
-                             SelectedTarget.isActiveAndEnabled &&
-                             Vector3.Distance(transform.position, SelectedTarget.transform.position) <= SelectedTarget.maxInteractDistance)
-                    {
-                        SelectedTarget.TriggerInteraction();
-                    }
+                    PressUse();
+                }
+                else if (Input.GetKeyDown(KeyCode.F))
+                {
+                    PressTalk();
                 }
                 else if (Input.GetMouseButtonDown(0) && !IsPointerOverUi() && CameraTransform != null)
                 {
@@ -425,6 +427,28 @@ namespace TacSim.Character
             }
         }
 
+        internal void PressUse()
+        {
+            if (FocusedInteractable != null)
+            {
+                FocusedInteractable.TriggerInteraction();
+            }
+            else if (SelectedTarget != null &&
+                     SelectedTarget.isActiveAndEnabled &&
+                     Vector3.Distance(transform.position, SelectedTarget.transform.position) <= SelectedTarget.maxInteractDistance)
+            {
+                SelectedTarget.TriggerInteraction();
+            }
+        }
+
+        internal void PressTalk()
+        {
+            if (TalkPartner != null) TalkPartner.TriggerInteraction();
+        }
+
+        /// <summary>The place that the reach to a thing is measured from, for a body that stands here.</summary>
+        internal static Vector3 EyeAt(Vector3 feet) => feet + Vector3.up * 1.1f;
+
         private static bool IsPointerOverUi()
         {
             return EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
@@ -432,38 +456,25 @@ namespace TacSim.Character
 
         private void UpdateFocusedInteractable()
         {
-            Vector3 eye = transform.position + Vector3.up * 1.1f;
-            int count = Physics.OverlapSphereNonAlloc(eye, interactionRadiusM, _overlapBuffer);
-
-            WorldInteractable best = null;
-            float bestScore = float.MaxValue;
-            Vector3 lookDir = CameraTransform != null ? CameraTransform.forward : transform.forward;
-
+            int count = Physics.OverlapSphereNonAlloc(EyeAt(transform.position), interactionRadiusM, _overlapBuffer);
+            _near.Clear();
             for (int i = 0; i < count; i++)
             {
-                var col = _overlapBuffer[i];
-                if (col == null) continue;
-                var candidate = col.GetComponentInParent<WorldInteractable>();
-                if (candidate == null || !candidate.isActiveAndEnabled) continue;
-
-                Vector3 delta = (candidate.transform.position + Vector3.up * 0.6f) - eye;
-                float dist = delta.magnitude;
-                if (dist > candidate.maxInteractDistance) continue;
-
-                float anglePenalty = dist > 0.1f ? (1f - Vector3.Dot(lookDir, delta / dist)) * 1.6f : 0f;
-                float score = dist + anglePenalty;
-                if (score < bestScore)
-                {
-                    bestScore = score;
-                    best = candidate;
-                }
+                var one = _overlapBuffer[i] != null ? _overlapBuffer[i].GetComponentInParent<WorldInteractable>() : null;
+                if (one != null) _near.Add(one);
             }
+            FocusAmong(_near);
+        }
 
-            if (best != FocusedInteractable)
-            {
-                FocusedInteractable = best;
-                OnFocusedInteractableChanged?.Invoke(best);
-            }
+        internal void FocusAmong(IEnumerable<WorldInteractable> near)
+        {
+            Transform view = CameraTransform != null ? CameraTransform : transform;
+            var (use, talk) = TacSimDeskTalk.Pick(near, IsSeatedAtHelm ? null : SelectedTarget, EyeAt(transform.position), view.position, view.forward,
+                aims: CameraTransform != null && !IsSeatedAtHelm, HasSomethingForPlayer);
+            if (use == FocusedInteractable && talk == TalkPartner) return;
+            FocusedInteractable = use;
+            TalkPartner = talk;
+            OnFocusedInteractableChanged?.Invoke(use);
         }
     }
 }

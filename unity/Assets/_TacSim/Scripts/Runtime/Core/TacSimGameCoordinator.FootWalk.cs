@@ -78,7 +78,7 @@ namespace TacSim.Core
             var legs = FootRoute(body, goal);
             if (legs.Count == 0 && body != goal) return false;
             var behind = FootRoute(ServerRoom, body);
-            _footWalk.Start(legs, goal, _isAboardShip ? ShipInterior.GetCompartmentSpawnWorldPos(goal) : StationWorld.GetRoomSpawnPosition(goal),
+            _footWalk.Start(legs, goal, _isAboardShip ? ShipInterior.GetCompartmentSpawnWorldPos(goal) : StationWorld.GetWalkGoal(goal),
                 behind.Count > 0 ? behind[behind.Count - 1] : (FootLeg?)null, Time.time);
             _footWalkAboard = _isAboardShip;
             _footWalkWaitsForWindow = Hud != null && Hud.IsModalOpen;

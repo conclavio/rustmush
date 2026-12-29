@@ -189,7 +189,7 @@ namespace TacSim.World
             IsQuestTrail = isQuestObjective;
             ApplyTrailPalette(isQuestObjective);
 
-            SetWay(legs, station.GetRoomSpawnPosition(toRoomEntry));
+            SetWay(legs, station.GetWalkGoal(toRoomEntry));
             DestinationWorldPos = _waypointNodes[_waypointNodes.Count - 1];
             RebuildRibbonGeometry(playerWorldPos);
             OnRouteChanged?.Invoke();
@@ -270,7 +270,7 @@ namespace TacSim.World
                         var nextLegs = station.FootRoute(currentId, TargetId);
                         if (nextLegs.Count > 0)
                         {
-                            SetWay(nextLegs, station.GetRoomSpawnPosition(TargetId));
+                            SetWay(nextLegs, station.GetWalkGoal(TargetId));
                             OnRouteChanged?.Invoke();
                         }
                     }

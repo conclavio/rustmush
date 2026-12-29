@@ -5411,7 +5411,8 @@ namespace TacSim.UI
         public string InteractBannerTitleText => _interactTitleText != null ? (_interactTitleText.text ?? string.Empty) : string.Empty;
         public Color InteractBannerTitleColor => _interactTitleText != null ? _interactTitleText.color : Color.clear;
 
-        public void SetFocusedInteractable(WorldInteractable wi)
+        /// <param name="talk">Whom [F] talks to while [E] does something else.</param>
+        public void SetFocusedInteractable(WorldInteractable wi, WorldInteractable talk = null)
         {
             if (_interactBanner == null) return;
             if (wi == null || _lastQuickActionSeated == true)
@@ -5421,7 +5422,7 @@ namespace TacSim.UI
             }
             _interactBanner.SetActive(true);
             string title = wi.promptTitle ?? string.Empty;
-            _interactTitleText.text = $"[E]  {title}";
+            _interactTitleText.text = TacSimDeskTalk.Prompt(wi, talk);
             _interactSubText.text = wi.promptSubtitle ?? string.Empty;
 
             var bg = _interactBanner.GetComponent<Image>();
