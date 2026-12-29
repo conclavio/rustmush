@@ -1916,7 +1916,12 @@ accepted keeps its old text, which is still true.
 The lane is at version 57 since the lode test: Ceres bids for 18 minerals and four finds
 ([how to switch the trial on](#the-trial-at-ahuna-flank-lode-test)). Version 56 is doc 53 unit
 CL.13b: Stickney Yards makes and sells decoy canisters. The relay pack moved with each, and none of
-its entries changed. Plan and apply both, in this order:
+its entries changed.
+
+**Between the restart and the lane pack no ship can leave a port.** This holds for every new version of the
+lane: the server looks for the version that it ships, and until that one is applied a departure answers "passage
+cannot be planned right now. Nothing was burned." and the log repeats that the lane could not be read. So have
+the packs ready, and plan and apply them at once after the restart, in this order:
 
 1. `tacsim.lane.ceres_phobos`
 2. `tacsim.relay.luna_ceres` (after the packs above, if the world has not taken them)
@@ -1955,8 +1960,9 @@ default. The goods, the shop `assay` and the odds come with the server; the bids
 **On:**
 
 1. Deploy the server and the Unity client of the same commit. An older client does not know the new goods.
-2. Apply `tacsim.cast.ceres_freeport`, then `tacsim.lane.ceres_phobos`, then `tacsim.relay.luna_ceres`, as
-   above. A restart does not apply a pack. The 22 bids follow within some minutes of game ticks.
+2. At once after the restart apply `tacsim.cast.ceres_freeport`, then `tacsim.lane.ceres_phobos`, then
+   `tacsim.relay.luna_ceres`, as above. A restart does not apply a pack, and until the lane is applied no ship
+   can leave a port. The 22 bids follow within some minutes of game ticks.
    `+market/list shop=assay` at Ceres lists them, and `@tacsim/port status` must not name one as missing.
 3. Put this into the server's config, and restart:
 
@@ -1965,7 +1971,8 @@ default. The goods, the shop `assay` and the odds come with the server; the bids
    trial_site = "ahuna_port"
    ```
 
-4. Sound at Ahuna Flank. The answer must name an echo and no class. If it names a class, the log has one
+4. The log says at the start `the lode test is on`, with the site and whether the table is the shipped one.
+   Sound at Ahuna Flank: the answer must name an echo and no class. If it names a class, the log has one
    error with the reason: a table that fails its checks leaves the site as every other one.
 5. `@atlas/pack plan tacsim.quests.ahuna_minerals` must create two quests and retire none. Then apply it with
    the fingerprint that it prints. Dov Akintola now asks for five cases of smelling salt, and Ma Petrossian for
@@ -1985,7 +1992,8 @@ switch the trial on again, plan and apply the quest pack again too.
 **Back to an older server** needs three things first. Remove both keys, since an older server refuses a config
 with a key that it does not know. Unload every hopper and land every ship: an older server cannot read an
 unload of more than 8 goods or a voyage with more than 16. And a hold that sold more than 128 times within a
-real day has a longer ring of markers than an older server reads.
+real day has a longer ring of markers than an older server reads. An older server also starts the log of each
+rig that took a core anew.
 
 ### Applied-marker retention (doc 18 cut IC14)
 

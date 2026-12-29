@@ -445,7 +445,8 @@ Metallic and heavy are metal ore (1 pocket in 3 is heavy), briny is ice ore and
 dark is carbon ore. Shallow is a pocket of 3 to 6 t, deep is 12 t and more, and no
 word is between the two. An odd echo, 1 pocket in 25, matches nothing: 10 in 100 are
 a find, 15 are the best ground there is from that depth down, and 75 are only a slab
-of rock. On the map `!` is a strong echo, `;` a faint one and `*` an odd one.
+of rock. Once its cause is up, the hole reads like any other one. On the map `!` is a
+strong echo, `;` a faint one and `*` an odd one.
 
 `+tv/1 mine go` takes one core of 2 or 3 t there, in 720 IC s on any ground, and
 always needs 3 t of room. One tonne of it comes up sorted: ten cases of 100 kg, of
@@ -471,7 +472,9 @@ The deeper you go, the hotter the drill: from 2 t it crushes 53 cores in 100, fr
 is never crushed. A last core of 1 t is all plain ore: it has no cases, nothing in it
 can be crushed, and the drill gives no clear sign of it. To go deeper, type the
 order that the question ends with; to leave, do anything else. The rig waits 28 IC
-days for your answer. A quest that wants one ore has it cored first when you name none.
+days for your answer. `+tv/1` tells the last core and the question again, and so does a
+login. You can also unload first: back at the hole you are asked again, until somebody
+else drills there. A quest that wants one ore has it cored first when you name none.
 
 A plan digs plain ore, as everywhere, and crushes what it passes.
 
