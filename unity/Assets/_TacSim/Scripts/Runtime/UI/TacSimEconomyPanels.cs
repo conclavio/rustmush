@@ -3924,7 +3924,7 @@ namespace TacSim.UI
         {
             var panel = CreatePanel(parent, name, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, yMin), new Vector2(0f, yMax), new Color(0.03f, 0.08f, 0.14f, 0.96f));
             panel.AddComponent<RectMask2D>();
-            var sr = panel.AddComponent<ScrollRect>();
+            var sr = TacSimScroll.AddTo(panel);
             sr.scrollSensitivity = ScrollSpeed;
             var contentGo = new GameObject("CardsContent", typeof(RectTransform));
             contentGo.transform.SetParent(panel.transform, false);
@@ -6623,7 +6623,7 @@ namespace TacSim.UI
         internal static void MakeScrolling(GameObject viewport, RectTransform content)
         {
             viewport.AddComponent<RectMask2D>();
-            var sr = viewport.AddComponent<ScrollRect>();
+            var sr = TacSimScroll.AddTo(viewport);
             sr.scrollSensitivity = ScrollSpeed;
             var csf = content.gameObject.AddComponent<ContentSizeFitter>();
             csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;

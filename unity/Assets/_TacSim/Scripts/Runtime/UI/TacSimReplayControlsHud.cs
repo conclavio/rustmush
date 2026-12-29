@@ -337,7 +337,7 @@ namespace TacSim.UI
             var rosterArea = CreatePanel(rosterViewport.transform, "ReplayRosterRows", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Color.clear);
             var rosterContent = rosterArea.GetComponent<RectTransform>();
             rosterContent.pivot = new Vector2(0.5f, 1f);
-            _rosterScroll = rosterViewport.AddComponent<ScrollRect>();
+            _rosterScroll = TacSimScroll.AddTo(rosterViewport);
             _rosterScroll.viewport = rosterViewport.GetComponent<RectTransform>();
             _rosterScroll.content = rosterContent;
             _rosterScroll.horizontal = false;

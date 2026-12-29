@@ -640,7 +640,7 @@ namespace TacSim.UI
 
             var itemsViewport = CreatePanel(leftPane.transform, "CargoItemsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -74f), new Color(0.02f, 0.05f, 0.09f, 0.88f));
             itemsViewport.AddComponent<RectMask2D>();
-            _itemsScrollRect = itemsViewport.AddComponent<ScrollRect>();
+            _itemsScrollRect = TacSimScroll.AddTo(itemsViewport);
 
             var itemsContent = new GameObject("CargoItemsContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             itemsContent.transform.SetParent(itemsViewport.transform, false);
@@ -737,7 +737,7 @@ namespace TacSim.UI
 
             var offersViewport = CreatePanel(rightPane.transform, "PortOffersViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 10f), new Vector2(-10f, -234f), new Color(0.02f, 0.05f, 0.09f, 0.90f));
             offersViewport.AddComponent<RectMask2D>();
-            var offersScroll = offersViewport.AddComponent<ScrollRect>();
+            var offersScroll = TacSimScroll.AddTo(offersViewport);
 
             var offersContent = new GameObject("PortOffersContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
             offersContent.transform.SetParent(offersViewport.transform, false);

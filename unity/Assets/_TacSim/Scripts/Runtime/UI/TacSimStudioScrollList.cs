@@ -55,7 +55,7 @@ namespace TacSim.UI
             _content.pivot = new Vector2(0.5f, 1f);
             _content.anchoredPosition = Vector2.zero;
 
-            var scroll = view.AddComponent<ScrollRect>();
+            var scroll = TacSimScroll.AddTo(view);
             scroll.viewport = _view;
             scroll.content = _content;
             scroll.horizontal = false;

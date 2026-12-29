@@ -43,6 +43,8 @@ namespace TacSim.Tests
                 case "DownArrow": return new[] { "Arrows", "Down" };
                 case "LeftArrow": return new[] { "Arrows", "←" };
                 case "RightArrow": return new[] { "Arrows", "→" };
+                case "PageUp": return new[] { "PgUp" };
+                case "PageDown": return new[] { "PgDn" };
                 case "Backspace": return new[] { "Bksp" };
                 case "Escape": return new[] { "Esc" };
                 case "Return": case "KeypadEnter": return new[] { "Enter" };

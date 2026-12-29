@@ -107,6 +107,7 @@ namespace UnityEngine
             public int resizeTextMaxSize { get; set; } = 40;
             public float lineSpacing { get; set; } = 1f;
             public float pixelsPerUnit => 1f;
+            public virtual float preferredWidth => 8f * text.Length;
             public TextGenerator cachedTextGeneratorForLayout { get; } = new TextGenerator();
             public TextGenerationSettings GetGenerationSettings(Vector2 extents) => new TextGenerationSettings { generationExtents = extents, fontSize = fontSize };
         }
@@ -205,7 +206,20 @@ namespace UnityEngine
             public enum Direction { LeftToRight, RightToLeft, BottomToTop, TopToBottom }
             public RectTransform handleRect { get; set; }
             public Direction direction { get; set; }
-            public float value { get; set; }
+            /// <summary>The pane that this bar moves.</summary>
+            internal ScrollRect Moves;
+            private float _value;
+            public float value
+            {
+                get => _value;
+                set
+                {
+                    // A bar moves its pane at once, and Unity throws while the pane has no content.
+                    if (value != _value && Moves != null && Moves.content == null)
+                        throw new System.NullReferenceException("a bar moved a ScrollRect that has no content yet");
+                    _value = value;
+                }
+            }
             public float size { get; set; } = 0.2f;
             public int numberOfSteps { get; set; }
         }
@@ -248,7 +262,16 @@ namespace UnityEngine
             public float scrollSensitivity { get; set; } = 1f;
             public Vector2 normalizedPosition { get; set; }
             public float verticalNormalizedPosition { get; set; }
-            public Scrollbar verticalScrollbar { get; set; }
+            private Scrollbar _verticalScrollbar;
+            public Scrollbar verticalScrollbar
+            {
+                get => _verticalScrollbar;
+                set
+                {
+                    _verticalScrollbar = value;
+                    if (value != null) value.Moves = this;
+                }
+            }
             public ScrollbarVisibility verticalScrollbarVisibility { get; set; }
             public float verticalScrollbarSpacing { get; set; }
             public UnityEvent<Vector2> onValueChanged { get; } = new UnityEvent<Vector2>();
@@ -324,7 +347,21 @@ namespace UnityEngine
 
         public static class LayoutRebuilder
         {
-            public static void ForceRebuildLayoutImmediate(RectTransform layoutRoot) { }
+            /// <summary>
+            /// Whether a column gets the height of its texts, as in the engine: 60 letters to a row, 15 pixels high. The tests
+            /// of the chat go by it, and the others count on a column without a height.
+            /// </summary>
+            public static bool Measures;
+
+            public static void ForceRebuildLayoutImmediate(RectTransform layoutRoot)
+            {
+                if (!Measures || layoutRoot.GetComponent<VerticalLayoutGroup>() == null) return;
+                float height = 0f;
+                foreach (var text in layoutRoot.GetComponentsInChildren<Text>())
+                    foreach (string row in System.Text.RegularExpressions.Regex.Replace(text.text, "<[^<>]*>", string.Empty).Split('\n'))
+                        height += 15f * Math.Max(1, (row.Length + 59) / 60);
+                layoutRoot.sizeDelta = new Vector2(layoutRoot.sizeDelta.x, height);
+            }
         }
 
         public class Outline : EventSystems.UIBehaviour

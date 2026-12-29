@@ -932,8 +932,7 @@ namespace TacSim.Tests
                 }"));
                 ws.PumpMainThread();
 
-                var commsTxt = typeof(TacSimHudController).GetField("_commsLogText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud) as Text;
-                StringAssert.Contains("[CONNECTED] Attached as Captain", commsTxt.text, "Transient hello/reconnect must preserve comms log");
+                StringAssert.Contains("[CONNECTED] Attached as Captain", hud.CommsLog.Shown, "Transient hello/reconnect must preserve comms log");
                 Assert.AreEqual("#77", hud.ActiveHullRef, "Transient hello/reconnect must preserve active hull ref");
                 Assert.IsTrue(term.IsTerminalOpen, "Transient hello/reconnect must keep Mind Terminal open");
                 Assert.IsNotNull(term.LoadedDraft, "Transient hello/reconnect must preserve loaded draft");
@@ -947,7 +946,7 @@ namespace TacSim.Tests
                 }"));
                 ws.PumpMainThread();
 
-                Assert.AreEqual(string.Empty, commsTxt.text, "Fatal session disconnect must wipe comms log");
+                Assert.AreEqual(string.Empty, hud.CommsLog.Shown, "Fatal session disconnect must wipe comms log");
                 Assert.IsNull(hud.ActiveHullRef, "Fatal session disconnect must clear active hull ref");
                 Assert.IsFalse(term.IsTerminalOpen, "Fatal session disconnect must close Mind Terminal");
                 Assert.IsNull(term.LoadedDraft, "Fatal session disconnect must clear loaded draft");
