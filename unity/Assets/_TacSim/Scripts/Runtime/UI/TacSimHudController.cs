@@ -8269,8 +8269,9 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>The server says whether `=all` can go out, and it sells as much as the buyer can pay for by then.</summary>
         private static string SellCommand(SellableCargoOffer o) =>
-            $"+market/sell {o.Bid.ListingId}={(o.SellAll ? "all" : o.SellQuantity.ToString(CultureInfo.InvariantCulture))}";
+            TacSimTradeAndShipState.SellCommandFor(o.Bid, o.SellQuantity, sellAll: true);
 
         private string SellAllCommands()
         {
@@ -8301,6 +8302,7 @@ namespace TacSim.UI
             // Review B-154: Pace multi-lot Sell All authoritative commands sequentially on server commits.
             var sellCmds = new List<string>(_exchangeLiquidationOffers.Count);
             var offerByCmd = new Dictionary<string, SellableCargoOffer>(StringComparer.Ordinal);
+            var sales = new Dictionary<string, TacSimBatchCommandQueue.HoldSale>(StringComparer.Ordinal);
             for (int i = 0; i < _exchangeLiquidationOffers.Count; i++)
             {
                 var o = _exchangeLiquidationOffers[i];
@@ -8310,6 +8312,7 @@ namespace TacSim.UI
                     if (!offerByCmd.ContainsKey(key))
                     {
                         offerByCmd[key] = o;
+                        sales[key] = new TacSimBatchCommandQueue.HoldSale { Good = TacSimTradeAndShipState.CanonicalCargoGoodSlug(o.Bid.GoodCode), Label = o.Bid.ItemName };
                         sellCmds.Add(key);
                     }
                 }
@@ -8318,8 +8321,8 @@ namespace TacSim.UI
             BatchQueue.Enqueue(sellCmds, cmd =>
             {
                 if (offerByCmd.TryGetValue(cmd, out var offer))
-                    OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, offer.SellAll);
-            }, _ => OnRefreshTradeRequested?.Invoke());
+                    OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, true);
+            }, _ => OnRefreshTradeRequested?.Invoke(), sales);
             RefreshTradeTerminal();
             return true;
         }

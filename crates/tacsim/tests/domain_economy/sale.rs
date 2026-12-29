@@ -1575,7 +1575,7 @@ fn ic10_refusals_before_any_contract() {
         &mut rig,
         pilot,
         &format!("+market/sell {metals}=1"),
-        "You have 0 of that there to sell, not 1, so nothing was sold.",
+        &mush_market::SELL_HANDED_OVER.replace("{qty}", "20"),
     );
 
     // An unfunded house.

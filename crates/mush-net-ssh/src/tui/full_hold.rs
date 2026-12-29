@@ -22,6 +22,10 @@ pub struct BidHere {
     pub qty: i64,
     pub unit_price_minor: i64,
     pub price_text: String,
+    /// Why a sale into it is refused now, or `None`.
+    pub blocked: Option<String>,
+    /// Whether that ends by itself.
+    pub waits: bool,
 }
 
 impl BidHere {
@@ -33,6 +37,10 @@ impl BidHere {
             qty: number("qty")?,
             unit_price_minor: number("unit_price_minor").unwrap_or(0),
             price_text: raw["price_text"].as_str().map(sanitize).unwrap_or_default(),
+            blocked: (raw["can_sell"] == false)
+                .then(|| raw["sell_blocked_text"].as_str().map(sanitize))
+                .map(|why| why.unwrap_or_else(|| "It cannot be sold now.".to_owned())),
+            waits: raw["sell_waits"] == true,
         })
     }
 }
@@ -207,6 +215,7 @@ mod tests {
                         qty: bid["qty"].as_i64().expect("qty"),
                         unit_price_minor: 0,
                         price_text: text(bid, "price_text"),
+                        ..BidHere::default()
                     };
                     (row, bid)
                 })

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.World;
 
 namespace TacSim.UI
 {
@@ -11,6 +12,10 @@ namespace TacSim.UI
     /// goes out, its section is asked for, and the next goes when the answer shows that it is done. One that does not show
     /// in time, or whose gate is closed, stops the run, and nothing more of it is sent. No line of the server is read. The
     /// twin is `batchRun.svelte.ts` of the web.
+    /// <para><b>The sales of a whole hold</b> go by their goods (plan PT15), and one of them does not stop the others. A
+    /// sale is done when its goods are out, or sold and on their way out. Where the server says that a sale has to wait, the
+    /// run sells to the others first, and then waits. A buyer that took only a part gets the rest too, if it
+    /// takes more. One that cannot be made is left out. The end says which ones, and why.</para>
     /// </summary>
     public sealed class TacSimBatchCommandQueue
     {
@@ -26,6 +31,24 @@ namespace TacSim.UI
             public Func<JsonNode, string, bool> Done;
             /// <summary>Why the act cannot go out now, by its gate, or null.</summary>
             public Func<JsonNode, string[], string> Blocked = (_, _) => null;
+        }
+
+        /// <summary>How long the goods of a sale may take to leave before the next sale goes out without that. Until they have
+        /// left, the server may still have the last act in hand.</summary>
+        public const float HandOverSeconds = 2f;
+        /// <summary>How often a sale goes out that does not show.</summary>
+        private const int Tries = 2;
+        /// <summary>How often the hold is asked for while every sale left has to wait. What they wait for has no hint.</summary>
+        public const float AskEverySeconds = 5f;
+        /// <summary>How long a run waits for the server to take more sales. They settle within two minutes.</summary>
+        public const float RoomSeconds = 180f;
+
+        /// <summary>What a sale of the hold sells, for a run that sells all of it.</summary>
+        public sealed class HoldSale
+        {
+            /// <summary>As <see cref="TacSimTradeAndShipState.CanonicalCargoGoodSlug"/> writes it.</summary>
+            public string Good;
+            public string Label;
         }
 
         private const string Gone = "It is no longer on the list.";
@@ -105,12 +128,35 @@ namespace TacSim.UI
             public Action<string> Send;
             /// <summary>The press that began the run has asked for it, or it needs none.</summary>
             public bool MayGo;
+            public HoldSale Sale;
+            /// <summary>A sale before it took only a part of the good.</summary>
+            public bool IsRest;
+        }
+
+        /// <summary>The sale that is out: what the hold had of its good before, when it went, and how often.</summary>
+        private sealed class SaleOut
+        {
+            public Act Act;
+            public (long All, long Free) Before;
+            public float? Since;
+            public int Tries;
         }
 
         private readonly List<Act> _acts = new List<Act>();
         private readonly List<Action> _shown = new List<Action>();
         private readonly List<Action<string>> _onEnd = new List<Action<string>>();
         private int _sent;
+        /// <summary>How many acts the run began with.</summary>
+        private int _count;
+        private bool _isOn;
+        /// <summary>What was not sold, and why.</summary>
+        private readonly List<string> _leftOut = new List<string>();
+        private SaleOut _saleOut;
+        /// <summary>
+        /// When the run began to wait for the server to take more sales, null until the next <see cref="Tick"/>, and when it
+        /// asked for the hold last.
+        /// </summary>
+        private (float? Since, float Asked)? _room;
         /// <summary>What the section of the act that is out said before it. Null while the next act waits for its section.</summary>
         private string _before;
         /// <summary>When the wait began. Null until the next <see cref="Tick"/>.</summary>
@@ -118,20 +164,20 @@ namespace TacSim.UI
 
         /// <summary>Where the sections are read.</summary>
         public PortFeedStore Feeds { get; set; }
-        /// <summary>Hears why a run stopped, how many went out and what was not sent.</summary>
+        /// <summary>Hears why a run stopped, how many went out and what was not sent, and why the sale of a hold has to wait.</summary>
         public Action<string> OnStopped { get; set; }
         /// <summary>How long an act may take to show in its section. An act that ends in a later tick shows with a hint.</summary>
         public float StepTimeoutSeconds { get; set; } = 8f;
         public int PendingCount => _acts.Count - _sent;
         internal IEnumerable<string> CommandsForTests => _acts.Select(act => act.Command);
         /// <summary>Whether a run is on.</summary>
-        public bool IsInFlight => _acts.Count > 0;
+        public bool IsInFlight => _isOn;
 
         /// <summary>
         /// Adds acts behind those that wait. <paramref name="onEnd"/> hears null when every act is done, and otherwise what
-        /// <see cref="OnStopped"/> hears.
+        /// <see cref="OnStopped"/> hears. <paramref name="sales"/> names the goods of the commands that sell the whole hold.
         /// </summary>
-        public void Enqueue(IReadOnlyList<string> commands, Action<string> send, Action<string> onEnd = null)
+        public void Enqueue(IReadOnlyList<string> commands, Action<string> send, Action<string> onEnd = null, IReadOnlyDictionary<string, HoldSale> sales = null)
         {
             bool begins = !IsInFlight;
             foreach (string command in commands)
@@ -140,7 +186,11 @@ namespace TacSim.UI
                 var words = command.Trim().Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Select(word => word.Split('=')[0]).ToArray();
                 if (!Kinds.TryGetValue(words[0], out var kind)) throw new ArgumentException($"no section shows that {words[0]} is done");
                 if (Feeds != null && !_acts.Exists(act => act.Kind == kind)) _shown.Add(Feeds.Show(kind.Feed, new[] { kind.Section }, kind.Params));
-                _acts.Add(new Act { Command = command.Trim(), Words = words, Kind = kind, Send = send, MayGo = TacSimSecondPress.MayGo(command) });
+                HoldSale sale = null;
+                sales?.TryGetValue(command, out sale);
+                _acts.Add(new Act { Command = command.Trim(), Words = words, Kind = kind, Send = send, MayGo = TacSimSecondPress.MayGo(command), Sale = sale });
+                _count++;
+                _isOn = true;
             }
             if (!IsInFlight) return;
             if (onEnd != null) _onEnd.Add(onEnd);
@@ -151,6 +201,16 @@ namespace TacSim.UI
         public void Tick(float now)
         {
             if (!IsInFlight) return;
+            if (_saleOut != null)
+            {
+                ReadSale(now);
+                return;
+            }
+            if (_room.HasValue)
+            {
+                WaitForRoom(now);
+                return;
+            }
             if (_before == null) SendNext();
             else if (IsDone(_acts[_sent - 1]))
             {
@@ -158,7 +218,7 @@ namespace TacSim.UI
                 _waitsSince = null;
                 SendNext();
             }
-            if (!IsInFlight) return;
+            if (!IsInFlight || _saleOut != null || _room.HasValue) return;
             _waitsSince ??= now;
             if (now - _waitsSince.Value >= StepTimeoutSeconds)
                 Stop(_before == null ? "The game did not answer." : "The game does not show that the last one was done.", always: true);
@@ -172,23 +232,34 @@ namespace TacSim.UI
         private void Stop(string reason, bool always)
         {
             if (!IsInFlight) return;
-            string stopped = null;
-            if (reason != null && (always || PendingCount > 0))
-            {
-                stopped = $"{reason} {_sent} of {_acts.Count} went out.";
-                if (PendingCount > 0) stopped += $" Not sent: {string.Join(", ", _acts.Skip(_sent).Select(act => act.Command))}.";
-            }
-            End(stopped);
+            End(reason != null && (always || PendingCount > 0 || _leftOut.Count > 0) ? Told(reason) : null);
+        }
+
+        /// <summary>How the run ended, what did not go out and why, and what is still on its way.</summary>
+        private string Told(string reason)
+        {
+            foreach (var act in _acts.Skip(_sent).Where(act => act.Sale != null)) LeaveOut(act, "It did not go out.");
+            var lines = new List<string> { $"{reason} {_sent} of {_count} went out." };
+            lines.AddRange(_leftOut);
+            if (OnTheWay() is string there) lines.Add(there);
+            string notSent = string.Join(", ", _acts.Skip(_sent).Where(act => act.Sale == null).Select(act => act.Command));
+            if (notSent.Length > 0) lines.Add($"Not sent: {notSent}.");
+            return string.Join(" ", lines);
         }
 
         private void SendNext()
         {
             if (_sent == _acts.Count)
             {
-                End(null);
+                End(_leftOut.Count > 0 || OnTheWay() != null ? Told("The sale of the hold is over.") : null);
                 return;
             }
             var act = _acts[_sent];
+            if (act.Sale != null)
+            {
+                NextSale();
+                return;
+            }
             var section = Section(act);
             if (section == null) return;
             string blocked = act.Kind.Blocked(section, act.Words);
@@ -203,6 +274,152 @@ namespace TacSim.UI
             if (act.MayGo) TacSimSecondPress.LetGo(act.Command);
             act.Send?.Invoke(act.Command);
             Feeds.Refresh(act.Kind.Feed, act.Kind.Section);
+        }
+
+        private static IEnumerable<JsonNode> Items(JsonNode ship) => (IEnumerable<JsonNode>)ship?["stowage"]["items"].AsArray() ?? Array.Empty<JsonNode>();
+
+        private static IEnumerable<JsonNode> Lots(JsonNode ship, HoldSale sale) =>
+            Items(ship).Where(item => TacSimTradeAndShipState.CanonicalCargoGoodSlug(item.Str("good")) == sale.Good);
+
+        /// <summary>How much of a good lies in the hold, and how much of that is not sold.</summary>
+        private static (long All, long Free) Held(JsonNode ship, HoldSale sale)
+        {
+            long all = Lots(ship, sale).Sum(item => item.Long("qty"));
+            return (all, all - Lots(ship, sale).Sum(item => item.Long("handing_over_qty")));
+        }
+
+        /// <summary>Why a sale cannot go out now, and whether waiting is enough. The reason is null when it can.</summary>
+        private static (string Why, bool Waits) HeldUp(JsonNode ship, Act act)
+        {
+            var bid = Lots(ship, act.Sale).Select(item => item["bid_here"]).FirstOrDefault(one => one.IsObject && one.Long("listing").ToString() == act.Words[1]);
+            if (bid == null) return ("Its bid takes no more of it.", false);
+            // A server that does not say lets it through.
+            if (bid.Bool("can_sell", true)) return (null, false);
+            return (bid.Str("sell_blocked_text", "It cannot be sold now."), bid.Bool("sell_waits"));
+        }
+
+        /// <summary>Sends the first sale that can go, and else waits or ends.</summary>
+        private void NextSale()
+        {
+            var ship = Section(_acts[_sent]);
+            if (ship == null) return;
+            string heldUp = null;
+            for (int at = _sent; at < _acts.Count;)
+            {
+                var act = _acts[at];
+                if (act.Sale == null)
+                {
+                    at++;
+                    continue;
+                }
+                var (why, waits) = HeldUp(ship, act);
+                if (why != null && waits)
+                {
+                    heldUp ??= why;
+                    at++;
+                    continue;
+                }
+                _acts.RemoveAt(at);
+                if (why != null)
+                {
+                    LeaveOut(act, why);
+                    continue;
+                }
+                _acts.Insert(_sent, act);
+                _sent++;
+                _room = null;
+                SendSale(act, ship, 1);
+                return;
+            }
+            if (heldUp == null)
+            {
+                _room = null;
+                SendNext();
+                return;
+            }
+            if (_room.HasValue) return;
+            _waitsSince = null;
+            _room = (null, 0f);
+            OnStopped?.Invoke($"{heldUp} The rest then goes out by itself.");
+        }
+
+        private void WaitForRoom(float now)
+        {
+            float since = _room.Value.Since ?? now;
+            float asked = _room.Value.Since.HasValue ? _room.Value.Asked : now;
+            _room = (since, asked);
+            NextSale();
+            if (!IsInFlight || !_room.HasValue) return;
+            if (now - since >= RoomSeconds)
+            {
+                var act = _acts.Skip(_sent).First(one => one.Sale != null);
+                string why = Section(act) is JsonNode ship ? HeldUp(ship, act).Why : null;
+                Stop(why ?? "The game did not answer.", always: true);
+            }
+            else if (now - asked >= AskEverySeconds)
+            {
+                _room = (since, now);
+                Feeds.Refresh(Hold.Feed, Hold.Section);
+            }
+        }
+
+        private void SendSale(Act act, JsonNode ship, int tries)
+        {
+            _saleOut = new SaleOut { Act = act, Before = Held(ship, act.Sale), Tries = tries };
+            _waitsSince = null;
+            if (act.MayGo) TacSimSecondPress.LetGo(act.Command);
+            act.Send?.Invoke(act.Command);
+            Feeds.Refresh(Hold.Feed, Hold.Section);
+        }
+
+        /// <summary>Goes on when the sale that is out is taken. One that does not show goes out once more, and then the others go on.</summary>
+        private void ReadSale(float now)
+        {
+            var sale = _saleOut;
+            sale.Since ??= now;
+            float waited = now - sale.Since.Value;
+            var ship = Section(sale.Act);
+            var held = Held(ship, sale.Act.Sale);
+            bool isTaken = ship != null && held.Free < sale.Before.Free && (held.All < sale.Before.All || waited >= HandOverSeconds);
+            if (!isTaken && waited < StepTimeoutSeconds) return;
+            if (ship == null)
+            {
+                Stop("The game did not answer.", always: true);
+                return;
+            }
+            _saleOut = null;
+            if (!isTaken)
+            {
+                if (sale.Tries < Tries && HeldUp(ship, sale.Act).Why == null)
+                {
+                    SendSale(sale.Act, ship, sale.Tries + 1);
+                    return;
+                }
+                LeaveOut(sale.Act, "The game does not show that it was sold.");
+            }
+            else if (held.Free > 0 && sale.Act.Command.EndsWith("=all", StringComparison.Ordinal))
+            {
+                // A part sells by its number, and the player agreed to no more of them.
+                var act = sale.Act;
+                _acts.Insert(_sent, new Act { Command = act.Command, Words = act.Words, Kind = act.Kind, Send = act.Send, MayGo = act.MayGo, Sale = act.Sale, IsRest = true });
+                _count++;
+            }
+            SendNext();
+        }
+
+        private void LeaveOut(Act act, string why)
+        {
+            string line = $"Not sold: {(act.IsRest ? "the rest of " : "")}{act.Sale.Label}. {why}";
+            if (!_leftOut.Contains(line)) _leftOut.Add(line);
+        }
+
+        /// <summary>What is sold and still in the hold at the end of a sale of the hold, or null.</summary>
+        private string OnTheWay()
+        {
+            var act = _acts.Find(one => one.Sale != null);
+            if (act == null) return null;
+            var labels = Items(Section(act)).Where(item => item.Long("handing_over_qty") > 0).Select(item => item.Str("label")).ToList();
+            return labels.Count == 0 ? null : $"Sold, but still in the hold: {string.Join(", ", labels)}. The game hands it over in a minute or two, and then the ship can leave.";
         }
 
         private bool IsDone(Act act) =>
@@ -220,6 +437,11 @@ namespace TacSim.UI
             var ends = _onEnd.ToArray();
             _onEnd.Clear();
             _acts.Clear();
+            _leftOut.Clear();
+            _isOn = false;
+            _saleOut = null;
+            _room = null;
+            _count = 0;
             _sent = 0;
             _before = null;
             _waitsSince = null;

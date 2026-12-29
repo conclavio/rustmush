@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { LATENCY_MS, RecordedServer } from "../fixtures/recordedServer";
 import { GATHER_MS } from "../stores/portFeeds.svelte";
-import { ACT_MS } from "./batchRun.svelte";
+import { ACT_MS, ASK_EVERY_MS, HAND_OVER_MS, ROOM_MS } from "./batchRun.svelte";
+import { isPartGood } from "./trade";
 
 type Row = Record<string, unknown>;
 const ANSWERED_MS = GATHER_MS + LATENCY_MS;
@@ -149,6 +150,138 @@ it("goes by the hold for a sale and for a move", () => {
   hold[0]!["qty"] = 1;
   pass();
   expect(end).toHaveBeenCalledOnce();
+});
+
+/** The hold by good, amount and the bid that takes it. `more` is put on the bid, and `sold` has not left yet. */
+type Lot = readonly [good: string, qty: number, listing: number, more?: Row, sold?: number];
+function holds(...lots: Lot[]): void {
+  const stowage = (server.frames["port.trade"]!["ship"] as Row)["stowage"] as Row;
+  const [sample] = stowage["items"] as Row[];
+  stowage["items"] = lots.map(([good, qty, listing, more, sold = 0]) => ({
+    ...sample, good, label: good, qty, handing_over_qty: sold,
+    bid_here: listing === 0 ? null : { listing, qty: 90, can_sell: true, sell_blocked_text: null, sell_waits: false, ...more },
+  }));
+}
+function changes(...lots: Lot[]): void {
+  holds(...lots);
+  server.change("port.trade/ship");
+  pass();
+}
+/** The sale of all that the hold has bids for, and of one part, as the window sends it. */
+function sellsAll(...lots: Lot[]): void {
+  holds(...lots);
+  const sales = lots.map(([good, , listing]) => [`+market/sell ${listing}=${isPartGood(good) ? 1 : "all"}`, { good, label: good }] as const);
+  end.mockClear();
+  server.app.tacsim.startBatch(sales.map(([cmd]) => cmd), (cmd) => server.app.submit(cmd), end, new Map(sales));
+  pass();
+}
+const sent = () => server.commands.splice(0);
+const ORE = ["metal_ore", 40, 5] as const;
+const ICE = ["ice_ore", 10, 7] as const;
+const SOON = { can_sell: false, sell_blocked_text: "It still settles your sales.", sell_waits: true };
+
+it("sells the whole hold, and goes on without a sale that does not show or that no bid takes", () => {
+  sellsAll(["carbon_ore", 5, 8], ORE, ICE);
+  expect(sent()).toEqual(["+market/sell 8=all"]);
+  // The server may have been busy, so it goes out once more.
+  pass(ACT_MS);
+  expect(sent()).toEqual(["+market/sell 8=all"]);
+  // Another bid than the one that the player agreed to gets nothing.
+  holds(["carbon_ore", 5, 8], ["metal_ore", 40, 6], ICE);
+  pass(ACT_MS);
+  expect(sent()).toEqual(["+market/sell 7=all"]);
+  expect(end).not.toHaveBeenCalled();
+  changes(["carbon_ore", 5, 8], ["metal_ore", 40, 6]);
+  expect(end).toHaveBeenCalledOnce();
+  expect(sent()).toEqual([]);
+  expect(said()).toContain(
+    "The sale of the hold is over. 2 of 3 went out. Not sold: carbon_ore. The game does not show that it was sold. " +
+      "Not sold: metal_ore. Its bid takes no more of it.",
+  );
+});
+
+it("takes goods as sold that have not left yet, and says at the end that they are still there", () => {
+  sellsAll(ORE, ICE);
+  expect(sent()).toEqual(["+market/sell 5=all"]);
+  changes(["metal_ore", 40, 0, undefined, 40], ICE);
+  expect(sent()).toEqual([]);
+  pass(HAND_OVER_MS);
+  expect(sent()).toEqual(["+market/sell 7=all"]);
+  changes(["metal_ore", 40, 0, undefined, 40]);
+  expect(end).toHaveBeenCalledOnce();
+  expect(said()).toContain("The sale of the hold is over. 2 of 2 went out. Sold, but still in the hold: metal_ore.");
+});
+
+it("sells to the others first where a sale has to wait, and then waits for it", () => {
+  sellsAll(["carbon_ore", 5, 8], ORE, ICE);
+  sent();
+  changes([...ORE, SOON], ICE);
+  expect(sent()).toEqual(["+market/sell 7=all"]);
+  changes([...ORE, SOON]);
+  pass(ASK_EVERY_MS * 4);
+  expect(sent()).toEqual([]);
+  expect(said()).toContain("It still settles your sales. The rest then goes out by itself.");
+  // Nothing tells that it takes more again, so the run asks.
+  holds(ORE);
+  pass(ASK_EVERY_MS + ANSWERED_MS);
+  expect(sent()).toEqual(["+market/sell 5=all"]);
+  changes();
+  expect(end).toHaveBeenCalledOnce();
+  expect(said()).not.toContain("Not sold");
+
+  sellsAll(["carbon_ore", 5, 8], ORE, ICE);
+  sent();
+  changes([...ORE, SOON], [...ICE, { can_sell: false, sell_blocked_text: "That house has no money." }]);
+  pass(ROOM_MS + ASK_EVERY_MS);
+  expect(sent()).toEqual([]);
+  expect(said()).toContain(
+    "It still settles your sales. 1 of 3 went out. Not sold: ice_ore. That house has no money. " +
+      "Not sold: metal_ore. It did not go out.",
+  );
+});
+
+it("sells the rest to a buyer that took only a part, and says what stays when it takes no more", () => {
+  sellsAll(ORE, ICE);
+  expect(sent()).toEqual(["+market/sell 5=all"]);
+  changes(["metal_ore", 25, 5], ICE);
+  expect(sent()).toEqual(["+market/sell 5=all"]);
+  changes(["metal_ore", 15, 0], ICE);
+  expect(sent()).toEqual(["+market/sell 7=all"]);
+  changes(["metal_ore", 15, 0]);
+  expect(end).toHaveBeenCalledOnce();
+  expect(said()).toContain(
+    "The sale of the hold is over. 3 of 4 went out. Not sold: the rest of metal_ore. Its bid takes no more of it.",
+  );
+});
+
+it("sells one part of several, for the player agreed to one", () => {
+  const plant = "tacsim.part.plant.light_mk1";
+  sellsAll([plant, 4, 14], ICE);
+  expect(sent()).toEqual(["+market/sell 14=1"]);
+  changes([plant, 3, 14], ICE);
+  expect(sent()).toEqual(["+market/sell 7=all"]);
+  changes([plant, 3, 14]);
+  expect(sent()).toEqual([]);
+  expect(end).toHaveBeenCalledOnce();
+  expect(said()).not.toContain("Not sold");
+});
+
+it("says what was left out when the window closes while the last sale is out", () => {
+  sellsAll(["carbon_ore", 5, 8], ORE, ICE);
+  changes(["metal_ore", 40, 0], ICE);
+  expect(sent()).toEqual(["+market/sell 8=all", "+market/sell 7=all"]);
+  server.app.tacsim.batch.stop("The window closed.");
+  expect(said()).toContain("The window closed. 2 of 3 went out. Not sold: metal_ore. Its bid takes no more of it.");
+});
+
+it("stops waiting for the server to take more when the server does not answer", () => {
+  sellsAll(["carbon_ore", 5, 8], ORE);
+  changes([...ORE, SOON]);
+  const view = vi.spyOn(server.app.portFeeds, "view").mockReturnValue({ state: "loading" });
+  pass(ROOM_MS + ASK_EVERY_MS);
+  view.mockRestore();
+  expect(end).toHaveBeenCalledOnce();
+  expect(said()).toContain("The game did not answer. 1 of 2 went out. Not sold: metal_ore. It did not go out.");
 });
 
 it("ends with the connection, and without a word with the character", () => {

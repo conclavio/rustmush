@@ -1715,6 +1715,7 @@
           "category": "metals",
           "cost_source": "purchased",
           "good": "metals",
+          "handing_over_qty": 0,
           "label": "metal concentrate",
           "movable_qty": 3,
           "note": "Ceres's export and the Kasei refinery's input.",

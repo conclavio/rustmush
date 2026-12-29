@@ -2226,7 +2226,9 @@ fn build_stowage_item_json(
 
 /// **What the port where `actor` stands pays them most for `good` out of `hold` now**
 /// ([`mush_market::best_bid`]), wherever that bid is in the pages of the listings. Null when they can
-/// sell it into none.
+/// sell it into none. `can_sell` is the gate of `+market/sell <listing>=all`
+/// ([`mush_market::may_sell_all`]), and `sell_waits` says that a closed one opens by itself
+/// ([`mush_market::sale_waits`]), so a client that sells a whole hold waits and goes on.
 fn bid_here_json(
     ctx: &HookReadContext<'_>,
     w: &World,
@@ -2243,7 +2245,12 @@ fn bid_here_json(
     };
     let summary = mush_market::summarize_listing(w, bid);
     let instrument = summary.instrument.as_ref();
+    let here = mush_market::Presence::Here;
+    let refused = mush_market::may_sell_all(ctx, actor, bid.id, here).err();
     serde_json::json!({
+        "can_sell": refused.is_none(),
+        "sell_blocked_text": refused.as_ref().map(ToString::to_string),
+        "sell_waits": refused.as_ref().is_some_and(mush_market::sale_waits),
         "listing": bid.id.0,
         "unit_price_minor": summary.price.minor(),
         "price_text": crate::port_trade_feed::format_price(w, instrument, summary.price),
@@ -2302,6 +2309,10 @@ pub(crate) fn hull_stowage_json(
                 for (good_id, qty) in contents {
                     let mut item = build_stowage_item_json(&item_ctx, good_id, *qty);
                     item["bid_here"] = bid_here_json(ctx, w, actor, vault, good_id);
+                    let sold = vault.map_or(0, |hold| {
+                        mush_market::being_handed_over(ctx, actor, EndpointRef(hold), good_id)
+                    });
+                    item["handing_over_qty"] = sold.into();
                     items.push(item);
                 }
             }

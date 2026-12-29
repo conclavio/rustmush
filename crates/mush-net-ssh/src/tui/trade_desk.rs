@@ -124,6 +124,8 @@ pub struct StowageItemDetail {
     pub avg_cost_text: Option<String>,
     pub total_cost_minor: Option<i64>,
     pub cost_source: String,
+    /// How much of `qty` is sold and has not left the hold yet.
+    pub handing_over_qty: i64,
     /// The best bid of this port for it that the player may sell into.
     pub bid_here: Option<BidHere>,
 }
@@ -218,6 +220,10 @@ impl StowageItemDetail {
                 .and_then(Value::as_str)
                 .map(sanitize)
                 .unwrap_or_else(|| "unknown".to_string()),
+            handing_over_qty: obj
+                .get("handing_over_qty")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
             bid_here: obj.get("bid_here").and_then(BidHere::decode),
         })
     }

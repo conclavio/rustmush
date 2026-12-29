@@ -33,6 +33,20 @@ fn holds(server: &mut RecordedServer, lots: &[(&str, i64, i64)]) {
     *items = rows.collect();
 }
 
+/// Changes the row of a good in the hold: the bid of a good refuses, or its goods are sold and still there.
+fn row<'a>(server: &'a mut RecordedServer, good: &str) -> &'a mut Value {
+    let frame = server.frames.get_mut(PORT_TRADE_FEED).unwrap();
+    let items = frame["ship"]["stowage"]["items"].as_array_mut().unwrap();
+    items.iter_mut().find(|row| row["good"] == good).unwrap()
+}
+
+fn refuses(server: &mut RecordedServer, good: &str, why: &str, waits: bool) {
+    let bid = &mut row(server, good)["bid_here"];
+    bid["can_sell"] = false.into();
+    bid["sell_blocked_text"] = why.into();
+    bid["sell_waits"] = waits.into();
+}
+
 /// The hold tab, where the player has pressed the key twice.
 fn sells(lots: &[(&str, i64, i64)]) -> RecordedServer {
     let mut server = RecordedServer::new();
@@ -109,14 +123,20 @@ fn a_part_that_the_bid_does_not_take_is_left_out() {
     assert_eq!(sent(&mut server), ["+market/sell 14=1"]);
     changes(&mut server, &[(PLANT, 2, 0), ICE, ORE]);
     assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
+    changes(&mut server, &[(PLANT, 2, 0), ORE]);
+    assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
+    changes(&mut server, &[(PLANT, 2, 0)]);
+    assert_eq!(sent(&mut server), [""; 0]);
+    says(
+        &mut server,
+        "The sale of the hold is over. 3 of 5 sales went out.",
+    );
     says(
         &mut server,
         "Not sold: tacsim.part.plant.light_mk1. Its bid takes",
     );
-    // What was left out did not go out. Another bid than the one agreed to gets nothing.
-    server.pass(SALE_WAIT);
-    says(&mut server, "2 of 5 sales went out.");
 
+    // Another bid than the one agreed to gets nothing.
     let mut server = sells(&[ICE, ORE]);
     assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
     changes(&mut server, &[("metal_ore", 40, 6)]);
@@ -125,19 +145,129 @@ fn a_part_that_the_bid_does_not_take_is_left_out() {
     says(&mut server, "The sale of the hold is over.");
 }
 
+/// A house may pay for only a part of a lot. The run sells to it as long as it takes more, and says what stays.
 #[test]
-fn a_sale_that_does_not_show_stops_the_rest() {
-    let mut server = sells(&[ORE, (PLANT, 2, 14), ICE]);
+fn a_sale_that_took_only_a_part_is_sold_again() {
+    let mut server = sells(&[ORE, ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
+    changes(&mut server, &[("metal_ore", 25, 5), ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
+    changes(&mut server, &[("metal_ore", 15, 0), ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
+    changes(&mut server, &[("metal_ore", 15, 0)]);
+    assert_eq!(sent(&mut server), [""; 0]);
+    says(
+        &mut server,
+        "The sale of the hold is over. 3 of 4 sales went out.",
+    );
+    says(
+        &mut server,
+        "Not sold: the rest of metal_ore. Its bid takes",
+    );
+}
+
+/// The board does not show this bid, so the player agreed to one part. The others stay.
+#[test]
+fn no_more_parts_are_sold_than_the_player_agreed_to() {
+    let mut server = sells(&[(PLANT, 4, 999), ICE]);
+    says(
+        &mut server,
+        "[SELL] 1 t of tacsim.part.plant.light_mk1 for ",
+    );
+    assert_eq!(sent(&mut server), ["+market/sell 999=1"]);
+    changes(&mut server, &[(PLANT, 3, 999), ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
+    changes(&mut server, &[(PLANT, 3, 999)]);
+    assert_eq!(sent(&mut server), [""; 0]);
+    says(&mut server, "The sale of the hold is over.");
+}
+
+/// The server may have been busy, so the sale goes out once more. Then the others go on without it.
+#[test]
+fn a_sale_that_does_not_show_does_not_stop_the_rest() {
+    let mut server = sells(&[ORE, ICE]);
     assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
     server.pass(SALE_WAIT);
-    says(&mut server, "1 of 4 sales went out.");
-    says(&mut server, "Not sold: tacsim.part.plant.light_mk1 ");
-    says(&mut server, "Not sold: ice_ore ");
+    assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
+    server.pass(SALE_WAIT);
+    assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
+    changes(&mut server, &[ORE]);
+    assert_eq!(sent(&mut server), [""; 0]);
+    says(&mut server, "Not sold: metal_ore. The game does not show");
     // It stands among the lines of the game too, for the drawer may be closed.
     server.press(b"\x1b");
-    says(&mut server, "[Trade] The game does not show");
-    changes(&mut server, &[(PLANT, 2, 14), ICE]);
+    says(&mut server, "[Trade] The sale of the hold is over. 2 of 2");
+}
+
+/// The next sale does not wait for goods that are sold and stay, for the game asks for those again.
+#[test]
+fn a_sale_whose_goods_stay_in_the_hold_is_sold() {
+    let mut server = sells(&[ORE, ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
+    holds(&mut server, &[("metal_ore", 40, 0), ICE]);
+    row(&mut server, "metal_ore")["handing_over_qty"] = 40.into();
+    server.change(&["port.trade/ship"]);
+    server.pass(HAND_OVER_WAIT - ANSWERED);
+    assert_eq!(sent(&mut server), [""; 0], "they may leave at any moment");
+    server.pass(ANSWERED * 2);
+    assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
+    changes(&mut server, &[("metal_ore", 40, 0)]);
+    row(&mut server, "metal_ore")["handing_over_qty"] = 40.into();
+    server.change(&["port.trade/ship"]);
+    server.pass(ANSWERED * 2);
+    says(&mut server, "The sale of the hold is over.");
+    says(&mut server, "Sold, but still in the hold: metal_ore.");
+}
+
+/// A house that takes no more for a while is sold to last, and the run waits for it. A refusal that does not end
+/// by itself is told at the end.
+#[test]
+fn a_sale_that_has_to_wait_goes_out_later() {
+    const CARBON: (&str, i64, i64) = ("carbon_ore", 5, 8);
+    let mut server = sells(&[CARBON, ORE, ICE]);
+    assert_eq!(sent(&mut server), ["+market/sell 8=all"]);
+    holds(&mut server, &[ORE, ICE]);
+    refuses(
+        &mut server,
+        "metal_ore",
+        "It still settles your sales.",
+        true,
+    );
+    server.change(&["port.trade/ship"]);
+    server.pass(ANSWERED * 2);
+    assert_eq!(sent(&mut server), ["+market/sell 7=all"], "the other first");
+    holds(&mut server, &[ORE]);
+    refuses(
+        &mut server,
+        "metal_ore",
+        "It still settles your sales.",
+        true,
+    );
+    server.change(&["port.trade/ship"]);
+    server.pass(ASK_EVERY * 4);
     assert_eq!(sent(&mut server), [""; 0]);
+    says(
+        &mut server,
+        "It still settles your sales. The rest then goes out",
+    );
+    // Nothing tells that it takes more again, so the run asks.
+    holds(&mut server, &[ORE]);
+    server.pass(ASK_EVERY + ANSWERED * 2);
+    assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
+
+    let mut server = sells(&[CARBON, ORE, ICE]);
+    holds(&mut server, &[ORE, ICE]);
+    refuses(&mut server, "metal_ore", "That house has no money.", false);
+    refuses(&mut server, "ice_ore", "It still settles your sales.", true);
+    server.change(&["port.trade/ship"]);
+    server.pass(ROOM_WAIT + ANSWERED * 2);
+    assert_eq!(sent(&mut server), ["+market/sell 8=all"]);
+    says(
+        &mut server,
+        "It still settles your sales. 1 of 3 sales went out.",
+    );
+    says(&mut server, "Not sold: metal_ore. That house has no money.");
+    says(&mut server, "Not sold: ice_ore. It did not go out.");
 }
 
 #[test]
@@ -180,7 +310,8 @@ fn a_find_is_not_sold_with_the_rest() {
 fn the_key_sells_again_when_the_sale_is_over() {
     let mut server = sells(&[ORE]);
     assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
-    changes(&mut server, &[("metal_ore", 20, 5)]);
+    changes(&mut server, &[]);
+    changes(&mut server, &[ORE]);
     twice(&mut server);
     assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
 }

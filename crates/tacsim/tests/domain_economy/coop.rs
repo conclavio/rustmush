@@ -3078,6 +3078,7 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
             "qty": 3,
             "movable_qty": 3,
             "bid_here": null,
+            "handing_over_qty": 0,
             "unit_mass_kg": 1000,
             "unit_volume_l": 400,
             "total_mass_kg": 3000,

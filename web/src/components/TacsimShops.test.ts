@@ -19,6 +19,12 @@ const CHANDLERY = "room.c08_chandlery";
 const DOCKMASTER = "room.c14_dockmaster";
 const KEEPERS = { metals: "#327", ice: "#326", stores: "#317", arms: "#330" };
 
+/** In the hold, with the bid of the port that the server names for them. */
+const FITTINGS = {
+  good: "industrial_parts", label: "yard fittings, crated", qty: 3,
+  bid_here: { listing: 18, qty: 3, unit_price_minor: 60_000, price_text: "600.00cr", can_sell: true },
+};
+
 let server: RecordedServer;
 beforeEach(() => {
   vi.useFakeTimers();
@@ -161,7 +167,7 @@ it("names the shop of the quest's good, and opens it at once", async () => {
 it("keeps the strip that sells the hold in every shop", async () => {
   const stowage = (frame()["ship"] as Json)["stowage"] as Json;
   const [item] = stowage["items"] as Json[];
-  Object.assign(item!, { good: "industrial_parts", label: "yard fittings, crated", qty: 3 });
+  Object.assign(item!, { ...FITTINGS });
   await open(DOCKMASTER, "arms");
   const strip = within(screen.getByLabelText("sell cargo payday"));
   expect(strip.getByRole("button", { name: /^Sell 3/ })).toBeTruthy();
@@ -194,7 +200,7 @@ it("shows the whole port to a player on an older server", async () => {
 it("offers in the talk window only what the keeper's own shop trades", async () => {
   // Rows of the second page: the ores that Margit buys.
   const [metals] = ((frame()["ship"] as Json)["stowage"] as Json)["items"] as Json[];
-  Object.assign(metals!, { good: "industrial_parts", label: "yard fittings, crated", qty: 3 });
+  Object.assign(metals!, { ...FITTINGS });
   const talk = async (shop: keyof typeof KEEPERS) => {
     server.app.tacsim.closeModal();
     await tick();

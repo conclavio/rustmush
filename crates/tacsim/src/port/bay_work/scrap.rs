@@ -394,7 +394,7 @@ pub(crate) fn sell_step(ctx: &mut Ctx<'_>, hull: ObjId) {
     if ctx.authoritative_queue_full()
         || ctx.authoritative_pending(sale.holder)
         || ctx.authoritative_pending(desk)
-        || standing(ctx.w, sale.holder, desk) >= mush_market::MAX_OPEN_SELLS_PER_VENDOR
+        || standing(ctx.w, sale.holder, desk) >= mush_market::MAX_OPEN_SALES_PER_BUYER
     {
         return;
     }
@@ -478,7 +478,7 @@ fn pour(ctx: &mut Ctx<'_>, sale: &Sale, row: &SaleRow) -> bool {
 pub const DISSOLVE_KEY_PREFIX: &str = "tacsim.bay_scrap.dissolve/";
 
 /// The holder's sales to the desk not yet settled: the market takes at most
-/// [`mush_market::MAX_OPEN_SELLS_PER_VENDOR`] at once, so the next row waits for one to settle.
+/// [`mush_market::MAX_OPEN_SALES_PER_BUYER`] at once, so the next row waits for one to settle.
 fn standing(w: &World, holder: ObjId, desk: ObjId) -> usize {
     w.module_state::<mush_market::MarketStore>()
         .map_or(0, |market| {

@@ -249,6 +249,7 @@
     computeMaxFitQuantity,
     evaluateExchangeHoldLiquidation,
     isFindOffer,
+    isPartGood,
     computeRouteSupplyTopUps,
     computeSellableCargoOffers,
     type BulletinCommoditySpreadRow,
@@ -2038,16 +2039,19 @@
   // (suppressed while Step 2 Refit hold-clearing banner is active to avoid duplicate sell prompts).
   const sellableCargoOffers = $derived.by(() => {
     if (!holdSellsHere || refitClearActions.length > 0) return [];
-    return computeSellableCargoOffers(trade.bids, st);
+    // The bid that the server names may be on a page of the board that is not read.
+    const named = st.cargoLines.flatMap((line) => (line.bidHere ? [bidRowOf(line, line.bidHere)] : []));
+    return computeSellableCargoOffers([...trade.bids, ...named], st);
   });
   /** The best two lots, and then every find, for Sell All leaves those out. */
   const stripOffers = $derived([...sellableCargoOffers.filter((offer) => !isFindOffer(offer)).slice(0, 2), ...sellableCargoOffers.filter(isFindOffer)]);
   const holdLiquidation = $derived.by(() =>
     evaluateExchangeHoldLiquidation(sellableCargoOffers, trade, st),
   );
+  // The server says whether `=all` can go out, and it sells as much as the buyer can pay for by then.
   const sellAllHoldCmds = $derived(
-    (holdLiquidation?.offers ?? []).map((offer) =>
-      formatOneClickSellCommand(offer.bid.listingId, offer.sellQty, offer.sellAll),
+    (holdLiquidation?.offers ?? []).map(({ bid, sellQty }) =>
+      formatOneClickSellCommand(bid.listingId, sellQty, !isPartGood(bid.goodId)),
     ),
   );
   const sellAllHoldNames = $derived(
@@ -2058,7 +2062,10 @@
   function handleSellAllHoldClick(): void {
     if (!holdLiquidation || holdLiquidation.totalLotCount < 2 || portAshoreBlocked) return;
     if (!twice.press(sellAllHoldCmds, sellAllHoldNames)) return;
-    dispatchPacedBatch(sellAllHoldCmds);
+    const { offers } = holdLiquidation;
+    const goods = offers.map(({ bid }) => ({ good: canonicalCargoGoodSlug(bid.goodId), label: bid.itemName }));
+    const sales = new Map(goods.map((sale, i) => [sellAllHoldCmds[i]!, sale]));
+    app.tacsim.startBatch(sellAllHoldCmds, sendCmd, undefined, sales);
   }
   const aboardSlugs = $derived(new Set(st.cargoLines.filter((line) => line.qty > 0).map((line) => normalizeGoodSlug(line.good))));
   /** The quest's row first, then the bids for what lies in the hold. */

@@ -1139,7 +1139,9 @@ fn sell_preview(ctx: &mut Ctx<'_>, listing: ListingId) -> Result<(), CmdError> {
             .replace("{listing}", &id)
             .replace("{take}", &units.to_string())
             .replace("{gross}", &money(ctx.w, instrument.as_ref(), gross)),
-        _ => crate::trade::SELL_PREVIEW_NONE.replace("{listing}", &id),
+        _ => take
+            .handed_over_line()
+            .unwrap_or_else(|| crate::trade::SELL_PREVIEW_NONE.replace("{listing}", &id)),
     };
     info(ctx, line);
     Ok(())

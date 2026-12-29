@@ -322,16 +322,20 @@ export function getOwnedQuantity(
   return total;
 }
 
-type HeldUnits = Pick<CargoLine, "good" | "qty" | "movableQty">;
+type HeldUnits = Pick<CargoLine, "good" | "qty" | "movableQty" | "handingOverQty">;
 
 /** What a delivery can take of a cargo line: its loose units, or every part. Never a sealed lot. */
 export function deliverableUnits(line: HeldUnits): number {
   return isPartGood(line.good) ? line.qty : (line.movableQty ?? 0);
 }
 
-/** What one sale can take of a cargo line: its loose units, or one part, for parts sell one at a time. */
+/**
+ * What one sale can take of a cargo line: its loose units that are not sold already, or one part, for parts sell one at
+ * a time.
+ */
 export function sellableUnits(line: HeldUnits): number {
-  return Math.min(deliverableUnits(line), isPartGood(line.good) ? 1 : Number.POSITIVE_INFINITY);
+  const unsold = Math.max(0, deliverableUnits(line) - (line.handingOverQty ?? 0));
+  return Math.min(unsold, isPartGood(line.good) ? 1 : Number.POSITIVE_INFINITY);
 }
 
 /** What one sale can take of a good from `stowage`. */
@@ -503,17 +507,19 @@ export function computeSellableCargoOffers(
   const cargoLines = stowage.cargoLines ?? [];
   if (bids.length === 0 || cargoLines.length === 0) return [];
 
-  const heldBySlug = new Map<string, { qty: number; sellable: number; unit: string }>();
+  // `best` is the bid that the server names for the good. Null in the line is none.
+  const heldBySlug = new Map<string, { qty: number; sellable: number; unit: string; best: number | undefined }>();
   for (const line of cargoLines) {
     const qty = Math.floor(line.qty);
     if (!Number.isFinite(qty) || qty <= 0) continue;
     const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
-    if (!slug || slug === "propellant" || slug === "provisions") continue;
+    if (!slug || slug === "propellant" || slug === "provisions" || line.bidHere === null) continue;
     const prev = heldBySlug.get(slug);
     heldBySlug.set(slug, {
       qty: (prev?.qty ?? 0) + qty,
       sellable: (prev?.sellable ?? 0) + sellableUnits(line),
       unit: prev?.unit || line.unit || "t",
+      best: prev?.best ?? line.bidHere?.listingId,
     });
   }
   if (heldBySlug.size === 0) return [];
@@ -526,7 +532,7 @@ export function computeSellableCargoOffers(
     const slug = canonicalCargoGoodSlug(bid.goodId) || canonicalCargoGoodSlug(bid.itemName);
     if (!slug) continue;
     const held = heldBySlug.get(slug);
-    if (!held || held.qty <= 0) continue;
+    if (!held || held.qty <= 0 || (held.best !== undefined && held.best !== bid.listingId)) continue;
 
     const sellQty = Math.min(held.sellable, Math.floor(bid.quantity));
     if (sellQty <= 0) continue;

@@ -379,6 +379,20 @@ fn prepare_wall(parameters: &serde_json::Map<String, Value>) -> Result<i64, Acti
 /// it, and the consume entries take the same ceiling.
 pub const MAX_PAID_ENTRIES_PER_KIND: usize = MAX_OPEN_QUOTES_PER_BUYER;
 
+/// The most deliver entries one offer carries: as many as the sales that one seller may have open.
+///
+/// **A sale with no entry here cannot hand its goods over at all**, and a sale keeps its entry until
+/// it settles, a minute or two after its goods are in. So this is the cap on open sales and nothing
+/// less: with a cap of eight the ninth sale in a row was taken and its goods stayed in the hold. What
+/// it protects is the size of the offer, which `MAX_DELIVER_BYTES` bounds.
+pub const MAX_DELIVER_ENTRIES: usize = mush_economy::MAX_OPEN_CONTRACTS_PER_ISSUER;
+
+/// The most bytes of deliver entries in one offer, since `MAX_ACTION_PARAMETER_BYTES` refuses the
+/// whole offer, with every entry of the actor, when the parameters are larger. An entry to a house
+/// has about 300 bytes. One to a person's vault carries its capacity plan and may have 2,700, so of
+/// those some wait for the sales before them to settle and are asked for again by the sweep.
+pub(crate) const MAX_DELIVER_BYTES: usize = 22 * 1_024;
+
 /// The most eligible reserve or release entries one offer carries (CRIT-9), keeping
 /// `fixed_parameters` well under `MAX_ACTION_PARAMETER_BYTES` even for staff holding many vaults.
 pub(crate) const MAX_LISTING_LEGS_PER_KIND: usize = 64;
@@ -762,7 +776,8 @@ fn paid_entry(q: &Quote, lot: &crate::record::PaidLot, op: LotOp, plan: Value) -
 ///
 /// The walk is the buyer's own quote index, which holds trade-tape rows too (F7), so the
 /// visit bound is the buyer's retained quote rows — at most `MAX_QUOTES`; what reaches
-/// the offer is bounded by [`MAX_PAID_ENTRIES_PER_KIND`] per kind.
+/// the offer is bounded by [`MAX_PAID_ENTRIES_PER_KIND`] a kind, and for a seller's sales by
+/// [`MAX_DELIVER_ENTRIES`] and [`MAX_DELIVER_BYTES`].
 ///
 /// - a **draw entry** is an open, activated Draw quote whose goods have not been seen to
 ///   move (`drawn_at` is `None`), whose contract is `Active`, whose cutoff `draw_by` has
@@ -877,8 +892,9 @@ fn paid_legs(
     // ---- doc 18 cut IC10: the seller's deliver entries ----
     let seller = mush_org::PrincipalId::Object(actor);
     let mut delivers = 0usize;
+    let mut bytes = 0usize;
     for q in market.quotes_of_seller(&seller) {
-        if delivers >= MAX_PAID_ENTRIES_PER_KIND {
+        if delivers >= MAX_DELIVER_ENTRIES {
             break;
         }
         let (Some(lot), Some(contract)) = (&q.lot, q.contract) else {
@@ -909,6 +925,11 @@ fn paid_legs(
         if let Some(map) = entry.as_object_mut() {
             map.insert("marker".to_owned(), json!(marker.as_str()));
         }
+        let with_it = bytes.saturating_add(entry.to_string().len());
+        if with_it > MAX_DELIVER_BYTES {
+            continue;
+        }
+        bytes = with_it;
         out.entries.insert(contract.0.to_string(), entry);
         out.deliver = true;
         delivers = delivers.saturating_add(1);
@@ -1186,9 +1207,10 @@ impl ActionProvider for MarketLotProvider {
             })?;
         // The fixed parameters' size, stated (doc 18 cut IC7; cut IC10 added a third
         // kind): at most eight draw entries of ≤ 2,048 plan bytes plus ≤ 512 bytes of
-        // terms, eight consume entries of ≤ 512 bytes and eight deliver entries of
-        // ≤ 512 bytes plus an 80-byte marker — 8 × 2,560 + 8 × 512 + 8 × 600 ≈ 30 KiB,
-        // still well under the 64 KiB `MAX_ACTION_PARAMETER_BYTES` bound.
+        // terms, eight consume entries of ≤ 512 bytes, or as large as a draw's for an exact
+        // lot, and `MAX_DELIVER_BYTES` of deliver entries: 8 × 2,560 + 8 × 2,560 + 22 KiB ≈
+        // 62 KiB at the very worst, and ≈ 30 KiB without exact lots, under the 64 KiB
+        // `MAX_ACTION_PARAMETER_BYTES` bound.
         Ok(Some(ProviderOfferDraft {
             // Doc 18 cut IC14 row 1: the real second rides beside the IC stamp,
             // read by the Deliver prepare for the source's marker ring
