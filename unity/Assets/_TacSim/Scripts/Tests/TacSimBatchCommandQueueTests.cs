@@ -186,6 +186,107 @@ namespace TacSim.Tests
             Assert.AreEqual(4, _sent.Count);
         }
 
+        // ---- The sale of a whole hold --------------------------------------------------------------------------------
+
+        private const string Soon = @"""can_sell"":false,""sell_waits"":true,""sell_blocked_text"":""It still settles your sales.""";
+        private const string Never = @"""can_sell"":false,""sell_waits"":false,""sell_blocked_text"":""That house has no money.""";
+
+        /// <summary>One good in the hold and the bid that takes it, 0 for none. What is sold has not left yet.</summary>
+        private static string Lot(string good, int qty, int listing, string gate = @"""can_sell"":true", int sold = 0) =>
+            $@"{{""good"":""{good}"",""label"":""{good}"",""qty"":{qty},""handing_over_qty"":{sold},""bid_here"":{(listing == 0 ? "null" : $@"{{""listing"":{listing},{gate}}}")}}}";
+
+        private void Holds(params string[] lots) =>
+            _server.Frames["port.trade"]["ship"]["stowage"]["items"] = JsonNode.Parse($"[{string.Join(",", lots)}]");
+
+        private void Changes(params string[] lots)
+        {
+            Holds(lots);
+            _server.Change("port.trade/ship");
+            Pass();
+        }
+
+        private void SellsAll(params (string Good, int Listing)[] lots)
+        {
+            var sales = lots.ToDictionary(lot => $"+market/sell {lot.Listing}=all", lot => new TacSimBatchCommandQueue.HoldSale { Good = lot.Good, Label = lot.Good });
+            _queue.Enqueue(sales.Keys.ToArray(), _sent.Add, _ => _ends++, sales);
+            Pass();
+        }
+
+        private string[] Sent()
+        {
+            var sent = _sent.Select(command => command.Split(' ', '=')[1]).ToArray();
+            _sent.Clear();
+            return sent;
+        }
+
+        [Test]
+        public void TheWholeHoldIsSold_WithoutASaleThatDoesNotShowOrThatNoBidTakes()
+        {
+            Holds(Lot("carbon_ore", 5, 8), Lot("metal_ore", 40, 5), Lot("ice_ore", 10, 7));
+            SellsAll(("carbon_ore", 8), ("metal_ore", 5), ("ice_ore", 7));
+            CollectionAssert.AreEqual(new[] { "8" }, Sent());
+            // The server may have been busy, so it goes out once more.
+            Pass(9f);
+            CollectionAssert.AreEqual(new[] { "8" }, Sent());
+            // Another bid than the one that the player agreed to gets nothing.
+            Changes(Lot("carbon_ore", 5, 8), Lot("metal_ore", 40, 6), Lot("ice_ore", 10, 7));
+            Pass(9f);
+            CollectionAssert.AreEqual(new[] { "7" }, Sent());
+            Changes(Lot("carbon_ore", 5, 8), Lot("metal_ore", 40, 6));
+            CollectionAssert.IsEmpty(Sent());
+            Assert.AreEqual((1, false), (_ends, _queue.IsInFlight));
+            CollectionAssert.AreEqual(new[]
+            {
+                "The sale of the hold is over. 2 of 3 went out. Not sold: carbon_ore. The game does not show that it was sold. Not sold: metal_ore. Its bid takes no more of it."
+            }, _stops);
+        }
+
+        [Test]
+        public void GoodsThatAreSoldAndHaveNotLeftYetHoldNothingUp()
+        {
+            Holds(Lot("metal_ore", 40, 5), Lot("ice_ore", 10, 7));
+            SellsAll(("metal_ore", 5), ("ice_ore", 7));
+            Sent();
+            Changes(Lot("metal_ore", 40, 0, sold: 40), Lot("ice_ore", 10, 7));
+            CollectionAssert.IsEmpty(Sent(), "they may leave at any moment");
+            Pass(TacSimBatchCommandQueue.HandOverSeconds);
+            CollectionAssert.AreEqual(new[] { "7" }, Sent());
+            Changes(Lot("metal_ore", 40, 0, sold: 40));
+            Assert.AreEqual(1, _ends);
+            StringAssert.StartsWith("The sale of the hold is over. 2 of 2 went out. Sold, but still in the hold: metal_ore.", _stops.Single());
+        }
+
+        [Test]
+        public void ASaleThatHasToWaitGoesOutAfterTheOthers()
+        {
+            Holds(Lot("carbon_ore", 5, 8), Lot("metal_ore", 40, 5), Lot("ice_ore", 10, 7));
+            SellsAll(("carbon_ore", 8), ("metal_ore", 5), ("ice_ore", 7));
+            Sent();
+            Changes(Lot("metal_ore", 40, 5, Soon), Lot("ice_ore", 10, 7));
+            CollectionAssert.AreEqual(new[] { "7" }, Sent());
+            Changes(Lot("metal_ore", 40, 5, Soon));
+            Pass(TacSimBatchCommandQueue.AskEverySeconds + 1f);
+            Pass(TacSimBatchCommandQueue.AskEverySeconds + 1f);
+            CollectionAssert.IsEmpty(Sent());
+            CollectionAssert.AreEqual(new[] { "It still settles your sales. The rest then goes out by itself." }, _stops);
+            // Nothing tells that it takes more again, so the run asks.
+            Holds(Lot("metal_ore", 40, 5));
+            Pass(TacSimBatchCommandQueue.AskEverySeconds + 1f);
+            Pass();
+            CollectionAssert.AreEqual(new[] { "5" }, Sent());
+            Changes();
+            Assert.AreEqual((1, 1), (_ends, _stops.Count));
+
+            _stops.Clear();
+            Holds(Lot("carbon_ore", 5, 8), Lot("metal_ore", 40, 5), Lot("ice_ore", 10, 7));
+            _server.Change("port.trade/ship");
+            SellsAll(("carbon_ore", 8), ("metal_ore", 5), ("ice_ore", 7));
+            Changes(Lot("metal_ore", 40, 5, Soon), Lot("ice_ore", 10, 7, Never));
+            Pass(TacSimBatchCommandQueue.RoomSeconds + 1f);
+            Assert.AreEqual("It still settles your sales. 1 of 3 went out. Not sold: ice_ore. That house has no money. Not sold: metal_ore. It did not go out.", _stops.Last());
+            Assert.IsFalse(_queue.IsInFlight);
+        }
+
         [Test]
         public void ARunThatEndsWithItsWindowSaysWhatWasNotSent_AndIsSilentWhenAllWentOut()
         {

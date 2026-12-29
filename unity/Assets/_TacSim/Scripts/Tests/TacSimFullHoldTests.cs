@@ -75,6 +75,20 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void OnePressSellsTheWholeHold_AndLeavesOutWhatNoBidTakesAnyMore()
+        {
+            OpenFullHold();
+            JsonNode Lot(string good, int listing) => FullHoldFeed.Lot(good, good, 10, "mined", listing == 0 ? "null" : FullHoldFeed.OreBid.Replace(@"""listing"":1,", $@"""listing"":{listing},"));
+            Loads(86, Ore(20), Lot("ice_ore", 2), Lot("carbon_ore", 3));
+            _sent.Clear();
+            Assert.IsTrue(_coord.Hud.TriggerExchangeSellAllForTests() && _coord.Hud.TriggerExchangeSellAllForTests());
+            CollectionAssert.AreEqual(new[] { "+market/sell 1=all" }, _sent);
+            Loads(86, Lot("ice_ore", 0), Lot("carbon_ore", 3));
+            Frames(2);
+            CollectionAssert.AreEqual(new[] { "+market/sell 1=all", "+market/sell 3=all" }, _sent);
+        }
+
+        [Test]
         public void ABidThatTheServerDoesNotNameIsNoneToSellInto_AndAnOlderServerLeavesItToTheBoard()
         {
             OpenFullHold();

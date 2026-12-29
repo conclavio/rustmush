@@ -1278,7 +1278,7 @@ namespace TacSim.World
             return $"@inv/move {fromVaultId}/{cleanGood}:{quantity}={toVaultId}";
         }
 
-        private static string CanonicalCargoGoodSlug(string raw)
+        internal static string CanonicalCargoGoodSlug(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
             string s = raw.Trim().ToLowerInvariant();

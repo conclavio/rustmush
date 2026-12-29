@@ -8301,6 +8301,7 @@ namespace TacSim.UI
             // Review B-154: Pace multi-lot Sell All authoritative commands sequentially on server commits.
             var sellCmds = new List<string>(_exchangeLiquidationOffers.Count);
             var offerByCmd = new Dictionary<string, SellableCargoOffer>(StringComparer.Ordinal);
+            var sales = new Dictionary<string, TacSimBatchCommandQueue.HoldSale>(StringComparer.Ordinal);
             for (int i = 0; i < _exchangeLiquidationOffers.Count; i++)
             {
                 var o = _exchangeLiquidationOffers[i];
@@ -8310,6 +8311,7 @@ namespace TacSim.UI
                     if (!offerByCmd.ContainsKey(key))
                     {
                         offerByCmd[key] = o;
+                        sales[key] = new TacSimBatchCommandQueue.HoldSale { Good = TacSimTradeAndShipState.CanonicalCargoGoodSlug(o.Bid.GoodCode), Label = o.Bid.ItemName };
                         sellCmds.Add(key);
                     }
                 }
@@ -8319,7 +8321,7 @@ namespace TacSim.UI
             {
                 if (offerByCmd.TryGetValue(cmd, out var offer))
                     OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, offer.SellAll);
-            }, _ => OnRefreshTradeRequested?.Invoke());
+            }, _ => OnRefreshTradeRequested?.Invoke(), sales);
             RefreshTradeTerminal();
             return true;
         }
