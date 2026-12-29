@@ -3,6 +3,7 @@ using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
+using TacSim.World;
 
 namespace TacSim.Tests
 {
@@ -207,7 +208,7 @@ namespace TacSim.Tests
 
         private void SellsAll(params (string Good, int Listing)[] lots)
         {
-            var sales = lots.ToDictionary(lot => $"+market/sell {lot.Listing}=all", lot => new TacSimBatchCommandQueue.HoldSale { Good = lot.Good, Label = lot.Good });
+            var sales = lots.ToDictionary(lot => $"+market/sell {lot.Listing}={(TacSimTradeAndShipState.IsPartGood(lot.Good) ? "1" : "all")}", lot => new TacSimBatchCommandQueue.HoldSale { Good = lot.Good, Label = lot.Good });
             _queue.Enqueue(sales.Keys.ToArray(), _sent.Add, _ => _ends++, sales);
             Pass();
         }
@@ -299,6 +300,21 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "7" }, Sent());
             Changes(Lot("metal_ore", 15, 0));
             CollectionAssert.AreEqual(new[] { "The sale of the hold is over. 3 of 4 went out. Not sold: the rest of metal_ore. Its bid takes no more of it." }, _stops);
+        }
+
+        [Test]
+        public void OnePartOfSeveralIsSold_ForThePlayerAgreedToOne()
+        {
+            const string Plant = "tacsim.part.plant.light_mk1";
+            Holds(Lot(Plant, 4, 14), Lot("ice_ore", 10, 7));
+            SellsAll((Plant, 14), ("ice_ore", 7));
+            CollectionAssert.AreEqual(new[] { "14" }, Sent());
+            Changes(Lot(Plant, 3, 14), Lot("ice_ore", 10, 7));
+            CollectionAssert.AreEqual(new[] { "7" }, Sent());
+            Changes(Lot(Plant, 3, 14));
+            CollectionAssert.IsEmpty(Sent());
+            Assert.AreEqual((1, false), (_ends, _queue.IsInFlight));
+            CollectionAssert.IsEmpty(_stops);
         }
 
         [Test]

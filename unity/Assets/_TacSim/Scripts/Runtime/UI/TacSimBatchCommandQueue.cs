@@ -397,8 +397,9 @@ namespace TacSim.UI
                 }
                 LeaveOut(sale.Act, "The game does not show that it was sold.");
             }
-            else if (held.Free > 0)
+            else if (held.Free > 0 && sale.Act.Command.EndsWith("=all", StringComparison.Ordinal))
             {
+                // A part sells by its number, and the player agreed to no more of them.
                 var act = sale.Act;
                 _acts.Insert(_sent, new Act { Command = act.Command, Words = act.Words, Kind = act.Kind, Send = act.Send, MayGo = act.MayGo, Sale = act.Sale, IsRest = true });
                 _count++;
