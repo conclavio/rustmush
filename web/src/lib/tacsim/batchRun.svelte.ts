@@ -2,7 +2,7 @@ import type { PortFeedStore } from "../stores/portFeeds.svelte";
 import { INDUSTRY_FEED } from "./bayDesk";
 import { goodRef } from "./reference";
 import { letGo, mayGo } from "./secondPress.svelte";
-import { canonicalCargoGoodSlug, formatMinorCredits, PORT_TRADE_FEED } from "./trade";
+import { canonicalCargoGoodSlug, formatMinorCredits, isPartGood, PORT_TRADE_FEED } from "./trade";
 import { EVERY_ORDER } from "./worksDesk";
 import { asRow, FINANCE_FEED, listOf, said, type Row } from "./worldFeeds";
 
@@ -116,6 +116,9 @@ const itemsOf = (ship: unknown): Row[] => {
 };
 
 const isOf = (row: Row, good: string): boolean => canonicalCargoGoodSlug(said(row["good"])) === good;
+
+/** How much of a row of the hold is not sold. */
+const unsoldOf = (row: Row): number => Number(row["qty"]) - Number(row["handing_over_qty"] ?? 0);
 
 /** How much of a good lies in the hold, and how much of that is not sold. */
 function heldOf(ship: unknown, good: string): { all: number; free: number } {
@@ -287,7 +290,7 @@ export class BatchRun {
     if (!isHeldUp) return this.#next();
     if (this.#roomUntil === null) {
       this.#roomUntil = Date.now() + ROOM_MS;
-      this.#onWait(`${this.#soldLots()} The buyers are still settling the last sales, and the rest goes out by itself in a minute or two.`);
+      this.#onWait(`${this.#soldLots()} so far. The buyers are still settling the last sales, and the rest goes out by itself in a minute or two.`);
     }
     this.#askAgain("The buyers did not settle the last sales in time.");
   }
@@ -332,11 +335,20 @@ export class BatchRun {
     this.#next();
   }
 
-  /** `16 of 17 lots are sold so far.` A lot that a buyer took a part of is not sold. */
+  /** The parts of the run that are in the hold and not sold: a part sells by its number. */
+  #partsAboard(): Row[] {
+    return itemsOf(this.#section(hold)).filter((row) => {
+      const good = canonicalCargoGoodSlug(said(row["good"]));
+      return isPartGood(good) && this.#lots.has(good) && unsoldOf(row) > 0;
+    });
+  }
+
+  /** `16 of 17 lots are sold`. A lot that a buyer took only some of is not sold. */
   #soldLots(): string {
     const left = this.#acts.slice(this.#sent).flatMap((act) => (act.sale ? [act.sale.good] : []));
-    const { size } = new Set([...this.#unsold, ...left]);
-    return `${this.#lots.size - size} of ${this.#lots.size} lots are sold so far.`;
+    const parts = this.#partsAboard().map((row) => canonicalCargoGoodSlug(said(row["good"])));
+    const { size } = new Set([...this.#unsold, ...left, ...parts]);
+    return `${this.#lots.size - size} of ${this.#lots.size} lots are sold`;
   }
 
   /** The end of a sale of the hold that left nothing out: the lots, what they bring, and what is still aboard. Else null. */
@@ -344,10 +356,15 @@ export class BatchRun {
     if (this.#lots.size === 0) return null;
     const ship = this.#section(hold);
     const isOne = this.#lots.size === 1;
-    const lines = [isOne ? "The lot is sold." : `All ${this.#lots.size} lots are sold.`];
+    const parts = this.#partsAboard();
+    const lines =
+      parts.length > 0
+        ? [isOne ? "Only some of the lot is sold." : `${this.#soldLots()} whole.`]
+        : [isOne ? "The lot is sold." : `All ${this.#lots.size} lots are sold.`];
     const nets = [...(salesOf(ship) ?? [])].filter(([id]) => id > (this.#soldBefore ?? 0)).map(([, net]) => net);
     if (nets.length > 0) lines.push(`${isOne ? "It brings" : "They bring"} you ${formatMinorCredits(nets.reduce((sum, net) => sum + net, 0))}.`);
-    const finds = itemsOf(ship).filter((row) => goodRef(canonicalCargoGoodSlug(said(row["good"])))?.is_find && Number(row["qty"]) > Number(row["handing_over_qty"] ?? 0));
+    const finds = itemsOf(ship).filter((row) => goodRef(canonicalCargoGoodSlug(said(row["good"])))?.is_find && unsoldOf(row) > 0);
+    if (parts.length > 0) lines.push(`Still aboard, for a part is sold by itself: ${parts.map((row) => `${unsoldOf(row)} × ${said(row["label"])}`).join(", ")}.`);
     if (finds.length > 0) lines.push(`Still aboard, for a find is sold by itself: ${finds.map((row) => said(row["label"])).join(", ")}.`);
     return [...lines, this.#onTheWay()].filter(Boolean).join(" ");
   }

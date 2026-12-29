@@ -40,7 +40,7 @@ fn sale_port(need: &QuestTradeNeed) -> Option<&'static str> {
     port.filter(|_| need.wants_sell)
 }
 
-fn is_part(item: &StowageItemDetail) -> bool {
+pub(super) fn is_part(item: &StowageItemDetail) -> bool {
     item.good.contains("tacsim.part.")
 }
 

@@ -286,7 +286,7 @@ namespace TacSim.UI
         private static IEnumerable<JsonNode> Items(JsonNode ship) => (IEnumerable<JsonNode>)ship?["stowage"]["items"].AsArray() ?? Array.Empty<JsonNode>();
 
         private static IEnumerable<JsonNode> Lots(JsonNode ship, HoldSale sale) =>
-            Items(ship).Where(item => TacSimTradeAndShipState.CanonicalCargoGoodSlug(item.Str("good")) == sale.Good);
+            Items(ship).Where(item => GoodOf(item) == sale.Good);
 
         /// <summary>How much of a good lies in the hold, and how much of that is not sold.</summary>
         private static (long All, long Free) Held(JsonNode ship, HoldSale sale)
@@ -348,7 +348,7 @@ namespace TacSim.UI
             if (_room.HasValue) return;
             _waitsSince = null;
             _room = (null, 0f);
-            OnStopped?.Invoke($"{SoldLots()} The buyers are still settling the last sales, and the rest goes out by itself in a minute or two.");
+            OnStopped?.Invoke($"{SoldLots()} so far. The buyers are still settling the last sales, and the rest goes out by itself in a minute or two.");
         }
 
         private void WaitForRoom(float now)
@@ -417,11 +417,21 @@ namespace TacSim.UI
         /// <summary>What was sold out of the hold, by the number of each sale. None from a server that does not say.</summary>
         private static IEnumerable<JsonNode> Sales(JsonNode ship) => (IEnumerable<JsonNode>)ship?["stowage"]["sales"].AsArray() ?? Array.Empty<JsonNode>();
 
-        /// <summary>`16 of 17 lots are sold so far.` A lot that a buyer took a part of is not sold.</summary>
+        private static string GoodOf(JsonNode item) => TacSimTradeAndShipState.CanonicalCargoGoodSlug(item.Str("good"));
+
+        /// <summary>How much of a row of the hold is not sold.</summary>
+        private static long Unsold(JsonNode item) => item.Long("qty") - item.Long("handing_over_qty");
+
+        /// <summary>The parts of the run that are in the hold and not sold: a part sells by its number.</summary>
+        private List<JsonNode> PartsAboard() =>
+            Items(Section(_acts.Find(act => act.Sale != null)))
+                .Where(item => TacSimTradeAndShipState.IsPartGood(GoodOf(item)) && _lots.Contains(GoodOf(item)) && Unsold(item) > 0).ToList();
+
+        /// <summary>`16 of 17 lots are sold`. A lot that a buyer took only some of is not sold.</summary>
         private string SoldLots()
         {
-            int left = _acts.Skip(_sent).Where(act => act.Sale != null).Select(act => act.Sale.Good).Union(_unsold).Count();
-            return $"{_lots.Count - left} of {_lots.Count} lots are sold so far.";
+            int left = _acts.Skip(_sent).Where(act => act.Sale != null).Select(act => act.Sale.Good).Union(_unsold).Union(PartsAboard().Select(GoodOf)).Count();
+            return $"{_lots.Count - left} of {_lots.Count} lots are sold";
         }
 
         /// <summary>The end of a sale of the hold that left nothing out: the lots, what they bring, and what is still aboard. Else null.</summary>
@@ -431,11 +441,18 @@ namespace TacSim.UI
             if (act == null) return null;
             var ship = Section(act);
             bool isOne = _lots.Count == 1;
-            var lines = new List<string> { isOne ? "The lot is sold." : $"All {_lots.Count} lots are sold." };
+            var parts = PartsAboard();
+            var lines = new List<string>
+            {
+                parts.Count > 0
+                    ? isOne ? "Only some of the lot is sold." : $"{SoldLots()} whole."
+                    : isOne ? "The lot is sold." : $"All {_lots.Count} lots are sold."
+            };
             var nets = Sales(ship).Where(sale => sale.Long("id") > (_soldBefore ?? 0)).Select(sale => sale.Long("net_minor")).ToList();
             if (nets.Count > 0) lines.Add($"{(isOne ? "It brings" : "They bring")} you {TacSimEconomyParsers.FormatMinorCreditsCompact(nets.Sum())}.");
-            var finds = Items(ship).Where(item => TacSimReference.IsFind(TacSimTradeAndShipState.CanonicalCargoGoodSlug(item.Str("good"))) && item.Long("qty") > item.Long("handing_over_qty"))
+            var finds = Items(ship).Where(item => TacSimReference.IsFind(GoodOf(item)) && Unsold(item) > 0)
                 .Select(item => item.Str("label")).ToList();
+            if (parts.Count > 0) lines.Add($"Still aboard, for a part is sold by itself: {string.Join(", ", parts.Select(item => $"{Unsold(item)} × {item.Str("label")}"))}.");
             if (finds.Count > 0) lines.Add($"Still aboard, for a find is sold by itself: {string.Join(", ", finds)}.");
             if (OnTheWay() is string there) lines.Add(there);
             return string.Join(" ", lines);

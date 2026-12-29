@@ -314,7 +314,20 @@ namespace TacSim.Tests
             Changes(Lot(Plant, 3, 14));
             CollectionAssert.IsEmpty(Sent());
             Assert.AreEqual((1, false), (_ends, _queue.IsInFlight));
-            CollectionAssert.AreEqual(new[] { "All 2 lots are sold." }, _stops);
+            CollectionAssert.AreEqual(new[] { $"1 of 2 lots are sold whole. Still aboard, for a part is sold by itself: 3 × {Plant}." }, _stops);
+
+            // The parts that stay are not counted as sold while the run waits either.
+            _stops.Clear();
+            Changes(Lot(Plant, 4, 14), Lot("ice_ore", 10, 7));
+            SellsAll((Plant, 14), ("ice_ore", 7));
+            Changes(Lot(Plant, 3, 14), Lot("ice_ore", 10, 7, Soon));
+            CollectionAssert.AreEqual(new[] { "0 of 2 lots are sold so far. " + Waits }, _stops);
+            _queue.Stop(null);
+
+            Changes(Lot(Plant, 2, 14));
+            SellsAll((Plant, 14));
+            Changes(Lot(Plant, 1, 14));
+            Assert.AreEqual($"Only some of the lot is sold. Still aboard, for a part is sold by itself: 1 × {Plant}.", _stops.Last());
         }
 
         private const string Waits = "The buyers are still settling the last sales, and the rest goes out by itself in a minute or two.";

@@ -292,6 +292,17 @@ it("sells one part of several, for the player agreed to one", () => {
   expect(sent()).toEqual([]);
   expect(end).toHaveBeenCalledOnce();
   expect(said()).not.toContain("Not sold");
+  expect(said()).toContain(`1 of 2 lots are sold whole. Still aboard, for a part is sold by itself: 3 × ${plant}.`);
+
+  // The parts that stay are not counted as sold while the run waits either.
+  sellsAll([plant, 4, 14], ICE);
+  changes([plant, 3, 14], [...ICE, SOON]);
+  expect(said()).toContain(`0 of 2 lots are sold so far. ${WAITS}`);
+  server.app.tacsim.batch.stop(null);
+
+  sellsAll([plant, 2, 14]);
+  changes([plant, 1, 14]);
+  expect(said()).toContain(`Only some of the lot is sold. Still aboard, for a part is sold by itself: 1 × ${plant}.`);
 });
 
 it("says what was left out when the window closes while the last sale is out", () => {

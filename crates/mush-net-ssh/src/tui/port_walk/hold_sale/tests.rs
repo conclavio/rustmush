@@ -179,7 +179,20 @@ fn no_more_parts_are_sold_than_the_player_agreed_to() {
     assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
     changes(&mut server, &[(PLANT, 3, 999)]);
     assert_eq!(sent(&mut server), [""; 0]);
-    says(&mut server, "lots are sold.");
+    says(&mut server, "1 of 2 lots are sold whole. Still aboard,");
+    says(&mut server, "3 × tacsim.part.plant.light_mk1.");
+
+    let mut server = sells(&[(PLANT, 2, 999)]);
+    changes(&mut server, &[(PLANT, 1, 999)]);
+    says(&mut server, "Only some of the lot is sold. Still aboard,");
+
+    // The parts that stay are not counted as sold while the run waits either.
+    let mut server = sells(&[(PLANT, 4, 999), ICE]);
+    holds(&mut server, &[(PLANT, 3, 999), ICE]);
+    refuses(&mut server, "ice_ore", "Too many sales.", true);
+    server.change(&["port.trade/ship"]);
+    server.pass(ANSWERED * 2);
+    says(&mut server, "0 of 2 lots are sold so far.");
 }
 
 /// The server may have been busy, so the sale goes out once more. Then the others go on without it.
