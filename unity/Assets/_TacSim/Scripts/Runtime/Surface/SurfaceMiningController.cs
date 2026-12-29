@@ -1530,7 +1530,8 @@ namespace TacSim.Surface
                 if (fairCount > 0) parts.Add($"{fairCount} Fair");
                 if (leanCount > 0) parts.Add($"{leanCount} Lean");
                 if (unknownCount > 0) parts.Add($"{unknownCount} Unknown");
-                parts.Add($"Top: {top.target} ({distLabel})");
+                // The way to it stands on the drive button, from the rig. The map can give it from the ship.
+                parts.Add($"Top: {top.target}");
                 string summary = $"POCKETS ({allRanked.Count}): {string.Join(" · ", parts)}";
                 ReadingPortfolio = new SiteReadingPortfolioSummary(
                     allRanked.Count,
@@ -1571,7 +1572,8 @@ namespace TacSim.Surface
                 int siteCy = cell[1].AsInt(AuthoritativeSiteCellY);
                 if (!TerrainGrid.IsSiteCellInWindow(siteCx, siteCy))
                     continue;
-                string txt = r.Str("line", r.Str("text", "Ore Reading"));
+                // The line of the server ends in the way from the ship. A driver goes by the way from the rig, which the lists add.
+                string txt = r.Str("text", r.Str("line", "Ore Reading"));
                 string grade = r.Str("grade", string.Empty);
                 if (!ReadingPassesFilter(r, ReadingFilterMode))
                     continue;
@@ -1585,6 +1587,7 @@ namespace TacSim.Surface
                     ? new Color(1.0f, 0.86f, 0.24f)
                     : echo?.Color ?? (isRich ? new Color(0.2f, 1f, 0.58f) : new Color(0.32f, 0.85f, 1f));
                 string beaconLabel = isQuest ? $"[QUEST] {txt}" : txt;
+                if (echo != null) beaconLabel = beaconLabel.Replace(": ", "\n");
                 SpawnBeaconPillarAtSiteCell(siteCx, siteCy, beaconLabel, beaconCol, isRich || isQuest || echo?.IsOdd == true || echo?.IsStrong == true);
                 spawned++;
             }

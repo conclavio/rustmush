@@ -207,9 +207,11 @@ namespace TacSim.Tests
             OnTheGround();
             _coord.SurfaceStage.SetReadingFilterMode(TacSim.Surface.SurfaceReadingFilterMode.RichOnly);
             Maps(Echoes());
-            StringAssert.StartsWith("POCKETS (8): 1 Odd · 2 Strong · 5 Faint · Top: M21 (1100m SW)", Ground.SurfaceReadingPortfolioSnapshot);
+            StringAssert.StartsWith("POCKETS (8): 1 Odd · 2 Strong · 5 Faint · Top: M21", Ground.SurfaceReadingPortfolioSnapshot);
             var beacons = _coord.SurfaceStage.OreBeacons;
             Assert.AreEqual(8, beacons.Count);
+            CollectionAssert.IsEmpty(beacons.Where(beacon => beacon.Label.Contains(" m SW")).Select(beacon => beacon.Label), "the lists add the way from the rig, and the way from the ship beside it is a riddle");
+            CollectionAssert.Contains(_coord.SurfaceStage.GetComponentsInChildren<TMPro.TextMeshPro>(true).Select(tag => tag.text), "M21 metals\nodd echo, no match");
             TacSimEcho Echo(string line) => beacons.Single(beacon => beacon.Label.StartsWith(line, StringComparison.Ordinal)).Echo;
             var (odd, faint, heavy, strong) = (Echo("M21 metals: odd echo, no match"), Echo("M36 metals: faint metallic echo, deep"), Echo("M37 metals: faint heavy echo, deep"), Echo("N195 metals: strong metallic echo, shallow"));
             CollectionAssert.AreEqual(new[] { "Odd", "Faint", "Faint", "Strong" }, new[] { odd.Word, faint.Word, heavy.Word, strong.Word });
