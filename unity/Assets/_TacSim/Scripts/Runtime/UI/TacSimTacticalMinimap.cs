@@ -12,9 +12,8 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// Unified WoW / EverQuest-style Corner Tactical Minimap supporting all 5 TacSim gameplay stages:
-    /// - Station Walk: live multi-deck room blueprint + player arrow + deck switcher + click room to walk
-    /// - Ship Interior: 6-compartment hull deckplan + active compartment highlight + click to move
+    /// Unified WoW / EverQuest-style Corner Tactical Minimap of the three stages where the player steers something. While they walk it
+    /// is off, and the map of the deck (<see cref="TacSimDeckMap"/>) stands in the left column instead:
     /// - Orbital Space: live 360° holo-radar of ships, asteroids, and torpedoes + click blip to lock/approach
     /// - Planetary Surface: live `site.map` terrain &amp; ore wash radar + click cell to drive rover
     /// - OOC Arena: live `arena.map` tactical battlefield radar + team pips + key spots
@@ -24,8 +23,6 @@ namespace TacSim.UI
     /// </summary>
     public sealed class TacSimTacticalMinimap : MonoBehaviour
     {
-        public event Action<string> OnStationRoomClicked;
-        public event Action<string> OnShipCompartmentClicked;
         public event Action<string, bool> OnOrbitalBlipClicked;
         public event Action<int, int> OnSurfaceCellClicked;
         public event Action<string> OnArenaMinimapContactClicked;
@@ -37,7 +34,6 @@ namespace TacSim.UI
         public bool IsDockedMidLeft { get; private set; }
         public bool IsVisible => _root != null && _root.activeSelf;
         public TacSimActiveStage ActiveStage { get; private set; } = TacSimActiveStage.StationWalk;
-        public int InspectedStationFloor { get; private set; }
         public string HeaderText => _headerText != null ? _headerText.text : string.Empty;
         public Color HeaderColor => _headerText != null ? _headerText.color : Color.clear;
         public string SpaceRadarRingsScaleSnapshot => _spaceRangeRingsText != null && _spaceRangeRingsText.gameObject.activeSelf ? (_spaceRangeRingsText.text ?? string.Empty) : string.Empty;
@@ -67,27 +63,6 @@ namespace TacSim.UI
         public bool LastSpaceMinimapHasLeadPip { get; private set; }
         public string LastArenaMinimapHoldOwner { get; private set; } = "NEUTRAL";
         public int LastReplayMinimapShotLineCount { get; private set; }
-        public bool LastStationMinimapHasQuestBeacon { get; private set; }
-        public int LastStationMinimapQuestFloorDelta { get; private set; }
-        public int LastStationMinimapDoorCount { get; private set; }
-        public int LastStationMinimapStairCount { get; private set; }
-        public int LastStationMinimapLabelCount { get; private set; }
-        public string QuestObjectiveRoomEntry { get; private set; } = string.Empty;
-        public string GetStationMinimapRoomLabelForTests(string roomEntryId)
-        {
-            if (string.IsNullOrEmpty(roomEntryId)) return string.Empty;
-            return _stationRoomLabelTextByEntry.TryGetValue(roomEntryId, out string lbl) ? lbl : string.Empty;
-        }
-        public bool LastShipMinimapHasQuestBeacon { get; private set; }
-        public int LastShipMinimapLabelCount { get; private set; }
-        public int LastShipMinimapHatchCount { get; private set; }
-        public bool LastShipMinimapHasSimBeacon { get; private set; }
-        public string QuestShipCompartment { get; private set; } = string.Empty;
-        public string GetShipMinimapCompartmentLabelForTests(string compId)
-        {
-            if (string.IsNullOrEmpty(compId)) return string.Empty;
-            return _stationRoomLabelTextByEntry.TryGetValue(compId, out string lbl) ? lbl : string.Empty;
-        }
         public Texture2D MinimapTexture => _mapTex;
         public Color32 SampleMinimapPixelForTests(int x, int y)
         {
@@ -98,8 +73,17 @@ namespace TacSim.UI
 
         public void SetHiddenByHudPreset(bool hidden)
         {
-            if (_root != null && _root.activeSelf == hidden)
-                _root.SetActive(!hidden);
+            _hiddenByPreset = hidden;
+            ShowOrHide();
+        }
+
+        private bool _hiddenByPreset;
+
+        private void ShowOrHide()
+        {
+            bool shown = !_hiddenByPreset && ActiveStage != TacSimActiveStage.StationWalk && ActiveStage != TacSimActiveStage.ShipInteriorWalk;
+            if (_root != null && _root.activeSelf != shown)
+                _root.SetActive(shown);
         }
 
         private const int MapTexSize = 196;
@@ -116,8 +100,6 @@ namespace TacSim.UI
         private Texture2D _mapTex;
         private Color32[] _pixels;
 
-        private StationWorldController _station;
-        private ShipInteriorController _ship;
         private SpaceFlightController _space;
         private SurfaceMiningController _surface;
         private OocArenaController _arena;
@@ -127,22 +109,12 @@ namespace TacSim.UI
         private Button _zoomInBtn;
         public bool IsZoomOutInteractable => _zoomOutBtn != null && _zoomOutBtn.interactable;
         public bool IsZoomInInteractable => _zoomInBtn != null && _zoomInBtn.interactable;
-        private int _lastStationFloor = int.MinValue;
-        private string _lastStationRoomEntryId = string.Empty;
-        private TacSimActiveStage _lastSyncedStage = TacSimActiveStage.StationWalk;
         private float _nextRedrawAt;
-        private bool _questObjectiveIsTurnIn;
-        private bool _questCurrentRoomHasOffer;
         private string _questStepTag = string.Empty;
         private bool _questRecoverRigFirst;
         private bool _questOreHoldReady;
 
-        // Cached clickable bounds in UV space `[0,1]` for Station rooms / Ship compartments / Orbital blips
-        private readonly List<(Rect uvRect, string id)> _stationRoomHitRects = new List<(Rect, string)>();
-        private readonly List<Text> _stationRoomLabelsPool = new List<Text>();
-        private readonly Dictionary<string, string> _stationRoomLabelTextByEntry = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        private Transform _stationLabelsRoot;
-        private readonly List<(Rect uvRect, string id)> _shipCompHitRects = new List<(Rect, string)>();
+        // Cached clickable bounds in UV space `[0,1]` for the blips, the contacts and the units of a replay
         private readonly List<(Vector2 uv, string id, bool isRock)> _orbitalBlipHits = new List<(Vector2, string, bool)>();
         private readonly List<(Vector2 uv, string designator, bool canLock)> _arenaContactHits = new List<(Vector2, string, bool)>();
         private readonly List<(Vector2 uv, int rosterIndex)> _replayUnitHits = new List<(Vector2, int)>();
@@ -173,17 +145,10 @@ namespace TacSim.UI
             _root = CreatePanel(hudRoot, "TacticalMinimap", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-232f, -348f), new Vector2(-16f, -112f), new Color(0.03f, 0.06f, 0.10f, 0.91f));
             _rootRect = _root.GetComponent<RectTransform>();
 
-            // Header bar (24px) — clicking header snaps back to player's active deck if inspecting another floor
+            // Header bar (24px)
             var headerBar = CreatePanel(_root.transform, "MinimapHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 0f), new Color(0.06f, 0.12f, 0.20f, 0.95f));
             SetRect(headerBar.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -24f), Vector2.zero);
-            var headerBtn = headerBar.AddComponent<Button>();
-            headerBtn.onClick.AddListener(() =>
-            {
-                if (ActiveStage == TacSimActiveStage.StationWalk)
-                    SnapToActiveStationFloor();
-            });
-
-            _headerText = CreateText(headerBar.transform, "DECK 1 — STATION", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.52f, 0.90f, 1f));
+            _headerText = CreateText(headerBar.transform, string.Empty, 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.52f, 0.90f, 1f));
             _headerText.resizeTextForBestFit = true;
             _headerText.resizeTextMinSize = 8;
             _headerText.resizeTextMaxSize = 11;
@@ -215,14 +180,6 @@ namespace TacSim.UI
             var relay = mapGo.AddComponent<MinimapClickRelay>();
             relay.Owner = this;
 
-            // Overlay container for crisp station room short-code labels (ARR, EXCH, CO-OP, CHND, BERTH...)
-            var labelsGo = new GameObject("StationRoomLabels", typeof(RectTransform));
-            labelsGo.transform.SetParent(mapGo.transform, false);
-            SetRect(labelsGo.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            _stationLabelsRoot = labelsGo.transform;
-            _stationRoomLabelsPool.Clear();
-            _stationRoomLabelTextByEntry.Clear();
-
             // North compass badge at top-center of map
             var northLbl = CreateText(mapGo.transform, "N", 10, FontStyle.Bold, TextAnchor.UpperCenter, new Color(0.95f, 0.85f, 0.45f));
             SetRect(northLbl.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-10f, -15f), new Vector2(10f, -1f));
@@ -241,14 +198,13 @@ namespace TacSim.UI
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
 
-            CreateSmallButton(footer.transform, "▲", new Color(0.13f, 0.24f, 0.34f), () => StepInspectedFloor(+1), out _);
-            CreateSmallButton(footer.transform, "▼", new Color(0.13f, 0.24f, 0.34f), () => StepInspectedFloor(-1), out _);
             _zoomOutBtn = CreateSmallButton(footer.transform, "-", new Color(0.13f, 0.24f, 0.34f), () => AdjustZoom(-0.25f), out _);
             _zoomInBtn = CreateSmallButton(footer.transform, "+", new Color(0.13f, 0.24f, 0.34f), () => AdjustZoom(+0.25f), out _);
             CreateSmallButton(footer.transform, "MAP", new Color(0.18f, 0.38f, 0.52f), () => OnOpenSolarChartRequested?.Invoke(), out _);
 
             RefreshZoomButtonStates();
             ApplyDockPlacement();
+            ShowOrHide();
         }
 
         public void BindWorldSources(
@@ -258,8 +214,6 @@ namespace TacSim.UI
             SurfaceMiningController surface,
             OocArenaController arena)
         {
-            _station = station;
-            _ship = ship;
             _space = space;
             _surface = surface;
             _arena = arena;
@@ -267,72 +221,26 @@ namespace TacSim.UI
 
         public void ResetSessionState()
         {
-            _lastStationFloor = int.MinValue;
-            _lastStationRoomEntryId = string.Empty;
-            _lastSyncedStage = TacSimActiveStage.StationWalk;
-            InspectedStationFloor = 0;
             _zoom = 1.0f;
             RefreshZoomButtonStates();
             IsCollapsed = false;
-            QuestObjectiveRoomEntry = string.Empty;
-            _questObjectiveIsTurnIn = false;
-            _questCurrentRoomHasOffer = false;
             _questStepTag = string.Empty;
             _questRecoverRigFirst = false;
             _questOreHoldReady = false;
-            LastStationMinimapHasQuestBeacon = false;
-            LastStationMinimapQuestFloorDelta = 0;
-            LastStationMinimapLabelCount = 0;
-            HideStationRoomLabels();
-            QuestShipCompartment = string.Empty;
-            LastShipMinimapHasQuestBeacon = false;
             if (_bodyContainer != null) _bodyContainer.SetActive(true);
             if (_collapseBtnLabel != null) _collapseBtnLabel.text = "—";
             ApplyDockPlacement();
         }
 
-        /// <summary>
-        /// Highlights the active quest target compartment (`bridge`, `bay`, `hold`, `airlock`)
-        /// on the Ship Interior Deckplan Minimap with a golden outline, beacon, and header tag.
-        /// </summary>
-        public void SetQuestShipCompartment(string compartmentId, string stepTag = null, bool recoverRigFirst = false, bool oreHoldReady = false)
+        /// <summary>The step of the quest, for the header while a rig is on the ground.</summary>
+        public void SetQuestStep(string stepTag, bool recoverRigFirst = false, bool oreHoldReady = false)
         {
-            string normalized = compartmentId ?? string.Empty;
-            string normStep = stepTag ?? string.Empty;
-            if (string.Equals(QuestShipCompartment, normalized, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(_questStepTag, normStep, StringComparison.Ordinal) &&
-                _questRecoverRigFirst == recoverRigFirst &&
-                _questOreHoldReady == oreHoldReady)
+            string step = stepTag ?? string.Empty;
+            if (_questStepTag == step && _questRecoverRigFirst == recoverRigFirst && _questOreHoldReady == oreHoldReady)
                 return;
-            QuestShipCompartment = normalized;
-            if (stepTag != null) _questStepTag = normStep;
+            _questStepTag = step;
             _questRecoverRigFirst = recoverRigFirst;
             _questOreHoldReady = oreHoldReady;
-            _nextRedrawAt = 0f;
-        }
-
-        /// <summary>
-        /// Highlights the active quest objective room (or current-room quest offer) on the Station Minimap
-        /// with a golden beacon (or coral alert when Step 3 rig recovery is pending) and cross-deck elevation tag.
-        /// </summary>
-        public void SetQuestObjectiveRoom(string roomEntry, bool isTurnIn = false, bool currentRoomHasOffer = false, string stepTag = null, bool recoverRigFirst = false)
-        {
-            string normalized = roomEntry ?? string.Empty;
-            string normStep = stepTag ?? string.Empty;
-            bool effectiveTurnIn = isTurnIn && !recoverRigFirst;
-            if (string.Equals(QuestObjectiveRoomEntry, normalized, StringComparison.OrdinalIgnoreCase) &&
-                _questObjectiveIsTurnIn == effectiveTurnIn &&
-                _questCurrentRoomHasOffer == currentRoomHasOffer &&
-                _questRecoverRigFirst == recoverRigFirst &&
-                (stepTag == null || string.Equals(_questStepTag, normStep, StringComparison.Ordinal)))
-            {
-                return;
-            }
-            QuestObjectiveRoomEntry = normalized;
-            _questObjectiveIsTurnIn = effectiveTurnIn;
-            _questCurrentRoomHasOffer = currentRoomHasOffer;
-            _questRecoverRigFirst = recoverRigFirst;
-            if (stepTag != null) _questStepTag = normStep;
             _nextRedrawAt = 0f;
         }
 
@@ -349,56 +257,6 @@ namespace TacSim.UI
             if (IsDockedMidLeft == dockMidLeft) return;
             IsDockedMidLeft = dockMidLeft;
             ApplyDockPlacement();
-        }
-
-        public void SnapToActiveStationFloor()
-        {
-            var pack = _station?.Pack;
-            if (pack == null || pack.Rooms.Count == 0) return;
-            int activeFloor = 0;
-            string curRoomId = _station.ActiveRoomEntryId ?? string.Empty;
-            if (!string.IsNullOrEmpty(curRoomId) &&
-                pack.Rooms.TryGetValue(curRoomId, out var matchedRoom))
-            {
-                activeFloor = matchedRoom.FloorIndex;
-            }
-            _lastStationFloor = activeFloor;
-            _lastStationRoomEntryId = curRoomId;
-            InspectedStationFloor = activeFloor;
-            _nextRedrawAt = 0f;
-        }
-
-        public void StepInspectedFloor(int delta)
-        {
-            if (_station?.Pack == null || _station.Pack.Rooms.Count == 0 || delta == 0) return;
-            // Review B-194: Step across actual sorted distinct floor indices (handling sparse floors cleanly).
-            var floors = new List<int>();
-            foreach (var r in _station.Pack.Rooms.Values)
-            {
-                if (!floors.Contains(r.FloorIndex))
-                    floors.Add(r.FloorIndex);
-            }
-            if (floors.Count == 0) return;
-            floors.Sort();
-            int curIdx = floors.IndexOf(InspectedStationFloor);
-            if (curIdx < 0)
-            {
-                int bestIdx = 0;
-                int bestDist = int.MaxValue;
-                for (int i = 0; i < floors.Count; i++)
-                {
-                    int dist = Math.Abs(floors[i] - InspectedStationFloor);
-                    if (dist < bestDist)
-                    {
-                        bestDist = dist;
-                        bestIdx = i;
-                    }
-                }
-                curIdx = bestIdx;
-            }
-            int nextIdx = Mathf.Clamp(curIdx + (delta > 0 ? 1 : -1), 0, floors.Count - 1);
-            InspectedStationFloor = floors[nextIdx];
-            _nextRedrawAt = 0f;
         }
 
         public void AdjustZoom(float delta)
@@ -419,37 +277,21 @@ namespace TacSim.UI
         /// </summary>
         public void SyncMinimap(TacSimActiveStage stage, Vector3 playerWorldPos, float playerYawDeg, bool rightCornerOccupied, bool forceRedraw = false)
         {
-            if (stage != _lastSyncedStage)
-            {
-                _lastSyncedStage = stage;
-                if (stage == TacSimActiveStage.StationWalk)
-                {
-                    _lastStationFloor = int.MinValue;
-                    _lastStationRoomEntryId = string.Empty;
-                    forceRedraw = true;
-                }
-            }
             ActiveStage = stage;
+            ShowOrHide();
             SetDockMidLeft(rightCornerOccupied);
 
+            if (stage == TacSimActiveStage.StationWalk || stage == TacSimActiveStage.ShipInteriorWalk) return;
             if (IsCollapsed || _mapTex == null) return;
             if (!forceRedraw && Application.isPlaying && Time.unscaledTime < _nextRedrawAt)
                 return;
             _nextRedrawAt = Time.unscaledTime + 0.12f;
 
-            if (stage != TacSimActiveStage.StationWalk && stage != TacSimActiveStage.ShipInteriorWalk)
-                HideStationRoomLabels();
             if (stage != TacSimActiveStage.ShipHelmSeated && _spaceRangeRingsText != null && _spaceRangeRingsText.gameObject.activeSelf)
                 _spaceRangeRingsText.gameObject.SetActive(false);
 
             switch (stage)
             {
-                case TacSimActiveStage.StationWalk:
-                    DrawStationMinimap(playerWorldPos, playerYawDeg);
-                    break;
-                case TacSimActiveStage.ShipInteriorWalk:
-                    DrawShipInteriorMinimap(playerWorldPos, playerYawDeg);
-                    break;
                 case TacSimActiveStage.ShipHelmSeated:
                     DrawOrbitalRadar(playerYawDeg);
                     break;
@@ -469,31 +311,7 @@ namespace TacSim.UI
         {
             if (uv.x < 0f || uv.x > 1f || uv.y < 0f || uv.y > 1f) return false;
 
-            if (ActiveStage == TacSimActiveStage.StationWalk)
-            {
-                for (int i = 0; i < _stationRoomHitRects.Count; i++)
-                {
-                    if (_stationRoomHitRects[i].uvRect.Contains(uv))
-                    {
-                        OnStationRoomClicked?.Invoke(_stationRoomHitRects[i].id);
-                        return true;
-                    }
-                }
-            }
-            else if (ActiveStage == TacSimActiveStage.ShipInteriorWalk)
-            {
-                if (_space != null && _space.IsDockingActive)
-                    return false;
-                for (int i = 0; i < _shipCompHitRects.Count; i++)
-                {
-                    if (_shipCompHitRects[i].uvRect.Contains(uv))
-                    {
-                        OnShipCompartmentClicked?.Invoke(_shipCompHitRects[i].id);
-                        return true;
-                    }
-                }
-            }
-            else if (ActiveStage == TacSimActiveStage.ShipHelmSeated)
+            if (ActiveStage == TacSimActiveStage.ShipHelmSeated)
             {
                 string bestId = null;
                 bool bestRock = false;
@@ -638,632 +456,6 @@ namespace TacSim.UI
         private static readonly Color DefaultHeaderColor = new Color(0.52f, 0.90f, 1f);
         private static readonly Color RecoverHeaderColor = new Color(1.0f, 0.56f, 0.48f);
         private static readonly Color ReadyHeaderColor = new Color(0.45f, 0.96f, 0.66f);
-
-        private void DrawStationMinimap(Vector3 playerWorldPos, float playerYawDeg)
-        {
-            ClearPixels(new Color32(8, 13, 22, 255));
-            _stationRoomHitRects.Clear();
-            LastStationMinimapHasQuestBeacon = false;
-            LastStationMinimapQuestFloorDelta = 0;
-            LastStationMinimapDoorCount = 0;
-            LastStationMinimapStairCount = 0;
-            LastStationMinimapLabelCount = 0;
-            HideStationRoomLabels();
-
-            var pack = _station?.Pack;
-            if (pack == null || pack.Rooms.Count == 0)
-            {
-                if (_headerText != null)
-                {
-                    _headerText.color = DefaultHeaderColor;
-                    _headerText.text = "STATION RADAR";
-                }
-                return;
-            }
-
-            // Follow the player's deck automatically when the player changes floors or enters a new room
-            int activeFloor = 0;
-            AtlasRoomDef activeRoom = null;
-            string curRoomId = _station.ActiveRoomEntryId ?? string.Empty;
-            if (!string.IsNullOrEmpty(curRoomId) &&
-                pack.Rooms.TryGetValue(curRoomId, out var matchedRoom))
-            {
-                activeRoom = matchedRoom;
-                activeFloor = activeRoom.FloorIndex;
-            }
-            bool roomChanged = !string.IsNullOrEmpty(curRoomId) &&
-                !string.Equals(curRoomId, _lastStationRoomEntryId, StringComparison.OrdinalIgnoreCase);
-            if (activeFloor != _lastStationFloor || roomChanged)
-            {
-                _lastStationFloor = activeFloor;
-                _lastStationRoomEntryId = curRoomId;
-                InspectedStationFloor = activeFloor;
-            }
-
-            AtlasRoomDef questRoom = null;
-            if (!string.IsNullOrEmpty(QuestObjectiveRoomEntry) &&
-                pack.Rooms.TryGetValue(QuestObjectiveRoomEntry, out var matchedQuestRoom))
-            {
-                questRoom = matchedQuestRoom;
-            }
-            if (questRoom != null)
-                LastStationMinimapQuestFloorDelta = questRoom.FloorIndex - InspectedStationFloor;
-
-            if (_headerText != null)
-            {
-                _headerText.color = _questRecoverRigFirst ? new Color(1f, 0.48f, 0.42f, 1f) : DefaultHeaderColor;
-                string deckTag = InspectedStationFloor == activeFloor ? $"DECK {InspectedStationFloor + 1}" : $"DECK {InspectedStationFloor + 1} (VIEW)";
-                string portName = !string.IsNullOrEmpty(pack.Name) ? pack.Name.ToUpperInvariant() : "STATION";
-                string stepPart = string.IsNullOrEmpty(_questStepTag) ? string.Empty : $" {_questStepTag}";
-                string questTag = string.Empty;
-                if (questRoom != null && LastStationMinimapQuestFloorDelta != 0)
-                {
-                    string arrow = LastStationMinimapQuestFloorDelta > 0 ? "▲" : "▼";
-                    string sym = (!_questRecoverRigFirst && _questObjectiveIsTurnIn) ? "?" : "!";
-                    string recPart = _questRecoverRigFirst ? " RECOVER RIG" : string.Empty;
-                    questTag = $" [{arrow} D{questRoom.FloorIndex + 1}{sym}{recPart}{stepPart}]";
-                }
-                else if (questRoom != null && (_questRecoverRigFirst || !string.IsNullOrEmpty(_questStepTag)))
-                {
-                    string sym = (!_questRecoverRigFirst && _questObjectiveIsTurnIn) ? "?" : "!";
-                    string recPart = _questRecoverRigFirst ? " RECOVER RIG" : string.Empty;
-                    questTag = $" [{sym}{recPart}{stepPart}]";
-                }
-                _headerText.text = $"{deckTag} — {portName}{questTag}";
-            }
-
-            float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
-            foreach (var r in pack.Rooms.Values)
-            {
-                if (r.FloorIndex != InspectedStationFloor) continue;
-                if (r.MinX < minX) minX = r.MinX;
-                if (r.MaxX > maxX) maxX = r.MaxX;
-                if (r.MinY < minY) minY = r.MinY;
-                if (r.MaxY > maxY) maxY = r.MaxY;
-            }
-            if (minX >= maxX || minY >= maxY) return;
-
-            float cx = (minX + maxX) * 0.5f;
-            float cy = (minY + maxY) * 0.5f;
-            float span = Mathf.Max(Mathf.Max(maxX - minX, maxY - minY), 20f) * 1.12f / _zoom;
-
-            // If zoomed in on active deck, center near active room
-            if (_zoom > 1.1f && activeRoom != null && InspectedStationFloor == activeFloor)
-            {
-                cx = activeRoom.Center2D.x;
-                cy = activeRoom.Center2D.y;
-            }
-
-            Vector2 AtlasToUv(float ax, float ay) => new Vector2(0.5f + (ax - cx) / span, 0.5f + (ay - cy) / span);
-
-            // Draw room boxes on inspected deck and place crisp short-code labels
-            int labelIdx = 0;
-            foreach (var r in pack.Rooms.Values)
-            {
-                if (r.FloorIndex != InspectedStationFloor) continue;
-                Vector2 u0 = AtlasToUv(r.MinX, r.MinY);
-                Vector2 u1 = AtlasToUv(r.MaxX, r.MaxY);
-                _stationRoomHitRects.Add((new Rect(u0.x, u0.y, u1.x - u0.x, u1.y - u0.y), r.EntryId));
-
-                bool isCur = string.Equals(r.EntryId, _station.ActiveRoomEntryId, StringComparison.OrdinalIgnoreCase);
-                bool isQuestRoom = questRoom != null && string.Equals(r.EntryId, questRoom.EntryId, StringComparison.OrdinalIgnoreCase);
-                Color32 fill = isCur
-                    ? new Color32(28, 84, 112, 255)
-                    : (isQuestRoom
-                        ? (_questRecoverRigFirst ? new Color32(78, 30, 28, 255) : new Color32(62, 52, 22, 255))
-                        : (r.Restricted ? new Color32(48, 28, 34, 255) : new Color32(20, 34, 52, 255)));
-                Color32 border = isQuestRoom
-                    ? (_questRecoverRigFirst ? new Color32(255, 118, 98, 255) : new Color32(255, 214, 48, 255))
-                    : (isCur ? new Color32(92, 226, 255, 255) : new Color32(68, 102, 134, 255));
-                FillRectUv(u0, u1, fill);
-                DrawRectOutlineUv(u0, u1, border);
-
-                float rw = Mathf.Abs(u1.x - u0.x);
-                float rh = Mathf.Abs(u1.y - u0.y);
-                float minUx = Mathf.Min(u0.x, u1.x);
-                float maxUx = Mathf.Max(u0.x, u1.x);
-                float minUy = Mathf.Min(u0.y, u1.y);
-                float maxUy = Mathf.Max(u0.y, u1.y);
-                if (rw >= 0.12f && rh >= 0.08f && maxUx > 0.02f && minUx < 0.98f && maxUy > 0.02f && minUy < 0.98f)
-                {
-                    string shortCode = ResolveStationRoomShortCode(r);
-                    if (!string.IsNullOrEmpty(shortCode))
-                    {
-                        Color lblColor = isQuestRoom
-                            ? (_questRecoverRigFirst ? new Color(1f, 0.78f, 0.72f, 0.96f) : new Color(1f, 0.92f, 0.56f, 0.96f))
-                            : (isCur ? new Color(0.84f, 0.98f, 1f, 0.96f) : new Color(0.66f, 0.80f, 0.92f, 0.84f));
-                        PlaceStationRoomLabel(
-                            ref labelIdx,
-                            r.EntryId,
-                            shortCode,
-                            new Vector2(Mathf.Clamp01(minUx), Mathf.Clamp01(minUy)),
-                            new Vector2(Mathf.Clamp01(maxUx), Mathf.Clamp01(maxUy)),
-                            lblColor);
-                    }
-                }
-            }
-            LastStationMinimapLabelCount = labelIdx;
-
-            // Draw doorway gap/threshold indicators on shared room walls and stair markers for inter-floor exits
-            DrawStationMinimapExits(pack, AtlasToUv, _station.ActiveRoomEntryId);
-
-            // Draw glowing gold quest objective beacon on inspected deck
-            AtlasRoomDef beaconRoom = null;
-            if (questRoom != null && questRoom.FloorIndex == InspectedStationFloor)
-                beaconRoom = questRoom;
-            else if (questRoom == null && _questCurrentRoomHasOffer && activeRoom != null && activeRoom.FloorIndex == InspectedStationFloor)
-                beaconRoom = activeRoom;
-
-            if (beaconRoom != null)
-            {
-                Vector2 qUv = AtlasToUv(beaconRoom.Center2D.x, beaconRoom.Center2D.y);
-                if (qUv.x >= 0f && qUv.x <= 1f && qUv.y >= 0f && qUv.y <= 1f)
-                {
-                    DrawQuestBeaconPx(UvToPx(qUv), _questObjectiveIsTurnIn, isRecoverRig: _questRecoverRigFirst);
-                    LastStationMinimapHasQuestBeacon = true;
-                }
-            }
-
-            // Draw player arrow on active deck
-            if (InspectedStationFloor == activeFloor && activeRoom != null)
-            {
-                // Approximate player atlas position from activeRoom center + world delta
-                Vector3 roomSpawn = _station.GetRoomSpawnPosition(activeRoom.EntryId);
-                float pax = activeRoom.Center2D.x + (playerWorldPos.x - roomSpawn.x);
-                float pay = activeRoom.Center2D.y + (playerWorldPos.z - roomSpawn.z);
-                Vector2 pUv = AtlasToUv(pax, pay);
-                DrawHeadingArrowUv(pUv, playerYawDeg, new Color32(110, 255, 180, 255));
-            }
-        }
-
-        private void HideStationRoomLabels()
-        {
-            _stationRoomLabelTextByEntry.Clear();
-            for (int i = 0; i < _stationRoomLabelsPool.Count; i++)
-            {
-                if (_stationRoomLabelsPool[i] != null && _stationRoomLabelsPool[i].gameObject.activeSelf)
-                    _stationRoomLabelsPool[i].gameObject.SetActive(false);
-            }
-        }
-
-        private void PlaceStationRoomLabel(ref int idx, string roomEntryId, string shortCode, Vector2 uvMin, Vector2 uvMax, Color color)
-        {
-            if (!string.IsNullOrEmpty(roomEntryId))
-                _stationRoomLabelTextByEntry[roomEntryId] = shortCode;
-            if (_stationLabelsRoot == null)
-            {
-                idx++;
-                return;
-            }
-            Text lbl;
-            if (idx < _stationRoomLabelsPool.Count && _stationRoomLabelsPool[idx] != null)
-            {
-                lbl = _stationRoomLabelsPool[idx];
-            }
-            else
-            {
-                lbl = CreateText(_stationLabelsRoot, shortCode, 8, FontStyle.Bold, TextAnchor.MiddleCenter, color);
-                lbl.horizontalOverflow = HorizontalWrapMode.Overflow;
-                lbl.verticalOverflow = VerticalWrapMode.Overflow;
-                if (idx < _stationRoomLabelsPool.Count) _stationRoomLabelsPool[idx] = lbl;
-                else _stationRoomLabelsPool.Add(lbl);
-            }
-            lbl.text = shortCode;
-            lbl.color = color;
-            SetRect(lbl.rectTransform, uvMin, uvMax, Vector2.zero, Vector2.zero);
-            if (!lbl.gameObject.activeSelf) lbl.gameObject.SetActive(true);
-            idx++;
-        }
-
-        public static string ResolveStationRoomShortCode(AtlasRoomDef room)
-        {
-            if (room == null) return string.Empty;
-            string low = $"{room.EntryId} {room.Name}".ToLowerInvariant();
-            if (low.Contains("arrivals")) return "ARR";
-            if (low.Contains("concourse")) return "CONC";
-            if (low.Contains("chandlery")) return "CHND";
-            if (low.Contains("registry") || low.Contains("co-op") || low.Contains("coop")) return "CO-OP";
-            if (low.Contains("exchange")) return "EXCH";
-            if (low.Contains("berth") || low.Contains("gallery") || low.Contains("dock")) return "BERTH";
-            if (low.Contains("commons") || low.Contains("bar") || low.Contains("cantina") || low.Contains("saloon")) return "BAR";
-            if (low.Contains("receiving")) return "RECV";
-            if (low.Contains("service")) return "SVC";
-            if (low.Contains("sim_red")) return "SIM-R";
-            if (low.Contains("sim_blue")) return "SIM-B";
-            if (low.Contains("sim")) return "SIM";
-            if (low.Contains("tycho") || low.Contains("mutual") || low.Contains("agency")) return "TYCH";
-            if (low.Contains("clearing") || low.Contains("bank")) return "CLRG";
-            if (low.Contains("assay") || low.Contains("mining")) return "ASSAY";
-            if (low.Contains("yard") || low.Contains("repair")) return "YARD";
-            string rawName = string.IsNullOrWhiteSpace(room.Name) ? room.EntryId : room.Name;
-            if (string.IsNullOrWhiteSpace(rawName)) return string.Empty;
-            var parts = rawName.Split(new[] { ' ', '-', '_', '.' }, StringSplitOptions.RemoveEmptyEntries);
-            string word = parts.Length > 0 ? parts[parts.Length - 1] : rawName;
-            return word.Length > 4 ? word.Substring(0, 4).ToUpperInvariant() : word.ToUpperInvariant();
-        }
-
-        private void DrawStationMinimapExits(AtlasNeighborhoodPack pack, Func<float, float, Vector2> atlasToUv, string activeRoomEntryId)
-        {
-            if (pack == null || pack.Exits == null || pack.Exits.Count == 0)
-                return;
-
-            var drawnPairs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            Color32 activeDoorColor = new Color32(150, 255, 224, 255);
-            Color32 openDoorColor = new Color32(95, 206, 190, 255);
-            Color32 openGapColor = new Color32(18, 42, 62, 255);
-            Color32 lockedDoorColor = new Color32(236, 86, 78, 255);
-            Color32 jambColor = new Color32(215, 248, 255, 255);
-
-            for (int i = 0; i < pack.Exits.Count; i++)
-            {
-                var ex = pack.Exits[i];
-                if (ex == null || ex.Hidden) continue;
-                if (!pack.Rooms.TryGetValue(ex.FromRoom, out var rA) || !pack.Rooms.TryGetValue(ex.ToRoom, out var rB))
-                    continue;
-
-                // Inter-floor stair/ladder chevron on the inspected deck
-                if (rA.FloorIndex != rB.FloorIndex)
-                {
-                    if (ex.Locked) continue;
-                    AtlasRoomDef onFloor = rA.FloorIndex == InspectedStationFloor
-                        ? rA
-                        : (rB.FloorIndex == InspectedStationFloor ? rB : null);
-                    if (onFloor == null) continue;
-                    AtlasRoomDef otherFloor = ReferenceEquals(onFloor, rA) ? rB : rA;
-                    bool goesUp = otherFloor.FloorIndex > onFloor.FloorIndex;
-                    float ax = ex.HasExplicitPortal ? ex.PortalA.x : (onFloor.MinX + onFloor.Size2D.x * 0.22f);
-                    float ay = ex.HasExplicitPortal ? ex.PortalA.z : (onFloor.MaxY - onFloor.Size2D.y * 0.22f);
-                    ax = Mathf.Clamp(ax, onFloor.MinX + 2.5f, onFloor.MaxX - 2.5f);
-                    ay = Mathf.Clamp(ay, onFloor.MinY + 2.5f, onFloor.MaxY - 2.5f);
-                    Vector2 sUv = atlasToUv(ax, ay);
-                    if (sUv.x >= 0.02f && sUv.x <= 0.98f && sUv.y >= 0.02f && sUv.y <= 0.98f)
-                    {
-                        DrawStairChevronPx(UvToPx(sUv), goesUp);
-                        LastStationMinimapStairCount++;
-                    }
-                    continue;
-                }
-
-                if (rA.FloorIndex != InspectedStationFloor)
-                    continue;
-
-                string pairKey = string.Compare(rA.EntryId, rB.EntryId, StringComparison.OrdinalIgnoreCase) <= 0
-                    ? rA.EntryId + "|" + rB.EntryId
-                    : rB.EntryId + "|" + rA.EntryId;
-                if (!drawnPairs.Add(pairKey))
-                    continue;
-
-                bool touchesActiveRoom = !string.IsNullOrEmpty(activeRoomEntryId) &&
-                    (string.Equals(rA.EntryId, activeRoomEntryId, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(rB.EntryId, activeRoomEntryId, StringComparison.OrdinalIgnoreCase));
-                Color32 doorColor = touchesActiveRoom ? activeDoorColor : openDoorColor;
-                int halfSpan = touchesActiveRoom ? 6 : 5;
-
-                // Compute segment midpoint when portal.at encodes a full shared-wall segment [PortalA, PortalB]
-                // so doorway indicators sit centered on the shared wall rather than pinned to the segment's min corner.
-                Vector3 portalMid = (ex.HasExplicitPortal && ex.PortalB.sqrMagnitude > 0.01f)
-                    ? (ex.PortalA + ex.PortalB) * 0.5f
-                    : ex.PortalA;
-
-                // Shared horizontal wall (Y constant) -> doorway sits on horizontal border
-                if (Mathf.Abs(rA.MaxY - rB.MinY) < 0.25f || Mathf.Abs(rB.MaxY - rA.MinY) < 0.25f)
-                {
-                    float yShared = Mathf.Abs(rA.MaxY - rB.MinY) < 0.25f ? rA.MaxY : rA.MinY;
-                    float xMin = Mathf.Max(rA.MinX, rB.MinX);
-                    float xMax = Mathf.Min(rA.MaxX, rB.MaxX);
-                    if (xMax - xMin < 2.2f) continue;
-                    float marginX = Mathf.Min(3.5f, (xMax - xMin) * 0.25f);
-                    bool usableExplicitX = ex.HasExplicitPortal && portalMid.x >= xMin - 0.5f && portalMid.x <= xMax + 0.5f;
-                    float cx = usableExplicitX ? Mathf.Clamp(portalMid.x, xMin + marginX, xMax - marginX) : (xMin + xMax) * 0.5f;
-                    Vector2 dUv = atlasToUv(cx, yShared);
-                    if (dUv.x < 0f || dUv.x > 1f || dUv.y < 0f || dUv.y > 1f) continue;
-                    DrawDoorwayThresholdPx(UvToPx(dUv), isHorizontalWall: true, ex.Locked, doorColor, openGapColor, lockedDoorColor, jambColor, halfSpan);
-                    LastStationMinimapDoorCount++;
-                }
-                // Shared vertical wall (X constant) -> doorway sits on vertical border
-                else if (Mathf.Abs(rA.MaxX - rB.MinX) < 0.25f || Mathf.Abs(rB.MaxX - rA.MinX) < 0.25f)
-                {
-                    float xShared = Mathf.Abs(rA.MaxX - rB.MinX) < 0.25f ? rA.MaxX : rA.MinX;
-                    float yMin = Mathf.Max(rA.MinY, rB.MinY);
-                    float yMax = Mathf.Min(rA.MaxY, rB.MaxY);
-                    if (yMax - yMin < 2.2f) continue;
-                    float marginY = Mathf.Min(3.5f, (yMax - yMin) * 0.25f);
-                    bool usableExplicitY = ex.HasExplicitPortal && portalMid.z >= yMin - 0.5f && portalMid.z <= yMax + 0.5f;
-                    float cy = usableExplicitY ? Mathf.Clamp(portalMid.z, yMin + marginY, yMax - marginY) : (yMin + yMax) * 0.5f;
-                    Vector2 dUv = atlasToUv(xShared, cy);
-                    if (dUv.x < 0f || dUv.x > 1f || dUv.y < 0f || dUv.y > 1f) continue;
-                    DrawDoorwayThresholdPx(UvToPx(dUv), isHorizontalWall: false, ex.Locked, doorColor, openGapColor, lockedDoorColor, jambColor, halfSpan);
-                    LastStationMinimapDoorCount++;
-                }
-            }
-        }
-
-        private void DrawDoorwayThresholdPx(
-            Vector2 center,
-            bool isHorizontalWall,
-            bool locked,
-            Color32 openBar,
-            Color32 gapFill,
-            Color32 lockedBar,
-            Color32 jambCol,
-            int halfSpan = 5)
-        {
-            int cx = Mathf.RoundToInt(center.x);
-            int cy = Mathf.RoundToInt(center.y);
-            Color32 barCol = locked ? lockedBar : openBar;
-
-            if (isHorizontalWall)
-            {
-                // Carve open threshold through horizontal wall border
-                for (int dx = -halfSpan; dx <= halfSpan; dx++)
-                {
-                    Plot(cx + dx, cy - 1, gapFill);
-                    Plot(cx + dx, cy, barCol);
-                    Plot(cx + dx, cy + 1, gapFill);
-                }
-                // Crisp vertical jamb ticks flanking the opening
-                for (int dy = -2; dy <= 2; dy++)
-                {
-                    Plot(cx - halfSpan - 1, cy + dy, jambCol);
-                    Plot(cx + halfSpan + 1, cy + dy, jambCol);
-                }
-            }
-            else
-            {
-                // Carve open threshold through vertical wall border
-                for (int dy = -halfSpan; dy <= halfSpan; dy++)
-                {
-                    Plot(cx - 1, cy + dy, gapFill);
-                    Plot(cx, cy + dy, barCol);
-                    Plot(cx + 1, cy + dy, gapFill);
-                }
-                // Crisp horizontal jamb ticks flanking the opening
-                for (int dx = -2; dx <= 2; dx++)
-                {
-                    Plot(cx + dx, cy - halfSpan - 1, jambCol);
-                    Plot(cx + dx, cy + halfSpan + 1, jambCol);
-                }
-            }
-        }
-
-        private void DrawStairChevronPx(Vector2 center, bool goesUp)
-        {
-            int cx = Mathf.RoundToInt(center.x);
-            int cy = Mathf.RoundToInt(center.y);
-            Color32 col = goesUp ? new Color32(110, 232, 255, 255) : new Color32(255, 198, 84, 255);
-            int dir = goesUp ? 1 : -1;
-            // Draw small ▲ / ▼ chevron
-            Plot(cx, cy + dir * 2, col);
-            for (int dx = -1; dx <= 1; dx++) Plot(cx + dx, cy + dir, col);
-            for (int dx = -2; dx <= 2; dx++) Plot(cx + dx, cy, col);
-            Plot(cx - 3, cy - dir, col);
-            Plot(cx + 3, cy - dir, col);
-        }
-
-        private void DrawQuestBeaconPx(Vector2 center, bool isTurnIn, bool isRecoverRig = false, bool isOreReady = false)
-        {
-            Color32 core = isRecoverRig
-                ? new Color32(255, 118, 98, 255)
-                : (isOreReady
-                    ? new Color32(84, 238, 152, 255)
-                    : (isTurnIn ? new Color32(255, 226, 72, 255) : new Color32(255, 212, 42, 255)));
-            Color32 ring = isRecoverRig
-                ? new Color32(255, 182, 168, 255)
-                : (isOreReady ? new Color32(162, 255, 204, 255) : new Color32(255, 240, 140, 255));
-            int cx = Mathf.RoundToInt(center.x);
-            int cy = Mathf.RoundToInt(center.y);
-            const int r = 5;
-            for (int dy = -r; dy <= r; dy++)
-            {
-                for (int dx = -r; dx <= r; dx++)
-                {
-                    if (Mathf.Abs(dx) + Mathf.Abs(dy) <= r)
-                        Plot(cx + dx, cy + dy, core);
-                }
-            }
-            DrawCircleOutline(center, 8.5f, ring);
-        }
-
-        public static string ResolveShipCompartmentShortCode(string compId)
-        {
-            string key = (compId ?? string.Empty).Trim().ToLowerInvariant();
-            switch (key)
-            {
-                case "bridge": return "BRG";
-                case "passage": return "PSG";
-                case "crew": return "CRW";
-                case "airlock": return "LCK";
-                case "hold": return "HLD";
-                case "bay": return "BAY";
-                case "engineering": return "SIM";
-                default: return key.Length > 3 ? key.Substring(0, 3).ToUpperInvariant() : key.ToUpperInvariant();
-            }
-        }
-
-        private void DrawShipInteriorMinimap(Vector3 playerWorldPos, float playerYawDeg)
-        {
-            ClearPixels(new Color32(8, 14, 24, 255));
-            _shipCompHitRects.Clear();
-            HideStationRoomLabels();
-            LastShipMinimapHasQuestBeacon = false;
-            LastShipMinimapLabelCount = 0;
-            LastShipMinimapHatchCount = 0;
-            LastShipMinimapHasSimBeacon = false;
-
-            bool deckWrecked = _space != null && _space.IsHullWrecked;
-            bool deckDocking = _space != null && _space.IsDockingActive;
-            string activeId = _ship != null ? _ship.ActiveCompartmentId : "bridge";
-            string effectiveTarget = deckDocking ? string.Empty : (QuestShipCompartment ?? string.Empty);
-            if (!string.IsNullOrEmpty(effectiveTarget) &&
-                string.Equals(effectiveTarget, "bay", StringComparison.OrdinalIgnoreCase) &&
-                _ship?.Template != null &&
-                !_ship.Template.Compartments.ContainsKey("bay") &&
-                _ship.Template.Compartments.ContainsKey("hold"))
-            {
-                effectiveTarget = "hold";
-            }
-
-            if (_headerText != null)
-            {
-                _headerText.color = (deckWrecked || _questRecoverRigFirst)
-                    ? RecoverHeaderColor
-                    : (_questOreHoldReady ? ReadyHeaderColor : DefaultHeaderColor);
-                string stepPart = string.IsNullOrEmpty(_questStepTag) ? string.Empty : $" {_questStepTag}";
-                string questTag = string.Empty;
-                if (!deckDocking && !string.IsNullOrEmpty(effectiveTarget) &&
-                    !string.Equals(effectiveTarget, activeId, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (_questRecoverRigFirst &&
-                        string.Equals(QuestShipCompartment, "bay", StringComparison.OrdinalIgnoreCase))
-                        questTag = $" [RECOVER RIG -> {effectiveTarget.ToUpperInvariant()}!{stepPart}]";
-                    else
-                        questTag = $" [→ {effectiveTarget.ToUpperInvariant()}!{stepPart}]";
-                }
-                else if (!deckDocking && _questRecoverRigFirst)
-                {
-                    questTag = $" [RECOVER RIG!{stepPart}]";
-                }
-                string stateTag = (deckWrecked ? " [WRECK]" : string.Empty) + (deckDocking ? " [DOCKING]" : string.Empty);
-                _headerText.text = $"HULL DECKPLAN — {(activeId ?? "ABOARD").ToUpperInvariant()}{stateTag}{questTag}";
-            }
-
-            // Clean schematic layout of Dray / Corvette compartments (Review B-194: filter to hull template when present).
-            var baseLayout = new (string id, Rect r)[]
-            {
-                ("bridge",      new Rect(0.32f, 0.72f, 0.36f, 0.20f)),
-                ("passage",     new Rect(0.36f, 0.44f, 0.28f, 0.24f)),
-                ("crew",        new Rect(0.08f, 0.44f, 0.24f, 0.24f)),
-                ("airlock",     new Rect(0.68f, 0.44f, 0.24f, 0.24f)),
-                ("hold",        new Rect(0.28f, 0.16f, 0.44f, 0.24f)),
-                ("bay",         new Rect(0.08f, 0.16f, 0.18f, 0.24f)),
-                ("engineering", new Rect(0.74f, 0.16f, 0.18f, 0.24f)),
-            };
-            var shipTemplateComps = _ship?.Template?.Compartments;
-            var layoutList = new List<(string id, Rect r)>(baseLayout.Length);
-            if (shipTemplateComps != null && shipTemplateComps.Count > 0)
-            {
-                for (int i = 0; i < baseLayout.Length; i++)
-                {
-                    if (shipTemplateComps.ContainsKey(baseLayout[i].id))
-                        layoutList.Add(baseLayout[i]);
-                }
-            }
-            if (layoutList.Count == 0)
-            {
-                for (int i = 0; i < baseLayout.Length; i++)
-                    layoutList.Add(baseLayout[i]);
-            }
-            var layout = layoutList.ToArray();
-
-            var rectById = new Dictionary<string, Rect>(layout.Length, StringComparer.OrdinalIgnoreCase);
-            bool recoverBayTarget = _questRecoverRigFirst &&
-                string.Equals(QuestShipCompartment, "bay", StringComparison.OrdinalIgnoreCase);
-            Vector2 activeCenter = new Vector2(0.5f, 0.5f);
-            Vector2? beaconCenter = null;
-            Vector2? simCenter = null;
-            int labelIdx = 0;
-
-            for (int i = 0; i < layout.Length; i++)
-            {
-                var item = layout[i];
-                rectById[item.id] = item.r;
-                _shipCompHitRects.Add((item.r, item.id));
-                bool isCur = string.Equals(item.id, activeId, StringComparison.OrdinalIgnoreCase);
-                bool isQuest = !string.IsNullOrEmpty(effectiveTarget) &&
-                               string.Equals(item.id, effectiveTarget, StringComparison.OrdinalIgnoreCase);
-                bool isSimBay = string.Equals(item.id, "engineering", StringComparison.OrdinalIgnoreCase);
-                Color32 questFill = recoverBayTarget
-                    ? new Color32(82, 26, 28, 255)
-                    : (_questOreHoldReady ? new Color32(18, 66, 46, 255) : new Color32(62, 52, 22, 255));
-                Color32 questBorder = recoverBayTarget
-                    ? new Color32(255, 118, 98, 255)
-                    : (_questOreHoldReady ? new Color32(84, 238, 152, 255) : new Color32(255, 214, 48, 255));
-                Color32 fill = isCur
-                    ? new Color32(28, 92, 118, 255)
-                    : (isQuest ? questFill : (isSimBay ? new Color32(16, 48, 68, 255) : new Color32(18, 34, 52, 255)));
-                Color32 border = isQuest
-                    ? questBorder
-                    : (isCur ? new Color32(102, 234, 255, 255) : (isSimBay ? new Color32(72, 208, 245, 255) : new Color32(66, 98, 128, 255)));
-                FillRectUv(item.r.min, item.r.max, fill);
-                DrawRectOutlineUv(item.r.min, item.r.max, border);
-
-                string shortCode = ResolveShipCompartmentShortCode(item.id);
-                Color lblCol = isCur
-                    ? new Color(0.88f, 0.99f, 1.0f, 1f)
-                    : (isQuest ? new Color(1.0f, 0.93f, 0.54f, 1f) : (isSimBay ? new Color(0.55f, 0.94f, 1.0f, 1f) : new Color(0.72f, 0.84f, 0.94f, 0.95f)));
-                PlaceStationRoomLabel(ref labelIdx, item.id, shortCode, item.r.min, item.r.max, lblCol);
-                LastShipMinimapLabelCount++;
-
-                if (isCur) activeCenter = item.r.center;
-                if (isQuest) beaconCenter = item.r.center;
-                if (isSimBay) simCenter = new Vector2(item.r.xMax - 0.035f, item.r.yMax - 0.035f);
-            }
-
-            // Wave 208: Draw hatch / stair connectors linking adjacent compartments
-            var hatchLinks = new (string a, string b, bool isStair)[]
-            {
-                ("bridge",  "passage",     true),
-                ("crew",    "passage",     false),
-                ("passage", "airlock",     false),
-                ("passage", "hold",        true),
-                ("bay",     "hold",        false),
-                ("hold",    "engineering", false),
-            };
-            Color32 activeHatchCol = new Color32(150, 255, 224, 255);
-            Color32 normalHatchCol = new Color32(95, 206, 190, 255);
-            for (int h = 0; h < hatchLinks.Length; h++)
-            {
-                var link = hatchLinks[h];
-                if (!rectById.TryGetValue(link.a, out var rA) || !rectById.TryGetValue(link.b, out var rB))
-                    continue;
-                bool touchesActive = string.Equals(link.a, activeId, StringComparison.OrdinalIgnoreCase) ||
-                                     string.Equals(link.b, activeId, StringComparison.OrdinalIgnoreCase);
-                Color32 hCol = touchesActive ? activeHatchCol : normalHatchCol;
-                Vector2 midUv = (rA.center + rB.center) * 0.5f;
-                Vector2 pA = UvToPx(rA.center);
-                Vector2 pB = UvToPx(rB.center);
-                Vector2 segMid = UvToPx(midUv);
-                bool verticalLink = Mathf.Abs(rA.center.y - rB.center.y) >= Mathf.Abs(rA.center.x - rB.center.x);
-                if (verticalLink)
-                {
-                    float yEdge = rA.center.y > rB.center.y ? (rA.yMin + rB.yMax) * 0.5f : (rB.yMin + rA.yMax) * 0.5f;
-                    float xMid = (Mathf.Max(rA.xMin, rB.xMin) + Mathf.Min(rA.xMax, rB.xMax)) * 0.5f;
-                    segMid = UvToPx(new Vector2(xMid, yEdge));
-                    DrawLine(new Vector2(segMid.x, segMid.y - 4f), new Vector2(segMid.x, segMid.y + 4f), hCol);
-                    DrawLine(new Vector2(segMid.x - 1f, segMid.y - 4f), new Vector2(segMid.x - 1f, segMid.y + 4f), hCol);
-                }
-                else
-                {
-                    float xEdge = rA.center.x < rB.center.x ? (rA.xMax + rB.xMin) * 0.5f : (rB.xMax + rA.xMin) * 0.5f;
-                    float yMid = (Mathf.Max(rA.yMin, rB.yMin) + Mathf.Min(rA.yMax, rB.yMax)) * 0.5f;
-                    segMid = UvToPx(new Vector2(xEdge, yMid));
-                    DrawLine(new Vector2(segMid.x - 4f, segMid.y), new Vector2(segMid.x + 4f, segMid.y), hCol);
-                    DrawLine(new Vector2(segMid.x - 4f, segMid.y - 1f), new Vector2(segMid.x + 4f, segMid.y - 1f), hCol);
-                }
-                if (link.isStair)
-                {
-                    bool goesUp = string.Equals(link.a, "bridge", StringComparison.OrdinalIgnoreCase);
-                    DrawStairChevronPx(new Vector2(segMid.x + 10f, segMid.y), goesUp);
-                }
-                LastShipMinimapHatchCount++;
-            }
-
-            if (simCenter.HasValue)
-            {
-                Vector2 sPx = UvToPx(simCenter.Value);
-                DrawFilledCircle(sPx, 2.5f, new Color32(84, 232, 255, 255));
-                LastShipMinimapHasSimBeacon = true;
-            }
-            if (beaconCenter.HasValue)
-            {
-                Vector2 bPx = UvToPx(beaconCenter.Value);
-                DrawQuestBeaconPx(bPx, isTurnIn: false, isRecoverRig: recoverBayTarget, isOreReady: !recoverBayTarget && _questOreHoldReady);
-                if (recoverBayTarget)
-                    DrawCircleOutline(bPx, 11f, new Color32(255, 118, 98, 255));
-                LastShipMinimapHasQuestBeacon = true;
-            }
-            DrawHeadingArrowUv(activeCenter, playerYawDeg, new Color32(110, 255, 180, 255));
-        }
 
         private static string ResolveEffectiveSpaceLockId(SpaceFlightController space)
         {
@@ -2121,32 +1313,6 @@ namespace TacSim.UI
         {
             if ((uint)x >= MapTexSize || (uint)y >= MapTexSize) return;
             _pixels[y * MapTexSize + x] = c;
-        }
-
-        private void FillRectUv(Vector2 u0, Vector2 u1, Color32 c)
-        {
-            int x0 = Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(u0.x, u1.x) * (MapTexSize - 1)), 0, MapTexSize - 1);
-            int x1 = Mathf.Clamp(Mathf.RoundToInt(Mathf.Max(u0.x, u1.x) * (MapTexSize - 1)), 0, MapTexSize - 1);
-            int y0 = Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(u0.y, u1.y) * (MapTexSize - 1)), 0, MapTexSize - 1);
-            int y1 = Mathf.Clamp(Mathf.RoundToInt(Mathf.Max(u0.y, u1.y) * (MapTexSize - 1)), 0, MapTexSize - 1);
-            for (int y = y0; y <= y1; y++)
-            {
-                int row = y * MapTexSize;
-                for (int x = x0; x <= x1; x++)
-                    _pixels[row + x] = c;
-            }
-        }
-
-        private void DrawRectOutlineUv(Vector2 u0, Vector2 u1, Color32 c)
-        {
-            Vector2 p00 = UvToPx(new Vector2(u0.x, u0.y));
-            Vector2 p10 = UvToPx(new Vector2(u1.x, u0.y));
-            Vector2 p11 = UvToPx(new Vector2(u1.x, u1.y));
-            Vector2 p01 = UvToPx(new Vector2(u0.x, u1.y));
-            DrawLine(p00, p10, c);
-            DrawLine(p10, p11, c);
-            DrawLine(p11, p01, c);
-            DrawLine(p01, p00, c);
         }
 
         private void DrawHeadingArrowUv(Vector2 uv, float yawDeg, Color32 col)

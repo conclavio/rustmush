@@ -24,6 +24,7 @@ namespace TacSim.UI
         internal const int SortingOrder = 21;
         internal const float StripTop = TacSimFrameLayout.TopMargin + TacSimFrameLayout.BarHeight + 8f;
         internal const float StripHeight = 32f;
+        private const float MostFigure = 240f;
 
         private const float Pad = 8f;
 
@@ -183,21 +184,32 @@ namespace TacSim.UI
             LayOut();
         }
 
-        /// <summary>The figures of the ship under the bar. Without a ship it is the money alone.</summary>
+        /// <summary>
+        /// The figures of the ship under the bar, also while she is on her way. A gauge that nobody has said is left out. Without a ship
+        /// it says so, beside the money.
+        /// </summary>
         internal void ShowShip(TacSimTradeAndShipState trade)
         {
+            var now = trade == null ? default : (trade.ShipHullId, trade.ShipHullName, trade.HasNoShip,
+                trade.KnowsHoldMass ? (trade.HoldMassTonnes, trade.HoldMassLimitTonnes) : ((int, int)?)null,
+                trade.KnowsTank ? (trade.TankTonnes, trade.TankLimitTonnes) : ((int, int)?)null,
+                trade.KnowsStores ? trade.StoresCrewDays : (int?)null, trade.KnownCreditsMinor, trade.CreditsText, _canvas.scaleFactor);
+            if (_shipIsShown && now.Equals(_shownShip)) return;
+            _shipIsShown = true;
+            _shownShip = now;
+            var (hull, name, none, hold, tank, stores, minor, credits, _) = now;
             var figures = new List<(string label, string value, Color color)>();
-            if (trade != null && !string.IsNullOrEmpty(trade.ShipHullId))
+            if (!string.IsNullOrEmpty(hull))
             {
-                figures.Add((string.Empty, trade.ShipHullName, TacSimBarParts.Bright));
-                if (!trade.IsAwayOrCleared)
-                {
-                    figures.Add(("Hold", $"{trade.HoldMassTonnes}/{trade.HoldMassLimitTonnes} t", TacSimBarParts.Bright));
-                    figures.Add(("Tank", $"{trade.TankTonnes}/{trade.TankLimitTonnes} t", TacSimBarParts.Bright));
-                    figures.Add(("Stores", $"{trade.StoresCrewDays} d", TacSimBarParts.Bright));
-                }
+                figures.Add((string.Empty, name, TacSimBarParts.Bright));
+                if (hold is { } load) figures.Add(("Hold", $"{load.Item1}/{load.Item2} t", TacSimBarParts.Bright));
+                if (tank is { } fuel) figures.Add(("Tank", $"{fuel.Item1}/{fuel.Item2} t", TacSimBarParts.Bright));
+                if (stores is { } days) figures.Add(("Stores", $"{days} d", TacSimBarParts.Bright));
             }
-            if (trade != null && trade.CreditsText.Any(char.IsDigit)) figures.Add((string.Empty, trade.CreditsText, TacSimBarParts.Green));
+            else if (none) figures.Add((string.Empty, "No charter · no ship", TacSimBarParts.Muted));
+            // In whole credits, or as the server says it when it gives no figure to count with.
+            if (minor is { } known) figures.Add((string.Empty, TacSimKitWords.Credits(known - known % 100), TacSimBarParts.Green));
+            else if (credits != null && credits.Any(char.IsDigit)) figures.Add((string.Empty, credits, TacSimBarParts.Green));
 
             int at = 0;
             float x = 12f;
@@ -214,6 +226,10 @@ namespace TacSim.UI
             SyncStrip();
         }
 
+        /// <summary>What the line was drawn from, with the scale of the screen, since the letters are whole pixels.</summary>
+        private (string, string, bool, (int, int)?, (int, int)?, int?, long?, string, float) _shownShip;
+        private bool _shipIsShown;
+
         /// <summary>
         /// Where the line with the figures and the bar begin, for what stands to the left of them: from the right edge of the screen, so
         /// it is less than 0. The line has a place also while it is hidden (<see cref="IsStripShown"/>).
@@ -227,10 +243,19 @@ namespace TacSim.UI
 
         private float Figure(int at, string says, float x, Color color)
         {
-            if (at == _figures.Count) _figures.Add(TacSimBarParts.Word(_strip, _font, string.Empty, 13, FontStyle.Normal, TextAnchor.MiddleLeft, color));
+            if (at == _figures.Count)
+            {
+                _figures.Add(TacSimBarParts.Word(_strip, _font, string.Empty, 13, FontStyle.Normal, TextAnchor.MiddleLeft, color));
+                TacSimFonts.Wear(_figures[at], TacSimFace.Number);
+            }
             var text = _figures[at];
             if (!text.gameObject.activeSelf) text.gameObject.SetActive(true);
-            if (text.text != says) text.text = says;
+            // Of all of them only the name of a ship can be long, and it is the player's own.
+            text.text = TacSimKitWords.Cut(says, MostFigure, part =>
+            {
+                text.text = part;
+                return text.preferredWidth;
+            });
             text.color = color;
             float width = Mathf.Ceil(text.preferredWidth);
             TacSimBarParts.Place(text.rectTransform, Vector2.zero, new Vector2(0f, 1f), new Vector2(x, 0f), new Vector2(x + width, 0f));

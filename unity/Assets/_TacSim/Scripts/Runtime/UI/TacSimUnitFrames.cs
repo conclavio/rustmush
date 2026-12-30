@@ -45,10 +45,18 @@ namespace TacSim.UI
                 _root.SetActive(!hidden);
         }
 
+        /// <summary>The frame of the player alone. It is written all the same while it is off.</summary>
+        internal void ShowPlayer(bool shown)
+        {
+            if (_playerRoot != null && _playerRoot.activeSelf != shown)
+                _playerRoot.SetActive(shown);
+        }
+
         private Font _font;
         private GameObject _root;
 
         // Player / Ship Unit Frame
+        private GameObject _playerRoot;
         private Image _playerCrestBg;
         private Text _playerCrestText;
         private Text _playerTitle;
@@ -91,6 +99,7 @@ namespace TacSim.UI
 
             // 1. Player / Hull Unit Frame (286 x 86)
             var pCard = CreatePanel(_root.transform, "PlayerUnitFrame", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(286f, 0f), new Color(0.03f, 0.06f, 0.11f, 0.90f));
+            _playerRoot = pCard;
 
             var pCrest = CreatePanel(pCard.transform, "StageCrest", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(6f, -34f), new Vector2(52f, -6f), new Color(0.14f, 0.42f, 0.56f, 0.96f));
             _playerCrestBg = pCrest.GetComponent<Image>();

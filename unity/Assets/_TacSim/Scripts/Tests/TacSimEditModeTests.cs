@@ -5132,15 +5132,14 @@ namespace TacSim.Tests
                 hud.UnitFrames.ClearTarget();
                 Assert.IsFalse(hud.UnitFrames.IsTargetVisible);
 
-                // 6. Minimap renders Station blueprint, shifts mid-left when tactical panel busy, and handles click-to-navigate
+                // 6. The deck has a map of its own, and the minimap shifts mid-left when tactical panel busy
                 var stGo = new UnityEngine.GameObject("MinimapStationTest");
                 stGo.transform.SetParent(rootGo.transform, false);
                 var station = stGo.AddComponent<TacSim.World.StationWorldController>();
                 station.BuildStation(null);
-                hud.Minimap.BindWorldSources(station, null, null, null, null);
-                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.StationWalk, UnityEngine.Vector3.zero, 90f, rightCornerOccupied: false, forceRedraw: true);
-                Assert.IsFalse(hud.Minimap.IsDockedMidLeft);
-                Assert.IsTrue(hud.Minimap.HeaderText.Contains("DECK"));
+                hud.DeckMap.ShowStation(station.Pack, station.ActiveRoomEntryId);
+                Assert.AreEqual("PUBLIC DECK", hud.DeckMap.Title);
+                Assert.AreEqual((true, false), (hud.DeckMap.IsShown, hud.Minimap.IsVisible), "one map at a time");
 
                 hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 45f, rightCornerOccupied: true, forceRedraw: true);
                 Assert.IsTrue(hud.Minimap.IsDockedMidLeft, "Minimap must shift cleanly to Mid-Left when top-right combat/docking panel is open");
@@ -6161,12 +6160,12 @@ namespace TacSim.Tests
                 Assert.AreEqual(TacSim.UI.TacSimHudDensityPreset.Cinematic, hud.DisplayOptions.ToggleCinematicHudMode());
                 Assert.IsTrue(hud.IsCinematicHudActive);
                 Assert.IsFalse(hud.UnitFrames.IsFrameRootVisible);
-                Assert.IsFalse(hud.Minimap.IsVisible);
+                Assert.IsFalse(hud.DeckMap.IsShown);
 
                 Assert.AreEqual(TacSim.UI.TacSimHudDensityPreset.Compact, hud.DisplayOptions.ToggleCinematicHudMode());
                 Assert.IsFalse(hud.IsCinematicHudActive);
                 Assert.IsTrue(hud.UnitFrames.IsFrameRootVisible);
-                Assert.IsTrue(hud.Minimap.IsVisible);
+                Assert.IsTrue(hud.DeckMap.IsShown);
 
                 // Reset back to Standard for other tests
                 hud.DisplayOptions.SetHudDensityPreset(TacSim.UI.TacSimHudDensityPreset.Standard, save: false);
@@ -10564,7 +10563,6 @@ namespace TacSim.Tests
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                hud.Minimap.BindWorldSources(station, null, null, null, null);
                 hud.CommandPalette.BindWorldSources(station, null, null);
                 hud.CommandPalette.BindQuestJournal(hud.QuestJournal);
 
@@ -10659,36 +10657,17 @@ namespace TacSim.Tests
                 Assert.IsFalse(objTurnIn);
                 Assert.IsFalse(hasOffer);
 
-                hud.Minimap.SetQuestObjectiveRoom(objRoom, objTurnIn, hasOffer);
-                hud.Minimap.SyncMinimap(TacSimActiveStage.StationWalk, station.GetRoomSpawnPosition("room.c03_arrivals"), 0f, false, forceRedraw: true);
-                Assert.IsTrue(hud.Minimap.LastStationMinimapHasQuestBeacon, "Same-deck quest objective room must paint a gold beacon on the Station Minimap");
-                Assert.AreEqual(0, hud.Minimap.LastStationMinimapQuestFloorDelta);
+                // The amber box and the diamond are in the room (TacSimDeckMapTests)
+                hud.DeckMap.ShowStation(station.Pack, "room.c03_arrivals");
+                hud.DeckMap.SetQuest(objRoom);
+                Assert.IsTrue(hud.DeckMap.Picture.Cells.Exists(cell => cell.Id == hud.DeckMap.QuestRoom), "Same-deck quest objective room is on the map");
+                Assert.AreEqual(string.Empty, hud.DeckMap.Elsewhere);
 
-                // Verify actual golden beacon pixels exist in the minimap buffer
-                bool foundGoldPixel = false;
-                for (int y = 0; y < 196 && !foundGoldPixel; y++)
-                {
-                    for (int x = 0; x < 196; x++)
-                    {
-                        var px = hud.Minimap.SampleMinimapPixelForTests(x, y);
-                        if (px.r >= 245 && px.g >= 200 && px.b <= 90)
-                        {
-                            foundGoldPixel = true;
-                            break;
-                        }
-                    }
-                }
-                Assert.IsTrue(foundGoldPixel, "Station minimap must render visible golden quest beacon pixels");
-
-                // 3. Cross-deck quest objective updates header with elevation arrow and floor delta
+                // 3. Cross-deck quest objective stands in the head with the way up or down
                 if (!string.IsNullOrEmpty(otherFloorTarget))
                 {
-                    hud.Minimap.SetQuestObjectiveRoom(otherFloorTarget, isTurnIn: true, currentRoomHasOffer: false);
-                    hud.Minimap.SyncMinimap(TacSimActiveStage.StationWalk, station.GetRoomSpawnPosition("room.c03_arrivals"), 0f, false, forceRedraw: true);
-                    Assert.IsFalse(hud.Minimap.LastStationMinimapHasQuestBeacon);
-                    Assert.AreEqual(otherFloorDelta, hud.Minimap.LastStationMinimapQuestFloorDelta);
-                    StringAssert.Contains(otherFloorDelta > 0 ? "▲" : "▼", hud.Minimap.HeaderText);
-                    StringAssert.Contains("?", hud.Minimap.HeaderText);
+                    hud.DeckMap.SetQuest(otherFloorTarget);
+                    StringAssert.EndsWith(otherFloorDelta > 0 ? "↑" : "↓", hud.DeckMap.Elsewhere);
                 }
 
                 // 4. Transition to ready-to-turn-in fires "ready", then completion fires "completed"
@@ -13367,7 +13346,6 @@ namespace TacSim.Tests
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                hud.Minimap.BindWorldSources(null, ship, null, null, null);
                 hud.OpsDirectory.BindSources(null, ship, null, null, null, null, null);
 
                 // Between Steps 6 & 7 aboard ship -> Bridge highlighted on Ship Minimap and Deck Directory,
@@ -13386,10 +13364,9 @@ namespace TacSim.Tests
                     ""available"": []
                 }")));
 
-                hud.Minimap.SetQuestShipCompartment("bridge");
-                hud.Minimap.SyncMinimap(TacSimActiveStage.ShipInteriorWalk, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
-                Assert.IsTrue(hud.Minimap.LastShipMinimapHasQuestBeacon);
-                StringAssert.Contains("BRIDGE!", hud.Minimap.HeaderText);
+                hud.DeckMap.ShowShip(ship.Template, "airlock", "Dray", 0, string.Empty);
+                hud.DeckMap.SetQuest("bridge");
+                Assert.IsTrue(hud.DeckMap.Picture.Cells.Exists(cell => cell.Id == hud.DeckMap.QuestRoom));
 
                 hud.OpsDirectory.UpdateLiveRoom(new MushRoomView { Id = "#201", Name = "Airlock" }, TacSimActiveStage.ShipInteriorWalk);
                 hud.OpsDirectory.SetOpen(true);
@@ -14422,7 +14399,7 @@ namespace TacSim.Tests
                 }")));
 
                 // 1. Minimap beacon resolves off-station Stickney target to Ceres Exchange Hall while procuring
-                Assert.AreEqual("room.c07_exchange", coord.Hud.Minimap.QuestObjectiveRoomEntry);
+                Assert.AreEqual("room.c07_exchange", coord.Hud.DeckMap.QuestRoom);
 
                 // Clicking tracker Wayfinder plots a real 3D trail to Exchange Hall (not failing on off-station Stickney!)
                 Assert.IsTrue(coord.Hud.QuestJournal.TriggerTrackerWayfinder());
@@ -14453,7 +14430,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                Assert.AreEqual("room.c01_berth_gallery", coord.Hud.Minimap.QuestObjectiveRoomEntry);
+                Assert.AreEqual("room.c01_berth_gallery", coord.Hud.DeckMap.QuestRoom);
 
                 // Walking into Visiting Berth Gallery fires Board Ship arrival callout with [STEP 7/8]
                 onRoom.Invoke(coord, new object[]
@@ -19913,53 +19890,22 @@ namespace TacSim.Tests
             var rootGo = new UnityEngine.GameObject("TacticalMinimapStepAndRigRecoveryTest");
             try
             {
-                var stGo = new UnityEngine.GameObject("Station");
-                stGo.transform.SetParent(rootGo.transform, false);
-                var station = stGo.AddComponent<TacSim.World.StationWorldController>();
-                station.BuildStation(null, "neighborhood.ceres_freeport");
-
-                var shipGo = new UnityEngine.GameObject("Ship");
-                shipGo.transform.SetParent(rootGo.transform, false);
-                var ship = shipGo.AddComponent<ShipInteriorController>();
-                ship.BuildInterior(new TacSimAssetCatalog(), "dray_p");
-
                 var surfGo = new UnityEngine.GameObject("Surface");
                 surfGo.transform.SetParent(rootGo.transform, false);
                 var surface = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                hud.Minimap.BindWorldSources(station, ship, null, surface, null);
+                hud.Minimap.BindWorldSources(null, null, null, surface, null);
 
-                // 1. Station same-deck quest objective displays [! 4/8] in header with default cyan tint
-                station.HighlightActiveRoom("room.c03_arrivals");
-                hud.Minimap.SetQuestObjectiveRoom("room.c07_exchange", isTurnIn: false, currentRoomHasOffer: false, stepTag: "4/8");
-                hud.Minimap.SyncMinimap(TacSimActiveStage.StationWalk, station.GetRoomSpawnPosition("room.c03_arrivals"), 0f, false, forceRedraw: true);
-                StringAssert.Contains("4/8", hud.Minimap.HeaderText);
-                Assert.Greater(hud.Minimap.HeaderColor.b, 0.90f, "Station minimap header should use default cyan tint");
-
-                // 2. Ship Interior Step 3 rig recovery -> coral [RECOVER RIG -> BAY! 7/8] from airlock, then emerald [→ BRIDGE! 7/8] once ore is stowed
-                hud.Minimap.SetQuestShipCompartment("bay", stepTag: "7/8", recoverRigFirst: true, oreHoldReady: false);
-                hud.Minimap.SyncMinimap(TacSimActiveStage.ShipInteriorWalk, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
-                Assert.IsTrue(hud.Minimap.LastShipMinimapHasQuestBeacon);
-                StringAssert.Contains("[RECOVER RIG -> BAY! 7/8]", hud.Minimap.HeaderText);
-                Assert.Greater(hud.Minimap.HeaderColor.r, 0.90f, "Ship minimap header should tint coral on Recover Rig First");
-                Assert.Less(hud.Minimap.HeaderColor.g, 0.65f, "Ship minimap Recover Rig header should not be green/cyan");
-
-                hud.Minimap.SetQuestShipCompartment("bridge", stepTag: "7/8", recoverRigFirst: false, oreHoldReady: true);
-                hud.Minimap.SyncMinimap(TacSimActiveStage.ShipInteriorWalk, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
-                StringAssert.Contains("[→ BRIDGE! 7/8]", hud.Minimap.HeaderText);
-                Assert.Greater(hud.Minimap.HeaderColor.g, 0.85f, "Ship minimap header should tint emerald on Ore Hold Ready");
-                Assert.Less(hud.Minimap.HeaderColor.r, 0.60f, "Ship minimap Ore Hold Ready header should not be coral");
-
-                // 3. Surface Quarry minimap header reflects coral [RECOVER RIG 7/8] -> emerald [ORE READY 7/8]
-                hud.Minimap.SetQuestShipCompartment("bay", stepTag: "7/8", recoverRigFirst: true, oreHoldReady: false);
+                // Surface Quarry minimap header reflects coral [RECOVER RIG 7/8] -> emerald [ORE READY 7/8]
+                hud.Minimap.SetQuestStep("7/8", recoverRigFirst: true, oreHoldReady: false);
                 hud.Minimap.SyncMinimap(TacSimActiveStage.PlanetarySurface, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
                 StringAssert.Contains("[RECOVER RIG 7/8]", hud.Minimap.HeaderText);
                 Assert.Greater(hud.Minimap.HeaderColor.r, 0.90f, "Surface minimap header should tint coral on Recover Rig First");
                 Assert.Less(hud.Minimap.HeaderColor.g, 0.65f, "Surface minimap Recover Rig header should not be green/cyan");
 
-                hud.Minimap.SetQuestShipCompartment("bridge", stepTag: "7/8", recoverRigFirst: false, oreHoldReady: true);
+                hud.Minimap.SetQuestStep("7/8", recoverRigFirst: false, oreHoldReady: true);
                 hud.Minimap.SyncMinimap(TacSimActiveStage.PlanetarySurface, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
                 StringAssert.Contains("[ORE READY 7/8]", hud.Minimap.HeaderText);
                 Assert.Greater(hud.Minimap.HeaderColor.g, 0.85f, "Surface minimap header should tint emerald on Ore Hold Ready");
@@ -22962,10 +22908,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.TradeState.HasActiveVoyage);
                 Assert.AreEqual("Under way for Stickney Yards · leg 1 of 2 · arrives in 13.8 IC days", coord.TradeState.VoyageLine);
 
-                // 4. Minimap doorway threshold indicators on station deck
+                // 4. Doors on the map of the deck
                 coord.StationWorld.BuildStation(null, "neighborhood.ceres_freeport");
-                coord.Hud.Minimap.SyncMinimap(TacSimActiveStage.StationWalk, coord.StationWorld.GetRoomSpawnPosition("room.c04_concourse"), 0f, rightCornerOccupied: false, forceRedraw: true);
-                Assert.Greater(coord.Hud.Minimap.LastStationMinimapDoorCount, 0, "Station minimap must draw doorway threshold markers on shared exits");
+                Assert.AreEqual(9, TacSim.World.AtlasFloorPlan.Of(coord.StationWorld.Pack, 1, null).Doors.Count, "the map of the deck has every door of the pack");
 
                 // 5. Station 3D clearance: counter shifted away from north doorway, NPCs strictly outside counter, DeskDisplay lifted > counterTop, corner pipes clear of doorways
                 mockDisplay = UnityEngine.GameObject.CreatePrimitive(UnityEngine.PrimitiveType.Cube);
@@ -23470,20 +23415,6 @@ namespace TacSim.Tests
                     "Unenrolled player talking to Ilse must see and be able to click direct [CHARTER DRAY SHIP] button");
                 Assert.IsTrue(coord.Hud.IsModalOpen, "Clicking [CHARTER DRAY SHIP] must open the Co-op Enrollment prompt");
                 StringAssert.Contains("CO-OP", coord.Hud.DetailModalBodySnapshot.ToUpperInvariant());
-
-                // 3. Station Minimap renders crisp room short-code labels (ARR, EXCH, CO-OP, CHND, BERTH)
-                coord.StationWorld.BuildStation(null, "neighborhood.ceres_freeport");
-                coord.Hud.Minimap.SyncMinimap(
-                    TacSimActiveStage.StationWalk,
-                    coord.StationWorld.GetRoomSpawnPosition("room.c03_arrivals"),
-                    0f,
-                    rightCornerOccupied: false,
-                    forceRedraw: true);
-                Assert.Greater(coord.Hud.Minimap.LastStationMinimapLabelCount, 2, "Station minimap must label visible deck rooms");
-                Assert.AreEqual("ARR", coord.Hud.Minimap.GetStationMinimapRoomLabelForTests("room.c03_arrivals"));
-                Assert.AreEqual("EXCH", TacSim.UI.TacSimTacticalMinimap.ResolveStationRoomShortCode(new AtlasRoomDef { EntryId = "room.c07_exchange", Name = "Exchange Hall" }));
-                Assert.AreEqual("CO-OP", TacSim.UI.TacSimTacticalMinimap.ResolveStationRoomShortCode(new AtlasRoomDef { EntryId = "room.c05_registry", Name = "Co-op Registry" }));
-                Assert.AreEqual("BERTH", TacSim.UI.TacSimTacticalMinimap.ResolveStationRoomShortCode(new AtlasRoomDef { EntryId = "room.c09_berth", Name = "Berth Gallery" }));
             }
             finally
             {
@@ -26276,10 +26207,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(115, hud.DisplayOptions.SelectedUiScalePct);
                 Assert.AreEqual(1.15f, TacSim.UI.TacSimDisplayOptions.CurrentUiScale, 0.001f);
 
-                // 4. Minimap room short code distinguishes Co-op Chandlery as CHND (not duplicate CO-OP)
-                var chandleryRoom = new TacSim.World.AtlasRoomDef { EntryId = "room.c08_chandlery", Name = "Co-op Chandlery" };
-                Assert.AreEqual("CHND", TacSim.UI.TacSimTacticalMinimap.ResolveStationRoomShortCode(chandleryRoom));
-
                 // 5. ShipInteriorController places flush doorway frames with floor-level HatchStrip, clear HelmDismountSpot, and detailed crew bunks
                 var shipGo = new UnityEngine.GameObject("ShipInteriorWave195");
                 shipGo.transform.SetParent(rootGo.transform, false);
@@ -27240,28 +27167,17 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Wave208_ShipInteriorMinimap_DrawsCompartmentShortCodesHatchConnectorsAndSimBayBeacon()
+        public void Wave208_ShipDeckplan_NamesEachCompartmentOfTheHull()
         {
             var rootGo = new UnityEngine.GameObject("Wave208_ShipMinimapDeckplanTest");
             try
             {
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-
-                hud.Minimap.SyncMinimap(
-                    TacSim.Core.TacSimActiveStage.ShipInteriorWalk,
-                    UnityEngine.Vector3.zero,
-                    0f,
-                    rightCornerOccupied: false,
-                    forceRedraw: true);
-
-                Assert.AreEqual(7, hud.Minimap.LastShipMinimapLabelCount);
-                Assert.AreEqual(6, hud.Minimap.LastShipMinimapHatchCount);
-                Assert.IsTrue(hud.Minimap.LastShipMinimapHasSimBeacon);
-                Assert.AreEqual("BRG", hud.Minimap.GetShipMinimapCompartmentLabelForTests("bridge"));
-                Assert.AreEqual("PSG", hud.Minimap.GetShipMinimapCompartmentLabelForTests("passage"));
-                Assert.AreEqual("LCK", hud.Minimap.GetShipMinimapCompartmentLabelForTests("airlock"));
-                Assert.AreEqual("SIM", hud.Minimap.GetShipMinimapCompartmentLabelForTests("engineering"));
+                hud.DeckMap.ShowShip(TacSim.World.TacSimContentLoader.LoadShipTemplate("dray_p"), "bridge", "Dray-P", 0, string.Empty);
+                Assert.AreEqual("HULL DECKPLAN · DRAY-P", hud.DeckMap.Title);
+                CollectionAssert.AreEquivalent(new[] { "Airlock", "Passage", "Bridge", "Crew Compartment", "Cargo Hold", "Engineering", "Vehicle Bay" },
+                    hud.DeckMap.Picture.Cells.ConvertAll(cell => string.Join(" ", cell.Lines)));
             }
             finally
             {
@@ -41620,10 +41536,11 @@ namespace TacSim.Tests
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
                 var walked = new List<string>();
-                minimap.OnShipCompartmentClicked += walked.Add;
-                minimap.SyncMinimap(TacSimActiveStage.ShipInteriorWalk, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
-                StringAssert.Contains("[DOCKING]", minimap.HeaderText);
-                Assert.IsFalse(minimap.HandleClickAtUv(new UnityEngine.Vector2(0.80f, 0.56f)), "Active docking must block ship deckplan clicks");
+                coord.Hud.DeckMap.OnCompartmentPressed += walked.Add;
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipInteriorWalk);
+                Assert.AreEqual("DOCKING", coord.Hud.DeckMap.Head);
+                foreach (var cell in coord.Hud.GetComponentsInChildren<UnityEngine.UI.Button>(true))
+                    if (cell.name.StartsWith("DeckRoom_", System.StringComparison.Ordinal)) Assert.IsFalse(cell.interactable, "Active docking must block ship deckplan clicks");
                 Assert.AreEqual(0, walked.Count);
             }
             finally
@@ -42883,10 +42800,10 @@ namespace TacSim.Tests
                 Assert.IsFalse(mm.LastSpaceMinimapHasLeadPip, "Active 6-DOF docking must suppress ballistic lead pip");
                 StringAssert.DoesNotContain("[IN PDC]", mm.HeaderText);
 
-                mm.SetQuestShipCompartment("airlock", "Step 7");
-                mm.SyncMinimap(TacSimActiveStage.ShipInteriorWalk, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
-                Assert.IsFalse(mm.LastShipMinimapHasQuestBeacon, "Active 6-DOF docking must suppress ship deckplan quest compartment beacon");
-                StringAssert.DoesNotContain("AIRLOCK!", mm.HeaderText);
+                coord.Hud.DeckMap.ShowShip(coord.ShipInterior.Template, "bridge", "Dray", 0, TacSim.UI.TacSimDeckMap.Docking);
+                coord.Hud.DeckMap.SetQuest("airlock");
+                CollectionAssert.IsEmpty(System.Linq.Enumerable.Where(coord.Hud.GetComponentsInChildren<UnityEngine.UI.Image>(), one => one.name == "QuestMark"),
+                    "Active 6-DOF docking must suppress ship deckplan quest compartment beacon");
 
                 // 3. Wrecked ship hull suppresses own torch burn vector and G-load header readout
                 space.StopDockingSession();

@@ -387,7 +387,11 @@ namespace TacSim.Tests
         public void WhatIsUnknownIsLeftOut() => With("main-bridge", (stage, _) =>
         {
             StringAssert.DoesNotContain("()", stage.Words);
-            StringAssert.DoesNotContain("08:15", stage.Words, "no room told the time");
+            stage.Game.TradeState.Rigs.Clock.Clear();
+            stage.Tell("room", stage.Parts["rooms"]["bridge"]);
+            stage.Pass(20);
+            StringAssert.Contains("your time · bridge", stage.Hud.PlaceWords);
+            StringAssert.DoesNotContain("ship time", stage.Hud.PlaceWords, "nobody told the time of the game");
         });
 
         [Test]

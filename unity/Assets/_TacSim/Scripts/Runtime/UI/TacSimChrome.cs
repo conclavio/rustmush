@@ -200,7 +200,7 @@ namespace TacSim.UI
             return scale > 0.01f ? scale : 1f;
         }
 
-        private static void Fill(VertexHelper vh, Rect box, Color32 color, int corner, float pixel)
+        internal static void Fill(VertexHelper vh, Rect box, Color32 color, int corner, float pixel)
         {
             float c = corner * pixel;
             Solid(vh, box.xMin, box.yMin + c, box.xMax, box.yMax - c, color);
@@ -211,7 +211,7 @@ namespace TacSim.UI
         }
 
         /// <param name="dashes">The scale of the screen for a line with gaps, and 0 for a whole one. A corner is one of the dashes.</param>
-        private static void Ring(VertexHelper vh, Rect box, Color32 color, int corner, int width, float pixel, float dashes)
+        internal static void Ring(VertexHelper vh, Rect box, Color32 color, int corner, int width, float pixel, float dashes)
         {
             float c = corner * pixel;
             float w = width * pixel;
@@ -281,7 +281,7 @@ namespace TacSim.UI
             Quad(vh, box.xMax - c, box.yMax - c, box.xMax, box.yMax, color, part.xMax, part.yMax, part.xMin, part.yMin);
         }
 
-        private static void Solid(VertexHelper vh, float left, float bottom, float right, float top, Color32 color)
+        internal static void Solid(VertexHelper vh, float left, float bottom, float right, float top, Color32 color)
         {
             const float white = TacSimChromeTexture.White;
             Quad(vh, left, bottom, right, top, color, white, white, white, white);

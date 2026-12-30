@@ -1904,19 +1904,21 @@ namespace TacSim.UI
             BuildNpcQuestDialogModal(hudRoot);
         }
 
-        /// <summary>How far down the card reaches. It has room for eleven lines.</summary>
-        private const float TrackerFoot = -558f;
+        /// <summary>The height of the card. It has room for eleven lines.</summary>
+        private const float TrackerHeight = 204f;
+        /// <summary>How far down it begins: under the figures of the ship while the player walks, and under the minimap where that has the corner.</summary>
+        private const float TrackerTopOnFoot = 124f, TrackerTopUnderMap = 354f;
+        private float _trackerTop = TrackerTopOnFoot;
 
         private void BuildPinnedTrackerCard(Transform hudRoot)
         {
-            // Docked cleanly below TacticalMinimap (`-232..-16`, `-348..-112`) on right edge
             _trackerRoot = CreatePanel(
                 hudRoot,
                 "PinnedObjectiveTracker",
                 new Vector2(1f, 1f),
                 new Vector2(1f, 1f),
-                new Vector2(-232f, TrackerFoot),
-                new Vector2(-16f, -354f),
+                new Vector2(-232f, -_trackerTop - TrackerHeight),
+                new Vector2(-16f, -_trackerTop),
                 new Color(0.03f, 0.06f, 0.11f, 0.94f));
             _trackerRect = _trackerRoot.GetComponent<RectTransform>();
 
@@ -3616,13 +3618,25 @@ namespace TacSim.UI
             _trackerCollapsed = !_trackerCollapsed;
             if (_trackerBody != null) _trackerBody.SetActive(!_trackerCollapsed);
             if (_trackerCollapseLbl != null) _trackerCollapseLbl.text = _trackerCollapsed ? "+" : "—";
-            if (_trackerRect != null)
-                _trackerRect.offsetMin = new Vector2(-232f, _trackerCollapsed ? -382f : TrackerFoot);
+            PlaceTracker();
+        }
+
+        private void PlaceTracker()
+        {
+            if (_trackerRect == null) return;
+            _trackerRect.offsetMin = new Vector2(-232f, -_trackerTop - (_trackerCollapsed ? 28f : TrackerHeight));
+            _trackerRect.offsetMax = new Vector2(-16f, -_trackerTop);
         }
 
         public void SyncTrackerVisibility(TacSimActiveStage stage, bool rightCornerBusy)
         {
             if (_trackerRoot == null) return;
+            float top = stage == TacSimActiveStage.StationWalk || stage == TacSimActiveStage.ShipInteriorWalk ? TrackerTopOnFoot : TrackerTopUnderMap;
+            if (top != _trackerTop)
+            {
+                _trackerTop = top;
+                PlaceTracker();
+            }
             bool show = HasPinnedObjective &&
                         !rightCornerBusy &&
                         stage != TacSimActiveStage.SimulatorArena;
