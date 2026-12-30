@@ -943,6 +943,7 @@ namespace TacSim.UI
             {
                 int captured = _roomTiles.Count;
                 var btn = CreateButton(_canvasArea, string.Empty, new Color(0.12f, 0.24f, 0.36f), () => OnRoomTileClicked(captured));
+                TacSimUiTheme.KeepColor(btn.GetComponent<Image>());
                 var lbl = btn.GetComponentInChildren<Text>();
                 lbl.fontSize = 10;
                 lbl.alignment = TextAnchor.MiddleCenter;

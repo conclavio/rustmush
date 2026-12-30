@@ -29,7 +29,7 @@ namespace TacSim.UI
 
     /// <summary>
     /// Dedicated split-pane Visual Cargo Hold &amp; Inventory Inspector (`[I]` hotkey / HUD bag button).
-    /// Styled with imported `Space Gui Pack` / `Space Steel GUI` frames and `Kalamona Sci-Fi Icons`.
+    /// The goods have the icons of `Kalamona Sci-Fi Icons`.
     /// Left pane: filterable visual list of stowed cargo &amp; ship supplies with live capacity bars.
     /// Right pane: selected item's unit/total weight &amp; volume, weighted-average purchase cost basis
     /// ("what you paid"), and the Daily Published System Port Offers table with P/L comparison and

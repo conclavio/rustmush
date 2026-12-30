@@ -956,6 +956,7 @@ namespace TacSim.UI
             {
                 int idx = _tiles.Count;
                 var btn = CreateButton(_gridArea, string.Empty, new Color(0.10f, 0.18f, 0.28f), () => OnTileClicked(idx));
+                TacSimUiTheme.KeepColor(btn.GetComponent<Image>());
                 var lbl = btn.GetComponentInChildren<Text>();
                 if (lbl != null) lbl.fontSize = 10;
                 _tiles.Add(btn);

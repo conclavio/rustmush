@@ -5337,8 +5337,6 @@ namespace TacSim.UI
         {
             if (_quickActionsContainer == null || slotIndex < 0 || slotIndex >= _quickActionsContainer.childCount)
                 return Color.clear;
-            var btn = _quickActionsContainer.GetChild(slotIndex).GetComponent<Button>();
-            if (btn != null) return btn.colors.normalColor;
             var img = _quickActionsContainer.GetChild(slotIndex).GetComponent<Image>();
             return img != null ? img.color : Color.clear;
         }
@@ -8920,13 +8918,7 @@ namespace TacSim.UI
 
         private static void ApplyButtonNormalColor(Button btn, Color bg)
         {
-            if (btn == null) return;
-            var colors = btn.colors;
-            colors.normalColor = bg;
-            colors.highlightedColor = new Color(Mathf.Clamp01(bg.r * 1.38f + 0.06f), Mathf.Clamp01(bg.g * 1.38f + 0.06f), Mathf.Clamp01(bg.b * 1.38f + 0.06f), 1f);
-            colors.pressedColor = new Color(Mathf.Clamp01(bg.r * 0.65f), Mathf.Clamp01(bg.g * 0.65f), Mathf.Clamp01(bg.b * 0.65f), 1f);
-            colors.selectedColor = new Color(Mathf.Clamp01(bg.r * 1.25f + 0.04f), Mathf.Clamp01(bg.g * 1.25f + 0.04f), Mathf.Clamp01(bg.b * 1.25f + 0.04f), 1f);
-            btn.colors = colors;
+            if (btn != null && btn.targetGraphic != null) btn.targetGraphic.color = bg;
         }
 
         /// <summary>Behind the rows of the whole port, a line with a button for each shop with bids that are not listed there. Returns the height they take.</summary>
