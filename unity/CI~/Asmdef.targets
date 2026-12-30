@@ -23,5 +23,6 @@
     <ProjectReference Include="$(Stubs)Unity.RenderPipelines.Universal.Runtime/Unity.RenderPipelines.Universal.Runtime.csproj" Condition="$(AsmdefRefs.Contains('&quot;Unity.RenderPipelines.Universal.Runtime&quot;'))" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)TacSim.Client/TacSim.Client.csproj" Condition="$(AsmdefRefs.Contains('&quot;TacSim.Client&quot;'))" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)TacSim.Client.Editor/TacSim.Client.Editor.csproj" Condition="$(AsmdefRefs.Contains('&quot;TacSim.Client.Editor&quot;'))" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)TacSim.CatalogRunner/TacSim.CatalogRunner.csproj" Condition="$(AsmdefRefs.Contains('&quot;TacSim.CatalogRunner&quot;'))" />
   </ItemGroup>
 </Project>

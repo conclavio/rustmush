@@ -161,5 +161,21 @@ namespace TacSim.Tests
             var fallback = ScreenRun.ParseSizes("invalid");
             CollectionAssert.AreEqual(ScreenRun.Sizes, fallback);
         }
+
+        [Test]
+        public void StandaloneCatalogRunner_ParseSizes_SupportsSingleMultipleAndFallback()
+        {
+            var single = TacSim.Catalog.StandaloneCatalogRunner.ParseSizes("2560x1440");
+            Assert.AreEqual(1, single.Length);
+            Assert.AreEqual((2560, 1440), single[0]);
+
+            var multi = TacSim.Catalog.StandaloneCatalogRunner.ParseSizes("1920x1080,1280x720");
+            Assert.AreEqual(2, multi.Length);
+            Assert.AreEqual((1920, 1080), multi[0]);
+            Assert.AreEqual((1280, 720), multi[1]);
+
+            var fallback = TacSim.Catalog.StandaloneCatalogRunner.ParseSizes("bad");
+            CollectionAssert.AreEqual(TacSim.Catalog.StandaloneCatalogRunner.DefaultSizes, fallback);
+        }
     }
 }

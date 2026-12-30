@@ -3,6 +3,7 @@
   "rootNamespace": "TacSim.Editor",
   "references": [
     "TacSim.Client",
+    "TacSim.CatalogRunner",
     "UnityEngine.UI",
     "Unity.TextMeshPro",
     "Unity.RenderPipelines.Core.Runtime",

@@ -74,6 +74,7 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnOpenFolder;
     private readonly Button _btnOpenGallery;
     private readonly Label _lblGameStatus;
+    private readonly Button _btnBuildTools;
     private readonly Button _btnSettings;
 
     // UI Controls — Strip 2 (Capture, Region, Video & Auto-Copy)
@@ -247,8 +248,12 @@ public sealed class MainStudioForm : Form
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
+        _btnBuildTools = DarkTheme.MakeButton("⚙ Assets & Build");
+        _btnBuildTools.Click += (_, _) => OpenBuildToolsDialog();
+
         _btnSettings = DarkTheme.MakeButton("Options & Hotkeys");
         _btnSettings.Click += (_, _) => OpenSettingsDialog();
+        s1Right.Controls.Add(_btnBuildTools);
         s1Right.Controls.Add(_btnSettings);
 
         s1Grid.Controls.Add(leftTools, 0, 0);
@@ -607,6 +612,7 @@ public sealed class MainStudioForm : Form
         trayMenu.Items.Add("Capture Now", null, (_, _) => TriggerCapture());
         trayMenu.Items.Add("Select Region...", null, (_, _) => OpenRegionSelector());
         trayMenu.Items.Add("Capture Screen Catalog...", null, (_, _) => OpenCatalogCaptureDialog());
+        trayMenu.Items.Add("Worktree Assets & Build Tools...", null, (_, _) => OpenBuildToolsDialog());
         trayMenu.Items.Add("Record / Stop Video", null, (_, _) => ToggleVideoRecording());
         trayMenu.Items.Add("Undo Last Capture", null, (_, _) => TriggerUndo());
         trayMenu.Items.Add(new ToolStripSeparator());
@@ -838,7 +844,11 @@ public sealed class MainStudioForm : Form
 
         if (!_inspector.SaveUnsavedText()) return;
 
-        IReadOnlyList<IScreenCatalogRunner> runners = [new UnityEditorCatalogRunner()];
+        IReadOnlyList<IScreenCatalogRunner> runners =
+        [
+            new UnityStandaloneCatalogRunner(_settings.CatalogPlayerPath),
+            new UnityEditorCatalogRunner()
+        ];
         using var dlg = new CatalogCaptureDialog(
             sessionManager: _sessionManager,
             currentStore: _store,
@@ -861,16 +871,31 @@ public sealed class MainStudioForm : Form
                         selectSequence: _settings.FollowLatestShot ? shot.Meta.Sequence : null);
                 }
                 SetStatus($"Catalog #{shot.Meta.Sequence:D3}: {shot.Meta.FileName} ({shot.Meta.PanelFeedKeys.Count} panels, {shot.Meta.Diagnostics.OcrLineCount} OCR lines).");
-            });
+            },
+            initialAssetVaultPath: _settings.AssetVaultPath);
 
         dlg.ShowDialog(this);
 
+        bool settingsChanged = false;
         if (!string.IsNullOrWhiteSpace(dlg.SelectedRepoRoot) &&
             !string.Equals(dlg.SelectedRepoRoot, _saved.RepoRootPath, StringComparison.OrdinalIgnoreCase))
         {
             _settings.RepoRootPath = _saved.RepoRootPath = dlg.SelectedRepoRoot;
-            SaveSettings();
+            settingsChanged = true;
         }
+        if (!string.IsNullOrWhiteSpace(dlg.SelectedCatalogPlayerPath) &&
+            !string.Equals(dlg.SelectedCatalogPlayerPath, _saved.CatalogPlayerPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _settings.CatalogPlayerPath = _saved.CatalogPlayerPath = dlg.SelectedCatalogPlayerPath;
+            settingsChanged = true;
+        }
+        if (!string.IsNullOrWhiteSpace(dlg.SelectedAssetVaultPath) &&
+            !string.Equals(dlg.SelectedAssetVaultPath, _saved.AssetVaultPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _settings.AssetVaultPath = _saved.AssetVaultPath = dlg.SelectedAssetVaultPath;
+            settingsChanged = true;
+        }
+        if (settingsChanged) SaveSettings();
 
         if (dlg.LastSummary is { } summary)
         {
@@ -878,6 +903,27 @@ public sealed class MainStudioForm : Form
             RefreshSessionDropdown();
             RebuildFilmstrip(preserveSelection: true);
         }
+    }
+
+    private void OpenBuildToolsDialog()
+    {
+        using var dlg = new BuildToolsDialog(_settings.RepoRootPath, _settings.AssetVaultPath, _settings.CatalogPlayerPath);
+        dlg.ShowDialog(this);
+
+        bool changed = false;
+        if (!string.IsNullOrWhiteSpace(dlg.SelectedRepoRoot) &&
+            !string.Equals(dlg.SelectedRepoRoot, _saved.RepoRootPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _settings.RepoRootPath = _saved.RepoRootPath = dlg.SelectedRepoRoot;
+            changed = true;
+        }
+        if (!string.IsNullOrWhiteSpace(dlg.SelectedAssetVaultPath) &&
+            !string.Equals(dlg.SelectedAssetVaultPath, _saved.AssetVaultPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _settings.AssetVaultPath = _saved.AssetVaultPath = dlg.SelectedAssetVaultPath;
+            changed = true;
+        }
+        if (changed) SaveSettings();
     }
 
     private void ClearActiveRegion()
