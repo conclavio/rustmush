@@ -1,3 +1,4 @@
+#if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 using System.Linq;
 using TacSim.Core;
 
@@ -74,3 +75,4 @@ namespace TacSim.Tests
              ""checked"":false,""live_ready"":false,""objective"":{""kind"":""trade"",""commodity"":""metals"",""quantity"":60}}]}]}");
     }
 }
+#endif

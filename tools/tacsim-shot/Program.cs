@@ -25,8 +25,13 @@ internal static class Program
         bool runHeadless = false;
         bool rebuildIndex = false;
         bool runCatalog = false;
+        bool buildCatalogPlayer = false;
+        bool importUnityAssets = false;
+        bool buildAllTargets = false;
+        bool debugServerBuild = false;
         string? catalogOnly = null;
         string? catalogSizes = null;
+        string? catalogRunnerMode = null;
         double? recordSeconds = null;
         string? regionSpec = null;
         string? inspectPath = null;
@@ -55,6 +60,29 @@ internal static class Program
                     break;
                 case "--catalog":
                     runCatalog = true;
+                    break;
+                case "--build-catalog-player":
+                    buildCatalogPlayer = true;
+                    break;
+                case "--import-assets":
+                    importUnityAssets = true;
+                    break;
+                case "--asset-vault":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    overrides.AssetVaultPath = value;
+                    break;
+                case "--build-all":
+                    buildAllTargets = true;
+                    break;
+                case "--debug-server":
+                    debugServerBuild = true;
+                    break;
+                case "--runner":
+                    if (!TryNextArg(args, ref i, a, out catalogRunnerMode)) return 2;
+                    break;
+                case "--catalog-player":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    overrides.CatalogPlayerPath = value;
                     break;
                 case "--only":
                     if (!TryNextArg(args, ref i, a, out catalogOnly)) return 2;
@@ -153,7 +181,7 @@ internal static class Program
 
         try
         {
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, catalogOnly, catalogSizes, recordSeconds, regionSpec);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec);
         }
         catch (Exception ex)
         {
@@ -162,7 +190,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, string? catalogOnly, string? catalogSizes, double? recordSeconds, string? regionSpec)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -192,6 +220,16 @@ internal static class Program
             EnableOcr: settings.EnableOcr,
             Region: cliRegion);
 
+        if (importUnityAssets || buildAllTargets)
+        {
+            return RunWorkspaceBuildCli(settings, importUnityAssets, buildAllTargets, releaseServer: !debugServerBuild);
+        }
+
+        if (buildCatalogPlayer)
+        {
+            return RunBuildCatalogPlayerCli(settings);
+        }
+
         if (runCatalog)
         {
             var mgr = new SessionManager(rootDir);
@@ -199,7 +237,7 @@ internal static class Program
                 ? sessionName
                 : $"catalog-{DateTime.Now:yyyyMMdd-HHmm}";
             SessionStore store = mgr.OpenSession(targetName);
-            return RunCatalogCli(store, settings, catalogOnly, catalogSizes);
+            return RunCatalogCli(store, settings, catalogOnly, catalogSizes, catalogRunnerMode);
         }
 
         if (recordSeconds.HasValue)
@@ -365,7 +403,71 @@ internal static class Program
         return true;
     }
 
-    private static int RunCatalogCli(SessionStore store, AppSettings settings, string? onlyGroupOrId, string? sizesSpec)
+    private static int RunWorkspaceBuildCli(AppSettings settings, bool importAssets, bool buildAll, bool releaseServer)
+    {
+        string? repoRoot = ScreenCatalog.FindRepoRoot(settings.RepoRootPath);
+        if (repoRoot == null)
+        {
+            Console.Error.WriteLine("Could not locate rustmush repository containing docs/interface/screens.json. Pass --repo <path>.");
+            return 1;
+        }
+
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        var log = new Progress<string>(msg => Console.WriteLine(msg));
+
+        try
+        {
+            var plan = new WorkspaceBuildPlan(
+                RepoRoot: repoRoot,
+                ImportUnityAssets: importAssets,
+                AssetVaultPath: settings.AssetVaultPath,
+                BuildRustServer: buildAll,
+                ReleaseServer: releaseServer,
+                BuildUnityClient: buildAll,
+                BuildCatalogPlayer: buildAll,
+                CustomCatalogPlayerPath: settings.CatalogPlayerPath,
+                AllowGraybox: !WorkspaceBuildTools.AreUnityAssetsImported(repoRoot, out _));
+
+            WorkspaceBuildTools.RunBuildPlanAsync(plan, log, cts.Token).GetAwaiter().GetResult();
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Workspace tool failed: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int RunBuildCatalogPlayerCli(AppSettings settings)
+    {
+        string? repoRoot = ScreenCatalog.FindRepoRoot(settings.RepoRootPath);
+        if (repoRoot == null)
+        {
+            Console.Error.WriteLine("Could not locate rustmush repository containing docs/interface/screens.json. Pass --repo <path>.");
+            return 1;
+        }
+
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        var log = new Progress<string>(msg => Console.WriteLine(msg));
+
+        try
+        {
+            string exePath = UnityStandaloneCatalogRunner
+                .BuildPlayerAsync(repoRoot, settings.CatalogPlayerPath, log, cts.Token)
+                .GetAwaiter().GetResult();
+            Console.WriteLine($"Standalone catalog player ready: {exePath}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Build failed: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int RunCatalogCli(SessionStore store, AppSettings settings, string? onlyGroupOrId, string? sizesSpec, string? runnerMode)
     {
         string? repoRoot = ScreenCatalog.FindRepoRoot(settings.RepoRootPath);
         if (repoRoot == null)
@@ -375,7 +477,17 @@ internal static class Program
         }
 
         var catalog = ScreenCatalog.Load(repoRoot);
-        IScreenCatalogRunner runner = new UnityEditorCatalogRunner();
+        var standalone = new UnityStandaloneCatalogRunner(settings.CatalogPlayerPath);
+        var editor = new UnityEditorCatalogRunner();
+
+        IScreenCatalogRunner runner = (runnerMode ?? "auto").ToLowerInvariant() switch
+        {
+            "standalone" => standalone,
+            "editor" => editor,
+            "auto" => standalone.CheckAvailability(repoRoot).Available ? standalone : editor,
+            _ => throw new ArgumentException($"Unknown --runner '{runnerMode}'. Expected auto, standalone, or editor.")
+        };
+
         var avail = runner.CheckAvailability(repoRoot);
         if (!avail.Available)
         {
@@ -619,6 +731,9 @@ USAGE:
   tacsim-shot --headless [options]           Run tray-only global hotkey daemon without main window
   tacsim-shot --once [options]               Take one screenshot immediately and exit
   tacsim-shot --catalog [options]            Capture fixture-backed Unity screen catalog with full PNG iTXt chunks
+  tacsim-shot --build-catalog-player         Build dev-only standalone TacSimCatalogRunner.exe headlessly (~2s boot)
+  tacsim-shot --import-assets                Import Unity 3D models, textures, and URP shaders into the worktree
+  tacsim-shot --build-all [--debug-server]   Compile Rust mushd server + Unity Game Client + Standalone Catalog Player
   tacsim-shot --inspect <png> [--chunk <k>]  Print embedded PNG iTXt metadata chunks
   tacsim-shot --extract <png> [outDir]       Extract all embedded tacsim.* PNG chunks to .json files
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files
@@ -631,8 +746,15 @@ OPTIONS:
   --fps <5..60>          Target H.264 MP4 video frame rate (default: 24)
   --auto-copy            Automatically copy each captured screenshot image to the Windows clipboard
   --catalog              Capture the fixture-backed Unity screen catalog (docs/interface/screens.json)
+  --build-catalog-player Headlessly build dev-only standalone TacSimCatalogRunner.exe via Unity -batchmode
+  --import-assets        Import Unity 3D asset packs into the worktree via AssetPackImporter.ImportAllBatch
+  --asset-vault <dir>    Local 3D asset vault root (auto-detects %APPDATA%\Unity\Asset Store-5.x if omitted)
+  --build-all            Compile Rust server (mushd), Unity Game Client, and Standalone Catalog Player
+  --debug-server         Use debug cargo profile for --build-all (default: --release)
+  --runner <mode>        Catalog runner backend: auto (default: standalone if built, else editor), standalone, editor
+  --catalog-player <exe> Explicit path to TacSimCatalogRunner.exe (overrides default unity/Builds/CatalogRunner path)
   --only <id-or-group>   Filter --catalog by screen id or group (comma-separated, e.g. Sign-in or login,trade-exchange)
-  --sizes <WxH,...>      Target resolution(s) for --catalog (default: 1920x1080)
+  --sizes <WxH,...>      Target resolution(s) for --catalog (default: 1600x900)
   --repo <dir>           Repository / worktree root containing docs/interface/screens.json (auto-detected if omitted)
   --undo-hotkey <chord>  Global undo-last-shot hotkey (default: Ctrl+Shift+Back, or 'none')
   --out <dir>            Root sessions directory for this run (default: the folder chosen in the options,

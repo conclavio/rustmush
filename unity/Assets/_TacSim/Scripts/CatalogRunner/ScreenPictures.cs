@@ -1,3 +1,4 @@
+#if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 using System;
 using System.Linq;
 using TacSim.Core;
@@ -116,8 +117,8 @@ namespace TacSim.Tests
             bay["ambient"]["tacsim"].MergeObjectDelta(JsonNode.Parse(
                 @"{""unit"":""tacsim.unit.dray_p"",""room"":""bay"",""class"":""Dray-P"",""port"":""ahuna_port"",""settled_pad"":true,""rigs"":[{""slot"":1,""state"":""out""},{""slot"":2,""state"":""bay""}]}"));
             stage.Tell("room", bay);
-            stage.Push("tv.status", TacSimRigProgressTests.Status(1, "out", TacSimRigProgressTests.Cycle, hull: 200));
-            stage.Push("tv.status", TacSimRigProgressTests.Status(2, "bay", @"{""kind"":""unload"",""started_ic"":10300,""due_ic"":10900}", hull: 200));
+            stage.Push("tv.status", RecordedPortServer.RigProgressStatus(1, "out", RecordedPortServer.RigProgressCycle, hull: 200));
+            stage.Push("tv.status", RecordedPortServer.RigProgressStatus(2, "bay", @"{""kind"":""unload"",""started_ic"":10300,""due_ic"":10900}", hull: 200));
         }
 
         /// <summary>The ship of the player is on her way, as `voyage_strip.json` has it.</summary>
@@ -439,3 +440,4 @@ namespace TacSim.Tests
             .Concat(LogPictures()).Concat(PlacePictures()).Concat(OfferPictures()).Concat(PeoplePictures()).Concat(ActPictures()).Concat(KitPictures()).ToArray();
     }
 }
+#endif

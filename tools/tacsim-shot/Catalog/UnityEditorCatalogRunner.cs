@@ -162,15 +162,13 @@ public sealed class UnityEditorCatalogRunner : IScreenCatalogRunner
                 ?? throw new InvalidOperationException($"Failed to launch Unity Editor at '{editorExe}'.");
         }
 
-        int captured = 0;
-        int failed = 0;
         bool cancelled = false;
-        bool modelsImported = false;
-        string? unityVersion = ScreenCatalog.ReadUnityEditorVersion(request.RepoRoot);
-        bool sawStarted = false;
-        bool sawDone = false;
-        long readOffset = 0;
-        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var tailer = new CatalogProgressTailer(
+            request.StagingDirectory,
+            ClientId,
+            DisplayName,
+            totalExpected,
+            ScreenCatalog.ReadUnityEditorVersion(request.RepoRoot));
 
         using var cancelReg = ct.Register(() =>
         {
@@ -180,17 +178,19 @@ public sealed class UnityEditorCatalogRunner : IScreenCatalogRunner
         try
         {
             var openEditorStartWatch = Stopwatch.StartNew();
+            Stopwatch? cancelWatch = null;
 
-            while (!sawDone)
+            while (!tailer.SawDone)
             {
-                await DrainProgressLinesAsync();
-                if (sawDone) break;
+                await tailer.DrainProgressLinesAsync(progress, onScreenCaptured);
+                if (tailer.SawDone) break;
 
                 if (ct.IsCancellationRequested && !cancelled)
                 {
                     cancelled = true;
+                    cancelWatch = Stopwatch.StartNew();
                     progress?.Report(new CatalogProgressUpdate(
-                        "running", captured + failed, totalExpected, null,
+                        "running", tailer.Captured + tailer.Failed, totalExpected, null,
                         "Cancellation requested — waiting for current screen to finish..."));
                 }
 
@@ -199,10 +199,10 @@ public sealed class UnityEditorCatalogRunner : IScreenCatalogRunner
                     if (editorProc.HasExited)
                     {
                         await Task.Delay(250, CancellationToken.None);
-                        await DrainProgressLinesAsync();
+                        await tailer.DrainProgressLinesAsync(progress, onScreenCaptured);
                         break;
                     }
-                    if (cancelled && openEditorStartWatch.Elapsed > TimeSpan.FromSeconds(45) && !editorProc.HasExited)
+                    if (cancelWatch != null && cancelWatch.Elapsed > TimeSpan.FromSeconds(45) && !editorProc.HasExited)
                     {
                         try { editorProc.Kill(entireProcessTree: true); } catch { }
                         break;
@@ -211,7 +211,7 @@ public sealed class UnityEditorCatalogRunner : IScreenCatalogRunner
                 else
                 {
                     // Open-Editor IPC mode: detect if Editor didn't pick up the trigger
-                    if (!sawStarted && openEditorStartWatch.Elapsed > TimeSpan.FromSeconds(30))
+                    if (!tailer.SawStarted && openEditorStartWatch.Elapsed > TimeSpan.FromSeconds(30))
                     {
                         string triggerPath = Path.Combine(unityProject, "Temp", "tacsim-studio-request.json");
                         bool stillPending = File.Exists(triggerPath);
@@ -225,12 +225,9 @@ public sealed class UnityEditorCatalogRunner : IScreenCatalogRunner
                 await Task.Delay(220, CancellationToken.None);
             }
 
-            // Fallback: if runner produced index.json without emitting a screen line (e.g. older script),
-            // ingest any rows not already processed via progress.jsonl.
-            if (File.Exists(indexPath))
-                await DrainFallbackIndexAsync();
+            await tailer.DrainFallbackIndexAsync(onScreenCaptured);
 
-            if (!sawDone && captured == 0 && failed == 0 && !cancelled)
+            if (!tailer.SawDone && tailer.Captured == 0 && tailer.Failed == 0 && !cancelled)
             {
                 string logHint = File.Exists(logPath) ? $" See log: {logPath}" : string.Empty;
                 throw new InvalidOperationException($"Unity Editor exited before producing any screenshots.{logHint}");
@@ -243,164 +240,22 @@ public sealed class UnityEditorCatalogRunner : IScreenCatalogRunner
         }
 
         sw.Stop();
+        bool wasCancelled = cancelled || tailer.CancelledByRunner;
         progress?.Report(new CatalogProgressUpdate(
-            "done", captured + failed, totalExpected, null,
-            cancelled
-                ? $"Cancelled after {captured} captured ({failed} failed) in {sw.Elapsed.TotalSeconds:0.0}s."
-                : $"Completed {captured} of {totalExpected} captures ({failed} failed) in {sw.Elapsed.TotalSeconds:0.0}s.",
-            modelsImported));
+            "done", tailer.Captured + tailer.Failed, totalExpected, null,
+            wasCancelled
+                ? $"Cancelled after {tailer.Captured} captured ({tailer.Failed} failed) in {sw.Elapsed.TotalSeconds:0.0}s."
+                : $"Completed {tailer.Captured} of {totalExpected} captures ({tailer.Failed} failed) in {sw.Elapsed.TotalSeconds:0.0}s.",
+            tailer.ModelsImported));
 
         return new CatalogRunSummary(
             Requested: totalExpected,
-            Captured: captured,
-            Failed: failed,
-            Cancelled: cancelled,
-            ModelsImported: modelsImported,
+            Captured: tailer.Captured,
+            Failed: tailer.Failed,
+            Cancelled: wasCancelled,
+            ModelsImported: tailer.ModelsImported,
             ElapsedMs: sw.ElapsedMilliseconds,
             LogPath: File.Exists(logPath) ? logPath : null);
-
-        async Task DrainProgressLinesAsync()
-        {
-            if (!File.Exists(progressPath)) return;
-
-            var lines = new List<string>();
-            try
-            {
-                using var fs = new FileStream(progressPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                if (readOffset >= fs.Length) return;
-                fs.Seek(readOffset, SeekOrigin.Begin);
-                using var sr = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-                string? rawRemainder = sr.ReadToEnd();
-                int lastNl = rawRemainder.LastIndexOf('\n');
-                if (lastNl < 0) return;
-
-                string completeChunk = rawRemainder[..(lastNl + 1)];
-                readOffset += Encoding.UTF8.GetByteCount(completeChunk);
-                foreach (string line in completeChunk.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    string trimmed = line.Trim();
-                    if (trimmed.Length > 0) lines.Add(trimmed);
-                }
-            }
-            catch
-            {
-                return;
-            }
-
-            foreach (string line in lines)
-            {
-                JsonDocument? doc = null;
-                try { doc = JsonDocument.Parse(line); }
-                catch { continue; }
-
-                using (doc)
-                {
-                    var root = doc.RootElement;
-                    string ev = root.TryGetProperty("event", out var evEl) ? evEl.GetString() ?? string.Empty : string.Empty;
-                    if (ev == "started")
-                    {
-                        sawStarted = true;
-                        modelsImported = root.TryGetProperty("models", out var mEl) && mEl.ValueKind == JsonValueKind.True;
-                        if (root.TryGetProperty("unityVersion", out var uvEl) && !string.IsNullOrWhiteSpace(uvEl.GetString()))
-                            unityVersion = uvEl.GetString();
-                        string assetNote = modelsImported ? "bought 3D models loaded" : "graybox models";
-                        progress?.Report(new CatalogProgressUpdate(
-                            "running", 0, totalExpected, null,
-                            $"Unity Play Mode running ({assetNote})...", modelsImported));
-                    }
-                    else if (ev == "screen")
-                    {
-                        sawStarted = true;
-                        string id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? string.Empty : string.Empty;
-                        int w = root.TryGetProperty("width", out var wEl) ? wEl.GetInt32() : 1920;
-                        int h = root.TryGetProperty("height", out var hEl) ? hEl.GetInt32() : 1080;
-                        int idx = root.TryGetProperty("index", out var idxEl) ? idxEl.GetInt32() : captured + failed + 1;
-                        bool ok = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True;
-                        string? file = root.TryGetProperty("file", out var fEl) ? fEl.GetString() : null;
-                        string? stateFile = root.TryGetProperty("stateFile", out var sfEl) && sfEl.ValueKind == JsonValueKind.String ? sfEl.GetString() : null;
-                        string? why = root.TryGetProperty("why", out var whyEl) ? whyEl.GetString() : null;
-
-                        string dedupeKey = $"{id}@{w}x{h}";
-                        if (!seenKeys.Add(dedupeKey)) continue;
-
-                        if (ok) captured++; else failed++;
-
-                        var evt = new CatalogScreenCapturedEvent(
-                            ScreenId: id,
-                            Width: w,
-                            Height: h,
-                            Ok: ok,
-                            PngPath: !string.IsNullOrEmpty(file) ? Path.Combine(request.StagingDirectory, file) : null,
-                            StateJsonPath: !string.IsNullOrEmpty(stateFile) ? Path.Combine(request.StagingDirectory, stateFile) : null,
-                            Error: why,
-                            Index: idx,
-                            Total: totalExpected,
-                            ClientId: ClientId,
-                            RunnerName: DisplayName,
-                            ModelsImported: modelsImported,
-                            UnityVersion: unityVersion);
-
-                        progress?.Report(new CatalogProgressUpdate(
-                            "ingesting", captured + failed, totalExpected, id,
-                            ok ? $"Captured {id} ({w}×{h})" : $"Failed {id} ({w}×{h}): {why}",
-                            modelsImported));
-
-                        await onScreenCaptured(evt);
-                    }
-                    else if (ev == "done")
-                    {
-                        sawDone = true;
-                        if (root.TryGetProperty("cancelled", out var cEl) && cEl.ValueKind == JsonValueKind.True)
-                            cancelled = true;
-                    }
-                }
-            }
-        }
-
-        async Task DrainFallbackIndexAsync()
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(File.ReadAllText(indexPath));
-                var root = doc.RootElement;
-                if (root.TryGetProperty("models", out var mEl))
-                    modelsImported = mEl.ValueKind == JsonValueKind.True;
-                if (!root.TryGetProperty("pictures", out var pics) || pics.ValueKind != JsonValueKind.Array)
-                    return;
-
-                foreach (var row in pics.EnumerateArray())
-                {
-                    string id = row.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? string.Empty : string.Empty;
-                    string sizeStr = row.TryGetProperty("size", out var sEl) ? sEl.GetString() ?? "1920x1080" : "1920x1080";
-                    var parsed = CatalogResolution.ParseList(sizeStr)[0];
-                    string dedupeKey = $"{id}@{parsed.Width}x{parsed.Height}";
-                    if (!seenKeys.Add(dedupeKey)) continue;
-
-                    bool ok = row.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True;
-                    string? file = row.TryGetProperty("file", out var fEl) ? fEl.GetString() : null;
-                    string? stateFile = row.TryGetProperty("stateFile", out var sfEl) && sfEl.ValueKind == JsonValueKind.String ? sfEl.GetString() : null;
-                    string? why = row.TryGetProperty("why", out var whyEl) ? whyEl.GetString() : null;
-
-                    if (ok) captured++; else failed++;
-
-                    await onScreenCaptured(new CatalogScreenCapturedEvent(
-                        ScreenId: id,
-                        Width: parsed.Width,
-                        Height: parsed.Height,
-                        Ok: ok,
-                        PngPath: !string.IsNullOrEmpty(file) ? Path.Combine(request.StagingDirectory, file) : null,
-                        StateJsonPath: !string.IsNullOrEmpty(stateFile) ? Path.Combine(request.StagingDirectory, stateFile) : null,
-                        Error: why,
-                        Index: captured + failed,
-                        Total: totalExpected,
-                        ClientId: ClientId,
-                        RunnerName: DisplayName,
-                        ModelsImported: modelsImported,
-                        UnityVersion: unityVersion));
-                }
-            }
-            catch { }
-        }
     }
 
     private static void TryDelete(string path)

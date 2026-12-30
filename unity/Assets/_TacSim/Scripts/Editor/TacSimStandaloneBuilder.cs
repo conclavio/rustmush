@@ -187,6 +187,28 @@ namespace TacSim.Editor
             return updated;
         }
 
+        [MenuItem("TacSim/Utilities/Build Standalone Catalog Player (Windows x64)", priority = 47)]
+        public static void BuildCatalogRunnerWindows64Menu()
+        {
+            string outPath = ResolveCatalogRunnerOutputPath();
+            BuildReport report = ExecuteCatalogRunnerBuild(BuildTarget.StandaloneWindows64, outPath);
+            if (report != null && report.summary.result == BuildResult.Succeeded)
+            {
+                EditorUtility.RevealInFinder(outPath);
+                EditorUtility.DisplayDialog(
+                    "Catalog Runner Build Complete",
+                    $"Built dev Standalone Catalog Player:\n{outPath}\n\nSelect 'Unity Standalone Catalog Player' in TacSim Shot Studio to capture screens in ~2s boot time.",
+                    "Great");
+            }
+            else
+            {
+                EditorUtility.DisplayDialog(
+                    "Catalog Runner Build Failed",
+                    $"Build ended with result: {(report != null ? report.summary.result.ToString() : "Unknown")}. Check the Unity Console for details.",
+                    "OK");
+            }
+        }
+
         /// <summary>
         /// Computes the standalone max texture resolution for a third-party asset pack texture,
         /// or returns 0 for first-party <c>Assets/_TacSim/</c> assets (never resized).
@@ -336,6 +358,113 @@ namespace TacSim.Editor
         {
             string outPath = ResolveBatchOutputPath("macOS", "RustMUSH_TacSim.app");
             RequireSucceeded(ExecuteStandaloneBuild(BuildTarget.StandaloneOSX, outPath), outPath);
+        }
+
+        public static void BuildCatalogRunnerWindows64Batch()
+        {
+            string outPath = ResolveCatalogRunnerOutputPath();
+            RequireSucceeded(ExecuteCatalogRunnerBuild(BuildTarget.StandaloneWindows64, outPath), outPath);
+        }
+
+        public static string ResolveCatalogRunnerOutputPath()
+        {
+            string explicitPath = Environment.GetEnvironmentVariable("TACSIM_CATALOG_PLAYER_OUT");
+            if (!string.IsNullOrWhiteSpace(explicitPath))
+                return Path.GetFullPath(explicitPath);
+            return Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Builds", "CatalogRunner", "Windows64", "TacSimCatalogRunner.exe"));
+        }
+
+        /// <summary>
+        /// Builds the dev-only standalone catalog player (<c>TacSimCatalogRunner.exe</c>) with
+        /// <c>TACSIM_CATALOG_RUNNER</c> passed exclusively via <c>BuildPlayerOptions.extraScriptingDefines</c>
+        /// so production <c>RustMUSH_TacSim.exe</c> builds never include catalog/test code.
+        /// </summary>
+        public static BuildReport ExecuteCatalogRunnerBuild(BuildTarget target, string outputFilePath)
+        {
+            UrpBootstrap.EnsureUrpAssigned();
+            AssetPackImporter.EnsureIdaFaberHumanoidRigs();
+            AssetPackImporter.ConfigureSciFiUiSprites();
+            var catalog = AssetPackImporter.PopulateOrRefreshCatalog();
+
+            bool modelsImported = catalog != null && (catalog.stationFloorTile != null || catalog.stellarTrooperFemale != null);
+            if (!modelsImported)
+            {
+                Debug.LogWarning("[TacSim Catalog Builder] Building standalone catalog player with graybox models (commercial 3D packs not imported in this checkout).");
+            }
+
+            // Validate TMP resources and shaders (warn-only on missing pack shaders in graybox checkouts)
+            if (modelsImported)
+                RequireCompleteClient(catalog);
+            else
+                LoadTextMeshPro();
+
+            StageEmbeddedFallbackPacks();
+            VerticalSliceSceneBuilder.BuildCatalogRunnerBootstrapScene();
+            OptimizePackTextureImportSettings();
+
+            string parentDir = Path.GetDirectoryName(outputFilePath);
+            if (!string.IsNullOrEmpty(parentDir))
+                Directory.CreateDirectory(parentDir);
+
+            var opts = new BuildPlayerOptions
+            {
+                scenes = new[] { VerticalSliceSceneBuilder.CatalogRunnerScenePath },
+                locationPathName = outputFilePath,
+                target = target,
+                options = BuildOptions.None,
+                extraScriptingDefines = new[] { "TACSIM_CATALOG_RUNNER" }
+            };
+
+            Debug.Log($"[TacSim Catalog Builder] Building {target} standalone catalog player -> {outputFilePath} (models={modelsImported})...");
+            _stagedDuringExecuteBuild = true;
+            BuildReport report;
+            try
+            {
+                report = BuildPipeline.BuildPlayer(opts);
+            }
+            finally
+            {
+                _stagedDuringExecuteBuild = false;
+            }
+
+            if (report != null)
+            {
+                Debug.Log($"[TacSim Catalog Builder] Build finished: result={report.summary.result} errors={report.summary.totalErrors} warnings={report.summary.totalWarnings}");
+                if (report.summary.result == BuildResult.Succeeded)
+                {
+                    StampStandaloneBuildInfo(target, outputFilePath);
+                    StampCatalogRunnerInfo(outputFilePath, modelsImported);
+                }
+            }
+            else
+            {
+                Debug.LogError("[TacSim Catalog Builder] BuildPipeline.BuildPlayer returned null BuildReport.");
+            }
+            return report;
+        }
+
+        private static void StampCatalogRunnerInfo(string outputFilePath, bool modelsImported)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(outputFilePath) ?? string.Empty;
+                string fullCommit = TryReadGitOutput("rev-parse HEAD");
+                string shortCommit = TryReadGitOutput("rev-parse --short=9 HEAD");
+                string builtAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+                string unityVer = typeof(Application).GetProperty("unityVersion")?.GetValue(null) as string ?? string.Empty;
+                string json = "{\n" +
+                    $"  \"commit\": \"{shortCommit}\",\n" +
+                    $"  \"full_commit\": \"{fullCommit}\",\n" +
+                    $"  \"unity_version\": \"{unityVer}\",\n" +
+                    $"  \"models_imported\": {(modelsImported ? "true" : "false")},\n" +
+                    $"  \"built_at_utc\": \"{builtAt}\"\n" +
+                    "}\n";
+                File.WriteAllText(Path.Combine(dir, "catalog_runner_info.json"), json);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[TacSim Catalog Builder] Could not stamp catalog_runner_info.json: {ex.Message}");
+            }
         }
 
         public static BuildReport ExecuteStandaloneBuild(BuildTarget target, string outputFilePath)

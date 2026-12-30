@@ -87,6 +87,7 @@ namespace UnityEditor
         public string locationPathName { get; set; }
         public BuildTarget target { get; set; }
         public BuildOptions options { get; set; }
+        public string[] extraScriptingDefines { get; set; }
     }
 
     public static class BuildPipeline
