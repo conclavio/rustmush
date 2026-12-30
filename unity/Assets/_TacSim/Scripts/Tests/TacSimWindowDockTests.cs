@@ -292,6 +292,21 @@ namespace TacSim.Tests
             Assert.IsTrue(Enter(stage), "the next one is for the log");
         });
 
+        [TestCase("LogField")]
+        [TestCase("LogSearchField")]
+        public void TheEnterThatSendsALineOrEndsASearchDoesNotOpenTheFieldAgain(string name) => With("main-log", (stage, _) =>
+        {
+            stage.PressNamed("LogSearch");
+            foreach (var one in stage.Hud.GetComponentsInChildren<InputField>()) one.DeactivateInputField();
+            var field = stage.Hud.GetComponentsInChildren<InputField>().Single(one => one.name == name);
+            field.ActivateInputField();
+            TakesTheKeyFirst(stage, field);
+            Assert.IsFalse(Enter(stage));
+            Assert.IsFalse(stage.Hud.IsTextInputFocused, "the next keys are for the walk");
+            stage.Hud.NoteWhoHasTheKeys();
+            Assert.IsTrue(Enter(stage), "the next one opens it");
+        });
+
         [TestCase("options-display")]
         [TestCase("bug-report")]
         [TestCase("main-palette")]

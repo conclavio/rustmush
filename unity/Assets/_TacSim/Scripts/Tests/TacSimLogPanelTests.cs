@@ -185,6 +185,25 @@ namespace TacSim.Tests
             Assert.AreEqual("Times: off", Says(stage, "LogTimes"));
         });
 
+        /// <summary>Esc gives the keys back to the game. The engine puts the text from before the search back then, and tells of it.</summary>
+        [Test]
+        public void EscInTheSearchKeepsItsWords_AndThePlaceOfTheReader() => With("main-log", stage =>
+        {
+            var hud = stage.Hud;
+            for (int i = 0; i < 60; i++) hud.AppendLogLine($"metal {i}");
+            stage.PressNamed("LogSearch");
+            stage.Type("Find in the log", "metal");
+            Part(stage, "CommsViewport").sizeDelta = new Vector2(420f, 139f);
+            hud.CommsLog.Page(-1);
+            Assert.IsFalse(hud.CommsLog.AtEnd);
+            var field = Part(stage, "LogSearchField").GetComponent<InputField>();
+            Escapes(field);
+            Assert.AreEqual(("metal", "metal"), (field.text, hud.CommsSearchQuery));
+            Assert.IsFalse(hud.CommsLog.AtEnd, "the hits did not move");
+            stage.PressNamed("LogSearchClear");
+            Assert.AreEqual((string.Empty, string.Empty), (field.text, hud.CommsSearchQuery));
+        });
+
         // ---- Older lines --------------------------------------------------------------------------------------
 
         private static JsonNode Older(bool more, params int[] seqs) => JsonNode.Parse(
@@ -360,10 +379,7 @@ namespace TacSim.Tests
             stage.PressNamed("LogMode_Say");
             var field = hud.ChatInputForTests;
             field.text = "half a sentence";
-            field.DeactivateInputField();
-            typeof(InputField).GetProperty("wasCanceled").SetValue(field, true);
-            field.text = string.Empty;
-            field.onEndEdit.Invoke(string.Empty);
+            Escapes(field);
             Assert.AreEqual((LogInputMode.Say, "half a sentence"), (hud.InputMode, field.text));
         });
 
@@ -381,6 +397,15 @@ namespace TacSim.Tests
             Enter(stage, "say wait for me");
             CollectionAssert.IsEmpty(sent);
             Assert.AreEqual("say wait for me", hud.ChatInputForTests.text);
+        /// <summary>What the engine does with Esc in a field that was empty when the player came.</summary>
+        private static void Escapes(InputField field)
+        {
+            field.DeactivateInputField();
+            typeof(InputField).GetProperty("wasCanceled").SetValue(field, true);
+            field.text = string.Empty;
+            field.onEndEdit.Invoke(string.Empty);
+        }
+
             Assert.IsFalse(Part(stage, "LogEnter").GetComponent<Button>().interactable);
             Assert.IsFalse(Part(stage, "LogOlder").GetComponent<Button>().interactable);
 

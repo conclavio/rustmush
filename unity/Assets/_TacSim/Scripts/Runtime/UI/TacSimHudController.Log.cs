@@ -100,7 +100,9 @@ namespace TacSim.UI
             _log.OnClear += () =>
             {
                 _searchWords = string.Empty;
-                _commsSearchInput.text = string.Empty;
+                // After Esc the field tells nothing of a new text until it has the keys again.
+                _commsSearchInput.SetTextWithoutNotify(string.Empty);
+                SetCommsSearchQuery(string.Empty);
                 _commsSearchInput.ActivateInputField();
             };
             _log.OnMode += PressInputMode;
@@ -112,12 +114,14 @@ namespace TacSim.UI
 
             _commsSearchInput.onValueChanged.AddListener(typed =>
             {
-                if (!_commsSearchInput.wasCanceled || _commsSearchInput.isFocused) _searchWords = typed;
+                // On Esc the engine puts the old words back. Each new search goes to the newest line, and the player would lose their place.
+                if (_commsSearchInput.wasCanceled && !_commsSearchInput.isFocused) return;
+                _searchWords = typed;
                 SetCommsSearchQuery(typed);
             });
             _commsSearchInput.onEndEdit.AddListener(_ =>
             {
-                if (_commsSearchInput.wasCanceled) _commsSearchInput.text = _searchWords;
+                if (_commsSearchInput.wasCanceled) _commsSearchInput.SetTextWithoutNotify(_searchWords);
             });
             _chatInput.onSubmit.AddListener(_ => SubmitChatInput());
             _chatInput.onValueChanged.AddListener(HandleChatInputValueChanged);
@@ -367,7 +371,8 @@ namespace TacSim.UI
                 return true;
             }
 
-            if (enterKeyDown && !_windowFieldHadKeys)
+            // The Enter that sent a line, or ended a search, does not open the field again: the next keys are for the walk.
+            if (enterKeyDown && !_windowFieldHadKeys && !_logHadKeys)
             {
                 FocusChatInput();
                 return true;
