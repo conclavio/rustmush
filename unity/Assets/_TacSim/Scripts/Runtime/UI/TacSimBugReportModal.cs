@@ -131,7 +131,7 @@ namespace TacSim.UI
 
         public void BuildModal(Transform parent, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
 
             _modalRoot = CreatePanel(
                 parent,
@@ -704,15 +704,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var txt = go.GetComponent<Text>();
-            txt.font = _font;
-            txt.text = content;
-            txt.fontSize = size;
-            txt.fontStyle = style;
-            txt.alignment = align;
-            txt.color = color;
+            var txt = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             txt.supportRichText = true;
             txt.raycastTarget = false;
             return txt;
