@@ -708,36 +708,11 @@ namespace TacSim.World
                     continue;
                 }
 
-                // Shared horizontal wall (Y constant)
-                bool matchedWall = false;
-                if (Mathf.Abs(rA.MaxY - rB.MinY) < 0.25f || Mathf.Abs(rB.MaxY - rA.MinY) < 0.25f)
-                {
-                    float yShared = Mathf.Abs(rA.MaxY - rB.MinY) < 0.25f ? rA.MaxY : rA.MinY;
-                    float xOverlapMin = Mathf.Max(rA.MinX, rB.MinX);
-                    float xOverlapMax = Mathf.Min(rA.MaxX, rB.MaxX);
-                    if (xOverlapMax - xOverlapMin >= 2.2f)
-                    {
-                        horizontalDoors.Add((rA.FloorIndex, yShared, (xOverlapMin + xOverlapMax) * 0.5f, ex));
-                        matchedWall = true;
-                    }
-                }
-                // Shared vertical wall (X constant)
-                else if (Mathf.Abs(rA.MaxX - rB.MinX) < 0.25f || Mathf.Abs(rB.MaxX - rA.MinX) < 0.25f)
-                {
-                    float xShared = Mathf.Abs(rA.MaxX - rB.MinX) < 0.25f ? rA.MaxX : rA.MinX;
-                    float yOverlapMin = Mathf.Max(rA.MinY, rB.MinY);
-                    float yOverlapMax = Mathf.Min(rA.MaxY, rB.MaxY);
-                    if (yOverlapMax - yOverlapMin >= 2.2f)
-                    {
-                        verticalDoors.Add((rA.FloorIndex, xShared, (yOverlapMin + yOverlapMax) * 0.5f, ex));
-                        matchedWall = true;
-                    }
-                }
-
-                if (!matchedWall && !ex.Locked)
-                {
+                // The map of the deck goes by the same rule.
+                if (AtlasFloorPlan.SharedWall(rA, rB, out bool alongX, out float wall, out float from, out float to))
+                    (alongX ? horizontalDoors : verticalDoors).Add((rA.FloorIndex, wall, (from + to) * 0.5f, ex));
+                else if (!ex.Locked)
                     nonAdjacentExits.Add(ex);
-                }
             }
 
             _builtHorizontalDoors.AddRange(horizontalDoors);
