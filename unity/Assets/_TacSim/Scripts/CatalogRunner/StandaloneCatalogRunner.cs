@@ -35,11 +35,27 @@ namespace TacSim.Catalog
         public VolumeProfile PostProcessProfile;
 
         private int _failed;
+        private string _thrown;
+        private bool _listeningLogs;
 
         private void Start()
         {
             DontDestroyOnLoad(gameObject);
             StartCoroutine(Guarded(RunAll()));
+        }
+
+        private void OnLogMessage(string message, string trace, LogType type)
+        {
+            if (type == LogType.Exception) _thrown ??= message;
+        }
+
+        private void UnsubscribeActiveLogHandler()
+        {
+            if (_listeningLogs)
+            {
+                Application.logMessageReceived -= OnLogMessage;
+                _listeningLogs = false;
+            }
         }
 
         private IEnumerator Guarded(IEnumerator run)
@@ -61,6 +77,7 @@ namespace TacSim.Catalog
                 yield return run.Current;
             }
 
+            UnsubscribeActiveLogHandler();
             PlayerPrefs.InMemory = null;
             TacSim.Time.EndPicture();
             AudioListener.volume = 1f;
@@ -193,9 +210,10 @@ namespace TacSim.Catalog
                 ("unityVersion", JsonNode.FromString(unityVersion))));
 
             var rows = JsonNode.NewArray();
-            string thrown = null;
-            void Heard(string message, string trace, LogType type) { if (type == LogType.Exception) thrown ??= message; }
-            Application.logMessageReceived += Heard;
+            _thrown = null;
+            UnsubscribeActiveLogHandler();
+            Application.logMessageReceived += OnLogMessage;
+            _listeningLogs = true;
 
             // Ensure initial resolution matches first requested size
             if (sizes.Length > 0 && (Screen.width != sizes[0].width || Screen.height != sizes[0].height))
@@ -213,7 +231,7 @@ namespace TacSim.Catalog
                     break;
                 }
 
-                thrown = null;
+                _thrown = null;
                 var prevScene = SceneManager.GetActiveScene();
                 var nextScene = SceneManager.CreateScene($"Screen {picture.Id}");
                 SceneManager.SetActiveScene(nextScene);
@@ -247,6 +265,9 @@ namespace TacSim.Catalog
                     break;
                 }
 
+                // Preserve any setup-time exception before clearing per-size exception state
+                why ??= _thrown;
+
                 foreach (var size in sizes)
                 {
                     if (IsCancelled(cancelFile))
@@ -255,6 +276,7 @@ namespace TacSim.Catalog
                         break;
                     }
 
+                    _thrown = null;
                     completedIndex++;
                     string file = $"{picture.Id}@{size.width}x{size.height}.png";
                     string stateFile = exportStudioState ? $"{picture.Id}@{size.width}x{size.height}.state.json" : null;
@@ -281,7 +303,7 @@ namespace TacSim.Catalog
                         });
                         yield return null;
                         yield return new WaitForEndOfFrame();
-                        bad ??= Try(() => WriteFramePng(Path.Combine(folder, file), size)) ?? thrown;
+                        bad ??= Try(() => WriteFramePng(Path.Combine(folder, file), size)) ?? _thrown;
 
                         if (bad == null && stateFile != null)
                         {
@@ -327,7 +349,7 @@ namespace TacSim.Catalog
                 if (cancelled) break;
             }
 
-            Application.logMessageReceived -= Heard;
+            UnsubscribeActiveLogHandler();
             File.WriteAllText(Path.Combine(folder, "index.json"), RecordedPortServer.Object(
                 ("client", JsonNode.FromString("unity")),
                 ("runner", JsonNode.FromString("standalone")),
@@ -366,9 +388,16 @@ namespace TacSim.Catalog
                     $"player window rendered at {Screen.width}x{Screen.height}, not {size.width}x{size.height} " +
                     "(requested resolution exceeds this display; pick a size <= display resolution or use Unity Editor runner)");
             var texture = new Texture2D(size.width, size.height, TextureFormat.RGB24, false);
-            texture.ReadPixels(new Rect(0f, 0f, size.width, size.height), 0, 0, false);
-            byte[] png = ImageConversion.EncodeToPNG(texture);
-            Object.DestroyImmediate(texture);
+            byte[] png;
+            try
+            {
+                texture.ReadPixels(new Rect(0f, 0f, size.width, size.height), 0, 0, false);
+                png = ImageConversion.EncodeToPNG(texture);
+            }
+            finally
+            {
+                Object.DestroyImmediate(texture);
+            }
             File.WriteAllBytes(path, png);
         }
     }

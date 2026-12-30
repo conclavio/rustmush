@@ -311,10 +311,17 @@ pub struct PortFeedStore {
 
 impl PortFeedStore {
     /// Read-only snapshot of every held port-feed section and deduplicated answer headers,
-    /// matching TacSim Shot Studio's `tacsim.panels.portFeeds` / `portFeedAnswers` schema.
+    /// sanitized in a single pass against a shared byte budget to match TacSim Shot Studio's
+    /// `tacsim.panels.portFeeds` / `portFeedAnswers` schema without double-cloning.
     #[must_use]
-    pub(crate) fn snapshot(&self) -> (Vec<Value>, Map<String, Value>) {
+    pub(crate) fn snapshot_sanitized(
+        &self,
+        max_depth: usize,
+        budget: &mut usize,
+    ) -> (Vec<Value>, Map<String, Value>) {
         use std::collections::{HashMap as StdHashMap, HashSet as StdHashSet};
+
+        use super::app::snapshot::{is_sensitive_key, sanitize_json_budgeted};
 
         let mut sections_by_feed: StdHashMap<&'static str, StdHashSet<&'static str>> =
             StdHashMap::new();
@@ -363,8 +370,18 @@ impl PortFeedStore {
                             let skip = sections_by_feed.get(slot.feed);
                             let mut hdr = Map::new();
                             for (hk, hv) in obj {
+                                if is_sensitive_key(hk) {
+                                    continue;
+                                }
                                 if !skip.is_some_and(|set| set.contains(hk.as_str())) {
-                                    hdr.insert(hk.clone(), hv.clone());
+                                    hdr.insert(
+                                        hk.clone(),
+                                        sanitize_json_budgeted(
+                                            hv,
+                                            max_depth.saturating_sub(1),
+                                            budget,
+                                        ),
+                                    );
                                 }
                             }
                             answers.insert(k.clone(), Value::Object(hdr));
@@ -372,7 +389,13 @@ impl PortFeedStore {
                         frame_keys.insert(ptr, k.clone());
                         k
                     };
-                    ("Data", sec.old, msg, Some(sec.data().clone()), Some(key))
+                    (
+                        "Data",
+                        sec.old,
+                        msg,
+                        Some(sanitize_json_budgeted(sec.data(), max_depth, budget)),
+                        Some(key),
+                    )
                 }
             };
 
@@ -380,7 +403,10 @@ impl PortFeedStore {
             row.insert("feed".to_owned(), json!(slot.feed));
             row.insert("section".to_owned(), json!(slot.section));
             if !slot.params.is_empty() {
-                row.insert("params".to_owned(), Value::Object(slot.params.clone()));
+                row.insert(
+                    "params".to_owned(),
+                    sanitize_json_budgeted(&Value::Object(slot.params.clone()), 3, budget),
+                );
             }
             row.insert("shown".to_owned(), json!(shown_count));
             row.insert("state".to_owned(), json!(state_str));
