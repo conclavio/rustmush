@@ -547,10 +547,16 @@ namespace TacSim.Core
             Hud.OnEscapePressedWithNoModal += () =>
             {
                 if (_footWalk.Active)
+                {
                     StopFootWalk();
-                else if (ActiveStage == TacSimActiveStage.StationWalk || ActiveStage == TacSimActiveStage.ShipInteriorWalk)
-                    Player?.ClearSelectedTarget();
+                    return true;
+                }
+                bool onFoot = ActiveStage == TacSimActiveStage.StationWalk || ActiveStage == TacSimActiveStage.ShipInteriorWalk;
+                if (!onFoot || Player == null || Player.SelectedTarget == null) return false;
+                Player.ClearSelectedTarget();
+                return true;
             };
+            Hud.OnLeaveRequested += LeaveGame;
             if (Hud.ReplayHud != null)
             {
                 Hud.ReplayHud.OnCloseRequested += CloseActiveReplayOrObserver;
@@ -1020,6 +1026,8 @@ namespace TacSim.Core
                         case "ui:journal": Hud.QuestJournal?.SetOpen(true); break;
                         case "ui:scene_intel": Hud.SceneIntelModal?.SetOpen(true); break;
                         case "ui:keybinds": Hud.KeybindHelp?.SetOpen(true); break;
+                        case "ui:menu": Hud.PanelBar?.Menu.SetOpen(true); break;
+                        case "ui:minds": Hud.OpenMinds(); break;
                         case "ui:options": Hud.DisplayOptions?.SetOpen(true); break;
                         case "ui:toggle_cinematic_hud": Hud.DisplayOptions?.ToggleCinematicHudMode(); break;
                         case "ui:cycle_cam": HandleCycleOrbitalCamera(); break;
@@ -3410,6 +3418,7 @@ namespace TacSim.Core
 
         private void HandleFatalSessionEnded(string reason)
         {
+            if (EndOfLeaving()) return;
             ResetSessionState();
             string safeReason = MushProtocol.EscapeUnityRichText(MushAuthClient.RedactSensitiveTokens(reason));
             string display = string.IsNullOrWhiteSpace(safeReason)

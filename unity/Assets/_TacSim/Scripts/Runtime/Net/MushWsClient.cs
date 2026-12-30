@@ -36,7 +36,7 @@ namespace TacSim.Net
     /// Implements ClientCommand::Caps handshake, exponential-backoff auto-reconnect with
     /// ?resume=&lt;last_seq&gt;, 4401/4429 close-code handling, ViewEnvelope cursor checks, and Composing.
     /// </summary>
-    public sealed class MushWsClient : IDisposable
+    public sealed partial class MushWsClient : IDisposable
     {
         public const int CloseCodeBadSession = 4401;
         public const int CloseCodeTokenCooloff = 4429;
@@ -79,6 +79,7 @@ namespace TacSim.Net
                 (ask, feed, queryParams) => _portFeedAsks[SendPanelSubscribe(feed, queryParams)] = ask,
                 nowMs);
             Offers = new PanelOffers(PortFeeds);
+            _nowMs = nowMs;
             LatestInstance = this;
             OnInstanceCreated?.Invoke(this);
         }
@@ -482,6 +483,7 @@ namespace TacSim.Net
         public void Disconnect()
         {
             _hasAttemptedConnect = true;
+            _leaveUntilMs = -1.0;
             Interlocked.Increment(ref _sessionEpoch);
             _intentionalDisconnect = true;
             _activeAuth = null;
@@ -693,6 +695,7 @@ namespace TacSim.Net
                     HandleSocketDroppedOnMainThread(drop.code, drop.message);
             }
 
+            if (IsLeaving && _nowMs() >= _leaveUntilMs) EndLeaving(string.Empty);
             if (_intentionalDisconnect)
             {
                 ClearInboundQueues();
@@ -731,6 +734,7 @@ namespace TacSim.Net
         private void HandleSocketDroppedOnMainThread(int? closeCode, string detail)
         {
             if (_intentionalDisconnect) return;
+            if (IsLeaving) { EndLeaving(string.Empty); return; }
 
             string safeDetail = MushAuthClient.RedactSensitiveTokens(detail);
             var disp = ClassifyCloseCode(closeCode);
@@ -1026,6 +1030,7 @@ namespace TacSim.Net
 
                 case "disconnect":
                     string reason = MushProtocol.FlattenRichText(d["reason"]);
+                    if (IsLeaving) { EndLeaving(reason); break; }
                     _intentionalDisconnect = true;
                     _isConnected = false;
                     _activeAuth = null;

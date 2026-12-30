@@ -15,6 +15,8 @@ namespace TacSim.Tests
     {
         private static Action<ScreenStage>[] Ways(params Action<ScreenStage>[] ways) => ways;
         private static Action<ScreenStage> Press(string label) => stage => stage.Press(label);
+        /// <summary>A word of the panel bar or a row of the menu, by its name in the scene.</summary>
+        private static Action<ScreenStage> Named(string button) => stage => stage.PressNamed(button);
 
         // ---- The parts around the windows -------------------------------------------------------------------
 
@@ -62,7 +64,7 @@ namespace TacSim.Tests
                 Id = "main-palette-search", At = "palette", Words = "+market",
                 Go = Ways(Press("CTRL+K"), stage => stage.Type("Type room, port", "market")),
             },
-            new ScreenPicture { Id = "main-key-help", At = "keys", Words = "CONTROLS, KEYBINDS & CUSTOM MACROS", Go = Ways(Press("[?]")) },
+            new ScreenPicture { Id = "main-key-help", At = "keys", Words = "CONTROLS, KEYBINDS & CUSTOM MACROS", Go = Ways(Named("Nav_Help")) },
             new ScreenPicture
             {
                 Id = "main-toasts", At = "StationWalk", Words = "IC MAIL: 3 UNREAD", Settle = 10,
@@ -76,14 +78,20 @@ namespace TacSim.Tests
                 Go = Ways(stage => stage.Tell("disconnect", JsonNode.Parse(@"{""reason"":[{""text"":""Somebody signed in with this character elsewhere.""}]}"))),
             },
             new ScreenPicture { Id = "main-3d-station", At = "StationWalk", Words = "[F9] RESTORE HUD", Go = Ways(stage => stage.Hud.DisplayOptions.ToggleCinematicHudMode()) },
-            new ScreenPicture { Id = "bug-report", At = "report", Words = "WHAT HAPPENED?", Go = Ways(Press("[F12] BUG")) },
-            new ScreenPicture { Id = "options-display", At = "options Display", Words = "WINDOW / SCREEN RESOLUTION", Go = Ways(Press("OPTIONS")) },
-            new ScreenPicture { Id = "options-audio", At = "options Audio", Words = "MASTER VOLUME", Go = Ways(Press("OPTIONS"), Press("AUDIO MIXER")) },
-            new ScreenPicture { Id = "options-camera", At = "options CameraAndHud", Words = "CAMERA ORBIT SENSITIVITY", Go = Ways(Press("OPTIONS"), Press("CAMERA & HUD")) },
-            new ScreenPicture { Id = "directory-decks", At = "directory DeckDirectory", Words = "Dockmaster's Office", Go = Ways(Press("[N] NAV")) },
-            new ScreenPicture { Id = "directory-people", At = "directory RoomPresence", Words = "LIVE ROOM PRESENCE", Go = Ways(Press("[N] NAV"), Press("ROOM CAST")) },
-            new ScreenPicture { Id = "directory-operations", At = "directory ActiveOps", Words = "ACTIVE WAYFINDER TRAIL", Go = Ways(Press("[N] NAV"), Press("ACTIVE OPS")) },
-            new ScreenPicture { Id = "quests-log", At = "quests", Words = "GUIDED CORRIDOR TOUR", Go = Ways(Press("[J]")) },
+            new ScreenPicture { Id = "esc-menu", At = "menu", Words = "The menu pauses nothing.", Go = Ways(Named("Nav_Menu")) },
+            new ScreenPicture
+            {
+                Id = "esc-menu-fight", Room = "simulator", At = "menu", Words = "Your unit goes to its mind; BOARD takes it back.",
+                Go = Ways(Seat, Named("Nav_Menu"), Named("Menu_Quit")),
+            },
+            new ScreenPicture { Id = "bug-report", At = "report", Words = "WHAT HAPPENED?", Go = Ways(Named("Nav_Bug")) },
+            new ScreenPicture { Id = "options-display", At = "options Display", Words = "WINDOW / SCREEN RESOLUTION", Go = Ways(Named("Nav_Menu"), Named("Menu_Options")) },
+            new ScreenPicture { Id = "options-audio", At = "options Audio", Words = "MASTER VOLUME", Go = Ways(Named("Nav_Menu"), Named("Menu_Options"), Press("AUDIO MIXER")) },
+            new ScreenPicture { Id = "options-camera", At = "options CameraAndHud", Words = "CAMERA ORBIT SENSITIVITY", Go = Ways(Named("Nav_Menu"), Named("Menu_Options"), Press("CAMERA & HUD")) },
+            new ScreenPicture { Id = "directory-decks", At = "directory DeckDirectory", Words = "Dockmaster's Office", Go = Ways(Named("Nav_Nav")) },
+            new ScreenPicture { Id = "directory-people", At = "directory RoomPresence", Words = "LIVE ROOM PRESENCE", Go = Ways(Named("Nav_Nav"), Press("ROOM CAST")) },
+            new ScreenPicture { Id = "directory-operations", At = "directory ActiveOps", Words = "ACTIVE WAYFINDER TRAIL", Go = Ways(Named("Nav_Nav"), Press("ACTIVE OPS")) },
+            new ScreenPicture { Id = "quests-log", At = "quests", Words = "GUIDED CORRIDOR TOUR", Go = Ways(Named("Nav_Journal")) },
             new ScreenPicture { Id = "quests-offer", At = "quest", Words = "REQUIREMENTS", Go = Ways(Press("[!] Yusra")) },
             new ScreenPicture { Id = "quests-tracker-works", At = "StationWalk", Words = "Ready to hand in: A Return Load for Ceres (Ilse Oduya-Brandt)", Before = OrderAtTheWorks, Go = Ways(Press("▸")) },
         };
@@ -124,7 +132,7 @@ namespace TacSim.Tests
         // ---- The sheet, the mail, the charts and the minds --------------------------------------------------
 
         private static ScreenPicture Sheet(string id, string tab, string at, string words) =>
-            new ScreenPicture { Id = id, At = $"sheet {at}", Words = words, Go = tab == null ? Ways(Press("[C] SHEET")) : Ways(Press("[C] SHEET"), Press(tab)) };
+            new ScreenPicture { Id = id, At = $"sheet {at}", Words = words, Go = tab == null ? Ways(Named("Nav_Sheet")) : Ways(Named("Nav_Sheet"), Press(tab)) };
 
         private static readonly ScreenPicture[] Screens =
         {
@@ -133,18 +141,18 @@ namespace TacSim.Tests
             Sheet("sheet-space-fit", "SPACE TACTICAL FIT", "SpaceFit", "HELD LOCK / TARGET"),
             Sheet("sheet-ground", "GROUND & ARENA RIGS", "GroundArena", "OOC SIMULATOR COMBAT RIG"),
             Sheet("unit-sections", "SHEET & CHASSIS", "RulesetAndUnit", "SECTIONS & FACETS"),
-            new ScreenPicture { Id = "avatar-hair", At = "sheet Pilot", Words = "HAIRSTYLE", Go = Ways(Press("[C] SHEET")) },
-            new ScreenPicture { Id = "mail-inbox", At = "squad Mail", Words = "FOLDER: INBOX (3)", Go = Ways(Press("MAIL("), Press("MAIL")) },
-            new ScreenPicture { Id = "mail-sent", At = "squad Mail", Words = "FOLDER: SENT", Go = Ways(Press("MAIL("), Press("MAIL"), Press("SENT")) },
+            new ScreenPicture { Id = "avatar-hair", At = "sheet Pilot", Words = "HAIRSTYLE", Go = Ways(Named("Nav_Sheet")) },
+            new ScreenPicture { Id = "mail-inbox", At = "squad Mail", Words = "FOLDER: INBOX (3)", Go = Ways(Named("Nav_Social"), Press("MAIL")) },
+            new ScreenPicture { Id = "mail-sent", At = "squad Mail", Words = "FOLDER: SENT", Go = Ways(Named("Nav_Social"), Press("MAIL"), Press("SENT")) },
             new ScreenPicture
             {
                 Id = "mail-compose", At = "squad Mail", Words = "The berth is paid until Friday.",
-                Go = Ways(Press("MAIL("), Press("MAIL"), stage => { stage.Type("Recipient pilot", "Bob"); stage.Type("Subject", "Your berth"); stage.Type("Message body", "The berth is paid until Friday."); }),
+                Go = Ways(Named("Nav_Social"), Press("MAIL"), stage => { stage.Type("Recipient pilot", "Bob"); stage.Type("Subject", "Your berth"); stage.Type("Message body", "The berth is paid until Friday."); }),
             },
-            new ScreenPicture { Id = "channels-list", At = "squad Channels", Words = "Mind the patrol at Kirkwood.", Go = Ways(Press("MAIL("), Press("CHANNELS")) },
-            new ScreenPicture { Id = "who-list", At = "squad OnlineWho", Words = "Away until the evening", Go = Ways(Press("MAIL(")) },
-            new ScreenPicture { Id = "chart-sky", At = "chart", Words = "CORRIDOR DESTINATIONS", Go = Ways(Press("[M] MAP")) },
-            new ScreenPicture { Id = "quarry-ground", At = "ground", Words = "PROSPECTING SITES", Go = Ways(Press("[M] MAP"), Press("GROUND [G]")) },
+            new ScreenPicture { Id = "channels-list", At = "squad Channels", Words = "Mind the patrol at Kirkwood.", Go = Ways(Named("Nav_Social"), Press("CHANNELS")) },
+            new ScreenPicture { Id = "who-list", At = "squad OnlineWho", Words = "Away until the evening", Go = Ways(Named("Nav_Social")) },
+            new ScreenPicture { Id = "chart-sky", At = "chart", Words = "CORRIDOR DESTINATIONS", Go = Ways(Named("Nav_Map")) },
+            new ScreenPicture { Id = "quarry-ground", At = "ground", Words = "PROSPECTING SITES", Go = Ways(Named("Nav_Map"), Press("GROUND [G]")) },
             new ScreenPicture
             {
                 Id = "quarry-claims", At = "ground", Words = "The Registry at Ahuna Flank",
@@ -160,11 +168,11 @@ namespace TacSim.Tests
                     }
                     stage.Server.Frames["port.operations site"] = one;
                 },
-                Go = Ways(Press("[M] MAP"), Press("GROUND [G]"), stage => stage.Hud.GroundChart.SelectSite("ahuna", string.Empty), Press("CLAIMS")),
+                Go = Ways(Named("Nav_Map"), Press("GROUND [G]"), stage => stage.Hud.GroundChart.SelectSite("ahuna", string.Empty), Press("CLAIMS")),
             },
             new ScreenPicture { Id = "quarry-site", Room = "underWay", At = "PlanetarySurface", Words = "HOPPER:", Go = Ways(OnTheGround) },
-            new ScreenPicture { Id = "mind-market", At = "minds Market", Words = "Drift Kestrel", Go = Ways(Press("[F10]")) },
-            new ScreenPicture { Id = "mind-buy", At = "minds Market", Words = "CONFIRM PAY", Go = Ways(Press("[F10]"), Press("Pay Quote")) },
+            new ScreenPicture { Id = "mind-market", At = "minds Market", Words = "Drift Kestrel", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds")) },
+            new ScreenPicture { Id = "mind-buy", At = "minds Market", Words = "CONFIRM PAY", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds"), Press("Pay Quote")) },
             new ScreenPicture
             {
                 Id = "mind-market-closed", At = "minds Market", Words = "The mind market is not open here.",
@@ -173,11 +181,11 @@ namespace TacSim.Tests
                     stage.Server.Frames["mind.market"] = ScreenStage.Fixture("market/closed_market.json");
                     stage.Server.Frames["mind.holdings"] = ScreenStage.Fixture("market/closed_holdings.json");
                 },
-                Go = Ways(Press("[F10]")),
+                Go = Ways(Named("Nav_Menu"), Named("Menu_Minds")),
             },
-            new ScreenPicture { Id = "mind-workshop", At = "minds Workshop", Words = "ore runner", Go = Ways(Press("[F10]"), Press("RHAI WORKSHOP")) },
-            new ScreenPicture { Id = "mind-workshop-draft", At = "minds Workshop", Words = "Holds the line and falls back", Go = Ways(Press("[F10]"), Press("RHAI WORKSHOP"), Press("night watch")) },
-            new ScreenPicture { Id = "mind-trace", At = "minds LiveTrace", Words = "Enter a unit or ship #", Go = Ways(Press("[F10]"), Press("LIVE MIND TRACE")) },
+            new ScreenPicture { Id = "mind-workshop", At = "minds Workshop", Words = "ore runner", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds"), Press("RHAI WORKSHOP")) },
+            new ScreenPicture { Id = "mind-workshop-draft", At = "minds Workshop", Words = "Holds the line and falls back", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds"), Press("RHAI WORKSHOP"), Press("night watch")) },
+            new ScreenPicture { Id = "mind-trace", At = "minds LiveTrace", Words = "Enter a unit or ship #", Go = Ways(Named("Nav_Menu"), Named("Menu_Minds"), Press("LIVE MIND TRACE")) },
         };
 
         private static void OnTheGround(ScreenStage stage) => stage.Push("site.map", ScreenStage.Fixture("site/site_map.json"));
@@ -283,11 +291,11 @@ namespace TacSim.Tests
             }, "Her passage stopped:", "The passage of the Passenger Moth"),
             Draft("sailing-draft", "port_plan.json", "Trade run"),
             Draft("sailing-draft-refused", "port_plan_refused.json", "Trade run"),
-            new ScreenPicture { Id = "cargo-hold", At = "hold", Words = "CARGO HOLD & INVENTORY MANIFEST", Go = Ways(Press("[I] CARGO")) },
-            new ScreenPicture { Id = "cargo-locker", At = "hold", Words = "PORT LOCKER NOT OPEN", Go = Ways(Press("[I] CARGO"), Press("PORT LOCKER")) },
-            new ScreenPicture { Id = "cargo-hold-full", At = "hold", Words = "Sells here: 70.00cr/t", Before = FullHold, Go = Ways(Press("[I] CARGO")) },
-            new ScreenPicture { Id = "cargo-charter", At = "hold", Words = FullHoldFeed.StaysAboard, Before = FullHold, Go = Ways(Press("[I] CARGO"), Press("PORT LOCKER")) },
-            new ScreenPicture { Id = "coop-charter", At = "sheet ShipCargo", Words = "BUY HER OUT", Go = Ways(Press("[C] SHEET"), Press("SHIP & CARGO")) },
+            new ScreenPicture { Id = "cargo-hold", At = "hold", Words = "CARGO HOLD & INVENTORY MANIFEST", Go = Ways(Named("Nav_Cargo")) },
+            new ScreenPicture { Id = "cargo-locker", At = "hold", Words = "PORT LOCKER NOT OPEN", Go = Ways(Named("Nav_Cargo"), Press("PORT LOCKER")) },
+            new ScreenPicture { Id = "cargo-hold-full", At = "hold", Words = "Sells here: 70.00cr/t", Before = FullHold, Go = Ways(Named("Nav_Cargo")) },
+            new ScreenPicture { Id = "cargo-charter", At = "hold", Words = FullHoldFeed.StaysAboard, Before = FullHold, Go = Ways(Named("Nav_Cargo"), Press("PORT LOCKER")) },
+            new ScreenPicture { Id = "coop-charter", At = "sheet ShipCargo", Words = "BUY HER OUT", Go = Ways(Named("Nav_Sheet"), Press("SHIP & CARGO")) },
             Trade("coop-treasury", "History", "MONEY SET ASIDE", null, null, "24W HISTORY", "Treasury"),
             Trade("coop-vaults", "History", "VAULTS", null, Take("port.finance", "port_finance_lost_ship.json", "vaults", "lots"), "24W HISTORY", "Assets", "Vaults"),
             Trade("coop-assets", "History", "sextant (#835)", null, Take("port.finance", "port_finance_assets.json", "assets"), "24W HISTORY", "Assets"),
@@ -323,7 +331,7 @@ namespace TacSim.Tests
         private static ScreenPicture Squad(string id, string tab, SocialModalTab at, string words, string top = null, Action<ScreenStage> before = null, params string[] presses) => new ScreenPicture
         {
             Id = id, At = $"squad {at}", Words = words, Top = top, Before = before,
-            Go = new[] { "MAIL(", tab }.Concat(presses).Select(label => Press(label)).ToArray(),
+            Go = new[] { tab }.Concat(presses).Select(label => Press(label)).Prepend(Named("Nav_Social")).ToArray(),
         };
 
         private static readonly ScreenPicture[] Desks =

@@ -95,7 +95,7 @@ namespace TacSim.UI
                 "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> World Affairs, Scenes & Intel\n" +
                 "<b>[+ / / / @ / Enter]</b> Focus Command Bar   <b>[F12]</b> Report Bug (+Screenshot)   <b>[? / F1]</b> Keys\n" +
                 "<b>[Shift+F8]</b> Content Studio   <b>[F9]</b> Cinematic HUD   <b>[F10]</b> Minds   <b>[F11]</b> Fullscreen\n" +
-                "<b>[Esc]</b> Close Window   <b>[Tab]</b> Next Field at Login   <b>[Ctrl+M]</b> Mute";
+                "<b>[Esc]</b> Close Window, Then Menu   <b>[Tab]</b> Next Field at Login   <b>[Ctrl+M]</b> Mute";
             BuildKeybindCard(
                 grid.transform,
                 "MMORPG INTERFACE & WINDOWS",

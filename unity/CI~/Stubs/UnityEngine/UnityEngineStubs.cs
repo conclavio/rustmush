@@ -1369,6 +1369,13 @@ namespace UnityEngine
     {
         public RenderMode renderMode { get; set; }
         public int sortingOrder { get; set; }
+        private bool _overrideSorting;
+        /// <summary>Whether a canvas in another one has an order of its own. The engine does not take it while the object is off.</summary>
+        public bool overrideSorting
+        {
+            get => _overrideSorting;
+            set { if (gameObject.activeInHierarchy) _overrideSorting = value; }
+        }
         public Camera worldCamera { get; set; }
         public static void ForceUpdateCanvases() { }
     }

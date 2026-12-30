@@ -296,7 +296,7 @@ namespace TacSim.Tests
                     room.Named("RoomQuestActionBanner").gameObject.SetActive(offer);
                     room.Arrange(screen, false);
                     var place = room.Place(way, screen);
-                    Assert.AreEqual(offer ? 110f : 70f, screen.y - place.yMax, 0.01f);
+                    Assert.AreEqual(offer ? 154f : 114f, screen.y - place.yMax, 0.01f);
                     foreach (string name in new[] { "RoomQuestActionBanner", "ActiveRpSceneBanner", "TargetUnitFrame", "PlayerUnitFrame", "TopRightClockPill", "TopStrip" })
                         if (Seen(room.Named(name))) Assert.IsFalse(place.Overlaps(room.Place(room.Named(name), screen)), $"{name} at {screen.x}");
                 }
