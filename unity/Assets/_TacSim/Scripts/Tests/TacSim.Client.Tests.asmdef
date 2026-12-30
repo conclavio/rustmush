@@ -4,6 +4,7 @@
   "references": [
     "TacSim.Client",
     "TacSim.Client.Editor",
+    "TacSim.CatalogRunner",
     "UnityEngine.UI",
     "Unity.TextMeshPro",
     "UnityEngine.TestRunner",

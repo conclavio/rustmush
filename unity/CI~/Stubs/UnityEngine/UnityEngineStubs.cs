@@ -473,9 +473,11 @@ namespace UnityEngine
         public static string persistentDataPath => string.Empty;
         public static string version => "0.1.0";
         public static int targetFrameRate { get; set; }
+        public static bool runInBackground { get; set; }
         public static event Action<string, string, LogType> logMessageReceived { add { } remove { } }
         public static void OpenURL(string url) { }
         public static void Quit() { }
+        public static void Quit(int exitCode) { }
     }
 
     public class WaitForEndOfFrame { }

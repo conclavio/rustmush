@@ -1,0 +1,402 @@
+using System.Diagnostics;
+using System.Text;
+using Microsoft.Win32;
+
+namespace TacSimShot.Catalog;
+
+public sealed record WorkspaceBuildStatus(
+    bool AssetsImported,
+    string AssetsSummary,
+    string? ServerExePath,
+    DateTime? ServerBuiltUtc,
+    string? UnityClientExePath,
+    DateTime? UnityClientBuiltUtc,
+    string? CatalogPlayerExePath,
+    StandalonePlayerBuildInfo? CatalogPlayerInfo);
+
+public sealed record WorkspaceBuildPlan(
+    string RepoRoot,
+    bool ImportUnityAssets = false,
+    string? AssetVaultPath = null,
+    bool BuildRustServer = true,
+    bool ReleaseServer = true,
+    bool BuildUnityClient = true,
+    bool BuildCatalogPlayer = true,
+    string? CustomCatalogPlayerPath = null,
+    bool AllowGraybox = false);
+
+/// <summary>
+/// Worktree build &amp; asset-import utilities for TacSim Shot Studio:
+/// 1. Imports commercial Unity 3D packs (models, textures, URP shaders) into the active worktree
+///    via <c>TacSim.Editor.AssetPackImporter.ImportAllBatch</c>.
+/// 2. Compiles the Rust game server (<c>cargo build -p mushd</c>), Unity standalone game client
+///    (<c>RustMUSH_TacSim.exe</c>), and Option 2 standalone catalog player (<c>TacSimCatalogRunner.exe</c>).
+/// </summary>
+public static class WorkspaceBuildTools
+{
+    private static readonly string[] ExpectedAssetPackMarkers =
+    [
+        "Ida Faber",
+        "DOTTEAM",
+        "Heavy Station Kit",
+        "Vattalus Assets",
+        "MSGDI"
+    ];
+
+    public static string? ResolveAssetVaultPath(string? configuredPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredPath) && Directory.Exists(configuredPath))
+            return Path.GetFullPath(configuredPath);
+
+        string? envVault = Environment.GetEnvironmentVariable("TACSIM_3D_ASSETS");
+        if (!string.IsNullOrWhiteSpace(envVault) && Directory.Exists(envVault))
+            return Path.GetFullPath(envVault);
+
+        // Check Unity EditorPrefs saved vault path in HKCU
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Unity Technologies\Unity Editor 5.x");
+            if (key != null)
+            {
+                foreach (string name in key.GetValueNames())
+                {
+                    if (!name.StartsWith("TacSim.AssetVaultRoot", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    object? raw = key.GetValue(name);
+                    string? path = raw switch
+                    {
+                        byte[] bytes => Encoding.UTF8.GetString(bytes).TrimEnd('\0'),
+                        string s => s,
+                        _ => null
+                    };
+                    if (!string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
+                        return Path.GetFullPath(path);
+                }
+            }
+        }
+        catch { }
+
+        // Check standard Unity Asset Store cache (%APPDATA%\Unity\Asset Store-5.x)
+        try
+        {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            string assetStore = Path.Combine(appData, "Unity", "Asset Store-5.x");
+            if (Directory.Exists(assetStore) &&
+                (Directory.Exists(Path.Combine(assetStore, "Ida Faber")) ||
+                 Directory.Exists(Path.Combine(assetStore, "DOTTEAM"))))
+            {
+                return assetStore;
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
+    public static bool AreUnityAssetsImported(string repoRoot, out List<string> detectedPacks)
+    {
+        detectedPacks = new List<string>();
+        if (string.IsNullOrWhiteSpace(repoRoot)) return false;
+
+        string assetsDir = Path.Combine(Path.GetFullPath(repoRoot), "unity", "Assets");
+        if (!Directory.Exists(assetsDir)) return false;
+
+        foreach (string marker in ExpectedAssetPackMarkers)
+        {
+            if (Directory.Exists(Path.Combine(assetsDir, marker)))
+                detectedPacks.Add(marker);
+        }
+
+        return detectedPacks.Count > 0;
+    }
+
+    public static string GetServerExePath(string repoRoot, bool release = true) =>
+        Path.Combine(Path.GetFullPath(repoRoot), "target", release ? "release" : "debug", "mushd.exe");
+
+    public static string GetUnityClientExePath(string repoRoot) =>
+        Path.Combine(Path.GetFullPath(repoRoot), "unity", "Builds", "Windows64", "RustMUSH_TacSim.exe");
+
+    public static WorkspaceBuildStatus InspectStatus(string repoRoot, string? customCatalogPlayerPath = null)
+    {
+        if (!ScreenCatalog.IsValidRepoRoot(repoRoot))
+        {
+            return new WorkspaceBuildStatus(
+                AssetsImported: false,
+                AssetsSummary: "Select a valid rustmush repository root",
+                ServerExePath: null,
+                ServerBuiltUtc: null,
+                UnityClientExePath: null,
+                UnityClientBuiltUtc: null,
+                CatalogPlayerExePath: null,
+                CatalogPlayerInfo: null);
+        }
+
+        bool assetsImported = AreUnityAssetsImported(repoRoot, out var packs);
+        string assetsSummary = assetsImported
+            ? $"Imported ({string.Join(", ", packs)})"
+            : "Graybox only — click Import Unity Assets to unpack models, textures & URP shaders";
+
+        string relServer = GetServerExePath(repoRoot, release: true);
+        string dbgServer = GetServerExePath(repoRoot, release: false);
+        string? serverPath = File.Exists(relServer) ? relServer : (File.Exists(dbgServer) ? dbgServer : null);
+        DateTime? serverBuilt = serverPath != null ? File.GetLastWriteTimeUtc(serverPath) : null;
+
+        string clientCandidate = GetUnityClientExePath(repoRoot);
+        string? clientPath = File.Exists(clientCandidate) ? clientCandidate : null;
+        DateTime? clientBuilt = clientPath != null ? File.GetLastWriteTimeUtc(clientPath) : null;
+
+        var standaloneRunner = new UnityStandaloneCatalogRunner(customCatalogPlayerPath);
+        string? catPath = standaloneRunner.ResolvePlayerExePath(repoRoot);
+        var catInfo = catPath != null ? UnityStandaloneCatalogRunner.ReadBuildInfo(catPath) : null;
+
+        return new WorkspaceBuildStatus(
+            AssetsImported: assetsImported,
+            AssetsSummary: assetsSummary,
+            ServerExePath: serverPath,
+            ServerBuiltUtc: serverBuilt,
+            UnityClientExePath: clientPath,
+            UnityClientBuiltUtc: clientBuilt,
+            CatalogPlayerExePath: catPath,
+            CatalogPlayerInfo: catInfo);
+    }
+
+    public static async Task ImportUnityAssetsAsync(
+        string repoRoot,
+        string assetVaultPath,
+        IProgress<string>? log = null,
+        CancellationToken ct = default)
+    {
+        if (!ScreenCatalog.IsValidRepoRoot(repoRoot))
+            throw new InvalidOperationException($"Invalid rustmush repository root: '{repoRoot}'.");
+        if (string.IsNullOrWhiteSpace(assetVaultPath) || !Directory.Exists(assetVaultPath))
+            throw new DirectoryNotFoundException($"3D asset vault folder not found: '{assetVaultPath}'.");
+        if (UnityEditorCatalogRunner.IsUnityProjectLocked(repoRoot))
+            throw new InvalidOperationException(
+                "Unity Editor currently has this project open (Temp/UnityLockfile). " +
+                "Close Unity Editor or run 'TacSim -> 1. Import Vertical Slice Assets' inside Unity.");
+
+        string? editorExe = UnityEditorCatalogRunner.ResolveUnityEditorPath(repoRoot, out string? version);
+        if (string.IsNullOrEmpty(editorExe))
+            throw new FileNotFoundException($"Unity Editor {version ?? string.Empty} not found. Set UNITY_EDITOR if installed elsewhere.");
+
+        string unityProject = Path.Combine(Path.GetFullPath(repoRoot), "unity");
+        string logsDir = Path.Combine(unityProject, "Logs");
+        Directory.CreateDirectory(logsDir);
+        string logPath = Path.Combine(logsDir, "studio-asset-import.log");
+
+        var sw = Stopwatch.StartNew();
+        log?.Report($"Importing Unity 3D packs from '{assetVaultPath}' via Unity {version} (AssetPackImporter.ImportAllBatch)...");
+        log?.Report($"Log: {logPath}");
+
+        int exit = await RunUnityHeadlessAsync(
+            editorExe,
+            unityProject,
+            repoRoot,
+            executeMethod: "TacSim.Editor.AssetPackImporter.ImportAllBatch",
+            logPath: logPath,
+            quitOnFinish: true,
+            extraEnv: new Dictionary<string, string>
+            {
+                ["TACSIM_3D_ASSETS"] = Path.GetFullPath(assetVaultPath)
+            },
+            ct);
+
+        sw.Stop();
+        if (exit != 0)
+            throw new InvalidOperationException($"Unity asset import failed (exit {exit}) after {sw.Elapsed.TotalSeconds:0.0}s. See log: {logPath}");
+
+        AreUnityAssetsImported(repoRoot, out var packs);
+        log?.Report($"Asset import complete in {sw.Elapsed.TotalSeconds:0.0}s ({(packs.Count > 0 ? string.Join(", ", packs) : "done")}).");
+    }
+
+    public static async Task<string> BuildServerAsync(
+        string repoRoot,
+        bool release = true,
+        IProgress<string>? log = null,
+        CancellationToken ct = default)
+    {
+        if (!ScreenCatalog.IsValidRepoRoot(repoRoot))
+            throw new InvalidOperationException($"Invalid rustmush repository root: '{repoRoot}'.");
+
+        var sw = Stopwatch.StartNew();
+        string profileArg = release ? "--release " : string.Empty;
+        log?.Report($"Running: cargo build {profileArg}-p mushd (in {repoRoot})...");
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = "cargo",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = Path.GetFullPath(repoRoot)
+        };
+        psi.ArgumentList.Add("build");
+        if (release) psi.ArgumentList.Add("--release");
+        psi.ArgumentList.Add("-p");
+        psi.ArgumentList.Add("mushd");
+
+        using Process proc = Process.Start(psi)
+            ?? throw new InvalidOperationException("Failed to start 'cargo'. Is Rust installed and on PATH?");
+
+        using var reg = ct.Register(() =>
+        {
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+        });
+
+        Task outTask = PumpLinesAsync(proc.StandardOutput, line => log?.Report($"[cargo] {line}"));
+        Task errTask = PumpLinesAsync(proc.StandardError, line => log?.Report($"[cargo] {line}"));
+        await Task.WhenAll(outTask, errTask, proc.WaitForExitAsync(ct));
+
+        sw.Stop();
+        if (proc.ExitCode != 0)
+            throw new InvalidOperationException($"cargo build -p mushd failed (exit {proc.ExitCode}) after {sw.Elapsed.TotalSeconds:0.0}s.");
+
+        string exePath = GetServerExePath(repoRoot, release);
+        log?.Report($"Rust server built in {sw.Elapsed.TotalSeconds:0.0}s -> {exePath}");
+        return exePath;
+    }
+
+    public static async Task<string> BuildUnityClientAsync(
+        string repoRoot,
+        bool allowGraybox = false,
+        IProgress<string>? log = null,
+        CancellationToken ct = default)
+    {
+        if (!ScreenCatalog.IsValidRepoRoot(repoRoot))
+            throw new InvalidOperationException($"Invalid rustmush repository root: '{repoRoot}'.");
+        if (UnityEditorCatalogRunner.IsUnityProjectLocked(repoRoot))
+            throw new InvalidOperationException(
+                "Unity Editor currently has this project open (Temp/UnityLockfile). " +
+                "Close Unity Editor or run 'TacSim -> 3. Build Standalone Player (Windows x64)' inside Unity.");
+
+        string? editorExe = UnityEditorCatalogRunner.ResolveUnityEditorPath(repoRoot, out string? version);
+        if (string.IsNullOrEmpty(editorExe))
+            throw new FileNotFoundException($"Unity Editor {version ?? string.Empty} not found.");
+
+        string unityProject = Path.Combine(Path.GetFullPath(repoRoot), "unity");
+        string logsDir = Path.Combine(unityProject, "Logs");
+        Directory.CreateDirectory(logsDir);
+
+        // Ensure TextMeshPro resources are imported first
+        string tmpSettings = Path.Combine(unityProject, "Assets", "TextMesh Pro", "Resources", "TMP Settings.asset");
+        if (!File.Exists(tmpSettings))
+        {
+            string tmpLog = Path.Combine(logsDir, "studio-client-tmp-import.log");
+            log?.Report("Importing TextMeshPro essential resources...");
+            int tmpExit = await RunUnityHeadlessAsync(
+                editorExe, unityProject, repoRoot,
+                "TacSim.Editor.TacSimStandaloneBuilder.ImportTextMeshProBatch",
+                tmpLog, quitOnFinish: false, extraEnv: null, ct);
+            if (tmpExit != 0 || !File.Exists(tmpSettings))
+                throw new InvalidOperationException($"TextMeshPro import failed (exit {tmpExit}). See log: {tmpLog}");
+        }
+
+        string outExe = GetUnityClientExePath(repoRoot);
+        string buildLog = Path.Combine(logsDir, "studio-client-build.log");
+        var sw = Stopwatch.StartNew();
+        log?.Report($"Building Unity standalone game client via Unity {version} -> {outExe}...");
+        log?.Report($"Log: {buildLog}");
+
+        var env = new Dictionary<string, string>
+        {
+            ["TACSIM_BUILD_OUTPUT"] = outExe
+        };
+        if (allowGraybox)
+            env["TACSIM_ALLOW_GRAYBOX"] = "1";
+
+        int exit = await RunUnityHeadlessAsync(
+            editorExe, unityProject, repoRoot,
+            "TacSim.Editor.TacSimStandaloneBuilder.BuildWindows64Batch",
+            buildLog, quitOnFinish: true, extraEnv: env, ct);
+
+        sw.Stop();
+        if (exit != 0 || !File.Exists(outExe))
+            throw new InvalidOperationException($"Unity client build failed (exit {exit}) after {sw.Elapsed.TotalSeconds:0.0}s. See log: {buildLog}");
+
+        log?.Report($"Unity standalone game client built in {sw.Elapsed.TotalSeconds:0.0}s -> {outExe}");
+        return outExe;
+    }
+
+    public static async Task RunBuildPlanAsync(
+        WorkspaceBuildPlan plan,
+        IProgress<string>? log = null,
+        CancellationToken ct = default)
+    {
+        var totalSw = Stopwatch.StartNew();
+
+        if (plan.ImportUnityAssets)
+        {
+            string? vault = ResolveAssetVaultPath(plan.AssetVaultPath);
+            if (string.IsNullOrEmpty(vault))
+                throw new DirectoryNotFoundException("Select your local 3D asset vault folder (e.g. %APPDATA%\\Unity\\Asset Store-5.x) before importing assets.");
+            await ImportUnityAssetsAsync(plan.RepoRoot, vault, log, ct);
+        }
+
+        if (plan.BuildRustServer)
+            await BuildServerAsync(plan.RepoRoot, plan.ReleaseServer, log, ct);
+
+        if (plan.BuildUnityClient)
+            await BuildUnityClientAsync(plan.RepoRoot, plan.AllowGraybox, log, ct);
+
+        if (plan.BuildCatalogPlayer)
+            await UnityStandaloneCatalogRunner.BuildPlayerAsync(plan.RepoRoot, plan.CustomCatalogPlayerPath, log, ct);
+
+        totalSw.Stop();
+        log?.Report($"All selected build tasks finished in {totalSw.Elapsed.TotalSeconds:0.0}s.");
+    }
+
+    private static async Task<int> RunUnityHeadlessAsync(
+        string editorExe,
+        string unityProject,
+        string workingDir,
+        string executeMethod,
+        string logPath,
+        bool quitOnFinish,
+        Dictionary<string, string>? extraEnv,
+        CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = editorExe,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Path.GetFullPath(workingDir)
+        };
+        psi.ArgumentList.Add("-batchmode");
+        psi.ArgumentList.Add("-nographics");
+        if (quitOnFinish) psi.ArgumentList.Add("-quit");
+        psi.ArgumentList.Add("-projectPath");
+        psi.ArgumentList.Add(unityProject);
+        psi.ArgumentList.Add("-executeMethod");
+        psi.ArgumentList.Add(executeMethod);
+        psi.ArgumentList.Add("-logFile");
+        psi.ArgumentList.Add(logPath);
+
+        if (extraEnv != null)
+        {
+            foreach (var kv in extraEnv)
+                psi.Environment[kv.Key] = kv.Value;
+        }
+
+        using Process proc = Process.Start(psi)
+            ?? throw new InvalidOperationException($"Failed to launch Unity Editor at '{editorExe}'.");
+
+        using var reg = ct.Register(() =>
+        {
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+        });
+
+        await proc.WaitForExitAsync(ct);
+        return proc.ExitCode;
+    }
+
+    private static async Task PumpLinesAsync(StreamReader reader, Action<string> onLine)
+    {
+        while (await reader.ReadLineAsync() is { } line)
+        {
+            if (!string.IsNullOrWhiteSpace(line))
+                onLine(line);
+        }
+    }
+}

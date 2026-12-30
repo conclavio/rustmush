@@ -231,7 +231,7 @@ public sealed class CatalogCaptureTests
                 store,
                 repoRoot,
                 defaultEnableOcr: false,
-                runners: [new UnityEditorCatalogRunner()]);
+                runners: [new UnityStandaloneCatalogRunner(), new UnityEditorCatalogRunner()]);
 
             Assert.That(dlg.SelectedRepoRoot, Is.EqualTo(repoRoot));
         }
@@ -240,5 +240,55 @@ public sealed class CatalogCaptureTests
             if (Directory.Exists(tmpDir))
                 Directory.Delete(tmpDir, recursive: true);
         }
+    }
+
+    [Test]
+    public void UnityStandaloneCatalogRunner_ResolvesExplicitPathAndReadsBuildInfo()
+    {
+        string tmpDir = Path.Combine(Path.GetTempPath(), "tacsim_standalone_runner_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            string fakeExe = Path.Combine(tmpDir, UnityStandaloneCatalogRunner.DefaultExecutableName);
+            File.WriteAllBytes(fakeExe, [0x4D, 0x5A]);
+            File.WriteAllText(Path.Combine(tmpDir, "catalog_runner_info.json"), """
+            {
+              "commit": "abc123456",
+              "unity_version": "6000.6.7f1",
+              "models_imported": true,
+              "built_at_utc": "2026-12-30T17:00:00Z"
+            }
+            """);
+
+            string? repoRoot = ScreenCatalog.FindRepoRoot();
+            Assert.That(repoRoot, Is.Not.Null);
+
+            var runner = new UnityStandaloneCatalogRunner(fakeExe);
+            Assert.That(runner.ResolvePlayerExePath(repoRoot!), Is.EqualTo(fakeExe));
+
+            var avail = runner.CheckAvailability(repoRoot!);
+            Assert.That(avail.Available, Is.True);
+            Assert.That(avail.ExecutablePath, Is.EqualTo(fakeExe));
+            Assert.That(avail.Summary, Does.Contain("bought 3D models"));
+            Assert.That(avail.Summary, Does.Contain("abc123456"));
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir))
+                Directory.Delete(tmpDir, recursive: true);
+        }
+    }
+
+    [Test, Apartment(ApartmentState.STA)]
+    public void WorkspaceBuildTools_InspectsWorktreeAndBuildDialogConstructs()
+    {
+        string? repoRoot = ScreenCatalog.FindRepoRoot();
+        Assert.That(repoRoot, Is.Not.Null);
+
+        var status = WorkspaceBuildTools.InspectStatus(repoRoot!);
+        Assert.That(status.AssetsSummary, Is.Not.Null.And.Not.Empty);
+
+        using var dlg = new App.BuildToolsDialog(repoRoot, initialAssetVault: null);
+        Assert.That(dlg.SelectedRepoRoot, Is.EqualTo(repoRoot));
     }
 }

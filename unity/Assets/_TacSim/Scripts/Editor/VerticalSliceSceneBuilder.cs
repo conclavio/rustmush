@@ -1,5 +1,6 @@
 using System.Linq;
 using TacSim.Arena;
+using TacSim.Catalog;
 using TacSim.Character;
 using TacSim.Core;
 using TacSim.Space;
@@ -26,6 +27,7 @@ namespace TacSim.Editor
     {
         public const string ScenePath = "Assets/_TacSim/Scenes/VerticalSlice1.unity";
         public const string StandaloneScenePath = "Assets/_TacSim/Scenes/StandaloneBootstrap.unity";
+        public const string CatalogRunnerScenePath = "Assets/_TacSim/Scenes/CatalogRunnerBootstrap.unity";
 
         [MenuItem("TacSim/2. Build Vertical Slice Scene", priority = 20)]
         public static void BuildFromMenu()
@@ -94,6 +96,48 @@ namespace TacSim.Editor
             {
                 new EditorBuildSettingsScene(StandaloneScenePath, enabled: true)
             };
+            AssetDatabase.SaveAssets();
+        }
+
+        /// <summary>
+        /// Builds the minimal dev-only bootstrap scene for <c>TacSimCatalogRunner.exe</c>.
+        /// Attaches <see cref="StandaloneCatalogRunner"/> plus the baked <see cref="TacSimAssetCatalog"/>,
+        /// URP <see cref="VolumeProfile"/>, and shader-variant keep-alive anchor onto one
+        /// <c>DontDestroyOnLoad</c> host so per-screen scene swaps keep all 3D models and shaders loaded.
+        /// </summary>
+        public static void BuildCatalogRunnerBootstrapScene()
+        {
+            UrpBootstrap.EnsureUrpAssigned();
+            EnsureFolder("Assets/_TacSim", "Scenes");
+
+            AssetPackImporter.EnsureIdaFaberHumanoidRigs();
+            var controller = HumanoidAnimatorBuilder.BuildOrRefreshController();
+            var catalog = AssetPackImporter.PopulateOrRefreshCatalog(controller);
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            var hostGo = new GameObject("CatalogRunnerHost");
+            var runner = hostGo.AddComponent<StandaloneCatalogRunner>();
+            runner.AssetCatalog = catalog;
+            runner.PostProcessProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/_TacSim/Settings/SampleSceneProfile.asset");
+
+            Material[] keepAliveMats = EnsureRuntimeShaderKeepAliveMaterials(catalog);
+            if (keepAliveMats.Length > 0)
+            {
+                var anchor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                anchor.name = "ShaderVariantAnchor";
+                anchor.transform.SetParent(hostGo.transform, false);
+                anchor.transform.position = new Vector3(0f, -9000f, 0f);
+                anchor.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
+                var col = anchor.GetComponent<Collider>();
+                if (col != null)
+                    UnityEngine.Object.DestroyImmediate(col);
+                var mr = anchor.GetComponent<MeshRenderer>();
+                if (mr != null)
+                    mr.sharedMaterials = keepAliveMats;
+            }
+
+            EditorSceneManager.SaveScene(scene, CatalogRunnerScenePath);
             AssetDatabase.SaveAssets();
         }
 

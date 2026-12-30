@@ -1,3 +1,4 @@
+#if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -73,7 +74,7 @@ namespace TacSim.Tests
             Server.Frames["port.network faction"] = RecordedPortServer.Sample("port_network_faction.json");
             Server.Frames["port.operations ticket_id"] = RecordedPortServer.Sample("port_operations_ticket.json");
             Server.Frames["build proposal_id"] = RecordedPortServer.Sample("build.json");
-            Server.Frames["build"] = TacSimPortFeedTests.ListOfProposals();
+            Server.Frames["build"] = RecordedPortServer.ListOfProposals();
             Server.Frames["sky.chart"] = Fixture("chart/sky_chart.json");
             Server.Frames["mind.market"] = Fixture("market/market_page.json");
             Server.Frames["mind.holdings"] = Fixture("market/owner_page.json");
@@ -356,3 +357,4 @@ namespace TacSim.Tests
         }
     }
 }
+#endif

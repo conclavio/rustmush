@@ -1,3 +1,4 @@
+#if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 using System.Collections.Generic;
 using System.Linq;
 using TacSim.Core;
@@ -107,3 +108,4 @@ namespace TacSim.Tests
         }
     }
 }
+#endif

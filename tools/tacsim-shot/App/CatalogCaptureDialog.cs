@@ -37,7 +37,13 @@ public sealed class CatalogCaptureDialog : Form
     private readonly TextBox _txtRepoRoot;
     private readonly Button _btnBrowseRepo;
     private readonly ComboBox _cmbRunner;
+    private readonly Button _btnBuildPlayer;
+    private readonly Button _btnBrowsePlayer;
+    private readonly Button _btnImportAssets;
+    private readonly Button _btnBuildTools;
     private readonly Label _lblRunnerStatus;
+    private readonly Label _lblAssetsStatus;
+    private string? _assetVaultPath;
 
     private readonly RadioButton _radNewSession;
     private readonly RadioButton _radCurrentSession;
@@ -71,6 +77,11 @@ public sealed class CatalogCaptureDialog : Form
     public string? SelectedRepoRoot =>
         string.IsNullOrWhiteSpace(_txtRepoRoot.Text) ? null : _txtRepoRoot.Text.Trim();
 
+    public string? SelectedCatalogPlayerPath =>
+        _runners.OfType<UnityStandaloneCatalogRunner>().FirstOrDefault()?.CustomPlayerPath;
+
+    public string? SelectedAssetVaultPath => _assetVaultPath;
+
     public SessionStore? TargetStore { get; private set; }
     public CatalogRunSummary? LastSummary { get; private set; }
 
@@ -81,13 +92,15 @@ public sealed class CatalogCaptureDialog : Form
         bool defaultEnableOcr,
         IReadOnlyList<IScreenCatalogRunner> runners,
         Action<SessionStore>? onTargetSessionReady = null,
-        Action<SessionStore, CompletedShot>? onShotIngested = null)
+        Action<SessionStore, CompletedShot>? onShotIngested = null,
+        string? initialAssetVaultPath = null)
     {
         _sessionManager = sessionManager;
         _currentStore = currentStore;
         _runners = runners;
         _onTargetSessionReady = onTargetSessionReady;
         _onShotIngested = onShotIngested;
+        _assetVaultPath = WorkspaceBuildTools.ResolveAssetVaultPath(initialAssetVaultPath) ?? initialAssetVaultPath;
 
         Text = "TacSim Shot — Screen Catalog Capture";
         StartPosition = FormStartPosition.CenterParent;
@@ -113,8 +126,8 @@ public sealed class CatalogCaptureDialog : Form
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // 4: Action Buttons
 
         // ── 0. REPOSITORY & RUNNER SECTION ───────────────────────────
-        var repoBox = MakeSection("REPOSITORY & RUNNER", out var repoBody);
-        var repoGrid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 2 };
+        var repoBox = MakeSection("REPOSITORY, RUNNER & WORKTREE TOOLS", out var repoBody);
+        var repoGrid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 4 };
         repoGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         repoGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         repoGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -147,12 +160,32 @@ public sealed class CatalogCaptureDialog : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.UiFont,
-            Width = 260,
-            Margin = new Padding(6, 4, 8, 2)
+            Dock = DockStyle.Fill,
+            Margin = new Padding(6, 4, 6, 2)
         };
         foreach (var r in _runners) _cmbRunner.Items.Add(r.DisplayName);
-        if (_cmbRunner.Items.Count > 0) _cmbRunner.SelectedIndex = 0;
+        if (_cmbRunner.Items.Count > 0)
+        {
+            // Prefer first available runner (e.g. Standalone Player if built, else Unity Editor)
+            string probeRepo = _txtRepoRoot.Text.Trim();
+            int bestIdx = 0;
+            for (int i = 0; i < _runners.Count; i++)
+            {
+                if (_runners[i].CheckAvailability(probeRepo).Available)
+                {
+                    bestIdx = i;
+                    break;
+                }
+            }
+            _cmbRunner.SelectedIndex = bestIdx;
+        }
         _cmbRunner.SelectedIndexChanged += (_, _) => { RefreshRunnerAvailability(); PopulateCatalogLists(); };
+
+        _btnBuildPlayer = DarkTheme.MakeButton("Build Player", width: 106);
+        _btnBuildPlayer.Click += async (_, _) => await BuildStandalonePlayerAsync();
+
+        _btnBrowsePlayer = DarkTheme.MakeButton("Browse .exe", width: 98);
+        _btnBrowsePlayer.Click += (_, _) => BrowseCatalogPlayerExe();
 
         _lblRunnerStatus = new Label
         {
@@ -160,8 +193,25 @@ public sealed class CatalogCaptureDialog : Form
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
             Anchor = AnchorStyles.Left,
-            Margin = new Padding(4, 7, 4, 2)
+            Margin = new Padding(6, 4, 4, 2)
         };
+
+        var utilBar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(4, 4, 0, 0) };
+        _btnImportAssets = DarkTheme.MakeButton("Import Unity Assets");
+        _btnImportAssets.Click += async (_, _) => await QuickImportUnityAssetsAsync();
+
+        _btnBuildTools = DarkTheme.MakeButton("Build Server & Client...");
+        _btnBuildTools.Click += (_, _) => OpenBuildToolsModal();
+
+        _lblAssetsStatus = new Label
+        {
+            AutoSize = true,
+            ForeColor = DarkTheme.Muted,
+            Font = DarkTheme.SmallBold,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(10, 7, 4, 2)
+        };
+        utilBar.Controls.AddRange([_btnImportAssets, _btnBuildTools, _lblAssetsStatus]);
 
         repoGrid.Controls.Add(MakeLabel("Repo / Worktree:"), 0, 0);
         repoGrid.Controls.Add(_txtRepoRoot, 1, 0);
@@ -170,8 +220,15 @@ public sealed class CatalogCaptureDialog : Form
 
         repoGrid.Controls.Add(MakeLabel("Runner Backend:"), 0, 1);
         repoGrid.Controls.Add(_cmbRunner, 1, 1);
-        repoGrid.Controls.Add(_lblRunnerStatus, 2, 1);
-        repoGrid.SetColumnSpan(_lblRunnerStatus, 2);
+        repoGrid.Controls.Add(_btnBuildPlayer, 2, 1);
+        repoGrid.Controls.Add(_btnBrowsePlayer, 3, 1);
+
+        repoGrid.Controls.Add(_lblRunnerStatus, 1, 2);
+        repoGrid.SetColumnSpan(_lblRunnerStatus, 3);
+
+        repoGrid.Controls.Add(MakeLabel("Worktree Tools:"), 0, 3);
+        repoGrid.Controls.Add(utilBar, 1, 3);
+        repoGrid.SetColumnSpan(utilBar, 3);
         repoBody.Controls.Add(repoGrid);
 
         // ── 1. TARGET SESSION & CAPTURE OPTIONS ──────────────────────
@@ -515,12 +572,160 @@ public sealed class CatalogCaptureDialog : Form
     private void RefreshRunnerAvailability()
     {
         string repo = _txtRepoRoot.Text.Trim();
+        bool isStandalone = ActiveRunner is UnityStandaloneCatalogRunner;
+        _btnBuildPlayer.Visible = isStandalone;
+        _btnBrowsePlayer.Visible = isStandalone;
+        _chkPreferOpenEditor.Visible = ActiveRunner is UnityEditorCatalogRunner;
+
         var avail = ActiveRunner.CheckAvailability(repo);
         _lblRunnerStatus.Text = (avail.Available ? "● " : "○ ") + avail.Summary;
         _lblRunnerStatus.ForeColor = avail.Available
             ? (avail.UsesOpenEditor ? DarkTheme.Accent : DarkTheme.Success)
             : DarkTheme.Warning;
+        _btnBuildPlayer.Text = avail.Available ? "Rebuild Player" : "Build Player";
+
+        bool hasAssets = WorkspaceBuildTools.AreUnityAssetsImported(repo, out var packs);
+        _lblAssetsStatus.Text = hasAssets
+            ? $"● Models imported ({string.Join(", ", packs)})"
+            : "○ Graybox only (models/shaders not imported in worktree)";
+        _lblAssetsStatus.ForeColor = hasAssets ? DarkTheme.Success : DarkTheme.Warning;
+        _btnImportAssets.Enabled = !_running && ScreenCatalog.IsValidRepoRoot(repo);
+        _btnBuildTools.Enabled = !_running && ScreenCatalog.IsValidRepoRoot(repo);
         UpdateStartButtonState();
+    }
+
+    private async Task QuickImportUnityAssetsAsync()
+    {
+        if (_running) return;
+        string repo = _txtRepoRoot.Text.Trim();
+        if (!ScreenCatalog.IsValidRepoRoot(repo)) return;
+
+        string? vault = WorkspaceBuildTools.ResolveAssetVaultPath(_assetVaultPath);
+        if (string.IsNullOrEmpty(vault))
+        {
+            using var dlg = new FolderBrowserDialog
+            {
+                Description = "Select your local 3D asset vault folder (e.g. %APPDATA%\\Unity\\Asset Store-5.x)",
+                UseDescriptionForTitle = true
+            };
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            vault = dlg.SelectedPath;
+        }
+        _assetVaultPath = vault;
+
+        SetRunningUi(true);
+        _progressBar.Style = ProgressBarStyle.Marquee;
+        _lblProgressStatus.ForeColor = DarkTheme.Accent;
+        _lblProgressStatus.Text = "Importing Unity 3D models, textures, and URP shaders into worktree...";
+        _cts = new CancellationTokenSource();
+
+        try
+        {
+            var logProgress = new Progress<string>(msg => SafeUi(() => AppendLog(msg)));
+            await WorkspaceBuildTools.ImportUnityAssetsAsync(repo, vault, logProgress, _cts.Token);
+            _lblProgressStatus.ForeColor = DarkTheme.Success;
+            _lblProgressStatus.Text = "Unity 3D assets imported! Click 'Rebuild Player' to bake models into TacSimCatalogRunner.exe.";
+        }
+        catch (OperationCanceledException)
+        {
+            _lblProgressStatus.ForeColor = DarkTheme.Warning;
+            _lblProgressStatus.Text = "Unity asset import cancelled.";
+        }
+        catch (Exception ex)
+        {
+            _lblProgressStatus.ForeColor = DarkTheme.Danger;
+            _lblProgressStatus.Text = $"Asset import failed: {ex.Message}";
+            AppendLog($"ERROR: {ex.Message}");
+        }
+        finally
+        {
+            _cts?.Dispose();
+            _cts = null;
+            if (!IsDisposed)
+            {
+                _progressBar.Style = ProgressBarStyle.Continuous;
+                SetRunningUi(false);
+                RefreshRunnerAvailability();
+            }
+        }
+    }
+
+    private void OpenBuildToolsModal()
+    {
+        if (_running) return;
+        using var dlg = new BuildToolsDialog(_txtRepoRoot.Text.Trim(), _assetVaultPath, SelectedCatalogPlayerPath);
+        dlg.ShowDialog(this);
+        if (!string.IsNullOrWhiteSpace(dlg.SelectedRepoRoot))
+            _txtRepoRoot.Text = dlg.SelectedRepoRoot;
+        if (!string.IsNullOrWhiteSpace(dlg.SelectedAssetVaultPath))
+            _assetVaultPath = dlg.SelectedAssetVaultPath;
+        LoadCatalogFromInput();
+    }
+
+    private void BrowseCatalogPlayerExe()
+    {
+        if (ActiveRunner is not UnityStandaloneCatalogRunner standalone) return;
+        using var dlg = new OpenFileDialog
+        {
+            Title = "Select Built TacSimCatalogRunner.exe",
+            Filter = "Catalog Runner (*.exe)|*.exe",
+            FileName = UnityStandaloneCatalogRunner.DefaultExecutableName
+        };
+        if (dlg.ShowDialog(this) == DialogResult.OK)
+        {
+            standalone.CustomPlayerPath = dlg.FileName;
+            AppendLog($"Selected standalone catalog player: {dlg.FileName}");
+            RefreshRunnerAvailability();
+        }
+    }
+
+    private async Task BuildStandalonePlayerAsync()
+    {
+        if (_running || ActiveRunner is not UnityStandaloneCatalogRunner standalone) return;
+        string repo = _txtRepoRoot.Text.Trim();
+        if (!ScreenCatalog.IsValidRepoRoot(repo))
+        {
+            MessageBox.Show(this, "Select a valid rustmush repository root first.", "Repository Needed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        SetRunningUi(true);
+        _progressBar.Style = ProgressBarStyle.Marquee;
+        _lblProgressStatus.ForeColor = DarkTheme.Accent;
+        _lblProgressStatus.Text = "Building TacSimCatalogRunner.exe headlessly via Unity -batchmode -nographics...";
+        _cts = new CancellationTokenSource();
+
+        try
+        {
+            var logProgress = new Progress<string>(msg => SafeUi(() => AppendLog(msg)));
+            string builtExe = await UnityStandaloneCatalogRunner.BuildPlayerAsync(repo, standalone.CustomPlayerPath, logProgress, _cts.Token);
+            standalone.CustomPlayerPath = builtExe;
+            _lblProgressStatus.ForeColor = DarkTheme.Success;
+            _lblProgressStatus.Text = $"Standalone catalog player built: {Path.GetFileName(builtExe)}";
+        }
+        catch (OperationCanceledException)
+        {
+            _lblProgressStatus.ForeColor = DarkTheme.Warning;
+            _lblProgressStatus.Text = "Standalone player build cancelled.";
+            AppendLog("Build cancelled.");
+        }
+        catch (Exception ex)
+        {
+            _lblProgressStatus.ForeColor = DarkTheme.Danger;
+            _lblProgressStatus.Text = $"Build failed: {ex.Message}";
+            AppendLog($"ERROR: {ex.Message}");
+        }
+        finally
+        {
+            _cts?.Dispose();
+            _cts = null;
+            if (!IsDisposed)
+            {
+                _progressBar.Style = ProgressBarStyle.Continuous;
+                SetRunningUi(false);
+                RefreshRunnerAvailability();
+            }
+        }
     }
 
     private void PopulateCatalogLists()
@@ -674,6 +879,10 @@ public sealed class CatalogCaptureDialog : Form
         _txtRepoRoot.Enabled = !running;
         _btnBrowseRepo.Enabled = !running;
         _cmbRunner.Enabled = !running;
+        _btnBuildPlayer.Enabled = !running;
+        _btnBrowsePlayer.Enabled = !running;
+        _btnImportAssets.Enabled = !running;
+        _btnBuildTools.Enabled = !running;
         _radNewSession.Enabled = !running;
         _radCurrentSession.Enabled = !running;
         _txtNewSessionName.Enabled = !running && _radNewSession.Checked;
