@@ -34,6 +34,7 @@ $session = "$HOME\Pictures\tacsim_shots\tutorial-pass-1"
 
 - **Sessions**: Group screenshots and videos into named design sessions (subfolders of the root folder), create new sessions with a design goal/description, and switch sessions cleanly from the top toolbar.
 - **Visual Diff & 3-Client Parity (`⇄ Compare`)**: Compare any two sessions or commits with an interactive **Swipe Slider**, synced **Side-by-Side** zoom/pan, **Pixel Diff Heatmap** with changed-region boxes and similarity score, and a recursive **`tacsim.hud` / `tacsim.panels` JSON diff** — plus a **3-Client Parity Board** showing Unity 3D, Web, and Terminal side-by-side alongside a live panel-feed and field parity matrix (`--compare <sessA> <sessB>`, `--parity <s1,s2,...>`).
+- **Non-Destructive Markup, Calipers & WCAG Contrast (`Markup` tab + Canvas Toolbar)**: Drop numbered redline pins (`①`, `②`, `③`) tagged by severity (`Clutter`, `Hierarchy`, `Bug`, `Copy`, `Idea`), draw arrows, boxes, dimmed spotlights, and pixelated redact rectangles — stored non-destructively in a standard PNG **`tacsim.annotations`** `iTXt` chunk so raw pixels remain pristine (`Copy Marked` / `Export Annotated PNG...` bakes markup onto a copy). Includes a **Pixel Ruler** (`ΔX`, `ΔY`, diagonal px, `%` viewport), toggleable **Safe-Area (`16:9` / `21:9`) & 32px Grids**, and a **WCAG 2.1 Contrast Eyedropper** (`AA` / `AAA` pass/fail badges).
 - **Fixture-Based Screen Catalog Capture (`▤ Catalog...`)**: Reads `docs/interface/screens.json` directly from your repository/worktree and supports **4 fixture-backed catalog runners**:
   - **Unity Standalone Catalog Player** (`TacSimCatalogRunner.exe`, ~2s boot, zero Editor lock, baked 3D models, 1-click headless `Build Player` / `--build-catalog-player`, excluded from production `RustMUSH_TacSim.exe` builds)
   - **Unity Editor** (launches Editor or triggers an already-open Editor live via IPC)
@@ -88,6 +89,7 @@ $session = "$HOME\Pictures\tacsim_shots\tutorial-pass-1"
 | `tacsim.hud` | `iTXt` zlib | Live HUD chrome text, banners, quick-action slots, room NPCs, all modal/tab states, recent chat log |
 | `tacsim.panels` | `iTXt` zlib | `connection`, `advertisedPanels`, all `panelFeeds` (`MushWsClient._panelFeeds`), `portFeeds`, `portFeedAnswers`, `roomView`, `questsPanel`, `tradeAndShipState`, `offers`, `planDraft`, `serverRequest`, `social`, `mindWorkshop` |
 | `tacsim.vision` | `iTXt` zlib | WinRT OCR lines with pixel + normalized bounding boxes, HUD zones, CV-detected UI panel boxes, UI coverage ratio |
+| `tacsim.annotations` | Raw UTF-8 | Non-destructive vector canvas markup (numbered redline pins, severity, arrows, boxes, spotlights, redact rects) |
 
 **`portFeeds`** has one row for each section that the client holds: `feed`, `section`, `params`, `shown` (how many windows show it), `state` (`Loading`, `NoAnswer`, `Refused`, `NotHere` or `Data`), `old`, `trouble` and `data`. The rows that a window shows come first. `answer` is the key of the header of the answer in `portFeedAnswers`, with `now_utc`, the port and the balance.
 

@@ -34,12 +34,24 @@ public sealed class MetadataInspectorControl : UserControl
     private readonly RichTextBox _rtbPanelJson;
     private readonly Button _btnCopyPanel;
 
-    // HUD, Vision, Raw Chunks controls
+    // HUD, Vision, Markup, Raw Chunks controls
     private readonly RichTextBox _rtbHud;
     private readonly RichTextBox _rtbVision;
+    private readonly ListBox _lstMarkup;
+    private readonly ComboBox _cmbMarkupSeverity;
+    private readonly TextBox _txtMarkupLabel;
+    private readonly RichTextBox _txtMarkupNote;
+    private readonly Button _btnSaveMarkupItem;
+    private readonly Button _btnDeleteMarkupItem;
+    private readonly Button _btnClearMarkup;
+    private AnnotationsChunk _currentMarkup = new();
+    private bool _suppressMarkupEvents;
     private readonly ListBox _lstChunks;
     private readonly RichTextBox _rtbRawChunk;
     private readonly Button _btnExportChunks;
+
+    public event Action<AnnotationsChunk>? CanvasAnnotationsEdited;
+    public event Action<string?>? CanvasAnnotationSelected;
 
     private string? _currentPngPath;
     private SessionShotEntry? _currentEntry;
@@ -75,15 +87,15 @@ public sealed class MetadataInspectorControl : UserControl
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
-            ColumnCount = 5,
+            ColumnCount = 6,
             RowCount = 1,
             BackColor = DarkTheme.Bg,
             Padding = new Padding(6, 6, 6, 6)
         };
-        for (int i = 0; i < 5; i++)
-            tabBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
+        for (int i = 0; i < 6; i++)
+            tabBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 6f));
 
-        string[] tabLabels = ["Overview", "Panels", "HUD", "Vision", "Chunks"];
+        string[] tabLabels = ["Overview", "Panels", "HUD", "Vision", "Markup", "Chunks"];
         for (int i = 0; i < tabLabels.Length; i++)
         {
             int idx = i;
@@ -228,7 +240,74 @@ public sealed class MetadataInspectorControl : UserControl
         _rtbVision = MakeCodeBox(DarkTheme.MonoFont, wordWrap: true);
         tabVision.Controls.Add(_rtbVision);
 
-        // --- TAB 4: Raw PNG Chunks ---
+        // --- TAB 4: Non-Destructive Canvas Markup (tacsim.annotations) ---
+        var tabMarkup = CreatePagePanel();
+        var mkLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+        mkLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        mkLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
+        mkLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        mkLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 52));
+        mkLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var lblMkHdr = new Label
+        {
+            Text = "REDLINE PINS & SHAPES (saved non-destructively in tacsim.annotations)",
+            ForeColor = DarkTheme.Accent,
+            Font = DarkTheme.SmallBold,
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        _lstMarkup = new ListBox
+        {
+            Dock = DockStyle.Fill,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = DarkTheme.SmallFont,
+            IntegralHeight = false
+        };
+        _lstMarkup.SelectedIndexChanged += (_, _) => OnMarkupSelectionChanged();
+
+        var mkEditRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 8, 0, 6) };
+        mkEditRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        mkEditRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _cmbMarkupSeverity = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.SmallBold,
+            Width = 104,
+            Margin = new Padding(0, 0, 6, 0)
+        };
+        _cmbMarkupSeverity.Items.AddRange(["Clutter", "Hierarchy", "Bug", "Copy", "Idea"]);
+        _cmbMarkupSeverity.SelectedIndex = 0;
+        _txtMarkupLabel = DarkTheme.MakeTextBox("Short callout label...");
+        _txtMarkupLabel.Dock = DockStyle.Fill;
+        mkEditRow.Controls.Add(_cmbMarkupSeverity, 0, 0);
+        mkEditRow.Controls.Add(_txtMarkupLabel, 1, 0);
+
+        _txtMarkupNote = MakeCodeBox(DarkTheme.UiFont, wordWrap: true);
+        _txtMarkupNote.ReadOnly = false;
+
+        var mkBtnBar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 6, 0, 0) };
+        _btnSaveMarkupItem = DarkTheme.MakeButton("Save Pin", primary: true);
+        _btnSaveMarkupItem.Click += (_, _) => ApplySelectedMarkupEdit();
+        _btnDeleteMarkupItem = DarkTheme.MakeButton("Delete", danger: true);
+        _btnDeleteMarkupItem.Click += (_, _) => DeleteSelectedMarkupItem();
+        _btnClearMarkup = DarkTheme.MakeButton("Clear All");
+        _btnClearMarkup.Click += (_, _) => ClearAllMarkupItems();
+        mkBtnBar.Controls.AddRange([_btnSaveMarkupItem, _btnDeleteMarkupItem, _btnClearMarkup]);
+
+        mkLayout.Controls.Add(lblMkHdr, 0, 0);
+        mkLayout.Controls.Add(_lstMarkup, 0, 1);
+        mkLayout.Controls.Add(mkEditRow, 0, 2);
+        mkLayout.Controls.Add(_txtMarkupNote, 0, 3);
+        mkLayout.Controls.Add(mkBtnBar, 0, 4);
+        tabMarkup.Controls.Add(mkLayout);
+
+        // --- TAB 5: Raw PNG Chunks ---
         var tabChunks = CreatePagePanel();
         var chunkSplit = new SplitContainer
         {
@@ -281,7 +360,7 @@ public sealed class MetadataInspectorControl : UserControl
         chunkSplit.Panel2.Controls.Add(_rtbRawChunk);
         tabChunks.Controls.Add(chunkSplit);
 
-        _tabPages.AddRange([tabOverview, tabPanels, tabHud, tabVision, tabChunks]);
+        _tabPages.AddRange([tabOverview, tabPanels, tabHud, tabVision, tabMarkup, tabChunks]);
         foreach (var page in _tabPages)
             pageHost.Controls.Add(page);
 
@@ -363,6 +442,8 @@ public sealed class MetadataInspectorControl : UserControl
         _rtbPanelJson.Text = string.Empty;
         _rtbHud.Text = string.Empty;
         _rtbVision.Text = string.Empty;
+        _currentMarkup = new AnnotationsChunk();
+        RefreshMarkupList(null);
         _lstChunks.Items.Clear();
         _rtbRawChunk.Text = string.Empty;
     }
@@ -449,9 +530,116 @@ public sealed class MetadataInspectorControl : UserControl
         RenderPanelsTab();
         RenderHudTab(hud);
         RenderVisionTab(vision);
+        _currentMarkup = TryDeserialize<AnnotationsChunk>(PngChunkKeywords.Annotations) ?? new AnnotationsChunk();
+        _currentMarkup.Items ??= new();
+        RefreshMarkupList(null);
         RenderRawChunksTab();
 
         return vision;
+    }
+
+    public void SetCanvasAnnotations(AnnotationsChunk annotations, string? selectedId = null, bool focusMarkupTab = false)
+    {
+        _currentMarkup = annotations;
+        _currentMarkup.Items ??= new();
+        RefreshMarkupList(selectedId);
+        if (focusMarkupTab) SelectTab(4);
+    }
+
+    private void RefreshMarkupList(string? selectedId)
+    {
+        _suppressMarkupEvents = true;
+        try
+        {
+            _lstMarkup.BeginUpdate();
+            _lstMarkup.Items.Clear();
+            int selIdx = -1;
+            for (int i = 0; i < _currentMarkup.Items.Count; i++)
+            {
+                var item = _currentMarkup.Items[i];
+                string prefix = item.Kind == AnnotationKind.Pin ? $"#{item.Number}" : item.Kind.ToString().ToUpperInvariant();
+                string label = string.IsNullOrWhiteSpace(item.Label) ? "(untitled)" : item.Label;
+                _lstMarkup.Items.Add($"[{prefix}] [{item.Severity}] {label}");
+                if (selectedId != null && item.Id == selectedId) selIdx = i;
+            }
+            _lstMarkup.EndUpdate();
+
+            bool hasItems = _currentMarkup.Items.Count > 0;
+            _btnClearMarkup.Enabled = hasItems;
+            if (selIdx >= 0) _lstMarkup.SelectedIndex = selIdx;
+            else if (hasItems) _lstMarkup.SelectedIndex = _currentMarkup.Items.Count - 1;
+        }
+        finally
+        {
+            _suppressMarkupEvents = false;
+        }
+        PopulateSelectedMarkupEditor();
+    }
+
+    private void OnMarkupSelectionChanged()
+    {
+        if (_suppressMarkupEvents) return;
+        PopulateSelectedMarkupEditor();
+        var item = SelectedMarkupItem();
+        CanvasAnnotationSelected?.Invoke(item?.Id);
+    }
+
+    private CanvasAnnotation? SelectedMarkupItem() =>
+        _lstMarkup.SelectedIndex >= 0 && _lstMarkup.SelectedIndex < _currentMarkup.Items.Count
+            ? _currentMarkup.Items[_lstMarkup.SelectedIndex]
+            : null;
+
+    private void PopulateSelectedMarkupEditor()
+    {
+        var item = SelectedMarkupItem();
+        bool enabled = item != null;
+        _cmbMarkupSeverity.Enabled = enabled;
+        _txtMarkupLabel.Enabled = enabled;
+        _txtMarkupNote.Enabled = enabled;
+        _btnSaveMarkupItem.Enabled = enabled;
+        _btnDeleteMarkupItem.Enabled = enabled;
+        if (item == null)
+        {
+            _txtMarkupLabel.Text = string.Empty;
+            _txtMarkupNote.Text = string.Empty;
+            return;
+        }
+        int sevIdx = (int)item.Severity;
+        if (sevIdx >= 0 && sevIdx < _cmbMarkupSeverity.Items.Count)
+            _cmbMarkupSeverity.SelectedIndex = sevIdx;
+        _txtMarkupLabel.Text = item.Label;
+        _txtMarkupNote.Text = item.Note ?? string.Empty;
+    }
+
+    private void ApplySelectedMarkupEdit()
+    {
+        var item = SelectedMarkupItem();
+        if (item == null) return;
+        if (_cmbMarkupSeverity.SelectedIndex >= 0)
+            item.Severity = (AnnotationSeverity)_cmbMarkupSeverity.SelectedIndex;
+        item.Label = _txtMarkupLabel.Text.Trim();
+        item.Note = string.IsNullOrWhiteSpace(_txtMarkupNote.Text) ? null : _txtMarkupNote.Text.Trim();
+        string id = item.Id;
+        RefreshMarkupList(id);
+        CanvasAnnotationsEdited?.Invoke(_currentMarkup);
+    }
+
+    private void DeleteSelectedMarkupItem()
+    {
+        var item = SelectedMarkupItem();
+        if (item == null) return;
+        _currentMarkup.Items.Remove(item);
+        _currentMarkup.RenumberPins();
+        RefreshMarkupList(null);
+        CanvasAnnotationsEdited?.Invoke(_currentMarkup);
+    }
+
+    private void ClearAllMarkupItems()
+    {
+        if (_currentMarkup.Items.Count == 0) return;
+        _currentMarkup.Items.Clear();
+        RefreshMarkupList(null);
+        CanvasAnnotationsEdited?.Invoke(_currentMarkup);
     }
 
     private void RenderOverview(SessionShotEntry entry, MetaChunk? meta, HudChunk? hud, VisionChunk? vision) =>

@@ -155,6 +155,17 @@ public sealed partial class SessionStore
             catch (JsonException) { }
         }
 
+        int annotationCount = 0;
+        if (chunks.TryGetValue(PngChunkKeywords.Annotations, out var annChunk))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<AnnotationsChunk>(annChunk.Text, TacSimJsonOptions.Pretty);
+                annotationCount = parsed?.Items?.Count ?? 0;
+            }
+            catch (JsonException) { }
+        }
+
         return new SessionShotEntry
         {
             Sequence = sequence,
@@ -175,6 +186,7 @@ public sealed partial class SessionStore
             FileSizeBytes = png.LongLength,
             MemoryAttached = meta?.Diagnostics?.MemoryAttached ?? false,
             WarningCount = meta?.Diagnostics?.Warnings?.Count ?? 0,
+            AnnotationCount = annotationCount,
             PanelFeedKeys = meta?.PanelFeedKeys ?? new(),
             ChunksPresent = chunks.Keys.ToList(),
             CaptureRegion = meta?.CaptureRegion
@@ -548,6 +560,81 @@ public sealed partial class SessionStore
         });
         savedInPng = inPng;
         return found;
+    }
+
+    /// <summary>
+    /// Reads non-destructive vector annotations stored in the PNG `tacsim.annotations` iTXt chunk.
+    /// </summary>
+    public static AnnotationsChunk ReadCanvasAnnotations(string pngPath)
+    {
+        if (string.IsNullOrWhiteSpace(pngPath) || !File.Exists(pngPath))
+            return new AnnotationsChunk();
+        try
+        {
+            var chunks = PngMetadataCodec.ReadTextChunksFromFile(pngPath);
+            if (chunks.TryGetValue(PngChunkKeywords.Annotations, out var chunk) && !string.IsNullOrWhiteSpace(chunk.Text))
+            {
+                var parsed = JsonSerializer.Deserialize<AnnotationsChunk>(chunk.Text, TacSimJsonOptions.Pretty);
+                if (parsed != null)
+                {
+                    parsed.Items ??= new();
+                    return parsed;
+                }
+            }
+        }
+        catch { }
+        return new AnnotationsChunk();
+    }
+
+    /// <summary>
+    /// Persists non-destructive canvas annotations directly into the PNG's `tacsim.annotations` iTXt chunk
+    /// (without modifying the raw image IDAT pixels) and updates the manifest's annotation badge count.
+    /// </summary>
+    public bool SaveCanvasAnnotations(string pngPath, AnnotationsChunk annotations)
+    {
+        if (string.IsNullOrWhiteSpace(pngPath) || !File.Exists(pngPath))
+            return false;
+
+        annotations.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+        annotations.RenumberPins();
+        string json = JsonSerializer.Serialize(annotations, TacSimJsonOptions.Pretty);
+
+        return Change(manifest =>
+        {
+            byte[] pngBytes = AtomicFile.Retry(() => File.ReadAllBytes(pngPath));
+            var existingChunks = PngMetadataCodec.ReadTextChunks(pngBytes);
+            var toWrite = new List<PngTextChunk>
+            {
+                new(PngChunkKeywords.Annotations, json, Compressed: false)
+            };
+
+            if (existingChunks.TryGetValue(PngChunkKeywords.Schema, out var schemaChunk) &&
+                JsonNode.Parse(schemaChunk.Text) is JsonObject schemaObj &&
+                schemaObj["chunks"] is JsonArray chunksArr)
+            {
+                bool alreadyListed = chunksArr.Any(n => string.Equals(n?.ToString(), PngChunkKeywords.Annotations, StringComparison.Ordinal));
+                if (!alreadyListed)
+                {
+                    chunksArr.Add(PngChunkKeywords.Annotations);
+                    toWrite.Add(new PngTextChunk(PngChunkKeywords.Schema, schemaObj.ToJsonString(TacSimJsonOptions.Compact), Compressed: false));
+                }
+            }
+
+            byte[] updated = PngMetadataCodec.InjectItxtChunks(pngBytes, toWrite);
+            AtomicFile.Write(pngPath, updated);
+
+            var entry = manifest.Shots.FirstOrDefault(s =>
+                string.Equals(Path.Combine(OutputDirectory, s.FileName), pngPath, StringComparison.OrdinalIgnoreCase));
+            if (entry != null)
+            {
+                entry.FileSizeBytes = updated.LongLength;
+                entry.AnnotationCount = annotations.Items.Count;
+                if (!entry.ChunksPresent.Contains(PngChunkKeywords.Annotations))
+                    entry.ChunksPresent.Add(PngChunkKeywords.Annotations);
+            }
+            manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+            return true;
+        });
     }
 
     public void UpdateSessionDetails(string newName, string? description) => Change(manifest =>

@@ -31,6 +31,7 @@ public static class PngChunkKeywords
     public const string Hud = "tacsim.hud";
     public const string Panels = "tacsim.panels";
     public const string Vision = "tacsim.vision";
+    public const string Annotations = "tacsim.annotations";
 }
 
 public sealed class SchemaChunk
@@ -398,6 +399,7 @@ public sealed class SessionShotEntry
     public bool MemoryAttached { get; set; }
     /// <summary>How many warnings the capture has in its diagnostics.</summary>
     public int WarningCount { get; set; }
+    public int AnnotationCount { get; set; }
     public List<string> PanelFeedKeys { get; set; } = new();
     public List<string> ChunksPresent { get; set; } = new();
     public CaptureRegion? CaptureRegion { get; set; }

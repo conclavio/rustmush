@@ -106,6 +106,13 @@ public sealed class MainStudioForm : Form
 
     // UI Controls — Center Preview
     private readonly PreviewCanvasPanel _preview;
+    private readonly Dictionary<CanvasToolMode, Button> _canvasToolButtons = new();
+    private readonly ComboBox _cmbMarkupSeverity;
+    private readonly ComboBox _cmbOverlayGrid;
+    private readonly CheckBox _chkShowMarkup;
+    private readonly Button _btnUndoMarkup;
+    private readonly Button _btnCopyAnnotated;
+    private readonly Label _lblCaliperReadout;
     private readonly Button _btnPrev;
     private readonly Button _btnNext;
     private readonly Label _lblNavStatus;
@@ -513,6 +520,8 @@ public sealed class MainStudioForm : Form
         var shotMenu = new ContextMenuStrip { Renderer = DarkTheme.CreateMenuRenderer(), BackColor = DarkTheme.Surface, ForeColor = DarkTheme.Text };
         _menuOpenViewer = new ToolStripMenuItem("Open PNG in Default Viewer", null, (_, _) => OpenSelectedMedia());
         _menuCopyClipboard = new ToolStripMenuItem("Copy to Clipboard (Ctrl+C)", null, (_, _) => CopySelectedToClipboard());
+        var menuCopyAnnotated = new ToolStripMenuItem("Copy Annotated Image to Clipboard", null, (_, _) => CopyAnnotatedToClipboard());
+        var menuExportAnnotated = new ToolStripMenuItem("Export Annotated PNG...", null, (_, _) => ExportAnnotatedPng());
         _menuCopyPosterClipboard = new ToolStripMenuItem("Copy Poster Image to Clipboard", null, (_, _) => CopySelectedPosterToClipboard()) { Visible = false };
         var menuReveal = new ToolStripMenuItem("Reveal in File Explorer", null, (_, _) => RevealSelectedMedia());
         _menuExportMeta = new ToolStripMenuItem("Export PNG Chunks to JSON...", null, (_, _) => ExportSelectedChunks());
@@ -524,7 +533,7 @@ public sealed class MainStudioForm : Form
         {
             if (_filmstrip.SelectedItem is SessionShotEntry s) DeleteSelectedShot(s);
         });
-        shotMenu.Items.AddRange([_menuOpenViewer, _menuCopyClipboard, _menuCopyPosterClipboard, menuReveal, _menuExportMeta, menuCompareShot, new ToolStripSeparator(), menuDelete]);
+        shotMenu.Items.AddRange([_menuOpenViewer, _menuCopyClipboard, menuCopyAnnotated, menuExportAnnotated, _menuCopyPosterClipboard, menuReveal, _menuExportMeta, menuCompareShot, new ToolStripSeparator(), menuDelete]);
         shotMenu.Opening += (_, _) => UpdateShotContextMenuLabels();
         _filmstrip.ContextMenuStrip = shotMenu;
 
@@ -533,13 +542,131 @@ public sealed class MainStudioForm : Form
         leftLayout.Controls.Add(_filmstrip, 0, 2);
         outerSplit.Panel1.Controls.Add(leftLayout);
 
-        // ── 3B. CENTER PANE: PREVIEW + NAV CONTROLS ──────────────────
-        var centerLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        // ── 3B. CENTER PANE: MARKUP/CALIPERS BAR + PREVIEW + NAV ─────
+        var centerLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+        centerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         centerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         centerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _preview = new PreviewCanvasPanel { Dock = DockStyle.Fill };
         _preview.PlayVideoRequested += (_, _) => OpenSelectedMedia();
+        _preview.AnnotationsChanged += OnPreviewAnnotationsChanged;
+
+        var markupBar = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Height = 40,
+            BackColor = DarkTheme.Surface,
+            Padding = new Padding(8, 4, 8, 4)
+        };
+        markupBar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(DarkTheme.Border);
+            e.Graphics.DrawLine(pen, 0, markupBar.Height - 1, markupBar.Width, markupBar.Height - 1);
+        };
+        var markupFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+
+        Button AddCanvasTool(CanvasToolMode mode, string label, bool active = false)
+        {
+            var b = DarkTheme.MakeButton(label, primary: active);
+            b.Height = 28;
+            b.MinimumSize = new Size(0, 28);
+            b.Padding = new Padding(6, 1, 6, 1);
+            b.Margin = new Padding(2, 1, 2, 1);
+            b.Font = DarkTheme.SmallBold;
+            b.Click += (_, _) => SetActiveCanvasTool(mode);
+            _canvasToolButtons[mode] = b;
+            markupFlow.Controls.Add(b);
+            return b;
+        }
+
+        AddCanvasTool(CanvasToolMode.Pan, "Pan", active: true);
+        AddCanvasTool(CanvasToolMode.Pin, "① Pin");
+        AddCanvasTool(CanvasToolMode.Arrow, "↗ Arrow");
+        AddCanvasTool(CanvasToolMode.Box, "▭ Box");
+        AddCanvasTool(CanvasToolMode.Spotlight, "◎ Spot");
+        AddCanvasTool(CanvasToolMode.Redact, "▒ Redact");
+        AddCanvasTool(CanvasToolMode.Ruler, "📏 Ruler");
+        AddCanvasTool(CanvasToolMode.Eyedropper, "💧 WCAG");
+
+        _cmbMarkupSeverity = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Warning,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.SmallBold,
+            Width = 90,
+            Margin = new Padding(6, 3, 4, 0)
+        };
+        _cmbMarkupSeverity.Items.AddRange(["Clutter", "Hierarchy", "Bug", "Copy", "Idea"]);
+        _cmbMarkupSeverity.SelectedIndex = 0;
+        _cmbMarkupSeverity.SelectedIndexChanged += (_, _) =>
+        {
+            if (_cmbMarkupSeverity.SelectedIndex >= 0)
+                _preview.ActiveSeverity = (AnnotationSeverity)_cmbMarkupSeverity.SelectedIndex;
+        };
+
+        _cmbOverlayGrid = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.SmallFont,
+            Width = 94,
+            Margin = new Padding(2, 3, 4, 0)
+        };
+        _cmbOverlayGrid.Items.AddRange(["No Grid", "Safe Areas", "32px Grid"]);
+        _cmbOverlayGrid.SelectedIndex = 0;
+        _cmbOverlayGrid.SelectedIndexChanged += (_, _) =>
+            _preview.GridMode = (OverlayGridMode)Math.Clamp(_cmbOverlayGrid.SelectedIndex, 0, 2);
+
+        _chkShowMarkup = MakeToggleCheck("Markup");
+        _chkShowMarkup.Checked = true;
+        _chkShowMarkup.Margin = new Padding(4, 6, 4, 0);
+        _chkShowMarkup.CheckedChanged += (_, _) => _preview.ShowAnnotations = _chkShowMarkup.Checked;
+
+        _btnUndoMarkup = DarkTheme.MakeButton("↶");
+        _btnUndoMarkup.Height = 28;
+        _btnUndoMarkup.MinimumSize = new Size(30, 28);
+        _btnUndoMarkup.Padding = new Padding(4, 1, 4, 1);
+        _btnUndoMarkup.Margin = new Padding(2, 1, 2, 1);
+        _btnUndoMarkup.Click += (_, _) => _preview.UndoLastAnnotation();
+
+        _btnCopyAnnotated = DarkTheme.MakeButton("Copy Marked");
+        _btnCopyAnnotated.Height = 28;
+        _btnCopyAnnotated.MinimumSize = new Size(0, 28);
+        _btnCopyAnnotated.Padding = new Padding(6, 1, 6, 1);
+        _btnCopyAnnotated.Margin = new Padding(4, 1, 2, 1);
+        _btnCopyAnnotated.Font = DarkTheme.SmallBold;
+        _btnCopyAnnotated.Click += (_, _) => CopyAnnotatedToClipboard();
+
+        _lblCaliperReadout = new Label
+        {
+            AutoSize = true,
+            ForeColor = DarkTheme.Muted,
+            Font = DarkTheme.SmallBold,
+            Margin = new Padding(8, 7, 2, 0),
+            Text = string.Empty
+        };
+
+        markupFlow.Controls.AddRange([_cmbMarkupSeverity, _cmbOverlayGrid, _chkShowMarkup, _btnUndoMarkup, _btnCopyAnnotated, _lblCaliperReadout]);
+        markupBar.Controls.Add(markupFlow);
+
+        _preview.RulerMeasured += m => _lblCaliperReadout.Text = $"ΔX {m.DeltaX}px · ΔY {m.DeltaY}px · {m.DistancePx:0.0}px";
+        _preview.ContrastSampled += c =>
+        {
+            _lblCaliperReadout.ForeColor = c.PassesAaNormal ? DarkTheme.Success : (c.PassesAaLarge ? DarkTheme.Warning : DarkTheme.Danger);
+            _lblCaliperReadout.Text = $"{c.ForegroundHex}/{c.BackgroundHex} {c.ContrastRatio:0.0}:1 ({c.GradeLabel})";
+        };
 
         var previewBar = new Panel
         {
@@ -608,8 +735,9 @@ public sealed class MainStudioForm : Form
         navStack.Controls.Add(navRow, 0, 1);
         previewBar.Controls.Add(navStack);
 
-        centerLayout.Controls.Add(_preview, 0, 0);
-        centerLayout.Controls.Add(previewBar, 0, 1);
+        centerLayout.Controls.Add(markupBar, 0, 0);
+        centerLayout.Controls.Add(_preview, 0, 1);
+        centerLayout.Controls.Add(previewBar, 0, 2);
         innerSplit.Panel1.Controls.Add(centerLayout);
 
         // ── 3C. RIGHT PANE: METADATA & CLIENT PANEL INSPECTOR ────────
@@ -617,6 +745,9 @@ public sealed class MainStudioForm : Form
         _inspector.AnnotationSaver = SaveAnnotation;
         _inspector.AnnotationSaved += OnFilmstripSelectionChanged;
         _inspector.ExportChunksRequested += ExportChunksFromPath;
+        _inspector.CanvasAnnotationsEdited += OnInspectorAnnotationsEdited;
+        _inspector.CanvasAnnotationSelected += id => _preview.SelectAnnotation(id);
+        _preview.AnnotationSelected += ann => _inspector.SetCanvasAnnotations(_preview.CurrentAnnotations, ann.Id, focusMarkupTab: ann.Kind == AnnotationKind.Pin);
         innerSplit.Panel2.Controls.Add(_inspector);
 
         outerSplit.Panel2.Controls.Add(innerSplit);
@@ -1867,7 +1998,8 @@ public sealed class MainStudioForm : Form
         else
         {
             Image? img = LoadBitmapUnlocked(mediaPath);
-            _preview.SetScreenshot(img, vision);
+            var annotations = SessionStore.ReadCanvasAnnotations(mediaPath);
+            _preview.SetScreenshot(img, vision, annotations);
         }
         UpdateNavControls();
     }
@@ -1920,6 +2052,79 @@ public sealed class MainStudioForm : Form
             int idx = _filmstrip.IndexFromPoint(e.Location);
             if (idx >= 0 && idx < _filmstrip.Items.Count)
                 _filmstrip.SelectedIndex = idx;
+        }
+    }
+
+    private void SetActiveCanvasTool(CanvasToolMode mode)
+    {
+        _preview.ToolMode = mode;
+        foreach (var kv in _canvasToolButtons)
+        {
+            bool active = kv.Key == mode;
+            kv.Value.BackColor = active ? DarkTheme.Accent : DarkTheme.SurfaceElevated;
+            kv.Value.ForeColor = active ? Color.FromArgb(8, 14, 24) : DarkTheme.Text;
+            kv.Value.FlatAppearance.BorderColor = active ? DarkTheme.Accent : DarkTheme.Border;
+        }
+        if (mode == CanvasToolMode.Eyedropper)
+        {
+            _lblCaliperReadout.ForeColor = DarkTheme.Accent;
+            _lblCaliperReadout.Text = "Click FG then BG pixel for WCAG ratio";
+        }
+        else if (mode == CanvasToolMode.Ruler)
+        {
+            _lblCaliperReadout.ForeColor = DarkTheme.Warning;
+            _lblCaliperReadout.Text = "Drag across image to measure px";
+        }
+        else if (mode == CanvasToolMode.Pan)
+        {
+            _lblCaliperReadout.Text = string.Empty;
+        }
+    }
+
+    private void OnPreviewAnnotationsChanged(AnnotationsChunk annotations)
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        string path = Path.Combine(_store.OutputDirectory, shot.FileName);
+        if (TryFiles("Saving markup to PNG", () => _store.SaveCanvasAnnotations(path, annotations)))
+        {
+            _inspector.SetCanvasAnnotations(annotations);
+            _filmstrip.Invalidate();
+            SetStatus($"Saved {annotations.Items.Count} non-destructive annotation(s) into {shot.FileName} (tacsim.annotations).");
+        }
+    }
+
+    private void OnInspectorAnnotationsEdited(AnnotationsChunk annotations)
+    {
+        _preview.UpdateAnnotations(annotations);
+        OnPreviewAnnotationsChanged(annotations);
+    }
+
+    private void CopyAnnotatedToClipboard()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        using var baked = _preview.BakeAnnotatedCopy();
+        if (baked == null) return;
+        if (ClipboardHelper.TryCopyBitmapAndPng(baked, null, out string? err))
+            SetStatus($"Copied annotated #{shot.Sequence:D3} ({_preview.CurrentAnnotations.Items.Count} markup item(s)) to clipboard.");
+        else
+            SetStatus($"Clipboard copy failed: {err}", isError: true);
+    }
+
+    private void ExportAnnotatedPng()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        using var baked = _preview.BakeAnnotatedCopy();
+        if (baked == null) return;
+        using var sfd = new SaveFileDialog
+        {
+            Title = "Export Annotated PNG (raw shot stays untouched)",
+            Filter = "PNG Image (*.png)|*.png",
+            FileName = $"{Path.GetFileNameWithoutExtension(shot.FileName)}_annotated.png"
+        };
+        if (sfd.ShowDialog(this) == DialogResult.OK)
+        {
+            baked.Save(sfd.FileName, System.Drawing.Imaging.ImageFormat.Png);
+            SetStatus($"Exported annotated PNG to {Path.GetFileName(sfd.FileName)}.");
         }
     }
 
