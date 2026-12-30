@@ -80,7 +80,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AFigureAChipAndAnOpenTalkWindowGoWithThePerson() => WithCoordinator(coord =>
+        public void AFigureAndAnOpenTalkWindowGoWithThePerson() => WithCoordinator(coord =>
         {
             string[] Figures() => coord.StationWorld.GetActiveRoomTargetables()
                 .Where(w => w.kind == InteractableKind.NpcActor).Select(w => w.actorId).ToArray();
@@ -93,7 +93,6 @@ namespace TacSim.Tests
 
             Deliver(coord, all);
             CollectionAssert.AreEquivalent(new[] { "#325", "#803", "#804", "#805", "#806", "#892" }, Figures());
-            CollectionAssert.Contains(coord.Hud.RoomNpcNames, Nadia);
 
             // The talk goes on while somebody else leaves, and ends with the one it is with.
             coord.Hud.ShowDetailModal(Nadia, "At the bar", npcName: Nadia);
@@ -102,7 +101,6 @@ namespace TacSim.Tests
             CollectionAssert.DoesNotContain(Figures(), "#892");
             Deliver(coord, Without(Nadia));
             CollectionAssert.DoesNotContain(Figures(), "#806");
-            CollectionAssert.DoesNotContain(coord.Hud.RoomNpcNames, Nadia);
             Assert.IsFalse(coord.Hud.IsDetailModalOpen);
             StringAssert.Contains($"{Nadia} is no longer here.", string.Join("\n", coord.Hud.GetRecentCommsLogLines()));
             Assert.AreEqual(stood, coord.Player.transform.position, "nobody moved the player");
@@ -233,7 +231,6 @@ namespace TacSim.Tests
             StringAssert.Contains("Neighbor", figure.GetComponentInChildren<WorldBillboard>().NameplateText.text);
             Assert.IsTrue(station.HasRemoteAvatarForTests(Neighbor), "their look came with them");
             CollectionAssert.DoesNotContain(Targets(coord), Neighbor);
-            CollectionAssert.DoesNotContain(coord.Hud.RoomNpcNames, "Neighbor");
 
             // A mark for a namesake is not for them, and one with their own id is not either.
             foreach (string id in new[] { "#1", Neighbor })

@@ -548,23 +548,12 @@ namespace TacSim.UI
         private int _pendingChatCaretToEndFrames;
         private const int MaxCommandHistory = 40;
 
-        // Wave 213: Dynamic Room NPC Quick-Address Chips & Live Thinking Indicators
-        private const int MaxRoomNpcQuickChips = 4;
-        private GameObject _roomNpcAddressRow;
-        private readonly List<Button> _roomNpcChipButtons = new List<Button>();
-        private readonly List<Text> _roomNpcChipLabels = new List<Text>();
-        private readonly List<Image> _roomNpcChipImages = new List<Image>();
-        private readonly List<string> _roomNpcNames = new List<string>();
-        private readonly List<string> _roomAllActorNames = new List<string>();
-        private readonly HashSet<string> _thinkingNpcNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
         // The bar with what is offered to the player (`panel.offers`). It has room for two; a list that is longer says how many
         // more there are, and they come up when these are taken or dismissed.
         private const int MaxChatOfferChips = 2;
         private Text _chatOfferTag;
         private Text _modalOfferTag;
         private GameObject _chatOfferRow;
-        private RectTransform _chatOfferRowRect;
         private RectTransform _modalViewportRect;
         private GameObject _modalOfferRow;
         private readonly List<Button> _modalOfferButtons = new List<Button>();
@@ -594,31 +583,7 @@ namespace TacSim.UI
             _chatOfferDismissBtn.onClick.Invoke();
         }
 
-        public bool IsRoomNpcAddressBarVisible => _roomNpcAddressRow != null && _roomNpcAddressRow.activeSelf;
-        /// <summary>Everybody whom the TALK chips are for.</summary>
-        internal IReadOnlyList<string> RoomNpcNames => _roomNpcNames;
-        public IReadOnlyList<string> VisibleRoomNpcChipLabelsForTests
-        {
-            get
-            {
-                var list = new List<string>();
-                for (int i = 0; i < _roomNpcChipButtons.Count; i++)
-                {
-                    if (_roomNpcChipButtons[i] != null && _roomNpcChipButtons[i].gameObject.activeSelf && i < _roomNpcChipLabels.Count && _roomNpcChipLabels[i] != null)
-                        list.Add(_roomNpcChipLabels[i].text);
-                }
-                return list;
-            }
-        }
         public string CurrentChatInputTextForTests => _chatInput != null ? _chatInput.text : string.Empty;
-        public bool ClickRoomNpcAddressChipForTests(int index)
-        {
-            if (index < 0 || index >= _roomNpcChipButtons.Count) return false;
-            var btn = _roomNpcChipButtons[index];
-            if (btn == null || !btn.gameObject.activeSelf) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
 
         // Slice 1C: Visual Commodity Exchange, Dual Hold Bars & Sailing Plan Terminal
         private GameObject _tradePanel;
@@ -1583,7 +1548,7 @@ namespace TacSim.UI
             BugReportModal.BuildModal(canvasGo.transform, _uiFont);
             BugReportModal.OnReportSubmitted += msg =>
             {
-                AppendLogLine($"<color=#55FFAA>[BUG REPORT]</color> {MushProtocol.EscapeUnityRichText(msg)}");
+                AppendLogLine(TacSimLogLine.Note("Bug report", MushProtocol.EscapeUnityRichText(msg)));
             };
 
             var restoreBtn = CreateButton(canvasGo.transform, "[F9] RESTORE HUD", new Color(0.08f, 0.16f, 0.24f, 0.78f), () => DisplayOptions?.ToggleCinematicHudMode());
@@ -1910,47 +1875,8 @@ namespace TacSim.UI
             newBelowBtn.GetComponentInChildren<Text>().fontSize = 10;
             CommsLog = new TacSimCommsLog(commsScroll, commsColumn, _uiFont, newBelowBtn);
 
-            // Wave 213: Dynamic Room NPC Quick-Address Bar (auto-hidden when 0 active NPCs are in room)
-            _roomNpcAddressRow = CreatePanel(commsPanel.transform, "RoomNpcAddressBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 62f), new Vector2(-10f, 80f), new Color(0.05f, 0.11f, 0.18f, 0.90f));
-            var npcRowHlg = _roomNpcAddressRow.AddComponent<HorizontalLayoutGroup>();
-            npcRowHlg.spacing = 4f;
-            npcRowHlg.padding = new RectOffset(4, 4, 1, 1);
-            npcRowHlg.childControlWidth = true;
-            npcRowHlg.childControlHeight = true;
-            npcRowHlg.childForceExpandWidth = false;
-            var npcTag = CreateText(_roomNpcAddressRow.transform, "TALK:", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.56f, 0.86f, 0.98f));
-            var npcTagLe = npcTag.gameObject.AddComponent<LayoutElement>();
-            npcTagLe.preferredWidth = 36f;
-            npcTagLe.flexibleWidth = 0f;
-            _roomNpcChipButtons.Clear();
-            _roomNpcChipLabels.Clear();
-            _roomNpcChipImages.Clear();
-            for (int c = 0; c < MaxRoomNpcQuickChips; c++)
-            {
-                int slotIdx = c;
-                var chipBtn = CreateButton(_roomNpcAddressRow.transform, "NPC", new Color(0.11f, 0.28f, 0.38f, 0.95f), () => HandleRoomNpcQuickChipClicked(slotIdx));
-                var le = chipBtn.gameObject.AddComponent<LayoutElement>();
-                le.flexibleWidth = 1f;
-                le.minWidth = 48f;
-                var lbl = chipBtn.GetComponentInChildren<Text>();
-                if (lbl != null)
-                {
-                    lbl.fontSize = 10;
-                    lbl.fontStyle = FontStyle.Bold;
-                    lbl.resizeTextForBestFit = true;
-                    lbl.resizeTextMinSize = 8;
-                    lbl.resizeTextMaxSize = 11;
-                }
-                chipBtn.gameObject.SetActive(false);
-                _roomNpcChipButtons.Add(chipBtn);
-                _roomNpcChipLabels.Add(lbl);
-                _roomNpcChipImages.Add(chipBtn.GetComponent<Image>());
-            }
-            _roomNpcAddressRow.SetActive(false);
-
             // Chat Offer Bar (auto-hidden when no actionable offer is present)
-            _chatOfferRow = CreatePanel(commsPanel.transform, "ChatOfferActionBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 82f), new Vector2(-10f, 106f), new Color(0.04f, 0.16f, 0.15f, 0.95f));
-            _chatOfferRowRect = _chatOfferRow.GetComponent<RectTransform>();
+            _chatOfferRow = CreatePanel(commsPanel.transform, "ChatOfferActionBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 62f), new Vector2(-10f, 86f), new Color(0.04f, 0.16f, 0.15f, 0.95f));
             var offerHlg = _chatOfferRow.AddComponent<HorizontalLayoutGroup>();
             offerHlg.spacing = 4f;
             offerHlg.padding = new RectOffset(5, 4, 2, 2);
@@ -1994,7 +1920,7 @@ namespace TacSim.UI
             }
             _chatOfferRow.SetActive(false);
 
-            // Quick-Comms Prefix Bar (`SAY` | `POSE` | `PAGE` | `WHO` | `CTRL+K`)
+            // Quick-Comms Prefix Bar (`SAY` | `POSE` | `PAGE` | `CTRL+K`)
             var prefixBar = CreatePanel(commsPanel.transform, "QuickCommsPrefixBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 41f), new Vector2(-10f, 60f), Color.clear);
             var pfHlg = prefixBar.AddComponent<HorizontalLayoutGroup>();
             pfHlg.spacing = 4f;
@@ -2004,7 +1930,6 @@ namespace TacSim.UI
             AddCommsPrefixChip(prefixBar.transform, "SAY", () => PrefillChatInput("say "));
             AddCommsPrefixChip(prefixBar.transform, "POSE", () => PrefillChatInput(":"));
             AddCommsPrefixChip(prefixBar.transform, "PAGE", () => PrefillChatInput("page "));
-            AddCommsPrefixChip(prefixBar.transform, "WHO", () => OnCommandSubmitted?.Invoke("WHO"));
             AddCommsPrefixChip(prefixBar.transform, "CTRL+K", () => CommandPalette?.SetOpen(true));
 
             _chatInput = CreateInputField(commsPanel.transform, "Enter command (+coop, look, say hi)...", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-78f, 38f));
@@ -3756,100 +3681,11 @@ namespace TacSim.UI
             HandleInputComposingEdited(value, isNpcSayBox: false);
         }
 
-        private static readonly HashSet<string> NpcAddressStopwords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "the", "a", "an", "of", "and", "dr", "mr", "ms", "mrs", "miss", "sir", "lady", "lord",
-            "capt", "captain", "chief", "officer", "clerk", "steward", "pilot", "doctor", "master",
-            "old", "young", "other"
-        };
-
         private static string PrimaryObjectName(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
             int semi = raw.IndexOf(';');
             return (semi >= 0 ? raw.Substring(0, semi) : raw).Trim();
-        }
-
-        private static string TryExtractQuotedNickname(string primaryName)
-        {
-            if (string.IsNullOrEmpty(primaryName)) return string.Empty;
-            for (int i = 0; i < primaryName.Length; i++)
-            {
-                char q = primaryName[i];
-                if (q != '"' && q != '\'') continue;
-                int close = primaryName.IndexOf(q, i + 1);
-                if (close > i + 1)
-                {
-                    string nick = primaryName.Substring(i + 1, close - i - 1).Trim();
-                    if (nick.Length >= 2 && nick.IndexOf(' ') < 0 && !NpcAddressStopwords.Contains(nick))
-                        return nick;
-                }
-            }
-            return string.Empty;
-        }
-
-        private static List<string> ExtractDistinctiveNameTokens(string primaryName)
-        {
-            var tokens = new List<string>();
-            if (string.IsNullOrWhiteSpace(primaryName)) return tokens;
-            string nick = TryExtractQuotedNickname(primaryName);
-            if (!string.IsNullOrEmpty(nick)) tokens.Add(nick);
-
-            string[] parts = primaryName.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 0; i < parts.Length; i++)
-            {
-                string clean = parts[i].Trim('"', '\'', ',', '.', ':', ';', '(', ')');
-                if (clean.Length >= 2 && !NpcAddressStopwords.Contains(clean))
-                {
-                    tokens.Add(clean);
-                    if (clean.IndexOf('-') >= 0)
-                    {
-                        foreach (string seg in clean.Split('-'))
-                        {
-                            if (seg.Length >= 3 && !NpcAddressStopwords.Contains(seg))
-                                tokens.Add(seg);
-                        }
-                    }
-                }
-            }
-            return tokens;
-        }
-
-        /// <summary>
-        /// Wave 213: Resolves the shortest unambiguous address token for an NPC in the current room
-        /// (quoted nickname &gt; unique first name &gt; full primary name), mirroring server direct-address rules.
-        /// </summary>
-        public static string ResolveUnambiguousNpcAddressName(string targetName, IReadOnlyList<string> roomActorNames)
-        {
-            string primary = PrimaryObjectName(targetName);
-            if (string.IsNullOrEmpty(primary)) return string.Empty;
-
-            var otherTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (roomActorNames != null)
-            {
-                for (int i = 0; i < roomActorNames.Count; i++)
-                {
-                    string otherPrimary = PrimaryObjectName(roomActorNames[i]);
-                    if (string.IsNullOrEmpty(otherPrimary) || string.Equals(otherPrimary, primary, StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    otherTokens.Add(otherPrimary);
-                    foreach (string tok in ExtractDistinctiveNameTokens(otherPrimary))
-                        otherTokens.Add(tok);
-                }
-            }
-
-            string nick = TryExtractQuotedNickname(primary);
-            if (!string.IsNullOrEmpty(nick) && !otherTokens.Contains(nick))
-                return nick;
-
-            string[] words = primary.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            if (words.Length >= 2)
-            {
-                string first = words[0].Trim('"', '\'', ',', '.', ':', ';', '(', ')');
-                if (first.Length >= 2 && !NpcAddressStopwords.Contains(first) && !otherTokens.Contains(first))
-                    return first;
-            }
-            return primary;
         }
 
         /// <summary>
@@ -3891,87 +3727,11 @@ namespace TacSim.UI
             return $"{prefix}{trimmed}";
         }
 
-        public void SetRoomNpcAddressTargets(IReadOnlyList<string> npcNames, IReadOnlyList<string> allRoomActorNames = null)
-        {
-            _roomNpcNames.Clear();
-            _roomAllActorNames.Clear();
-            if (npcNames != null)
-            {
-                for (int i = 0; i < npcNames.Count; i++)
-                {
-                    string n = PrimaryObjectName(npcNames[i]);
-                    if (!string.IsNullOrEmpty(n) && !_roomNpcNames.Contains(n))
-                        _roomNpcNames.Add(n);
-                }
-            }
-            if (allRoomActorNames != null && allRoomActorNames.Count > 0)
-            {
-                for (int i = 0; i < allRoomActorNames.Count; i++)
-                {
-                    string n = PrimaryObjectName(allRoomActorNames[i]);
-                    if (!string.IsNullOrEmpty(n))
-                        _roomAllActorNames.Add(n);
-                }
-            }
-            else
-            {
-                _roomAllActorNames.AddRange(_roomNpcNames);
-            }
-            _thinkingNpcNames.RemoveWhere(name => !_roomNpcNames.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)));
-            RefreshRoomNpcAddressBarVisuals();
-        }
-
-        public void SetRoomNpcThinking(string npcName, bool thinking)
-        {
-            string clean = PrimaryObjectName(npcName);
-            if (string.IsNullOrEmpty(clean)) return;
-            bool changed = thinking ? _thinkingNpcNames.Add(clean) : _thinkingNpcNames.Remove(clean);
-            if (changed)
-                RefreshRoomNpcAddressBarVisuals();
-        }
-
         public void PrefillAddressToNpc(string npcName)
         {
             string current = _chatInput != null ? _chatInput.text : string.Empty;
             string next = ApplyNpcAddressPrefill(current, npcName);
             PrefillChatInput(next);
-        }
-
-        private void HandleRoomNpcQuickChipClicked(int slotIdx)
-        {
-            if (slotIdx < 0 || slotIdx >= _roomNpcNames.Count) return;
-            PrefillAddressToNpc(_roomNpcNames[slotIdx]);
-        }
-
-        private void RefreshRoomNpcAddressBarVisuals()
-        {
-            if (_roomNpcAddressRow == null) return;
-            int visibleCount = Math.Min(MaxRoomNpcQuickChips, _roomNpcNames.Count);
-            bool show = visibleCount > 0;
-            _roomNpcAddressRow.SetActive(show);
-            IReadOnlyList<string> roomPool = _roomAllActorNames.Count > 0 ? _roomAllActorNames : _roomNpcNames;
-            for (int i = 0; i < _roomNpcChipButtons.Count; i++)
-            {
-                bool active = i < visibleCount;
-                _roomNpcChipButtons[i].gameObject.SetActive(active);
-                if (!active) continue;
-                string fullName = _roomNpcNames[i];
-                string shortAddr = ResolveUnambiguousNpcAddressName(fullName, roomPool);
-                bool thinking = _thinkingNpcNames.Contains(fullName) || _thinkingNpcNames.Contains(shortAddr);
-                if (i < _roomNpcChipLabels.Count && _roomNpcChipLabels[i] != null)
-                {
-                    _roomNpcChipLabels[i].text = thinking ? $"{shortAddr}…" : shortAddr;
-                    _roomNpcChipLabels[i].color = thinking ? new Color(1f, 0.88f, 0.48f) : new Color(0.84f, 0.96f, 1f);
-                }
-                if (i < _roomNpcChipImages.Count && _roomNpcChipImages[i] != null)
-                {
-                    _roomNpcChipImages[i].color = thinking
-                        ? new Color(0.36f, 0.25f, 0.08f, 0.96f)
-                        : new Color(0.11f, 0.28f, 0.38f, 0.95f);
-                }
-            }
-            RefreshCommsBottomBarLayout();
-            RefreshModalOfferRow();
         }
 
         /// <summary>Draws a button for each offer that stands, and drops the first press of one that is over.</summary>
@@ -4085,18 +3845,11 @@ namespace TacSim.UI
 
         private void RefreshCommsBottomBarLayout()
         {
-            bool showNpc = _roomNpcAddressRow != null && _roomNpcAddressRow.activeSelf;
             bool showOffer = _chatOfferRow != null && _chatOfferRow.activeSelf;
-            if (_chatOfferRowRect != null)
-            {
-                float offerBottom = showNpc ? 82f : 62f;
-                _chatOfferRowRect.offsetMin = new Vector2(10f, offerBottom);
-                _chatOfferRowRect.offsetMax = new Vector2(-10f, offerBottom + 24f);
-            }
             if (_commsViewportRect != null)
             {
                 Vector2 offMin = _commsViewportRect.offsetMin;
-                float bottom = showOffer ? (showNpc ? 110f : 90f) : (showNpc ? 84f : 64f);
+                float bottom = showOffer ? 90f : 64f;
                 float rose = bottom - offMin.y;
                 offMin.y = bottom;
                 _commsViewportRect.offsetMin = offMin;
@@ -5083,47 +4836,18 @@ namespace TacSim.UI
             return recalled;
         }
 
-        public static ChatLogTab ClassifyLogCategory(string richLine)
-        {
-            if (string.IsNullOrEmpty(richLine)) return ChatLogTab.System;
-            if (richLine.IndexOf("[TAC]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf(MushProtocol.ArenaNoticeMark, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[ARENA]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[COMBAT]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[HELM]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[MINING]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[SURFACE]", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return ChatLogTab.Combat;
-            }
-            if (richLine.IndexOf("[NET]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[PACK SYNC]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[AUDIO]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[SYS]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[QUOTE", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[PRICE", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return ChatLogTab.System;
-            }
-            if (richLine.IndexOf("[COMMS]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[CH:", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[PUBLIC]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[OOC]", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return ChatLogTab.Comms;
-            }
-            return ChatLogTab.Local;
-        }
-
         public void SelectChatLogTab(ChatLogTab tab)
         {
             ActiveChatTab = tab;
-            int idx = (int)tab;
-            if (idx >= 0 && idx < _chatTabUnread.Length)
-                _chatTabUnread[idx] = false;
+            // All shows what waits in the others too.
+            for (int i = 0; i < _chatTabUnread.Length; i++)
+                if (tab == ChatLogTab.All || i == (int)tab) _chatTabUnread[i] = false;
             RefreshChatTabHighlights();
             RebuildVisibleCommsLog();
         }
+
+        /// <summary>Whether something came into the tab since the player saw it last.</summary>
+        internal bool HasUnread(ChatLogTab tab) => _chatTabUnread[(int)tab];
 
         public void ToggleCommsExpanded()
         {
@@ -5155,7 +4879,7 @@ namespace TacSim.UI
                 bool unread = !active && i < _chatTabUnread.Length && _chatTabUnread[i];
                 _chatTabImages[i].color = active
                     ? new Color(0.20f, 0.56f, 0.74f, 1f)
-                    : (unread ? new Color(0.56f, 0.38f, 0.14f, 0.96f) : new Color(0.09f, 0.16f, 0.24f, 0.92f));
+                    : (unread ? new Color(0.13f, 0.36f, 0.48f, 0.96f) : new Color(0.09f, 0.16f, 0.24f, 0.92f));
             }
         }
 
@@ -5180,14 +4904,6 @@ namespace TacSim.UI
                 sb.Append(c);
             }
             return sb.ToString();
-        }
-
-        private static string FormatTimestampPrefix(long? unixMs = null)
-        {
-            DateTime dt = unixMs.HasValue && unixMs.Value > 0
-                ? DateTimeOffset.FromUnixTimeMilliseconds(unixMs.Value).ToLocalTime().DateTime
-                : Time.Now;
-            return $"<color=#5C7B96>[{dt:HH:mm}]</color> ";
         }
 
         public void ToggleCommsSearch()
@@ -5249,7 +4965,7 @@ namespace TacSim.UI
 
             _hasMoreNarrativeBacklog = backlog.Bool("more", false);
             var linesArr = backlog["lines"].AsArray();
-            var prepended = new List<(ChatLogTab tab, string line)>();
+            var prepended = new List<TacSimLogLine>();
 
             if (linesArr != null)
             {
@@ -5269,24 +4985,17 @@ namespace TacSim.UI
 
                     string kind = item.Str("kind", "emit");
                     var actorNode = item["actor"];
-                    string speaker = actorNode != null && actorNode.IsObject
-                        ? MushProtocol.EscapeUnityRichText(actorNode.Str("name", string.Empty))
-                        : string.Empty;
+                    string speaker = actorNode != null && actorNode.IsObject ? actorNode.Str("name", string.Empty) : string.Empty;
                     string rich = MushProtocol.RenderRichTextToUnityMarkup(item["text"]);
                     if (string.IsNullOrEmpty(rich))
                         rich = MushProtocol.EscapeUnityRichText(MushProtocol.FlattenRichText(item["text"]));
                     if (string.IsNullOrEmpty(rich)) continue;
 
-                    string formatted = MushProtocol.NarrativeLine(kind, speaker, rich);
-
-                    long ts = item.Long("ts", 0);
-                    string tsPrefix = ShowCommsTimestamps && ts > 0 ? FormatTimestampPrefix(ts) : string.Empty;
-                    string tinted = $"{tsPrefix}<color=#9AB4CA>{formatted}</color>";
-                    prepended.Add((ClassifyLogCategory(tinted), tinted));
+                    prepended.Add(TacSimLogLine.Narrative(kind, speaker, MushProtocol.FlattenRichText(item["text"]), rich, item.Long("ts", -1)).Older());
                 }
             }
 
-            if (prepended.Count > 0) CommsLog.Prepend(prepended);
+            if (prepended.Count > 0) CommsLog.Prepend(prepended, ShowCommsTimestamps);
             RefreshCommsToolbarVisuals();
             RefreshCommsSearchCount();
         }
@@ -5473,20 +5182,20 @@ namespace TacSim.UI
             }
         }
 
-        public string ChatLogSnapshot => string.Join("\n", CommsLog.Lines.Select(one => one.line));
+        public string ChatLogSnapshot => string.Join("\n", CommsLog.Lines.Select(one => one.shown));
 
-        public void AppendLogLine(string richLine)
+        /// <summary>A word of the client on itself. What the server sends and what happens in a fight has a type of its own.</summary>
+        public void AppendLogLine(string richLine) => AppendLogLine(TacSimLogLine.Note(null, richLine));
+
+        public void AppendLogLine(in TacSimLogLine line)
         {
-            if (string.IsNullOrWhiteSpace(richLine)) return;
-            ChatLogTab cat = ClassifyLogCategory(richLine);
-            string displayLine = ShowCommsTimestamps ? FormatTimestampPrefix() + richLine : richLine;
-            CommsLog.Append(cat, displayLine);
+            if (string.IsNullOrWhiteSpace(line.Markup)) return;
+            CommsLog.Append(line, ShowCommsTimestamps);
 
-            if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != cat)
+            // What the player sent is no news to them.
+            if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != line.Tab && line.Source != LogSource.Command)
             {
-                int ci = (int)cat;
-                if (ci >= 0 && ci < _chatTabUnread.Length)
-                    _chatTabUnread[ci] = true;
+                _chatTabUnread[(int)line.Tab] = true;
                 RefreshChatTabHighlights();
             }
 
@@ -8244,7 +7953,7 @@ namespace TacSim.UI
         public void ShowTradeNote(string text, bool asks = false)
         {
             string rich = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
-            AppendLogLine(rich);
+            AppendLogLine(MushProtocol.EscapeUnityRichText(text));
             AppendModalResponseLine(rich);
             // No echo comes before a note of the client, and below a long answer nobody would see it.
             ShowInAnswerStrip(asks ? $"<size=16>{rich}</size>" : rich, begins: true);

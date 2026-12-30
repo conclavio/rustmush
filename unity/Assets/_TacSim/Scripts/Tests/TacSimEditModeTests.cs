@@ -5088,12 +5088,7 @@ namespace TacSim.Tests
         [Test]
         public void MmorpgHud_UnitFramesMinimapTabbedChatHistoryAndNumberedHotbar()
         {
-            // 1. Tabbed chat classification routes Combat / System / Comms / Local cleanly
-            Assert.AreEqual(TacSim.UI.ChatLogTab.Combat, TacSim.UI.TacSimHudController.ClassifyLogCategory("<color=#FFBB55>[TAC]</color> Lock acquired on R2."));
-            Assert.AreEqual(TacSim.UI.ChatLogTab.System, TacSim.UI.TacSimHudController.ClassifyLogCategory("<color=#88CCFF>[NET]</color> Connected."));
-            Assert.AreEqual(TacSim.UI.ChatLogTab.Comms, TacSim.UI.TacSimHudController.ClassifyLogCategory("<color=#66BBFF>[COMMS]</color> Welcome to Ceres Freeport."));
-            Assert.AreEqual(TacSim.UI.ChatLogTab.Local, TacSim.UI.TacSimHudController.ClassifyLogCategory("Dockmaster nods toward Berth 3."));
-
+            // 1. The tabs of the chat have tests of their own (TacSimLogLineTests).
             var rootGo = new UnityEngine.GameObject("MmorpgHudCoreTest");
             try
             {
@@ -5957,7 +5952,7 @@ namespace TacSim.Tests
                     if (allTr[i].name == "QuickCommsPrefixBar") { prefixBar = allTr[i]; break; }
                 }
                 Assert.IsNotNull(prefixBar, "CommsDrawer must build QuickCommsPrefixBar");
-                Assert.AreEqual(5, prefixBar.childCount, "Expected SAY / POSE / PAGE / WHO / CTRL+K prefix pills");
+                Assert.AreEqual(4, prefixBar.childCount, "Expected SAY / POSE / PAGE / CTRL+K prefix pills");
             }
             finally
             {
@@ -27591,25 +27586,11 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Wave213_RoomNpcQuickAddressChips_ResolveShortNamesSwapPrefixAndShowThinking()
+        public void Wave213_AddressingAPersonSwapsThePrefixAndKeepsTheWords()
         {
             var rootGo = new UnityEngine.GameObject("Wave213_NpcQuickAddressTest");
             try
             {
-                var roomCast = new List<string>
-                {
-                    "Rosalind Qureshi-Mbeki",
-                    "Margit Søndergaard-Achebe",
-                    "Yusra \"Ma\" Petrossian"
-                };
-                Assert.AreEqual("Rosalind", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Rosalind Qureshi-Mbeki", roomCast));
-                Assert.AreEqual("Margit", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Margit Søndergaard-Achebe", roomCast));
-                Assert.AreEqual("Ma", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Yusra \"Ma\" Petrossian", roomCast));
-
-                // Ambiguous first name falls back to full name
-                var collided = new List<string> { "Alex Smith", "Alex Jones" };
-                Assert.AreEqual("Alex Smith", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Alex Smith", collided));
-
                 // Smart prefix swap preserves already-typed question
                 Assert.AreEqual(
                     "say Margit Søndergaard-Achebe, how do I sell ore?",
@@ -27623,35 +27604,12 @@ namespace TacSim.Tests
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                Assert.IsFalse(hud.IsRoomNpcAddressBarVisible);
-
-                hud.SetRoomNpcAddressTargets(roomCast, roomCast);
-                Assert.IsTrue(hud.IsRoomNpcAddressBarVisible);
-                var chips = hud.VisibleRoomNpcChipLabelsForTests;
-                Assert.AreEqual(3, chips.Count);
-                Assert.AreEqual("Rosalind", chips[0]);
-                Assert.AreEqual("Margit", chips[1]);
-                Assert.AreEqual("Ma", chips[2]);
-
-                // Clicking chip 0 prefills, typing body, then clicking chip 1 swaps addressee cleanly
-                Assert.IsTrue(hud.ClickRoomNpcAddressChipForTests(0));
+                // The target frame and the list of who is here address a person; a second one takes the words over.
+                hud.PrefillAddressToNpc("Rosalind Qureshi-Mbeki");
                 Assert.AreEqual("say Rosalind Qureshi-Mbeki, ", hud.CurrentChatInputTextForTests);
                 hud.PrefillChatInput("say Rosalind, check the board?");
-                Assert.IsTrue(hud.ClickRoomNpcAddressChipForTests(1));
+                hud.PrefillAddressToNpc("Margit Søndergaard-Achebe");
                 Assert.AreEqual("say Margit Søndergaard-Achebe, check the board?", hud.CurrentChatInputTextForTests);
-
-                // Live thinking pulse adds ellipsis to the thinking NPC chip only
-                hud.SetRoomNpcThinking("Margit Søndergaard-Achebe", true);
-                chips = hud.VisibleRoomNpcChipLabelsForTests;
-                Assert.AreEqual("Rosalind", chips[0]);
-                Assert.AreEqual("Margit…", chips[1]);
-
-                hud.SetRoomNpcThinking("Margit Søndergaard-Achebe", false);
-                Assert.AreEqual("Margit", hud.VisibleRoomNpcChipLabelsForTests[1]);
-
-                // Leaving to an empty room hides the chip bar cleanly
-                hud.SetRoomNpcAddressTargets(new List<string>());
-                Assert.IsFalse(hud.IsRoomNpcAddressBarVisible);
             }
             finally
             {

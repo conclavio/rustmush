@@ -43,9 +43,12 @@ namespace TacSim.Tests
             Object.DestroyImmediate(_root);
         }
 
+        /// <summary>A line of the tab Local that is drawn as it is.</summary>
+        private static TacSimLogLine Local(string words) => TacSimLogLine.OnTheWay(words);
+
         private void Say(int from, int count)
         {
-            for (int i = from; i < from + count; i++) _log.Append(ChatLogTab.Local, $"line {i}");
+            for (int i = from; i < from + count; i++) _log.Append(Local($"line {i}"));
         }
 
         /// <summary>How far the upper edge of the pane is below the top of the text.</summary>
@@ -88,7 +91,7 @@ namespace TacSim.Tests
             Say(2, 1000);
             _log.Page(-1);
             float place = _log.Place;
-            for (int i = 0; i < 101; i++) _log.Append(ChatLogTab.Local, "one more");
+            for (int i = 0; i < 101; i++) _log.Append(Local("one more"));
             Assert.AreEqual(place - 101f * line, _log.Place, 1f);
             Assert.AreEqual(TacSimCommsLog.MaxLines, _log.Lines.Count);
             Assert.Less(_log.Shown.Split('\n').Length, TacSimCommsLog.MaxLines * 3, "the pane drops them too");
@@ -131,9 +134,9 @@ namespace TacSim.Tests
             float before = _column.rect.height;
             string page = Page(name);
             _log.Sent($"help {name}");
-            _log.Append(ChatLogTab.Local, $"<color=#66CCFF>> help {name}</color>");
-            _log.Append(ChatLogTab.Local, "The title");
-            _log.Append(ChatLogTab.Local, $"<color=#BBD8EE>{page}</color>");
+            _log.Append(TacSimLogLine.Sent($"help {name}"));
+            _log.Append(TacSimLogLine.OfServer("system", "The title", "The title"));
+            _log.Append(TacSimLogLine.OfServer("system", page, $"<color=#BBD8EE>{page}</color>"));
             Assert.AreEqual(before, AboveTheView, 1f, "the command is the first line in sight");
 
             Say(50, 20);
@@ -164,7 +167,7 @@ namespace TacSim.Tests
         [Test]
         public void ANewLineDrawsOnlyTheLastBlockAgain()
         {
-            _log.Append(ChatLogTab.Local, Page("cockpit"));
+            _log.Append(Local(Page("cockpit")));
             var blocks = _log.Blocks.ToList();
             var texts = blocks.Select(block => block.text).ToList();
             Assert.Greater(blocks.Count, 10);
@@ -178,7 +181,7 @@ namespace TacSim.Tests
         public void NoBlockLaysOutItsWordsForAWidth()
         {
             Say(0, 1);
-            _log.Append(ChatLogTab.Local, Page("ships"));
+            _log.Append(Local(Page("ships")));
             foreach (var block in _log.Blocks) Assert.AreEqual(0f, block.preferredWidth);
             Assert.IsTrue(_column.GetComponent<VerticalLayoutGroup>().childForceExpandWidth, "each still gets the width of the column");
         }
@@ -209,7 +212,7 @@ namespace TacSim.Tests
             Say(100, 50);
             _log.Page(-1);
             float place = _log.Place;
-            _log.Prepend(new List<(ChatLogTab, string)> { (ChatLogTab.Local, "older 1"), (ChatLogTab.Comms, "older 2") });
+            _log.Prepend(new[] { Local("older 1"), TacSimLogLine.OfServer("channel", "older 2", "older 2") });
             Assert.AreEqual(place, _log.Place, 0.01f);
             StringAssert.StartsWith("older 1\nolder 2\nline 100\n", _log.Shown);
             _log.Show(ChatLogTab.Comms, string.Empty);
@@ -221,7 +224,7 @@ namespace TacSim.Tests
         {
             Say(0, TacSimCommsLog.MaxLines);
             string Older(int batch) => string.Join("\n", Enumerable.Range(0, 30).Select(i => $"older {batch}, {i}"));
-            void Fetch(int batch) => _log.Prepend(Older(batch).Split('\n').Select(line => (ChatLogTab.Local, line)).ToList());
+            void Fetch(int batch) => _log.Prepend(Older(batch).Split('\n').Select(Local).ToList());
 
             Fetch(1);
             Assert.AreEqual(TacSimCommsLog.MaxLines + 30, _log.Lines.Count);
@@ -237,7 +240,7 @@ namespace TacSim.Tests
             Assert.AreEqual(TacSimCommsLog.MaxLines, _log.Lines.Count);
 
             _log.Clear();
-            _log.Append(ChatLogTab.Local, new string('a', TacSimCommsLog.MaxChars));
+            _log.Append(Local(new string('a', TacSimCommsLog.MaxChars)));
             Fetch(3);
             Say(0, 1);
             StringAssert.Contains("older 3, 29\n", _log.Shown);
