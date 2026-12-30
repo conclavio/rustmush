@@ -89,7 +89,8 @@ namespace TacSim.UI
             LogSource.Room or LogSource.Way or LogSource.QuestWay or LogSource.Speech or LogSource.Weather => ChatLogTab.Local,
             LogSource.Page or LogSource.Ooc or LogSource.Channel or LogSource.Mail => ChatLogTab.Comms,
             LogSource.Fight or LogSource.Cockpit => ChatLogTab.Combat,
-            LogSource.System when Topic == ChannelTag => ChatLogTab.Comms,
+            LogSource.System when Topic is ChannelTag or TacSimTypedLine.Page => ChatLogTab.Comms,
+            LogSource.System when Topic == TacSimTypedLine.Whisper => ChatLogTab.Local,
             _ => ChatLogTab.System,
         };
 
@@ -118,7 +119,10 @@ namespace TacSim.UI
             return new TacSimLogLine(LogSource.Channel, channel, speaker, plain, $"{Cyan($"<b>{MushProtocol.EscapeUnityRichText(channel)}</b>")} {said}", atMs);
         }
 
-        /// <param name="tag">The tag of the first part that the game itself wrote.</param>
+        /// <param name="tag">
+        /// The tag of the first part that the game itself wrote. The server's word that a page or a whisper of the player went out
+        /// has the kind of that line here, so that both halves of a talk stand in one tab.
+        /// </param>
         public static TacSimLogLine OfServer(string tag, string plain, string words, long atMs = 0) =>
             new TacSimLogLine(tag is ArenaTag or MushProtocol.ArenaNoticeTag or TacticsTag ? LogSource.Fight : LogSource.System, tag, null, plain, words, atMs);
 

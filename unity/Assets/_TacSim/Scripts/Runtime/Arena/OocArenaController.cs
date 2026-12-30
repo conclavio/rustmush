@@ -472,6 +472,10 @@ namespace TacSim.Arena
         public bool IsSpectatorTheaterActive => !IsArenaActive && (IsReplayModeActive || IsLiveObserverActive);
         public bool IsStageVisible => IsArenaActive || IsReplayModeActive || IsLiveObserverActive;
         public bool KeyboardSuspended { get; set; }
+
+        /// <summary>A key that begins a line in the log gives no order: `@` is on the key of a throttle step and of a unit in a replay, and `+` on that of the speed.</summary>
+        private bool TakesKeys => !KeyboardSuspended && !UI.TacSimTypedLine.Begins;
+
         public ArenaPredictiveHelm Helm { get; } = new ArenaPredictiveHelm();
         public ArenaCoalescedThrottle Throttle { get; } = new ArenaCoalescedThrottle();
         public float TargetCruiseSpeedKph => Throttle.OrderedKph.HasValue ? Throttle.OrderedKph.Value : Throttle.PredictedKph();
@@ -3754,8 +3758,6 @@ namespace TacSim.Arena
                     StepReplaySpeed(-1);
                     return true;
                 case KeyCode.Equals:
-                case KeyCode.Plus:
-                case KeyCode.KeypadPlus:
                     if (!hasTimeline) return false;
                     StepReplaySpeed(+1);
                     return true;
@@ -3815,7 +3817,7 @@ namespace TacSim.Arena
 
         private void UpdateSpectatorPlayback(float dt)
         {
-            if (!KeyboardSuspended)
+            if (TakesKeys)
             {
                 bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
                 if (Input.GetKeyDown(KeyCode.V)) HandleReplayTheaterHotkey(KeyCode.V);
@@ -3825,7 +3827,7 @@ namespace TacSim.Arena
                 else if (Input.GetKeyDown(KeyCode.LeftArrow)) HandleReplayTheaterHotkey(KeyCode.LeftArrow, shift);
                 else if (Input.GetKeyDown(KeyCode.RightArrow)) HandleReplayTheaterHotkey(KeyCode.RightArrow, shift);
                 else if (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus)) HandleReplayTheaterHotkey(KeyCode.Minus);
-                else if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.Plus) || Input.GetKeyDown(KeyCode.KeypadPlus)) HandleReplayTheaterHotkey(KeyCode.Equals);
+                else if (Input.GetKeyDown(KeyCode.Equals)) HandleReplayTheaterHotkey(KeyCode.Equals);
                 else if (Input.GetKeyDown(KeyCode.LeftBracket)) HandleReplayTheaterHotkey(KeyCode.LeftBracket);
                 else if (Input.GetKeyDown(KeyCode.RightBracket)) HandleReplayTheaterHotkey(KeyCode.RightBracket);
                 else if (Input.GetKeyDown(KeyCode.W)) HandleReplayTheaterHotkey(KeyCode.W, shift);
@@ -3910,7 +3912,7 @@ namespace TacSim.Arena
         private void Handle3DBattlefieldMouseAndKeys()
         {
             bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            if (!KeyboardSuspended)
+            if (TakesKeys)
             {
                 bool shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
                 if (Input.GetKeyDown(KeyCode.Space)) HandleArenaCombatHotkey(KeyCode.Space);

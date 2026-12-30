@@ -264,6 +264,8 @@ namespace TacSim.UI
         public int OnlinePilotCount => _whoEntries.Count;
         public int MailEntryCount => _mailEntries.Count;
         public int ChannelCount => _channels.Count;
+        /// <summary>The words with which this player speaks on a channel.</summary>
+        internal IEnumerable<string> ChannelWords => _channels.Select(channel => channel.Alias);
         public string ActiveMailFolder => _activeMailFolder;
         public string LetterSnapshot => _mailReaderPane.Shown;
         public string SelectedChannelName => _selectedChannelName;

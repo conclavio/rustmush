@@ -539,8 +539,29 @@ namespace TacSim.Net
                 OnCommandRejected?.Invoke("Command rejected: control characters are not allowed.");
                 return;
             }
-            if (EnqueueRaw(MushProtocol.BuildLineCommand(commandLine.Trim())))
-                OnLineSent?.Invoke(commandLine.Trim());
+            if (!EnqueueRaw(MushProtocol.BuildLineCommand(commandLine.Trim()))) return;
+            var talk = TacSim.UI.TacSimTypedLine.PrivateTalk(commandLine);
+            if (talk.kind != null) _privateTalk.Add(talk);
+            OnLineSent?.Invoke(commandLine.Trim());
+        }
+
+        /// <summary>The pages and whispers that went out and have no answer yet.</summary>
+        private readonly List<(string kind, string words)> _privateTalk = new List<(string, string)>();
+
+        /// <summary>
+        /// The tag of a system line. The server repeats a page and a whisper with the tag of any line of its own, since that is
+        /// what a terminal and Discord show it by. So the kind comes from the line that was sent, and the player's own words in
+        /// both find it. They are compared and not read. A list of tickets also has the player's words between two parts of the game.
+        /// </summary>
+        private string TagOf(JsonNode line)
+        {
+            string own = _privateTalk.Count > 0 ? MushProtocol.RepeatedOwnWords(line, ActiveCharacter?.Id) : null;
+            int at = own == null ? -1 : _privateTalk.FindIndex(talk => talk.words == own);
+            if (at < 0) return MushProtocol.SystemTag(line);
+            string kind = _privateTalk[at].kind;
+            // The answers come in order, so what went out before this one was refused.
+            _privateTalk.RemoveRange(0, at + 1);
+            return kind;
         }
 
         public void SendComposing(bool active)
@@ -891,6 +912,7 @@ namespace TacSim.Net
                     }
                     // What was asked for on the last socket is never answered on this one.
                     PortFeeds.Connected();
+                    _privateTalk.Clear();
                     break;
 
                 case "session_info":
@@ -934,7 +956,7 @@ namespace TacSim.Net
                     if (!string.IsNullOrEmpty(sysPlain))
                     {
                         // What the arena tells of a fight answers no command.
-                        OnSystemLineWithMarkupReceived?.Invoke(TacSim.UI.TacSimLogLine.OfServer(MushProtocol.SystemTag(d), sysPlain, sysRich, FrameSentMs),
+                        OnSystemLineWithMarkupReceived?.Invoke(TacSim.UI.TacSimLogLine.OfServer(TagOf(d), sysPlain, sysRich, FrameSentMs),
                             MushProtocol.HasPlayerText(d), MushProtocol.IsArenaNotice(d));
                         OnSystemLineReceived?.Invoke(sysPlain);
                     }

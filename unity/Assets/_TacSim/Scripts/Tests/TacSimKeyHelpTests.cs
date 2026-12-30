@@ -26,6 +26,7 @@ namespace TacSim.Tests
             ["SurfaceMiningController.cs"] = "a",
             ["TacSimCommandPalette.cs"] = "f",
             ["TacSimHudController.cs"] = "wfsa",
+            ["TacSimTypedLine.cs"] = "wf",
             ["TacSimMindTerminal.cs"] = "w",
             ["TacSimPanelBar.cs"] = "w",
             ["TacSimEscMenu.cs"] = "w",

@@ -70,6 +70,18 @@ the menu (`TacSimEscMenu`). The menu pauses nothing. "Change character" and "Qui
 wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the server
 then keeps the character in the world for some minutes, as after a lost connection.
 
+**The tabs of the log** go by the type of a line (`TacSimLogLine`) and never by its words. LOCAL has the room and what is
+said in it, COMMS has pages, channels and mail, COMBAT has the fight and the controls, and SYS has the commands and what the
+server answers to them. The words of the player stand with those of the other: a page that they send is in COMMS, and a
+whisper in LOCAL. The server repeats both with the tag `system`, so the client finds them by the line that it sent.
+- **A command that the player types in LOCAL, COMMS or COMBAT opens the tab ALL**, since they would see neither the command
+  nor its answer there. That ends a search in the log too. A line of speech (say, pose, page, whisper, a channel) leaves the
+  tab alone, and so does a button.
+- **The question before a second press opens ALL in the same way**, and so does the reason why an offer beside the log is
+  shut.
+- **`+`, `/`, `@` and Enter write in the log**, but not while the options, the bug report or the studio cover it. In the
+  frame of such a key the cockpit takes none: `@` is also on the 2 key, and `+` on the `=` key.
+
 The trade terminal (`TacSimEconomyPanels`) opens from a desk in the station or from the palette. Its
 tabs are the exchange, price history, jobs, industry and the sailing plan.
 

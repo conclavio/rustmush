@@ -3687,12 +3687,12 @@ namespace TacSim.UI
             // The bar has room for one short line on each button, so the log has the reason and the figures whole.
             if (!offer.Gate.Interactable)
             {
-                ShowTradeNote($"{offer.Label}: {offer.Gate.Reason}");
+                ShowTradeNote($"{offer.Label}: {offer.Gate.Reason}", asks: true);
                 return;
             }
             if (offer.Twice && !_offerPress.Press(offer.Command, offer.Names, _ => RefreshChatOfferBarVisuals()))
             {
-                ShowTradeNote($"Press again to send: {offer.Names} ({offer.Command})");
+                ShowTradeNote($"Press again to send: {offer.Names} ({offer.Command})", asks: true);
                 return;
             }
             OnCommandSubmitted?.Invoke(offer.Command);
@@ -3887,7 +3887,8 @@ namespace TacSim.UI
 
         /// <summary>
         /// Activates the command/chat input box when the player presses `+`, `/`, `@`, or `Enter`
-        /// outside of an already-focused text box. Works while a window is open too, since the log stands beside it.
+        /// outside of an already-focused text box. Works while a window is open too, since the log stands beside it, but not under
+        /// one that covers the log.
         /// </summary>
         public bool TryHandleChatActivationInput(string typedInput, bool plusKeyDown, bool slashKeyDown, bool atKeyDown, bool enterKeyDown)
         {
@@ -3898,6 +3899,9 @@ namespace TacSim.UI
             if (_hudRoot != null && !_hudRoot.activeSelf)
                 return false;
             if (CommandPalette != null && CommandPalette.IsOpen)
+                return false;
+            // Nobody sees there what they type, and Enter would send it.
+            if (IsLogCovered)
                 return false;
 
             bool hasPlus = plusKeyDown || (!string.IsNullOrEmpty(typedInput) && typedInput.IndexOf('+') >= 0);
@@ -3921,7 +3925,7 @@ namespace TacSim.UI
                 return true;
             }
 
-            if (enterKeyDown && !IsLogCovered && !_windowFieldHadKeys)
+            if (enterKeyDown && !_windowFieldHadKeys)
             {
                 PrefillChatInput(_chatInput.text);
                 return true;
@@ -4519,24 +4523,10 @@ namespace TacSim.UI
             }
 
             // Quick command/chat focus hotkeys (`+`, `/`, `@`, and `Enter`).
-            bool shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-            bool ctrlOrAltHeld = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
-                                 Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
-            bool plusPressed = !ctrlOrAltHeld && (
-                Input.GetKeyDown(KeyCode.Plus) ||
-                Input.GetKeyDown(KeyCode.KeypadPlus) ||
-                (shiftHeld && Input.GetKeyDown(KeyCode.Equals)));
-            bool slashPressed = !ctrlOrAltHeld && !shiftHeld && Input.GetKeyDown(KeyCode.Slash);
-            bool atPressed = !ctrlOrAltHeld && (
-                Input.GetKeyDown(KeyCode.At) ||
-                (shiftHeld && Input.GetKeyDown(KeyCode.Alpha2)));
+            bool ctrlOrAltHeld = TacSimTypedLine.CtrlOrAltHeld;
             bool enterPressed = !ctrlOrAltHeld && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter));
-            bool activatedChatThisFrame = TryHandleChatActivationInput(
-                ctrlOrAltHeld ? string.Empty : Input.inputString,
-                plusPressed,
-                slashPressed,
-                atPressed,
-                enterPressed);
+            string begins = ctrlOrAltHeld ? string.Empty : TacSimTypedLine.BeginsWith(Input.inputString, Input.GetKeyDown, TacSimTypedLine.ShiftHeld);
+            bool activatedChatThisFrame = TryHandleChatActivationInput(begins, false, false, false, enterPressed);
 
             // Up/Down command history recall inside the chat input bar
             if (!activatedChatThisFrame && _chatInput != null && _chatInput.isFocused && _commandHistory.Count > 0)
@@ -4615,7 +4605,7 @@ namespace TacSim.UI
                 {
                     KeybindHelp?.TriggerMacroSlot(2);
                 }
-                else if (Input.GetKeyDown(KeyCode.F8) && !shiftHeld)
+                else if (Input.GetKeyDown(KeyCode.F8) && !TacSimTypedLine.ShiftHeld)
                 {
                     KeybindHelp?.TriggerMacroSlot(3);
                 }
@@ -4724,6 +4714,9 @@ namespace TacSim.UI
             RecordCommandHistory(line);
             _chatInput.text = string.Empty;
             SetComposingState(false);
+            // A command and its answer stand in the tab System, and elsewhere the player would see neither.
+            if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != ChatLogTab.System && !TacSimTypedLine.IsSpeech(line, SocialModal?.ChannelWords))
+                ShowWholeLog();
             // What the player typed is no press of a button.
             TacSimSecondPress.LetGo(line);
             SendsTypedLine = true;
@@ -4777,6 +4770,14 @@ namespace TacSim.UI
                 if (tab == ChatLogTab.All || i == (int)tab) _chatTabUnread[i] = false;
             RefreshChatTabHighlights();
             RebuildVisibleCommsLog();
+        }
+
+        /// <summary>The tab with all lines, and no search that hides one of them.</summary>
+        private void ShowWholeLog()
+        {
+            if (IsCommsSearchOpen) ToggleCommsSearch();
+            else if (CommsSearchQuery.Length > 0) SetCommsSearchQuery(string.Empty);
+            if (ActiveChatTab != ChatLogTab.All) SelectChatLogTab(ChatLogTab.All);
         }
 
         /// <summary>Whether something came into the tab since the player saw it last.</summary>
@@ -7835,7 +7836,7 @@ namespace TacSim.UI
             string go = quote + " go";
             bool second = _detailTwice.Press(go);
             OnCommandSubmitted?.Invoke(second ? go : quote);
-            if (!second) ShowTradeNote($"Press again to send: {go}");
+            if (!second) ShowTradeNote($"Press again to send: {go}", asks: true);
         }
 
         /// <summary>
@@ -7846,7 +7847,7 @@ namespace TacSim.UI
         {
             _detailTwice ??= new TacSimSecondPress(() => _modalPanel != null && _modalPanel.activeSelf);
             if (IsTradeOut(sends)) ShowTradeNote("A trade is on its way already. Try again in a moment.");
-            else if (!_detailTwice.Press(sends, says)) ShowTradeNote(says);
+            else if (!_detailTwice.Press(sends, says)) ShowTradeNote(says, asks: true);
             else
             {
                 trade();
@@ -7855,15 +7856,19 @@ namespace TacSim.UI
         }
 
         /// <param name="asks">
-        /// It is the question before a second press, which waits for seconds only. The log shows its end then, on the tab with all lines.
+        /// It is the question before a second press, which waits for seconds only, or why a button beside the log is shut. The log
+        /// shows its end then, on the tab with all lines and without a search.
         /// </param>
         public void ShowTradeNote(string text, bool asks = false)
         {
             string plain = MushProtocol.EscapeUnityRichText(text);
             string rich = $"<color=#FFCC66>{plain}</color>";
             AppendLogLine(asks ? $"<b>{plain}</b>" : plain);
-            if (asks && ActiveChatTab != ChatLogTab.All) SelectChatLogTab(ChatLogTab.All);
-            if (asks) CommsLog.ToEnd();
+            if (asks)
+            {
+                ShowWholeLog();
+                CommsLog.ToEnd();
+            }
             AppendModalResponseLine(rich);
             // No echo comes before a note of the client, and below a long answer nobody would see it.
             ShowInAnswerStrip(asks ? $"<size=16>{rich}</size>" : rich, begins: true);

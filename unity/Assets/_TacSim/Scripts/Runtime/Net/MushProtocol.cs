@@ -520,6 +520,19 @@ namespace TacSim.Net
             richText?.AsArray()?.Where(span => span.IsObject).Select(span => span.Str("tag", string.Empty))
                 .FirstOrDefault(tag => tag.Length > 0 && tag != PlayerTextTag && tag != OfferTag) ?? string.Empty;
 
+        /// <summary>
+        /// The reader's own words, when the line has them between two parts of the game, and else null. So the server repeats a page
+        /// and a whisper to the one who sent it (`mush-core::commands::speech::echo`).
+        /// </summary>
+        public static string RepeatedOwnWords(JsonNode richText, string selfId)
+        {
+            var spans = richText?.AsArray();
+            return spans != null && spans.Count == 3 && !string.IsNullOrEmpty(selfId) &&
+                spans[0].Str("tag", string.Empty) == "system" && spans[2].Str("tag", string.Empty) == "system" &&
+                spans[1].Str("tag", string.Empty) == PlayerTextTag && spans[1]["author"].Str("id", string.Empty) == selfId
+                ? spans[1].Str("text", null) : null;
+        }
+
         private static bool HasTag(JsonNode richText, string tag)
         {
             var spans = richText?.AsArray();
