@@ -21,6 +21,9 @@ namespace TacSim.Core
         private bool _footWalkAboard;
         /// <summary>A window was open when WALK was pressed. The walk waits until it is closed.</summary>
         private bool _footWalkWaitsForWindow;
+        /// <summary>Whom or what the character walks to, and the room that it is in. Null on a walk to a room.</summary>
+        private WorldInteractable _footWalkTo;
+        private string _footWalkToRoom;
 
         /// <summary>The room or compartment that the body stands in. The one it leaves counts until it is well past the door.</summary>
         private string BodyRoom() => _isAboardShip
@@ -58,6 +61,36 @@ namespace TacSim.Core
         {
             StopFootWalk();
             if (Player == null || Wayfinder == null || Wayfinder.Scope != (_isAboardShip ? WayfinderScope.Ship : WayfinderScope.Station)) return false;
+            if (!CanSetOutOnFoot()) return false;
+            string goal = Wayfinder.TargetId;
+            return SetOutOnFoot(goal, _isAboardShip ? ShipInterior.GetCompartmentSpawnWorldPos(goal) : StationWorld.GetWalkGoal(goal));
+        }
+
+        /// <summary>
+        /// Walks to somebody or to a thing, and stops as soon as it is in reach. It opens nothing. False when that cannot be now.
+        /// </summary>
+        private bool WalkToTarget(WorldInteractable wi)
+        {
+            StopFootWalk();
+            if (Player == null || wi == null || !wi.isActiveAndEnabled || !CanSetOutOnFoot()) return false;
+            Vector3 at = TacSimDeskTalk.PlaceBefore(wi, Player.transform.position);
+            // Who can be picked is in the room of the player. A desk can also be seen through a door.
+            string room = wi.kind == InteractableKind.NpcActor ? ServerRoom
+                : _isAboardShip ? ShipInterior.TryFindContainingCompartment(at, ServerRoom, 0f)
+                : StationWorld.TryFindContainingRoomWithHysteresis(at, ServerRoom, 0f);
+            if (!SetOutOnFoot(room, at))
+            {
+                SayNoWayOnFoot(room);
+                return false;
+            }
+            _footWalkTo = wi;
+            _footWalkToRoom = room;
+            return true;
+        }
+
+        /// <summary>Whether the character can walk now. One who sits at the helm stands up.</summary>
+        private bool CanSetOutOnFoot()
+        {
             if ((_ws == null || !_ws.IsConnected) && !_simulateConnectedForTests)
             {
                 LogDisconnectedCommandNotice();
@@ -74,12 +107,16 @@ namespace TacSim.Core
                 _stageDirector?.ApplySoundscapeForCamera(CameraRigMode.ThirdPersonWalk, _isAboardShip);
             }
 
-            string goal = Wayfinder.TargetId;
+            return true;
+        }
+
+        private bool SetOutOnFoot(string goal, Vector3 place)
+        {
             string body = BodyRoom();
             var legs = FootRoute(body, goal);
             if (legs.Count == 0 && body != goal) return false;
             var behind = FootRoute(ServerRoom, body);
-            _footWalk.Start(legs, goal, _isAboardShip ? ShipInterior.GetCompartmentSpawnWorldPos(goal) : StationWorld.GetWalkGoal(goal),
+            _footWalk.Start(legs, goal, place,
                 behind.Count > 0 ? behind[behind.Count - 1] : (FootLeg?)null, Time.time);
             _footWalkAboard = _isAboardShip;
             _footWalkWaitsForWindow = Hud != null && Hud.IsModalOpen;
@@ -97,6 +134,13 @@ namespace TacSim.Core
             if (((_ws == null || !_ws.IsConnected) && !_simulateConnectedForTests) ||
                 Player.PhysicsSuspended || Player.IsSeatedAtHelm || SpaceStage.IsDockingActive ||
                 _isAboardShip != _footWalkAboard || (windowOpen && !_footWalkWaitsForWindow))
+            {
+                StopFootWalk();
+                return;
+            }
+            // Whoever left the room is not walked to, and before somebody who is in reach the character stands still.
+            if (_footWalkToRoom != null && (_footWalkTo == null || !_footWalkTo.isActiveAndEnabled ||
+                BodyRoom() == _footWalkToRoom && ServerRoom == _footWalkToRoom && IsInReach(_footWalkTo)))
             {
                 StopFootWalk();
                 return;
@@ -142,6 +186,8 @@ namespace TacSim.Core
         private void StopFootWalk()
         {
             _footWalk.Stop();
+            _footWalkTo = null;
+            _footWalkToRoom = null;
             _pendingLeaveShipAtAirlock = false;
             if (Player != null)
             {

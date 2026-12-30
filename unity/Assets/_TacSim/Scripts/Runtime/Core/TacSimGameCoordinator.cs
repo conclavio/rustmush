@@ -337,31 +337,24 @@ namespace TacSim.Core
             {
                 if (ShipInterior != null)
                     ShipInterior.UpdateCargoVisualFill(TradeState.HoldMassTonnes);
-                StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
-                if (Player != null)
-                {
-                    ShowFocus();
-                    if (Player.EffectiveTarget != null)
-                        SyncTargetFrameForInteractable(Player.EffectiveTarget);
-                }
+                ShowFocus();
+                SyncTarget();
                 SyncMinimapQuestObjective();
             };
 
+            BindPeople();
             Player.HasSomethingForPlayer = HasSomethingForPlayer;
             Player.OnFocusedInteractableChanged += wi =>
             {
-                if (Hud != null)
-                {
-                    Hud.SetFocusedInteractable(wi, Player.TalkPartner);
-                    SyncTargetFrameForInteractable(Player.EffectiveTarget);
-                }
+                Hud?.SetFocusedInteractable(wi, Player.TalkPartner);
+                SyncTarget();
             };
             Player.OnAutoWalkTakenOver += StopFootWalk;
             Player.OnSelectedTargetChanged += wi =>
             {
                 if (wi != null && Audio != null)
                     Audio.PlayUiClick();
-                SyncTargetFrameForInteractable(Player.EffectiveTarget);
+                SyncTarget();
             };
 
             StationWorld.OnInteractableTriggered += HandleWorldInteractable;
@@ -958,28 +951,7 @@ namespace TacSim.Core
                     Wayfinder?.ClearRoute();
                     Hud.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
                 };
-                Hud.OpsDirectory.OnPresenceTargetRequested += (id, name, isPlayer) =>
-                {
-                    if (Hud?.UnitFrames == null || string.IsNullOrEmpty(name)) return;
-                    Hud.UnitFrames.SetTarget(
-                        isPlayer ? "PILOT" : "CAST",
-                        isPlayer ? new Color(0.16f, 0.56f, 0.44f, 0.96f) : new Color(0.18f, 0.44f, 0.64f, 0.96f),
-                        name,
-                        isPlayer ? "Online Pilot (Room Presence)" : "Station / Ship Cast",
-                        1f,
-                        "IN ROOM",
-                        new Color(0.24f, 0.78f, 0.58f, 0.95f),
-                        "LOOK",
-                        () => ExecutePlayerCommand($"look {name}"),
-                        isPlayer ? "PAGE" : "SAY",
-                        () =>
-                        {
-                            if (isPlayer)
-                                Hud.PrefillChatInput($"page {name}=");
-                            else
-                                Hud.PrefillAddressToNpc(name);
-                        });
-                };
+                Hud.OpsDirectory.OnPresenceTargetRequested += (id, name, _) => PickPresent(id, name);
                 Hud.OpsDirectory.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.OpsDirectory.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.OpsDirectory.OnArenaActionRequested += HandleArenaCockpitVerb;
@@ -1098,15 +1070,10 @@ namespace TacSim.Core
                 };
                 Hud.QuestJournal.OnQuestsPanelUpdated += () =>
                 {
-                    StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
                     SyncMinimapQuestObjective();
                     SyncQuestDestinationToBridgeHolo();
-                    if (Player != null)
-                    {
-                        ShowFocus();
-                        if (Player.EffectiveTarget != null)
-                            SyncTargetFrameForInteractable(Player.EffectiveTarget);
-                    }
+                    ShowFocus();
+                    SyncTarget();
                 };
                 Hud.QuestJournal.OnQuestMilestoneReached += HandleQuestMilestoneReached;
             }
@@ -1747,7 +1714,10 @@ namespace TacSim.Core
             }
 
             if (stage != TacSimActiveStage.StationWalk && stage != TacSimActiveStage.ShipInteriorWalk)
+            {
                 TargetRing?.ClearTarget();
+                Hud.TargetFrame?.Hide();
+            }
 
             string creditsStr = TradeState != null ? TradeState.CreditsText : "—";
 
@@ -5061,7 +5031,7 @@ namespace TacSim.Core
             {
                 Hud.QuestJournal.ObserveRoom(rv.Id, rv.Atlas?.Entry);
                 Hud.QuestJournal.ObserveRoomRigs(rv.TacSim?.Rigs, TacSimTradeAndShipState.NormalizeHullRef(rv.TacSim?.HullId));
-                StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
+                StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers);
             }
             _nextMoveStepAllowedAt = Time.time + 0.22f;
 
@@ -6008,7 +5978,6 @@ namespace TacSim.Core
                     if (qp != null)
                     {
                         Hud?.QuestJournal?.ApplyQuestsPanel(qp);
-                        StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
                         SyncMinimapQuestObjective();
                         SyncQuestDestinationToBridgeHolo();
                     }
@@ -6021,7 +5990,7 @@ namespace TacSim.Core
                     if (data != null && data.IsObject && Hud?.QuestJournal != null)
                     {
                         Hud.QuestJournal.ApplyMarks(data.Str("room_id", string.Empty), MushProtocol.ParseQuestMarkers(data["marks"]));
-                        StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
+                        StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers);
                         SyncMinimapQuestObjective();
                     }
                     break;

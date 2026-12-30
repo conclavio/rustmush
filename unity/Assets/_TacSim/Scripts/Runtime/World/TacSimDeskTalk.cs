@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TacSim.UI;
 using UnityEngine;
 
 namespace TacSim.World
@@ -138,13 +139,78 @@ namespace TacSim.World
             return hasSomething != null && hasSomething(person) ? (person, person) : (at, person);
         }
 
-        /// <summary>The first line of the prompt. Rich text, as the titles are.</summary>
-        public static string Prompt(WorldInteractable use, WorldInteractable talk)
+        // ---- What the keys say ------------------------------------------------------------------------------
+
+        /// <summary>What [E] does, and behind it what [F] does when that is something else.</summary>
+        /// <param name="about">What is known of a person or a thing.</param>
+        public static List<TacSimPromptBlock> Prompt(WorldInteractable use, WorldInteractable talk, Func<WorldInteractable, TacSimNearby> about)
         {
-            string line = $"[E]  {use.promptTitle}";
-            if (talk == null || talk == use) return line;
-            string name = string.IsNullOrEmpty(talk.commandOrKey) ? talk.promptTitle : $"Talk to {Net.MushProtocol.EscapeUnityRichText(talk.commandOrKey)}";
-            return $"{line}     [F]  {name}";
+            var blocks = new List<TacSimPromptBlock> { Block("E", about(use)) };
+            if (talk != null && talk != use) blocks.Add(Block("F", about(talk)));
+            return blocks;
+        }
+
+        private static TacSimPromptBlock Block(string key, TacSimNearby one)
+        {
+            if (!one.IsPerson)
+                return one.WhyShut != null ? new TacSimPromptBlock(key, one.Name, one.WhyShut, tone: TacSimPromptTone.Blocked)
+                    : new TacSimPromptBlock(key, one.Name, one.IsShop ? "Open shop" : one.IsDesk ? "Open desk" : one.About);
+            if (one.RigFirst != null) return new TacSimPromptBlock(key, "Recover rig first", one.RigFirst, tone: TacSimPromptTone.Blocked);
+
+            string talk = $"Talk to {one.Name}", quest = one.News?.QuestTitle ?? string.Empty;
+            // A person's own line is long, and gives way. What they want of the player does not.
+            string role = one.About.Length > 0 ? TacSimKitWords.Cut(one.About, LongestRole, words => words.Length) : one.Role ?? string.Empty;
+            switch (one.Mark)
+            {
+                case TacSimMark.TurnIn:
+                    return new TacSimPromptBlock(key, $"Turn in to {one.Name}", quest, More(one), TacSimPromptTone.Quest);
+                case TacSimMark.Offer:
+                    string offers = one.More > 0 ? $"ffers {one.More + 1} quests" : "ffers a quest";
+                    return new TacSimPromptBlock(key, talk, role, (role.Length > 0 ? "o" : "O") + offers, TacSimPromptTone.Quest);
+                case TacSimMark.InHand:
+                    return new TacSimPromptBlock(key, talk, quest.Length > 0 ? $"In hand: {quest}" : "In hand", More(one));
+                case TacSimMark.Passenger:
+                case TacSimMark.Crew:
+                    return new TacSimPromptBlock(key, talk, quest, TacSimNearby.Far(one.Metres));
+                default:
+                    return new TacSimPromptBlock(key, talk, role, TacSimNearby.Far(one.Metres));
+            }
+        }
+
+        /// <summary>How many letters of what the cast says of a person stand in the prompt.</summary>
+        private const int LongestRole = 60;
+
+        private static string More(TacSimNearby one) => one.More > 0 ? $"{one.More} more" : null;
+
+        // ---- How far, and the way there ---------------------------------------------------------------------
+
+        /// <summary>How far a thing is from the feet of the player: to the nearest place along a desk, and to the middle of anything else.</summary>
+        internal static float Metres(WorldInteractable one, Vector3 feet)
+        {
+            Vector3 way = one.transform.position - feet;
+            if (one.kind != InteractableKind.StationServiceDesk) return way.magnitude;
+            float half = one.transform.lossyScale.x * 0.5f;
+            way.x = Mathf.Max(0f, Mathf.Abs(way.x) - half);
+            return way.magnitude;
+        }
+
+        /// <summary>How near the character comes to a person with no desk between them.</summary>
+        private const float BesideM = 1.4f;
+
+        /// <summary>
+        /// Where one stands to use a thing or to talk to a person: at the front of their desk, or a step before them on the side that the
+        /// walk comes from. The nearest place to somebody behind a counter can be behind the counter too.
+        /// </summary>
+        internal static Vector3 PlaceBefore(WorldInteractable one, Vector3 from)
+        {
+            if (one.hasCustomTargetRingWorldPos) return one.customTargetRingWorldPos;
+            Vector3 at = one.transform.position;
+            var desk = one.Desks.Find(it => IsLive(it) && it.hasCustomTargetRingWorldPos && IsBetween(it, at, it.customTargetRingWorldPos));
+            if (desk != null) return desk.customTargetRingWorldPos;
+            Vector3 way = from - at;
+            way.y = 0f;
+            if (way.magnitude <= BesideM) return new Vector3(from.x, at.y, from.z);
+            return at + way.normalized * BesideM;
         }
     }
 }

@@ -2026,12 +2026,7 @@ namespace TacSim.World
                     bb.AnchorLocalY = 2.04f;
                     bb.SetRoomSafeBounds(minW.x, maxW.x, minW.z, maxW.z, wallMarginM: 1.05f);
 
-                    string safeActorName = MushProtocol.EscapeUnityRichText(item.Name);
-                    string roleBadge = isNpc ? "<color=#88CCFF>[CREW / NPC]</color>" : "<color=#66EEAA>[CREW]</color>";
-                    bb.NameplateText = CreateCrewBillboardTmp(bbGo.transform, "Nameplate", Vector3.zero, $"{safeActorName}\n<size=68%>{roleBadge}</size>", 1.26f, Color.white, allowRichText: true);
-                    bb.NameplateText.rectTransform.sizeDelta = new Vector2(2.40f, 0.56f);
-
-                    bb.SpeechBubbleText = CreateCrewBillboardTmp(bbGo.transform, "SpeechBubble", new Vector3(0f, 0.32f, 0f), string.Empty, 1.02f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
+                    bb.SpeechBubbleText = CreateCrewBillboardTmp(bbGo.transform, "SpeechBubble", new Vector3(0f, StationWorldController.SpeechOverHeadM, 0f), string.Empty, 1.02f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
                     bb.SpeechBubbleText.rectTransform.pivot = new Vector2(0.5f, 0.0f);
                     bb.SpeechBubbleText.rectTransform.sizeDelta = new Vector2(2.35f, 2.00f);
                     bb.SpeechBubbleText.alignment = TextAlignmentOptions.Bottom;
@@ -2041,7 +2036,7 @@ namespace TacSim.World
                     wi.kind = InteractableKind.NpcActor;
                     wi.isRemotePlayer = !isNpc;
                     wi.actorId = item.Id ?? string.Empty;
-                    wi.promptTitle = $"Talk to {safeActorName}";
+                    wi.promptTitle = $"Talk to {MushProtocol.EscapeUnityRichText(item.Name)}";
                     wi.promptSubtitle = isNpc ? "Speak with crew member" : "Speak with co-op shipmate";
                     wi.commandOrKey = MushProtocol.TryValidateSafeKeywordOrName(item.Name, out string safeCrewName) ? safeCrewName : string.Empty;
                     wi.maxInteractDistance = 3.8f;
@@ -2090,6 +2085,13 @@ namespace TacSim.World
                     _crewBillboards.Remove(depId);
                 }
             }
+        }
+
+        /// <summary>Adds the people of the player's own compartment.</summary>
+        internal void AddPeople(List<WorldInteractable> to)
+        {
+            foreach (var actor in _crewActors.Values)
+                if (actor != null && actor.activeInHierarchy && actor.GetComponent<WorldInteractable>() is { isActiveAndEnabled: true } who) to.Add(who);
         }
 
         /// <summary>

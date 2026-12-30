@@ -174,10 +174,25 @@ namespace TacSim.UI
             }
             bool isOpen = open.Count > 0;
             if (_shield.activeSelf != isOpen) _shield.SetActive(isOpen);
-            // The banners have a row each, under the figures of the ship: the offer of a quest, the way that is shown, and the scene.
-            bool quest = Shown("RoomQuestActionBanner");
-            float top = quest ? -154f : -UnderFigures;
-            MiddleFoot = quest ? 150f : UnderFigures;
+            // The banners have a row each, under the figures of the ship or the frame of the target: the offer of a quest, the way that
+            // is shown, and the scene.
+            MiddleFoot = UnderFigures;
+            float top = -UnderFigures;
+            if (Named(TacSimTargetFrame.ObjectName) is { } target && Shown(target.name))
+            {
+                MiddleFoot = -target.offsetMin.y;
+                top = target.offsetMin.y - 10f;
+            }
+            if (Named("RoomQuestActionBanner") is { } quest)
+            {
+                quest.offsetMin = new Vector2(quest.offsetMin.x, top - 36f);
+                quest.offsetMax = new Vector2(quest.offsetMax.x, top);
+                if (Shown(quest.name))
+                {
+                    MiddleFoot = 36f - top;
+                    top -= 40f;
+                }
+            }
             if (Named(Wayfinder) is { } way && Shown(Wayfinder))
             {
                 var (from, to) = Between(Made(way).width, BesideFrames, screen.x - BesideClock, screen.x);
@@ -193,7 +208,7 @@ namespace TacSim.UI
                 if (Shown("ActiveRpSceneBanner")) MiddleFoot = 34f - top;
             }
 
-            FitMiddle(screen, Shown("ActiveRpSceneBanner") ? 54f - top : 0f);
+            FitMiddle(screen, MiddleFoot + 20f);
             _callouts?.StepBack(isOpen);
             FitTarget(screen);
 

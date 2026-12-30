@@ -28,7 +28,7 @@ namespace TacSim.Core
 
         private void ShowFocus()
         {
-            if (Player != null && Player.FocusedInteractable != null) Hud?.SetFocusedInteractable(Player.FocusedInteractable, Player.TalkPartner);
+            if (Player != null) Hud?.SetFocusedInteractable(Player.FocusedInteractable, Player.TalkPartner);
         }
 
         /// <summary>What a person keeps: the shops that the server names, and every other desk where they stand.</summary>

@@ -73,7 +73,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, coord.StationWorld.ActiveQuestMarkerCount, "a room view carries no marks");
                 Deliver(coord, "tacsim.marks", data);
                 foreach (var mark in marks)
-                    Assert.AreEqual(mark.Symbol, coord.StationWorld.GetNpcQuestMarkerText(mark.NpcId), mark.NpcName);
+                    Assert.AreEqual(mark.Symbol, coord.StationWorld.GetNpcQuestMarker(mark.NpcId)?.Symbol, mark.NpcName);
 
                 // A quest frame says nothing of marks and takes none away.
                 Deliver(coord, "tacsim.quests", JsonNode.Parse(@"{ ""schema"": 1 }"));
@@ -90,17 +90,16 @@ namespace TacSim.Tests
                 }
 
                 // Their card has the server's line and the act of the mark, and no quest (B-569).
-                foreach (var (mark, act) in new[] { (hire, "CREW TERMS"), (traveler, "ASK FARE") })
+                foreach (var (mark, act, sign) in new[] { (hire, "Crew terms", TacSimMark.Crew), (traveler, "Ask fare", TacSimMark.Passenger) })
                 {
-                    coord.SyncTargetFrameForInteractableForTests(
-                        coord.StationWorld.GetActiveRoomTargetables().Single(w => w.actorId == mark.NpcId));
-                    var card = coord.Hud.UnitFrames;
-                    Assert.AreEqual($"[{mark.Symbol}]", card.TargetCrestText);
-                    Assert.AreEqual(mark.QuestTitle, card.TargetSubtitleText);
-                    Assert.AreEqual(("TALK", act, "LOOK"),
-                        (card.TargetAction1Label, card.TargetAction2Label, card.TargetAction3Label));
+                    var who = coord.StationWorld.GetActiveRoomTargetables().Single(w => w.actorId == mark.NpcId);
+                    coord.Player.transform.position = who.transform.position + Vector3.forward * 2f;
+                    coord.Player.SelectTarget(who);
+                    var frame = coord.Hud.TargetFrame;
+                    Assert.AreEqual((sign, mark.QuestTitle), (frame.Card.Mark, frame.Card.Line));
+                    CollectionAssert.AreEqual(new[] { "Talk", act, "Look" }, frame.ActWords);
                     sent.Clear();
-                    card.TriggerTargetAction(1);
+                    Assert.IsTrue(frame.Press(act));
                     CollectionAssert.AreEqual(new[] { mark.Command }, sent);
                 }
 
