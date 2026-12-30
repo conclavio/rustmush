@@ -138,7 +138,7 @@ namespace TacSim.UI
                 "<b>[N]</b> Scan   <b>[M]</b> EMCON   <b>[L]</b> Auto-Lock   <b>[V/Q]</b> Cam/Optics\n" +
                 "<b>[Y/Shift+N]</b> Wilco/Neg   <b>[Z]</b> Startup   <b>[F5–F8]</b> Macros\n" +
                 "<b>Replay:</b> [Space] Play  [←/→] KF  [[/]] Hit  [W/Shift+W] Wreck  [R] 0:00  [1–6/Tab] Unit\n" +
-                "[- / +] Speed  [G] Most Hits  [0] Start  [Shift+R] End  [V/Q] Cam/Optics";
+                "[- / =] Speed  [G] Most Hits  [0] Start  [Shift+R] End  [V/Q] Cam/Optics";
             ArenaKeybindCardSnapshot = arenaCardBody;
             BuildKeybindCard(
                 grid.transform,

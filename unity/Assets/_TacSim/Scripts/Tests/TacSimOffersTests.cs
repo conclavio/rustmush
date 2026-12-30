@@ -122,8 +122,13 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             Assert.IsTrue(_coord.Hud.ClickChatOfferForTests(0));
             CollectionAssert.AreEqual(new[] { Fare }, _sent);
+            _coord.Hud.SelectChatLogTab(ChatLogTab.Combat);
+            _coord.Hud.ToggleCommsSearch();
+            _coord.Hud.SetCommsSearchQuery("nothing has these words");
             Assert.IsTrue(_coord.Hud.ClickChatOfferForTests(1));
             Assert.AreEqual(1, _sent.Count);
+            StringAssert.Contains("Press again to send", _coord.Hud.CommsLog.Shown, "the question is seen from any tab and through a search");
+            Assert.IsFalse(_coord.Hud.IsCommsSearchOpen);
             // The button has no room for all of it.
             StringAssert.Contains($"Press again to send: Hire Rook Adeyemi for 10.00cr an IC day ({HireRook})", _coord.Hud.ChatLogSnapshot);
             CollectionAssert.AreEqual(new[] { FareLabel, "CONFIRM: Hire Rook Adeyemi for 10.00cr an IC day" }, OfferTexts);
@@ -150,9 +155,11 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEqual(new[] { "Take Survey ahuna-a (500.00cr): You have a survey already." }, OfferTexts);
             Assert.IsFalse(_coord.Hud.ChatLogSnapshot.Contains("You have a survey already."));
+            _coord.Hud.SelectChatLogTab(ChatLogTab.Local);
             _coord.Hud.ClickChatOfferForTests(0);
             _coord.Hud.ClickChatOfferForTests(0);
             CollectionAssert.IsEmpty(_sent);
+            StringAssert.Contains("You have a survey already.", _coord.Hud.CommsLog.Shown, "the reason is seen from any tab");
             StringAssert.Contains("Take Survey ahuna-a (500.00cr): You have a survey already.", _coord.Hud.ChatLogSnapshot);
         }
 
