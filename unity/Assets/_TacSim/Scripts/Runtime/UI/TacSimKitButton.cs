@@ -90,6 +90,8 @@ namespace TacSim.UI
         public string Says { get; private set; } = string.Empty;
         /// <summary>The whole name of its act, also while it waits or is cut.</summary>
         internal string Label => _act != null && _act.Offered ? _act.Label ?? string.Empty : string.Empty;
+        /// <summary>What its act goes by, or null while there is no button.</summary>
+        internal string Id => _act != null && _act.Offered ? _act.Id ?? _act.Label : null;
         /// <summary>The width with the whole name.</summary>
         public float PreferredWidth { get; private set; }
         /// <summary>Whether the button takes all of the width that it gets, with the price at its right end. One of <see cref="Wide"/> does.</summary>

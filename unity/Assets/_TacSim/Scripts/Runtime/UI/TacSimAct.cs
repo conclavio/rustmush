@@ -50,6 +50,8 @@ namespace TacSim.UI
         /// does. One that can be sent again and again, such as a look at a person, never does.
         /// </summary>
         public bool GoesOnce;
+        /// <summary>It is on its way, and its owner is the one who knows when that ends. Then it reads <see cref="OutWords"/>, however long it takes.</summary>
+        public bool IsOut;
         /// <summary>The server did not say whether the player can. That is neither yes nor no.</summary>
         public bool IsUnknown;
 
