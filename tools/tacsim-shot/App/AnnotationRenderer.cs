@@ -70,14 +70,14 @@ public static class AnnotationRenderer
         foreach (var item in items)
         {
             if (item.Kind != AnnotationKind.Redact) continue;
-            DrawRedact(g, sourceImage, imgRect, item, selectedId == item.Id);
+            DrawRedact(g, sourceImage, imgRect, item, selectedId == item.Id, scaleMultiplier);
         }
 
         // 2. Spotlight dimming overlay (dims everything outside all spotlight rects)
         var spotlights = items.Where(i => i.Kind == AnnotationKind.Spotlight).ToList();
         if (spotlights.Count > 0)
         {
-            DrawSpotlights(g, imgRect, spotlights, selectedId);
+            DrawSpotlights(g, imgRect, spotlights, selectedId, scaleMultiplier);
         }
 
         // 3. Boxes and Arrows
@@ -190,7 +190,7 @@ public static class AnnotationRenderer
         g.DrawString(pill, DarkTheme.SmallBold, fg, rect.X + 6, rect.Y + 3);
     }
 
-    private static void DrawRedact(Graphics g, Image? sourceImage, RectangleF imgRect, CanvasAnnotation item, bool selected)
+    private static void DrawRedact(Graphics g, Image? sourceImage, RectangleF imgRect, CanvasAnnotation item, bool selected, float scale)
     {
         var screenRect = ToScreenRect(imgRect, item);
         if (screenRect.Width < 2 || screenRect.Height < 2) return;
@@ -205,11 +205,20 @@ public static class AnnotationRenderer
             int blocksX = Math.Clamp(srcW / 12, 2, 24);
             int blocksY = Math.Clamp(srcH / 12, 2, 24);
 
+            // Crop patch first and use HighQualityBilinear + TileFlipXY so edge pixels never bleed
+            using var cropped = new Bitmap(srcW, srcH, PixelFormat.Format32bppArgb);
+            using (var cg = Graphics.FromImage(cropped))
+            {
+                cg.DrawImage(sourceImage, new Rectangle(0, 0, srcW, srcH), new Rectangle(srcX, srcY, srcW, srcH), GraphicsUnit.Pixel);
+            }
+
             using var tiny = new Bitmap(blocksX, blocksY, PixelFormat.Format32bppArgb);
             using (var tg = Graphics.FromImage(tiny))
+            using (var attrs = new ImageAttributes())
             {
-                tg.InterpolationMode = InterpolationMode.Bilinear;
-                tg.DrawImage(sourceImage, new Rectangle(0, 0, blocksX, blocksY), new Rectangle(srcX, srcY, srcW, srcH), GraphicsUnit.Pixel);
+                attrs.SetWrapMode(WrapMode.TileFlipXY);
+                tg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                tg.DrawImage(cropped, new Rectangle(0, 0, blocksX, blocksY), 0, 0, srcW, srcH, GraphicsUnit.Pixel, attrs);
             }
 
             var prevInterp = g.InterpolationMode;
@@ -226,14 +235,18 @@ public static class AnnotationRenderer
             g.FillRectangle(br, screenRect);
         }
 
-        using var pen = new Pen(selected ? Color.White : Color.FromArgb(160, 143, 164, 194), selected ? 2f : 1f)
+        var color = ResolveAnnotationColor(item);
+        using var pen = new Pen(selected ? Color.White : Color.FromArgb(160, 143, 164, 194), (selected ? 2f : 1f) * scale)
         {
             DashStyle = DashStyle.Dash
         };
         g.DrawRectangle(pen, screenRect.X, screenRect.Y, screenRect.Width, screenRect.Height);
+
+        if (!string.IsNullOrWhiteSpace(item.Label))
+            DrawFloatingTag(g, imgRect, item.Label, new PointF(screenRect.X, screenRect.Y - 22 * scale), color, scale);
     }
 
-    private static void DrawSpotlights(Graphics g, RectangleF imgRect, List<CanvasAnnotation> spotlights, string? selectedId)
+    private static void DrawSpotlights(Graphics g, RectangleF imgRect, List<CanvasAnnotation> spotlights, string? selectedId, float scale)
     {
         using var region = new Region(imgRect);
         foreach (var sp in spotlights)
@@ -251,8 +264,11 @@ public static class AnnotationRenderer
             var r = ToScreenRect(imgRect, sp);
             bool sel = sp.Id == selectedId;
             var color = ResolveAnnotationColor(sp);
-            using var pen = new Pen(sel ? Color.White : color, sel ? 2.6f : 2f);
+            using var pen = new Pen(sel ? Color.White : color, (sel ? 2.6f : 2f) * scale);
             g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+
+            if (!string.IsNullOrWhiteSpace(sp.Label))
+                DrawFloatingTag(g, imgRect, sp.Label, new PointF(r.X, r.Y - 22 * scale), color, scale);
         }
     }
 
@@ -266,7 +282,7 @@ public static class AnnotationRenderer
         g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
 
         if (!string.IsNullOrWhiteSpace(item.Label))
-            DrawFloatingTag(g, item.Label, new PointF(r.X, Math.Max(imgRect.Top + 2, r.Y - 22 * scale)), color, scale);
+            DrawFloatingTag(g, imgRect, item.Label, new PointF(r.X, r.Y - 22 * scale), color, scale);
     }
 
     private static void DrawArrow(Graphics g, RectangleF imgRect, CanvasAnnotation item, bool selected, float scale)
@@ -299,7 +315,7 @@ public static class AnnotationRenderer
         }
 
         if (!string.IsNullOrWhiteSpace(item.Label))
-            DrawFloatingTag(g, item.Label, new PointF(p1.X + 6, p1.Y - 22 * scale), color, scale);
+            DrawFloatingTag(g, imgRect, item.Label, new PointF(p1.X + 6, p1.Y - 22 * scale), color, scale);
     }
 
     private static void DrawPin(Graphics g, RectangleF imgRect, CanvasAnnotation item, bool selected, float scale)
@@ -330,14 +346,29 @@ public static class AnnotationRenderer
         g.DrawString(item.Number.ToString(), font, textBr, circle, sf);
 
         if (!string.IsNullOrWhiteSpace(item.Label))
-            DrawFloatingTag(g, $"#{item.Number} {item.Label}", new PointF(center.X + radius + 5, center.Y - 11 * scale), color, scale);
+        {
+            string tagText = $"#{item.Number} {item.Label}";
+            using var tagFont = new Font("Segoe UI Semibold", Math.Max(8f, 8.5f * scale), FontStyle.Bold);
+            float estW = g.MeasureString(tagText, tagFont).Width + 10;
+            float rightX = center.X + radius + 5;
+            float x = (rightX + estW > imgRect.Right - 2)
+                ? center.X - radius - 5 - estW
+                : rightX;
+            DrawFloatingTag(g, imgRect, tagText, new PointF(x, center.Y - 11 * scale), color, scale);
+        }
     }
 
-    private static void DrawFloatingTag(Graphics g, string text, PointF origin, Color accent, float scale)
+    private static void DrawFloatingTag(Graphics g, RectangleF imgRect, string text, PointF origin, Color accent, float scale)
     {
         using var font = new Font("Segoe UI Semibold", Math.Max(8f, 8.5f * scale), FontStyle.Bold);
         var sz = g.MeasureString(text, font);
-        var rect = new RectangleF(origin.X, origin.Y, sz.Width + 10, sz.Height + 4);
+        float w = sz.Width + 10;
+        float h = sz.Height + 4;
+        float maxX = Math.Max(imgRect.Left + 2, imgRect.Right - w - 2);
+        float maxY = Math.Max(imgRect.Top + 2, imgRect.Bottom - h - 2);
+        float x = Math.Clamp(origin.X, imgRect.Left + 2, maxX);
+        float y = Math.Clamp(origin.Y, imgRect.Top + 2, maxY);
+        var rect = new RectangleF(x, y, w, h);
         using var bg = new SolidBrush(Color.FromArgb(220, 11, 16, 25));
         using var pen = new Pen(accent, 1.1f);
         using var fg = new SolidBrush(DarkTheme.Text);

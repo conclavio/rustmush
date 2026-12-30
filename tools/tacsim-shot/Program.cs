@@ -256,10 +256,16 @@ internal static class Program
             return RunParityCli(rootDir, paritySessions, reportOutPath);
 
         if (runAudit)
-            return RunAuditCli(rootDir, sessionName, overrides.RepoRootPath, reportOutPath);
+        {
+            var auditSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunAuditCli(rootDir, sessionName, auditSettings.RepoRootPath, reportOutPath);
+        }
 
         if (!string.IsNullOrWhiteSpace(exportPackOut))
-            return RunExportPackCli(rootDir, sessionName, overrides.RepoRootPath, exportPackOut);
+        {
+            var packSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunExportPackCli(rootDir, sessionName, packSettings.RepoRootPath, exportPackOut);
+        }
 
         if (rebuildIndex)
             return RebuildIndex(rootDir, sessionName);

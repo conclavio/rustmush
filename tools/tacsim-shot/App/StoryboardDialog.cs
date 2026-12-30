@@ -23,10 +23,12 @@ public sealed class StoryboardDialog : Form
     private List<SessionShotEntry> _workingOrder;
     private int _selectedSeq = -1;
     private bool _dirty;
-    private readonly List<Bitmap> _ownedBitmaps = new();
+    private readonly Dictionary<string, Bitmap> _thumbCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<(Panel Card, int Sequence)> _cardPanels = new();
 
     public event Action<int>? JumpToShotRequested;
     public bool OrderChanged { get; private set; }
+    public bool HasPendingReorder => _dirty;
 
     public StoryboardDialog(SessionStore store)
     {
@@ -109,21 +111,72 @@ public sealed class StoryboardDialog : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) ClearThumbnails();
+        if (disposing)
+        {
+            DisposeBoardControls();
+            ClearThumbnails();
+        }
         base.Dispose(disposing);
     }
 
     private void ClearThumbnails()
     {
-        foreach (var bmp in _ownedBitmaps) bmp.Dispose();
-        _ownedBitmaps.Clear();
+        foreach (var bmp in _thumbCache.Values) bmp.Dispose();
+        _thumbCache.Clear();
+    }
+
+    private void DisposeBoardControls()
+    {
+        _cardPanels.Clear();
+        while (_boardFlow.Controls.Count > 0)
+        {
+            var ctrl = _boardFlow.Controls[0];
+            _boardFlow.Controls.RemoveAt(0);
+            ctrl.Dispose();
+        }
+    }
+
+    private Bitmap? GetOrLoadCardThumbnail(string imgPath, long fileSize)
+    {
+        string key = $"{imgPath}|{fileSize}";
+        if (_thumbCache.TryGetValue(key, out var cached)) return cached;
+        try
+        {
+            using var full = ShotComparisonEngine.LoadBitmapUnlocked(imgPath);
+            int maxW = 236, maxH = 132;
+            double scale = Math.Min((double)maxW / Math.Max(1, full.Width), (double)maxH / Math.Max(1, full.Height));
+            int tw = Math.Max(1, (int)Math.Round(full.Width * Math.Min(1.0, scale)));
+            int th = Math.Max(1, (int)Math.Round(full.Height * Math.Min(1.0, scale)));
+            var thumb = new Bitmap(tw, th);
+            using (var g = Graphics.FromImage(thumb))
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.DrawImage(full, 0, 0, tw, th);
+            }
+            _thumbCache[key] = thumb;
+            return thumb;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void UpdateCardSelectionVisuals()
+    {
+        foreach (var (card, seq) in _cardPanels)
+        {
+            if (card.IsDisposed) continue;
+            bool selected = seq == _selectedSeq;
+            card.BackColor = selected ? DarkTheme.Selection : DarkTheme.Surface;
+            card.Invalidate();
+        }
     }
 
     private void RenderBoard()
     {
         _boardFlow.SuspendLayout();
-        _boardFlow.Controls.Clear();
-        ClearThumbnails();
+        DisposeBoardControls();
 
         int mode = _cmbGroupBy.SelectedIndex;
         if (mode == 0)
@@ -192,9 +245,10 @@ public sealed class StoryboardDialog : Form
         };
         card.Paint += (_, e) =>
         {
+            bool isSel = shot.Sequence == _selectedSeq;
             using var bar = new SolidBrush(triageColor);
             e.Graphics.FillRectangle(bar, 0, 0, card.Width, 4);
-            using var pen = new Pen(selected ? DarkTheme.Accent : DarkTheme.Border, selected ? 2f : 1f);
+            using var pen = new Pen(isSel ? DarkTheme.Accent : DarkTheme.Border, isSel ? 2f : 1f);
             e.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
         };
 
@@ -211,13 +265,7 @@ public sealed class StoryboardDialog : Form
             : Path.Combine(_store.OutputDirectory, shot.FileName);
         if (imgPath != null && File.Exists(imgPath))
         {
-            try
-            {
-                var bmp = ShotComparisonEngine.LoadBitmapUnlocked(imgPath);
-                _ownedBitmaps.Add(bmp);
-                pic.Image = bmp;
-            }
-            catch { }
+            pic.Image = GetOrLoadCardThumbnail(imgPath, shot.FileSizeBytes);
         }
 
         var lblTitle = new Label
@@ -259,7 +307,7 @@ public sealed class StoryboardDialog : Form
         void OnClick(object? s, EventArgs e)
         {
             _selectedSeq = shot.Sequence;
-            RenderBoard();
+            UpdateCardSelectionVisuals();
         }
         void OnDoubleClick(object? s, EventArgs e) => JumpToShotRequested?.Invoke(shot.Sequence);
 
@@ -273,6 +321,7 @@ public sealed class StoryboardDialog : Form
         card.Controls.Add(lblSub);
         card.Controls.Add(lblTitle);
         card.Controls.Add(pic);
+        _cardPanels.Add((card, shot.Sequence));
         return card;
     }
 
@@ -314,16 +363,27 @@ public sealed class StoryboardDialog : Form
     private void ApplyReorder()
     {
         if (!_dirty) return;
+        int selIdx = _workingOrder.FindIndex(s => s.Sequence == _selectedSeq);
         var seqs = _workingOrder.Select(s => s.Sequence).ToList();
-        if (_store.ReorderShots(seqs))
+        try
         {
-            OrderChanged = true;
-            _dirty = false;
-            _btnApplyOrder.Enabled = false;
-            _workingOrder = _store.Manifest.Shots.OrderBy(s => s.Sequence).ToList();
-            _lblOrderStatus.ForeColor = DarkTheme.Success;
-            _lblOrderStatus.Text = "Reordered and renumbered cleanly on disk.";
-            RenderBoard();
+            if (_store.ReorderShots(seqs))
+            {
+                OrderChanged = true;
+                _dirty = false;
+                _btnApplyOrder.Enabled = false;
+                _workingOrder = _store.Manifest.Shots.OrderBy(s => s.Sequence).ToList();
+                _selectedSeq = selIdx >= 0 && selIdx < _workingOrder.Count ? _workingOrder[selIdx].Sequence : -1;
+                ClearThumbnails();
+                _lblOrderStatus.ForeColor = DarkTheme.Success;
+                _lblOrderStatus.Text = "Reordered and renumbered cleanly on disk.";
+                RenderBoard();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _lblOrderStatus.ForeColor = DarkTheme.Danger;
+            _lblOrderStatus.Text = $"Reorder failed (original files restored): {ex.Message}";
         }
     }
 

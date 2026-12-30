@@ -14,7 +14,6 @@ namespace TacSimShot.App;
 public sealed class PreviewCanvasPanel : Panel
 {
     private Image? _image;
-    private Bitmap? _samplingBitmap;
     private VisionChunk? _vision;
     private AnnotationsChunk _annotations = new();
     private string? _selectedAnnotationId;
@@ -32,6 +31,9 @@ public sealed class PreviewCanvasPanel : Panel
     private PointF _panOffset = PointF.Empty;
 
     private Point _dragStart;
+    private Point _panDownPoint;
+    private bool _panMoved;
+    private CanvasAnnotation? _pendingPanHit;
     private bool _panning;
     private bool _drawingShape;
     private CanvasAnnotation? _draftShape;
@@ -52,6 +54,7 @@ public sealed class PreviewCanvasPanel : Panel
     public event Action<CanvasAnnotation>? AnnotationSelected;
     public event Action<RulerMeasurement>? RulerMeasured;
     public event Action<WcagContrastResult>? ContrastSampled;
+    public event Action<Color>? EyedropperForegroundSampled;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool ShowOcrOverlay
@@ -127,6 +130,9 @@ public sealed class PreviewCanvasPanel : Panel
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public AnnotationsChunk CurrentAnnotations => _annotations;
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public string? SelectedAnnotationId => _selectedAnnotationId;
+
     public PreviewCanvasPanel()
     {
         DoubleBuffered = true;
@@ -134,50 +140,53 @@ public sealed class PreviewCanvasPanel : Panel
         ResizeRedraw = true;
     }
 
-    public void SetScreenshot(Image? image, VisionChunk? vision, AnnotationsChunk? annotations = null)
+    private void ResetInteractionState()
     {
-        var old = _image;
-        var oldSample = _samplingBitmap;
-        _image = image;
-        _samplingBitmap = image != null ? new Bitmap(image) : null;
-        _vision = vision;
-        _annotations = annotations ?? new AnnotationsChunk();
         _selectedAnnotationId = null;
+        _panning = false;
+        _panMoved = false;
+        _pendingPanHit = null;
+        _drawingShape = false;
+        _draftShape = null;
+        _rulerStartPx = null;
         _rulerMeasurement = null;
         _sampledFg = null;
         _sampledBg = null;
         _sampledFgNorm = null;
         _sampledBgNorm = null;
         _nextSampleIsBg = false;
-        _isVideo = false;
-        _videoBannerText = null;
         _playPillRect = RectangleF.Empty;
         _panOffset = PointF.Empty;
+    }
+
+    public void SetScreenshot(Image? image, VisionChunk? vision, AnnotationsChunk? annotations = null)
+    {
+        var old = _image;
+        _image = image;
+        _vision = vision;
+        _annotations = annotations ?? new AnnotationsChunk();
+        ResetInteractionState();
+        _isVideo = false;
+        _videoBannerText = null;
         UpdateCursor();
         old?.Dispose();
-        oldSample?.Dispose();
         Invalidate();
     }
 
     public void SetVideoPreview(Image? posterImage, double? durationSeconds, int? frameCount, double? avgFps, VisionChunk? vision)
     {
         var old = _image;
-        var oldSample = _samplingBitmap;
         _image = posterImage;
-        _samplingBitmap = posterImage != null ? new Bitmap(posterImage) : null;
         _vision = vision;
         _annotations = new AnnotationsChunk();
-        _selectedAnnotationId = null;
-        _rulerMeasurement = null;
+        ResetInteractionState();
         _isVideo = true;
         string dur = durationSeconds.HasValue ? $"{durationSeconds.Value:0.0}s" : "MP4";
         string fps = avgFps.HasValue ? $" · {avgFps.Value:0.0} fps" : string.Empty;
         string frames = frameCount.HasValue ? $" · {frameCount.Value} frames" : string.Empty;
         _videoBannerText = $"▶  PLAY VIDEO  ({dur}{fps}{frames})";
-        _panOffset = PointF.Empty;
         UpdateCursor();
         old?.Dispose();
-        oldSample?.Dispose();
         Invalidate();
     }
 
@@ -232,20 +241,26 @@ public sealed class PreviewCanvasPanel : Panel
         RectangleF imgRect = ComputeImageRect();
         if (imgRect.IsEmpty) return;
 
-        // Pan tool: check if user clicked an existing annotation pin/shape first
+        // Pan tool: in 1:1 zoom allow drag-panning even when starting inside a shape,
+        // and select the hit annotation on click (mouse-up without drag).
         if (_toolMode == CanvasToolMode.Pan)
         {
-            if (_showAnnotations && TryHitTestAnnotation(imgRect, e.Location, out var hit))
-            {
-                _selectedAnnotationId = hit!.Id;
-                AnnotationSelected?.Invoke(hit);
-                Invalidate();
-                return;
-            }
+            CanvasAnnotation? hit = null;
+            bool hasHit = _showAnnotations && TryHitTestAnnotation(imgRect, e.Location, out hit);
             if (_actualSizeMode)
             {
                 _panning = true;
+                _panMoved = false;
                 _dragStart = e.Location;
+                _panDownPoint = e.Location;
+                _pendingPanHit = hasHit ? hit : null;
+                return;
+            }
+            if (hasHit && hit != null)
+            {
+                _selectedAnnotationId = hit.Id;
+                AnnotationSelected?.Invoke(hit);
+                Invalidate();
             }
             return;
         }
@@ -276,19 +291,20 @@ public sealed class PreviewCanvasPanel : Panel
             return;
         }
 
-        if (_toolMode == CanvasToolMode.Eyedropper && _samplingBitmap != null)
+        if (_toolMode == CanvasToolMode.Eyedropper && _image is Bitmap sampleBmp)
         {
-            int px = Math.Clamp((int)(nx * _samplingBitmap.Width), 0, _samplingBitmap.Width - 1);
-            int py = Math.Clamp((int)(ny * _samplingBitmap.Height), 0, _samplingBitmap.Height - 1);
-            Color sampled = _samplingBitmap.GetPixel(px, py);
+            int px = Math.Clamp((int)(nx * sampleBmp.Width), 0, sampleBmp.Width - 1);
+            int py = Math.Clamp((int)(ny * sampleBmp.Height), 0, sampleBmp.Height - 1);
+            Color sampled = sampleBmp.GetPixel(px, py);
             if (!_nextSampleIsBg || _sampledFg == null)
             {
                 _sampledFg = sampled;
                 _sampledFgNorm = new PointF((float)nx, (float)ny);
                 _nextSampleIsBg = true;
-                // Sample a neighbor or dark baseline if no BG yet so live readout updates immediately
-                Color bg = _sampledBg ?? DarkTheme.Bg;
-                ContrastSampled?.Invoke(DesignCalipersMath.ComputeContrast(sampled, bg));
+                if (_sampledBg.HasValue)
+                    ContrastSampled?.Invoke(DesignCalipersMath.ComputeContrast(sampled, _sampledBg.Value));
+                else
+                    EyedropperForegroundSampled?.Invoke(sampled);
             }
             else
             {
@@ -346,11 +362,16 @@ public sealed class PreviewCanvasPanel : Panel
         base.OnMouseMove(e);
         if (_panning && _actualSizeMode && _image != null)
         {
-            _panOffset.X += e.X - _dragStart.X;
-            _panOffset.Y += e.Y - _dragStart.Y;
-            _dragStart = e.Location;
-            ClampPan();
-            Invalidate();
+            if (!_panMoved && (Math.Abs(e.X - _panDownPoint.X) >= 4 || Math.Abs(e.Y - _panDownPoint.Y) >= 4))
+                _panMoved = true;
+            if (_panMoved)
+            {
+                _panOffset.X += e.X - _dragStart.X;
+                _panOffset.Y += e.Y - _dragStart.Y;
+                _dragStart = e.Location;
+                ClampPan();
+                Invalidate();
+            }
             return;
         }
 
@@ -382,7 +403,20 @@ public sealed class PreviewCanvasPanel : Panel
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        _panning = false;
+        if (_panning)
+        {
+            _panning = false;
+            var hit = _pendingPanHit;
+            bool wasClick = !_panMoved;
+            _pendingPanHit = null;
+            _panMoved = false;
+            if (wasClick && hit != null)
+            {
+                _selectedAnnotationId = hit.Id;
+                AnnotationSelected?.Invoke(hit);
+                Invalidate();
+            }
+        }
         _rulerStartPx = null;
 
         if (_drawingShape && _draftShape != null)
@@ -422,6 +456,20 @@ public sealed class PreviewCanvasPanel : Panel
         for (int i = _annotations.Items.Count - 1; i >= 0; i--)
         {
             var ann = _annotations.Items[i];
+            if (ann.Kind == AnnotationKind.Arrow)
+            {
+                var p1 = AnnotationRenderer.ToScreenPoint(imgRect, ann.X, ann.Y);
+                var p2 = AnnotationRenderer.ToScreenPoint(imgRect, ann.X2, ann.Y2);
+                if (DistancePointToSegment(pt, p1, p2) <= 9f)
+                {
+                    match = ann;
+                    return true;
+                }
+            }
+        }
+        for (int i = _annotations.Items.Count - 1; i >= 0; i--)
+        {
+            var ann = _annotations.Items[i];
             if (ann.Kind is AnnotationKind.Box or AnnotationKind.Spotlight or AnnotationKind.Redact)
             {
                 var r = AnnotationRenderer.ToScreenRect(imgRect, ann);
@@ -434,6 +482,19 @@ public sealed class PreviewCanvasPanel : Panel
         }
         match = null;
         return false;
+    }
+
+    private static float DistancePointToSegment(PointF p, PointF a, PointF b)
+    {
+        float dx = b.X - a.X;
+        float dy = b.Y - a.Y;
+        float lenSq = dx * dx + dy * dy;
+        if (lenSq < 1e-4f)
+            return MathF.Sqrt((p.X - a.X) * (p.X - a.X) + (p.Y - a.Y) * (p.Y - a.Y));
+        float t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0f, 1f);
+        float px = a.X + t * dx;
+        float py = a.Y + t * dy;
+        return MathF.Sqrt((p.X - px) * (p.X - px) + (p.Y - py) * (p.Y - py));
     }
 
     private void ClampPan()
@@ -625,8 +686,6 @@ public sealed class PreviewCanvasPanel : Panel
         {
             _image?.Dispose();
             _image = null;
-            _samplingBitmap?.Dispose();
-            _samplingBitmap = null;
         }
         base.Dispose(disposing);
     }
