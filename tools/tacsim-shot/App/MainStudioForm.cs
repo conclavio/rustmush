@@ -557,10 +557,10 @@ public sealed class MainStudioForm : Form
         _filmstrip.DoubleClick += (_, _) => OpenSelectedMedia();
         _filmstrip.KeyDown += (_, e) =>
         {
-            if (e.KeyCode == Keys.Delete && _filmstrip.SelectedItem is SessionShotEntry s)
+            if (e.KeyCode == Keys.Delete && _filmstrip.SelectedItems.Count > 0)
             {
                 e.Handled = true;
-                DeleteSelectedShot(s);
+                DeleteSelectedShots();
             }
             else if (e.Control && e.KeyCode == Keys.C && _filmstrip.SelectedItem is SessionShotEntry)
             {
@@ -1760,7 +1760,7 @@ public sealed class MainStudioForm : Form
         RefreshSessionDropdown();
         RebuildFilmstrip(preserveSelection: false);
         if (_filmstrip.Items.Count > 0)
-            _filmstrip.SelectedIndex = Math.Clamp(prevIndex, 0, _filmstrip.Items.Count - 1);
+            SelectSingleFilmstripIndex(Math.Clamp(prevIndex, 0, _filmstrip.Items.Count - 1));
         SetStatus($"Deleted #{shot.Sequence:D3}: {shot.FileName} is now in '{_store.UndoneDirectory}'.");
     }
 
@@ -2099,11 +2099,19 @@ public sealed class MainStudioForm : Form
         return File.Exists(fallback) ? fallback : null;
     }
 
+    private void SelectSingleFilmstripIndex(int idx)
+    {
+        if (idx < 0 || idx >= _filmstrip.Items.Count) return;
+        _filmstrip.ClearSelected();
+        _filmstrip.SelectedIndex = idx;
+    }
+
     private void StepSelection(int delta)
     {
         if (_filmstrip.Items.Count == 0) return;
-        int idx = Math.Clamp(_filmstrip.SelectedIndex + delta, 0, _filmstrip.Items.Count - 1);
-        _filmstrip.SelectedIndex = idx;
+        int cur = _filmstrip.SelectedIndex;
+        int idx = Math.Clamp((cur < 0 ? 0 : cur) + delta, 0, _filmstrip.Items.Count - 1);
+        SelectSingleFilmstripIndex(idx);
     }
 
     private void UpdateNavControls()
@@ -2274,7 +2282,14 @@ public sealed class MainStudioForm : Form
 
     private void MoveSelectedShotOrder(int delta)
     {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before reordering shots.", isError: true);
+            return;
+        }
         if (_filmstrip.SelectedItem is not SessionShotEntry shot) return;
+        if (!_inspector.SaveUnsavedText()) return;
+
         var ordered = _store.Manifest.Shots.OrderBy(s => s.Sequence).Select(s => s.Sequence).ToList();
         int idx = ordered.IndexOf(shot.Sequence);
         int next = idx + delta;
@@ -2283,6 +2298,7 @@ public sealed class MainStudioForm : Form
         (ordered[idx], ordered[next]) = (ordered[next], ordered[idx]);
         if (TryFiles("Reordering shots", () => _store.ReorderShots(ordered)))
         {
+            _auditFlaggedSequences.Clear();
             ClearThumbnailCache();
             RebuildFilmstrip(preserveSelection: false, selectSequence: next + 1);
             SetStatus($"Moved shot to sequence #{next + 1:D3}.");
@@ -2319,8 +2335,14 @@ public sealed class MainStudioForm : Form
 
     private void TransferSelectedShots(bool move)
     {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before transferring shots.", isError: true);
+            return;
+        }
         var selected = GetSelectedShots();
         if (selected.Count == 0) return;
+        if (!_inspector.SaveUnsavedText()) return;
 
         var others = _sessionManager.ListSessions()
             .Where(s => !string.Equals(s.FullPath, _store.OutputDirectory, StringComparison.OrdinalIgnoreCase))
@@ -2370,16 +2392,26 @@ public sealed class MainStudioForm : Form
         if (picker.ShowDialog(this) != DialogResult.OK || cmb.SelectedItem is not SessionComboItem chosen) return;
 
         int moved = 0;
-        if (TryFiles(move ? "Moving shots" : "Copying shots", () =>
+        bool ok = false;
+        try
         {
-            var targetStore = _sessionManager.OpenSession(chosen.Summary.FolderName);
-            moved = _store.CopyOrMoveShotsToSession(selected.Select(s => s.Sequence), targetStore, move);
-        }))
+            ok = TryFiles(move ? "Moving shots" : "Copying shots", () =>
+            {
+                var targetStore = _sessionManager.OpenSession(chosen.Summary.FolderName);
+                moved = _store.CopyOrMoveShotsToSession(selected.Select(s => s.Sequence), targetStore, move);
+            });
+        }
+        finally
         {
             RefreshSessionDropdown();
-            if (move) RebuildFilmstrip(preserveSelection: false);
-            SetStatus($"{(move ? "Moved" : "Copied")} {moved} shot(s) to '{chosen.Summary.DisplayName}'.");
+            if (move)
+            {
+                foreach (var s in selected) EvictThumbnail(s);
+                RebuildFilmstrip(preserveSelection: false);
+            }
         }
+        if (ok)
+            SetStatus($"{(move ? "Moved" : "Copied")} {moved} shot(s) to '{chosen.Summary.DisplayName}'.");
     }
 
     private void CopySelectedAsGitHubMarkdown()
@@ -2393,19 +2425,30 @@ public sealed class MainStudioForm : Form
 
     private void OpenStoryboardDialog()
     {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before opening the storyboard curator.", isError: true);
+            return;
+        }
+        if (!_inspector.SaveUnsavedText()) return;
+
         using var dlg = new StoryboardDialog(_store);
+        int? jumpedSeq = null;
         dlg.JumpToShotRequested += seq =>
         {
+            jumpedSeq = seq;
             RebuildFilmstrip(preserveSelection: false, selectSequence: seq);
-            Activate();
+            if (!dlg.HasPendingReorder) dlg.Close();
         };
         dlg.ShowDialog(this);
         if (dlg.OrderChanged)
         {
+            _auditFlaggedSequences.Clear();
             ClearThumbnailCache();
-            RebuildFilmstrip(preserveSelection: false, selectSequence: 1);
+            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq ?? 1);
             SetStatus("Applied storyboard sequence reorder and renumbered session files.");
         }
+        if (jumpedSeq.HasValue) Activate();
     }
 
     private void OpenExportPackDialog()

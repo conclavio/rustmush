@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using NUnit.Framework;
 using TacSimShot.Export;
 using TacSimShot.Models;
@@ -126,6 +127,86 @@ public sealed class HandoffAndCurationTests
         string gh = DesignPackExporter.FormatGitHubIssueMarkdown(store.Manifest.Shots[0], png1);
         Assert.That(gh, Does.Contain("trade-exchange"));
         Assert.That(gh, Does.Contain("Trim header"));
+    }
+
+    [Test]
+    public void ReorderShots_RollsBackWhenExternalFileCollidesWithDestination()
+    {
+        var store = new SessionStore(Path.Combine(_tempDir, "rollback"), "Rollback");
+        SeedShot(store, 1, "alpha", """{"panelFeeds":{}}""");
+        SeedShot(store, 2, "beta", """{"panelFeeds":{}}""");
+
+        // Untracked file sits at the name shot 2 will be renamed to (001_beta.png).
+        string collider = Path.Combine(store.OutputDirectory, "001_beta.png");
+        File.WriteAllText(collider, "external-blocker");
+
+        Assert.Throws<IOException>(() => store.ReorderShots([2, 1]));
+
+        Assert.That(File.Exists(Path.Combine(store.OutputDirectory, "001_alpha.png")), Is.True);
+        Assert.That(File.Exists(Path.Combine(store.OutputDirectory, "002_beta.png")), Is.True);
+        Assert.That(File.ReadAllText(collider), Is.EqualTo("external-blocker"));
+        Assert.That(store.Manifest.Shots.Select(s => s.FileName).ToArray(),
+            Is.EqualTo(new[] { "001_alpha.png", "002_beta.png" }));
+    }
+
+    [Test]
+    public void LoadManifest_FiltersUnsafeFileNamesAndExporterRejectsSourceSessionDir()
+    {
+        string dir = Path.Combine(_tempDir, "unsafe_manifest");
+        var store = new SessionStore(dir, "Unsafe");
+        SeedShot(store, 1, "valid", """{"panelFeeds":{}}""");
+
+        string manifestPath = Path.Combine(dir, "manifest.json");
+        var manifest = JsonSerializer.Deserialize<SessionManifest>(File.ReadAllText(manifestPath), TacSimJsonOptions.Pretty)!;
+        manifest.Shots.Add(new SessionShotEntry { Sequence = 2, FileName = "..\\outside.png", InferredTitle = "Escape" });
+        File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, TacSimJsonOptions.Pretty));
+
+        var reloaded = new SessionStore(dir);
+        Assert.That(reloaded.Manifest.Shots.Select(s => s.FileName).ToArray(), Is.EqualTo(new[] { "001_valid.png" }));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            DesignPackExporter.ExportDesignPack(reloaded, Path.Combine(dir, "nested_pack"), new DesignPackOptions(ExportAsZip: false)));
+    }
+
+    [Test]
+    public void CopyOrMoveShotsToSession_RejectsSameSession()
+    {
+        var store = new SessionStore(Path.Combine(_tempDir, "same_src"), "Same");
+        SeedShot(store, 1, "one", """{"panelFeeds":{}}""");
+        var alias = new SessionStore(store.OutputDirectory + Path.DirectorySeparatorChar);
+
+        Assert.That(store.CopyOrMoveShotsToSession([1], alias, move: true), Is.EqualTo(0));
+        Assert.That(new SessionStore(store.OutputDirectory).Manifest.Shots, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void VideoSidecar_PreservesTriageTagsAndSequenceAcrossUpdateReorderAndCopy()
+    {
+        var src = new SessionStore(Path.Combine(_tempDir, "vid_src"), "VideoSrc");
+        var dst = new SessionStore(Path.Combine(_tempDir, "vid_dst"), "VideoDst");
+        SeedShot(src, 1, "still", """{"panelFeeds":{}}""");
+
+        string mp4 = Path.Combine(src.OutputDirectory, "002_clip.mp4");
+        File.WriteAllBytes(mp4, new byte[64]);
+        string sidecarPath = Path.Combine(src.OutputDirectory, "002_clip.tacsim.json");
+        File.WriteAllText(sidecarPath, """{"meta":{"sequence":2,"fileName":"002_clip.mp4","inferredTitle":"clip","tags":[]}}""");
+        src.RebuildIndex();
+
+        src.UpdateShotsTriageAndTags([2], "Approved", setTriageStatus: true, addTag: "motion");
+        Assert.That(src.ReorderShots([2, 1]), Is.True);
+
+        string reorderedSidecarPath = Path.Combine(src.OutputDirectory, "001_clip.tacsim.json");
+        Assert.That(File.Exists(reorderedSidecarPath), Is.True);
+        var reorderedMeta = JsonNode.Parse(File.ReadAllText(reorderedSidecarPath))!["meta"]!;
+        Assert.That(reorderedMeta["sequence"]!.GetValue<int>(), Is.EqualTo(1));
+        Assert.That(reorderedMeta["fileName"]!.GetValue<string>(), Is.EqualTo("001_clip.mp4"));
+        Assert.That(reorderedMeta["triageStatus"]!.GetValue<string>(), Is.EqualTo("Approved"));
+        Assert.That(reorderedMeta["tags"]!.AsArray().Select(n => n!.GetValue<string>()), Does.Contain("motion"));
+
+        Assert.That(src.CopyOrMoveShotsToSession([1], dst, move: false), Is.EqualTo(1));
+        var dstMeta = JsonNode.Parse(File.ReadAllText(Path.Combine(dst.OutputDirectory, "001_clip.tacsim.json")))!["meta"]!;
+        Assert.That(dstMeta["triageStatus"]!.GetValue<string>(), Is.EqualTo("Approved"));
+        Assert.That(dstMeta["fileName"]!.GetValue<string>(), Is.EqualTo("001_clip.mp4"));
     }
 
     private static void SeedShot(SessionStore store, int seq, string slug, string panelsJson, string? activeScreen = null)

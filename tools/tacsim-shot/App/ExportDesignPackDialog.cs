@@ -61,8 +61,11 @@ public sealed class ExportDesignPackDialog : Form
         var pathRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 10) };
         pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        // Place default pack output under the reserved "extracted" folder so unchecking ZIP
+        // never pollutes the root sessions directory with a fake session entry.
         string defaultOut = Path.Combine(
             Path.GetDirectoryName(store.OutputDirectory) ?? store.OutputDirectory,
+            "extracted",
             $"{Path.GetFileName(store.OutputDirectory)}_design_pack.zip");
         _txtOutPath = DarkTheme.MakeTextBox();
         _txtOutPath.Text = defaultOut;
