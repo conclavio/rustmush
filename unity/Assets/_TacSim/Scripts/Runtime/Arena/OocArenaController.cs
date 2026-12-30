@@ -543,6 +543,8 @@ namespace TacSim.Arena
         public event Action OnReplayStateChanged;
         public event Action OnReplayClosed;
         public event Action<string> OnArenaCombatLog;
+        /// <summary>The events of a fight in the frame that was read now.</summary>
+        public event Action<IReadOnlyList<ArenaCombatNotice>> OnNoticesRead;
         public event Action<ArenaDetachmentOrder> OnNewDetachmentOrderReceived;
         public event Action OnToggleCameraViewRequested;
         public event Action OnCycleOpticsZoomRequested;
@@ -1993,7 +1995,7 @@ namespace TacSim.Arena
                 SyncReplay3DRigs(immediate: true);
             }
             string safeDisplay = MushProtocol.EscapeUnityRichText(decoded.DisplayName);
-            OnArenaCombatLog?.Invoke($"<color=#66EEAA>[ARENA MAP]</color> Loaded {decoded.Width}x{decoded.Height} heightfield ({safeDisplay}, {decoded.KeySpots.Count} key spots).");
+            OnArenaCombatLog?.Invoke($"The ground of <b>{safeDisplay}</b> is loaded: {decoded.Width} by {decoded.Height}, {decoded.KeySpots.Count} key spots.");
         }
 
         public void HandleReplayPanelFrame(JsonNode data)
@@ -3064,6 +3066,7 @@ namespace TacSim.Arena
             if (notices != null)
             {
                 int nCap = Math.Min(notices.Count, 32);
+                var fresh = new List<ArenaCombatNotice>(nCap);
                 for (int i = 0; i < nCap; i++)
                 {
                     var n = notices[i];
@@ -3114,6 +3117,7 @@ namespace TacSim.Arena
                     if (State.RecentNotices.Count >= 10)
                         State.RecentNotices.RemoveAt(0);
                     State.RecentNotices.Add(parsedNotice);
+                    fresh.Add(parsedNotice);
 
                     if ((kind == "emcon_on" || kind == "emcon_off") && detailRadiusM > 1f)
                     {
@@ -3198,6 +3202,7 @@ namespace TacSim.Arena
 
                     OnArenaNoticeReceived?.Invoke(parsedNotice);
                 }
+                if (fresh.Count > 0) OnNoticesRead?.Invoke(fresh);
             }
 
             if (NeutralLockKey() != _neutralAsked) _neutralAsked = string.Empty;

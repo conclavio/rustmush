@@ -776,7 +776,7 @@ namespace TacSim.Tests
             _coord.ExecutePlayerCommand("ui:walk_to room.c07_exchange");
             Run(0.1f);
             Assert.IsFalse(Walks);
-            StringAssert.Contains("Disconnected", Log);
+            StringAssert.Contains("no connection to the server", Log);
         }
 
         [Test]

@@ -275,8 +275,9 @@ namespace TacSim.Tests
             _server.Client.PumpMainThread();
             string log = _coord.Hud.ChatLogSnapshot;
             Assert.AreEqual(2, log.Split(new[] { said }, System.StringSplitOptions.None).Length, log);
-            StringAssert.Contains(MushProtocol.ArenaNoticeMark, log);
-            Assert.AreEqual(ChatLogTab.Combat, TacSimHudController.ClassifyLogCategory($"<color=#FFCC66>{MushProtocol.ArenaNoticeMark}</color> {said}"));
+            var line = _coord.Hud.CommsLog.Lines.Select(one => one.line).Single(one => one.Plain == said);
+            Assert.AreEqual((ChatLogTab.Combat, LogSide.Outgoing), (line.Tab, line.Side), "the frame says whose hit it was");
+            StringAssert.Contains($"Outgoing</b></color> {said}", log);
             Assert.IsTrue(_coord.ArenaStage.State.RecentNotices.Exists(notice => notice.Text == said), "the frame still feeds the cockpit");
         }
 
