@@ -1578,10 +1578,7 @@ namespace TacSim.UI
             _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             _canvas.sortingOrder = IsLoginOverlayBlocking() ? SortingOrderHiddenBehindLogin : SortingOrderActiveOnline;
 
-            var scaler = canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = TacSimDisplayOptions.ComputeScaledReferenceResolution(TacSimDisplayOptions.CurrentUiScale);
-            scaler.matchWidthOrHeight = 0.5f;
+            TacSimScreenFit.Set(canvasGo.AddComponent<CanvasScaler>(), TacSimDisplayOptions.CurrentUiScale);
             canvasGo.AddComponent<GraphicRaycaster>();
 
             // Docked inside right edge of TopStrip (`y = -58..-16`) so it NEVER overlaps DockingHud,

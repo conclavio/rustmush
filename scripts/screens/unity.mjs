@@ -45,7 +45,7 @@ export async function takeAll(ids, dir) {
   const env = { ...process.env, SCREENS_OUT: dir, SCREENS_IDS: [...ids].join() };
   const args = ["-projectPath", project, "-executeMethod", "TacSim.Tests.ScreenRun.TakeFromCli", "-logFile", log];
   spawnSync(editor(), args, { env, stdio: "ignore" });
-  if (!existsSync(index)) return [...ids].map((id) => ({ id, size: "1920x1080", ok: false, why: `the editor did not get to the end, see ${log}` }));
+  if (!existsSync(index)) return [...ids].map((id) => ({ id, size: "1600x900", ok: false, why: `the editor did not get to the end, see ${log}` }));
   const { models, pictures } = JSON.parse(readFileSync(index, "utf8"));
   if (!models) console.log("unity: without the bought models, so gray boxes stand in for them");
   return pictures;
