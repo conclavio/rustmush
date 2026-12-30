@@ -33,6 +33,7 @@ public sealed class RegionSelectorForm : Form
     private bool _isDragging;
     private bool _awaitingSecondClick;
     private Rectangle _selectedRect = Rectangle.Empty;
+    private Rectangle _preClickRect = Rectangle.Empty;
 
     private readonly Panel _actionBar;
     private readonly Label _lblDims;
@@ -178,14 +179,31 @@ public sealed class RegionSelectorForm : Form
         Point pt = ClampToClient(e.Location);
         _mousePos = pt;
 
+        // Confirm immediately on double-click inside the selection that existed before click 1
+        if (e.Clicks >= 2 && !_preClickRect.IsEmpty && _preClickRect.Contains(pt))
+        {
+            _awaitingSecondClick = false;
+            _isDragging = false;
+            _selectedRect = _preClickRect;
+            _preClickRect = Rectangle.Empty;
+            Confirm(RegionSelectionAction.CaptureShot);
+            return;
+        }
+
         // If awaiting the second click (bottom-right) in two-click mode, complete immediately!
         if (_awaitingSecondClick)
         {
             _current = pt;
             _awaitingSecondClick = false;
+            _preClickRect = Rectangle.Empty;
             FinalizeRectangle(NormalizeRect(_anchor, _current));
             return;
         }
+
+        // Remember prior rect if click 1 landed inside it so a double-click can confirm
+        _preClickRect = (!_selectedRect.IsEmpty && _selectedRect.Contains(pt))
+            ? _selectedRect
+            : Rectangle.Empty;
 
         // Start a fresh selection (whether from empty or redrawing after a prior box)
         _actionBar.Visible = false;
@@ -202,7 +220,11 @@ public sealed class RegionSelectorForm : Form
         Point pt = ClampToClient(e.Location);
         _mousePos = pt;
         if (_isDragging || _awaitingSecondClick)
+        {
             _current = pt;
+            if (Math.Abs(pt.X - _anchor.X) >= DragThresholdPx || Math.Abs(pt.Y - _anchor.Y) >= DragThresholdPx)
+                _preClickRect = Rectangle.Empty;
+        }
         Invalidate();
     }
 
@@ -226,6 +248,7 @@ public sealed class RegionSelectorForm : Form
             return;
         }
 
+        _preClickRect = Rectangle.Empty;
         FinalizeRectangle(NormalizeRect(_anchor, _current));
     }
 
@@ -244,6 +267,7 @@ public sealed class RegionSelectorForm : Form
             return;
         }
 
+        _preClickRect = Rectangle.Empty;
         _selectedRect = rect;
         _lblDims.Text = $"{rect.Width} × {rect.Height} px";
         _actionBar.Visible = true;

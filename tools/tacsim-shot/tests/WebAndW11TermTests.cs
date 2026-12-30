@@ -7,6 +7,7 @@ using System.Text.Json;
 using NUnit.Framework;
 using TacSimShot.Capture;
 using TacSimShot.Catalog;
+using TacSimShot.Models;
 using TacSimShot.Session;
 
 namespace TacSimShot.Tests;
@@ -225,10 +226,27 @@ public sealed class WebAndW11TermTests
 
         using var http = new HttpClient();
 
-        // 1. GET /api/status
+        // 0. Unauthenticated and untrusted-origin requests are rejected
+        using (var unauthReq = new HttpRequestMessage(HttpMethod.Get, $"{bridge.BaseUrl}/api/status"))
+        {
+            using var resp = await http.SendAsync(unauthReq);
+            Assert.That(resp.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        }
+        using (var evilReq = new HttpRequestMessage(HttpMethod.Options, $"{bridge.BaseUrl}/api/web-capture"))
+        {
+            evilReq.Headers.Add("Origin", "https://evil.example");
+            evilReq.Headers.Add("Access-Control-Request-Private-Network", "true");
+            using var resp = await http.SendAsync(evilReq);
+            Assert.That(resp.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+            Assert.That(resp.Headers.Contains("Access-Control-Allow-Origin"), Is.False);
+            Assert.That(resp.Headers.Contains("Access-Control-Allow-Private-Network"), Is.False);
+        }
+
+        // 1. GET /api/status (authorized + allowed origin)
         using (var statusReq = new HttpRequestMessage(HttpMethod.Get, $"{bridge.BaseUrl}/api/status"))
         {
             statusReq.Headers.Add("Origin", "https://conclav.io");
+            statusReq.Headers.Add("X-TacSim-Token", bridge.AuthToken);
             using var resp = await http.SendAsync(statusReq);
             Assert.That(resp.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(resp.Headers.GetValues("Access-Control-Allow-Origin"), Does.Contain("https://conclav.io"));
@@ -239,7 +257,7 @@ public sealed class WebAndW11TermTests
             Assert.That(doc.RootElement.GetProperty("session").GetString(), Is.EqualTo("design-web-test"));
         }
 
-        // 2. OPTIONS preflight with PNA
+        // 2. OPTIONS preflight with PNA on allowed origin
         using (var optReq = new HttpRequestMessage(HttpMethod.Options, $"{bridge.BaseUrl}/api/web-capture"))
         {
             optReq.Headers.Add("Origin", "https://dev1.conclav.io");
@@ -250,12 +268,18 @@ public sealed class WebAndW11TermTests
             Assert.That(resp.Headers.GetValues("Access-Control-Allow-Methods"), Does.Contain("GET, POST, OPTIONS"));
         }
 
-        // 3. GET /bookmarklet install page
-        string html = await http.GetStringAsync(bridge.BookmarkletPageUrl);
-        Assert.That(html, Does.Contain("javascript:(()=&gt;{"));
-        Assert.That(html, Does.Contain("design-web-test"));
+        // 3. GET /bookmarklet install page has NO CORS headers (local-only)
+        using (var bmResp = await http.GetAsync(bridge.BookmarkletPageUrl))
+        {
+            Assert.That(bmResp.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(bmResp.Headers.Contains("Access-Control-Allow-Origin"), Is.False);
+            string html = await bmResp.Content.ReadAsStringAsync();
+            Assert.That(html, Does.Contain("javascript:(()=&gt;{"));
+            Assert.That(html, Does.Contain("design-web-test"));
+            Assert.That(html, Does.Contain(bridge.AuthToken));
+        }
 
-        // 4. POST /api/web-capture
+        // 4. POST /api/web-capture (requires X-TacSim-Token)
         string bodyJson = """
         {
           "pageTitle": "Ceres Freeport — Conclavio",
@@ -265,10 +289,11 @@ public sealed class WebAndW11TermTests
           "domSummary": { "heading": "Port Watch Arrivals", "openDialogs": ["Trade"] }
         }
         """;
-        using (var postResp = await http.PostAsync(
-            $"{bridge.BaseUrl}/api/web-capture",
-            new StringContent(bodyJson, Encoding.UTF8, "application/json")))
+        using (var postReq = new HttpRequestMessage(HttpMethod.Post, $"{bridge.BaseUrl}/api/web-capture"))
         {
+            postReq.Headers.Add("X-TacSim-Token", bridge.AuthToken);
+            postReq.Content = new StringContent(bodyJson, Encoding.UTF8, "application/json");
+            using var postResp = await http.SendAsync(postReq);
             Assert.That(postResp.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             using var doc = JsonDocument.Parse(await postResp.Content.ReadAsStringAsync());
             Assert.That(doc.RootElement.GetProperty("ok").GetBoolean(), Is.True);
@@ -286,11 +311,47 @@ public sealed class WebAndW11TermTests
     [Test]
     public void WebBridgeServer_BookmarkletUriHasNoRawHashFragmentAndTargetsLoopback()
     {
-        string uri = WebBridgeServer.BuildBookmarkletUri(47832);
+        string uri = WebBridgeServer.BuildBookmarkletUri(47832, "deadbeef01234567");
         Assert.That(uri, Does.StartWith("javascript:"));
         Assert.That(uri, Does.Contain("http://127.0.0.1:47832/api/web-capture"));
         Assert.That(uri, Does.Contain("__tacsimShotSnapshot"));
+        Assert.That(uri, Does.Contain("'X-TacSim-Token':'deadbeef01234567'"));
         Assert.That(uri, Does.Not.Contain("#"), "Bookmarklet URI must not contain literal '#' so Edge favorites never truncate it.");
+    }
+
+    [Test]
+    public void CaptureRegion_ResolveForClient_HandlesTiny1pxWindowWithoutThrowing()
+    {
+        var region = CaptureRegion.FromClientRect(100, 100, 400, 300, 1600, 900);
+        var tiny = region.ResolveForClient(1, 1, evenAlign: true);
+        Assert.That(tiny.X, Is.EqualTo(0));
+        Assert.That(tiny.Y, Is.EqualTo(0));
+        Assert.That(tiny.Width, Is.EqualTo(1));
+        Assert.That(tiny.Height, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void SessionStore_WriteIndexHtml_EscapesHtmlScriptBreakoutVariants()
+    {
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"tacsim_xss_test_{Guid.NewGuid():N}");
+        try
+        {
+            var store = new SessionStore(tmpDir, "XSS Test");
+            store.RecordShot(new SessionShotEntry
+            {
+                Sequence = 1,
+                FileName = "001_test.png",
+                InferredTitle = "Test </script ><script>alert(1)</script>",
+                Location = "Port <!-- breakout -->"
+            });
+            string html = File.ReadAllText(Path.Combine(tmpDir, "index.html"));
+            Assert.That(html, Does.Not.Contain("</script ><script>"));
+            Assert.That(html, Does.Contain("\\u003c/script \\u003e\\u003cscript\\u003e"));
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, recursive: true); } catch { }
+        }
     }
 
     [Test]

@@ -330,8 +330,9 @@ public sealed partial class SessionStore
         string sidecarName = $"{stem}.tacsim.json";
         string sidecarPath = Path.Combine(OutputDirectory, sidecarName);
 
-        AtomicFile.Retry(() => File.Move(tempMp4Path, videoPath, overwrite: true));
-        entry.FileSizeBytes = new FileInfo(videoPath).Length;
+        // Compute size and write companion poster & sidecar BEFORE publishing the final .mp4
+        // so concurrent scanners or partial failures never observe a metadata-less video file.
+        entry.FileSizeBytes = new FileInfo(tempMp4Path).Length;
 
         if (posterPngBytes is { Length: > 0 })
         {
@@ -345,6 +346,8 @@ public sealed partial class SessionStore
         entry.MetadataSidecarFileName = sidecarName;
         if (sidecar.Meta.Video != null) sidecar.Meta.Video.MetadataSidecarFileName = sidecarName;
         AtomicFile.Write(sidecarPath, JsonSerializer.Serialize(sidecar, TacSimJsonOptions.Compact));
+
+        AtomicFile.Retry(() => File.Move(tempMp4Path, videoPath, overwrite: false));
 
         try
         {
@@ -422,7 +425,12 @@ public sealed partial class SessionStore
         if (string.IsNullOrEmpty(ext)) ext = ".png";
         string stem = Path.GetFileNameWithoutExtension(entry.FileName);
         string name = stem;
-        for (int i = 2; File.Exists(Path.Combine(UndoneDirectory, name + ext)) || File.Exists(Path.Combine(UndoneDirectory, name + ".json")); i++)
+        for (int i = 2;
+            File.Exists(Path.Combine(UndoneDirectory, name + ext)) ||
+            File.Exists(Path.Combine(UndoneDirectory, name + ".json")) ||
+            File.Exists(Path.Combine(UndoneDirectory, name + ".tacsim.json")) ||
+            File.Exists(Path.Combine(UndoneDirectory, name + ".poster.png"));
+            i++)
             name = $"{stem}-{i}";
 
         string from = Path.Combine(OutputDirectory, entry.FileName);
@@ -432,30 +440,30 @@ public sealed partial class SessionStore
 
         string? fromSidecar = !string.IsNullOrEmpty(entry.MetadataSidecarFileName)
             ? Path.Combine(OutputDirectory, entry.MetadataSidecarFileName)
-            : null;
+            : (entry.IsVideo ? Path.Combine(OutputDirectory, $"{stem}.tacsim.json") : null);
         string? destSidecar = fromSidecar != null && File.Exists(fromSidecar)
             ? Path.Combine(UndoneDirectory, name + ".tacsim.json")
             : null;
 
         string? fromPoster = !string.IsNullOrEmpty(entry.PosterFileName)
             ? Path.Combine(OutputDirectory, entry.PosterFileName.Replace('/', Path.DirectorySeparatorChar))
-            : null;
+            : (entry.IsVideo ? Path.Combine(PostersDirectory, $"{stem}.png") : null);
         string? destPoster = fromPoster != null && File.Exists(fromPoster)
             ? Path.Combine(UndoneDirectory, name + ".poster.png")
             : null;
 
+        void TryStep(Action step)
+        {
+            try { AtomicFile.Retry(step); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
         void PutBack()
         {
-            try
-            {
-                if (hasMedia && File.Exists(destMedia) && !File.Exists(from)) File.Move(destMedia, from);
-                if (destSidecar != null && fromSidecar != null && File.Exists(destSidecar) && !File.Exists(fromSidecar))
-                    File.Move(destSidecar, fromSidecar);
-                if (destPoster != null && fromPoster != null && File.Exists(destPoster) && !File.Exists(fromPoster))
-                    File.Move(destPoster, fromPoster);
-                File.Delete(json);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            TryStep(() => { if (hasMedia && File.Exists(destMedia) && !File.Exists(from)) File.Move(destMedia, from); });
+            TryStep(() => { if (destSidecar != null && fromSidecar != null && File.Exists(destSidecar) && !File.Exists(fromSidecar)) File.Move(destSidecar, fromSidecar); });
+            TryStep(() => { if (destPoster != null && fromPoster != null && File.Exists(destPoster) && !File.Exists(fromPoster)) File.Move(destPoster, fromPoster); });
+            TryStep(() => { if (File.Exists(json)) File.Delete(json); });
         }
 
         AtomicFile.Write(json, JsonSerializer.Serialize(entry, TacSimJsonOptions.Pretty));
@@ -578,8 +586,12 @@ public sealed partial class SessionStore
 
     private void WriteIndexHtml()
     {
+        // Escape '<', '>', and '&' inside inline <script> JSON so no HTML5 end-tag
+        // variant (e.g. `</script `, `</script\n>`, `<!--`) can ever break out.
         string manifestJson = JsonSerializer.Serialize(Manifest, TacSimJsonOptions.Compact)
-            .Replace("</script>", "<\\/script>", StringComparison.OrdinalIgnoreCase);
+            .Replace("<", "\\u003c", StringComparison.Ordinal)
+            .Replace(">", "\\u003e", StringComparison.Ordinal)
+            .Replace("&", "\\u0026", StringComparison.Ordinal);
 
         string html = $$"""
 <!doctype html>

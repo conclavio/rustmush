@@ -13,13 +13,15 @@ public sealed class WebBookmarkletDialog : Form
 {
     private readonly WebBridgeServer _bridge;
     private readonly Action _captureEdgeNow;
+    private readonly Action<string>? _onTokenRotated;
     private readonly TextBox _txtBookmarklet;
     private readonly Label _lblFeedback;
 
-    public WebBookmarkletDialog(WebBridgeServer bridge, Action captureEdgeNow)
+    public WebBookmarkletDialog(WebBridgeServer bridge, Action captureEdgeNow, Action<string>? onTokenRotated = null)
     {
         _bridge = bridge;
         _captureEdgeNow = captureEdgeNow;
+        _onTokenRotated = onTokenRotated;
 
         Text = "TacSim Shot — Microsoft Edge Web Bridge & Bookmarklet";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -120,7 +122,7 @@ public sealed class WebBookmarkletDialog : Form
             ForeColor = DarkTheme.Muted,
             BorderStyle = BorderStyle.FixedSingle,
             Font = DarkTheme.MonoFont,
-            Text = WebBridgeServer.BuildBookmarkletUri(_bridge.Port)
+            Text = WebBridgeServer.BuildBookmarkletUri(_bridge.Port, _bridge.AuthToken)
         };
         uriLayout.Controls.Add(_txtBookmarklet, 0, 1);
         uriBox.Controls.Add(uriLayout);
@@ -165,6 +167,16 @@ public sealed class WebBookmarkletDialog : Form
             }
         };
 
+        var btnRotate = DarkTheme.MakeButton("Rotate Token");
+        btnRotate.Click += (_, _) =>
+        {
+            string fresh = _bridge.RotateToken();
+            _onTokenRotated?.Invoke(fresh);
+            _txtBookmarklet.Text = WebBridgeServer.BuildBookmarkletUri(_bridge.Port, fresh);
+            _lblFeedback.ForeColor = DarkTheme.Warning;
+            _lblFeedback.Text = "Generated new bridge token. Update your Edge Favorite URL with the new bookmarklet.";
+        };
+
         var btnCaptureNow = DarkTheme.MakeButton("Capture Edge Now");
         btnCaptureNow.Click += (_, _) =>
         {
@@ -175,7 +187,7 @@ public sealed class WebBookmarkletDialog : Form
         var btnClose = DarkTheme.MakeButton("Close", width: 84);
         btnClose.Click += (_, _) => Close();
 
-        btnBar.Controls.AddRange([btnOpenEdge, btnCopy, btnCaptureNow, btnClose]);
+        btnBar.Controls.AddRange([btnOpenEdge, btnCopy, btnRotate, btnCaptureNow, btnClose]);
 
         root.Controls.Add(statusPanel, 0, 0);
         root.Controls.Add(lblGuide, 0, 1);

@@ -97,12 +97,15 @@ public static partial class W11TermClient
                 int pid = root.TryGetProperty("pid", out var pidEl) ? pidEl.GetInt32() : 0;
                 string? pipe = root.TryGetProperty("pipe", out var pipeEl) ? pipeEl.GetString() : null;
                 if (pid <= 0 || string.IsNullOrWhiteSpace(pipe)) continue;
+                string expectedPipe = $@"\\.\pipe\w11term-{pid}";
+                if (!pipe.Equals(expectedPipe, StringComparison.OrdinalIgnoreCase)) continue;
 
-                // Ignore stale crash records whose PID no longer exists
+                // Ignore stale crash records whose PID no longer exists or was reused by another executable
                 try
                 {
                     using var p = Process.GetProcessById(pid);
                     if (p.HasExited) continue;
+                    if (!p.ProcessName.Equals("w11term", StringComparison.OrdinalIgnoreCase)) continue;
                 }
                 catch
                 {
@@ -294,6 +297,7 @@ public static partial class W11TermClient
                     chosenPane = exact;
                     break;
                 }
+                continue;
             }
 
             var active = sessions.FirstOrDefault(s => s.Active);
@@ -309,7 +313,11 @@ public static partial class W11TermClient
         }
 
         if (chosenInst == null || chosenPane == null)
-            throw new InvalidOperationException("Connected to w11term, but no terminal pane is currently open.");
+        {
+            throw new InvalidOperationException(preferredPaneId.HasValue
+                ? $"w11term pane #{preferredPaneId.Value} was not found in any running w11term instance."
+                : "Connected to w11term, but no terminal pane is currently open.");
+        }
 
         string tempPng = Path.Combine(Path.GetTempPath(), $"w11term_shot_{Guid.NewGuid():N}.png");
         try
@@ -326,7 +334,16 @@ public static partial class W11TermClient
                 chosenPane.Id,
                 chosenPane.ConnectionGeneration > 0 ? chosenPane.ConnectionGeneration : null,
                 ct);
-            await Task.WhenAll(textTask, inspectTask, tuiSnapTask);
+            try
+            {
+                await Task.WhenAll(textTask, inspectTask, tuiSnapTask);
+            }
+            catch
+            {
+                if (tuiSnapTask.IsCompletedSuccessfully)
+                    tuiSnapTask.Result?.Dispose();
+                throw;
+            }
             var textSnap = textTask.Result;
             var inspectSnap = inspectTask.Result;
             using var tuiSnapDoc = tuiSnapTask.Result;
@@ -384,6 +401,18 @@ public static partial class W11TermClient
                 catch { }
             }
             bool hasSidePanels = sideHud != null || sidePanels != null;
+            if (sideHud != null)
+            {
+                sideHud.Modals ??= new();
+                sideHud.RecentChatLog ??= new();
+            }
+            if (sidePanels != null)
+            {
+                sidePanels.AdvertisedPanels ??= new();
+                sidePanels.PanelFeeds ??= new();
+                sidePanels.PortFeeds ??= new();
+                sidePanels.PortFeedAnswers ??= new();
+            }
 
             string capturedAtUtc = DateTime.UtcNow.ToString("O");
             int seq = store.ReserveNextSequence();
@@ -395,8 +424,9 @@ public static partial class W11TermClient
             var activeTabs = new Dictionary<string, string>();
             if (sideHud != null)
             {
-                foreach (var modal in sideHud.Modals.Where(m => m.IsOpen))
+                foreach (var modal in sideHud.Modals.Where(m => m != null && m.IsOpen))
                 {
+                    if (string.IsNullOrWhiteSpace(modal.Id)) continue;
                     openModals.Add(modal.Id);
                     if (!string.IsNullOrWhiteSpace(modal.ActiveTab))
                         activeTabs[modal.Id] = modal.ActiveTab!;
@@ -573,19 +603,19 @@ public static partial class W11TermClient
             ? pipePath[prefix.Length..]
             : pipePath;
 
-        using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await pipe.ConnectAsync(ConnectTimeoutMs, ct);
+
+        using var ioCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        ioCts.CancelAfter(ReplyTimeoutMs);
 
         string jsonLine = JsonSerializer.Serialize(request) + "\n";
         byte[] reqBytes = Encoding.UTF8.GetBytes(jsonLine);
-        await pipe.WriteAsync(reqBytes, ct);
-        await pipe.FlushAsync(ct);
-
-        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        readCts.CancelAfter(ReplyTimeoutMs);
+        await pipe.WriteAsync(reqBytes, ioCts.Token);
+        await pipe.FlushAsync(ioCts.Token);
 
         using var sr = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-        string? replyLine = await sr.ReadLineAsync(readCts.Token);
+        string? replyLine = await sr.ReadLineAsync(ioCts.Token);
         if (string.IsNullOrWhiteSpace(replyLine))
             throw new IOException($"w11term pipe '{pipeName}' closed without replying.");
 

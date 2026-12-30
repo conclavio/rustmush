@@ -83,11 +83,26 @@ public sealed class TerminalCatalogRunner : IScreenCatalogRunner
         });
 
         var logSb = new StringBuilder();
-        Task outPump = PumpStreamAsync(proc.StandardOutput, logSb, progress, totalExpected);
-        Task errPump = PumpStreamAsync(proc.StandardError, logSb, progress, totalExpected);
-        await Task.WhenAll(outPump, errPump, proc.WaitForExitAsync(ct));
+        Task outPump = PumpStreamAsync(proc.StandardOutput, logSb, progress, totalExpected, ct);
+        Task errPump = PumpStreamAsync(proc.StandardError, logSb, progress, totalExpected, ct);
+        try
+        {
+            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+            await Task.WhenAll(outPump, errPump).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+            try { proc.WaitForExit(3000); } catch { }
+            try { await Task.WhenAll(outPump, errPump).WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(false); } catch { }
+        }
+        catch (TimeoutException)
+        {
+            // Process already exited; ignore lingering pipe drain
+        }
 
-        File.WriteAllText(logPath, logSb.ToString(), new UTF8Encoding(false));
+        lock (logSb)
+            File.WriteAllText(logPath, logSb.ToString(), new UTF8Encoding(false));
 
         if (ct.IsCancellationRequested)
         {
@@ -106,7 +121,7 @@ public sealed class TerminalCatalogRunner : IScreenCatalogRunner
         int failed = 0;
         int idx = 0;
 
-        using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(cellsPath, ct));
+        using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(cellsPath, ct).ConfigureAwait(false));
         if (doc.RootElement.ValueKind == JsonValueKind.Array)
         {
             foreach (var row in doc.RootElement.EnumerateArray())
@@ -124,7 +139,7 @@ public sealed class TerminalCatalogRunner : IScreenCatalogRunner
                     await onScreenCaptured(new CatalogScreenCapturedEvent(
                         ScreenId: id, Width: 0, Height: 0, Ok: false, PngPath: null, StateJsonPath: null,
                         Error: why, Index: idx, Total: totalExpected, ClientId: ClientId,
-                        RunnerName: DisplayName, ModelsImported: true, UnityVersion: null));
+                        RunnerName: DisplayName, ModelsImported: true, UnityVersion: null)).ConfigureAwait(false);
                     continue;
                 }
 
@@ -152,7 +167,7 @@ public sealed class TerminalCatalogRunner : IScreenCatalogRunner
                     ClientId: ClientId,
                     RunnerName: DisplayName,
                     ModelsImported: true,
-                    UnityVersion: null));
+                    UnityVersion: null)).ConfigureAwait(false);
             }
         }
 
@@ -299,19 +314,23 @@ public sealed class TerminalCatalogRunner : IScreenCatalogRunner
         }
     }
 
-    private static async Task PumpStreamAsync(StreamReader sr, StringBuilder log, IProgress<CatalogProgressUpdate>? progress, int total)
+    private static async Task PumpStreamAsync(StreamReader sr, StringBuilder log, IProgress<CatalogProgressUpdate>? progress, int total, CancellationToken ct)
     {
-        while (await sr.ReadLineAsync() is { } line)
+        try
         {
-            lock (log) log.AppendLine(line);
-            string trimmed = line.Trim();
-            if (trimmed.StartsWith("Compiling ", StringComparison.Ordinal) ||
-                trimmed.StartsWith("Finished ", StringComparison.Ordinal) ||
-                trimmed.StartsWith("Running ", StringComparison.Ordinal))
+            while (await sr.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
             {
-                progress?.Report(new CatalogProgressUpdate("starting", 0, total, null, $"[cargo] {trimmed}"));
+                lock (log) log.AppendLine(line);
+                string trimmed = line.Trim();
+                if (trimmed.StartsWith("Compiling ", StringComparison.Ordinal) ||
+                    trimmed.StartsWith("Finished ", StringComparison.Ordinal) ||
+                    trimmed.StartsWith("Running ", StringComparison.Ordinal))
+                {
+                    progress?.Report(new CatalogProgressUpdate("starting", 0, total, null, $"[cargo] {trimmed}"));
+                }
             }
         }
+        catch (OperationCanceledException) { }
     }
 
     private static void TryDelete(string path)
