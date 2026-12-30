@@ -113,11 +113,7 @@ namespace TacSim.Tests
             Assert.AreEqual("1600 x 900", TacSimDisplayOptions.ComputeDefaultWindowSize(1680, 1050, 1f).Label);
         }
 
-        private static void Window(int width, int height)
-        {
-            Screen.width = width;
-            Screen.height = height;
-        }
+        private static void Window(int width, int height) => Screen.SetResolution(width, height, Screen.fullScreenMode);
 
         private void Pulled(int width, int height)
         {
