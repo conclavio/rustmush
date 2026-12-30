@@ -33,6 +33,7 @@ $session = "$HOME\Pictures\tacsim_shots\tutorial-pass-1"
 ## Studio UI Features
 
 - **Sessions**: Group screenshots and videos into named design sessions (subfolders of the root folder), create new sessions with a design goal/description, and switch sessions cleanly from the top toolbar.
+- **Visual Diff & 3-Client Parity (`⇄ Compare`)**: Compare any two sessions or commits with an interactive **Swipe Slider**, synced **Side-by-Side** zoom/pan, **Pixel Diff Heatmap** with changed-region boxes and similarity score, and a recursive **`tacsim.hud` / `tacsim.panels` JSON diff** — plus a **3-Client Parity Board** showing Unity 3D, Web, and Terminal side-by-side alongside a live panel-feed and field parity matrix (`--compare <sessA> <sessB>`, `--parity <s1,s2,...>`).
 - **Fixture-Based Screen Catalog Capture (`▤ Catalog...`)**: Reads `docs/interface/screens.json` directly from your repository/worktree and supports **4 fixture-backed catalog runners**:
   - **Unity Standalone Catalog Player** (`TacSimCatalogRunner.exe`, ~2s boot, zero Editor lock, baked 3D models, 1-click headless `Build Player` / `--build-catalog-player`, excluded from production `RustMUSH_TacSim.exe` builds)
   - **Unity Editor** (launches Editor or triggers an already-open Editor live via IPC)

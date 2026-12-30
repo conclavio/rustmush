@@ -73,6 +73,7 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnEditSession;
     private readonly Button _btnOpenFolder;
     private readonly Button _btnOpenGallery;
+    private readonly Button _btnCompare;
     private readonly Label _lblGameStatus;
     private readonly Button _btnEdgeBridge;
     private readonly Button _btnBuildTools;
@@ -245,7 +246,10 @@ public sealed class MainStudioForm : Form
             OpenPath(_store.IndexHtmlPath);
         };
 
-        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery]);
+        _btnCompare = DarkTheme.MakeButton("⇄ Compare");
+        _btnCompare.Click += (_, _) => OpenCompareDialog(null);
+
+        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare]);
 
         _lblGameStatus = new Label
         {
@@ -519,11 +523,15 @@ public sealed class MainStudioForm : Form
         _menuCopyPosterClipboard = new ToolStripMenuItem("Copy Poster Image to Clipboard", null, (_, _) => CopySelectedPosterToClipboard()) { Visible = false };
         var menuReveal = new ToolStripMenuItem("Reveal in File Explorer", null, (_, _) => RevealSelectedMedia());
         _menuExportMeta = new ToolStripMenuItem("Export PNG Chunks to JSON...", null, (_, _) => ExportSelectedChunks());
+        var menuCompareShot = new ToolStripMenuItem("Compare With Another Session...", null, (_, _) =>
+        {
+            OpenCompareDialog((_filmstrip.SelectedItem as SessionShotEntry)?.FileName);
+        });
         var menuDelete = new ToolStripMenuItem("Delete Item", null, (_, _) =>
         {
             if (_filmstrip.SelectedItem is SessionShotEntry s) DeleteSelectedShot(s);
         });
-        shotMenu.Items.AddRange([_menuOpenViewer, _menuCopyClipboard, _menuCopyPosterClipboard, menuReveal, _menuExportMeta, new ToolStripSeparator(), menuDelete]);
+        shotMenu.Items.AddRange([_menuOpenViewer, _menuCopyClipboard, _menuCopyPosterClipboard, menuReveal, _menuExportMeta, menuCompareShot, new ToolStripSeparator(), menuDelete]);
         shotMenu.Opening += (_, _) => UpdateShotContextMenuLabels();
         _filmstrip.ContextMenuStrip = shotMenu;
 
@@ -1940,6 +1948,15 @@ public sealed class MainStudioForm : Form
             if (idx >= 0 && idx < _filmstrip.Items.Count)
                 _filmstrip.SelectedIndex = idx;
         }
+    }
+
+    private void OpenCompareDialog(string? focusShotFileName)
+    {
+        string folder = _store.OutputDirectory.Equals(_sessionManager.RootDirectory, StringComparison.OrdinalIgnoreCase)
+            ? "."
+            : Path.GetFileName(_store.OutputDirectory);
+        using var dlg = new CompareSessionsDialog(_sessionManager, folder, focusShotFileName);
+        dlg.ShowDialog(this);
     }
 
     private void UpdateShotContextMenuLabels()
