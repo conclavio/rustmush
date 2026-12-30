@@ -10,7 +10,9 @@ namespace TacSim.UI
     internal sealed class TacSimPanelHeadView
     {
         private const float Left = TacSimSidePanel.Side, Width = TacSimSidePanel.Inner, Right = Left + Width;
-        private const float Top = 14f, Foot = 12f, Gap = 5f, FirstRow = 28f, MarkSize = 30f, TabGap = 22f, TabHeight = 38f;
+        private const float Top = 14f, Foot = 12f, FirstRow = 28f, BackHeight = 30f, MarkSize = 30f, TabGap = 22f, TabHeight = 38f;
+        /// <summary>Between the rows of the head: of a talk or a question, of a quest with its ticks and its mark, and under the way back.</summary>
+        private const float Gap = 5f, QuestGap = 8f, BackGap = 10f;
 
         private readonly Transform _root;
         private readonly Font _font;
@@ -72,6 +74,8 @@ namespace TacSim.UI
         internal float LayOut(TacSimPanelHead head, TacSimLinesOf linesOf)
         {
             _head = head;
+            bool back = !string.IsNullOrEmpty(head.BackTo), marked = head.IsDone || head.Mark != TacSimMark.None;
+            float gap = back ? BackGap : marked || head.Ticks != null ? QuestGap : Gap;
             var ink = ColorsOf(head.Accent).Kicker;
 
             // The way out is at the right end of the first row.
@@ -92,17 +96,16 @@ namespace TacSim.UI
                 TacSimPanelColumn.Stand(_nextWay.rectTransform, wide - 8f - 12f, 7f, 12f, 12f);
                 room -= wide + 14f;
             }
-            bool back = !string.IsNullOrEmpty(head.BackTo);
             _back.Root.gameObject.SetActive(back);
             float y = Top;
             if (back)
             {
                 _back.Say(head.BackTo);
                 float wide = 8f + 12f + 6f + _back.WordWidth + 12f;
-                TacSimPanelColumn.Stand(_back.Root, Left, Top - 1f, wide, 30f);
+                TacSimPanelColumn.Stand(_back.Root, Left, Top - 1f, wide, BackHeight);
                 TacSimPanelColumn.Stand(_backWay.rectTransform, 8f, 9f, 12f, 12f);
-                TacSimPanelColumn.Stand(_back.Word.rectTransform, 26f, 0f, _back.WordWidth, 30f);
-                y += FirstRow + Gap;
+                TacSimPanelColumn.Stand(_back.Word.rectTransform, 26f, 0f, _back.WordWidth, BackHeight);
+                y += BackHeight - 1f + gap;
                 room = Width;
             }
             bool kicked = !string.IsNullOrEmpty(head.Kicker);
@@ -113,14 +116,13 @@ namespace TacSim.UI
                 float high = _kicker.LayOut(Left, y, room, linesOf);
                 // One line stands in the middle of the row.
                 if (!back && high < FirstRow) _kicker.LayOut(Left, y + Mathf.Floor((FirstRow - high) / 2f), room, linesOf);
-                y += (back ? high : Mathf.Max(FirstRow, high)) + Gap;
+                y += (back ? high : Mathf.Max(FirstRow, high)) + gap;
             }
-            else if (!back) y += FirstRow + Gap;
+            else if (!back) y += FirstRow + gap;
 
-            y += LayTicks(head.Ticks, y);
+            y += LayTicks(head.Ticks, y, gap);
 
             float left = Left;
-            bool marked = head.IsDone || head.Mark != TacSimMark.None;
             // Gray is what tells a quest that is not done from one that is, here as over the person.
             TacSimMarkBox.Show(_mark, head.IsDone ? TacSimMark.None : head.Mark, head.Mark == TacSimMark.InHand ? (Color?)null : ink);
             _done.gameObject.SetActive(head.IsDone);
@@ -136,7 +138,7 @@ namespace TacSim.UI
             bool lined = !string.IsNullOrEmpty(head.Line);
             _line.Text.gameObject.SetActive(lined);
             _line.Say(head.Line, TacSimPalette.TextMuted);
-            if (lined) y += Gap + _line.LayOut(Left, y + Gap, Width, linesOf);
+            if (lined) y += gap + _line.LayOut(Left, y + gap, Width, linesOf);
 
             bool tabs = head.Tabs != null && head.Tabs.Count > 0;
             y = LayTabs(tabs ? head : null, y + Gap);
@@ -145,7 +147,7 @@ namespace TacSim.UI
             return y;
         }
 
-        private float LayTicks((int At, int Of, bool IsOver)? ticks, float y)
+        private float LayTicks((int At, int Of, bool IsOver)? ticks, float y, float gap)
         {
             int of = ticks?.Of ?? 0;
             while (_ticks.Count < of)
@@ -165,7 +167,7 @@ namespace TacSim.UI
                 var clear = new Color(0f, 0f, 0f, 0f);
                 _ticks[i].GetComponent<TacSimChrome>()?.Wear(isThis ? new TacSimSkin(clear, TacSimPalette.Amber) : new TacSimSkin(fill, clear));
             }
-            return of > 0 ? 4f + Gap : 0f;
+            return of > 0 ? 4f + gap : 0f;
         }
 
         private float LayTabs(TacSimPanelHead head, float y)
