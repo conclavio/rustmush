@@ -3675,7 +3675,7 @@ namespace TacSim.UI
             _canvas = canvasGo.AddComponent<Canvas>();
             _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             _canvas.sortingOrder = SortingOrderHiddenBehindLogin;
-            canvasGo.AddComponent<CanvasScaler>();
+            TacSimScreenFit.Set(canvasGo.AddComponent<CanvasScaler>(), TacSimDisplayOptions.CurrentUiScale);
             canvasGo.AddComponent<GraphicRaycaster>();
 
             _windowRoot = CreatePanel(

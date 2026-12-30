@@ -288,6 +288,7 @@ namespace UnityEngine
             public Vector2 referenceResolution { get; set; }
             public ScreenMatchMode screenMatchMode { get; set; }
             public float matchWidthOrHeight { get; set; }
+            public float scaleFactor { get; set; } = 1f;
         }
 
         public class GraphicRaycaster : EventSystems.UIBehaviour { }

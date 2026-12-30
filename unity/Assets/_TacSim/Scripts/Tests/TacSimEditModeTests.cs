@@ -4955,12 +4955,7 @@ namespace TacSim.Tests
             Assert.IsFalse(choices.Exists(c => c.Width > 2560 || c.Height > 1440));
             Assert.AreEqual(1, choices.FindAll(c => c.Width == 2560 && c.Height == 1440).Count);
 
-            // 4. UI Scale updates scaled reference resolution cleanly
-            UnityEngine.Vector2 ref150 = TacSim.UI.TacSimDisplayOptions.ComputeScaledReferenceResolution(1.5f);
-            Assert.AreEqual(1280f, ref150.x, 0.5f);
-            Assert.AreEqual(720f, ref150.y, 0.5f);
-
-            // 5. Hud wires DisplayOptions modal and ESC closes it before lower layers
+            // 4. Hud wires DisplayOptions modal and ESC closes it before lower layers
             var go = new UnityEngine.GameObject("HudDisplayOptionsTest");
             try
             {
@@ -26334,16 +26329,16 @@ namespace TacSim.Tests
                 Assert.AreEqual(4, chatInput.selectionAnchorPosition);
                 Assert.AreEqual(4, chatInput.selectionFocusPosition);
 
-                // 3. Display Options supports ultrawide windowed presets (3200x2000, 3840x2000), custom WxH, and 135% live slider scale
+                // 3. Display Options supports ultrawide windowed presets (3200x2000, 3840x2000), custom WxH, and a live slider scale
                 var ultraChoices = TacSim.UI.TacSimDisplayOptions.BuildResolutionChoices(null, 7680, 2160);
                 Assert.IsTrue(ultraChoices.Exists(c => c.Width == 3200 && c.Height == 2000), "Expected 3200x2000 windowed preset on ultrawide monitor");
                 Assert.IsTrue(ultraChoices.Exists(c => c.Width == 3840 && c.Height == 2000), "Expected 3840x2000 windowed preset on ultrawide monitor");
                 Assert.IsTrue(hud.DisplayOptions.TryApplyCustomResolution("3600", "1950", applyNow: false));
                 Assert.AreEqual(3600, hud.DisplayOptions.SelectedResolutionForTests.Width);
                 Assert.AreEqual(1950, hud.DisplayOptions.SelectedResolutionForTests.Height);
-                hud.DisplayOptions.SetUiScalePct(135);
-                Assert.AreEqual(135, hud.DisplayOptions.SelectedUiScalePct);
-                Assert.AreEqual(1.35f, TacSim.UI.TacSimDisplayOptions.CurrentUiScale, 0.001f);
+                hud.DisplayOptions.SetUiScalePct(115);
+                Assert.AreEqual(115, hud.DisplayOptions.SelectedUiScalePct);
+                Assert.AreEqual(1.15f, TacSim.UI.TacSimDisplayOptions.CurrentUiScale, 0.001f);
 
                 // 4. Minimap room short code distinguishes Co-op Chandlery as CHND (not duplicate CO-OP)
                 var chandleryRoom = new TacSim.World.AtlasRoomDef { EntryId = "room.c08_chandlery", Name = "Co-op Chandlery" };

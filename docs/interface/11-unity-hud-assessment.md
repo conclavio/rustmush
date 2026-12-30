@@ -182,6 +182,8 @@ None of it blocks the start.
 
 ## 8. Order of work
 
+**[12](12-unity-hud-second-round.md#6-order-of-work) has the newer order**, after the second round of boards.
+
 The handoff's order has no cut for the helm, the action bar or the welcome card, and puts Co-op with the terminals.
 Proposed instead:
 
