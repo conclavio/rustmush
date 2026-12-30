@@ -18,7 +18,7 @@ namespace TacSim.UI
         /// The width with its lines, from its edge to its words, the width of the words, and what the body keeps while the acts of a talk
         /// want more.
         /// </summary>
-        internal const float Width = TacSimFrameLayout.PanelWidth, Side = 21f, Inner = 478f, LeastBody = 200f;
+        internal const float Width = TacSimFrameLayout.PanelWidth, Side = 21f, Inner = 478f, LeastBody = 144f;
         /// <summary>What a foot that is higher than the panel leaves of the body, and the least of the acts between them.</summary>
         private const float FewestBody = 100f, FewestActs = 80f;
         /// <summary>From the edge of the panel to the field under the foot, and over it when it has no foot.</summary>
