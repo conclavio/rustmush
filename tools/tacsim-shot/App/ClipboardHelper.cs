@@ -41,14 +41,26 @@ public static class ClipboardHelper
         try
         {
             byte[] png = pngBytes ?? EncodePng(bitmap);
-            // Clipboard DataObject keeps a reference to the PNG MemoryStream while held by the clipboard,
-            // and Clipboard.SetDataObject(..., copy: true) copies the data onto the Windows clipboard.
+            // Clipboard.SetDataObject(..., copy: true, retryTimes, retryDelay) renders both formats
+            // onto Windows clipboard memory with bounded retries (~250-500ms max instead of nested loops).
             using var pngStream = new MemoryStream(png, writable: false);
             var data = new DataObject();
             data.SetData(DataFormats.Bitmap, true, bitmap);
             data.SetData("PNG", false, pngStream);
 
-            return RetryClipboard(() => Clipboard.SetDataObject(data, copy: true), out error);
+            try
+            {
+                Clipboard.SetDataObject(data, copy: true, retryTimes: 5, retryDelay: 50);
+                return true;
+            }
+            catch (ExternalException ex)
+            {
+                // If OleSetClipboard succeeded but OleFlushClipboard failed, clear the live
+                // OLE DataObject before pngStream/bitmap are disposed.
+                try { Clipboard.Clear(); } catch { }
+                error = ex.Message;
+                return false;
+            }
         }
         catch (Exception ex)
         {
@@ -66,8 +78,19 @@ public static class ClipboardHelper
             return false;
         }
 
-        var files = new StringCollection { Path.GetFullPath(filePath) };
-        return RetryClipboard(() => Clipboard.SetFileDropList(files), out error);
+        try
+        {
+            var files = new StringCollection { Path.GetFullPath(filePath) };
+            var data = new DataObject();
+            data.SetFileDropList(files);
+            Clipboard.SetDataObject(data, copy: true, retryTimes: 5, retryDelay: 50);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
     }
 
     private static byte[] EncodePng(Bitmap bmp)
@@ -75,31 +98,5 @@ public static class ClipboardHelper
         using var ms = new MemoryStream();
         bmp.Save(ms, ImageFormat.Png);
         return ms.ToArray();
-    }
-
-    private static bool RetryClipboard(Action action, out string? error)
-    {
-        Exception? last = null;
-        for (int attempt = 0; attempt < 6; attempt++)
-        {
-            try
-            {
-                action();
-                error = null;
-                return true;
-            }
-            catch (ExternalException ex)
-            {
-                last = ex;
-                Thread.Sleep(25 * (attempt + 1));
-            }
-            catch (Exception ex)
-            {
-                error = ex.Message;
-                return false;
-            }
-        }
-        error = last?.Message ?? "Windows clipboard is busy.";
-        return false;
     }
 }

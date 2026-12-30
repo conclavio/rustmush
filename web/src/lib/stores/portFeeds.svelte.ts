@@ -150,6 +150,51 @@ export class PortFeedStore {
     return this.#views.get(slotKey(feed, section, params)) ?? LOADING;
   }
 
+  /** Read-only snapshot of held port-feed sections for TacSim Shot Studio design exports. */
+  snapshot(): Array<{
+    feed: string;
+    section: string | null;
+    params?: Json;
+    shown: number;
+    state: string;
+    old: boolean;
+    trouble?: string;
+    data?: unknown;
+    frame?: Json;
+  }> {
+    return untrack(() => {
+      const rows = [...this.#slots.values()].sort((a, b) => Number(b.shown > 0) - Number(a.shown > 0));
+      return rows.map((slot) => {
+        const v = this.#views.get(slot.key) ?? LOADING;
+        const stateMap: Record<string, string> = {
+          loading: "Loading",
+          no_answer: "NoAnswer",
+          refused: "Refused",
+          not_here: "NotHere",
+          data: "Data",
+        };
+        return {
+          feed: slot.feed,
+          section: slot.section || null,
+          params: Object.keys(slot.params).length > 0 ? slot.params : undefined,
+          shown: slot.shown,
+          state: stateMap[v.state] ?? v.state,
+          old: v.state === "data" ? v.old : false,
+          trouble:
+            v.state === "refused"
+              ? v.text
+              : v.state === "data" && v.trouble
+                ? v.trouble.state === "refused"
+                  ? v.trouble.text
+                  : v.trouble.state
+                : undefined,
+          data: v.state === "data" ? v.data : undefined,
+          frame: v.state === "data" ? v.frame : undefined,
+        };
+      });
+    });
+  }
+
   /**
    * Ask again, whatever the parameters: after the player's own act, once when a time on the screen
    * has passed, and for a Refresh button.

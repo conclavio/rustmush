@@ -31,6 +31,7 @@ public static class PngChunkKeywords
     public const string Hud = "tacsim.hud";
     public const string Panels = "tacsim.panels";
     public const string Vision = "tacsim.vision";
+    public const string Annotations = "tacsim.annotations";
 }
 
 public sealed class SchemaChunk
@@ -58,6 +59,7 @@ public sealed class MetaChunk
     public List<string> Tags { get; set; } = new();
     public string NamingSource { get; set; } = string.Empty;
     public string? DesignNote { get; set; }
+    public string? TriageStatus { get; set; }
     public string MediaKind { get; set; } = "image";
     public CaptureRegion? CaptureRegion { get; set; }
     public VideoCaptureInfo? Video { get; set; }
@@ -184,8 +186,8 @@ public sealed class PanelsChunk
 
     /// <summary>The feeds with data in this capture: each panel feed, and `feed/section` of the port feeds.</summary>
     public List<string> FeedKeys() =>
-        PanelFeeds.Keys
-            .Concat(PortFeeds.Where(p => p.Data != null).Select(p => p.Key))
+        (PanelFeeds?.Keys ?? Enumerable.Empty<string>())
+            .Concat((PortFeeds ?? Enumerable.Empty<PortFeedSnapshot>()).Where(p => p?.Data != null).Select(p => p.Key))
             .Distinct()
             .OrderBy(k => k, StringComparer.Ordinal)
             .ToList();
@@ -308,6 +310,9 @@ public sealed class CaptureRegion
 
     public PixelRect ResolveForClient(int clientWidth, int clientHeight, bool evenAlign = false)
     {
+        clientWidth = Math.Max(1, clientWidth);
+        clientHeight = Math.Max(1, clientHeight);
+
         int x, y, w, h;
         if (SourceClientWidth == clientWidth && SourceClientHeight == clientHeight && ClientPixels.Width > 0 && ClientPixels.Height > 0)
         {
@@ -326,13 +331,15 @@ public sealed class CaptureRegion
 
         x = Math.Clamp(x, 0, Math.Max(0, clientWidth - 2));
         y = Math.Clamp(y, 0, Math.Max(0, clientHeight - 2));
-        w = Math.Clamp(w, 2, clientWidth - x);
-        h = Math.Clamp(h, 2, clientHeight - y);
+        int maxW = Math.Max(1, clientWidth - x);
+        int maxH = Math.Max(1, clientHeight - y);
+        w = Math.Clamp(w, Math.Min(2, maxW), maxW);
+        h = Math.Clamp(h, Math.Min(2, maxH), maxH);
 
         if (evenAlign)
         {
-            w = Math.Max(2, w & ~1);
-            h = Math.Max(2, h & ~1);
+            if (clientWidth >= 2) w = Math.Max(2, w & ~1);
+            if (clientHeight >= 2) h = Math.Max(2, h & ~1);
             if (x + w > clientWidth) x = Math.Max(0, clientWidth - w);
             if (y + h > clientHeight) y = Math.Max(0, clientHeight - h);
         }
@@ -355,6 +362,22 @@ public sealed class VideoCaptureInfo
 }
 
 /// <summary>
+/// Periodic state snapshot captured along a video or instant-replay timeline so frame-to-shot
+/// extraction carries the live HUD/panel state closest to the playhead.
+/// </summary>
+public sealed class VideoStateTimelineSample
+{
+    public double OffsetSeconds { get; set; }
+    public string? Location { get; set; }
+    public string? RoomId { get; set; }
+    public string? StageLabel { get; set; }
+    public List<string> OpenModals { get; set; } = new();
+    public Dictionary<string, string> ActiveTabs { get; set; } = new();
+    public HudChunk? Hud { get; set; }
+    public PanelsChunk? Panels { get; set; }
+}
+
+/// <summary>
 /// Full metadata bundle saved beside an MP4 video clip (mirroring the PNG iTXt chunks).
 /// </summary>
 public sealed class VideoMetadataSidecar
@@ -364,6 +387,7 @@ public sealed class VideoMetadataSidecar
     public HudChunk? Hud { get; set; }
     public PanelsChunk? Panels { get; set; }
     public VisionChunk? Vision { get; set; }
+    public List<VideoStateTimelineSample>? StateTimeline { get; set; }
 }
 
 public sealed class SessionManifest
@@ -385,6 +409,7 @@ public sealed class SessionShotEntry
     public string CapturedAtUtc { get; set; } = string.Empty;
     public string InferredTitle { get; set; } = string.Empty;
     public string? DesignNote { get; set; }
+    public string? TriageStatus { get; set; }
     public string Location { get; set; } = string.Empty;
     public string? RoomId { get; set; }
     public string? Stage { get; set; }
@@ -398,6 +423,7 @@ public sealed class SessionShotEntry
     public bool MemoryAttached { get; set; }
     /// <summary>How many warnings the capture has in its diagnostics.</summary>
     public int WarningCount { get; set; }
+    public int AnnotationCount { get; set; }
     public List<string> PanelFeedKeys { get; set; } = new();
     public List<string> ChunksPresent { get; set; } = new();
     public CaptureRegion? CaptureRegion { get; set; }

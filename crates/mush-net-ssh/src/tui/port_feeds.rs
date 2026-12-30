@@ -310,6 +310,131 @@ pub struct PortFeedStore {
 }
 
 impl PortFeedStore {
+    /// Read-only snapshot of every held port-feed section and deduplicated answer headers,
+    /// sanitized in a single pass against a shared byte budget to match TacSim Shot Studio's
+    /// `tacsim.panels.portFeeds` / `portFeedAnswers` schema without double-cloning.
+    #[must_use]
+    pub(crate) fn snapshot_sanitized(
+        &self,
+        max_depth: usize,
+        budget: &mut usize,
+    ) -> (Vec<Value>, Map<String, Value>) {
+        use std::collections::{HashMap as StdHashMap, HashSet as StdHashSet};
+
+        use super::app::snapshot::{is_sensitive_key, sanitize_json_budgeted};
+
+        let mut sections_by_feed: StdHashMap<&'static str, StdHashSet<&'static str>> =
+            StdHashMap::new();
+        for slot in &self.slots {
+            sections_by_feed
+                .entry(slot.feed)
+                .or_default()
+                .insert(slot.section);
+        }
+
+        let mut frame_keys: StdHashMap<usize, String> = StdHashMap::new();
+        let mut answers = Map::new();
+        let mut answer_index: usize = 0;
+        let mut rows = Vec::with_capacity(self.slots.len());
+
+        for slot in &self.slots {
+            let shown_count: usize = self
+                .windows
+                .values()
+                .flat_map(|list| list.iter())
+                .filter(|ps| ps.has(slot.feed, slot.section, &slot.params))
+                .count();
+
+            let (state_str, old, trouble, data, answer_key) = match &slot.view {
+                SectionView::Loading => ("Loading", false, None, None, None),
+                SectionView::NotHere => ("NotHere", false, None, None, None),
+                SectionView::Failed(t) => {
+                    let (st, msg) = match t {
+                        Trouble::NoAnswer => ("NoAnswer", None),
+                        Trouble::Refused(m) => ("Refused", Some(m.clone())),
+                    };
+                    (st, false, msg, None, None)
+                }
+                SectionView::Data(sec) => {
+                    let msg = sec.trouble.as_ref().map(|t| match t {
+                        Trouble::NoAnswer => "NoAnswer".to_owned(),
+                        Trouble::Refused(m) => m.clone(),
+                    });
+                    let ptr = Arc::as_ptr(&sec.frame) as usize;
+                    let key = if let Some(existing) = frame_keys.get(&ptr) {
+                        existing.clone()
+                    } else {
+                        answer_index += 1;
+                        let k = format!("{}#{answer_index}", slot.feed);
+                        if let Some(obj) = sec.frame.as_object() {
+                            let skip = sections_by_feed.get(slot.feed);
+                            let mut hdr = Map::new();
+                            for (hk, hv) in obj {
+                                if is_sensitive_key(hk) {
+                                    continue;
+                                }
+                                if !skip.is_some_and(|set| set.contains(hk.as_str())) {
+                                    hdr.insert(
+                                        hk.clone(),
+                                        sanitize_json_budgeted(
+                                            hv,
+                                            max_depth.saturating_sub(1),
+                                            budget,
+                                        ),
+                                    );
+                                }
+                            }
+                            answers.insert(k.clone(), Value::Object(hdr));
+                        }
+                        frame_keys.insert(ptr, k.clone());
+                        k
+                    };
+                    (
+                        "Data",
+                        sec.old,
+                        msg,
+                        Some(sanitize_json_budgeted(sec.data(), max_depth, budget)),
+                        Some(key),
+                    )
+                }
+            };
+
+            let mut row = Map::new();
+            row.insert("feed".to_owned(), json!(slot.feed));
+            row.insert("section".to_owned(), json!(slot.section));
+            if !slot.params.is_empty() {
+                row.insert(
+                    "params".to_owned(),
+                    sanitize_json_budgeted(&Value::Object(slot.params.clone()), 3, budget),
+                );
+            }
+            row.insert("shown".to_owned(), json!(shown_count));
+            row.insert("state".to_owned(), json!(state_str));
+            row.insert("old".to_owned(), json!(old));
+            if let Some(tr) = trouble {
+                row.insert("trouble".to_owned(), json!(tr));
+            }
+            if let Some(d) = data {
+                row.insert("data".to_owned(), d);
+            }
+            if let Some(k) = answer_key {
+                row.insert("answer".to_owned(), json!(k));
+            }
+            rows.push(Value::Object(row));
+        }
+
+        // Put visible sections first, matching Unity/Web snapshot order
+        rows.sort_by(|a, b| {
+            let sa = a["shown"].as_u64().unwrap_or(0);
+            let sb = b["shown"].as_u64().unwrap_or(0);
+            sb.cmp(&sa)
+                .then_with(|| a["feed"].as_str().cmp(&b["feed"].as_str()))
+                .then_with(|| a["section"].as_str().cmp(&b["section"].as_str()))
+        });
+
+        (rows, answers)
+    }
+
     /// **What a window shows now**, an empty list once it has closed. A window may say it as often as
     /// it likes: only a section that it did not show before is asked for.
     pub fn show(&mut self, window: &'static str, shown: Vec<PortSections>) {

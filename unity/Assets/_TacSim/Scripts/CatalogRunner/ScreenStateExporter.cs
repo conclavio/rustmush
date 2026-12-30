@@ -339,11 +339,11 @@ namespace TacSim.Tests
             int start = Math.Max(0, count - maxEntries);
             for (int i = start; i < count; i++)
             {
-                var (tab, line) = comms.Lines[i];
+                var (entry, line) = comms.Lines[i];
                 string clean = CleanUiText(line);
                 if (string.IsNullOrEmpty(clean)) continue;
                 var row = JsonNode.NewObject();
-                row["tab"] = JsonNode.FromString(tab.ToString());
+                row["tab"] = JsonNode.FromString(entry.Tab.ToString());
                 row["line"] = JsonNode.FromString(clean);
                 arr.Add(row);
             }

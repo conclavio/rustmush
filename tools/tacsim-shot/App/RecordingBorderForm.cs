@@ -15,6 +15,7 @@ public sealed class RecordingBorderForm : Form
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_TRANSPARENT = 0x00000020;
     private const int SW_SHOWNOACTIVATE = 4;
+    private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
     private const int BorderThickness = 3;
 
     private static readonly Color KeyColor = Color.FromArgb(255, 0, 255);
@@ -31,6 +32,14 @@ public sealed class RecordingBorderForm : Form
     }
 
     protected override bool ShowWithoutActivation => true;
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // Exclude the recording indicator border from ScreenBitBlt/WGC captures (Win10 2004+).
+        try { SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE); }
+        catch { }
+    }
 
     protected override CreateParams CreateParams
     {
@@ -69,4 +78,7 @@ public sealed class RecordingBorderForm : Form
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
 }

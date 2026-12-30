@@ -88,7 +88,9 @@ namespace TacSim.Editor
             string root = ResolveAssetVaultRoot();
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
                 throw new DirectoryNotFoundException("Set TACSIM_3D_ASSETS environment variable to your local 3D asset vault before running ImportAllBatch.");
-            RunFullImportPipeline(root);
+            int importedCount = RunFullImportPipeline(root);
+            if (importedCount == 0)
+                throw new InvalidOperationException($"No curated Vertical Slice .unitypackage archives were found under '{root}'.");
             VerticalSliceSceneBuilder.BuildVerticalSliceScene();
             AssetDatabase.SaveAssets();
         }
@@ -131,7 +133,7 @@ namespace TacSim.Editor
             return string.Empty;
         }
 
-        public static void RunFullImportPipeline(string vaultRoot)
+        public static int RunFullImportPipeline(string vaultRoot)
         {
             UrpBootstrap.EnsureUrpAssigned();
             string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
@@ -172,6 +174,7 @@ namespace TacSim.Editor
                 $"TrooperM={(catalog.stellarTrooperMale != null)} TrooperF={(catalog.stellarTrooperFemale != null)} " +
                 $"CyberM={(catalog.cyberStreetFighterMale != null)} CyberF={(catalog.cyberStreetFighterFemale != null)} " +
                 $"NPCs={catalog.npcCharacterPrefabs.Count}.");
+            return importedCount;
         }
 
         private static void SanitizeVendorScriptsForUrp()

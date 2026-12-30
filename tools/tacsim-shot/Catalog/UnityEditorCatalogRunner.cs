@@ -175,6 +175,7 @@ public sealed class UnityEditorCatalogRunner : IScreenCatalogRunner
             try { File.WriteAllText(cancelPath, "cancel"); } catch { }
         });
 
+        bool normalExit = false;
         try
         {
             var openEditorStartWatch = Stopwatch.StartNew();
@@ -182,7 +183,7 @@ public sealed class UnityEditorCatalogRunner : IScreenCatalogRunner
 
             while (!tailer.SawDone)
             {
-                await tailer.DrainProgressLinesAsync(progress, onScreenCaptured);
+                await tailer.DrainProgressLinesAsync(progress, onScreenCaptured).ConfigureAwait(false);
                 if (tailer.SawDone) break;
 
                 if (ct.IsCancellationRequested && !cancelled)
@@ -198,8 +199,8 @@ public sealed class UnityEditorCatalogRunner : IScreenCatalogRunner
                 {
                     if (editorProc.HasExited)
                     {
-                        await Task.Delay(250, CancellationToken.None);
-                        await tailer.DrainProgressLinesAsync(progress, onScreenCaptured);
+                        await Task.Delay(250, CancellationToken.None).ConfigureAwait(false);
+                        await tailer.DrainProgressLinesAsync(progress, onScreenCaptured).ConfigureAwait(false);
                         break;
                     }
                     if (cancelWatch != null && cancelWatch.Elapsed > TimeSpan.FromSeconds(45) && !editorProc.HasExited)
@@ -210,10 +211,21 @@ public sealed class UnityEditorCatalogRunner : IScreenCatalogRunner
                 }
                 else
                 {
-                    // Open-Editor IPC mode: detect if Editor didn't pick up the trigger
+                    // Open-Editor IPC mode: allow cancellation, detect closed Editor, or timeout before start
+                    string triggerPath = Path.Combine(unityProject, "Temp", "tacsim-studio-request.json");
+                    if (cancelled && (!tailer.SawStarted || (cancelWatch != null && cancelWatch.Elapsed > TimeSpan.FromSeconds(15))))
+                    {
+                        TryDelete(triggerPath);
+                        break;
+                    }
+                    if (tailer.SawStarted && !IsUnityProjectLocked(request.RepoRoot))
+                    {
+                        await Task.Delay(250, CancellationToken.None).ConfigureAwait(false);
+                        await tailer.DrainProgressLinesAsync(progress, onScreenCaptured).ConfigureAwait(false);
+                        break;
+                    }
                     if (!tailer.SawStarted && openEditorStartWatch.Elapsed > TimeSpan.FromSeconds(30))
                     {
-                        string triggerPath = Path.Combine(unityProject, "Temp", "tacsim-studio-request.json");
                         bool stillPending = File.Exists(triggerPath);
                         TryDelete(triggerPath);
                         throw new TimeoutException(stillPending
@@ -222,20 +234,40 @@ public sealed class UnityEditorCatalogRunner : IScreenCatalogRunner
                     }
                 }
 
-                await Task.Delay(220, CancellationToken.None);
+                await Task.Delay(220, CancellationToken.None).ConfigureAwait(false);
             }
 
-            await tailer.DrainFallbackIndexAsync(onScreenCaptured);
+            // Wait boundedly for spawned Unity Editor to exit cleanly so editor.log & UnityLockfile are released
+            if (editorProc != null && !editorProc.HasExited)
+            {
+                using var exitCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                try { await editorProc.WaitForExitAsync(exitCts.Token).ConfigureAwait(false); }
+                catch { }
+                if (!editorProc.HasExited)
+                {
+                    try { editorProc.Kill(entireProcessTree: true); editorProc.WaitForExit(3000); } catch { }
+                }
+            }
+
+            await tailer.DrainFallbackIndexAsync(onScreenCaptured).ConfigureAwait(false);
 
             if (!tailer.SawDone && tailer.Captured == 0 && tailer.Failed == 0 && !cancelled)
             {
                 string logHint = File.Exists(logPath) ? $" See log: {logPath}" : string.Empty;
                 throw new InvalidOperationException($"Unity Editor exited before producing any screenshots.{logHint}");
             }
+            normalExit = true;
         }
         finally
         {
-            editorProc?.Dispose();
+            if (editorProc != null)
+            {
+                if (!normalExit && !editorProc.HasExited)
+                {
+                    try { editorProc.Kill(entireProcessTree: true); editorProc.WaitForExit(3000); } catch { }
+                }
+                editorProc.Dispose();
+            }
             TryDelete(cancelPath);
         }
 

@@ -11,8 +11,10 @@ public sealed class SettingsDialog : Form
 {
     private readonly HotkeyRecorderBox _captureHotkeyBox;
     private readonly HotkeyRecorderBox _recordHotkeyBox;
+    private readonly HotkeyRecorderBox _replayHotkeyBox;
     private readonly HotkeyRecorderBox _undoHotkeyBox;
     private readonly ComboBox _cmbVideoFps;
+    private readonly ComboBox _cmbReplaySeconds;
     private readonly CheckBox _chkMemory;
     private readonly CheckBox _chkOcr;
     private readonly CheckBox _chkToast;
@@ -44,7 +46,7 @@ public sealed class SettingsDialog : Form
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(585, 685);
+        ClientSize = new Size(585, 740);
 
         var root = new TableLayoutPanel
         {
@@ -68,6 +70,7 @@ public sealed class SettingsDialog : Form
 
         _captureHotkeyBox = new HotkeyRecorderBox(currentSettings.CaptureHotkey, allowNone: false) { Dock = DockStyle.Fill, Margin = new Padding(4) };
         _recordHotkeyBox = new HotkeyRecorderBox(currentSettings.RecordHotkey, allowNone: true) { Dock = DockStyle.Fill, Margin = new Padding(4) };
+        _replayHotkeyBox = new HotkeyRecorderBox(currentSettings.ReplayHotkey, allowNone: true) { Dock = DockStyle.Fill, Margin = new Padding(4) };
         _undoHotkeyBox = new HotkeyRecorderBox(currentSettings.UndoHotkey, allowNone: true) { Dock = DockStyle.Fill, Margin = new Padding(4) };
 
         var btnResetCap = DarkTheme.MakeButton("Default (F4)", width: 112);
@@ -75,6 +78,9 @@ public sealed class SettingsDialog : Form
 
         var btnClearRec = DarkTheme.MakeButton("Disable", width: 112);
         btnClearRec.Click += (_, _) => _recordHotkeyBox.ClearHotkey();
+
+        var btnClearReplay = DarkTheme.MakeButton("Disable", width: 112);
+        btnClearReplay.Click += (_, _) => _replayHotkeyBox.ClearHotkey();
 
         var btnClearUndo = DarkTheme.MakeButton("Disable", width: 112);
         btnClearUndo.Click += (_, _) => _undoHotkeyBox.ClearHotkey();
@@ -87,19 +93,23 @@ public sealed class SettingsDialog : Form
         hkGrid.Controls.Add(_recordHotkeyBox, 1, 1);
         hkGrid.Controls.Add(btnClearRec, 2, 1);
 
-        hkGrid.Controls.Add(MakeFieldLabel("Undo Last Capture:"), 0, 2);
-        hkGrid.Controls.Add(_undoHotkeyBox, 1, 2);
-        hkGrid.Controls.Add(btnClearUndo, 2, 2);
+        hkGrid.Controls.Add(MakeFieldLabel("Save Instant Replay:"), 0, 2);
+        hkGrid.Controls.Add(_replayHotkeyBox, 1, 2);
+        hkGrid.Controls.Add(btnClearReplay, 2, 2);
+
+        hkGrid.Controls.Add(MakeFieldLabel("Undo Last Capture:"), 0, 3);
+        hkGrid.Controls.Add(_undoHotkeyBox, 1, 3);
+        hkGrid.Controls.Add(btnClearUndo, 2, 3);
 
         var hkHint = new Label
         {
-            Text = "Click a box and press your key chord. TacSim binds F1–F3 and F5–F12; F4 & Ctrl+Shift+F4 are free.",
+            Text = "Click a box and press your key chord. TacSim binds F1–F3 and F5–F12; F4, Ctrl+Shift+F4 & Ctrl+Alt+F4 are free.",
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallFont,
             AutoSize = true,
             Margin = new Padding(4, 6, 4, 2)
         };
-        hkGrid.Controls.Add(hkHint, 0, 3);
+        hkGrid.Controls.Add(hkHint, 0, 4);
         hkGrid.SetColumnSpan(hkHint, 3);
         hkBody.Controls.Add(hkGrid);
 
@@ -139,6 +149,28 @@ public sealed class SettingsDialog : Form
         string curFps = currentSettings.VideoFps.ToString();
         _cmbVideoFps.SelectedItem = _cmbVideoFps.Items.Contains(curFps) ? curFps : "24";
         fpsRow.Controls.Add(_cmbVideoFps);
+
+        fpsRow.Controls.Add(new Label
+        {
+            Text = "Replay (s):",
+            ForeColor = DarkTheme.Text,
+            Font = DarkTheme.UiFont,
+            AutoSize = true,
+            Margin = new Padding(10, 5, 6, 0)
+        });
+        _cmbReplaySeconds = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.UiFont,
+            Width = 66
+        };
+        _cmbReplaySeconds.Items.AddRange(["10", "15", "20", "30"]);
+        string curRep = currentSettings.ReplayBufferSeconds.ToString();
+        _cmbReplaySeconds.SelectedItem = _cmbReplaySeconds.Items.Contains(curRep) ? curRep : "15";
+        fpsRow.Controls.Add(_cmbReplaySeconds);
 
         capFlow.Controls.Add(_chkMemory, 0, 0);
         capFlow.Controls.Add(_chkOcr, 1, 0);
@@ -274,6 +306,9 @@ public sealed class SettingsDialog : Form
         string recSpec = ValidateOptionalHotkey(_recordHotkeyBox.HotkeySpec, "record", out var rec, out string? recErr);
         if (recErr != null) { _lblError.Text = recErr; return; }
 
+        string replaySpec = ValidateOptionalHotkey(_replayHotkeyBox.HotkeySpec, "instant replay", out var rep, out string? repErr);
+        if (repErr != null) { _lblError.Text = repErr; return; }
+
         string undoSpec = ValidateOptionalHotkey(_undoHotkeyBox.HotkeySpec, "undo", out var undo, out string? undoErr);
         if (undoErr != null) { _lblError.Text = undoErr; return; }
 
@@ -283,9 +318,14 @@ public sealed class SettingsDialog : Form
             _lblError.Text = "Record Video hotkey must be different from Capture hotkey.";
             return;
         }
+        if (rep != null && !used.Add(rep.CanonicalName))
+        {
+            _lblError.Text = "Instant Replay hotkey must be different from Capture and Record Video hotkeys.";
+            return;
+        }
         if (undo != null && !used.Add(undo.CanonicalName))
         {
-            _lblError.Text = "Undo hotkey must be different from Capture and Record Video hotkeys.";
+            _lblError.Text = "Undo hotkey must be different from Capture, Record, and Replay hotkeys.";
             return;
         }
 
@@ -297,11 +337,15 @@ public sealed class SettingsDialog : Form
         }
 
         int fps = int.TryParse(_cmbVideoFps.SelectedItem?.ToString(), out int parsedFps) ? parsedFps : 24;
+        int replaySec = int.TryParse(_cmbReplaySeconds.SelectedItem?.ToString(), out int parsedRep) ? parsedRep : 15;
 
         ResultSettings = new AppSettings
         {
             CaptureHotkey = cap.CanonicalName,
             RecordHotkey = recSpec,
+            ReplayHotkey = replaySpec,
+            ReplayBufferSeconds = Math.Clamp(replaySec, 5, 60),
+            AutoSnapDebounceMs = ResultSettings.AutoSnapDebounceMs,
             UndoHotkey = undoSpec,
             VideoFps = Math.Clamp(fps, 5, 60),
             EnableMemory = _chkMemory.Checked,
@@ -314,7 +358,11 @@ public sealed class SettingsDialog : Form
             ProcessName = string.IsNullOrWhiteSpace(_txtProcess.Text) ? "RustMUSH_TacSim" : _txtProcess.Text.Trim(),
             WindowTitleFilter = string.IsNullOrWhiteSpace(_txtTitle.Text) ? "TacSim 3D" : _txtTitle.Text.Trim(),
             LastSessionFolder = ResultSettings.LastSessionFolder,
-            RepoRootPath = string.IsNullOrWhiteSpace(_txtRepoRoot.Text) ? null : _txtRepoRoot.Text.Trim()
+            RepoRootPath = string.IsNullOrWhiteSpace(_txtRepoRoot.Text) ? null : _txtRepoRoot.Text.Trim(),
+            CatalogPlayerPath = ResultSettings.CatalogPlayerPath,
+            AssetVaultPath = ResultSettings.AssetVaultPath,
+            ManualCaptureSource = ResultSettings.ManualCaptureSource,
+            WebBridgePort = ResultSettings.WebBridgePort
         };
         ResultRootDirectory = Path.GetFullPath(rootDir);
 

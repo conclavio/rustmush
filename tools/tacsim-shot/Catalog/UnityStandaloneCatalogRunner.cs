@@ -180,11 +180,12 @@ public sealed class UnityStandaloneCatalogRunner : IScreenCatalogRunner
             try { File.WriteAllText(cancelPath, "cancel"); } catch { }
         });
 
+        bool normalExit = false;
         try
         {
             while (!tailer.SawDone)
             {
-                await tailer.DrainProgressLinesAsync(progress, onScreenCaptured);
+                await tailer.DrainProgressLinesAsync(progress, onScreenCaptured).ConfigureAwait(false);
                 if (tailer.SawDone) break;
 
                 if (ct.IsCancellationRequested && !cancelled)
@@ -198,8 +199,8 @@ public sealed class UnityStandaloneCatalogRunner : IScreenCatalogRunner
 
                 if (proc.HasExited)
                 {
-                    await Task.Delay(200, CancellationToken.None);
-                    await tailer.DrainProgressLinesAsync(progress, onScreenCaptured);
+                    await Task.Delay(200, CancellationToken.None).ConfigureAwait(false);
+                    await tailer.DrainProgressLinesAsync(progress, onScreenCaptured).ConfigureAwait(false);
                     break;
                 }
 
@@ -209,19 +210,37 @@ public sealed class UnityStandaloneCatalogRunner : IScreenCatalogRunner
                     break;
                 }
 
-                await Task.Delay(150, CancellationToken.None);
+                await Task.Delay(150, CancellationToken.None).ConfigureAwait(false);
             }
 
-            await tailer.DrainFallbackIndexAsync(onScreenCaptured);
+            // Wait boundedly for standalone player to close player.log before returning
+            if (!proc.HasExited)
+            {
+                using var exitCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                try { await proc.WaitForExitAsync(exitCts.Token).ConfigureAwait(false); }
+                catch { }
+                if (!proc.HasExited)
+                {
+                    try { proc.Kill(entireProcessTree: true); proc.WaitForExit(3000); } catch { }
+                }
+            }
+
+            await tailer.DrainFallbackIndexAsync(onScreenCaptured).ConfigureAwait(false);
 
             if (!tailer.SawDone && tailer.Captured == 0 && tailer.Failed == 0 && !cancelled)
             {
                 string logHint = File.Exists(logPath) ? $" See log: {logPath}" : string.Empty;
-                throw new InvalidOperationException($"Standalone catalog player exited (code {proc.ExitCode}) before producing screenshots.{logHint}");
+                int code = proc.HasExited ? proc.ExitCode : -1;
+                throw new InvalidOperationException($"Standalone catalog player exited (code {code}) before producing screenshots.{logHint}");
             }
+            normalExit = true;
         }
         finally
         {
+            if (!normalExit && !proc.HasExited)
+            {
+                try { proc.Kill(entireProcessTree: true); proc.WaitForExit(3000); } catch { }
+            }
             TryDelete(cancelPath);
         }
 
@@ -355,12 +374,16 @@ public sealed class UnityStandaloneCatalogRunner : IScreenCatalogRunner
         using Process proc = Process.Start(psi)
             ?? throw new InvalidOperationException($"Failed to launch Unity Editor at '{editorExe}'.");
 
-        using var reg = ct.Register(() =>
+        try
+        {
+            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
         {
             try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
-        });
-
-        await proc.WaitForExitAsync(ct);
+            try { proc.WaitForExit(3000); } catch { }
+            throw;
+        }
         return proc.ExitCode;
     }
 

@@ -50,7 +50,7 @@ public static partial class CatalogIngestor
         var sw = Stopwatch.StartNew();
         string capturedAtUtc = DateTime.UtcNow.ToString("O");
 
-        byte[] rawPngBytes = await File.ReadAllBytesAsync(captured.PngPath);
+        byte[] rawPngBytes = await File.ReadAllBytesAsync(captured.PngPath).ConfigureAwait(false);
         int width = captured.Width;
         int height = captured.Height;
 
@@ -61,7 +61,7 @@ public static partial class CatalogIngestor
         {
             try
             {
-                string stateText = await File.ReadAllTextAsync(captured.StateJsonPath);
+                string stateText = await File.ReadAllTextAsync(captured.StateJsonPath).ConfigureAwait(false);
                 exported = JsonSerializer.Deserialize<ExportedScreenState>(stateText, TacSimJsonOptions.Pretty);
             }
             catch (Exception ex)
@@ -77,11 +77,23 @@ public static partial class CatalogIngestor
         {
             width = bmp.Width;
             height = bmp.Height;
-            vis = await ScreenVisionAnalyzer.AnalyzeAsync(bmp, enableOcr);
+            vis = await ScreenVisionAnalyzer.AnalyzeAsync(bmp, enableOcr).ConfigureAwait(false);
         }
 
         HudChunk? hud = exported?.Hud;
         PanelsChunk? panels = exported?.Panels;
+        if (hud != null)
+        {
+            hud.Modals ??= new();
+            hud.RecentChatLog ??= new();
+        }
+        if (panels != null)
+        {
+            panels.AdvertisedPanels ??= new();
+            panels.PanelFeeds ??= new();
+            panels.PortFeeds ??= new();
+            panels.PortFeedAnswers ??= new();
+        }
         bool modelsImported = exported?.Catalog?.ModelsImported ?? captured.ModelsImported;
         string? unityVersion = exported?.Catalog?.UnityVersion ?? captured.UnityVersion;
 
@@ -95,7 +107,7 @@ public static partial class CatalogIngestor
         var activeTabs = new Dictionary<string, string>();
         if (hud != null)
         {
-            foreach (var modal in hud.Modals.Where(m => m.IsOpen))
+            foreach (var modal in hud.Modals.Where(m => m != null && m.IsOpen))
             {
                 openModals.Add(modal.Id);
                 if (!string.IsNullOrWhiteSpace(modal.ActiveTab))

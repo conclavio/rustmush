@@ -3,6 +3,7 @@
 import { flushSync, mount } from "svelte";
 
 import "../src/app.css";
+import { attachWebStudioHook } from "../src/lib/studioSnapshot";
 import { PageServer } from "./pageServer";
 import Screens from "./Screens.svelte";
 
@@ -18,6 +19,7 @@ declare global {
 
 window.begin = () => {
   window.screens = new PageServer();
+  attachWebStudioHook(window.screens.app);
 };
 window.draw = () => {
   mount(Screens, { target: document.getElementById("app")!, props: { app: window.screens.app } });

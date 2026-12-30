@@ -168,6 +168,23 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// the `sftp` subsystem before the server closes it (HIGH-6).
 const SFTP_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Exact read-only side-channel `exec` command that exports the active SSH
+/// connection's live TUI / line-mode panel snapshot as UTF-8 JSON without
+/// touching the primary terminal VT stream (used by `w11term` + `tacsim-shot`).
+pub const TUI_SNAPSHOT_EXEC: &[u8] = b"tui snapshot";
+
+/// Hard upper bound on one `tui snapshot` JSON reply (512 KiB).
+const MAX_TUI_SNAPSHOT_BYTES: usize = 512 * 1024;
+
+/// Minimum spacing between `tui snapshot` replies on one SSH connection so a
+/// buggy or rapid client cannot spin serialization under the connection lock.
+const TUI_SNAPSHOT_MIN_INTERVAL: Duration = Duration::from_millis(200);
+
+/// Per-connection upper bound on secondary auxiliary channel opens (inspect /
+/// SFTP) on direct SSH connections, matching `mush-sshdoorway`'s cap so a
+/// client cannot spam open/close loops indefinitely.
+const MAX_AUX_CHANNEL_OPENS: usize = 256;
+
 /// How often the TUI's WHO rail re-queries the world while `Mode::Tui` is
 /// active (design M15 D5: a read-only 3-5 s refresh that does *not* stamp
 /// idle — the pump submits the query, it never types the WHO command).
@@ -621,7 +638,14 @@ impl Ingress {
             sftp_channel: None,
             sftp_in: None,
             sftp_handshake_watchdog: None,
+            sftp_watchdog_expired: None,
             sftp_started: false,
+            inspect_channel: None,
+            inspect_watchdog: None,
+            inspect_watchdog_expired: None,
+            inspect_writer: None,
+            aux_channel_opens: 0,
+            last_inspect_at: None,
             pty_seen: false,
             shell_started: false,
             connected: Arc::new(AtomicBool::new(false)),
@@ -961,9 +985,26 @@ pub(crate) struct ConnHandler {
     /// Closes `sftp_channel` if the client opens it without starting `sftp`
     /// within [`SFTP_HANDSHAKE_TIMEOUT`] (HIGH-6).
     sftp_handshake_watchdog: Option<tokio::task::JoinHandle<()>>,
+    /// Set by `sftp_handshake_watchdog` right before closing `sftp_channel`
+    /// locally, because `russh` removes locally closed channels without
+    /// invoking `Handler::channel_close`.
+    sftp_watchdog_expired: Option<(ChannelId, Arc<AtomicBool>)>,
     /// The pack's `sftp` session has started (or been closed/consumed) on this
     /// connection (one a connection).
     sftp_started: bool,
+    /// Secondary session channel reserved for one-shot read-only side-channel
+    /// `exec "tui snapshot"` requests while the interactive game channel stays open.
+    inspect_channel: Option<ChannelId>,
+    /// Closes `inspect_channel` if no `exec` arrives within [`SFTP_HANDSHAKE_TIMEOUT`].
+    inspect_watchdog: Option<tokio::task::JoinHandle<()>>,
+    /// Set by `inspect_watchdog` right before closing `inspect_channel` locally.
+    inspect_watchdog_expired: Option<(ChannelId, Arc<AtomicBool>)>,
+    /// In-flight async snapshot writer task (at most one per connection).
+    inspect_writer: Option<tokio::task::JoinHandle<()>>,
+    /// Total secondary SFTP/inspect channel opens accepted on this connection.
+    aux_channel_opens: usize,
+    /// Timestamp of the last completed `tui snapshot` on this connection for rate limiting.
+    last_inspect_at: Option<Instant>,
     /// Set just before `connect_character` is attempted (cleared again on
     /// refusal); gates the `disconnected` hook (fired exactly once, from
     /// `Drop`). Armed *before* the await so a handler future dropped
@@ -1030,6 +1071,12 @@ impl Drop for ConnHandler {
         }
         if let Some(watchdog) = self.sftp_handshake_watchdog.take() {
             watchdog.abort();
+        }
+        if let Some(watchdog) = self.inspect_watchdog.take() {
+            watchdog.abort();
+        }
+        if let Some(writer) = self.inspect_writer.take() {
+            writer.abort();
         }
         self.sftp_in = None;
         if let Some(task) = self.command_task.take() {
@@ -1376,15 +1423,175 @@ impl ConnHandler {
         self.queue_action(GameAction::Line(line))
     }
 
+    /// Clears any auxiliary `sftp_channel` / `inspect_channel` slot whose
+    /// handshake watchdog already fired locally (since `russh` removes locally
+    /// closed channels without invoking `Handler::channel_close`) and drops
+    /// finished snapshot writer handles.
+    fn reap_expired_aux_channels(&mut self) {
+        let sftp_expired = self
+            .sftp_watchdog_expired
+            .as_ref()
+            .is_some_and(|(id, flag)| {
+                self.sftp_channel == Some(*id) && flag.load(Ordering::SeqCst)
+            })
+            || (!self.sftp_started
+                && self
+                    .sftp_handshake_watchdog
+                    .as_ref()
+                    .is_some_and(tokio::task::JoinHandle::is_finished));
+        if sftp_expired {
+            self.sftp_channel = None;
+            self.sftp_in = None;
+            self.sftp_handshake_watchdog = None;
+            self.sftp_watchdog_expired = None;
+        }
+        let inspect_expired = self
+            .inspect_watchdog_expired
+            .as_ref()
+            .is_some_and(|(id, flag)| {
+                self.inspect_channel == Some(*id) && flag.load(Ordering::SeqCst)
+            })
+            || self
+                .inspect_watchdog
+                .as_ref()
+                .is_some_and(tokio::task::JoinHandle::is_finished);
+        if inspect_expired {
+            self.inspect_channel = None;
+            self.inspect_watchdog = None;
+            self.inspect_watchdog_expired = None;
+        }
+        if self
+            .inspect_writer
+            .as_ref()
+            .is_some_and(tokio::task::JoinHandle::is_finished)
+        {
+            self.inspect_writer = None;
+        }
+    }
+
     fn close_sftp_channel(&mut self, session: &mut Session) {
         if let Some(watchdog) = self.sftp_handshake_watchdog.take() {
             watchdog.abort();
         }
+        self.sftp_watchdog_expired = None;
         self.sftp_in = None;
         self.sftp_started = true;
         if let Some(ch) = self.sftp_channel.take() {
             let _ = session.close(ch);
         }
+    }
+
+    fn close_inspect_channel(&mut self, session: &mut Session) {
+        if let Some(watchdog) = self.inspect_watchdog.take() {
+            watchdog.abort();
+        }
+        self.inspect_watchdog_expired = None;
+        if let Some(ch) = self.inspect_channel.take() {
+            let _ = session.close(ch);
+        }
+    }
+
+    /// Claims a pending auxiliary channel (whether opened into `inspect_channel`,
+    /// an unstarted `sftp_channel`, or an unstarted `cockpit.channel`) for a
+    /// one-shot side-channel `exec` without burning `sftp_started` or `cockpit.used`.
+    fn take_pending_inspect_channel(&mut self, channel: ChannelId) -> bool {
+        self.reap_expired_aux_channels();
+        if self.inspect_channel == Some(channel) {
+            self.inspect_channel = None;
+            self.inspect_watchdog_expired = None;
+            if let Some(watchdog) = self.inspect_watchdog.take() {
+                watchdog.abort();
+            }
+            return true;
+        }
+        if self.sftp_channel == Some(channel) && !self.sftp_started {
+            self.sftp_channel = None;
+            self.sftp_watchdog_expired = None;
+            if let Some(watchdog) = self.sftp_handshake_watchdog.take() {
+                watchdog.abort();
+            }
+            return true;
+        }
+        if self.cockpit.channel == Some(channel) && !self.cockpit.started {
+            self.cockpit.release_candidate();
+            return true;
+        }
+        false
+    }
+
+    fn serve_tui_snapshot(
+        &mut self,
+        channel: ChannelId,
+        session: &mut Session,
+    ) -> Result<(), russh::Error> {
+        self.reap_expired_aux_channels();
+        let now = Instant::now();
+        if self.inspect_writer.is_some()
+            || self
+                .last_inspect_at
+                .is_some_and(|prev| now.duration_since(prev) < TUI_SNAPSHOT_MIN_INTERVAL)
+        {
+            session.channel_failure(channel)?;
+            let _ = session.close(channel);
+            return Ok(());
+        }
+        self.last_inspect_at = Some(now);
+
+        let snapshot = {
+            let sh = self.lock();
+            if let Some(tui) = sh.tui.as_deref() {
+                tui.export_studio_snapshot()
+            } else {
+                crate::tui::export_line_snapshot(
+                    &sh.manifest,
+                    sh.panel_offers.as_ref(),
+                    &sh.rig_statuses,
+                    sh.caps,
+                )
+            }
+        };
+
+        let mut bytes = serde_json::to_vec(&snapshot).unwrap_or_else(|_| b"{}".to_vec());
+        if bytes.len() + 1 > MAX_TUI_SNAPSHOT_BYTES {
+            let fallback = serde_json::json!({
+                "schemaVersion": 1,
+                "client": "terminal",
+                "truncated": true,
+                "hud": snapshot["hud"],
+                "panels": {
+                    "connection": snapshot["panels"]["connection"],
+                    "advertisedPanels": snapshot["panels"]["advertisedPanels"],
+                    "roomView": snapshot["panels"]["roomView"],
+                }
+            });
+            bytes = serde_json::to_vec(&fallback).unwrap_or_else(|_| b"{}".to_vec());
+            if bytes.len() + 1 > MAX_TUI_SNAPSHOT_BYTES {
+                bytes = br#"{"schemaVersion":1,"client":"terminal","truncated":true}"#.to_vec();
+            }
+        }
+        bytes.push(b'\n');
+
+        session.channel_success(channel)?;
+        // Stream asynchronously via `Handle` with `WRITE_TIMEOUT` so each 16 KiB
+        // chunk respects peer flow-control windows and `exit-status` / `eof` /
+        // `close` always arrive strictly after the payload.
+        let handle = session.handle();
+        self.inspect_writer = Some(tokio::spawn(async move {
+            for chunk in bytes.chunks(16 * 1024) {
+                if !matches!(
+                    tokio::time::timeout(WRITE_TIMEOUT, handle.data(channel, chunk.to_vec())).await,
+                    Ok(Ok(()))
+                ) {
+                    let _ = tokio::time::timeout(WRITE_TIMEOUT, handle.close(channel)).await;
+                    return;
+                }
+            }
+            let _ =
+                tokio::time::timeout(WRITE_TIMEOUT, handle.exit_status_request(channel, 0)).await;
+            let _ = tokio::time::timeout(WRITE_TIMEOUT, handle.eof(channel)).await;
+            let _ = tokio::time::timeout(WRITE_TIMEOUT, handle.close(channel)).await;
+        }));
+        Ok(())
     }
 
     // ---- line dispatch --------------------------------------------------
@@ -2092,6 +2299,7 @@ impl Handler for ConnHandler {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         if self.channel.is_some() {
+            self.reap_expired_aux_channels();
             // The game channel may have one negotiated cockpit sideband and
             // one in-game asset SFTP channel. Drop each auxiliary Channel so
             // its unread queue cannot block russh before subsystem selection.
@@ -2106,6 +2314,10 @@ impl Handler for ConnHandler {
                 reply.accept().await;
                 return Ok(());
             }
+            if self.aux_channel_opens >= MAX_AUX_CHANNEL_OPENS {
+                drop(reply);
+                return Ok(());
+            }
             if self.connected.load(Ordering::SeqCst)
                 && self.sftp_channel.is_none()
                 && !self.sftp_started
@@ -2113,17 +2325,47 @@ impl Handler for ConnHandler {
             {
                 let sftp_id = channel.id();
                 drop(channel);
+                self.aux_channel_opens += 1;
                 self.sftp_channel = Some(sftp_id);
+                let expired = Arc::new(AtomicBool::new(false));
+                self.sftp_watchdog_expired = Some((sftp_id, Arc::clone(&expired)));
                 reply.accept().await;
                 let handle = session.handle();
                 let conn_id = self.conn_id;
                 self.sftp_handshake_watchdog = Some(tokio::spawn(async move {
                     tokio::time::sleep(SFTP_HANDSHAKE_TIMEOUT).await;
+                    expired.store(true, Ordering::SeqCst);
                     tracing::info!(
                         conn = conn_id,
                         "secondary sftp channel did not start subsystem in time; closing"
                     );
                     let _ = tokio::time::timeout(WRITE_TIMEOUT, handle.close(sftp_id)).await;
+                }));
+            } else if self.connected.load(Ordering::SeqCst)
+                && self.shell_started
+                && self.pty_seen
+                && !self.exec_submitted
+                && !self.closing
+                && self.sftp_channel.is_none()
+                && self.inspect_channel.is_none()
+            {
+                let inspect_id = channel.id();
+                drop(channel);
+                self.aux_channel_opens += 1;
+                self.inspect_channel = Some(inspect_id);
+                let expired = Arc::new(AtomicBool::new(false));
+                self.inspect_watchdog_expired = Some((inspect_id, Arc::clone(&expired)));
+                reply.accept().await;
+                let handle = session.handle();
+                let conn_id = self.conn_id;
+                self.inspect_watchdog = Some(tokio::spawn(async move {
+                    tokio::time::sleep(SFTP_HANDSHAKE_TIMEOUT).await;
+                    expired.store(true, Ordering::SeqCst);
+                    tracing::debug!(
+                        conn = conn_id,
+                        "secondary inspect channel did not send exec in time; closing"
+                    );
+                    let _ = tokio::time::timeout(WRITE_TIMEOUT, handle.close(inspect_id)).await;
                 }));
             } else {
                 drop(reply);
@@ -2282,6 +2524,8 @@ impl Handler for ConnHandler {
             session.channel_failure(channel)?;
             if self.sftp_channel == Some(channel) {
                 self.close_sftp_channel(session);
+            } else if self.inspect_channel == Some(channel) {
+                self.close_inspect_channel(session);
             }
             return Ok(());
         }
@@ -2318,9 +2562,24 @@ impl Handler for ConnHandler {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         if self.channel != Some(channel) {
+            if self.connected.load(Ordering::SeqCst)
+                && self.shell_started
+                && self.pty_seen
+                && !self.closing
+                && self.take_pending_inspect_channel(channel)
+            {
+                if data == TUI_SNAPSHOT_EXEC {
+                    return self.serve_tui_snapshot(channel, session);
+                }
+                session.channel_failure(channel)?;
+                let _ = session.close(channel);
+                return Ok(());
+            }
             session.channel_failure(channel)?;
             if self.sftp_channel == Some(channel) {
                 self.close_sftp_channel(session);
+            } else if self.inspect_channel == Some(channel) {
+                self.close_inspect_channel(session);
             }
             return Ok(());
         }
@@ -2412,6 +2671,7 @@ impl Handler for ConnHandler {
                 if let Some(watchdog) = self.sftp_handshake_watchdog.take() {
                     watchdog.abort();
                 }
+                self.sftp_watchdog_expired = None;
                 self.sftp_started = true;
                 session.channel_success(channel)?;
                 let (inbound, stream) = crate::assets::SftpChannelStream::new(
@@ -2433,6 +2693,8 @@ impl Handler for ConnHandler {
                 session.channel_failure(channel)?;
                 if ours {
                     self.close_sftp_channel(session);
+                } else if self.inspect_channel == Some(channel) {
+                    self.close_inspect_channel(session);
                 }
             }
         }
@@ -2462,6 +2724,11 @@ impl Handler for ConnHandler {
             if !ok {
                 self.close_sftp_channel(session);
             }
+            return Ok(());
+        }
+        if self.inspect_channel == Some(channel) {
+            // Inspect side-channel takes no stdin payload; close on unexpected data.
+            self.close_inspect_channel(session);
             return Ok(());
         }
         if self.channel != Some(channel) || self.closing {
@@ -2548,6 +2815,8 @@ impl Handler for ConnHandler {
         }
         if self.sftp_channel == Some(channel) {
             self.close_sftp_channel(session);
+        } else if self.inspect_channel == Some(channel) {
+            self.close_inspect_channel(session);
         }
         Ok(())
     }
@@ -2572,6 +2841,10 @@ impl Handler for ConnHandler {
                 watchdog.abort();
             }
             self.sftp_in = None;
+            return Ok(());
+        }
+        if self.inspect_channel == Some(channel) {
+            self.close_inspect_channel(session);
             return Ok(());
         }
         if self.channel != Some(channel) {
@@ -2607,9 +2880,24 @@ impl Handler for ConnHandler {
             if let Some(watchdog) = self.sftp_handshake_watchdog.take() {
                 watchdog.abort();
             }
+            self.sftp_watchdog_expired = None;
+            let was_active_sftp = self.sftp_in.is_some();
             self.sftp_in = None;
             self.sftp_channel = None;
-            self.sftp_started = true;
+            // Only mark SFTP consumed when SFTP actually started; closing an
+            // idle secondary channel (e.g. a cancelled side-channel inspect)
+            // must not burn the connection's one-time SFTP asset-pack slot.
+            if was_active_sftp {
+                self.sftp_started = true;
+            }
+            return Ok(());
+        }
+        if self.inspect_channel == Some(channel) {
+            if let Some(watchdog) = self.inspect_watchdog.take() {
+                watchdog.abort();
+            }
+            self.inspect_watchdog_expired = None;
+            self.inspect_channel = None;
             return Ok(());
         }
         if self.channel == Some(channel) {
@@ -4975,5 +5263,254 @@ mod tests {
             MAX_TUI_BURST_SUBMIT_BYTES / crate::line::MAX_LINE_BYTES
         );
         assert!(total_bytes <= MAX_TUI_BURST_SUBMIT_BYTES);
+    }
+
+    struct SnapshotTestHooks {
+        tx: Mutex<Option<mpsc::Sender<Arc<OutputEvent>>>>,
+    }
+
+    impl SshHooks for SnapshotTestHooks {
+        fn auth_account<'a>(
+            &'a self,
+            account: &'a str,
+            password: &'a str,
+        ) -> futures::future::BoxFuture<'a, AuthResult> {
+            let ok = account == "alice" && password == "pw";
+            Box::pin(async move {
+                if ok {
+                    AuthResult::Ok {
+                        account: "alice".to_owned(),
+                        characters: vec![CharSummary {
+                            key: 1,
+                            name: "Kestrel".to_owned(),
+                        }],
+                    }
+                } else {
+                    AuthResult::BadCreds
+                }
+            })
+        }
+
+        fn create_account<'a>(
+            &'a self,
+            _account: &'a str,
+            _password: &'a str,
+            _addr: IpAddr,
+        ) -> futures::future::BoxFuture<'a, Result<(), crate::hooks::CreateErr>> {
+            Box::pin(async { Err(crate::hooks::CreateErr::Taken) })
+        }
+
+        fn connect_character<'a>(
+            &'a self,
+            conn: NewConn,
+            _account: &'a str,
+            _character: u64,
+        ) -> futures::future::BoxFuture<'a, Result<(), String>> {
+            let tx = conn.tx.clone();
+            *self.tx.lock().unwrap() = Some(conn.tx);
+            Box::pin(async move {
+                let _ = tx
+                    .send(Arc::new(OutputEvent::Hello {
+                        proto: 1,
+                        server: "test-mush".into(),
+                        features: vec![],
+                        panels: vec!["tacsim.quests".into(), "port.trade".into()],
+                        asset_pack: None,
+                    }))
+                    .await;
+                let _ = tx
+                    .send(Arc::new(OutputEvent::SessionInfo {
+                        character: mush_proto::ObjRef::new("#1", "Kestrel"),
+                        account: "alice".to_owned(),
+                        connections: 1,
+                    }))
+                    .await;
+                let _ = tx
+                    .send(Arc::new(OutputEvent::Room(room("Port Watch Arrivals"))))
+                    .await;
+                Ok(())
+            })
+        }
+
+        fn line(&self, _conn: u64, _line: String) -> futures::future::BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+
+        fn disconnected(&self, _conn: u64) -> futures::future::BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+
+        fn is_ip_blocked(&self, _addr: IpAddr) -> bool {
+            false
+        }
+
+        fn block_reason(&self, _addr: IpAddr) -> Option<crate::hooks::BlockReason> {
+            None
+        }
+
+        fn auth_failed(&self, _addr: IpAddr) {}
+    }
+
+    struct AcceptAnyServerKey;
+    impl russh::client::Handler for AcceptAnyServerKey {
+        type Error = russh::Error;
+        async fn check_server_key(
+            &mut self,
+            _server_public_key: &russh::keys::PublicKeyOrCertificate,
+        ) -> Result<bool, Self::Error> {
+            Ok(true)
+        }
+    }
+
+    #[tokio::test]
+    async fn tui_snapshot_side_channel_exec_exports_panels_without_disrupting_primary_tui() {
+        let dir = std::env::temp_dir().join(format!("mush_tui_snap_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let key_path = dir.join("host_ed25519");
+
+        let hooks = Arc::new(SnapshotTestHooks {
+            tx: Mutex::new(None),
+        });
+        let bound = SshServer::bind(
+            SshConfig {
+                listen: "127.0.0.1:0".parse().unwrap(),
+                host_key_path: key_path,
+                banner: "Welcome\n".to_owned(),
+                auth_deadline: DEFAULT_AUTH_DEADLINE,
+            },
+            hooks.clone(),
+        )
+        .await
+        .unwrap();
+        let addr = bound.local_addr();
+        let server_task = tokio::spawn(async move {
+            let _ = bound.run().await;
+        });
+
+        let client_cfg = Arc::new(russh::client::Config::default());
+        let mut session = russh::client::connect(client_cfg, addr, AcceptAnyServerKey)
+            .await
+            .unwrap();
+        let authed = session.authenticate_password("alice", "pw").await.unwrap();
+        assert!(authed.success(), "password auth should succeed");
+
+        // 1. Open primary interactive shell channel and enter @tui
+        let primary = session.channel_open_session().await.unwrap();
+        primary
+            .request_pty(false, "xterm-256color", 160, 50, 0, 0, &[])
+            .await
+            .unwrap();
+        primary.request_shell(false).await.unwrap();
+
+        // Wait until character connects and initial events arrive, then switch into @tui
+        let wait_conn = tokio::time::Instant::now() + Duration::from_secs(5);
+        while hooks.tx.lock().unwrap().is_none() {
+            assert!(
+                tokio::time::Instant::now() < wait_conn,
+                "character never connected"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        primary.data(&b"@tui\r"[..]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(120)).await;
+
+        // Deliver live panel feeds while TUI mode is active (both specialized quests + PanelStore feed)
+        let live_tx = hooks.tx.lock().unwrap().clone().expect("live tx");
+        live_tx
+            .send(Arc::new(OutputEvent::Panel {
+                feed: "tacsim.quests".into(),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({
+                    "schema": 1,
+                    "room_name": "Port Watch Arrivals",
+                    "active": []
+                }),
+            }))
+            .await
+            .unwrap();
+        live_tx
+            .send(Arc::new(OutputEvent::Panel {
+                feed: "weather".into(),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({
+                    "sky": "Clear Vacuum",
+                    "sessionToken": "must-not-leak"
+                }),
+            }))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+
+        // 2. Open secondary channel on the SAME SSH session and run `tui snapshot`
+        let mut side = session.channel_open_session().await.unwrap();
+        side.exec(true, TUI_SNAPSHOT_EXEC).await.unwrap();
+
+        let mut stdout = Vec::new();
+        let mut exit_code = None;
+        let mut saw_success = false;
+        while let Some(msg) = side.wait().await {
+            match msg {
+                russh::ChannelMsg::Success => saw_success = true,
+                russh::ChannelMsg::Data { data } => stdout.extend_from_slice(&data),
+                russh::ChannelMsg::ExitStatus { exit_status } => exit_code = Some(exit_status),
+                russh::ChannelMsg::Eof | russh::ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        assert!(saw_success, "tui snapshot exec should succeed");
+        assert_eq!(exit_code, Some(0), "tui snapshot exit status should be 0");
+
+        let snap: serde_json::Value = serde_json::from_slice(&stdout).expect("valid JSON snapshot");
+        assert_eq!(snap["schemaVersion"], 1);
+        assert_eq!(snap["client"], "terminal");
+        assert_eq!(snap["mode"], "tui");
+        assert_eq!(snap["hud"]["locationText"], "Port Watch Arrivals");
+        assert_eq!(
+            snap["panels"]["connection"]["activeCharacterName"],
+            "Kestrel"
+        );
+        assert_eq!(
+            snap["panels"]["advertisedPanels"],
+            serde_json::json!(["port.trade", "tacsim.quests"])
+        );
+        assert_eq!(
+            snap["panels"]["questsPanel"]["roomName"],
+            "Port Watch Arrivals"
+        );
+        assert_eq!(
+            snap["panels"]["panelFeeds"]["weather"]["sky"],
+            "Clear Vacuum"
+        );
+        assert!(
+            snap["panels"]["panelFeeds"]["weather"]
+                .get("sessionToken")
+                .is_none(),
+            "sensitive keys must be stripped from tui snapshot"
+        );
+
+        // 3. Arbitrary exec on a secondary channel must be refused without killing primary
+        tokio::time::sleep(TUI_SNAPSHOT_MIN_INTERVAL + Duration::from_millis(30)).await;
+        let mut bad = session.channel_open_session().await.unwrap();
+        bad.exec(true, b"sh").await.unwrap();
+        let mut bad_failed = false;
+        while let Some(msg) = bad.wait().await {
+            if matches!(msg, russh::ChannelMsg::Failure) {
+                bad_failed = true;
+                break;
+            }
+            if matches!(msg, russh::ChannelMsg::Close) {
+                break;
+            }
+        }
+        assert!(bad_failed, "arbitrary secondary exec must be refused");
+
+        // Primary channel must still be open and usable
+        primary.data(&b"look\r"[..]).await.unwrap();
+        let _ = session
+            .disconnect(russh::Disconnect::ByApplication, "", "en")
+            .await;
+        server_task.abort();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -5,7 +5,9 @@ using System.Media;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using TacSimShot.Audit;
 using TacSimShot.Capture;
+using TacSimShot.Export;
 using TacSimShot.Catalog;
 using TacSimShot.Models;
 using TacSimShot.Png;
@@ -40,6 +42,7 @@ public sealed class MainStudioForm : Form
     private const int HOTKEY_ID_CAPTURE = 101;
     private const int HOTKEY_ID_UNDO = 102;
     private const int HOTKEY_ID_RECORD = 103;
+    private const int HOTKEY_ID_REPLAY = 104;
 
     private string _rootDirectory;
     private AppSettings _settings; // For this run, with the switches of the command line
@@ -51,7 +54,12 @@ public sealed class MainStudioForm : Form
 
     private HotkeyBinding? _activeCaptureHotkey;
     private HotkeyBinding? _activeRecordHotkey;
+    private HotkeyBinding? _activeReplayHotkey;
     private HotkeyBinding? _activeUndoHotkey;
+    private StateTransitionWatcher? _autoSnapWatcher;
+    private InstantReplayRecorder? _replayRecorder;
+    private bool _savingReplay;
+    private Task? _savingReplayTask;
     private readonly HotkeyGate _hotkeys;
     private readonly ForegroundWatcher _foregroundWatcher;
     private readonly CapturePresses _presses = new();
@@ -73,11 +81,17 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnEditSession;
     private readonly Button _btnOpenFolder;
     private readonly Button _btnOpenGallery;
+    private readonly Button _btnCompare;
+    private readonly Button _btnAudit;
+    private readonly Button _btnStoryboard;
+    private readonly Button _btnExportPack;
     private readonly Label _lblGameStatus;
+    private readonly Button _btnEdgeBridge;
     private readonly Button _btnBuildTools;
     private readonly Button _btnSettings;
 
-    // UI Controls — Strip 2 (Capture, Region, Video & Auto-Copy)
+    // UI Controls — Strip 2 (Capture Target, Region, Video & Auto-Copy)
+    private readonly ComboBox _cmbCaptureTarget;
     private readonly Button _btnCapture;
     private readonly Button _btnSelectRegion;
     private readonly Label _lblRegionBadge;
@@ -85,22 +99,38 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnRecord;
     private readonly Button _btnUndo;
     private readonly Button _btnCatalog;
+    private readonly Button _btnAutoSnap;
+    private readonly Button _btnReplayToggle;
+    private readonly Button _btnSaveReplay;
     private readonly CheckBox _chkAutoCopy;
+    private readonly WebBridgeServer _webBridge;
+    private bool _suppressTargetComboEvent;
 
     // UI Controls — Left Filmstrip
     private readonly TextBox _txtFilter;
+    private readonly ComboBox _cmbTriageFilter;
     private readonly CheckBox _chkFollowLatest;
+    private readonly CheckBox _chkIssuesOnly;
     private readonly Label _lblShotCount;
+    private readonly HashSet<int> _auditFlaggedSequences = new();
     private readonly FilmstripListBox _filmstrip;
     private readonly ToolStripMenuItem _menuCopyClipboard;
     private readonly ToolStripMenuItem _menuCopyPosterClipboard;
     private readonly ToolStripMenuItem _menuOpenViewer;
+    private readonly ToolStripMenuItem _menuEditVideo;
     private readonly ToolStripMenuItem _menuExportMeta;
     private readonly List<SessionShotEntry> _filteredShots = new();
     private readonly Dictionary<string, Bitmap> _thumbCache = new(StringComparer.OrdinalIgnoreCase);
 
     // UI Controls — Center Preview
     private readonly PreviewCanvasPanel _preview;
+    private readonly Dictionary<CanvasToolMode, Button> _canvasToolButtons = new();
+    private readonly ComboBox _cmbMarkupSeverity;
+    private readonly ComboBox _cmbOverlayGrid;
+    private readonly CheckBox _chkShowMarkup;
+    private readonly Button _btnUndoMarkup;
+    private readonly Button _btnCopyAnnotated;
+    private readonly Label _lblCaliperReadout;
     private readonly Button _btnPrev;
     private readonly Button _btnNext;
     private readonly Label _lblNavStatus;
@@ -108,6 +138,7 @@ public sealed class MainStudioForm : Form
     private readonly CheckBox _chkOcrBoxes;
     private readonly CheckBox _chkCvRegions;
     private readonly Button _btnOpenExternal;
+    private readonly Button _btnEditVideo;
 
     // UI Controls — Right Inspector & Bottom Status
     private readonly MetadataInspectorControl _inspector;
@@ -130,7 +161,7 @@ public sealed class MainStudioForm : Form
         _rootSettingsPath = start.RootSettingsPath;
         _hotkeys = HotkeyGate.ForWindow(
             () => Handle,
-            () => WindowCapture.IsGameOrThisToolInFront(_settings.ProcessName, _settings.WindowTitleFilter));
+            () => WindowCapture.IsTargetOrThisToolInFront(ActiveManualSource, _settings.ProcessName, _settings.WindowTitleFilter));
         string? initialSessionArg = start.Session;
         _sessionManager = new SessionManager(_rootDirectory);
 
@@ -140,6 +171,18 @@ public sealed class MainStudioForm : Form
         _store = !string.IsNullOrWhiteSpace(initialSessionArg)
             ? _sessionManager.OpenSession(initialSessionArg)
             : _sessionManager.OpenInitialSession(initialFolder);
+
+        if (string.IsNullOrWhiteSpace(_saved.WebBridgeToken))
+        {
+            _saved.WebBridgeToken = WebBridgeServer.GenerateToken();
+            _settings.WebBridgeToken = _saved.WebBridgeToken;
+            SaveSettings();
+        }
+        _webBridge = new WebBridgeServer(
+            _settings.WebBridgePort,
+            () => _store.Manifest.SessionName,
+            HandleWebBridgeCaptureAsync,
+            _settings.WebBridgeToken);
 
         Text = "TacSim Shot Studio — UI Design Screenshot & Video Collector";
         BackColor = DarkTheme.Bg;
@@ -208,28 +251,48 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.UiFontBold,
-            Width = 240,
-            Margin = new Padding(0, 3, 6, 0)
+            Width = 175,
+            Margin = new Padding(0, 3, 4, 0)
         };
         _cmbSessions.SelectedIndexChanged += (_, _) => OnSessionComboChanged();
 
-        _btnNewSession = DarkTheme.MakeButton("+ New Session");
+        Button MakeCompactHeaderBtn(string text, bool primary = false, bool danger = false)
+        {
+            var b = DarkTheme.MakeButton(text, primary: primary, danger: danger);
+            b.Padding = new Padding(7, 2, 7, 2);
+            b.Margin = new Padding(2, 0, 2, 0);
+            return b;
+        }
+
+        _btnNewSession = MakeCompactHeaderBtn("+ New");
         _btnNewSession.Click += (_, _) => CreateNewSessionFlow();
 
-        _btnEditSession = DarkTheme.MakeButton("Edit");
+        _btnEditSession = MakeCompactHeaderBtn("Edit");
         _btnEditSession.Click += (_, _) => EditCurrentSessionFlow();
 
-        _btnOpenFolder = DarkTheme.MakeButton("Folder");
+        _btnOpenFolder = MakeCompactHeaderBtn("Folder");
         _btnOpenFolder.Click += (_, _) => OpenPath(_store.OutputDirectory);
 
-        _btnOpenGallery = DarkTheme.MakeButton("HTML");
+        _btnOpenGallery = MakeCompactHeaderBtn("HTML");
         _btnOpenGallery.Click += (_, _) =>
         {
             if (!File.Exists(_store.IndexHtmlPath)) TryFiles("Writing index.html", _store.RebuildIndex);
             OpenPath(_store.IndexHtmlPath);
         };
 
-        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery]);
+        _btnCompare = MakeCompactHeaderBtn("⇄ Compare");
+        _btnCompare.Click += (_, _) => OpenCompareDialog(null);
+
+        _btnAudit = MakeCompactHeaderBtn("✓ Audit");
+        _btnAudit.Click += (_, _) => OpenAuditDialog();
+
+        _btnStoryboard = MakeCompactHeaderBtn("▤ Board");
+        _btnStoryboard.Click += (_, _) => OpenStoryboardDialog();
+
+        _btnExportPack = MakeCompactHeaderBtn("📦 Pack");
+        _btnExportPack.Click += (_, _) => OpenExportPackDialog();
+
+        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare, _btnAudit, _btnStoryboard, _btnExportPack]);
 
         _lblGameStatus = new Label
         {
@@ -248,11 +311,15 @@ public sealed class MainStudioForm : Form
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
-        _btnBuildTools = DarkTheme.MakeButton("⚙ Assets & Build");
+        _btnEdgeBridge = MakeCompactHeaderBtn("🔗 Edge");
+        _btnEdgeBridge.Click += (_, _) => OpenWebBookmarkletDialog();
+
+        _btnBuildTools = MakeCompactHeaderBtn("⚙ Build");
         _btnBuildTools.Click += (_, _) => OpenBuildToolsDialog();
 
-        _btnSettings = DarkTheme.MakeButton("Options & Hotkeys");
+        _btnSettings = MakeCompactHeaderBtn("Options");
         _btnSettings.Click += (_, _) => OpenSettingsDialog();
+        s1Right.Controls.Add(_btnEdgeBridge);
         s1Right.Controls.Add(_btnBuildTools);
         s1Right.Controls.Add(_btnSettings);
 
@@ -287,10 +354,29 @@ public sealed class MainStudioForm : Form
             Padding = new Padding(0)
         };
 
-        _btnCapture = DarkTheme.MakeButton($"Capture [{_settings.CaptureHotkey}]", primary: true);
+        _cmbCaptureTarget = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Accent,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.SmallBold,
+            Width = 178,
+            Margin = new Padding(0, 4, 6, 0)
+        };
+        _cmbCaptureTarget.Items.AddRange([
+            new CaptureTargetItem(ManualCaptureSource.Unity, "Unity (TacSim 3D)"),
+            new CaptureTargetItem(ManualCaptureSource.W11Term, "w11term (Terminal)"),
+            new CaptureTargetItem(ManualCaptureSource.Edge, "Edge (Web)"),
+            new CaptureTargetItem(ManualCaptureSource.Auto, "Auto (Active App)")
+        ]);
+        SelectCaptureTargetInCombo(WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource));
+        _cmbCaptureTarget.SelectedIndexChanged += (_, _) => OnCaptureTargetChanged();
+
+        _btnCapture = MakeCompactHeaderBtn($"Capture [{_settings.CaptureHotkey}]", primary: true);
         _btnCapture.Click += (_, _) => TriggerCapture();
 
-        _btnSelectRegion = DarkTheme.MakeButton("▭ Select Region");
+        _btnSelectRegion = MakeCompactHeaderBtn("▭ Region");
         _btnSelectRegion.Click += (_, _) => OpenRegionSelector();
 
         _lblRegionBadge = new Label
@@ -299,12 +385,12 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(6, 9, 4, 0)
+            Margin = new Padding(4, 9, 2, 0)
         };
 
-        _btnClearRegion = DarkTheme.MakeButton("✕ Full");
+        _btnClearRegion = MakeCompactHeaderBtn("✕ Full");
         _btnClearRegion.Visible = false;
-        _btnClearRegion.Padding = new Padding(7, 2, 7, 2);
+        _btnClearRegion.Padding = new Padding(6, 2, 6, 2);
         _btnClearRegion.Click += (_, _) => ClearActiveRegion();
 
         var sep = new Panel
@@ -312,13 +398,13 @@ public sealed class MainStudioForm : Form
             Width = 1,
             Height = 24,
             BackColor = DarkTheme.Border,
-            Margin = new Padding(10, 5, 10, 0)
+            Margin = new Padding(5, 5, 5, 0)
         };
 
-        _btnRecord = DarkTheme.MakeButton("● Record Video", danger: true);
+        _btnRecord = MakeCompactHeaderBtn("● Record", danger: true);
         _btnRecord.Click += (_, _) => ToggleVideoRecording();
 
-        _btnUndo = DarkTheme.MakeButton("Undo");
+        _btnUndo = MakeCompactHeaderBtn("Undo");
         _btnUndo.Click += (_, _) => TriggerUndo();
 
         var sepCatalog = new Panel
@@ -326,13 +412,23 @@ public sealed class MainStudioForm : Form
             Width = 1,
             Height = 24,
             BackColor = DarkTheme.Border,
-            Margin = new Padding(10, 5, 10, 0)
+            Margin = new Padding(5, 5, 5, 0)
         };
 
-        _btnCatalog = DarkTheme.MakeButton("▤ Screen Catalog...");
+        _btnCatalog = MakeCompactHeaderBtn("▤ Catalog...");
         _btnCatalog.Click += (_, _) => OpenCatalogCaptureDialog();
 
-        captureBar.Controls.AddRange([_btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo, sepCatalog, _btnCatalog]);
+        _btnAutoSnap = MakeCompactHeaderBtn("⚡ Auto-Snap");
+        _btnAutoSnap.Click += (_, _) => ToggleAutoSnap();
+
+        _btnReplayToggle = MakeCompactHeaderBtn("↺ Replay");
+        _btnReplayToggle.Click += (_, _) => ToggleReplayBuffer();
+
+        _btnSaveReplay = MakeCompactHeaderBtn($"💾 Save {_settings.ReplayBufferSeconds}s", primary: true);
+        _btnSaveReplay.Visible = false;
+        _btnSaveReplay.Click += (_, _) => TriggerSaveInstantReplay();
+
+        captureBar.Controls.AddRange([_cmbCaptureTarget, _btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo, sepCatalog, _btnCatalog, _btnAutoSnap, _btnReplayToggle, _btnSaveReplay]);
 
         var clipPanel = new FlowLayoutPanel
         {
@@ -344,12 +440,12 @@ public sealed class MainStudioForm : Form
         };
         _chkAutoCopy = new CheckBox
         {
-            Text = "Auto-copy last image to clipboard",
+            Text = "Auto-copy",
             Checked = _settings.AutoCopyToClipboard,
             ForeColor = DarkTheme.Text,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(12, 8, 2, 0),
+            Margin = new Padding(8, 8, 2, 0),
             Cursor = Cursors.Hand
         };
         _chkAutoCopy.CheckedChanged += (_, _) =>
@@ -416,12 +512,34 @@ public sealed class MainStudioForm : Form
         leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
+        var filterTopRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 6) };
+        filterTopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        filterTopRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
         _txtFilter = DarkTheme.MakeTextBox("Filter shots, videos, modals, tags...");
         _txtFilter.Dock = DockStyle.Fill;
-        _txtFilter.Margin = new Padding(0, 0, 0, 6);
+        _txtFilter.Margin = new Padding(0, 1, 4, 0);
         _txtFilter.TextChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
 
-        var filmSubBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 6) };
+        _cmbTriageFilter = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.SmallFont,
+            Width = 104,
+            Margin = new Padding(0)
+        };
+        _cmbTriageFilter.Items.AddRange(["All Status", "NeedsRedesign", "Bug", "InProgress", "Approved", "Archived"]);
+        _cmbTriageFilter.SelectedIndex = 0;
+        _cmbTriageFilter.SelectedIndexChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
+
+        filterTopRow.Controls.Add(_txtFilter, 0, 0);
+        filterTopRow.Controls.Add(_cmbTriageFilter, 1, 0);
+
+        var filmSubBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, 6) };
+        filmSubBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         filmSubBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         filmSubBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
@@ -439,6 +557,17 @@ public sealed class MainStudioForm : Form
             SaveSettings();
         };
 
+        _chkIssuesOnly = new CheckBox
+        {
+            Text = "Issues only",
+            Checked = false,
+            ForeColor = DarkTheme.Warning,
+            Font = DarkTheme.SmallFont,
+            AutoSize = true,
+            Margin = new Padding(8, 3, 0, 0)
+        };
+        _chkIssuesOnly.CheckedChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
+
         _lblShotCount = new Label
         {
             Text = "0 items",
@@ -448,24 +577,26 @@ public sealed class MainStudioForm : Form
             Anchor = AnchorStyles.Right
         };
         filmSubBar.Controls.Add(_chkFollowLatest, 0, 0);
-        filmSubBar.Controls.Add(_lblShotCount, 1, 0);
+        filmSubBar.Controls.Add(_chkIssuesOnly, 1, 0);
+        filmSubBar.Controls.Add(_lblShotCount, 2, 0);
 
         _filmstrip = new FilmstripListBox(GetOrLoadThumbnail)
         {
             Dock = DockStyle.Fill,
             BackColor = DarkTheme.Bg,
             ForeColor = DarkTheme.Text,
-            BorderStyle = BorderStyle.FixedSingle
+            BorderStyle = BorderStyle.FixedSingle,
+            SelectionMode = SelectionMode.MultiExtended
         };
         _filmstrip.SelectedIndexChanged += (_, _) => OnFilmstripSelectionChanged();
         _filmstrip.MouseDown += OnFilmstripMouseDown;
         _filmstrip.DoubleClick += (_, _) => OpenSelectedMedia();
         _filmstrip.KeyDown += (_, e) =>
         {
-            if (e.KeyCode == Keys.Delete && _filmstrip.SelectedItem is SessionShotEntry s)
+            if (e.KeyCode == Keys.Delete && _filmstrip.SelectedItems.Count > 0)
             {
                 e.Handled = true;
-                DeleteSelectedShot(s);
+                DeleteSelectedShots();
             }
             else if (e.Control && e.KeyCode == Keys.C && _filmstrip.SelectedItem is SessionShotEntry)
             {
@@ -476,34 +607,186 @@ public sealed class MainStudioForm : Form
 
         var shotMenu = new ContextMenuStrip { Renderer = DarkTheme.CreateMenuRenderer(), BackColor = DarkTheme.Surface, ForeColor = DarkTheme.Text };
         _menuOpenViewer = new ToolStripMenuItem("Open PNG in Default Viewer", null, (_, _) => OpenSelectedMedia());
+        _menuEditVideo = new ToolStripMenuItem("✂ Scrub / Trim / Extract Frame / Export GIF...", null, (_, _) => OpenVideoEditorForSelected()) { Visible = false };
         _menuCopyClipboard = new ToolStripMenuItem("Copy to Clipboard (Ctrl+C)", null, (_, _) => CopySelectedToClipboard());
+        var menuCopyAnnotated = new ToolStripMenuItem("Copy Annotated Image to Clipboard", null, (_, _) => CopyAnnotatedToClipboard());
+        var menuExportAnnotated = new ToolStripMenuItem("Export Annotated PNG...", null, (_, _) => ExportAnnotatedPng());
         _menuCopyPosterClipboard = new ToolStripMenuItem("Copy Poster Image to Clipboard", null, (_, _) => CopySelectedPosterToClipboard()) { Visible = false };
         var menuReveal = new ToolStripMenuItem("Reveal in File Explorer", null, (_, _) => RevealSelectedMedia());
         _menuExportMeta = new ToolStripMenuItem("Export PNG Chunks to JSON...", null, (_, _) => ExportSelectedChunks());
-        var menuDelete = new ToolStripMenuItem("Delete Item", null, (_, _) =>
+        var menuCompareShot = new ToolStripMenuItem("Compare With Another Session...", null, (_, _) =>
         {
-            if (_filmstrip.SelectedItem is SessionShotEntry s) DeleteSelectedShot(s);
+            OpenCompareDialog((_filmstrip.SelectedItem as SessionShotEntry)?.FileName);
         });
-        shotMenu.Items.AddRange([_menuOpenViewer, _menuCopyClipboard, _menuCopyPosterClipboard, menuReveal, _menuExportMeta, new ToolStripSeparator(), menuDelete]);
+        var menuCopyGh = new ToolStripMenuItem("Copy as GitHub Issue Markdown", null, (_, _) => CopySelectedAsGitHubMarkdown());
+        var menuTriage = new ToolStripMenuItem("Set Triage Status");
+        foreach (string st in new[] { "NeedsRedesign", "InProgress", "Bug", "Approved", "Archived", "None" })
+        {
+            string statusVal = st;
+            menuTriage.DropDownItems.Add(new ToolStripMenuItem(statusVal, null, (_, _) => SetTriageOnSelectedShots(statusVal)));
+        }
+        var menuMoveUp = new ToolStripMenuItem("Move Earlier in Order ▲", null, (_, _) => MoveSelectedShotOrder(-1));
+        var menuMoveDown = new ToolStripMenuItem("Move Later in Order ▼", null, (_, _) => MoveSelectedShotOrder(+1));
+        var menuCopyToSession = new ToolStripMenuItem("Copy Selected to Another Session...", null, (_, _) => TransferSelectedShots(move: false));
+        var menuMoveToSession = new ToolStripMenuItem("Move Selected to Another Session...", null, (_, _) => TransferSelectedShots(move: true));
+        var menuDelete = new ToolStripMenuItem("Delete Selected Item(s)", null, (_, _) => DeleteSelectedShots());
+        shotMenu.Items.AddRange([
+            _menuOpenViewer, _menuEditVideo, _menuCopyClipboard, menuCopyAnnotated, menuExportAnnotated,
+            _menuCopyPosterClipboard, menuCopyGh, menuReveal, _menuExportMeta, menuCompareShot,
+            new ToolStripSeparator(),
+            menuTriage, menuMoveUp, menuMoveDown, menuCopyToSession, menuMoveToSession,
+            new ToolStripSeparator(),
+            menuDelete
+        ]);
         shotMenu.Opening += (_, _) => UpdateShotContextMenuLabels();
         _filmstrip.ContextMenuStrip = shotMenu;
 
-        leftLayout.Controls.Add(_txtFilter, 0, 0);
+        leftLayout.Controls.Add(filterTopRow, 0, 0);
         leftLayout.Controls.Add(filmSubBar, 0, 1);
         leftLayout.Controls.Add(_filmstrip, 0, 2);
         outerSplit.Panel1.Controls.Add(leftLayout);
 
-        // ── 3B. CENTER PANE: PREVIEW + NAV CONTROLS ──────────────────
-        var centerLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-        centerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        centerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
+        // ── 3B. CENTER PANE: MARKUP/CALIPERS BAR + PREVIEW + NAV ─────
         _preview = new PreviewCanvasPanel { Dock = DockStyle.Fill };
         _preview.PlayVideoRequested += (_, _) => OpenSelectedMedia();
+        _preview.AnnotationsChanged += OnPreviewAnnotationsChanged;
+
+        var markupBar = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 72,
+            BackColor = DarkTheme.Surface,
+            Padding = new Padding(8, 4, 8, 4)
+        };
+        markupBar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(DarkTheme.Border);
+            e.Graphics.DrawLine(pen, 0, markupBar.Height - 1, markupBar.Width, markupBar.Height - 1);
+        };
+
+        var markupRow1 = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 32,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        var markupRow2 = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 32,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+
+        Button AddCanvasTool(CanvasToolMode mode, string label, bool active = false)
+        {
+            var b = DarkTheme.MakeButton(label, primary: active);
+            b.Height = 28;
+            b.MinimumSize = new Size(0, 28);
+            b.Padding = new Padding(5, 1, 5, 1);
+            b.Margin = new Padding(2, 2, 2, 1);
+            b.Font = DarkTheme.SmallBold;
+            b.Click += (_, _) => SetActiveCanvasTool(mode);
+            _canvasToolButtons[mode] = b;
+            markupRow1.Controls.Add(b);
+            return b;
+        }
+
+        AddCanvasTool(CanvasToolMode.Pan, "Pan", active: true);
+        AddCanvasTool(CanvasToolMode.Pin, "① Pin");
+        AddCanvasTool(CanvasToolMode.Arrow, "↗ Arrow");
+        AddCanvasTool(CanvasToolMode.Box, "▭ Box");
+        AddCanvasTool(CanvasToolMode.Spotlight, "◎ Spot");
+        AddCanvasTool(CanvasToolMode.Redact, "▒ Redact");
+        AddCanvasTool(CanvasToolMode.Ruler, "📏 Ruler");
+        AddCanvasTool(CanvasToolMode.Eyedropper, "💧 WCAG");
+
+        _cmbMarkupSeverity = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Warning,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.SmallBold,
+            Width = 92,
+            Margin = new Padding(2, 3, 4, 0)
+        };
+        _cmbMarkupSeverity.Items.AddRange(["Clutter", "Hierarchy", "Bug", "Copy", "Idea"]);
+        _cmbMarkupSeverity.SelectedIndex = 0;
+        _cmbMarkupSeverity.SelectedIndexChanged += (_, _) =>
+        {
+            if (_cmbMarkupSeverity.SelectedIndex >= 0)
+                _preview.ActiveSeverity = (AnnotationSeverity)_cmbMarkupSeverity.SelectedIndex;
+        };
+
+        _cmbOverlayGrid = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.SmallFont,
+            Width = 94,
+            Margin = new Padding(2, 3, 4, 0)
+        };
+        _cmbOverlayGrid.Items.AddRange(["No Grid", "Safe Areas", "32px Grid"]);
+        _cmbOverlayGrid.SelectedIndex = 0;
+        _cmbOverlayGrid.SelectedIndexChanged += (_, _) =>
+            _preview.GridMode = (OverlayGridMode)Math.Clamp(_cmbOverlayGrid.SelectedIndex, 0, 2);
+
+        _chkShowMarkup = MakeToggleCheck("Markup");
+        _chkShowMarkup.Checked = true;
+        _chkShowMarkup.Margin = new Padding(6, 6, 4, 0);
+        _chkShowMarkup.CheckedChanged += (_, _) => _preview.ShowAnnotations = _chkShowMarkup.Checked;
+
+        _btnUndoMarkup = DarkTheme.MakeButton("↶");
+        _btnUndoMarkup.Height = 26;
+        _btnUndoMarkup.MinimumSize = new Size(30, 26);
+        _btnUndoMarkup.Padding = new Padding(4, 1, 4, 1);
+        _btnUndoMarkup.Margin = new Padding(2, 2, 2, 1);
+        _btnUndoMarkup.Click += (_, _) => _preview.UndoLastAnnotation();
+
+        _btnCopyAnnotated = DarkTheme.MakeButton("Copy Marked");
+        _btnCopyAnnotated.Height = 26;
+        _btnCopyAnnotated.MinimumSize = new Size(0, 26);
+        _btnCopyAnnotated.Padding = new Padding(6, 1, 6, 1);
+        _btnCopyAnnotated.Margin = new Padding(4, 2, 2, 1);
+        _btnCopyAnnotated.Font = DarkTheme.SmallBold;
+        _btnCopyAnnotated.Click += (_, _) => CopyAnnotatedToClipboard();
+
+        _lblCaliperReadout = new Label
+        {
+            AutoSize = true,
+            ForeColor = DarkTheme.Muted,
+            Font = DarkTheme.SmallBold,
+            Margin = new Padding(8, 6, 2, 0),
+            Text = string.Empty
+        };
+
+        markupRow2.Controls.AddRange([_cmbMarkupSeverity, _cmbOverlayGrid, _chkShowMarkup, _btnUndoMarkup, _btnCopyAnnotated, _lblCaliperReadout]);
+        markupBar.Controls.Add(markupRow2);
+        markupBar.Controls.Add(markupRow1);
+
+        _preview.RulerMeasured += m => _lblCaliperReadout.Text = $"ΔX {m.DeltaX}px · ΔY {m.DeltaY}px · {m.DistancePx:0.0}px";
+        _preview.EyedropperForegroundSampled += fg =>
+        {
+            _lblCaliperReadout.ForeColor = DarkTheme.Accent;
+            _lblCaliperReadout.Text = $"FG #{fg.R:X2}{fg.G:X2}{fg.B:X2} — click BG pixel";
+        };
+        _preview.ContrastSampled += c =>
+        {
+            _lblCaliperReadout.ForeColor = c.PassesAaNormal ? DarkTheme.Success : (c.PassesAaLarge ? DarkTheme.Warning : DarkTheme.Danger);
+            _lblCaliperReadout.Text = $"{c.ForegroundHex}/{c.BackgroundHex} {c.ContrastRatio:0.0}:1 ({c.GradeLabel})";
+        };
 
         var previewBar = new Panel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Bottom,
             Height = 76,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(12, 6, 12, 8)
@@ -553,13 +836,17 @@ public sealed class MainStudioForm : Form
         _btnOpenExternal = DarkTheme.MakeButton("Open PNG");
         _btnOpenExternal.Padding = new Padding(8, 2, 8, 2);
         _btnOpenExternal.Click += (_, _) => OpenSelectedMedia();
+        _btnEditVideo = DarkTheme.MakeButton("✂ Trim / GIF", primary: true);
+        _btnEditVideo.Padding = new Padding(8, 2, 8, 2);
+        _btnEditVideo.Visible = false;
+        _btnEditVideo.Click += (_, _) => OpenVideoEditorForSelected();
         _chkCvRegions = MakeToggleCheck("CV Panels");
         _chkCvRegions.CheckedChanged += (_, _) => _preview.ShowCvOverlay = _chkCvRegions.Checked;
         _chkOcrBoxes = MakeToggleCheck("OCR Boxes");
         _chkOcrBoxes.CheckedChanged += (_, _) => _preview.ShowOcrOverlay = _chkOcrBoxes.Checked;
         _chkActualSize = MakeToggleCheck("1:1 Zoom");
         _chkActualSize.CheckedChanged += (_, _) => _preview.ActualSizeMode = _chkActualSize.Checked;
-        navRight.Controls.AddRange([_btnOpenExternal, _chkCvRegions, _chkOcrBoxes, _chkActualSize]);
+        navRight.Controls.AddRange([_btnOpenExternal, _btnEditVideo, _chkCvRegions, _chkOcrBoxes, _chkActualSize]);
 
         navRow.Controls.Add(navLeft, 0, 0);
         navRow.Controls.Add(navRight, 1, 0);
@@ -568,15 +855,18 @@ public sealed class MainStudioForm : Form
         navStack.Controls.Add(navRow, 0, 1);
         previewBar.Controls.Add(navStack);
 
-        centerLayout.Controls.Add(_preview, 0, 0);
-        centerLayout.Controls.Add(previewBar, 0, 1);
-        innerSplit.Panel1.Controls.Add(centerLayout);
+        innerSplit.Panel1.Controls.Add(_preview);
+        innerSplit.Panel1.Controls.Add(previewBar);
+        innerSplit.Panel1.Controls.Add(markupBar);
 
         // ── 3C. RIGHT PANE: METADATA & CLIENT PANEL INSPECTOR ────────
         _inspector = new MetadataInspectorControl();
         _inspector.AnnotationSaver = SaveAnnotation;
         _inspector.AnnotationSaved += OnFilmstripSelectionChanged;
         _inspector.ExportChunksRequested += ExportChunksFromPath;
+        _inspector.CanvasAnnotationsEdited += OnInspectorAnnotationsEdited;
+        _inspector.CanvasAnnotationSelected += id => _preview.SelectAnnotation(id);
+        _preview.AnnotationSelected += ann => _inspector.SetCanvasAnnotations(_preview.CurrentAnnotations, ann.Id, focusMarkupTab: ann.Kind == AnnotationKind.Pin);
         innerSplit.Panel2.Controls.Add(_inspector);
 
         outerSplit.Panel2.Controls.Add(innerSplit);
@@ -612,6 +902,7 @@ public sealed class MainStudioForm : Form
         trayMenu.Items.Add("Capture Now", null, (_, _) => TriggerCapture());
         trayMenu.Items.Add("Select Region...", null, (_, _) => OpenRegionSelector());
         trayMenu.Items.Add("Capture Screen Catalog...", null, (_, _) => OpenCatalogCaptureDialog());
+        trayMenu.Items.Add("Microsoft Edge Web Bookmarklet...", null, (_, _) => OpenWebBookmarkletDialog());
         trayMenu.Items.Add("Worktree Assets & Build Tools...", null, (_, _) => OpenBuildToolsDialog());
         trayMenu.Items.Add("Record / Stop Video", null, (_, _) => ToggleVideoRecording());
         trayMenu.Items.Add("Undo Last Capture", null, (_, _) => TriggerUndo());
@@ -664,12 +955,16 @@ public sealed class MainStudioForm : Form
         }
         if (_activeRecorder != null && !_stoppingVideo)
         {
-            try { _activeRecorder.StopAndSaveAsync().GetAwaiter().GetResult(); }
+            try { Task.Run(() => _activeRecorder.StopAndSaveAsync()).GetAwaiter().GetResult(); }
             catch { _activeRecorder.CancelAndDiscard(); }
             _activeRecorder.Dispose();
             _activeRecorder = null;
             _recordingTimer.Stop();
             _recordingBorder.Hide();
+        }
+        if (_savingReplayTask is { IsCompleted: false } pendingReplay)
+        {
+            try { pendingReplay.Wait(TimeSpan.FromSeconds(10)); } catch { }
         }
         if (_inspector.HasNotSaved && e.CloseReason != CloseReason.WindowsShutDown &&
             MessageBox.Show(this, "A title or design note could not be saved and will be lost. Close anyway?",
@@ -686,12 +981,15 @@ public sealed class MainStudioForm : Form
     {
         if (disposing)
         {
+            _webBridge.Dispose();
             _instance.Dispose();
             _foregroundWatcher.Dispose();
             UnregisterAllHotkeys();
             _recordingTimer.Stop();
             _recordingTimer.Dispose();
             _activeRecorder?.Dispose();
+            _autoSnapWatcher?.Dispose();
+            _replayRecorder?.Dispose();
             _recordingBorder.Dispose();
             _gamePollTimer.Stop();
             _gamePollTimer.Dispose();
@@ -713,6 +1011,8 @@ public sealed class MainStudioForm : Form
                 TriggerCapture();
             else if (id == HOTKEY_ID_RECORD)
                 ToggleVideoRecording();
+            else if (id == HOTKEY_ID_REPLAY)
+                TriggerSaveInstantReplay();
             else if (id == HOTKEY_ID_UNDO && _hotkeys.IsInFront)
                 TriggerUndo();
             return;
@@ -773,6 +1073,16 @@ public sealed class MainStudioForm : Form
                 warnings.Add($"Record hotkey '{rec.CanonicalName}' is already in use.");
         }
 
+        if (!string.IsNullOrWhiteSpace(_settings.ReplayHotkey) &&
+            !_settings.ReplayHotkey.Equals("none", StringComparison.OrdinalIgnoreCase) &&
+            HotkeyParser.TryParse(_settings.ReplayHotkey, out var rep, out _) && rep != null)
+        {
+            if (_hotkeys.Set(HOTKEY_ID_REPLAY, rep))
+                _activeReplayHotkey = rep;
+            else
+                warnings.Add($"Replay hotkey '{rep.CanonicalName}' is already in use.");
+        }
+
         if (!string.IsNullOrWhiteSpace(_settings.UndoHotkey) &&
             !_settings.UndoHotkey.Equals("none", StringComparison.OrdinalIgnoreCase) &&
             HotkeyParser.TryParse(_settings.UndoHotkey, out var undo, out _) && undo != null)
@@ -800,6 +1110,7 @@ public sealed class MainStudioForm : Form
         if (IsHandleCreated) _hotkeys.Clear();
         _activeCaptureHotkey = null;
         _activeRecordHotkey = null;
+        _activeReplayHotkey = null;
         _activeUndoHotkey = null;
     }
 
@@ -834,6 +1145,133 @@ public sealed class MainStudioForm : Form
         }
     }
 
+    private ManualCaptureSource ActiveManualSource =>
+        (_cmbCaptureTarget?.SelectedItem as CaptureTargetItem)?.Source
+        ?? WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource);
+
+    private void SelectCaptureTargetInCombo(ManualCaptureSource source)
+    {
+        _suppressTargetComboEvent = true;
+        try
+        {
+            for (int i = 0; i < _cmbCaptureTarget.Items.Count; i++)
+            {
+                if (_cmbCaptureTarget.Items[i] is CaptureTargetItem item && item.Source == source)
+                {
+                    _cmbCaptureTarget.SelectedIndex = i;
+                    return;
+                }
+            }
+            if (_cmbCaptureTarget.Items.Count > 0)
+                _cmbCaptureTarget.SelectedIndex = 0;
+        }
+        finally
+        {
+            _suppressTargetComboEvent = false;
+        }
+    }
+
+    private void OnCaptureTargetChanged()
+    {
+        if (_suppressTargetComboEvent) return;
+        var src = ActiveManualSource;
+        _settings.ManualCaptureSource = _saved.ManualCaptureSource = src.ToString();
+        SaveSettings();
+        _hotkeys.Update();
+        UpdateCaptureModeButtons();
+        RefreshArmedWatchers(restartAutoSnap: true, restartReplay: true);
+        _ = PollTacSimStatusAsync();
+        SetStatus($"Manual capture target set to {src}.");
+    }
+
+    private void OpenWebBookmarkletDialog()
+    {
+        using var dlg = new WebBookmarkletDialog(
+            _webBridge,
+            () => TriggerCaptureForSource(ManualCaptureSource.Edge),
+            freshToken =>
+            {
+                _settings.WebBridgeToken = _saved.WebBridgeToken = freshToken;
+                SaveSettings();
+            });
+        dlg.ShowDialog(this);
+    }
+
+    private async Task<WebBridgeCaptureResult> HandleWebBridgeCaptureAsync(WebBridgeCapturePayload payload, CancellationToken ct)
+    {
+        var tcs = new TaskCompletionSource<WebBridgeCaptureResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        if (IsDisposed || Disposing || !IsHandleCreated)
+            return new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, "Studio window is not ready.");
+
+        using var reg = ct.Register(() => tcs.TrySetCanceled(ct));
+
+        try
+        {
+            BeginInvoke(async () =>
+            {
+                if (IsDisposed || Disposing)
+                {
+                    tcs.TrySetResult(new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, "Studio window is closing."));
+                    return;
+                }
+                var store = _store;
+                try
+                {
+                    _toast.HideImmediately();
+                    var shot = await WebBridgeServer.CaptureEdgeToStoreAsync(store, payload, _activeRegion, _settings.EnableOcr);
+                    var m = shot.Meta;
+
+                    bool copied = false;
+                    string? clipWarning = null;
+                    if (_settings.AutoCopyToClipboard)
+                    {
+                        copied = ClipboardHelper.TryCopyImageFile(shot.FilePath, out string? clipErr);
+                        if (!copied) clipWarning = $"Clipboard copy failed: {clipErr}";
+                    }
+
+                    if (_settings.PlaySound) SystemSounds.Asterisk.Play();
+                    string stateInfo = m.Diagnostics.MemoryAttached
+                        ? $"Svelte: {m.PanelFeedKeys.Count} panels"
+                        : "DOM summary";
+                    string clipInfo = copied ? " · Copied" : string.Empty;
+
+                    if (_settings.ShowToast && !IsDisposed)
+                    {
+                        _toast.ShowToast(
+                            $"#{m.Sequence:D3} {m.InferredTitle}",
+                            $"{m.FileName} · {stateInfo}{clipInfo} · {shot.TotalMs} ms");
+                    }
+
+                    if (!IsDisposed)
+                    {
+                        RefreshSessionDropdown();
+                        if (store == _store)
+                            RebuildFilmstrip(preserveSelection: !_settings.FollowLatestShot, selectSequence: _settings.FollowLatestShot ? m.Sequence : null);
+
+                        SetStatus(
+                            $"Edge Bookmarklet #{m.Sequence:D3} {m.FileName} ({m.Window.Width}×{m.Window.Height}, {stateInfo}{clipInfo}, {shot.TotalMs} ms) {clipWarning}".TrimEnd(),
+                            isError: clipWarning != null);
+                    }
+
+                    tcs.TrySetResult(new WebBridgeCaptureResult(true, m.Sequence, m.FileName, m.InferredTitle));
+                }
+                catch (Exception ex)
+                {
+                    if (_settings.PlaySound) SystemSounds.Hand.Play();
+                    if (!IsDisposed) SetStatus($"Edge bookmarklet capture failed: {ex.Message}", isError: true);
+                    tcs.TrySetResult(new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, ex.Message));
+                }
+            });
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            return new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, "Studio window is closing.");
+        }
+
+        return await tcs.Task.ConfigureAwait(false);
+    }
+
     private void OpenCatalogCaptureDialog()
     {
         if (_activeRecorder != null || _startingVideo || _stoppingVideo)
@@ -847,7 +1285,9 @@ public sealed class MainStudioForm : Form
         IReadOnlyList<IScreenCatalogRunner> runners =
         [
             new UnityStandaloneCatalogRunner(_settings.CatalogPlayerPath),
-            new UnityEditorCatalogRunner()
+            new UnityEditorCatalogRunner(),
+            new WebCatalogRunner(),
+            new TerminalCatalogRunner()
         ];
         using var dlg = new CatalogCaptureDialog(
             sessionManager: _sessionManager,
@@ -883,8 +1323,7 @@ public sealed class MainStudioForm : Form
             _settings.RepoRootPath = _saved.RepoRootPath = dlg.SelectedRepoRoot;
             settingsChanged = true;
         }
-        if (!string.IsNullOrWhiteSpace(dlg.SelectedCatalogPlayerPath) &&
-            !string.Equals(dlg.SelectedCatalogPlayerPath, _saved.CatalogPlayerPath, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(dlg.SelectedCatalogPlayerPath, _saved.CatalogPlayerPath, StringComparison.OrdinalIgnoreCase))
         {
             _settings.CatalogPlayerPath = _saved.CatalogPlayerPath = dlg.SelectedCatalogPlayerPath;
             settingsChanged = true;
@@ -931,6 +1370,7 @@ public sealed class MainStudioForm : Form
         if (_activeRecorder != null) return;
         _activeRegion = null;
         UpdateCaptureModeButtons();
+        RefreshArmedWatchers(restartAutoSnap: false, restartReplay: true);
         SetStatus("Switched capture mode back to Full Window.");
     }
 
@@ -942,10 +1382,11 @@ public sealed class MainStudioForm : Form
             return;
         }
 
-        var win = WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter);
+        var source = ActiveManualSource;
+        var win = WindowCapture.FindTargetWindow(source, _settings.ProcessName, _settings.WindowTitleFilter);
         if (win == null)
         {
-            SetStatus($"Could not find a visible '{_settings.WindowTitleFilter}' ({_settings.ProcessName}) window.", isError: true);
+            SetStatus($"Could not find a visible window for target '{source}'.", isError: true);
             return;
         }
 
@@ -988,6 +1429,7 @@ public sealed class MainStudioForm : Form
 
         _activeRegion = selected;
         UpdateCaptureModeButtons();
+        RefreshArmedWatchers(restartAutoSnap: false, restartReplay: true);
 
         switch (action)
         {
@@ -1008,18 +1450,49 @@ public sealed class MainStudioForm : Form
         if (Interlocked.Exchange(ref _gamePollBusy, 1) != 0) return;
         try
         {
-            var win = await Task.Run(() => WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter));
+            var source = ActiveManualSource;
+            var (text, color) = await Task.Run(async () =>
+            {
+                switch (source)
+                {
+                    case ManualCaptureSource.W11Term:
+                    {
+                        var sessions = await W11TermClient.ListAllSessionsAsync();
+                        if (sessions.Count > 0)
+                            return ($"● w11term Ready ({sessions.Count} {(sessions.Count == 1 ? "pane" : "panes")})", DarkTheme.Success);
+                        return ("○ Waiting for w11term", DarkTheme.Warning);
+                    }
+                    case ManualCaptureSource.Edge:
+                    {
+                        var edge = WindowCapture.FindEdgeWindow();
+                        string bridgeTxt = _webBridge.IsListening ? $"Bridge :{_webBridge.Port}" : "Bridge off";
+                        if (edge != null)
+                            return ($"● Edge Ready · {bridgeTxt}", DarkTheme.Success);
+                        return ($"○ Waiting for Edge · {bridgeTxt}", DarkTheme.Warning);
+                    }
+                    case ManualCaptureSource.Auto:
+                    {
+                        var found = new List<string>();
+                        if (WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter) != null) found.Add("Unity");
+                        if (W11TermClient.DiscoverInstances().Count > 0) found.Add("w11term");
+                        if (WindowCapture.FindEdgeWindow() != null) found.Add("Edge");
+                        if (found.Count > 0)
+                            return ($"● Ready: {string.Join(" · ", found)}", DarkTheme.Success);
+                        return ("○ Waiting for Unity / w11term / Edge", DarkTheme.Warning);
+                    }
+                    default:
+                    {
+                        var win = WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter);
+                        if (win != null)
+                            return ($"● {win.WindowTitle} Ready", DarkTheme.Success);
+                        return ($"○ Waiting for {_settings.WindowTitleFilter}", DarkTheme.Warning);
+                    }
+                }
+            });
+
             if (IsDisposed) return;
-            if (win != null)
-            {
-                _lblGameStatus.Text = $"● {win.WindowTitle} Ready";
-                _lblGameStatus.ForeColor = DarkTheme.Success;
-            }
-            else
-            {
-                _lblGameStatus.Text = $"○ Waiting for {_settings.WindowTitleFilter}";
-                _lblGameStatus.ForeColor = DarkTheme.Warning;
-            }
+            _lblGameStatus.Text = text;
+            _lblGameStatus.ForeColor = color;
         }
         catch
         {
@@ -1031,7 +1504,9 @@ public sealed class MainStudioForm : Form
         }
     }
 
-    private async void TriggerCapture()
+    private void TriggerCapture() => TriggerCaptureForSource(ActiveManualSource);
+
+    private async void TriggerCaptureForSource(ManualCaptureSource requestedSource)
     {
         switch (_presses.Press())
         {
@@ -1051,17 +1526,56 @@ public sealed class MainStudioForm : Form
         {
             _toast.HideImmediately();
 
-            var win = WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter);
-            IntPtr? anchorHwnd = win?.Handle;
+            ManualCaptureSource resolved = requestedSource;
+            if (resolved == ManualCaptureSource.Auto)
+            {
+                resolved = WindowCapture.DetectForegroundSource(_settings.ProcessName, _settings.WindowTitleFilter)
+                    ?? (WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter) != null
+                        ? ManualCaptureSource.Unity
+                        : (W11TermClient.DiscoverInstances().Count > 0
+                            ? ManualCaptureSource.W11Term
+                            : (WindowCapture.FindEdgeWindow() != null ? ManualCaptureSource.Edge : ManualCaptureSource.Unity)));
+            }
 
-            var opts = new CaptureOptions(
-                ProcessName: _settings.ProcessName,
-                WindowTitleFilter: _settings.WindowTitleFilter,
-                EnableMemory: _settings.EnableMemory,
-                EnableOcr: _settings.EnableOcr,
-                Region: regionSnapshot);
+            IntPtr? anchorHwnd = null;
+            CompletedShot shot;
 
-            var shot = await CaptureOrchestrator.CaptureOnceAsync(store, opts);
+            switch (resolved)
+            {
+                case ManualCaptureSource.W11Term:
+                    anchorHwnd = WindowCapture.FindW11TermWindow()?.Handle;
+                    shot = await W11TermClient.CapturePaneAsync(
+                        store,
+                        region: regionSnapshot,
+                        enableOcr: _settings.EnableOcr);
+                    break;
+
+                case ManualCaptureSource.Edge:
+                    anchorHwnd = WindowCapture.FindEdgeWindow()?.Handle;
+                    shot = await WebBridgeServer.CaptureEdgeToStoreAsync(
+                        store,
+                        payload: null,
+                        region: regionSnapshot,
+                        enableOcr: _settings.EnableOcr);
+                    break;
+
+                default:
+                {
+                    var win = WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter);
+                    anchorHwnd = win?.Handle;
+
+                    var opts = new CaptureOptions(
+                        ProcessName: _settings.ProcessName,
+                        WindowTitleFilter: _settings.WindowTitleFilter,
+                        EnableMemory: _settings.EnableMemory,
+                        EnableOcr: _settings.EnableOcr,
+                        Region: regionSnapshot);
+
+                    shot = await CaptureOrchestrator.CaptureOnceAsync(store, opts);
+                    break;
+                }
+            }
+
             var m = shot.Meta;
 
             string? clipWarning = null;
@@ -1075,9 +1589,12 @@ public sealed class MainStudioForm : Form
             if (_settings.PlaySound)
                 SystemSounds.Asterisk.Play();
 
-            string memInfo = m.Diagnostics.MemoryAttached
-                ? $"Mem: {m.PanelFeedKeys.Count} panels"
-                : "OCR fallback";
+            string memInfo = resolved switch
+            {
+                ManualCaptureSource.W11Term => "w11term pipe",
+                ManualCaptureSource.Edge => m.Diagnostics.MemoryAttached ? $"Svelte: {m.PanelFeedKeys.Count} panels" : "Edge window",
+                _ => m.Diagnostics.MemoryAttached ? $"Mem: {m.PanelFeedKeys.Count} panels" : "OCR fallback"
+            };
             string clipInfo = copied ? " · Copied" : string.Empty;
             string warning = string.Join(" ", new[] { shot.PictureWarning, store.LastWarning, clipWarning }.Where(w => w != null));
 
@@ -1142,7 +1659,8 @@ public sealed class MainStudioForm : Form
                 EnableMemory: _settings.EnableMemory,
                 EnableOcr: _settings.EnableOcr,
                 Region: _activeRegion,
-                TargetFps: _settings.VideoFps);
+                TargetFps: _settings.VideoFps,
+                Source: ActiveManualSource);
 
             var store = _store;
             var recorder = await Task.Run(() => VideoRecorder.Start(store, opts));
@@ -1331,7 +1849,7 @@ public sealed class MainStudioForm : Form
         RefreshSessionDropdown();
         RebuildFilmstrip(preserveSelection: false);
         if (_filmstrip.Items.Count > 0)
-            _filmstrip.SelectedIndex = Math.Clamp(prevIndex, 0, _filmstrip.Items.Count - 1);
+            SelectSingleFilmstripIndex(Math.Clamp(prevIndex, 0, _filmstrip.Items.Count - 1));
         SetStatus($"Deleted #{shot.Sequence:D3}: {shot.FileName} is now in '{_store.UndoneDirectory}'.");
     }
 
@@ -1412,6 +1930,7 @@ public sealed class MainStudioForm : Form
 
                 bool rootIsRight = !rootChanged || ChangeRoot(dlg.ResultRootDirectory);
                 _settings.LastSessionFolder = _saved.LastSessionFolder = CurrentSessionFolderName();
+                RefreshArmedWatchers(restartAutoSnap: true, restartReplay: true);
                 if (SaveSettings() && rootIsRight)
                     SetStatus("Options & hotkeys saved and applied.");
             }
@@ -1500,6 +2019,7 @@ public sealed class MainStudioForm : Form
     {
         _inspector.SaveUnsavedText();
         _store = newStore;
+        _auditFlaggedSequences.Clear();
         ClearThumbnailCache();
         _preview.SetScreenshot(null, null);
         _inspector.ClearSelection();
@@ -1568,8 +2088,13 @@ public sealed class MainStudioForm : Form
         string q = _txtFilter.Text.Trim();
         _filteredShots.Clear();
 
+        string? triageFilter = _cmbTriageFilter.SelectedIndex > 0 ? _cmbTriageFilter.SelectedItem?.ToString() : null;
         foreach (var shot in _store.Manifest.Shots)
         {
+            if (_chkIssuesOnly.Checked && shot.WarningCount == 0 && !_auditFlaggedSequences.Contains(shot.Sequence))
+                continue;
+            if (triageFilter != null && !string.Equals(shot.TriageStatus, triageFilter, StringComparison.OrdinalIgnoreCase))
+                continue;
             if (string.IsNullOrEmpty(q) || MatchesFilter(shot, q))
                 _filteredShots.Add(shot);
         }
@@ -1630,6 +2155,11 @@ public sealed class MainStudioForm : Form
         }
 
         string mediaPath = Path.Combine(_store.OutputDirectory, shot.FileName);
+        bool keepLiveMarkup = !shot.IsVideo
+            && _inspector.HasUnsavedMarkupEdit
+            && string.Equals(_inspector.CurrentMediaPath, mediaPath, StringComparison.OrdinalIgnoreCase);
+        var prevAnnotations = keepLiveMarkup ? _preview.CurrentAnnotations : null;
+        string? prevSelAnnId = keepLiveMarkup ? _preview.SelectedAnnotationId : null;
         var vision = _inspector.LoadScreenshot(mediaPath, shot);
 
         if (shot.IsVideo)
@@ -1637,11 +2167,15 @@ public sealed class MainStudioForm : Form
             string? posterPath = ResolvePosterPath(shot);
             Image? poster = posterPath != null ? LoadBitmapUnlocked(posterPath) : null;
             _preview.SetVideoPreview(poster, shot.DurationSeconds, shot.FrameCount, shot.AverageFps, vision);
+            _btnEditVideo.Visible = true;
         }
         else
         {
             Image? img = LoadBitmapUnlocked(mediaPath);
-            _preview.SetScreenshot(img, vision);
+            var annotations = prevAnnotations ?? SessionStore.ReadCanvasAnnotations(mediaPath);
+            _preview.SetScreenshot(img, vision, annotations);
+            _btnEditVideo.Visible = false;
+            if (prevSelAnnId != null) _preview.SelectAnnotation(prevSelAnnId);
         }
         UpdateNavControls();
     }
@@ -1657,11 +2191,19 @@ public sealed class MainStudioForm : Form
         return File.Exists(fallback) ? fallback : null;
     }
 
+    private void SelectSingleFilmstripIndex(int idx)
+    {
+        if (idx < 0 || idx >= _filmstrip.Items.Count) return;
+        _filmstrip.ClearSelected();
+        _filmstrip.SelectedIndex = idx;
+    }
+
     private void StepSelection(int delta)
     {
         if (_filmstrip.Items.Count == 0) return;
-        int idx = Math.Clamp(_filmstrip.SelectedIndex + delta, 0, _filmstrip.Items.Count - 1);
-        _filmstrip.SelectedIndex = idx;
+        int cur = _filmstrip.SelectedIndex;
+        int idx = Math.Clamp((cur < 0 ? 0 : cur) + delta, 0, _filmstrip.Items.Count - 1);
+        SelectSingleFilmstripIndex(idx);
     }
 
     private void UpdateNavControls()
@@ -1692,9 +2234,524 @@ public sealed class MainStudioForm : Form
         if (e.Button == MouseButtons.Right)
         {
             int idx = _filmstrip.IndexFromPoint(e.Location);
-            if (idx >= 0 && idx < _filmstrip.Items.Count)
+            if (idx >= 0 && idx < _filmstrip.Items.Count && !_filmstrip.SelectedIndices.Contains(idx))
+            {
+                _filmstrip.ClearSelected();
                 _filmstrip.SelectedIndex = idx;
+            }
         }
+    }
+
+    private void SetActiveCanvasTool(CanvasToolMode mode)
+    {
+        _preview.ToolMode = mode;
+        foreach (var kv in _canvasToolButtons)
+        {
+            bool active = kv.Key == mode;
+            kv.Value.BackColor = active ? DarkTheme.Accent : DarkTheme.SurfaceElevated;
+            kv.Value.ForeColor = active ? Color.FromArgb(8, 14, 24) : DarkTheme.Text;
+            kv.Value.FlatAppearance.BorderColor = active ? DarkTheme.Accent : DarkTheme.Border;
+        }
+        if (mode == CanvasToolMode.Eyedropper)
+        {
+            _lblCaliperReadout.ForeColor = DarkTheme.Accent;
+            _lblCaliperReadout.Text = "Click FG then BG pixel for WCAG ratio";
+        }
+        else if (mode == CanvasToolMode.Ruler)
+        {
+            _lblCaliperReadout.ForeColor = DarkTheme.Warning;
+            _lblCaliperReadout.Text = "Drag across image to measure px";
+        }
+        else if (mode == CanvasToolMode.Pan)
+        {
+            _lblCaliperReadout.Text = string.Empty;
+        }
+    }
+
+    private void OnPreviewAnnotationsChanged(AnnotationsChunk annotations) =>
+        SaveCanvasAnnotationsAndSync(annotations, _preview.SelectedAnnotationId);
+
+    private void OnInspectorAnnotationsEdited(AnnotationsChunk annotations)
+    {
+        string? selId = _inspector.SelectedCanvasAnnotationId;
+        _preview.UpdateAnnotations(annotations, selId);
+        SaveCanvasAnnotationsAndSync(annotations, selId);
+    }
+
+    private void SaveCanvasAnnotationsAndSync(AnnotationsChunk annotations, string? selectedId)
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        string path = Path.Combine(_store.OutputDirectory, shot.FileName);
+        bool saved = false;
+        string? errMsg = null;
+        try
+        {
+            saved = _store.SaveCanvasAnnotations(path, annotations);
+            if (!saved) errMsg = $"Could not locate '{shot.FileName}' on disk.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            errMsg = ex.Message;
+        }
+
+        if (!saved)
+        {
+            var persisted = SessionStore.ReadCanvasAnnotations(path);
+            _preview.UpdateAnnotations(persisted, selectedId);
+            _inspector.SetCanvasAnnotations(persisted, selectedId);
+            SetStatus($"Saving markup failed: {errMsg}", isError: true);
+            return;
+        }
+
+        var updatedEntry = _store.Manifest.Shots.FirstOrDefault(s =>
+            string.Equals(s.FileName, shot.FileName, StringComparison.OrdinalIgnoreCase));
+        if (updatedEntry != null)
+        {
+            shot.FileSizeBytes = updatedEntry.FileSizeBytes;
+            shot.AnnotationCount = updatedEntry.AnnotationCount;
+            shot.ChunksPresent = new List<string>(updatedEntry.ChunksPresent);
+        }
+
+        _preview.UpdateAnnotations(annotations, selectedId);
+        _inspector.SetCanvasAnnotations(annotations, selectedId);
+        _inspector.RefreshRawChunksForAnnotations(annotations);
+        UpdateNavControls();
+        _filmstrip.Invalidate();
+        SetStatus($"Saved {annotations.Items.Count} non-destructive annotation(s) into {shot.FileName} (tacsim.annotations).");
+    }
+
+    private void CopyAnnotatedToClipboard()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        using var baked = _preview.BakeAnnotatedCopy();
+        if (baked == null) return;
+        if (ClipboardHelper.TryCopyBitmapAndPng(baked, null, out string? err))
+            SetStatus($"Copied annotated #{shot.Sequence:D3} ({_preview.CurrentAnnotations.Items.Count} markup item(s)) to clipboard.");
+        else
+            SetStatus($"Clipboard copy failed: {err}", isError: true);
+    }
+
+    private void ExportAnnotatedPng()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        using var baked = _preview.BakeAnnotatedCopy();
+        if (baked == null) return;
+        using var sfd = new SaveFileDialog
+        {
+            Title = "Export Annotated PNG (raw shot stays untouched)",
+            Filter = "PNG Image (*.png)|*.png",
+            FileName = $"{Path.GetFileNameWithoutExtension(shot.FileName)}_annotated.png"
+        };
+        if (sfd.ShowDialog(this) == DialogResult.OK)
+        {
+            baked.Save(sfd.FileName, System.Drawing.Imaging.ImageFormat.Png);
+            SetStatus($"Exported annotated PNG to {Path.GetFileName(sfd.FileName)}.");
+        }
+    }
+
+    private List<SessionShotEntry> GetSelectedShots()
+    {
+        var list = new List<SessionShotEntry>();
+        foreach (var item in _filmstrip.SelectedItems)
+        {
+            if (item is SessionShotEntry s) list.Add(s);
+        }
+        return list;
+    }
+
+    private void SetTriageOnSelectedShots(string status)
+    {
+        var selected = GetSelectedShots();
+        if (selected.Count == 0) return;
+        int updated = 0;
+        if (TryFiles("Updating triage status", () =>
+            updated = _store.UpdateShotsTriageAndTags(selected.Select(s => s.Sequence), status, setTriageStatus: true)))
+        {
+            RebuildFilmstrip(preserveSelection: true);
+            SetStatus($"Set triage status '{status}' on {updated} shot(s) (saved into PNG tacsim.meta).");
+        }
+    }
+
+    private void MoveSelectedShotOrder(int delta)
+    {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before reordering shots.", isError: true);
+            return;
+        }
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot) return;
+        if (!_inspector.SaveUnsavedText()) return;
+
+        var ordered = _store.Manifest.Shots.OrderBy(s => s.Sequence).Select(s => s.Sequence).ToList();
+        int idx = ordered.IndexOf(shot.Sequence);
+        int next = idx + delta;
+        if (idx < 0 || next < 0 || next >= ordered.Count) return;
+
+        (ordered[idx], ordered[next]) = (ordered[next], ordered[idx]);
+        if (TryFiles("Reordering shots", () => _store.ReorderShots(ordered)))
+        {
+            _auditFlaggedSequences.Clear();
+            ClearThumbnailCache();
+            RebuildFilmstrip(preserveSelection: false, selectSequence: next + 1);
+            SetStatus($"Moved shot to sequence #{next + 1:D3}.");
+        }
+    }
+
+    private void DeleteSelectedShots()
+    {
+        var selected = GetSelectedShots();
+        if (selected.Count == 0) return;
+        if (selected.Count == 1)
+        {
+            DeleteSelectedShot(selected[0]);
+            return;
+        }
+        if (MessageBox.Show(this, $"Move {selected.Count} selected items to the 'undone' folder?",
+            "Delete Selected Items", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            return;
+
+        if (!_inspector.SaveUnsavedText()) return;
+        int count = 0;
+        foreach (var shot in selected.OrderByDescending(s => s.Sequence))
+        {
+            if (TryFiles("Delete", () => _store.DeleteShot(shot.Sequence)))
+            {
+                EvictThumbnail(shot);
+                count++;
+            }
+        }
+        RefreshSessionDropdown();
+        RebuildFilmstrip(preserveSelection: false);
+        SetStatus($"Deleted {count} selected item(s) to '{_store.UndoneDirectory}'.");
+    }
+
+    private void TransferSelectedShots(bool move)
+    {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before transferring shots.", isError: true);
+            return;
+        }
+        var selected = GetSelectedShots();
+        if (selected.Count == 0) return;
+        if (!_inspector.SaveUnsavedText()) return;
+
+        var others = _sessionManager.ListSessions()
+            .Where(s => !string.Equals(s.FullPath, _store.OutputDirectory, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (others.Count == 0)
+        {
+            SetStatus("Create another session first before copying or moving shots.", isError: true);
+            return;
+        }
+
+        using var picker = new Form
+        {
+            Text = move ? "Move Selected Shots to Session" : "Copy Selected Shots to Session",
+            Size = new Size(420, 165),
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            StartPosition = FormStartPosition.CenterParent,
+            BackColor = DarkTheme.Bg,
+            ForeColor = DarkTheme.Text,
+            Font = DarkTheme.UiFont
+        };
+        picker.HandleCreated += (_, _) => DarkTheme.EnableDarkTitleBar(picker);
+        var cmb = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            FlatStyle = FlatStyle.Flat,
+            Left = 16,
+            Top = 20,
+            Width = 370
+        };
+        foreach (var o in others) cmb.Items.Add(new SessionComboItem(o));
+        cmb.SelectedIndex = 0;
+        var btnOk = DarkTheme.MakeButton(move ? "Move" : "Copy", primary: true);
+        btnOk.Left = 296;
+        btnOk.Top = 68;
+        btnOk.DialogResult = DialogResult.OK;
+        var btnCancel = DarkTheme.MakeButton("Cancel");
+        btnCancel.Left = 206;
+        btnCancel.Top = 68;
+        btnCancel.DialogResult = DialogResult.Cancel;
+        picker.Controls.AddRange([cmb, btnCancel, btnOk]);
+        picker.AcceptButton = btnOk;
+
+        if (picker.ShowDialog(this) != DialogResult.OK || cmb.SelectedItem is not SessionComboItem chosen) return;
+
+        int moved = 0;
+        bool ok = false;
+        try
+        {
+            ok = TryFiles(move ? "Moving shots" : "Copying shots", () =>
+            {
+                var targetStore = _sessionManager.OpenSession(chosen.Summary.FolderName);
+                moved = _store.CopyOrMoveShotsToSession(selected.Select(s => s.Sequence), targetStore, move);
+            });
+        }
+        finally
+        {
+            RefreshSessionDropdown();
+            if (move)
+            {
+                foreach (var s in selected) EvictThumbnail(s);
+                RebuildFilmstrip(preserveSelection: false);
+            }
+        }
+        if (ok)
+            SetStatus($"{(move ? "Moved" : "Copied")} {moved} shot(s) to '{chosen.Summary.DisplayName}'.");
+    }
+
+    private void CopySelectedAsGitHubMarkdown()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot) return;
+        string path = Path.Combine(_store.OutputDirectory, shot.FileName);
+        string md = DesignPackExporter.FormatGitHubIssueMarkdown(shot, path);
+        Clipboard.SetText(md);
+        SetStatus($"Copied GitHub Issue / PR Markdown block for #{shot.Sequence:D3} to clipboard.");
+    }
+
+    private void OpenVideoEditorForSelected()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || !shot.IsVideo) return;
+        using var dlg = new VideoEditorDialog(_store, shot, _settings.EnableOcr);
+        dlg.ShowDialog(this);
+        if (dlg.SessionModified)
+        {
+            RefreshSessionDropdown();
+            RebuildFilmstrip(preserveSelection: false, selectSequence: dlg.LastCreatedSequence);
+            SetStatus($"Updated session from video editor (item #{dlg.LastCreatedSequence:D3}).");
+        }
+    }
+
+    private void RefreshArmedWatchers(bool restartAutoSnap, bool restartReplay)
+    {
+        if (restartAutoSnap && _autoSnapWatcher != null)
+        {
+            _autoSnapWatcher.Dispose();
+            _autoSnapWatcher = null;
+            ArmAutoSnapWatcher();
+        }
+
+        if (restartReplay)
+        {
+            _btnSaveReplay.Text = $"💾 Save {_settings.ReplayBufferSeconds}s";
+            if (_replayRecorder != null)
+            {
+                _replayRecorder.Dispose();
+                _replayRecorder = null;
+                ArmReplayRecorder();
+            }
+        }
+    }
+
+    private void ArmAutoSnapWatcher()
+    {
+        var policy = new StateTransitionPolicy(DebounceMs: Math.Clamp(_settings.AutoSnapDebounceMs, 200, 3000));
+        _autoSnapWatcher = new StateTransitionWatcher(
+            () => WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource),
+            _settings.ProcessName,
+            _settings.WindowTitleFilter,
+            policy);
+        _autoSnapWatcher.TransitionDetected += reason =>
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(() =>
+                {
+                    if (IsDisposed || _autoSnapWatcher == null) return;
+                    _btnAutoSnap.Text = $"⚡ Auto ({_autoSnapWatcher.AutoCapturedCount})";
+                    SetStatus($"Auto-Snap triggered: {reason}");
+                    TriggerCapture();
+                });
+            }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        };
+
+        _btnAutoSnap.Text = "⚡ Auto (ON)";
+        _btnAutoSnap.BackColor = Color.FromArgb(24, 72, 56);
+        _btnAutoSnap.ForeColor = DarkTheme.Success;
+        _btnAutoSnap.FlatAppearance.BorderColor = DarkTheme.Success;
+    }
+
+    private void ArmReplayRecorder()
+    {
+        var opts = new VideoRecordOptions(
+            ProcessName: _settings.ProcessName,
+            WindowTitleFilter: _settings.WindowTitleFilter,
+            EnableMemory: _settings.EnableMemory,
+            EnableOcr: _settings.EnableOcr,
+            Region: _activeRegion,
+            TargetFps: 15,
+            Source: WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource));
+
+        _replayRecorder = new InstantReplayRecorder(opts, _settings.ReplayBufferSeconds, replayFps: 15);
+        _btnReplayToggle.Text = $"↺ Replay ({_settings.ReplayBufferSeconds}s)";
+        _btnReplayToggle.BackColor = Color.FromArgb(30, 56, 86);
+        _btnReplayToggle.ForeColor = DarkTheme.Accent;
+        _btnReplayToggle.FlatAppearance.BorderColor = DarkTheme.Accent;
+        _btnSaveReplay.Text = $"💾 Save {_settings.ReplayBufferSeconds}s";
+        _btnSaveReplay.Visible = true;
+    }
+
+    private void ToggleAutoSnap()
+    {
+        if (_autoSnapWatcher != null)
+        {
+            _autoSnapWatcher.Dispose();
+            _autoSnapWatcher = null;
+            _btnAutoSnap.Text = "⚡ Auto-Snap";
+            _btnAutoSnap.BackColor = DarkTheme.SurfaceElevated;
+            _btnAutoSnap.ForeColor = DarkTheme.Text;
+            _btnAutoSnap.FlatAppearance.BorderColor = DarkTheme.Border;
+            SetStatus("Hands-free Auto-Snap paused.");
+            return;
+        }
+
+        ArmAutoSnapWatcher();
+        SetStatus("Hands-free Auto-Snap armed — captures automatically on room, modal, or tab transitions.");
+    }
+
+    private void ToggleReplayBuffer()
+    {
+        if (_replayRecorder != null)
+        {
+            _replayRecorder.Dispose();
+            _replayRecorder = null;
+            _btnReplayToggle.Text = "↺ Replay";
+            _btnReplayToggle.BackColor = DarkTheme.SurfaceElevated;
+            _btnReplayToggle.ForeColor = DarkTheme.Text;
+            _btnReplayToggle.FlatAppearance.BorderColor = DarkTheme.Border;
+            _btnSaveReplay.Visible = false;
+            SetStatus("Rolling Instant-Replay buffer stopped.");
+            return;
+        }
+
+        ArmReplayRecorder();
+        string hk = _activeReplayHotkey?.CanonicalName ?? _settings.ReplayHotkey;
+        SetStatus($"Rolling {_settings.ReplayBufferSeconds}s Instant-Replay buffer armed. Press [{hk}] or click Save to dump last {_settings.ReplayBufferSeconds}s.");
+    }
+
+    private async void TriggerSaveInstantReplay()
+    {
+        if (_replayRecorder == null)
+        {
+            SetStatus("Arm '↺ Replay' first to buffer rolling video frames.", isError: true);
+            return;
+        }
+        if (_savingReplay) return;
+        _savingReplay = true;
+        _btnSaveReplay.Enabled = false;
+        SetStatus($"Encoding last {_settings.ReplayBufferSeconds}s Instant Replay to MP4...");
+
+        try
+        {
+            var recorder = _replayRecorder;
+            var store = _store;
+            var task = Task.Run(() => recorder.SaveReplayToSession(store));
+            _savingReplayTask = task;
+            var completed = await task;
+            if (IsDisposed) return;
+
+            RefreshSessionDropdown();
+            if (store == _store)
+            {
+                RebuildFilmstrip(
+                    preserveSelection: !_settings.FollowLatestShot,
+                    selectSequence: _settings.FollowLatestShot ? completed.Entry.Sequence : null);
+            }
+            SetStatus($"Saved Instant Replay #{completed.Entry.Sequence:D3} ({completed.Entry.DurationSeconds:0.0}s, {completed.Entry.FrameCount} frames) in {completed.FinalizeMs}ms.");
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed)
+                SetStatus($"Instant Replay save failed: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            _savingReplayTask = null;
+            _savingReplay = false;
+            if (!IsDisposed)
+                _btnSaveReplay.Enabled = true;
+        }
+    }
+
+    private void OpenStoryboardDialog()
+    {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before opening the storyboard curator.", isError: true);
+            return;
+        }
+        if (!_inspector.SaveUnsavedText()) return;
+
+        using var dlg = new StoryboardDialog(_store);
+        int? jumpedSeq = null;
+        dlg.JumpToShotRequested += seq =>
+        {
+            jumpedSeq = seq;
+            RebuildFilmstrip(preserveSelection: false, selectSequence: seq);
+            if (!dlg.HasPendingReorder) dlg.Close();
+        };
+        dlg.ShowDialog(this);
+        if (dlg.OrderChanged)
+        {
+            _auditFlaggedSequences.Clear();
+            ClearThumbnailCache();
+            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq ?? 1);
+            SetStatus("Applied storyboard sequence reorder and renumbered session files.");
+        }
+        if (jumpedSeq.HasValue) Activate();
+    }
+
+    private void OpenExportPackDialog()
+    {
+        using var dlg = new ExportDesignPackDialog(_store, _settings.RepoRootPath);
+        dlg.ShowDialog(this);
+    }
+
+    private void OpenAuditDialog()
+    {
+        using var dlg = new SessionAuditDialog(_store, _settings.RepoRootPath);
+        int? jumpedSeq = null;
+        dlg.JumpToShotRequested += seq =>
+        {
+            jumpedSeq = seq;
+            if (_chkIssuesOnly.Checked && !_auditFlaggedSequences.Contains(seq))
+                _auditFlaggedSequences.Add(seq);
+            RebuildFilmstrip(preserveSelection: false, selectSequence: seq);
+            dlg.Close();
+        };
+        dlg.ShowDialog(this);
+        if (dlg.LastReport is { } report)
+        {
+            _auditFlaggedSequences.Clear();
+            foreach (var f in report.Findings)
+            {
+                if (f.Sequence > 0) _auditFlaggedSequences.Add(f.Sequence);
+            }
+            SetStatus($"QA Audit: Health {report.HealthScore}/100 · {report.ErrorCount} errors · {report.WarningCount} warnings · {report.ShotsWithIssues} shot(s) flagged.");
+            if (jumpedSeq.HasValue)
+                RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq.Value);
+            else if (_chkIssuesOnly.Checked)
+                RebuildFilmstrip(preserveSelection: true);
+        }
+        if (jumpedSeq.HasValue) Activate();
+    }
+
+    private void OpenCompareDialog(string? focusShotFileName)
+    {
+        string folder = _store.OutputDirectory.Equals(_sessionManager.RootDirectory, StringComparison.OrdinalIgnoreCase)
+            ? "."
+            : Path.GetFileName(_store.OutputDirectory);
+        using var dlg = new CompareSessionsDialog(_sessionManager, folder, focusShotFileName);
+        dlg.ShowDialog(this);
     }
 
     private void UpdateShotContextMenuLabels()
@@ -1703,6 +2760,7 @@ public sealed class MainStudioForm : Form
         if (s.IsVideo)
         {
             _menuOpenViewer.Text = "Play Video in Default Player";
+            _menuEditVideo.Visible = true;
             _menuCopyClipboard.Text = "Copy Video File to Clipboard (Ctrl+C)";
             _menuCopyPosterClipboard.Visible = ResolvePosterPath(s) != null;
             _menuExportMeta.Text = "Export Video Metadata JSON...";
@@ -1710,6 +2768,7 @@ public sealed class MainStudioForm : Form
         else
         {
             _menuOpenViewer.Text = "Open PNG in Default Viewer";
+            _menuEditVideo.Visible = false;
             _menuCopyClipboard.Text = "Copy Image to Clipboard (Ctrl+C)";
             _menuCopyPosterClipboard.Visible = false;
             _menuExportMeta.Text = "Export PNG Chunks to JSON...";
@@ -1783,11 +2842,16 @@ public sealed class MainStudioForm : Form
     private void EvictThumbnail(SessionShotEntry shot)
     {
         string prefix1 = Path.Combine(_store.OutputDirectory, shot.FileName) + "|";
-        string? poster = ResolvePosterPath(shot);
-        string? prefix2 = poster != null ? poster + "|" : null;
+        string? prefix2 = !string.IsNullOrEmpty(shot.PosterFileName)
+            ? Path.Combine(_store.OutputDirectory, shot.PosterFileName.Replace('/', Path.DirectorySeparatorChar)) + "|"
+            : null;
+        string? prefix3 = shot.IsVideo
+            ? Path.Combine(_store.PostersDirectory, $"{Path.GetFileNameWithoutExtension(shot.FileName)}.png") + "|"
+            : null;
         foreach (string k in _thumbCache.Keys.Where(k =>
             k.StartsWith(prefix1, StringComparison.OrdinalIgnoreCase) ||
-            (prefix2 != null && k.StartsWith(prefix2, StringComparison.OrdinalIgnoreCase))).ToList())
+            (prefix2 != null && k.StartsWith(prefix2, StringComparison.OrdinalIgnoreCase)) ||
+            (prefix3 != null && k.StartsWith(prefix3, StringComparison.OrdinalIgnoreCase))).ToList())
         {
             _thumbCache[k].Dispose();
             _thumbCache.Remove(k);
@@ -1960,6 +3024,12 @@ public sealed class MainStudioForm : Form
         {
             DestroyIcon(hIcon);
         }
+    }
+
+    private sealed class CaptureTargetItem(ManualCaptureSource source, string label)
+    {
+        public ManualCaptureSource Source { get; } = source;
+        public override string ToString() => label;
     }
 
     private sealed class SessionComboItem(SessionSummary summary)

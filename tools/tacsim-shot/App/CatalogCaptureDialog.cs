@@ -69,10 +69,14 @@ public sealed class CatalogCaptureDialog : Form
     private ScreenCatalog? _catalog;
     private List<ScreenCatalogEntry> _clientScreens = new();
     private readonly HashSet<string> _selectedIds = new(StringComparer.OrdinalIgnoreCase);
+    private string? _resolutionPresetsClientId;
+    private string? _loadedRepoRoot;
+    private CatalogRunnerAvailability? _lastAvailability;
     private bool _suppressCheckEvents;
 
     private CancellationTokenSource? _cts;
     private bool _running;
+    private bool _closePending;
 
     public string? SelectedRepoRoot =>
         string.IsNullOrWhiteSpace(_txtRepoRoot.Text) ? null : _txtRepoRoot.Text.Trim();
@@ -512,18 +516,25 @@ public sealed class CatalogCaptureDialog : Form
     {
         if (_running)
         {
-            var res = MessageBox.Show(
-                this,
-                "A catalog capture is currently in progress. Cancel it and close?",
-                "Cancel Catalog Capture",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning);
-            if (res != DialogResult.Yes)
+            if (_closePending)
             {
                 e.Cancel = true;
                 return;
             }
-            RequestCancel();
+            var res = MessageBox.Show(
+                this,
+                "A catalog capture or build is currently in progress. Cancel it and close once it stops?",
+                "Cancel Catalog Operation",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+            e.Cancel = true;
+            if (res == DialogResult.Yes)
+            {
+                _closePending = true;
+                _btnClose.Enabled = false;
+                RequestCancel();
+            }
+            return;
         }
         base.OnFormClosing(e);
     }
@@ -554,6 +565,20 @@ public sealed class CatalogCaptureDialog : Form
     {
         _catalog = null;
         string raw = _txtRepoRoot.Text.Trim();
+        // Switching to a different worktree clears any previously pinned default player path
+        if (!string.IsNullOrWhiteSpace(_loadedRepoRoot) &&
+            !string.Equals(_loadedRepoRoot, raw, StringComparison.OrdinalIgnoreCase))
+        {
+            var standalone = _runners.OfType<UnityStandaloneCatalogRunner>().FirstOrDefault();
+            if (standalone != null && !string.IsNullOrWhiteSpace(standalone.CustomPlayerPath))
+            {
+                string prevDefault = UnityStandaloneCatalogRunner.GetDefaultPlayerPath(_loadedRepoRoot);
+                if (string.Equals(Path.GetFullPath(standalone.CustomPlayerPath), prevDefault, StringComparison.OrdinalIgnoreCase))
+                    standalone.CustomPlayerPath = null;
+            }
+        }
+        _loadedRepoRoot = raw;
+
         if (ScreenCatalog.IsValidRepoRoot(raw))
         {
             try
@@ -572,26 +597,80 @@ public sealed class CatalogCaptureDialog : Form
     private void RefreshRunnerAvailability()
     {
         string repo = _txtRepoRoot.Text.Trim();
+        bool isUnity = ActiveRunner.ClientId.Equals("unity", StringComparison.OrdinalIgnoreCase);
         bool isStandalone = ActiveRunner is UnityStandaloneCatalogRunner;
         _btnBuildPlayer.Visible = isStandalone;
         _btnBrowsePlayer.Visible = isStandalone;
         _chkPreferOpenEditor.Visible = ActiveRunner is UnityEditorCatalogRunner;
+        _btnImportAssets.Visible = isUnity;
+        _lblAssetsStatus.Visible = isUnity;
+
+        RefreshResolutionPresets();
 
         var avail = ActiveRunner.CheckAvailability(repo);
+        _lastAvailability = avail;
         _lblRunnerStatus.Text = (avail.Available ? "● " : "○ ") + avail.Summary;
         _lblRunnerStatus.ForeColor = avail.Available
             ? (avail.UsesOpenEditor ? DarkTheme.Accent : DarkTheme.Success)
             : DarkTheme.Warning;
         _btnBuildPlayer.Text = avail.Available ? "Rebuild Player" : "Build Player";
 
-        bool hasAssets = WorkspaceBuildTools.AreUnityAssetsImported(repo, out var packs);
-        _lblAssetsStatus.Text = hasAssets
-            ? $"● Models imported ({string.Join(", ", packs)})"
-            : "○ Graybox only (models/shaders not imported in worktree)";
-        _lblAssetsStatus.ForeColor = hasAssets ? DarkTheme.Success : DarkTheme.Warning;
+        if (isUnity)
+        {
+            bool hasAssets = WorkspaceBuildTools.AreUnityAssetsImported(repo, out var packs);
+            _lblAssetsStatus.Text = hasAssets
+                ? $"● Models imported ({string.Join(", ", packs)})"
+                : "○ Graybox only (models/shaders not imported in worktree)";
+            _lblAssetsStatus.ForeColor = hasAssets ? DarkTheme.Success : DarkTheme.Warning;
+        }
         _btnImportAssets.Enabled = !_running && ScreenCatalog.IsValidRepoRoot(repo);
         _btnBuildTools.Enabled = !_running && ScreenCatalog.IsValidRepoRoot(repo);
         UpdateStartButtonState();
+    }
+
+    private void RefreshResolutionPresets()
+    {
+        string clientId = ActiveRunner.ClientId.ToLowerInvariant();
+        if (string.Equals(_resolutionPresetsClientId, clientId, StringComparison.Ordinal))
+            return;
+
+        _resolutionPresetsClientId = clientId;
+        _cmbResolution.BeginUpdate();
+        try
+        {
+            _cmbResolution.Items.Clear();
+            switch (clientId)
+            {
+                case "terminal":
+                    _cmbResolution.Items.AddRange([
+                        new ResolutionPreset("160×50 (Wide terminal grid — fast single pass)", [new CatalogResolution(160, 50)]),
+                        new ResolutionPreset("120×36 (Compact terminal grid)", [new CatalogResolution(120, 36)]),
+                        new ResolutionPreset("160×50 + 120×36 (Standard 2-size matrix)", [new CatalogResolution(160, 50), new CatalogResolution(120, 36)])
+                    ]);
+                    break;
+                case "web":
+                    _cmbResolution.Items.AddRange([
+                        new ResolutionPreset("1600×1000 (Web desktop — wide)", [new CatalogResolution(1600, 1000)]),
+                        new ResolutionPreset("1280×800 (Web compact)", [new CatalogResolution(1280, 800)]),
+                        new ResolutionPreset("1600×1000 + 1280×800 (Standard 2-size matrix)", [new CatalogResolution(1600, 1000), new CatalogResolution(1280, 800)])
+                    ]);
+                    break;
+                default:
+                    _cmbResolution.Items.AddRange([
+                        new ResolutionPreset("1600×900 (Design board — fast single pass)", [CatalogResolution.Board1600x900]),
+                        new ResolutionPreset("2560×1080 (Wide — board height in units)", [CatalogResolution.Wide2560x1080]),
+                        new ResolutionPreset("2560×1440 (QHD — native wide)", [CatalogResolution.Qhd2560x1440]),
+                        new ResolutionPreset("1600×900 + 2560×1080 (Standard 2-size matrix)", [CatalogResolution.Board1600x900, CatalogResolution.Wide2560x1080])
+                    ]);
+                    break;
+            }
+            if (_cmbResolution.Items.Count > 0)
+                _cmbResolution.SelectedIndex = 0;
+        }
+        finally
+        {
+            _cmbResolution.EndUpdate();
+        }
     }
 
     private async Task QuickImportUnityAssetsAsync()
@@ -623,19 +702,28 @@ public sealed class CatalogCaptureDialog : Form
         {
             var logProgress = new Progress<string>(msg => SafeUi(() => AppendLog(msg)));
             await WorkspaceBuildTools.ImportUnityAssetsAsync(repo, vault, logProgress, _cts.Token);
-            _lblProgressStatus.ForeColor = DarkTheme.Success;
-            _lblProgressStatus.Text = "Unity 3D assets imported! Click 'Rebuild Player' to bake models into TacSimCatalogRunner.exe.";
+            if (!IsDisposed)
+            {
+                _lblProgressStatus.ForeColor = DarkTheme.Success;
+                _lblProgressStatus.Text = "Unity 3D assets imported! Click 'Rebuild Player' to bake models into TacSimCatalogRunner.exe.";
+            }
         }
         catch (OperationCanceledException)
         {
-            _lblProgressStatus.ForeColor = DarkTheme.Warning;
-            _lblProgressStatus.Text = "Unity asset import cancelled.";
+            if (!IsDisposed)
+            {
+                _lblProgressStatus.ForeColor = DarkTheme.Warning;
+                _lblProgressStatus.Text = "Unity asset import cancelled.";
+            }
         }
         catch (Exception ex)
         {
-            _lblProgressStatus.ForeColor = DarkTheme.Danger;
-            _lblProgressStatus.Text = $"Asset import failed: {ex.Message}";
-            AppendLog($"ERROR: {ex.Message}");
+            if (!IsDisposed)
+            {
+                _lblProgressStatus.ForeColor = DarkTheme.Danger;
+                _lblProgressStatus.Text = $"Asset import failed: {ex.Message}";
+                AppendLog($"ERROR: {ex.Message}");
+            }
         }
         finally
         {
@@ -646,6 +734,7 @@ public sealed class CatalogCaptureDialog : Form
                 _progressBar.Style = ProgressBarStyle.Continuous;
                 SetRunningUi(false);
                 RefreshRunnerAvailability();
+                if (_closePending) Close();
             }
         }
     }
@@ -699,21 +788,36 @@ public sealed class CatalogCaptureDialog : Form
         {
             var logProgress = new Progress<string>(msg => SafeUi(() => AppendLog(msg)));
             string builtExe = await UnityStandaloneCatalogRunner.BuildPlayerAsync(repo, standalone.CustomPlayerPath, logProgress, _cts.Token);
-            standalone.CustomPlayerPath = builtExe;
-            _lblProgressStatus.ForeColor = DarkTheme.Success;
-            _lblProgressStatus.Text = $"Standalone catalog player built: {Path.GetFileName(builtExe)}";
+            // Do not pin the worktree's default output path into CustomPlayerPath, otherwise
+            // switching to another worktree later would keep running/overwriting this worktree's exe.
+            string defaultExe = UnityStandaloneCatalogRunner.GetDefaultPlayerPath(repo);
+            if (string.Equals(Path.GetFullPath(builtExe), defaultExe, StringComparison.OrdinalIgnoreCase))
+                standalone.CustomPlayerPath = null;
+            else
+                standalone.CustomPlayerPath = builtExe;
+            if (!IsDisposed)
+            {
+                _lblProgressStatus.ForeColor = DarkTheme.Success;
+                _lblProgressStatus.Text = $"Standalone catalog player built: {Path.GetFileName(builtExe)}";
+            }
         }
         catch (OperationCanceledException)
         {
-            _lblProgressStatus.ForeColor = DarkTheme.Warning;
-            _lblProgressStatus.Text = "Standalone player build cancelled.";
-            AppendLog("Build cancelled.");
+            if (!IsDisposed)
+            {
+                _lblProgressStatus.ForeColor = DarkTheme.Warning;
+                _lblProgressStatus.Text = "Standalone player build cancelled.";
+                AppendLog("Build cancelled.");
+            }
         }
         catch (Exception ex)
         {
-            _lblProgressStatus.ForeColor = DarkTheme.Danger;
-            _lblProgressStatus.Text = $"Build failed: {ex.Message}";
-            AppendLog($"ERROR: {ex.Message}");
+            if (!IsDisposed)
+            {
+                _lblProgressStatus.ForeColor = DarkTheme.Danger;
+                _lblProgressStatus.Text = $"Build failed: {ex.Message}";
+                AppendLog($"ERROR: {ex.Message}");
+            }
         }
         finally
         {
@@ -724,6 +828,7 @@ public sealed class CatalogCaptureDialog : Form
                 _progressBar.Style = ProgressBarStyle.Continuous;
                 SetRunningUi(false);
                 RefreshRunnerAvailability();
+                if (_closePending) Close();
             }
         }
     }
@@ -866,8 +971,8 @@ public sealed class CatalogCaptureDialog : Form
         int totalImages = totalSelected * sizes;
         _lblSelectionCount.Text = $"{totalSelected} of {_clientScreens.Count} screens ({totalImages} PNGs)";
 
-        var avail = ActiveRunner.CheckAvailability(_txtRepoRoot.Text.Trim());
-        _btnStart.Enabled = !_running && _catalog != null && avail.Available && totalSelected > 0;
+        bool runnerAvailable = _lastAvailability?.Available == true;
+        _btnStart.Enabled = !_running && _catalog != null && runnerAvailable && totalSelected > 0;
         _btnStart.Text = totalImages > 0
             ? $"▶ Start Catalog Capture ({totalImages})"
             : "▶ Start Catalog Capture";
@@ -979,14 +1084,16 @@ public sealed class CatalogCaptureDialog : Form
                 EnableOcr: enableOcr,
                 PreferOpenEditor: _chkPreferOpenEditor.Checked);
 
-            var summary = await ActiveRunner.RunAsync(
+            var runner = ActiveRunner;
+            var token = _cts.Token;
+            var summary = await Task.Run(() => runner.RunAsync(
                 req,
                 progress,
                 async captured =>
                 {
                     if (!captured.Ok)
                     {
-                        ingestedFail++;
+                        Interlocked.Increment(ref ingestedFail);
                         SafeUi(() => AppendLog($"✗ {captured.ScreenId} ({captured.Width}×{captured.Height}): {captured.Error}"));
                         return;
                     }
@@ -997,8 +1104,8 @@ public sealed class CatalogCaptureDialog : Form
                     try
                     {
                         var shot = await CatalogIngestor.IngestAsync(
-                            targetStore, entry, captured, enableOcr, includeSizeInName);
-                        ingestedOk++;
+                            targetStore, entry, captured, enableOcr, includeSizeInName).ConfigureAwait(false);
+                        Interlocked.Increment(ref ingestedOk);
                         SafeUi(() =>
                         {
                             var m = shot.Meta;
@@ -1008,19 +1115,22 @@ public sealed class CatalogCaptureDialog : Form
                     }
                     catch (Exception ex)
                     {
-                        ingestedFail++;
+                        Interlocked.Increment(ref ingestedFail);
                         SafeUi(() => AppendLog($"✗ Ingest failed for {captured.ScreenId}: {ex.Message}"));
                     }
                 },
-                _cts.Token);
+                token), token);
 
             LastSummary = summary;
-            _lblProgressStatus.ForeColor = summary.Failed == 0 && !summary.Cancelled ? DarkTheme.Success : DarkTheme.Warning;
-            _lblProgressStatus.Text = summary.Cancelled
-                ? $"Cancelled — {ingestedOk} shots saved to '{targetStore.Manifest.SessionName}'."
-                : $"Done — {ingestedOk} shots saved ({ingestedFail} failed) in {summary.ElapsedMs / 1000.0:0.0}s.";
-            if (summary.LogPath != null && ingestedFail > 0)
-                AppendLog($"Runner log kept at: {summary.LogPath}");
+            if (!IsDisposed)
+            {
+                _lblProgressStatus.ForeColor = summary.Failed == 0 && !summary.Cancelled ? DarkTheme.Success : DarkTheme.Warning;
+                _lblProgressStatus.Text = summary.Cancelled
+                    ? $"Cancelled — {ingestedOk} shots saved to '{targetStore.Manifest.SessionName}'."
+                    : $"Done — {ingestedOk} shots saved ({ingestedFail} failed) in {summary.ElapsedMs / 1000.0:0.0}s.";
+                if (summary.LogPath != null && ingestedFail > 0)
+                    AppendLog($"Runner log kept at: {summary.LogPath}");
+            }
 
             // Clean up staging folder if everything succeeded cleanly
             if (ingestedFail == 0)
@@ -1030,24 +1140,34 @@ public sealed class CatalogCaptureDialog : Form
         }
         catch (Exception ex)
         {
-            _lblProgressStatus.ForeColor = DarkTheme.Danger;
-            _lblProgressStatus.Text = $"Catalog capture error: {ex.Message}";
-            AppendLog($"ERROR: {ex.Message}");
+            if (!IsDisposed)
+            {
+                _lblProgressStatus.ForeColor = DarkTheme.Danger;
+                _lblProgressStatus.Text = $"Catalog capture error: {ex.Message}";
+                AppendLog($"ERROR: {ex.Message}");
+            }
         }
         finally
         {
             _cts?.Dispose();
             _cts = null;
             if (!IsDisposed)
+            {
                 SetRunningUi(false);
+                if (_closePending) Close();
+            }
         }
     }
 
     private void SafeUi(Action action)
     {
-        if (IsDisposed) return;
-        if (InvokeRequired) BeginInvoke(action);
-        else action();
+        if (IsDisposed || Disposing || !IsHandleCreated) return;
+        try
+        {
+            if (InvokeRequired) BeginInvoke(action);
+            else action();
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException) { }
     }
 
     private void AppendLog(string line)

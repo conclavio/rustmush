@@ -1,8 +1,11 @@
 using System.Text;
 using System.Text.Json;
 using TacSimShot.App;
+using TacSimShot.Audit;
 using TacSimShot.Capture;
 using TacSimShot.Catalog;
+using TacSimShot.Compare;
+using TacSimShot.Export;
 using TacSimShot.Models;
 using TacSimShot.Png;
 using TacSimShot.Session;
@@ -29,6 +32,8 @@ internal static class Program
         bool importUnityAssets = false;
         bool buildAllTargets = false;
         bool debugServerBuild = false;
+        bool captureW11Term = false;
+        int? w11TermPaneId = null;
         string? catalogOnly = null;
         string? catalogSizes = null;
         string? catalogRunnerMode = null;
@@ -38,6 +43,18 @@ internal static class Program
         string? inspectChunk = null;
         string? extractPath = null;
         string? extractOutDir = null;
+        string? compareSessionA = null;
+        string? compareSessionB = null;
+        string? paritySessions = null;
+        string? reportOutPath = null;
+        bool runAudit = false;
+        string? exportPackOut = null;
+        string? exportGifSrc = null;
+        string? exportGifOut = null;
+        double gifStart = 0;
+        double gifEnd = 0;
+        int gifFps = 10;
+        int gifWidth = 960;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -76,6 +93,31 @@ internal static class Program
                     break;
                 case "--debug-server":
                     debugServerBuild = true;
+                    break;
+                case "--capture-w11term":
+                    captureW11Term = true;
+                    break;
+                case "--pane":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!int.TryParse(value, out int paneNum) || paneNum <= 0)
+                    {
+                        Console.Error.WriteLine($"Invalid --pane '{value}': expected positive pane ID.");
+                        return 2;
+                    }
+                    w11TermPaneId = paneNum;
+                    break;
+                case "--target":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    overrides.ManualCaptureSource = value;
+                    break;
+                case "--web-bridge-port":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!int.TryParse(value, out int portNum) || portNum < 1024 || portNum > 65535)
+                    {
+                        Console.Error.WriteLine($"Invalid --web-bridge-port '{value}': expected integer 1024..65535.");
+                        return 2;
+                    }
+                    overrides.WebBridgePort = portNum;
                     break;
                 case "--runner":
                     if (!TryNextArg(args, ref i, a, out catalogRunnerMode)) return 2;
@@ -167,6 +209,60 @@ internal static class Program
                     if (i + 1 < args.Length && !args[i + 1].StartsWith('-'))
                         extractOutDir = args[++i];
                     break;
+                case "--compare":
+                    if (!TryNextArg(args, ref i, a, out compareSessionA)) return 2;
+                    if (!TryNextArg(args, ref i, a, out compareSessionB)) return 2;
+                    break;
+                case "--parity":
+                    if (!TryNextArg(args, ref i, a, out paritySessions)) return 2;
+                    break;
+                case "--report":
+                    if (!TryNextArg(args, ref i, a, out reportOutPath)) return 2;
+                    break;
+                case "--audit":
+                    runAudit = true;
+                    break;
+                case "--export-pack":
+                    if (!TryNextArg(args, ref i, a, out exportPackOut)) return 2;
+                    break;
+                case "--export-gif":
+                    if (!TryNextArg(args, ref i, a, out exportGifSrc)) return 2;
+                    if (!TryNextArg(args, ref i, a, out exportGifOut)) return 2;
+                    break;
+                case "--start":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out gifStart) ||
+                        !double.IsFinite(gifStart) || gifStart < 0)
+                    {
+                        Console.Error.WriteLine($"Invalid --start '{value}': expected non-negative number of seconds.");
+                        return 2;
+                    }
+                    break;
+                case "--end":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out gifEnd) ||
+                        !double.IsFinite(gifEnd) || gifEnd < 0)
+                    {
+                        Console.Error.WriteLine($"Invalid --end '{value}': expected non-negative number of seconds.");
+                        return 2;
+                    }
+                    break;
+                case "--gif-fps":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!int.TryParse(value, out gifFps) || gifFps < 2 || gifFps > 20)
+                    {
+                        Console.Error.WriteLine($"Invalid --gif-fps '{value}': expected integer 2..20.");
+                        return 2;
+                    }
+                    break;
+                case "--gif-width":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!int.TryParse(value, out gifWidth) || (gifWidth != 0 && (gifWidth < 16 || gifWidth > 8192)))
+                    {
+                        Console.Error.WriteLine($"Invalid --gif-width '{value}': expected 0 (original width) or integer 16..8192.");
+                        return 2;
+                    }
+                    break;
                 default:
                     Console.Error.WriteLine($"Unknown argument: {a}. Use --help for usage.");
                     return 2;
@@ -179,9 +275,23 @@ internal static class Program
         if (!string.IsNullOrEmpty(extractPath))
             return RunExtract(extractPath, extractOutDir);
 
+        if (!string.IsNullOrWhiteSpace(exportGifSrc) && !string.IsNullOrWhiteSpace(exportGifOut) &&
+            gifEnd > 0 && gifEnd <= gifStart)
+        {
+            Console.Error.WriteLine($"Invalid GIF range: --end ({gifEnd}) must be greater than --start ({gifStart}).");
+            return 2;
+        }
+
         try
         {
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec);
+            if (!string.IsNullOrWhiteSpace(exportGifSrc) && !string.IsNullOrWhiteSpace(exportGifOut))
+            {
+                int frames = VideoTrimService.ExportAnimatedGif(exportGifSrc, exportGifOut, gifStart, gifEnd, gifFps, gifWidth);
+                Console.WriteLine($"Exported animated GIF ({frames} frames): {Path.GetFullPath(exportGifOut)}");
+                return 0;
+            }
+
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, exportPackOut);
         }
         catch (Exception ex)
         {
@@ -190,12 +300,30 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, string? exportPackOut)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
         string rootDir = root.Directory;
         if (root.Notice != null) Console.WriteLine($"{(root.Failed ? "[warn] " : "")}{root.Notice}");
+
+        if (!string.IsNullOrWhiteSpace(compareSessionA) && !string.IsNullOrWhiteSpace(compareSessionB))
+            return RunCompareCli(rootDir, compareSessionA, compareSessionB, reportOutPath);
+
+        if (!string.IsNullOrWhiteSpace(paritySessions))
+            return RunParityCli(rootDir, paritySessions, reportOutPath);
+
+        if (runAudit)
+        {
+            var auditSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunAuditCli(rootDir, sessionName, auditSettings.RepoRootPath, reportOutPath);
+        }
+
+        if (!string.IsNullOrWhiteSpace(exportPackOut))
+        {
+            var packSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunExportPackCli(rootDir, sessionName, packSettings.RepoRootPath, exportPackOut);
+        }
 
         if (rebuildIndex)
             return RebuildIndex(rootDir, sessionName);
@@ -228,6 +356,15 @@ internal static class Program
         if (buildCatalogPlayer)
         {
             return RunBuildCatalogPlayerCli(settings);
+        }
+
+        if (captureW11Term)
+        {
+            var mgr = new SessionManager(rootDir);
+            SessionStore store = !string.IsNullOrWhiteSpace(sessionName)
+                ? mgr.OpenSession(sessionName)
+                : new SessionStore(rootDir, Path.GetFileName(rootDir));
+            return RunCaptureW11TermCli(store, settings, w11TermPaneId, cliRegion);
         }
 
         if (runCatalog)
@@ -427,7 +564,7 @@ internal static class Program
                 BuildUnityClient: buildAll,
                 BuildCatalogPlayer: buildAll,
                 CustomCatalogPlayerPath: settings.CatalogPlayerPath,
-                AllowGraybox: !WorkspaceBuildTools.AreUnityAssetsImported(repoRoot, out _));
+                AllowGraybox: !importAssets && !WorkspaceBuildTools.AreUnityAssetsImported(repoRoot, out _));
 
             WorkspaceBuildTools.RunBuildPlanAsync(plan, log, cts.Token).GetAwaiter().GetResult();
             return 0;
@@ -467,6 +604,31 @@ internal static class Program
         }
     }
 
+    private static int RunCaptureW11TermCli(SessionStore store, AppSettings settings, int? paneId, CaptureRegion? region)
+    {
+        try
+        {
+            var shot = W11TermClient.CapturePaneAsync(
+                store,
+                preferredPaneId: paneId,
+                region: region,
+                enableOcr: settings.EnableOcr).GetAwaiter().GetResult();
+            var m = shot.Meta;
+            Console.WriteLine($"Saved w11term #{m.Sequence:D3}: {shot.FilePath}");
+            Console.WriteLine($"  Title  : {m.InferredTitle}");
+            Console.WriteLine($"  Window : {m.Window.Width}x{m.Window.Height} ({m.Window.CaptureMethod})");
+            Console.WriteLine($"  Pipe   : {m.Diagnostics.MemoryStatus}");
+            Console.WriteLine($"  OCR    : {m.Diagnostics.OcrLineCount} lines");
+            Console.WriteLine($"  Chunks : {string.Join(", ", shot.Entry.ChunksPresent)}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"w11term capture failed: {ex.Message}");
+            return 1;
+        }
+    }
+
     private static int RunCatalogCli(SessionStore store, AppSettings settings, string? onlyGroupOrId, string? sizesSpec, string? runnerMode)
     {
         string? repoRoot = ScreenCatalog.FindRepoRoot(settings.RepoRootPath);
@@ -479,13 +641,17 @@ internal static class Program
         var catalog = ScreenCatalog.Load(repoRoot);
         var standalone = new UnityStandaloneCatalogRunner(settings.CatalogPlayerPath);
         var editor = new UnityEditorCatalogRunner();
+        var web = new WebCatalogRunner();
+        var terminal = new TerminalCatalogRunner();
 
         IScreenCatalogRunner runner = (runnerMode ?? "auto").ToLowerInvariant() switch
         {
             "standalone" => standalone,
             "editor" => editor,
+            "web" => web,
+            "terminal" or "tui" => terminal,
             "auto" => standalone.CheckAvailability(repoRoot).Available ? standalone : editor,
-            _ => throw new ArgumentException($"Unknown --runner '{runnerMode}'. Expected auto, standalone, or editor.")
+            _ => throw new ArgumentException($"Unknown --runner '{runnerMode}'. Expected auto, standalone, editor, web, or terminal.")
         };
 
         var avail = runner.CheckAvailability(repoRoot);
@@ -502,7 +668,14 @@ internal static class Program
             return 2;
         }
 
-        var sizes = CatalogResolution.ParseList(sizesSpec);
+        bool isTerm = runner.ClientId.Equals("terminal", StringComparison.OrdinalIgnoreCase);
+        CatalogResolution defaultSize = runner.ClientId switch
+        {
+            "terminal" => new CatalogResolution(160, 50),
+            "web" => new CatalogResolution(1600, 1000),
+            _ => CatalogResolution.Board1600x900
+        };
+        var sizes = CatalogResolution.ParseList(sizesSpec, allowTerminalGrid: isTerm, fallback: defaultSize);
         bool multiSize = sizes.Count > 1;
         string stagingDir = Path.Combine(Path.GetTempPath(), $"tacsim_catalog_cli_{Guid.NewGuid():N}");
         Directory.CreateDirectory(stagingDir);
@@ -721,6 +894,117 @@ internal static class Program
         return true;
     }
 
+    private static int RunCompareCli(string rootDir, string sessionA, string sessionB, string? reportOutPath)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dirA = mgr.FindSession(sessionA);
+        string? dirB = mgr.FindSession(sessionB);
+        if (dirA == null) { Console.Error.WriteLine($"Session A not found: '{sessionA}' under '{rootDir}'."); return 1; }
+        if (dirB == null) { Console.Error.WriteLine($"Session B not found: '{sessionB}' under '{rootDir}'."); return 1; }
+
+        var storeA = new SessionStore(dirA);
+        var storeB = new SessionStore(dirB);
+        var manA = storeA.Manifest;
+        var manB = storeB.Manifest;
+
+        var report = ShotComparisonEngine.RunSessionComparisonReport(
+            manA.SessionName, dirA, manA.Shots,
+            manB.SessionName, dirB, manB.Shots);
+
+        Console.WriteLine($"Compare: {report.SessionA} vs {report.SessionB}");
+        Console.WriteLine($"  Matched: {report.MatchedPairs}  |  Visually changed: {report.VisuallyChangedPairs}  |  State changed: {report.StateChangedPairs}  |  Only A: {report.OnlyInA}  |  Only B: {report.OnlyInB}");
+        foreach (var item in report.Items)
+        {
+            string vis = item.ChangedPercent.HasValue ? $"Δ {item.ChangedPercent.Value:0.00}% (sim {item.SimilarityScore * 100:0.0}%)" : item.Kind;
+            Console.WriteLine($"  - {item.DisplayLabel,-42} {vis,-26} stateDiffs={item.StateDiffCount}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote JSON report: {Path.GetFullPath(reportOutPath)}");
+        }
+        return 0;
+    }
+
+    private static int RunParityCli(string rootDir, string sessionsCsv, string? reportOutPath)
+    {
+        var mgr = new SessionManager(rootDir);
+        var sources = new List<(string, string, IReadOnlyList<SessionShotEntry>)>();
+        foreach (string raw in sessionsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string? dir = mgr.FindSession(raw);
+            if (dir == null) { Console.Error.WriteLine($"Session not found: '{raw}' under '{rootDir}'."); return 1; }
+            var store = new SessionStore(dir);
+            var man = store.Manifest;
+            sources.Add((man.SessionName, dir, man.Shots));
+        }
+
+        var rows = ShotComparisonEngine.BuildParityMatrix(sources);
+        Console.WriteLine($"3-Client Parity Matrix ({rows.Count} screen(s)):");
+        foreach (var row in rows)
+        {
+            string u = row.Unity != null ? "U" : "-";
+            string w = row.Web != null ? "W" : "-";
+            string t = row.Terminal != null ? "T" : "-";
+            Console.WriteLine($"  [{u}{w}{t}] {row.ScreenId,-30} fields={row.Fields.Count,-4} gaps={row.GapCount}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(rows, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote parity report: {Path.GetFullPath(reportOutPath)}");
+        }
+        return 0;
+    }
+
+    private static int RunAuditCli(string rootDir, string? sessionName, string? repoRootPath, string? reportOutPath)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (dir == null) { Console.Error.WriteLine($"Session not found under '{rootDir}'."); return 1; }
+
+        var store = new SessionStore(dir);
+        var man = store.Manifest;
+        var report = SessionAuditEngine.AuditSession(
+            man.SessionName, dir, man.Shots,
+            new AuditOptions(RepoRootPath: repoRootPath));
+
+        Console.WriteLine($"QA Audit: {report.SessionName} — Health {report.HealthScore}/100");
+        Console.WriteLine($"  Shots: {report.TotalShots}  |  Flagged: {report.ShotsWithIssues}  |  Errors: {report.ErrorCount}  |  Warnings: {report.WarningCount}  |  Info: {report.InfoCount}");
+        foreach (var f in report.Findings)
+        {
+            string prefix = f.Sequence > 0 ? $"#{f.Sequence:D3}" : "SES";
+            Console.WriteLine($"  [{f.Severity,-7}] {prefix} {f.RuleId,-26} {f.Title} — {f.Detail}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote audit report: {Path.GetFullPath(reportOutPath)}");
+        }
+        return report.ErrorCount > 0 ? 1 : 0;
+    }
+
+    private static int RunExportPackCli(string rootDir, string? sessionName, string? repoRootPath, string exportPackOut)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (dir == null) { Console.Error.WriteLine($"Session not found under '{rootDir}'."); return 1; }
+
+        var store = new SessionStore(dir);
+        var res = DesignPackExporter.ExportDesignPack(store, exportPackOut, new DesignPackOptions(
+            ExportAsZip: exportPackOut.EndsWith(".zip", StringComparison.OrdinalIgnoreCase),
+            RepoRootPath: repoRootPath));
+        Console.WriteLine($"Exported Design Critique Pack: {res.OutputPath}");
+        Console.WriteLine($"  Shots: {res.ExportedShots}  |  Annotated PNGs: {res.AnnotatedCopiesWritten}  |  Unique panel schemas: {res.UniqueFeedSchemas}  |  QA findings: {res.AuditFindingCount}");
+        return 0;
+    }
+
     private static void PrintHelp()
     {
         Console.WriteLine("""
@@ -730,12 +1014,18 @@ USAGE:
   tacsim-shot [options]                      Launch Studio UI (live filmstrip, inspector, sessions, hotkeys)
   tacsim-shot --headless [options]           Run tray-only global hotkey daemon without main window
   tacsim-shot --once [options]               Take one screenshot immediately and exit
-  tacsim-shot --catalog [options]            Capture fixture-backed Unity screen catalog with full PNG iTXt chunks
+  tacsim-shot --capture-w11term [--pane N]   Capture a live w11term terminal pane via Named Pipe v1 and exit
+  tacsim-shot --catalog [options]            Capture fixture-backed Unity, Web, or Terminal screen catalog with PNG iTXt chunks
   tacsim-shot --build-catalog-player         Build dev-only standalone TacSimCatalogRunner.exe headlessly (~2s boot)
   tacsim-shot --import-assets                Import Unity 3D models, textures, and URP shaders into the worktree
   tacsim-shot --build-all [--debug-server]   Compile Rust mushd server + Unity Game Client + Standalone Catalog Player
   tacsim-shot --inspect <png> [--chunk <k>]  Print embedded PNG iTXt metadata chunks
   tacsim-shot --extract <png> [outDir]       Extract all embedded tacsim.* PNG chunks to .json files
+  tacsim-shot --compare <sessA> <sessB>      Run visual & PNG iTXt state diff between two sessions [--report out.json]
+  tacsim-shot --parity <s1,s2,...>           Build a 3-client (Unity/Web/Terminal) panel parity matrix [--report out.json]
+  tacsim-shot --audit [--session <name>]     Run automated QA/UI regression lints on a session [--report out.json]
+  tacsim-shot --export-pack <dir-or-zip>     Export a Design Critique Pack (brief, deduplicated schemas, PNGs)
+  tacsim-shot --export-gif <mp4> <out.gif>   Export a looping animated GIF from an MP4 [--start S --end E --gif-fps 10 --gif-width 960]
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files
                                              that manifest.json does not list are added to it
 
@@ -751,11 +1041,15 @@ OPTIONS:
   --asset-vault <dir>    Local 3D asset vault root (auto-detects %APPDATA%\Unity\Asset Store-5.x if omitted)
   --build-all            Compile Rust server (mushd), Unity Game Client, and Standalone Catalog Player
   --debug-server         Use debug cargo profile for --build-all (default: --release)
-  --runner <mode>        Catalog runner backend: auto (default: standalone if built, else editor), standalone, editor
+  --runner <mode>        Catalog runner backend: auto (default: standalone if built, else editor), standalone, editor, web, terminal
   --catalog-player <exe> Explicit path to TacSimCatalogRunner.exe (overrides default unity/Builds/CatalogRunner path)
   --only <id-or-group>   Filter --catalog by screen id or group (comma-separated, e.g. Sign-in or login,trade-exchange)
-  --sizes <WxH,...>      Target resolution(s) for --catalog (default: 1600x900)
+  --sizes <WxH,...>      Target resolution(s) or terminal grid size(s) for --catalog (default: 1600x900 / 1600x1000 / 160x50)
   --repo <dir>           Repository / worktree root containing docs/interface/screens.json (auto-detected if omitted)
+  --capture-w11term      Capture the active (or --pane <id>) w11term pane directly via Named Pipe v1
+  --pane <id>            Specific w11term pane ID to capture with --capture-w11term
+  --target <source>      Manual capture target for Studio: unity (default), w11term, edge, or auto
+  --web-bridge-port <p>  Loopback HTTP port for Microsoft Edge bookmarklet bridge (default: 47832)
   --undo-hotkey <chord>  Global undo-last-shot hotkey (default: Ctrl+Shift+Back, or 'none')
   --out <dir>            Root sessions directory for this run (default: the folder chosen in the options,
                          else %USERPROFILE%\Pictures\tacsim_shots)

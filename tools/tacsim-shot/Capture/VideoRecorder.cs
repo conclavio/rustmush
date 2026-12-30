@@ -16,7 +16,8 @@ public sealed record VideoRecordOptions(
     bool EnableMemory = true,
     bool EnableOcr = true,
     CaptureRegion? Region = null,
-    int TargetFps = 24);
+    int TargetFps = 24,
+    ManualCaptureSource Source = ManualCaptureSource.Unity);
 
 public sealed record CompletedVideo(
     string FilePath,
@@ -142,15 +143,23 @@ public sealed class VideoRecorder : IDisposable
         _encoderThread.SetApartmentState(ApartmentState.MTA);
         _encoderThread.Start();
 
-        _encoderReadySignal.Wait(TimeSpan.FromSeconds(10));
-        if (_encoderInitError != null)
+        bool encoderReady = _encoderReadySignal.Wait(TimeSpan.FromSeconds(10));
+        if (!encoderReady || _encoderInitError != null)
         {
             _stopped = true;
             _stopSignal.Set();
-            _encodeQueue.CompleteAdding();
-            _encoderThread.Join(TimeSpan.FromSeconds(5));
+            try { _encodeQueue.CompleteAdding(); } catch (ObjectDisposedException) { }
+            bool joined = _encoderThread.Join(TimeSpan.FromSeconds(5));
             TryDeleteTemp();
-            throw new InvalidOperationException($"Video encoder failed to initialize: {_encoderInitError.Message}", _encoderInitError);
+            if (joined)
+            {
+                _stopSignal.Dispose();
+                _encoderReadySignal.Dispose();
+                _encodeQueue.Dispose();
+            }
+            if (_encoderInitError != null)
+                throw new InvalidOperationException($"Video encoder failed to initialize: {_encoderInitError.Message}", _encoderInitError);
+            throw new TimeoutException("Video encoder failed to initialize within 10 seconds.");
         }
 
         _stopwatch.Start();
@@ -165,9 +174,14 @@ public sealed class VideoRecorder : IDisposable
 
     public static VideoRecorder Start(SessionStore store, VideoRecordOptions options)
     {
-        var win = WindowCapture.FindTacSimWindow(options.ProcessName, options.WindowTitleFilter)
-            ?? throw new InvalidOperationException(
-                $"Could not find a visible '{options.WindowTitleFilter}' ({options.ProcessName}) window. Is TacSim 3D running?");
+        var win = WindowCapture.FindTargetWindow(options.Source, options.ProcessName, options.WindowTitleFilter)
+            ?? throw new InvalidOperationException(options.Source switch
+            {
+                ManualCaptureSource.W11Term => "Could not find a visible w11term window. Is w11term running?",
+                ManualCaptureSource.Edge => "Could not find a visible Microsoft Edge window. Is Edge open?",
+                ManualCaptureSource.Auto => "Could not find a visible TacSim 3D, w11term, or Microsoft Edge window.",
+                _ => $"Could not find a visible '{options.WindowTitleFilter}' ({options.ProcessName}) window. Is TacSim 3D running?"
+            });
 
         var geom = WindowCapture.GetClientGeometry(win);
 
@@ -200,10 +214,16 @@ public sealed class VideoRecorder : IDisposable
             posterPng = ms.ToArray();
         }
 
+        bool isUnityWin = WindowCapture.IsGame(win.ProcessId, win.ProcessName, win.WindowTitle, win.WindowClass, options.ProcessName, options.WindowTitleFilter);
+
         // Kick off memory + OCR analysis on the starting frame asynchronously while video records
-        Task<MemoryExtractionResult> memTask = options.EnableMemory
+        Task<MemoryExtractionResult> memTask = options.EnableMemory && isUnityWin
             ? Task.Run(() => TacSimStateExtractor.Extract(win.ProcessId, win.ExecutablePath))
-            : Task.FromResult(new MemoryExtractionResult { Attached = false, Status = "Disabled by --no-memory" });
+            : Task.FromResult(new MemoryExtractionResult
+            {
+                Attached = false,
+                Status = isUnityWin ? "Disabled by --no-memory" : $"Non-Unity target ({win.ProcessName})"
+            });
 
         // Clone bitmap for async OCR task since firstCapture is disposed upon return
         var ocrBmp = (Bitmap)firstCapture.Bitmap.Clone();
@@ -243,11 +263,11 @@ public sealed class VideoRecorder : IDisposable
         catch (Exception ex)
         {
             _encoderInitError = ex;
-            _encoderReadySignal.Set();
+            try { _encoderReadySignal.Set(); } catch (ObjectDisposedException) { }
             return;
         }
 
-        _encoderReadySignal.Set();
+        try { _encoderReadySignal.Set(); } catch (ObjectDisposedException) { }
 
         try
         {
@@ -312,6 +332,7 @@ public sealed class VideoRecorder : IDisposable
             long lastStaticEmitMs = 0;
             double nextTickMs = frameIntervalMs;
             int wgcConsecutiveMisses = 0;
+            bool wgcDeliveredAnyFrame = false;
 
             while (!_stopSignal.IsSet && _workerError == null)
             {
@@ -339,27 +360,28 @@ public sealed class VideoRecorder : IDisposable
 
                     if (captured)
                     {
+                        wgcDeliveredAnyFrame = true;
                         wgcConsecutiveMisses = 0;
                         Buffer.BlockCopy(buf, 0, lastValidFrame, 0, frameBytes);
                     }
                     else
                     {
                         wgcConsecutiveMisses++;
-                        // When the game window is static (no DWM updates), emit keepalive frames from
-                        // the last captured surface so clip length stays exact and smooth.
-                        if (nowMs - lastStaticEmitMs >= Math.Max(frameIntervalMs, 100.0))
-                        {
-                            Buffer.BlockCopy(lastValidFrame, 0, buf, 0, frameBytes);
-                            captured = true;
-                            lastStaticEmitMs = nowMs;
-                        }
-                        else if (wgcConsecutiveMisses > targetFps * 2 && _frameCount <= 1)
+                        if (!wgcDeliveredAnyFrame && wgcConsecutiveMisses > targetFps * 2)
                         {
                             // If WGC never delivered even one frame after ~2s, switch cleanly to GDI fallback
                             wgc.Dispose();
                             wgc = null;
                             _usingWgc = false;
                             _wgcFallbackReason = "WGC produced no frames; fell back to PrintWindow.";
+                        }
+                        else if (nowMs - lastStaticEmitMs >= Math.Max(frameIntervalMs, 100.0))
+                        {
+                            // When the game window is static (no DWM updates), emit keepalive frames from
+                            // the last captured surface so clip length stays exact and smooth.
+                            Buffer.BlockCopy(lastValidFrame, 0, buf, 0, frameBytes);
+                            captured = true;
+                            lastStaticEmitMs = nowMs;
                         }
                     }
                 }
@@ -407,10 +429,10 @@ public sealed class VideoRecorder : IDisposable
         }
         finally
         {
-            _encodeQueue.CompleteAdding();
             wgc?.Dispose();
             scratchWin?.Dispose();
             scratchFrame?.Dispose();
+            try { _encodeQueue.CompleteAdding(); } catch (ObjectDisposedException) { }
         }
     }
 
@@ -423,13 +445,17 @@ public sealed class VideoRecorder : IDisposable
         _stopped = true;
         _stopSignal.Set();
 
+        bool encoderJoined = false;
         await Task.Run(() =>
         {
             _captureThread.Join(TimeSpan.FromSeconds(10));
-            _encodeQueue.CompleteAdding();
-            _encoderThread.Join(TimeSpan.FromSeconds(15));
-        });
+            try { _encodeQueue.CompleteAdding(); } catch (ObjectDisposedException) { }
+            encoderJoined = _encoderThread.Join(TimeSpan.FromSeconds(30));
+        }).ConfigureAwait(false);
         _stopwatch.Stop();
+
+        if (!encoderJoined)
+            throw new TimeoutException("Video encoder did not finish finalizing the MP4 within 30 seconds.");
 
         if (_workerError != null)
         {
@@ -443,7 +469,7 @@ public sealed class VideoRecorder : IDisposable
             throw new InvalidOperationException("Recorded MP4 video was empty.");
         }
 
-        await Task.WhenAll(_memTask, _visTask);
+        await Task.WhenAll(_memTask, _visTask).ConfigureAwait(false);
         var mem = _memTask.Result;
         var vis = _visTask.Result;
         if (_usedScreenFallback)
@@ -565,7 +591,7 @@ public sealed class VideoRecorder : IDisposable
             _stopped = true;
             _stopSignal.Set();
             _captureThread?.Join(TimeSpan.FromSeconds(5));
-            _encodeQueue.CompleteAdding();
+            try { _encodeQueue.CompleteAdding(); } catch (ObjectDisposedException) { }
             _encoderThread?.Join(TimeSpan.FromSeconds(5));
             _stopwatch.Stop();
         }
@@ -587,8 +613,13 @@ public sealed class VideoRecorder : IDisposable
         if (_disposed) return;
         _disposed = true;
         CancelAndDiscard();
-        _stopSignal.Dispose();
-        _encoderReadySignal.Dispose();
-        _encodeQueue.Dispose();
+        // Only dispose sync primitives when both worker threads have exited; otherwise
+        // leave GC to reclaim them so a slow thread cannot crash with ObjectDisposedException.
+        if (_captureThread?.IsAlive != true && _encoderThread?.IsAlive != true)
+        {
+            _stopSignal.Dispose();
+            _encoderReadySignal.Dispose();
+            _encodeQueue.Dispose();
+        }
     }
 }

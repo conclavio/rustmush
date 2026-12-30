@@ -68,7 +68,7 @@ public static partial class ScreenVisionAnalyzer
             try
             {
                 using var fullSb = BitmapToSoftwareBitmap(bitmap);
-                var ocrRes = await engine.RecognizeAsync(fullSb);
+                var ocrRes = await engine.RecognizeAsync(fullSb).AsTask().ConfigureAwait(false);
                 double invW = 1.0 / Math.Max(1, bitmap.Width);
                 double invH = 1.0 / Math.Max(1, bitmap.Height);
 
@@ -111,7 +111,7 @@ public static partial class ScreenVisionAnalyzer
 
                 // Targeted 2x upscaled crop OCR on upper-left location strip for crisp small-text accuracy
                 vision.InferredLocationOcr = await RecognizeUpscaledCropAsync(
-                    engine, bitmap, 0.0, 0.0, 0.42, 0.08, scale: 2.0);
+                    engine, bitmap, 0.0, 0.0, 0.42, 0.08, scale: 2.0).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(vision.InferredLocationOcr))
                 {
                     vision.InferredLocationOcr = vision.OcrLines
@@ -120,7 +120,7 @@ public static partial class ScreenVisionAnalyzer
 
                 // Targeted 2x upscaled crop OCR on bottom context strip ("Station Walk | Room: ...")
                 vision.InferredContextStripOcr = await RecognizeUpscaledCropAsync(
-                    engine, bitmap, 0.28, 0.885, 0.42, 0.045, scale: 2.0);
+                    engine, bitmap, 0.28, 0.885, 0.42, 0.045, scale: 2.0).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(vision.InferredContextStripOcr))
                 {
                     vision.InferredContextStripOcr = vision.OcrLines
@@ -185,7 +185,7 @@ public static partial class ScreenVisionAnalyzer
         }
 
         using var sb = BitmapToSoftwareBitmap(crop);
-        var res = await engine.RecognizeAsync(sb);
+        var res = await engine.RecognizeAsync(sb).AsTask().ConfigureAwait(false);
         if (res.Lines.Count == 0) return null;
 
         string joined = string.Join(" ", res.Lines.Select(l => l.Text.Trim()).Where(s => s.Length > 0));
