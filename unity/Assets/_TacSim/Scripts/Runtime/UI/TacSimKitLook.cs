@@ -25,14 +25,19 @@ namespace TacSim.UI
                 case TacSimKitState.Off: return (new TacSimSkin(TacSimPalette.Raised(0.08f), Clear), TacSimPalette.TextOff, false);
                 case TacSimKitState.Unknown: return (new TacSimSkin(Clear, TacSimPalette.Raised(0.30f)), TacSimPalette.TextOff, true);
             }
-            if (kind == TacSimKitKind.Quest)
-            {
-                var fill = held ? TacSimPalette.Mix(TacSimPalette.OnAmber, 0.14f, TacSimPalette.Amber)
-                    : over ? TacSimPalette.Mix(TacSimPalette.Text, 0.30f, TacSimPalette.Amber) : TacSimPalette.Amber;
-                return (new TacSimSkin(fill, fill), TacSimPalette.OnAmber, false);
-            }
+            if (kind == TacSimKitKind.Quest) return Filled(TacSimPalette.Amber, TacSimPalette.OnAmber, over, held);
+            if (kind == TacSimKitKind.Ready) return Filled(TacSimPalette.Green, TacSimPalette.OnGreen, over, held);
+            if (kind == TacSimKitKind.Way)
+                return (new TacSimSkin(held ? TacSimPalette.OnPanel(TacSimPalette.Amber, 0.22f) : over ? TacSimPalette.OnPanel(TacSimPalette.Amber, 0.12f) : Clear, TacSimPalette.Amber),
+                    TacSimPalette.Amber, false);
             var line = ends ? TacSimPalette.OnPanel(TacSimPalette.Red, 0.55f) : over || held ? TacSimPalette.Raised(0.60f) : TacSimPalette.ControlBorder;
             return (new TacSimSkin(held ? TacSimPalette.Raised(0.22f) : over ? TacSimPalette.Raised(0.10f) : Clear, line), ends ? TacSimPalette.Red : TacSimPalette.Text, false);
+        }
+
+        private static (TacSimSkin Skin, Color Words, bool Dashed) Filled(Color rest, Color words, bool over, bool held)
+        {
+            var fill = held ? TacSimPalette.Mix(words, 0.14f, rest) : over ? TacSimPalette.Mix(TacSimPalette.Text, 0.30f, rest) : rest;
+            return (new TacSimSkin(fill, fill), words, false);
         }
 
         /// <summary>The line between the name and the price.</summary>

@@ -70,6 +70,10 @@ namespace TacSim.Tests
             yield return Is(TacSimKitKind.Normal, TacSimKitState.Rest, Clear, TacSimPalette.ControlBorder, TacSimPalette.Text, false);
             yield return Is(TacSimKitKind.Destructive, TacSimKitState.Rest, Clear, TacSimPalette.OnPanel(TacSimPalette.Red, 0.55f), TacSimPalette.Red, false);
             yield return Is(TacSimKitKind.Quest, TacSimKitState.Rest, TacSimPalette.Amber, TacSimPalette.Amber, TacSimPalette.OnAmber, false);
+            yield return Is(TacSimKitKind.Ready, TacSimKitState.Rest, TacSimPalette.Green, TacSimPalette.Green, TacSimPalette.OnGreen, false);
+            yield return Is(TacSimKitKind.Way, TacSimKitState.Rest, Clear, TacSimPalette.Amber, TacSimPalette.Amber, false);
+            yield return Is(TacSimKitKind.Ready, TacSimKitState.Armed, TacSimPalette.Text, TacSimPalette.Text, TacSimPalette.OnLight, false);
+            yield return Is(TacSimKitKind.Way, TacSimKitState.Armed, TacSimPalette.Text, TacSimPalette.Text, TacSimPalette.OnLight, false);
             yield return Is(TacSimKitKind.Normal, TacSimKitState.Armed, TacSimPalette.Text, TacSimPalette.Text, TacSimPalette.OnLight, false);
             yield return Is(TacSimKitKind.Quest, TacSimKitState.Armed, TacSimPalette.Text, TacSimPalette.Text, TacSimPalette.OnLight, false);
             yield return Is(TacSimKitKind.Destructive, TacSimKitState.Armed, TacSimPalette.Red, TacSimPalette.Red, TacSimPalette.OnRed, false);

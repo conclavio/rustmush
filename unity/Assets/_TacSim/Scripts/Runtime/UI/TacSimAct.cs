@@ -6,7 +6,16 @@ using TacSim.Net;
 namespace TacSim.UI
 {
     /// <summary>What an act is for. One that spends is a normal one with a price.</summary>
-    internal enum TacSimKitKind { Normal, Destructive, Quest }
+    internal enum TacSimKitKind
+    {
+        Normal, Destructive,
+        /// <summary>The next step of the quest: filled in amber.</summary>
+        Quest,
+        /// <summary>It is all done and only has to be handed in: filled in green.</summary>
+        Ready,
+        /// <summary>A way to the quest or to its next step: a line and words in amber.</summary>
+        Way
+    }
 
     /// <summary>A button of a row, with the command that it sends.</summary>
     internal sealed class TacSimAct

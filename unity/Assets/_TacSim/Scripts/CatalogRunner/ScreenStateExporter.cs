@@ -177,6 +177,16 @@ namespace TacSim.Tests
                 "quest_journal", "Quest Journal", qjOpen,
                 secondaryHeader: qj != null ? CleanUiText(UiText(qj, "_trackerHeaderText")) : null));
 
+            foreach (var (id, label, panel) in new[] { ("question", "Question Of The Game", hud.QuestionPanel), ("coop_desk", "Co-op Desk", hud.CoopPanel) })
+            {
+                bool shown = panel != null && panel.IsOpen;
+                arr.Add(MakeModal(
+                    id, label, shown,
+                    title: shown ? CleanUiText(panel.TitleText.text) : null,
+                    subtitle: shown ? CleanUiText(panel.LineText.text) : null,
+                    bodyPreview: shown ? Truncate(CleanUiText(panel.WordsText.text), 600) : null));
+            }
+
             var cs = hud.CharacterSheet;
             bool csOpen = cs != null && GoActive(cs, "_modalRoot");
             arr.Add(MakeModal(

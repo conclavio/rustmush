@@ -476,7 +476,7 @@ namespace TacSim.UI
 
         // ---- What they are made of ----------------------------------------------------------------------------
 
-        private static RectTransform Framed(Transform parent, string name, float radius, Color fill, Color line)
+        internal static RectTransform Framed(Transform parent, string name, float radius, Color fill, Color line)
         {
             var box = TacSimBarParts.Box(parent, name);
             var image = box.gameObject.AddComponent<Image>();
@@ -493,7 +493,7 @@ namespace TacSim.UI
             TacSimBarParts.Place(rule.rectTransform, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 1f));
         }
 
-        private static InputField Field(Transform parent, string name, Font font, string hint, int size, bool keepsWords = false)
+        internal static InputField Field(Transform parent, string name, Font font, string hint, int size, bool keepsWords = false)
         {
             var box = TacSimBarParts.Box(parent, name);
             box.gameObject.AddComponent<Image>().color = TacSimBarParts.Clear;
@@ -516,7 +516,7 @@ namespace TacSim.UI
         private static Sprite _fade;
 
         /// <summary>White, from nothing at the foot to all of it at the top.</summary>
-        private static Sprite FadeSprite
+        internal static Sprite FadeSprite
         {
             get
             {

@@ -38,6 +38,7 @@ namespace TacSim.UI
             "SolarSystemMapOverlay", "PlanetaryGroundChartModal", "OocArenaLobbyModal", "CharacterShipSheetModal", "InventoryManifestModal",
             "OpsDirectoryModal", "QuestAndOpsJournalModal", "NpcQuestDialogModal", "SceneAndSignalIntelModal", "SocialMailCommsModal",
             "KeybindsAndMacrosModal", "CommandPaletteModal", "ModalInspector", "TradeAndSailingTerminal",
+            TacSimHudController.QuestionPanelName, TacSimHudController.CoopPanelName,
         };
 
         /// <summary>The two charts are a card on a layer of their own, which is as large as the screen and has nothing to see.</summary>

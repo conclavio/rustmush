@@ -50,6 +50,8 @@
   { "id": "directory-operations", "title": "The directory of what the player has open", "group": "Main screen", "clients": { "web": "only the other clients have this window", "terminal": "the terminal has no directory window", "unity": true } },
   { "id": "kit-buttons", "title": "The buttons of the kit in all their states", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
   { "id": "kit-lists", "title": "The list of the kit in all its states", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
+  { "id": "kit-panel", "title": "The side panel of the kit with all its blocks", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
+  { "id": "kit-panel-place", "title": "The side panel in its place: a sample of a talk", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
   { "id": "quests-log", "title": "The quest log", "group": "Quests", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "quests-offer", "title": "A quest that a person offers", "group": "Quests", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "quests-tracker-works", "title": "The tracker of an order at the works, while another quest waits to be handed in", "group": "Quests", "clients": { "web": "only Unity has a picture of this state", "terminal": "only Unity has a picture of this state", "unity": true } },

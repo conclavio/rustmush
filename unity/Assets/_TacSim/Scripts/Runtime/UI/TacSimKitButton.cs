@@ -20,6 +20,8 @@ namespace TacSim.UI
         /// <summary>On both sides of the line before the price.</summary>
         private const float Gap = 10f;
         private const float LineGap = 6f;
+        /// <summary>The air at each end of one that shares its row with others.</summary>
+        private const float HalfPad = 8f;
         /// <summary>The width of the line under a button that nobody has laid out.</summary>
         private const float LineWidth = 220f;
 
@@ -37,16 +39,18 @@ namespace TacSim.UI
         private bool _held;
         private bool _focused;
         private (TacSimKitState state, float timeLeft)? _posed;
+        private (string words, float scale, float width) _widest;
 
         /// <param name="name">The name of the button in the scene. It never begins with `Btn_`: those make their letters smaller.</param>
         /// <param name="ownLine">The deed or the reason stands under the button. Without it the caller shows <see cref="Line"/> where it wants.</param>
-        public TacSimKitButton(Transform parent, string name, Font font, TacSimKitDesk desk, float height = Normal, bool ownLine = true)
+        /// <param name="half">It shares its row with others of the same width: its words are smaller, stand nearer to its ends and in its middle.</param>
+        public TacSimKitButton(Transform parent, string name, Font font, TacSimKitDesk desk, float height = Normal, bool ownLine = true, bool half = false)
         {
             _desk = desk;
             _height = height;
             bool small = height <= InCard;
-            _pad = small ? 10f : 14f;
-            Fills = height == Wide;
+            _pad = half ? HalfPad : small ? 10f : 14f;
+            Fills = half || height == Wide;
 
             Root = TacSimBarParts.Box(parent, $"{name}_Box");
             Root.anchorMin = Root.anchorMax = Root.pivot = Vector2.up;
@@ -65,7 +69,7 @@ namespace TacSim.UI
             Button.onClick.AddListener(() => _desk.Press(_act));
             box.gameObject.AddComponent<TacSimKitTouch>().On = this;
 
-            _label = TacSimBarParts.Word(box, font, string.Empty, small ? 13 : 14, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text);
+            _label = TacSimBarParts.Word(box, font, string.Empty, small || half ? 13 : 14, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text);
             _rule = TacSimBarParts.Box(box, "PriceRule").gameObject.AddComponent<Image>();
             _rule.raycastTarget = false;
             _price = TacSimBarParts.Word(box, font, string.Empty, 13, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.Text);
@@ -82,6 +86,10 @@ namespace TacSim.UI
         public TacSimKitState State { get; private set; }
         /// <summary>What the second press does, or why the button is off, in plain text. Empty for nothing.</summary>
         public string Line { get; private set; } = string.Empty;
+        /// <summary>What it reads now, with the whole name and the price. Empty when there is no button.</summary>
+        public string Says { get; private set; } = string.Empty;
+        /// <summary>The whole name of its act, also while it waits or is cut.</summary>
+        internal string Label => _act != null && _act.Offered ? _act.Label ?? string.Empty : string.Empty;
         /// <summary>The width with the whole name.</summary>
         public float PreferredWidth { get; private set; }
         /// <summary>Whether the button takes all of the width that it gets, with the price at its right end. One of <see cref="Wide"/> does.</summary>
@@ -103,6 +111,27 @@ namespace TacSim.UI
         {
             _act = act;
             Draw();
+        }
+
+        /// <summary>
+        /// The width that this act needs in all its states. A button that gets it stays as wide while it waits and after it has gone, so
+        /// that what stands beside it does not move. Ask before <see cref="Show"/>.
+        /// </summary>
+        internal float WidthFor(TacSimAct act)
+        {
+            string after = act.Names != null ? act.Asks : null, gone = act.GoesOnce || act.Names != null && act.Local == null ? act.OutWords : null;
+            string words = string.Join("\n", act.Label, act.Price, after, act.Total, gone);
+            float scale = _label.pixelsPerUnit;
+            if (_widest.words == words && _widest.scale == scale) return _widest.width;
+            float Of(string name, string price)
+            {
+                if (name == null) return 0f;
+                _price.text = price ?? string.Empty;
+                return 2f * _pad + WidthOf(name) + (string.IsNullOrEmpty(price) ? 0f : 2f * Gap + 1f + Mathf.Ceil(_price.preferredWidth));
+            }
+            float width = Mathf.Max(Of(act.Label, act.Price), Mathf.Max(Of(after, act.Total ?? act.Price), Of(gone, null)));
+            _widest = (words, scale, width);
+            return width;
         }
 
         /// <summary>For the picture of all states: only one button in the client can wait for its second press.</summary>
@@ -166,7 +195,11 @@ namespace TacSim.UI
                 TacSimKitState.Unknown => _act.Reason ?? string.Empty,
                 _ => string.Empty,
             };
-            if (!offered) return;
+            if (!offered)
+            {
+                Says = string.Empty;
+                return;
+            }
             Button.interactable = State == TacSimKitState.Rest || State == TacSimKitState.Armed;
             Lay();
             Paint();
@@ -195,6 +228,7 @@ namespace TacSim.UI
             float after = priced ? Gap + 1f + Gap + figure : 0f;
 
             string name = (State == TacSimKitState.Armed ? _act.Asks : State == TacSimKitState.Sent ? _act.OutWords : _act.Label) ?? string.Empty;
+            Says = priced ? $"{name} {price}" : name;
             PreferredWidth = 2f * _pad + WidthOf(name) + after;
             float room = _width > 0f ? _width : PreferredWidth;
             float width = Fills ? room : Mathf.Min(PreferredWidth, room);

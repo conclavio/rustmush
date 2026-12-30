@@ -163,6 +163,7 @@ namespace TacSim.UI
             (KeybindHelp != null && KeybindHelp.IsOpen) ||
             (SocialModal != null && SocialModal.IsOpen) ||
             (QuestJournal != null && QuestJournal.HasAnyModalOpen) ||
+            Panels.Shown != null ||
             (SceneIntelModal != null && SceneIntelModal.IsOpen) ||
             (DisplayOptions != null && DisplayOptions.IsOpen) ||
             (BugReportModal != null && BugReportModal.IsOpen) ||
@@ -1202,6 +1203,7 @@ namespace TacSim.UI
 
             if (_tradePanel != null) _tradePanel.SetActive(false);
             if (_modalPanel != null) _modalPanel.SetActive(false);
+            Panels.Reset();
             if (_dockingPanel != null) _dockingPanel.SetActive(false);
             ResetPeople();
             if (_helmFlightBar != null) _helmFlightBar.SetActive(false);
@@ -1330,6 +1332,7 @@ namespace TacSim.UI
             OpsDirectory = gameObject.GetComponent<TacSimOpsDirectory>() ?? gameObject.AddComponent<TacSimOpsDirectory>();
             OpsDirectory.BuildUi(_hudRoot.transform, _uiFont);
 
+            BuildPanels(_hudRoot.transform);
             QuestJournal = gameObject.GetComponent<TacSimQuestJournal>() ?? gameObject.AddComponent<TacSimQuestJournal>();
             QuestJournal.BuildUi(_hudRoot.transform, _uiFont);
             Overlays?.BindQuestJournal(QuestJournal);

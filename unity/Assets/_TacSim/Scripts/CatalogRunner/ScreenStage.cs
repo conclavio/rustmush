@@ -409,6 +409,8 @@ namespace TacSim.Tests
                 Is(Hud.SolarMap.IsOpen, "chart");
                 Is(Hud.GroundChart.IsOpen, "ground");
                 Is(Hud.IsDetailModalOpen, "detail");
+                Is(Hud.QuestionPanel.IsOpen, "question");
+                Is(Hud.CoopPanel.IsOpen, "coop");
                 Is(Minds.IsTerminalOpen, $"minds {Minds.ActiveTab}");
                 Is(Studio.IsStudioOpen, $"studio {Studio.ActiveTab}");
                 Is(Hud.ReplayHud.IsVisible, "replay");
