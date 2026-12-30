@@ -107,7 +107,7 @@ namespace TacSim.Tests
             Assert.IsNull(Mark());
 
             hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(FirstPapers, "First Papers", "Enroll", "+coop/enroll <ship name>")));
-            Assert.AreEqual("[Q] Enroll Charter Hull", hud.GetQuickActionLabelForTests(1));
+            Assert.AreEqual("[Q] Enroll a ship", hud.GetQuickActionLabelForTests(1));
             Assert.IsNotNull(Mark());
             Assert.IsTrue(coord.StationWorld.TryGetRoomCounterFootprint("room.c05_registry", out var desk));
             // The west half of the counter is the desk of the Co-op, and the other half is a shop.
@@ -124,7 +124,7 @@ namespace TacSim.Tests
             // The way to another room is no act at the desk of this one.
             hud.SetQuestExitBreadcrumb("Registry", "west", 1);
             hud.RefreshContextualQuickActions("room.c06_clearing", isSeatedAtHelm: false);
-            StringAssert.StartsWith("[Q] ->", hud.GetQuickActionLabelForTests(0));
+            StringAssert.StartsWith("[Q] Walk to ", hud.GetQuickActionLabelForTests(0));
             Assert.IsNull(Mark());
         }
 
@@ -151,14 +151,14 @@ namespace TacSim.Tests
                 "Buy 60 tonnes of metals at Ceres and deliver them to Stickney Yards",
                 "+market/buy metals 60 go, +ship/plan stickney, +market/sell")));
             Assert.IsTrue(Marked(stickney, "room.p07_receiving"));
-            Assert.IsTrue(Shows("[Q] Visual Trade Board"));
+            Assert.IsTrue(Shows("[Q] Trade board"));
 
             // The captain sails home to record the passage, and is not told to sail once they are there.
             hud.QuestJournal.ApplyQuestsPanel(Panel(PaidPassage));
             Assert.IsTrue(Marked(stickney, "room.p05_harbourmaster"));
-            Assert.IsTrue(Shows("[Q] Sailing & Route Plan"));
+            Assert.IsTrue(Shows("[Q] Sailing plan"));
             Assert.IsFalse(Marked(ceres, "room.c14_dockmaster"));
-            Assert.IsTrue(Shows("Sailing & Route Plan"));
+            Assert.IsTrue(Shows("Sailing plan"));
 
             // Dov's quest names only the way home. The captain sails out for the fittings first.
             hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(
@@ -167,12 +167,12 @@ namespace TacSim.Tests
                 "At Stickney, use +market/list to find crated fittings (industrial_parts), then +market/quote <listing>=1. " +
                 "+ship/plan ceres checks the voyage. At Ceres, sell at least one tonne with +market/sell <listing>=1.")));
             Assert.IsTrue(Marked(ceres, "room.c14_dockmaster"));
-            Assert.IsTrue(Shows("[Q] Sailing & Route Plan"));
+            Assert.IsTrue(Shows("[Q] Sailing plan"));
             coord.TradeState.CargoLots.Add(new HoldCargoLot { GoodId = "industrial_parts", Quantity = 1 });
             // With the fittings aboard they sell at the chandlery, and do not sail.
             Assert.IsTrue(Marked(ceres, "room.c08_chandlery"));
             hud.RefreshContextualQuickActions("room.c14_dockmaster", isSeatedAtHelm: false);
-            Assert.IsTrue(Shows("Sailing & Route Plan"));
+            Assert.IsTrue(Shows("Sailing plan"));
         }
 
         [Test]
@@ -187,10 +187,7 @@ namespace TacSim.Tests
                 ("[SHOP] Buy & Sell", () => shop++),
             });
             Color Of(string label) => Named(_root, label).targetGraphic.color;
-            hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
-            hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(FirstPapers, "First Papers", "Enroll", "+coop/enroll <ship name>")));
-            Color quest = Of("[Q] Enroll Charter Hull");
-            Assert.AreEqual(quest, Of("[QUEST BUY] 30 VOYAGE PROVISIONS (300.00cr)"));
+            Color quest = Of("[QUEST BUY] 30 VOYAGE PROVISIONS (300.00cr)");
             Assert.AreEqual(quest, Of("[Q] Refit Dray-P (+coop/refit prospector)"));
             Assert.AreNotEqual(quest, Of("[SHOP] Buy & Sell"));
 

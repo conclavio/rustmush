@@ -81,7 +81,7 @@ namespace TacSim.Tests
 
         private const string ToStickney = @"{ ""status"": ""under_way"", ""origin"": ""Ceres Freeport"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 1, ""eta_real_seconds"": 60 }";
 
-        private List<string> Bar => Enumerable.Range(0, 9).Select(slot => Hud.GetQuickActionSlotLabel(slot)).Where(label => label.Length > 0).ToList();
+        private List<string> Bar => Enumerable.Range(0, 9).Select(slot => Hud.GetQuickActionLabelForTests(slot)).Where(label => label.Length > 0).ToList();
 
         private Button Named(string label) => Hud.GetComponentsInChildren<Button>(true).First(button => button.GetComponentInChildren<Text>(true)?.text == label);
 
@@ -133,10 +133,10 @@ namespace TacSim.Tests
             Trade.StandAboard("#77", docked: false, settledPad: false, port: string.Empty);
             ShipAt("", 0, ToStickney, "under_way");
             Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-            Assert.IsFalse(Bar.Exists(label => label.Contains("Step Ashore")), string.Join("|", Bar));
+            Assert.IsFalse(Bar.Exists(label => label.IndexOf("ashore", System.StringComparison.OrdinalIgnoreCase) >= 0), string.Join("|", Bar));
             // No quest asks for it.
             ShipAt("stickney", 0);
-            Assert.IsTrue(Bar.Contains("Step Ashore"), string.Join("|", Bar));
+            Assert.IsTrue(Bar.Contains("Step ashore"), string.Join("|", Bar));
         }
 
         [TestCase(76)]
@@ -154,7 +154,7 @@ namespace TacSim.Tests
             Assert.AreEqual("room.p07_receiving", room);
             Assert.AreEqual("room.p07_receiving", Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()));
             Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-            Assert.IsTrue(Bar.Contains("[Q] Step Ashore (+ship/leave)"), string.Join("|", Bar));
+            Assert.IsTrue(Bar.Contains("[Q] Step ashore"), string.Join("|", Bar));
         }
 
         [Test]
@@ -233,7 +233,7 @@ namespace TacSim.Tests
             Assert.IsNull(Journal.GetTrackedActiveQuest());
             StringAssert.Contains("[?] Ready here: qureshi_first_readings", Journal.TrackerDetailSnapshot);
             Hud.RefreshContextualQuickActions("room.p07_receiving", isSeatedAtHelm: false);
-            Assert.IsTrue(Bar.Contains("[?] Turn In: qureshi_first_readings"), string.Join("|", Bar));
+            Assert.IsTrue(Bar.Contains("[Q] Turn in: qureshi_first_readings"), string.Join("|", Bar));
             Hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: false);
             Assert.AreEqual("TURN IN (?)", Hud.ExchangeSailJumpLabelSnapshot);
         }
@@ -249,7 +249,7 @@ namespace TacSim.Tests
             HasQuests(fittings, Offer(Return, "guided"), Done(Metals));
             Assert.IsFalse(Journal.TryGetActiveTradeNeed(out _));
             Hud.RefreshContextualQuickActions("room.p07_receiving", isSeatedAtHelm: false);
-            Assert.IsTrue(Bar.Contains("Visual Trade Board"), string.Join("|", Bar));
+            Assert.IsTrue(Bar.Contains("Trade board"), string.Join("|", Bar));
 
             // The way to the tour's next person asks for no cargo.
             Trade.StandAboard("#77", docked: true, settledPad: false, port: "ceres");
@@ -391,7 +391,7 @@ namespace TacSim.Tests
             StringAssert.Contains("ARRIVED", line.text);
             Assert.IsTrue(line.supportRichText);
             StringAssert.Contains("Stickney Yards", Hud.ActiveFocusSummarySnapshot);
-            int slot = Bar.IndexOf("Step Ashore");
+            int slot = Bar.IndexOf("Step ashore");
             Assert.GreaterOrEqual(slot, 0, string.Join("|", Bar));
             Assert.IsTrue(Hud.TriggerContextActionSlot(slot));
             Assert.AreEqual("+ship/leave", _sent.Last());

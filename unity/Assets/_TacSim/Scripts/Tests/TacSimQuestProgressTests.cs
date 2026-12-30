@@ -28,7 +28,7 @@ namespace TacSim.Tests
         private TacSimTradeAndShipState Trade => _coord.TradeState;
         private string Card => Journal.TrackerDetailSnapshot;
         private bool HasMark => _coord.StationWorld.transform.Find("QuestDeskMark") != null;
-        private List<string> Bar => Enumerable.Range(0, 9).Select(slot => Hud.GetQuickActionSlotLabel(slot)).Where(label => label.Length > 0).ToList();
+        private List<string> Bar => Enumerable.Range(0, 9).Select(slot => Hud.GetQuickActionLabelForTests(slot)).Where(label => label.Length > 0).ToList();
         private Button ReadyLine => Hud.GetComponentsInChildren<Button>(true).Single(button => button.name == "Btn_READY");
 
         [SetUp]
@@ -200,7 +200,7 @@ namespace TacSim.Tests
         {
             StringAssert.Contains("[SELL HERE]", Card);
             Assert.AreEqual(!sellsHere, Card.Contains("Route:"), Card);
-            Assert.AreEqual(!sellsHere, Bar.Exists(label => label.StartsWith("[Q] ->")), string.Join("|", Bar));
+            Assert.AreEqual(!sellsHere, Bar.Exists(label => label.StartsWith("[Q] Walk to ")), string.Join("|", Bar));
             Assert.AreEqual(sellsHere ? room : Chandlery, Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()));
             Assert.AreEqual(sellsHere, HasMark);
             Assert.AreEqual(sellsHere, Journal.TrackerActionLabelSnapshot == "SELL HERE", Journal.TrackerActionLabelSnapshot);
@@ -222,7 +222,7 @@ namespace TacSim.Tests
             StringAssert.Contains("[HOLD] INDUSTRIAL PARTS: 0/20", Card);
             Assert.AreNotEqual("SELL HERE", Journal.TrackerActionLabelSnapshot);
             Assert.IsFalse(HasMark);
-            Assert.IsFalse(Bar.Contains("[Q] Visual Trade Board"), string.Join("|", Bar));
+            Assert.IsFalse(Bar.Contains("[Q] Trade board"), string.Join("|", Bar));
             Assert.AreEqual(Chandlery, Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()), "the server's room, as before");
 
             // The board does not ask for the sale either.
@@ -262,8 +262,8 @@ namespace TacSim.Tests
             Assert.IsTrue(departure.Stocked, "nothing is to be loaded for the way there");
 
             Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-            Assert.IsTrue(Bar.Contains("[Q] Sailing Plan"), string.Join("|", Bar));
-            Assert.IsFalse(Bar.Exists(button => button.Contains("] Step Ashore")), string.Join("|", Bar));
+            Assert.IsTrue(Bar.Contains("[Q] Sailing plan"), string.Join("|", Bar));
+            Assert.IsFalse(Bar.Exists(button => button.StartsWith("[") && button.IndexOf("ashore", System.StringComparison.OrdinalIgnoreCase) >= 0), string.Join("|", Bar));
         }
 
         [Test]
@@ -348,20 +348,20 @@ namespace TacSim.Tests
             // The server names one room, and says that there is no other.
             HasQuests(Haul(Count(0, 20, 0, "sell"), also: string.Empty));
             Assert.IsFalse(HasMark);
-            Assert.IsTrue(Bar.Contains("Visual Trade Board"), string.Join("|", Bar));
+            Assert.IsTrue(Bar.Contains("Trade board"), string.Join("|", Bar));
             HasQuests(Haul(Count(0, 20, 0, "sell")));
             Assert.IsTrue(HasMark);
-            Assert.IsTrue(Bar.Contains("[Q] Visual Trade Board"), string.Join("|", Bar));
+            Assert.IsTrue(Bar.Contains("[Q] Trade board"), string.Join("|", Bar));
 
             // The player goes for another quest, which has nothing to trade.
             HasQuests($"{Haul(Count(0, 20, 0, "sell"))},{Observe}");
             Journal.TrackQuest(Reading);
             Assert.IsFalse(HasMark);
-            Assert.IsTrue(Bar.Contains("Visual Trade Board"), string.Join("|", Bar));
+            Assert.IsTrue(Bar.Contains("Trade board"), string.Join("|", Bar));
         }
 
-        [TestCase(Exchange, "Buy License", @"{""kind"":""prospecting_license""}")]
-        [TestCase("room.c14_dockmaster", "Sailing & Route Plan", @"{""kind"":""market_sale"",""market"":""stickney"",""commodity"":""metals"",""quantity"":5}")]
+        [TestCase(Exchange, "Buy license", @"{""kind"":""prospecting_license""}")]
+        [TestCase("room.c14_dockmaster", "Sailing plan", @"{""kind"":""market_sale"",""market"":""stickney"",""commodity"":""metals"",""quantity"":5}")]
         public void AnotherQuestOfThePlayer_MarksNoDesk(string room, string label, string objective)
         {
             HasAboard("metals", 5);
@@ -405,11 +405,11 @@ namespace TacSim.Tests
             StandsIn(Arrivals);
             HasQuests(Works(Count(0, 5, 0, "order")));
             StringAssert.StartsWith("WALK (", Journal.TrackerActionLabelSnapshot);
-            Assert.IsFalse(Bar.Contains("[Q] Works Desk"));
+            Assert.IsFalse(Bar.Contains("[Q] Works desk"));
 
             StandsIn(Registry);
             Assert.AreEqual("OPEN WORKS", Journal.TrackerActionLabelSnapshot);
-            int slot = Bar.IndexOf("[Q] Works Desk");
+            int slot = Bar.IndexOf("[Q] Works desk");
             Assert.GreaterOrEqual(slot, 0, string.Join("|", Bar));
             Assert.IsTrue(Hud.TriggerContextActionSlot(slot));
             Assert.AreEqual((true, TradeTerminalTab.Industry), (Hud.IsTradePanelOpen, Hud.ActiveTradeTab));
@@ -419,14 +419,14 @@ namespace TacSim.Tests
 
             // While it works there is nothing to do there.
             HasQuests(Works(Count(0, 5, 5, "working")));
-            Assert.IsFalse(Bar.Contains("[Q] Works Desk"));
+            Assert.IsFalse(Bar.Contains("[Q] Works desk"));
 
             // The works takes orders from the other rooms of its port too, and there no way leads to another one.
             StandsIn(Arrivals);
             HasQuests(Works(Count(0, 5, 0, "order"), also: IdOf(Arrivals)));
             Assert.AreEqual("OPEN WORKS", Journal.TrackerActionLabelSnapshot);
             StringAssert.DoesNotContain("Route:", Card);
-            Assert.IsTrue(Bar.Contains("[Q] Works Desk"));
+            Assert.IsTrue(Bar.Contains("[Q] Works desk"));
             Assert.IsFalse(HasMark);
         }
 

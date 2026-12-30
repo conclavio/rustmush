@@ -981,7 +981,7 @@ namespace TacSim.Tests
             int rooms = _coord.ShipInterior.FindExitPath("bridge", "airlock").Count;
             Assert.Greater(rooms, 1);
             Assert.AreEqual("ui:walk_to airlock", _coord.Hud.QuestExitBreadcrumbCommand);
-            Assert.AreEqual($"[Q] -> {_coord.ShipInterior.Template.Compartments["airlock"].Name} ({rooms} rooms)", _coord.Hud.QuestExitBreadcrumbLabel);
+            Assert.AreEqual($"Walk to {_coord.ShipInterior.Template.Compartments["airlock"].Name}", _coord.Hud.QuestExitBreadcrumbLabel);
             Show("passage");
             Run(0.2f);
             Assert.AreEqual("WALK (1 room)", _coord.Hud.QuestJournal.TrackerActionLabelSnapshot);
@@ -1000,7 +1000,7 @@ namespace TacSim.Tests
             Assert.AreEqual("ui:walk_to room.c07_exchange", _coord.Hud.QuestExitBreadcrumbCommand);
             Assert.AreEqual($"WALK ({hops} rooms)", _coord.Hud.QuestJournal.TrackerActionLabelSnapshot);
             string goal = $"-> {_coord.StationWorld.Pack.Rooms["room.c07_exchange"].Name} ({hops} rooms)";
-            Assert.AreEqual($"[Q] {goal}", _coord.Hud.QuestExitBreadcrumbLabel);
+            Assert.AreEqual($"Walk to {_coord.StationWorld.Pack.Rooms["room.c07_exchange"].Name}", _coord.Hud.QuestExitBreadcrumbLabel);
             StringAssert.Contains(MushProtocol.EscapeUnityRichText(goal), _coord.Hud.QuestJournal.TrackerDetailSnapshot);
             _coord.Hud.CommandPalette.SetOpen(true);
             _coord.Hud.CommandPalette.SetQuery("quest route walk");
