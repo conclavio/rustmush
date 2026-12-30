@@ -162,7 +162,7 @@ namespace TacSim.UI
 
         public void BuildMinimap(Transform hudRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             if (_root != null)
             {
                 if (Application.isPlaying) Destroy(_root);
@@ -606,18 +606,34 @@ namespace TacSim.UI
         private void ApplyDockPlacement()
         {
             if (_rootRect == null) return;
-            float h = IsCollapsed ? 24f : 236f;
-            if (IsDockedMidLeft)
+            if (IsDockedMidLeft || IsBesideWindow)
             {
                 // Dock neatly on Mid-Left below Player Unit Frame (`y = -164`) and well above CommsDrawer
-                SetRect(_rootRect, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -164f - h), new Vector2(232f, -164f));
+                SetRect(_rootRect, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(ColumnLeft, -ColumnTop - Height), new Vector2(ColumnLeft + Width, -ColumnTop));
             }
             else
             {
                 // Dock neatly below the Top-Right Clock & Network Status pill (`y = -108..-68`)
-                SetRect(_rootRect, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-232f, -112f - h), new Vector2(-16f, -112f));
+                SetRect(_rootRect, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-CornerRight - Width, -CornerTop - Height), new Vector2(-CornerRight, -CornerTop));
             }
         }
+
+        private const float Width = 216f, ColumnLeft = 16f, ColumnTop = 164f, CornerRight = 16f, CornerTop = 112f;
+        private float Height => IsCollapsed ? 24f : 236f;
+
+        /// <summary>A window would cover the corner, and the map stands above the log until it is closed.</summary>
+        public bool IsBesideWindow { get; private set; }
+
+        internal void SetBesideWindow(bool beside)
+        {
+            if (IsBesideWindow == beside) return;
+            IsBesideWindow = beside;
+            ApplyDockPlacement();
+        }
+
+        /// <summary>Its two places on a screen of this size, measured from the corner at the bottom left.</summary>
+        internal Rect ColumnPlace(Vector2 screen) => new Rect(ColumnLeft, screen.y - ColumnTop - Height, Width, Height);
+        internal Rect CornerPlace(Vector2 screen) => new Rect(screen.x - CornerRight - Width, screen.y - CornerTop - Height, Width, Height);
 
         private static readonly Color DefaultHeaderColor = new Color(0.52f, 0.90f, 1f);
         private static readonly Color RecoverHeaderColor = new Color(1.0f, 0.56f, 0.48f);
@@ -2207,15 +2223,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

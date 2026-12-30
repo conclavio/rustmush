@@ -83,7 +83,10 @@ namespace TacSim.UI
         public event Action OnSpaceQuickFireRequested;
         public event Action<string> OnSpaceCombatHotkeyRequested;
         public event Action OnCloseReplayRequested;
-        public event Action OnEscapePressedWithNoModal;
+        /// <summary>Esc with no window open. True when it ended something, such as a walk; else it opens the menu.</summary>
+        public event Func<bool> OnEscapePressedWithNoModal;
+        /// <summary>The player has pressed twice to leave: to the list of characters (true), or out of the game.</summary>
+        public event Action<bool> OnLeaveRequested;
         public event Action OnBugReportRequested;
         public event Action OnClientUpdateInstallRequested;
         public event Action<ulong?> OnNarrativeBacklogRequested;
@@ -126,9 +129,16 @@ namespace TacSim.UI
         public string ActiveHullRef => _activeHullRef;
         public string ActivePortHint => _activePortHint;
         public MushWsClient BoundWsClient => _boundWs;
+        /// <summary>The panel bar at the top right, with the menu under it.</summary>
+        public TacSimPanelBar PanelBar { get; private set; }
+        /// <summary>Takes a new picture, unless a report lies under another window: then it comes to the front.</summary>
+        internal void AskForBugReport() => WindowStack?.Press(TacSimWindowStack.BugReport, () => OnBugReportRequested?.Invoke());
+        internal void AskToLeave(bool toCharacters) => OnLeaveRequested?.Invoke(toCharacters);
+        internal void OpenMinds() => ResolveActiveMindTerminal()?.SetTerminalOpen(true);
+        internal bool IsShipOnHerWay => _boundTradeState != null && (_boundTradeState.IsVoyageUnderWay || _boundTradeState.BerthState == "free_flight");
         public bool IsLoginOverlayVisible => _loginPanel != null && _loginPanel.activeSelf;
 
-        private TacSimMindTerminal ResolveActiveMindTerminal()
+        internal TacSimMindTerminal ResolveActiveMindTerminal()
         {
             var term = TacSimMindTerminal.ActiveInstance;
             if (term == null) return null;
@@ -140,8 +150,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// True when any modal hosted inside `TacSimCanvas` (sortingOrder 20) is open.
-        /// Used by `TacSimMindTerminal` so its top-right `[F10]` launcher pill never floats over
-        /// another modal's `CLOSE [ESC]` button.
+        /// `TacSimMindTerminal` puts its closed canvas below them then.
         /// </summary>
         public bool HasHudCanvasModalOpen =>
             (_modalPanel != null && _modalPanel.activeSelf) ||
@@ -325,6 +334,9 @@ namespace TacSim.UI
             return null;
         }
 
+        /// <summary>The window that the player sees before the others, or null. The studio covers them all.</summary>
+        internal RectTransform WindowOnTop => ResolveActiveContentStudio() is { IsStudioOpen: true } studio ? studio.Window : WindowStack?.TopWindow;
+
         public bool IsModalOpen
         {
             get
@@ -394,17 +406,10 @@ namespace TacSim.UI
         // Top bar & HUD density chrome
         private GameObject _hudRoot;
         private GameObject _topStripPanel;
-        private GameObject _topRightClockPill;
         private GameObject _cinematicRestoreChip;
-        private GameObject _bugReportChip;
         private bool _isCinematicHudActive;
         private Text _locationText;
-        private Text _netBadgeText;
         private Text _shipAndClockText;
-        private Text _socialTopBtnLabel;
-        private Image _socialTopBtnImage;
-        private Text _logTopBtnLabel;
-        private Image _logTopBtnImage;
         private Button _roomQuestBannerBtn;
         private Text _roomQuestBannerLabel;
         private Image _roomQuestBannerBg;
@@ -542,21 +547,13 @@ namespace TacSim.UI
         private ulong? _oldestNarrativeBacklogSeq;
         private bool _hasMoreNarrativeBacklog = true;
         private readonly List<Image> _chatTabImages = new List<Image>();
+        /// <summary>The dot on a tab with something unread. The open tab is cyan as a whole, so this may not be.</summary>
+        private readonly List<Image> _chatTabDots = new List<Image>();
         private readonly bool[] _chatTabUnread = new bool[5];
         private readonly List<string> _commandHistory = new List<string>();
         private int _commandHistoryCursor = -1;
         private int _pendingChatCaretToEndFrames;
         private const int MaxCommandHistory = 40;
-
-        // Wave 213: Dynamic Room NPC Quick-Address Chips & Live Thinking Indicators
-        private const int MaxRoomNpcQuickChips = 4;
-        private GameObject _roomNpcAddressRow;
-        private readonly List<Button> _roomNpcChipButtons = new List<Button>();
-        private readonly List<Text> _roomNpcChipLabels = new List<Text>();
-        private readonly List<Image> _roomNpcChipImages = new List<Image>();
-        private readonly List<string> _roomNpcNames = new List<string>();
-        private readonly List<string> _roomAllActorNames = new List<string>();
-        private readonly HashSet<string> _thinkingNpcNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // The bar with what is offered to the player (`panel.offers`). It has room for two; a list that is longer says how many
         // more there are, and they come up when these are taken or dismissed.
@@ -564,7 +561,6 @@ namespace TacSim.UI
         private Text _chatOfferTag;
         private Text _modalOfferTag;
         private GameObject _chatOfferRow;
-        private RectTransform _chatOfferRowRect;
         private RectTransform _modalViewportRect;
         private GameObject _modalOfferRow;
         private readonly List<Button> _modalOfferButtons = new List<Button>();
@@ -594,31 +590,7 @@ namespace TacSim.UI
             _chatOfferDismissBtn.onClick.Invoke();
         }
 
-        public bool IsRoomNpcAddressBarVisible => _roomNpcAddressRow != null && _roomNpcAddressRow.activeSelf;
-        /// <summary>Everybody whom the TALK chips are for.</summary>
-        internal IReadOnlyList<string> RoomNpcNames => _roomNpcNames;
-        public IReadOnlyList<string> VisibleRoomNpcChipLabelsForTests
-        {
-            get
-            {
-                var list = new List<string>();
-                for (int i = 0; i < _roomNpcChipButtons.Count; i++)
-                {
-                    if (_roomNpcChipButtons[i] != null && _roomNpcChipButtons[i].gameObject.activeSelf && i < _roomNpcChipLabels.Count && _roomNpcChipLabels[i] != null)
-                        list.Add(_roomNpcChipLabels[i].text);
-                }
-                return list;
-            }
-        }
         public string CurrentChatInputTextForTests => _chatInput != null ? _chatInput.text : string.Empty;
-        public bool ClickRoomNpcAddressChipForTests(int index)
-        {
-            if (index < 0 || index >= _roomNpcChipButtons.Count) return false;
-            var btn = _roomNpcChipButtons[index];
-            if (btn == null || !btn.gameObject.activeSelf) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
 
         // Slice 1C: Visual Commodity Exchange, Dual Hold Bars & Sailing Plan Terminal
         private GameObject _tradePanel;
@@ -1424,14 +1396,13 @@ namespace TacSim.UI
             UnitFrames?.ResetSessionState();
             Minimap?.ResetSessionState();
             ResolveActiveMindTerminal()?.ResetSessionState();
+            PanelBar?.Menu.SetOpen(false);
         }
 
         public void BuildHud()
         {
             ActiveInstance = this;
-            _uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (_uiFont == null)
-                _uiFont = Font.CreateDynamicFontFromOSFont("Consolas", 14);
+            _uiFont = TacSimFonts.Base;
 
             EnsureEventSystem();
 
@@ -1446,6 +1417,7 @@ namespace TacSim.UI
             _destPortImages.Clear();
             _tradeTabBtnImages.Clear();
             _chatTabImages.Clear();
+            _chatTabDots.Clear();
             _quickSlotActions.Clear();
             _quickSlotLabels.Clear();
             _quickSlotButtons.Clear();
@@ -1493,10 +1465,7 @@ namespace TacSim.UI
             _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             _canvas.sortingOrder = 20;
 
-            var scaler = canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = TacSimDisplayOptions.ComputeScaledReferenceResolution(TacSimDisplayOptions.CurrentUiScale);
-            scaler.matchWidthOrHeight = 0.5f;
+            TacSimScreenFit.Set(canvasGo.AddComponent<CanvasScaler>(), TacSimDisplayOptions.CurrentUiScale);
             canvasGo.AddComponent<GraphicRaycaster>();
 
             BuildActiveGameplayHud(canvasGo.transform);
@@ -1567,7 +1536,7 @@ namespace TacSim.UI
 
             SocialModal = gameObject.GetComponent<TacSimSocialAndMailModal>() ?? gameObject.AddComponent<TacSimSocialAndMailModal>();
             SocialModal.BuildModal(_hudRoot.transform, _uiFont);
-            SocialModal.OnUnreadMailCountChanged += UpdateSocialMailBadge;
+            SocialModal.OnUnreadMailCountChanged += PanelBar.ShowUnread;
 
             KeybindHelp = gameObject.GetComponent<TacSimKeybindHelp>() ?? gameObject.AddComponent<TacSimKeybindHelp>();
             KeybindHelp.BuildModal(_hudRoot.transform, _uiFont);
@@ -1586,7 +1555,7 @@ namespace TacSim.UI
             BugReportModal.BuildModal(canvasGo.transform, _uiFont);
             BugReportModal.OnReportSubmitted += msg =>
             {
-                AppendLogLine($"<color=#55FFAA>[BUG REPORT]</color> {MushProtocol.EscapeUnityRichText(msg)}");
+                AppendLogLine(TacSimLogLine.Note("Bug report", MushProtocol.EscapeUnityRichText(msg)));
             };
 
             var restoreBtn = CreateButton(canvasGo.transform, "[F9] RESTORE HUD", new Color(0.08f, 0.16f, 0.24f, 0.78f), () => DisplayOptions?.ToggleCinematicHudMode());
@@ -1595,39 +1564,22 @@ namespace TacSim.UI
             _cinematicRestoreChip = restoreBtn.gameObject;
             _cinematicRestoreChip.SetActive(false);
 
-            var bugChip = CreateButton(canvasGo.transform, "[F12] BUG", new Color(0.56f, 0.22f, 0.20f), () => OnBugReportRequested?.Invoke());
-            bugChip.name = "BugReportChip";
-            SetRect(bugChip.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-108f, 8f), new Vector2(-16f, 40f));
-            ConfigureTopStripButtonLabel(bugChip);
-            _bugReportChip = bugChip.gameObject;
-            _bugReportChip.SetActive(false);
-
             var answer = CreatePanel(_hudRoot.transform, TacSimWindowRoom.AnswerStrip, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 6f), new Vector2(-116f, TacSimWindowRoom.AnswerTop), new Color(0.03f, 0.06f, 0.10f, 0.98f));
             _answerText = CreateText(answer.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
             TacSimEconomyPanels.MakeScrolling(answer, _answerText);
             answer.SetActive(false);
-            Room = new TacSimWindowRoom(_hudRoot.transform, FloatingCallouts);
+            Room = new TacSimWindowRoom(_hudRoot.transform, FloatingCallouts, Minimap);
+            WindowStack = new TacSimWindowStack(this, Room);
             ApplyHudDensityPreset(TacSimDisplayOptions.CurrentHudDensity);
 
             IsInitialized = true;
             ShowLoginOverlay(true, "Sign in to mushd (e.g. https://dev1.conclav.io) to enter the 2350 Corridor.");
         }
 
-        /// <summary>
-        /// A chart and the options dim the whole screen, and take each press on the strip at the top. The button for a bug report
-        /// has a second place then, below the window.
-        /// </summary>
-        internal void SyncBugReportChip()
-        {
-            bool shown = (Room.Dimmed || DisplayOptions.IsOpen) && !BugReportModal.IsOpen && !_isCinematicHudActive && !IsLoginOverlayVisible;
-            if (_bugReportChip.activeSelf != shown) _bugReportChip.SetActive(shown);
-            // The options put themselves above all others when they open.
-            var chip = _bugReportChip.transform;
-            if (shown && chip.GetSiblingIndex() != chip.parent.childCount - 1) chip.SetAsLastSibling();
-        }
-
         public bool IsCinematicHudActive => _isCinematicHudActive;
         internal TacSimWindowRoom Room { get; private set; }
+        /// <summary>Which window lies on top, for the keys, the panel bar and Esc.</summary>
+        internal TacSimWindowStack WindowStack { get; private set; }
         /// <summary>What the game answers to a press in a window that has no place for it and that covers the chat.</summary>
         private Text _answerText;
         private readonly List<string> _answerLines = new List<string>();
@@ -1649,7 +1601,7 @@ namespace TacSim.UI
             _isCinematicHudActive = preset == TacSimHudDensityPreset.Cinematic;
             bool showChrome = !_isCinematicHudActive;
             if (_topStripPanel != null) _topStripPanel.SetActive(showChrome);
-            if (_topRightClockPill != null) _topRightClockPill.SetActive(showChrome);
+            PanelBar?.SetHidden(_isCinematicHudActive);
             if (_commsPanelRect != null) _commsPanelRect.gameObject.SetActive(showChrome);
             if (_quickActionsStripPanel != null && _isCinematicHudActive)
                 _quickActionsStripPanel.SetActive(false);
@@ -1694,73 +1646,40 @@ namespace TacSim.UI
             FloatingCallouts.BuildLayer(_hudRoot.transform, _uiFont);
 
             // 1. Top Telemetry Strip
-            var topBar = CreatePanel(_hudRoot.transform, "TopStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -64f), new Vector2(-16f, -10f), new Color(0.04f, 0.07f, 0.11f, 0.86f));
+            // The name of the place and the clock at the left. The panel bar at the right says how much room there is.
+            var topBar = CreatePanel(_hudRoot.transform, "TopStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -TacSimFrameLayout.TopMargin - TacSimFrameLayout.BarHeight), new Vector2(-940f, -TacSimFrameLayout.TopMargin), new Color(0.04f, 0.07f, 0.11f, 0.86f));
             _topStripPanel = topBar;
             _locationText = CreateText(topBar.transform, "CERES FREEPORT — PORT WATCH ARRIVALS [PUBLIC DECK]", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.82f, 0.94f, 1f));
             _locationText.resizeTextForBestFit = true;
             _locationText.resizeTextMinSize = 11;
             _locationText.resizeTextMaxSize = 18;
-            SetRect(_locationText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 0f), new Vector2(-852f, 0f));
-
-            // 1a. Dedicated dark-backed Top-Right Clock & Network Status Card (docked cleanly above TacticalMinimap at x = -232..-16)
-            // Keeps IC clock, ship state, and [ONLINE] badge high-contrast and completely clear of TopStrip buttons at every UI scale!
-            _topRightClockPill = CreatePanel(_hudRoot.transform, "TopRightClockPill", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-232f, -108f), new Vector2(-16f, -68f), new Color(0.03f, 0.06f, 0.11f, 0.95f));
-            _netBadgeText = CreateText(_topRightClockPill.transform, "[DISCONNECTED]", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.72f, 0.82f));
-            _netBadgeText.resizeTextForBestFit = true;
-            _netBadgeText.resizeTextMinSize = 8;
-            _netBadgeText.resizeTextMaxSize = 10;
-            SetRect(_netBadgeText.rectTransform, new Vector2(0f, 0.56f), new Vector2(1f, 1f), new Vector2(8f, 0f), new Vector2(-8f, -2f));
-
-            _shipAndClockText = CreateText(_topRightClockPill.transform, "IC 08:00 UTC | HULL: UNCHARTERED", 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.90f, 1f));
+            SetRect(_locationText.rectTransform, new Vector2(0f, 0.42f), new Vector2(1f, 1f), new Vector2(14f, 0f), new Vector2(-10f, -2f));
+            _shipAndClockText = CreateText(topBar.transform, "IC 08:00 UTC | HULL: UNCHARTERED", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.90f, 1f));
             _shipAndClockText.resizeTextForBestFit = true;
             _shipAndClockText.resizeTextMinSize = 8;
             _shipAndClockText.resizeTextMaxSize = 11;
-            _shipAndClockText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_shipAndClockText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.60f), new Vector2(8f, 2f), new Vector2(-8f, 0f));
+            SetRect(_shipAndClockText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.44f), new Vector2(14f, 2f), new Vector2(-10f, 0f));
 
             _topUpdateBtn = CreateButton(topBar.transform, "UPDATE!", new Color(0.14f, 0.56f, 0.36f), () => OnClientUpdateInstallRequested?.Invoke());
             _topUpdateBtn.name = "TopUpdateAvailableButton";
-            SetRect(_topUpdateBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-924f, 6f), new Vector2(-852f, -6f));
+            SetRect(_topUpdateBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-78f, 5f), new Vector2(-6f, -5f));
             ConfigureTopStripButtonLabel(_topUpdateBtn);
             _topUpdateBtnLabel = _topUpdateBtn.GetComponentInChildren<Text>();
             _topUpdateBtn.gameObject.SetActive(false);
 
-            var cargoTopBtn = CreateButton(topBar.transform, "[I] CARGO", new Color(0.16f, 0.44f, 0.42f), () => InventoryModal?.ToggleOpen());
-            cargoTopBtn.name = "TopCargoButton";
-            SetRect(cargoTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-848f, 6f), new Vector2(-782f, -6f));
-            ConfigureTopStripButtonLabel(cargoTopBtn);
-
-            _hudUpdateProgressBanner = CreatePanel(_hudRoot.transform, "HudUpdateProgressBanner", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-240f, -104f), new Vector2(240f, -70f), new Color(0.06f, 0.24f, 0.18f, 0.96f));
+            // Between the frame of the target and the line with the figures of the ship.
+            _hudUpdateProgressBanner = CreatePanel(_hudRoot.transform, "HudUpdateProgressBanner", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(572f, -106f), new Vector2(972f, -74f), new Color(0.06f, 0.24f, 0.18f, 0.96f));
             _hudUpdateProgressText = CreateText(_hudUpdateProgressBanner.transform, string.Empty, 13, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.75f, 1f, 0.86f));
             SetRect(_hudUpdateProgressText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
             _hudUpdateProgressBanner.SetActive(false);
 
-            var bugTopBtn = CreateButton(topBar.transform, "[F12] BUG", new Color(0.56f, 0.22f, 0.20f), () => OnBugReportRequested?.Invoke());
-            bugTopBtn.name = "TopBugReportButton";
-            SetRect(bugTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-776f, 6f), new Vector2(-700f, -6f));
-            ConfigureTopStripButtonLabel(bugTopBtn);
-
-            var keysTopBtn = CreateButton(topBar.transform, "[?]", new Color(0.14f, 0.30f, 0.42f), () => KeybindHelp?.ToggleOpen());
-            SetRect(keysTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-694f, 6f), new Vector2(-654f, -6f));
-            ConfigureTopStripButtonLabel(keysTopBtn);
-
-            var socTopBtn = CreateButton(topBar.transform, "[O] SOC", new Color(0.14f, 0.38f, 0.40f), () => SocialModal?.ToggleOpen());
-            SetRect(socTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-648f, 6f), new Vector2(-584f, -6f));
-            _socialTopBtnLabel = socTopBtn.GetComponentInChildren<Text>();
-            _socialTopBtnImage = socTopBtn.GetComponent<Image>();
-            ConfigureTopStripButtonLabel(socTopBtn);
-
-            var logTopBtn = CreateButton(topBar.transform, "[J] LOG", new Color(0.32f, 0.28f, 0.14f), () => QuestJournal?.ToggleOpen());
-            SetRect(logTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-578f, 6f), new Vector2(-512f, -6f));
-            _logTopBtnLabel = logTopBtn.GetComponentInChildren<Text>();
-            _logTopBtnImage = logTopBtn.GetComponent<Image>();
-            ConfigureTopStripButtonLabel(logTopBtn);
+            PanelBar = new TacSimPanelBar(_hudRoot.transform, _uiFont, this, topBar.GetComponent<RectTransform>());
 
             // 1b. Center-Top Contextual Room Quest Action Banner (click to open NPC Quest Dialog directly)
-            // Docked strictly between TargetUnitFrame (`x = 16..562`) and TacticalMinimap (`x = -232..-16`) so zero overlap at any UI scale.
+            // Docked strictly between TargetUnitFrame (`x = 16..562`) and TacticalMinimap (`x = -232..-16`), under the line with the ship's figures.
             _roomQuestBannerBtn = CreateButton(_hudRoot.transform, "[!] QUEST AVAILABLE", new Color(0.56f, 0.39f, 0.10f, 0.94f), HandleRoomQuestBannerClicked);
             _roomQuestBannerBtn.name = "RoomQuestActionBanner";
-            SetRect(_roomQuestBannerBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(572f, -106f), new Vector2(-244f, -70f));
+            SetRect(_roomQuestBannerBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(572f, -150f), new Vector2(-244f, -114f));
             _roomQuestBannerLabel = _roomQuestBannerBtn.GetComponentInChildren<Text>();
             if (_roomQuestBannerLabel != null)
             {
@@ -1768,27 +1687,11 @@ namespace TacSim.UI
                 _roomQuestBannerLabel.resizeTextForBestFit = true;
                 _roomQuestBannerLabel.resizeTextMinSize = 10;
                 _roomQuestBannerLabel.resizeTextMaxSize = 13;
-                _roomQuestBannerLabel.fontStyle = FontStyle.Bold;
+                TacSimFonts.Dress(_roomQuestBannerLabel, FontStyle.Bold);
                 _roomQuestBannerLabel.color = new Color(1f, 0.96f, 0.80f);
             }
             _roomQuestBannerBg = _roomQuestBannerBtn.GetComponent<Image>();
             _roomQuestBannerBtn.gameObject.SetActive(false);
-
-            var navTopBtn = CreateButton(topBar.transform, "[N] NAV", new Color(0.14f, 0.38f, 0.44f), () => OpsDirectory?.ToggleOpen());
-            SetRect(navTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-506f, 6f), new Vector2(-444f, -6f));
-            ConfigureTopStripButtonLabel(navTopBtn);
-
-            var sheetTopBtn = CreateButton(topBar.transform, "[C] SHEET", new Color(0.16f, 0.36f, 0.44f), () => CharacterSheet?.ToggleOpen());
-            SetRect(sheetTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-438f, 6f), new Vector2(-362f, -6f));
-            ConfigureTopStripButtonLabel(sheetTopBtn);
-
-            var chartTopBtn = CreateButton(topBar.transform, "[M] MAP", new Color(0.16f, 0.34f, 0.48f), () => SolarMap?.SetOpen(!(SolarMap != null && SolarMap.IsOpen)));
-            SetRect(chartTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-356f, 6f), new Vector2(-290f, -6f));
-            ConfigureTopStripButtonLabel(chartTopBtn);
-
-            var optionsTopBtn = CreateButton(topBar.transform, "OPTIONS", new Color(0.14f, 0.26f, 0.38f), () => DisplayOptions?.SetOpen(true));
-            SetRect(optionsTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-284f, 6f), new Vector2(-210f, -6f));
-            ConfigureTopStripButtonLabel(optionsTopBtn);
 
             // 2. Center-Bottom [E] Contextual Interaction Banner (strictly clear of CommsDrawer `x=14..436` and Right Quest Tracker `x=-232..-16`)
             _interactBanner = CreatePanel(_hudRoot.transform, "InteractBanner", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 100f), new Vector2(-244f, 168f), new Color(0.05f, 0.12f, 0.18f, 0.94f));
@@ -1863,6 +1766,12 @@ namespace TacSim.UI
                 var tTxt = tb.GetComponentInChildren<Text>();
                 if (tTxt != null) tTxt.fontSize = 9;
                 _chatTabImages.Add(tb.GetComponent<Image>());
+                var dot = TacSimBarParts.Box(tb.transform, "UnreadDot").gameObject.AddComponent<Image>();
+                dot.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Dot);
+                dot.color = TacSimPalette.Cyan;
+                dot.raycastTarget = false;
+                SetRect(dot.rectTransform, Vector2.one, Vector2.one, new Vector2(-9f, -9f), new Vector2(-3f, -3f));
+                _chatTabDots.Add(dot);
             }
 
             _commsHistoryBtn = CreateButton(commsPanel.transform, "<<", new Color(0.12f, 0.24f, 0.34f), RequestEarlierNarrativeBacklog);
@@ -1913,47 +1822,8 @@ namespace TacSim.UI
             newBelowBtn.GetComponentInChildren<Text>().fontSize = 10;
             CommsLog = new TacSimCommsLog(commsScroll, commsColumn, _uiFont, newBelowBtn);
 
-            // Wave 213: Dynamic Room NPC Quick-Address Bar (auto-hidden when 0 active NPCs are in room)
-            _roomNpcAddressRow = CreatePanel(commsPanel.transform, "RoomNpcAddressBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 62f), new Vector2(-10f, 80f), new Color(0.05f, 0.11f, 0.18f, 0.90f));
-            var npcRowHlg = _roomNpcAddressRow.AddComponent<HorizontalLayoutGroup>();
-            npcRowHlg.spacing = 4f;
-            npcRowHlg.padding = new RectOffset(4, 4, 1, 1);
-            npcRowHlg.childControlWidth = true;
-            npcRowHlg.childControlHeight = true;
-            npcRowHlg.childForceExpandWidth = false;
-            var npcTag = CreateText(_roomNpcAddressRow.transform, "TALK:", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.56f, 0.86f, 0.98f));
-            var npcTagLe = npcTag.gameObject.AddComponent<LayoutElement>();
-            npcTagLe.preferredWidth = 36f;
-            npcTagLe.flexibleWidth = 0f;
-            _roomNpcChipButtons.Clear();
-            _roomNpcChipLabels.Clear();
-            _roomNpcChipImages.Clear();
-            for (int c = 0; c < MaxRoomNpcQuickChips; c++)
-            {
-                int slotIdx = c;
-                var chipBtn = CreateButton(_roomNpcAddressRow.transform, "NPC", new Color(0.11f, 0.28f, 0.38f, 0.95f), () => HandleRoomNpcQuickChipClicked(slotIdx));
-                var le = chipBtn.gameObject.AddComponent<LayoutElement>();
-                le.flexibleWidth = 1f;
-                le.minWidth = 48f;
-                var lbl = chipBtn.GetComponentInChildren<Text>();
-                if (lbl != null)
-                {
-                    lbl.fontSize = 10;
-                    lbl.fontStyle = FontStyle.Bold;
-                    lbl.resizeTextForBestFit = true;
-                    lbl.resizeTextMinSize = 8;
-                    lbl.resizeTextMaxSize = 11;
-                }
-                chipBtn.gameObject.SetActive(false);
-                _roomNpcChipButtons.Add(chipBtn);
-                _roomNpcChipLabels.Add(lbl);
-                _roomNpcChipImages.Add(chipBtn.GetComponent<Image>());
-            }
-            _roomNpcAddressRow.SetActive(false);
-
             // Chat Offer Bar (auto-hidden when no actionable offer is present)
-            _chatOfferRow = CreatePanel(commsPanel.transform, "ChatOfferActionBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 82f), new Vector2(-10f, 106f), new Color(0.04f, 0.16f, 0.15f, 0.95f));
-            _chatOfferRowRect = _chatOfferRow.GetComponent<RectTransform>();
+            _chatOfferRow = CreatePanel(commsPanel.transform, "ChatOfferActionBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 62f), new Vector2(-10f, 86f), new Color(0.04f, 0.16f, 0.15f, 0.95f));
             var offerHlg = _chatOfferRow.AddComponent<HorizontalLayoutGroup>();
             offerHlg.spacing = 4f;
             offerHlg.padding = new RectOffset(5, 4, 2, 2);
@@ -1976,7 +1846,7 @@ namespace TacSim.UI
                 if (lbl != null)
                 {
                     lbl.fontSize = 10;
-                    lbl.fontStyle = FontStyle.Bold;
+                    TacSimFonts.Dress(lbl, FontStyle.Bold);
                     lbl.resizeTextForBestFit = true;
                     lbl.resizeTextMinSize = 8;
                     lbl.resizeTextMaxSize = 11;
@@ -1992,12 +1862,12 @@ namespace TacSim.UI
             if (dismissLbl != null)
             {
                 dismissLbl.fontSize = 10;
-                dismissLbl.fontStyle = FontStyle.Bold;
+                TacSimFonts.Dress(dismissLbl, FontStyle.Bold);
                 dismissLbl.color = new Color(0.95f, 0.74f, 0.74f);
             }
             _chatOfferRow.SetActive(false);
 
-            // Quick-Comms Prefix Bar (`SAY` | `POSE` | `PAGE` | `WHO` | `CTRL+K`)
+            // Quick-Comms Prefix Bar (`SAY` | `POSE` | `PAGE` | `CTRL+K`)
             var prefixBar = CreatePanel(commsPanel.transform, "QuickCommsPrefixBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 41f), new Vector2(-10f, 60f), Color.clear);
             var pfHlg = prefixBar.AddComponent<HorizontalLayoutGroup>();
             pfHlg.spacing = 4f;
@@ -2007,10 +1877,10 @@ namespace TacSim.UI
             AddCommsPrefixChip(prefixBar.transform, "SAY", () => PrefillChatInput("say "));
             AddCommsPrefixChip(prefixBar.transform, "POSE", () => PrefillChatInput(":"));
             AddCommsPrefixChip(prefixBar.transform, "PAGE", () => PrefillChatInput("page "));
-            AddCommsPrefixChip(prefixBar.transform, "WHO", () => OnCommandSubmitted?.Invoke("WHO"));
             AddCommsPrefixChip(prefixBar.transform, "CTRL+K", () => CommandPalette?.SetOpen(true));
 
             _chatInput = CreateInputField(commsPanel.transform, "Enter command (+coop, look, say hi)...", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-78f, 38f));
+            TacSimFonts.WearCode(_chatInput);
             _chatInput.onSubmit.AddListener(_ => SubmitChatInput());
             _chatInput.onValueChanged.AddListener(HandleChatInputValueChanged);
 
@@ -2514,7 +2384,7 @@ namespace TacSim.UI
                 _bridgeHoloModeChipLabel.text = string.IsNullOrEmpty(modeLabel) ? "Holo: Auto" : modeLabel;
         }
 
-        private void CloseTradeTerminal()
+        internal void CloseTradeTerminal()
         {
             _tradePanel.SetActive(false);
             EconomyPanels?.DisarmConfirm();
@@ -3520,6 +3390,10 @@ namespace TacSim.UI
             _loginPanel = CreatePanel(root, "LoginOverlay", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.02f, 0.04f, 0.07f, 0.90f));
             var loginOptionsBtn = CreateButton(_loginPanel.transform, "DISPLAY / OPTIONS", new Color(0.14f, 0.28f, 0.42f), () => DisplayOptions?.SetOpen(true));
             SetRect(loginOptionsBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-196f, -54f), new Vector2(-20f, -16f));
+            // One press, because there is no ship and no unit to lose here. The menu does not open on this screen.
+            var quitBtn = CreateButton(_loginPanel.transform, "QUIT", new Color(0.14f, 0.28f, 0.42f), () => AskToLeave(toCharacters: false));
+            quitBtn.name = "LoginQuitButton";
+            SetRect(quitBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-300f, -54f), new Vector2(-208f, -16f));
             var card = CreatePanel(_loginPanel.transform, "LoginCard", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-350f, -218f), new Vector2(350f, 218f), new Color(0.06f, 0.10f, 0.16f, 0.98f));
 
             var title = CreateText(card.transform, "RUSTMUSH // TACSIM 2350 — 3D CLIENT", 22, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.45f, 0.90f, 1f));
@@ -3643,7 +3517,8 @@ namespace TacSim.UI
                 _topUpdateBtn.gameObject.SetActive(true);
                 if (_topUpdateBtnLabel != null) _topUpdateBtnLabel.text = "UPDATE!";
                 if (_locationText != null)
-                    SetRect(_locationText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 0f), new Vector2(-834f, 0f));
+                    foreach (var line in new[] { _locationText, _shipAndClockText })
+                        line.rectTransform.offsetMax = new Vector2(-86f, line.rectTransform.offsetMax.y);
             }
         }
 
@@ -3759,100 +3634,11 @@ namespace TacSim.UI
             HandleInputComposingEdited(value, isNpcSayBox: false);
         }
 
-        private static readonly HashSet<string> NpcAddressStopwords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "the", "a", "an", "of", "and", "dr", "mr", "ms", "mrs", "miss", "sir", "lady", "lord",
-            "capt", "captain", "chief", "officer", "clerk", "steward", "pilot", "doctor", "master",
-            "old", "young", "other"
-        };
-
         private static string PrimaryObjectName(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
             int semi = raw.IndexOf(';');
             return (semi >= 0 ? raw.Substring(0, semi) : raw).Trim();
-        }
-
-        private static string TryExtractQuotedNickname(string primaryName)
-        {
-            if (string.IsNullOrEmpty(primaryName)) return string.Empty;
-            for (int i = 0; i < primaryName.Length; i++)
-            {
-                char q = primaryName[i];
-                if (q != '"' && q != '\'') continue;
-                int close = primaryName.IndexOf(q, i + 1);
-                if (close > i + 1)
-                {
-                    string nick = primaryName.Substring(i + 1, close - i - 1).Trim();
-                    if (nick.Length >= 2 && nick.IndexOf(' ') < 0 && !NpcAddressStopwords.Contains(nick))
-                        return nick;
-                }
-            }
-            return string.Empty;
-        }
-
-        private static List<string> ExtractDistinctiveNameTokens(string primaryName)
-        {
-            var tokens = new List<string>();
-            if (string.IsNullOrWhiteSpace(primaryName)) return tokens;
-            string nick = TryExtractQuotedNickname(primaryName);
-            if (!string.IsNullOrEmpty(nick)) tokens.Add(nick);
-
-            string[] parts = primaryName.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 0; i < parts.Length; i++)
-            {
-                string clean = parts[i].Trim('"', '\'', ',', '.', ':', ';', '(', ')');
-                if (clean.Length >= 2 && !NpcAddressStopwords.Contains(clean))
-                {
-                    tokens.Add(clean);
-                    if (clean.IndexOf('-') >= 0)
-                    {
-                        foreach (string seg in clean.Split('-'))
-                        {
-                            if (seg.Length >= 3 && !NpcAddressStopwords.Contains(seg))
-                                tokens.Add(seg);
-                        }
-                    }
-                }
-            }
-            return tokens;
-        }
-
-        /// <summary>
-        /// Wave 213: Resolves the shortest unambiguous address token for an NPC in the current room
-        /// (quoted nickname &gt; unique first name &gt; full primary name), mirroring server direct-address rules.
-        /// </summary>
-        public static string ResolveUnambiguousNpcAddressName(string targetName, IReadOnlyList<string> roomActorNames)
-        {
-            string primary = PrimaryObjectName(targetName);
-            if (string.IsNullOrEmpty(primary)) return string.Empty;
-
-            var otherTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (roomActorNames != null)
-            {
-                for (int i = 0; i < roomActorNames.Count; i++)
-                {
-                    string otherPrimary = PrimaryObjectName(roomActorNames[i]);
-                    if (string.IsNullOrEmpty(otherPrimary) || string.Equals(otherPrimary, primary, StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    otherTokens.Add(otherPrimary);
-                    foreach (string tok in ExtractDistinctiveNameTokens(otherPrimary))
-                        otherTokens.Add(tok);
-                }
-            }
-
-            string nick = TryExtractQuotedNickname(primary);
-            if (!string.IsNullOrEmpty(nick) && !otherTokens.Contains(nick))
-                return nick;
-
-            string[] words = primary.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            if (words.Length >= 2)
-            {
-                string first = words[0].Trim('"', '\'', ',', '.', ':', ';', '(', ')');
-                if (first.Length >= 2 && !NpcAddressStopwords.Contains(first) && !otherTokens.Contains(first))
-                    return first;
-            }
-            return primary;
         }
 
         /// <summary>
@@ -3894,87 +3680,11 @@ namespace TacSim.UI
             return $"{prefix}{trimmed}";
         }
 
-        public void SetRoomNpcAddressTargets(IReadOnlyList<string> npcNames, IReadOnlyList<string> allRoomActorNames = null)
-        {
-            _roomNpcNames.Clear();
-            _roomAllActorNames.Clear();
-            if (npcNames != null)
-            {
-                for (int i = 0; i < npcNames.Count; i++)
-                {
-                    string n = PrimaryObjectName(npcNames[i]);
-                    if (!string.IsNullOrEmpty(n) && !_roomNpcNames.Contains(n))
-                        _roomNpcNames.Add(n);
-                }
-            }
-            if (allRoomActorNames != null && allRoomActorNames.Count > 0)
-            {
-                for (int i = 0; i < allRoomActorNames.Count; i++)
-                {
-                    string n = PrimaryObjectName(allRoomActorNames[i]);
-                    if (!string.IsNullOrEmpty(n))
-                        _roomAllActorNames.Add(n);
-                }
-            }
-            else
-            {
-                _roomAllActorNames.AddRange(_roomNpcNames);
-            }
-            _thinkingNpcNames.RemoveWhere(name => !_roomNpcNames.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)));
-            RefreshRoomNpcAddressBarVisuals();
-        }
-
-        public void SetRoomNpcThinking(string npcName, bool thinking)
-        {
-            string clean = PrimaryObjectName(npcName);
-            if (string.IsNullOrEmpty(clean)) return;
-            bool changed = thinking ? _thinkingNpcNames.Add(clean) : _thinkingNpcNames.Remove(clean);
-            if (changed)
-                RefreshRoomNpcAddressBarVisuals();
-        }
-
         public void PrefillAddressToNpc(string npcName)
         {
             string current = _chatInput != null ? _chatInput.text : string.Empty;
             string next = ApplyNpcAddressPrefill(current, npcName);
             PrefillChatInput(next);
-        }
-
-        private void HandleRoomNpcQuickChipClicked(int slotIdx)
-        {
-            if (slotIdx < 0 || slotIdx >= _roomNpcNames.Count) return;
-            PrefillAddressToNpc(_roomNpcNames[slotIdx]);
-        }
-
-        private void RefreshRoomNpcAddressBarVisuals()
-        {
-            if (_roomNpcAddressRow == null) return;
-            int visibleCount = Math.Min(MaxRoomNpcQuickChips, _roomNpcNames.Count);
-            bool show = visibleCount > 0;
-            _roomNpcAddressRow.SetActive(show);
-            IReadOnlyList<string> roomPool = _roomAllActorNames.Count > 0 ? _roomAllActorNames : _roomNpcNames;
-            for (int i = 0; i < _roomNpcChipButtons.Count; i++)
-            {
-                bool active = i < visibleCount;
-                _roomNpcChipButtons[i].gameObject.SetActive(active);
-                if (!active) continue;
-                string fullName = _roomNpcNames[i];
-                string shortAddr = ResolveUnambiguousNpcAddressName(fullName, roomPool);
-                bool thinking = _thinkingNpcNames.Contains(fullName) || _thinkingNpcNames.Contains(shortAddr);
-                if (i < _roomNpcChipLabels.Count && _roomNpcChipLabels[i] != null)
-                {
-                    _roomNpcChipLabels[i].text = thinking ? $"{shortAddr}…" : shortAddr;
-                    _roomNpcChipLabels[i].color = thinking ? new Color(1f, 0.88f, 0.48f) : new Color(0.84f, 0.96f, 1f);
-                }
-                if (i < _roomNpcChipImages.Count && _roomNpcChipImages[i] != null)
-                {
-                    _roomNpcChipImages[i].color = thinking
-                        ? new Color(0.36f, 0.25f, 0.08f, 0.96f)
-                        : new Color(0.11f, 0.28f, 0.38f, 0.95f);
-                }
-            }
-            RefreshCommsBottomBarLayout();
-            RefreshModalOfferRow();
         }
 
         /// <summary>Draws a button for each offer that stands, and drops the first press of one that is over.</summary>
@@ -3997,12 +3707,12 @@ namespace TacSim.UI
             // The bar has room for one short line on each button, so the log has the reason and the figures whole.
             if (!offer.Gate.Interactable)
             {
-                ShowTradeNote($"{offer.Label}: {offer.Gate.Reason}");
+                ShowTradeNote($"{offer.Label}: {offer.Gate.Reason}", asks: true);
                 return;
             }
             if (offer.Twice && !_offerPress.Press(offer.Command, offer.Names, _ => RefreshChatOfferBarVisuals()))
             {
-                ShowTradeNote($"Press again to send: {offer.Names} ({offer.Command})");
+                ShowTradeNote($"Press again to send: {offer.Names} ({offer.Command})", asks: true);
                 return;
             }
             OnCommandSubmitted?.Invoke(offer.Command);
@@ -4088,18 +3798,11 @@ namespace TacSim.UI
 
         private void RefreshCommsBottomBarLayout()
         {
-            bool showNpc = _roomNpcAddressRow != null && _roomNpcAddressRow.activeSelf;
             bool showOffer = _chatOfferRow != null && _chatOfferRow.activeSelf;
-            if (_chatOfferRowRect != null)
-            {
-                float offerBottom = showNpc ? 82f : 62f;
-                _chatOfferRowRect.offsetMin = new Vector2(10f, offerBottom);
-                _chatOfferRowRect.offsetMax = new Vector2(-10f, offerBottom + 24f);
-            }
             if (_commsViewportRect != null)
             {
                 Vector2 offMin = _commsViewportRect.offsetMin;
-                float bottom = showOffer ? (showNpc ? 110f : 90f) : (showNpc ? 84f : 64f);
+                float bottom = showOffer ? 90f : 64f;
                 float rose = bottom - offMin.y;
                 offMin.y = bottom;
                 _commsViewportRect.offsetMin = offMin;
@@ -4133,11 +3836,13 @@ namespace TacSim.UI
             if (_hudRoot != null && Room != null)
             {
                 LayOutChat();
+                WindowStack.Follow();
                 Room.NoContacts = Overlays.ShownContactRows == 0;
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 Room.FitCard(DisplayOptions?.Card);
-                SyncBugReportChip();
                 SyncSailingUndockLabel();
+                PanelBar.Refresh();
+                NoteWhoHasTheKeys();
             }
             if (_pendingChatCaretToEndFrames > 0)
             {
@@ -4146,6 +3851,40 @@ namespace TacSim.UI
                     MoveChatCaretToEnd();
             }
         }
+
+        /// <summary>
+        /// Who had the keys when the last frame ended. Unity gives Enter and Esc to a field before `Update` runs here, and the field
+        /// has let go of the keys by then. So the Esc that leaves the log would also close the window beside it, and the Enter that
+        /// ends a line in a window would also put the cursor into the log.
+        /// </summary>
+        private bool _logHadKeys, _windowFieldHadKeys;
+
+        private bool LogHasKeys => _chatInput != null && _chatInput.isFocused || _commsSearchInput != null && _commsSearchInput.isFocused;
+
+        internal void NoteWhoHasTheKeys()
+        {
+            _logHadKeys = LogHasKeys;
+            _windowFieldHadKeys = !_logHadKeys && IsTextInputFocused;
+        }
+
+        /// <summary>Esc leaves the log first, then it closes a window, then it is for the world, and at last it opens the menu.</summary>
+        internal void HandleEscape()
+        {
+            if (LogHasKeys || _logHadKeys)
+            {
+                _logHadKeys = false;
+                _chatInput?.DeactivateInputField();
+                _commsSearchInput?.DeactivateInputField();
+                EventSystem.current?.SetSelectedGameObject(null);
+            }
+            else if (!TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
+            {
+                PanelBar?.Menu.SetOpen(true);
+            }
+        }
+
+        /// <summary>The options, the bug report and the studio stand over the log. All other windows stand beside it.</summary>
+        private bool IsLogCovered => DisplayOptions != null && DisplayOptions.IsOpen || BugReportModal != null && BugReportModal.IsOpen || (ResolveActiveContentStudio()?.IsStudioOpen ?? false);
 
         private void HandleChatInputValueChanged(string val)
         {
@@ -4169,8 +3908,8 @@ namespace TacSim.UI
 
         /// <summary>
         /// Activates the command/chat input box when the player presses `+`, `/`, `@`, or `Enter`
-        /// outside of an already-focused text box. Works even while the Trade terminal is open so
-        /// players can type `+market/buy ...` without clicking into the chat box.
+        /// outside of an already-focused text box. Works while a window is open too, since the log stands beside it, but not under
+        /// one that covers the log.
         /// </summary>
         public bool TryHandleChatActivationInput(string typedInput, bool plusKeyDown, bool slashKeyDown, bool atKeyDown, bool enterKeyDown)
         {
@@ -4180,9 +3919,10 @@ namespace TacSim.UI
                 return false;
             if (_hudRoot != null && !_hudRoot.activeSelf)
                 return false;
-            if (ResolveActiveMindTerminal()?.IsTerminalOpen ?? false)
-                return false;
             if (CommandPalette != null && CommandPalette.IsOpen)
+                return false;
+            // Nobody sees there what they type, and Enter would send it.
+            if (IsLogCovered)
                 return false;
 
             bool hasPlus = plusKeyDown || (!string.IsNullOrEmpty(typedInput) && typedInput.IndexOf('+') >= 0);
@@ -4206,7 +3946,7 @@ namespace TacSim.UI
                 return true;
             }
 
-            if (enterKeyDown && !IsModalOpen)
+            if (enterKeyDown && !_windowFieldHadKeys)
             {
                 PrefillChatInput(_chatInput.text);
                 return true;
@@ -4215,16 +3955,6 @@ namespace TacSim.UI
             return false;
         }
 
-        private void UpdateSocialMailBadge(int unread)
-        {
-            if (_socialTopBtnLabel != null)
-                _socialTopBtnLabel.text = unread > 0 ? $"MAIL({unread})" : "[O] SOC";
-            if (_socialTopBtnImage != null)
-                _socialTopBtnImage.color = unread > 0 ? new Color(0.72f, 0.46f, 0.14f, 1f) : Color.white;
-        }
-
-        public string QuestTopButtonLabelForTests => _logTopBtnLabel != null ? _logTopBtnLabel.text : string.Empty;
-        public Color QuestTopButtonColorForTests => _logTopBtnImage != null ? _logTopBtnImage.color : Color.clear;
         public bool IsRoomQuestBannerVisible => _roomQuestBannerBtn != null && _roomQuestBannerBtn.gameObject.activeSelf;
         public string RoomQuestBannerLabelForTests => _roomQuestBannerLabel != null ? _roomQuestBannerLabel.text : string.Empty;
         public string RoomQuestBannerPrefillForTests => _chatInput != null ? _chatInput.text : string.Empty;
@@ -4275,10 +4005,7 @@ namespace TacSim.UI
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = npcId;
                 _roomQuestBannerKey = questKey;
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = "[J] ?";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = new Color(0.16f, 0.56f, 0.36f, 1f);
+                PanelBar.ShowQuests("?", asks: true);
 
                 if (_roomQuestBannerBtn != null)
                 {
@@ -4302,10 +4029,7 @@ namespace TacSim.UI
                 _roomQuestBannerKey = recoverQuest?.Key ?? string.Empty;
                 int stepNo = TacSimQuestJournal.GuidedStepNumber(_roomQuestBannerKey);
                 string stepSuffix = TacSimQuestJournal.StepSuffix(stepNo);
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = stepNo > 0 ? $"[J] ! {TacSimQuestJournal.StepOf(stepNo)}" : "[J] !";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = new Color(0.76f, 0.28f, 0.22f, 1f);
+                PanelBar.ShowQuests("!", asks: true);
                 if (_roomQuestBannerBtn != null)
                 {
                     if (_roomQuestBannerLabel != null)
@@ -4320,10 +4044,7 @@ namespace TacSim.UI
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = npcId;
                 _roomQuestBannerKey = questKey;
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = "[J] !";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = new Color(0.76f, 0.52f, 0.12f, 1f);
+                PanelBar.ShowQuests("!", asks: true);
 
                 if (_roomQuestBannerBtn != null)
                 {
@@ -4345,10 +4066,7 @@ namespace TacSim.UI
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
                 _roomQuestBannerKey = string.Empty;
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = $"[J] ! {TacSimQuestJournal.StepOf(nextOffer.Step)}";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = new Color(0.66f, 0.46f, 0.12f, 1f);
+                PanelBar.ShowQuests("!", asks: true);
                 if (_roomQuestBannerBtn != null)
                 {
                     if (_roomQuestBannerLabel != null)
@@ -4365,10 +4083,7 @@ namespace TacSim.UI
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
                 _roomQuestBannerKey = string.Empty;
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = $"[J] ★ {TacSimQuestJournal.StepOf(TacSimQuestJournal.TourSteps)}";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = new Color(0.14f, 0.52f, 0.32f, 1f);
+                PanelBar.ShowQuests(string.Empty, asks: false);
                 if (_roomQuestBannerBtn != null)
                     _roomQuestBannerBtn.gameObject.SetActive(false);
             }
@@ -4377,12 +4092,7 @@ namespace TacSim.UI
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
                 _roomQuestBannerKey = string.Empty;
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = activeCount > 0 ? $"[J] Q({activeCount})" : "[J] LOG";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = activeCount > 0
-                        ? new Color(0.46f, 0.36f, 0.14f, 1f)
-                        : new Color(0.32f, 0.28f, 0.14f, 1f);
+                PanelBar.ShowQuests(activeCount > 0 ? activeCount.ToString() : string.Empty, asks: activeCount > 0);
                 if (_roomQuestBannerBtn != null)
                     _roomQuestBannerBtn.gameObject.SetActive(false);
             }
@@ -4444,103 +4154,23 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Closes ONLY the topmost active modal layer in deterministic priority order (`U-H30`):
-        /// MindTerminal &gt; Detail/Request Modal &gt; Trade Terminal &gt; Arena Lobby.
+        /// Closes ONLY what lies on top (`U-H30`): the menu, then the studio, then the window that was opened last
+        /// (<see cref="TacSimWindowStack"/>), and at last the replay.
         /// </summary>
         public bool TryCloseTopmostModal()
         {
+            if (PanelBar != null && PanelBar.Menu.IsOpen)
+            {
+                PanelBar.Menu.SetOpen(false);
+                return true;
+            }
             var studio = ResolveActiveContentStudio();
             if (studio != null && studio.IsStudioOpen)
             {
                 studio.SetStudioOpen(false);
                 return true;
             }
-            if (BugReportModal != null && BugReportModal.IsOpen)
-            {
-                BugReportModal.SetOpen(false);
-                return true;
-            }
-            if (DisplayOptions != null && DisplayOptions.IsOpen)
-            {
-                DisplayOptions.SetOpen(false);
-                return true;
-            }
-            if (CommandPalette != null && CommandPalette.IsOpen)
-            {
-                CommandPalette.SetOpen(false);
-                return true;
-            }
-            if (KeybindHelp != null && KeybindHelp.IsOpen)
-            {
-                KeybindHelp.SetOpen(false);
-                return true;
-            }
-            if (SocialModal != null && SocialModal.IsOpen)
-            {
-                SocialModal.SetOpen(false);
-                return true;
-            }
-            if (QuestJournal != null && QuestJournal.IsQuestDialogOpen)
-            {
-                QuestJournal.CloseQuestDialog();
-                return true;
-            }
-            if (QuestJournal != null && QuestJournal.IsOpen)
-            {
-                QuestJournal.SetOpen(false);
-                return true;
-            }
-            if (SceneIntelModal != null && SceneIntelModal.IsOpen)
-            {
-                SceneIntelModal.SetOpen(false);
-                return true;
-            }
-            if (SolarMap != null && SolarMap.IsOpen)
-            {
-                SolarMap.SetOpen(false);
-                return true;
-            }
-            if (GroundChart != null && GroundChart.IsOpen)
-            {
-                GroundChart.SetOpen(false);
-                return true;
-            }
-            if (CharacterSheet != null && CharacterSheet.IsOpen)
-            {
-                CharacterSheet.SetOpen(false);
-                return true;
-            }
-            if (InventoryModal != null && InventoryModal.IsOpen)
-            {
-                InventoryModal.SetOpen(false);
-                return true;
-            }
-            if (OpsDirectory != null && OpsDirectory.IsOpen)
-            {
-                OpsDirectory.SetOpen(false);
-                return true;
-            }
-            var term = ResolveActiveMindTerminal();
-            if (term != null && term.IsTerminalOpen)
-            {
-                term.SetTerminalOpen(false);
-                return true;
-            }
-            if (_modalPanel != null && _modalPanel.activeSelf)
-            {
-                CloseDetailModal(cancelServerRequest: true);
-                return true;
-            }
-            if (_tradePanel != null && _tradePanel.activeSelf)
-            {
-                CloseTradeTerminal();
-                return true;
-            }
-            if (Overlays != null && Overlays.IsLobbyModalOpen)
-            {
-                Overlays.ShowArenaLobbyModal(false);
-                return true;
-            }
+            if (WindowStack != null && WindowStack.CloseTop()) return true;
             if (ReplayHud != null && ReplayHud.IsVisible)
             {
                 OnCloseReplayRequested?.Invoke();
@@ -4717,15 +4347,7 @@ namespace TacSim.UI
 
             if (Input.GetKeyDown(KeyCode.Escape))
             {
-                if (_chatInput != null && _chatInput.isFocused)
-                {
-                    _chatInput.DeactivateInputField();
-                    EventSystem.current?.SetSelectedGameObject(null);
-                }
-                else if (!TryCloseTopmostModal())
-                {
-                    OnEscapePressedWithNoModal?.Invoke();
-                }
+                HandleEscape();
             }
 
             if ((Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) &&
@@ -4733,7 +4355,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf))
             {
                 if (CommandPalette != null && CommandPalette.IsOpen)
-                    CommandPalette.SetOpen(false);
+                    WindowStack?.Press("CommandPaletteModal", CommandPalette.ToggleOpen);
                 else if (!IsTextInputFocused)
                     CommandPalette?.SetOpen(true);
             }
@@ -4745,7 +4367,7 @@ namespace TacSim.UI
                 (!IsTextInputFocused || (KeybindHelp != null && KeybindHelp.IsOpen && !KeybindHelp.IsAnyInputFocused));
             if (togglesKeys)
             {
-                KeybindHelp?.ToggleOpen();
+                WindowStack?.Press("KeybindsAndMacrosModal", KeybindHelp.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.F9) && !IsTextInputFocused &&
@@ -4762,7 +4384,7 @@ namespace TacSim.UI
             if (Input.GetKeyDown(KeyCode.F12) && !IsTextInputFocused &&
                 (_loginPanel == null || !_loginPanel.activeSelf))
             {
-                OnBugReportRequested?.Invoke();
+                AskForBugReport();
             }
 
             if (Input.GetKeyDown(KeyCode.M) && !IsTextInputFocused &&
@@ -4770,7 +4392,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((SolarMap != null && SolarMap.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.M)))
             {
-                SolarMap?.SetOpen(!(SolarMap != null && SolarMap.IsOpen));
+                WindowStack?.Press("SolarSystemMapOverlay", () => SolarMap.SetOpen(!SolarMap.IsOpen));
             }
 
             if (Input.GetKeyDown(KeyCode.G) && !IsTextInputFocused && !IsDockingHudVisible &&
@@ -4779,7 +4401,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((GroundChart != null && GroundChart.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.G)))
             {
-                GroundChart?.ToggleOpen();
+                WindowStack?.Press("PlanetaryGroundChartModal", GroundChart.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.C) && !IsTextInputFocused &&
@@ -4788,7 +4410,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((CharacterSheet != null && CharacterSheet.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.C)))
             {
-                CharacterSheet?.ToggleOpen();
+                WindowStack?.Press("CharacterShipSheetModal", CharacterSheet.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.I) && !IsTextInputFocused &&
@@ -4797,7 +4419,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((InventoryModal != null && InventoryModal.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.I)))
             {
-                InventoryModal?.ToggleOpen();
+                WindowStack?.Press("InventoryManifestModal", InventoryModal.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.N) && !IsTextInputFocused &&
@@ -4806,7 +4428,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((OpsDirectory != null && OpsDirectory.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.N)))
             {
-                OpsDirectory?.ToggleOpen();
+                WindowStack?.Press("OpsDirectoryModal", OpsDirectory.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.O) && !IsTextInputFocused &&
@@ -4815,7 +4437,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((SocialModal != null && SocialModal.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.O)))
             {
-                SocialModal?.ToggleOpen();
+                WindowStack?.Press("SocialMailCommsModal", SocialModal.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.J) && !IsTextInputFocused &&
@@ -4824,7 +4446,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((QuestJournal != null && QuestJournal.HasAnyModalOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.J)))
             {
-                QuestJournal?.ToggleOpen();
+                WindowStack?.Press("QuestAndOpsJournalModal", QuestJournal.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.L) && !IsTextInputFocused &&
@@ -4833,28 +4455,14 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((SceneIntelModal != null && SceneIntelModal.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.L)))
             {
-                SceneIntelModal?.ToggleOpen();
+                WindowStack?.Press("SceneAndSignalIntelModal", SceneIntelModal.ToggleOpen);
             }
 
-            // Quick command/chat focus hotkeys (`+`, `/`, `@`, and `Enter` when no modal is open).
-            bool shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-            bool ctrlOrAltHeld = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
-                                 Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
-            bool plusPressed = !ctrlOrAltHeld && (
-                Input.GetKeyDown(KeyCode.Plus) ||
-                Input.GetKeyDown(KeyCode.KeypadPlus) ||
-                (shiftHeld && Input.GetKeyDown(KeyCode.Equals)));
-            bool slashPressed = !ctrlOrAltHeld && !shiftHeld && Input.GetKeyDown(KeyCode.Slash);
-            bool atPressed = !ctrlOrAltHeld && (
-                Input.GetKeyDown(KeyCode.At) ||
-                (shiftHeld && Input.GetKeyDown(KeyCode.Alpha2)));
+            // Quick command/chat focus hotkeys (`+`, `/`, `@`, and `Enter`).
+            bool ctrlOrAltHeld = TacSimTypedLine.CtrlOrAltHeld;
             bool enterPressed = !ctrlOrAltHeld && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter));
-            bool activatedChatThisFrame = TryHandleChatActivationInput(
-                ctrlOrAltHeld ? string.Empty : Input.inputString,
-                plusPressed,
-                slashPressed,
-                atPressed,
-                enterPressed);
+            string begins = ctrlOrAltHeld ? string.Empty : TacSimTypedLine.BeginsWith(Input.inputString, Input.GetKeyDown, TacSimTypedLine.ShiftHeld);
+            bool activatedChatThisFrame = TryHandleChatActivationInput(begins, false, false, false, enterPressed);
 
             // Up/Down command history recall inside the chat input bar
             if (!activatedChatThisFrame && _chatInput != null && _chatInput.isFocused && _commandHistory.Count > 0)
@@ -4872,7 +4480,8 @@ namespace TacSim.UI
             }
 
             // WoW/EQ 1-9 numbered Action Hotbar, F5-F8 Custom Macros & Tab target cycling when no modal, docking collar, or text box is active
-            bool gameplayHotkeysReady = !IsTextInputFocused &&
+            // The field of the log has the keys only at the end of the frame, and `@` is on the key of the second slot.
+            bool gameplayHotkeysReady = !activatedChatThisFrame && !IsTextInputFocused &&
                 !IsDockingHudVisible &&
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 (_modalPanel == null || !_modalPanel.activeSelf) &&
@@ -4932,7 +4541,7 @@ namespace TacSim.UI
                 {
                     KeybindHelp?.TriggerMacroSlot(2);
                 }
-                else if (Input.GetKeyDown(KeyCode.F8) && !shiftHeld)
+                else if (Input.GetKeyDown(KeyCode.F8) && !TacSimTypedLine.ShiftHeld)
                 {
                     KeybindHelp?.TriggerMacroSlot(3);
                 }
@@ -5041,6 +4650,9 @@ namespace TacSim.UI
             RecordCommandHistory(line);
             _chatInput.text = string.Empty;
             SetComposingState(false);
+            // A command and its answer stand in the tab System, and elsewhere the player would see neither.
+            if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != ChatLogTab.System && !TacSimTypedLine.IsSpeech(line, SocialModal?.ChannelWords))
+                ShowWholeLog();
             // What the player typed is no press of a button.
             TacSimSecondPress.LetGo(line);
             SendsTypedLine = true;
@@ -5086,47 +4698,26 @@ namespace TacSim.UI
             return recalled;
         }
 
-        public static ChatLogTab ClassifyLogCategory(string richLine)
-        {
-            if (string.IsNullOrEmpty(richLine)) return ChatLogTab.System;
-            if (richLine.IndexOf("[TAC]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf(MushProtocol.ArenaNoticeMark, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[ARENA]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[COMBAT]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[HELM]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[MINING]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[SURFACE]", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return ChatLogTab.Combat;
-            }
-            if (richLine.IndexOf("[NET]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[PACK SYNC]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[AUDIO]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[SYS]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[QUOTE", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[PRICE", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return ChatLogTab.System;
-            }
-            if (richLine.IndexOf("[COMMS]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[CH:", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[PUBLIC]", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                richLine.IndexOf("[OOC]", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return ChatLogTab.Comms;
-            }
-            return ChatLogTab.Local;
-        }
-
         public void SelectChatLogTab(ChatLogTab tab)
         {
             ActiveChatTab = tab;
-            int idx = (int)tab;
-            if (idx >= 0 && idx < _chatTabUnread.Length)
-                _chatTabUnread[idx] = false;
+            // All shows what waits in the others too.
+            for (int i = 0; i < _chatTabUnread.Length; i++)
+                if (tab == ChatLogTab.All || i == (int)tab) _chatTabUnread[i] = false;
             RefreshChatTabHighlights();
             RebuildVisibleCommsLog();
         }
+
+        /// <summary>The tab with all lines, and no search that hides one of them.</summary>
+        private void ShowWholeLog()
+        {
+            if (IsCommsSearchOpen) ToggleCommsSearch();
+            else if (CommsSearchQuery.Length > 0) SetCommsSearchQuery(string.Empty);
+            if (ActiveChatTab != ChatLogTab.All) SelectChatLogTab(ChatLogTab.All);
+        }
+
+        /// <summary>Whether something came into the tab since the player saw it last.</summary>
+        internal bool HasUnread(ChatLogTab tab) => _chatTabUnread[(int)tab];
 
         public void ToggleCommsExpanded()
         {
@@ -5155,10 +4746,8 @@ namespace TacSim.UI
             {
                 if (_chatTabImages[i] == null) continue;
                 bool active = i == (int)ActiveChatTab;
-                bool unread = !active && i < _chatTabUnread.Length && _chatTabUnread[i];
-                _chatTabImages[i].color = active
-                    ? new Color(0.20f, 0.56f, 0.74f, 1f)
-                    : (unread ? new Color(0.56f, 0.38f, 0.14f, 0.96f) : new Color(0.09f, 0.16f, 0.24f, 0.92f));
+                _chatTabImages[i].color = active ? new Color(0.20f, 0.56f, 0.74f, 1f) : new Color(0.09f, 0.16f, 0.24f, 0.92f);
+                _chatTabDots[i].enabled = !active && i < _chatTabUnread.Length && _chatTabUnread[i];
             }
         }
 
@@ -5183,14 +4772,6 @@ namespace TacSim.UI
                 sb.Append(c);
             }
             return sb.ToString();
-        }
-
-        private static string FormatTimestampPrefix(long? unixMs = null)
-        {
-            DateTime dt = unixMs.HasValue && unixMs.Value > 0
-                ? DateTimeOffset.FromUnixTimeMilliseconds(unixMs.Value).ToLocalTime().DateTime
-                : Time.Now;
-            return $"<color=#5C7B96>[{dt:HH:mm}]</color> ";
         }
 
         public void ToggleCommsSearch()
@@ -5252,7 +4833,7 @@ namespace TacSim.UI
 
             _hasMoreNarrativeBacklog = backlog.Bool("more", false);
             var linesArr = backlog["lines"].AsArray();
-            var prepended = new List<(ChatLogTab tab, string line)>();
+            var prepended = new List<TacSimLogLine>();
 
             if (linesArr != null)
             {
@@ -5272,24 +4853,17 @@ namespace TacSim.UI
 
                     string kind = item.Str("kind", "emit");
                     var actorNode = item["actor"];
-                    string speaker = actorNode != null && actorNode.IsObject
-                        ? MushProtocol.EscapeUnityRichText(actorNode.Str("name", string.Empty))
-                        : string.Empty;
+                    string speaker = actorNode != null && actorNode.IsObject ? actorNode.Str("name", string.Empty) : string.Empty;
                     string rich = MushProtocol.RenderRichTextToUnityMarkup(item["text"]);
                     if (string.IsNullOrEmpty(rich))
                         rich = MushProtocol.EscapeUnityRichText(MushProtocol.FlattenRichText(item["text"]));
                     if (string.IsNullOrEmpty(rich)) continue;
 
-                    string formatted = MushProtocol.NarrativeLine(kind, speaker, rich);
-
-                    long ts = item.Long("ts", 0);
-                    string tsPrefix = ShowCommsTimestamps && ts > 0 ? FormatTimestampPrefix(ts) : string.Empty;
-                    string tinted = $"{tsPrefix}<color=#9AB4CA>{formatted}</color>";
-                    prepended.Add((ClassifyLogCategory(tinted), tinted));
+                    prepended.Add(TacSimLogLine.Narrative(kind, speaker, MushProtocol.FlattenRichText(item["text"]), rich, item.Long("ts", -1)).Older());
                 }
             }
 
-            if (prepended.Count > 0) CommsLog.Prepend(prepended);
+            if (prepended.Count > 0) CommsLog.Prepend(prepended, ShowCommsTimestamps);
             RefreshCommsToolbarVisuals();
             RefreshCommsSearchCount();
         }
@@ -5340,8 +4914,6 @@ namespace TacSim.UI
         {
             if (_quickActionsContainer == null || slotIndex < 0 || slotIndex >= _quickActionsContainer.childCount)
                 return Color.clear;
-            var btn = _quickActionsContainer.GetChild(slotIndex).GetComponent<Button>();
-            if (btn != null) return btn.colors.normalColor;
             var img = _quickActionsContainer.GetChild(slotIndex).GetComponent<Image>();
             return img != null ? img.color : Color.clear;
         }
@@ -5357,6 +4929,8 @@ namespace TacSim.UI
                 _charSelectGroup.SetActive(false);
             }
             if (_hudRoot != null) _hudRoot.SetActive(!visible);
+            // It lies over the sign-in, on the buttons there. A clean view that was saved gets it when the player comes in.
+            if (_cinematicRestoreChip != null) _cinematicRestoreChip.SetActive(_isCinematicHudActive && !visible);
             if (statusMessage != null && _loginStatusText != null)
                 _loginStatusText.text = statusMessage;
         }
@@ -5368,30 +4942,7 @@ namespace TacSim.UI
 
         public void SetConnectionBadge(MushWsConnectionState state)
         {
-            if (_netBadgeText == null) return;
-            switch (state)
-            {
-                case MushWsConnectionState.Online:
-                    _netBadgeText.text = "[ONLINE]";
-                    _netBadgeText.color = new Color(0.36f, 0.96f, 0.68f);
-                    break;
-                case MushWsConnectionState.Connecting:
-                    _netBadgeText.text = "[CONNECTING…]";
-                    _netBadgeText.color = new Color(0.55f, 0.85f, 1.0f);
-                    break;
-                case MushWsConnectionState.Reconnecting:
-                    _netBadgeText.text = "[RECONNECTING…]";
-                    _netBadgeText.color = new Color(1.0f, 0.78f, 0.35f);
-                    break;
-                case MushWsConnectionState.SessionEnded:
-                    _netBadgeText.text = "[SESSION ENDED]";
-                    _netBadgeText.color = new Color(1.0f, 0.45f, 0.42f);
-                    break;
-                default:
-                    _netBadgeText.text = "[DISCONNECTED]";
-                    _netBadgeText.color = new Color(0.62f, 0.72f, 0.82f);
-                    break;
-            }
+            PanelBar?.ShowConnection(state);
         }
 
         private string _lastTopBarClockAndHullLabel = string.Empty;
@@ -5412,10 +4963,7 @@ namespace TacSim.UI
             // The feed can name the ship after the room was drawn.
             if (trade != null && trade.ShipHullName.Length > 0 && !_lastTopBarClockAndHullLabel.Contains(trade.ShipHullName))
                 suffix = $" | {trade.ShipHullName}{suffix}";
-            if (trade != null && !string.IsNullOrEmpty(trade.ShipHullId) && !trade.IsAwayOrCleared)
-            {
-                suffix += $" | Fuel {trade.TankTonnes}/{trade.TankLimitTonnes}t · Stores {trade.StoresCrewDays}d · Hold {trade.HoldMassTonnes}/{trade.HoldMassLimitTonnes}t";
-            }
+            PanelBar.ShowShip(trade);
             _shipAndClockText.text = (_lastTopBarClockAndHullLabel + suffix).TrimStart(' ', '|');
         }
 
@@ -5476,20 +5024,20 @@ namespace TacSim.UI
             }
         }
 
-        public string ChatLogSnapshot => string.Join("\n", CommsLog.Lines.Select(one => one.line));
+        public string ChatLogSnapshot => string.Join("\n", CommsLog.Lines.Select(one => one.shown));
 
-        public void AppendLogLine(string richLine)
+        /// <summary>A word of the client on itself. What the server sends and what happens in a fight has a type of its own.</summary>
+        public void AppendLogLine(string richLine) => AppendLogLine(TacSimLogLine.Note(null, richLine));
+
+        public void AppendLogLine(in TacSimLogLine line)
         {
-            if (string.IsNullOrWhiteSpace(richLine)) return;
-            ChatLogTab cat = ClassifyLogCategory(richLine);
-            string displayLine = ShowCommsTimestamps ? FormatTimestampPrefix() + richLine : richLine;
-            CommsLog.Append(cat, displayLine);
+            if (string.IsNullOrWhiteSpace(line.Markup)) return;
+            CommsLog.Append(line, ShowCommsTimestamps);
 
-            if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != cat)
+            // What the player sent is no news to them.
+            if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != line.Tab && line.Source != LogSource.Command)
             {
-                int ci = (int)cat;
-                if (ci >= 0 && ci < _chatTabUnread.Length)
-                    _chatTabUnread[ci] = true;
+                _chatTabUnread[(int)line.Tab] = true;
                 RefreshChatTabHighlights();
             }
 
@@ -8224,7 +7772,7 @@ namespace TacSim.UI
             string go = quote + " go";
             bool second = _detailTwice.Press(go);
             OnCommandSubmitted?.Invoke(second ? go : quote);
-            if (!second) ShowTradeNote($"Press again to send: {go}");
+            if (!second) ShowTradeNote($"Press again to send: {go}", asks: true);
         }
 
         /// <summary>
@@ -8235,7 +7783,7 @@ namespace TacSim.UI
         {
             _detailTwice ??= new TacSimSecondPress(() => _modalPanel != null && _modalPanel.activeSelf);
             if (IsTradeOut(sends)) ShowTradeNote("A trade is on its way already. Try again in a moment.");
-            else if (!_detailTwice.Press(sends, says)) ShowTradeNote(says);
+            else if (!_detailTwice.Press(sends, says)) ShowTradeNote(says, asks: true);
             else
             {
                 trade();
@@ -8243,15 +7791,23 @@ namespace TacSim.UI
             }
         }
 
-        /// <param name="asks">It is the question before a second press. It stands in the strip also over the trade window then, and larger.</param>
+        /// <param name="asks">
+        /// It is the question before a second press, which waits for seconds only, or why a button beside the log is shut. The log
+        /// shows its end then, on the tab with all lines and without a search.
+        /// </param>
         public void ShowTradeNote(string text, bool asks = false)
         {
-            string rich = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
-            AppendLogLine(rich);
+            string plain = MushProtocol.EscapeUnityRichText(text);
+            string rich = $"<color=#FFCC66>{plain}</color>";
+            AppendLogLine(asks ? $"<b>{plain}</b>" : plain);
+            if (asks)
+            {
+                ShowWholeLog();
+                CommsLog.ToEnd();
+            }
             AppendModalResponseLine(rich);
             // No echo comes before a note of the client, and below a long answer nobody would see it.
             ShowInAnswerStrip(asks ? $"<size=16>{rich}</size>" : rich, begins: true);
-            if (asks) Room.AsksUntil = Time.unscaledTime + TacSimSecondPress.WindowSeconds;
         }
 
         public bool TriggerExchangeRouteTopUpFuel() =>
@@ -8923,13 +8479,7 @@ namespace TacSim.UI
 
         private static void ApplyButtonNormalColor(Button btn, Color bg)
         {
-            if (btn == null) return;
-            var colors = btn.colors;
-            colors.normalColor = bg;
-            colors.highlightedColor = new Color(Mathf.Clamp01(bg.r * 1.38f + 0.06f), Mathf.Clamp01(bg.g * 1.38f + 0.06f), Mathf.Clamp01(bg.b * 1.38f + 0.06f), 1f);
-            colors.pressedColor = new Color(Mathf.Clamp01(bg.r * 0.65f), Mathf.Clamp01(bg.g * 0.65f), Mathf.Clamp01(bg.b * 0.65f), 1f);
-            colors.selectedColor = new Color(Mathf.Clamp01(bg.r * 1.25f + 0.04f), Mathf.Clamp01(bg.g * 1.25f + 0.04f), Mathf.Clamp01(bg.b * 1.25f + 0.04f), 1f);
-            btn.colors = colors;
+            if (btn != null && btn.targetGraphic != null) btn.targetGraphic.color = bg;
         }
 
         /// <summary>Behind the rows of the whole port, a line with a button for each shop with bids that are not listed there. Returns the height they take.</summary>
@@ -11550,15 +11100,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _uiFont;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _uiFont, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

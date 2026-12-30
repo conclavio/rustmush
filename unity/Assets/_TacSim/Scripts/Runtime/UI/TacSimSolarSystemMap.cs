@@ -198,7 +198,7 @@ namespace TacSim.UI
 
         public void BuildModal(Transform canvasRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             if (_overlay != null)
             {
                 if (Application.isPlaying) Destroy(_overlay);
@@ -214,7 +214,7 @@ namespace TacSim.UI
                 Vector2.one,
                 Vector2.zero,
                 Vector2.zero,
-                new Color(0.01f, 0.02f, 0.05f, 0.86f));
+                Color.clear); // It dims nothing: the log beside the chart is read and written in while it is open.
 
             var card = CreatePanel(
                 _overlay.transform,
@@ -1049,7 +1049,7 @@ namespace TacSim.UI
                     ? new Color(0.48f, 0.36f, 0.12f)
                     : (b.Here
                         ? new Color(0.42f, 0.34f, 0.12f)
-                        : (isSel ? new Color(0.18f, 0.44f, 0.58f) : new Color(0.10f, 0.17f, 0.25f)));
+                        : (isSel ? new Color(0.22f, 0.56f, 0.72f) : new Color(0.10f, 0.17f, 0.25f)));
                 string prefix = isQuest ? "[QUEST] " : string.Empty;
                 var btn = CreateButton(_routeListRoot, $"{prefix}{b.Label}  —  {b.RadiusAu:0.00} AU  [{tag}]", col, () => SelectBody(bId));
                 var le = btn.gameObject.AddComponent<LayoutElement>();
@@ -1937,15 +1937,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

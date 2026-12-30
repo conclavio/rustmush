@@ -80,10 +80,10 @@ namespace TacSim.UI
             hdrRt.anchorMax = new Vector2(1f, 1f);
             hdrRt.offsetMin = new Vector2(0f, -26f);
             hdrRt.offsetMax = Vector2.zero;
-            _headerText = hdrGo.AddComponent<Text>();
+            _headerText = hdrGo.AddComponent<TacSimText>();
             _headerText.font = _font;
             _headerText.fontSize = 13;
-            _headerText.fontStyle = FontStyle.Bold;
+            TacSimFonts.Dress(_headerText, FontStyle.Bold);
             _headerText.color = new Color(0.88f, 0.94f, 1f);
             _headerText.alignment = TextAnchor.MiddleLeft;
             _headerText.text = "Unit Look & Paper-Doll Studio";
@@ -150,9 +150,10 @@ namespace TacSim.UI
             stRt.anchorMax = Vector2.one;
             stRt.offsetMin = new Vector2(8f, 6f);
             stRt.offsetMax = new Vector2(-8f, -6f);
-            _summaryText = sumTextGo.AddComponent<Text>();
+            _summaryText = sumTextGo.AddComponent<TacSimText>();
             _summaryText.font = _font;
             _summaryText.fontSize = 11;
+            TacSimFonts.Dress(_summaryText, FontStyle.Normal);
             _summaryText.color = new Color(0.78f, 0.88f, 0.96f);
             _summaryText.alignment = TextAnchor.UpperLeft;
 
@@ -844,10 +845,10 @@ namespace TacSim.UI
                         lrt.anchorMax = Vector2.one;
                         lrt.offsetMin = Vector2.zero;
                         lrt.offsetMax = Vector2.zero;
-                        var txt = lblGo.AddComponent<Text>();
+                        var txt = lblGo.AddComponent<TacSimText>();
                         txt.font = _font;
                         txt.fontSize = 10;
-                        txt.fontStyle = FontStyle.Bold;
+                        TacSimFonts.Dress(txt, FontStyle.Bold);
                         txt.color = Color.black;
                         txt.alignment = TextAnchor.MiddleCenter;
                         txt.text = c.ToString();
@@ -949,10 +950,10 @@ namespace TacSim.UI
             trt.anchorMax = Vector2.one;
             trt.offsetMin = Vector2.zero;
             trt.offsetMax = Vector2.zero;
-            var txt = tgo.AddComponent<Text>();
+            var txt = tgo.AddComponent<TacSimText>();
             txt.font = _font;
             txt.fontSize = 11;
-            txt.fontStyle = FontStyle.Bold;
+            TacSimFonts.Dress(txt, FontStyle.Bold);
             txt.color = Color.white;
             txt.alignment = TextAnchor.MiddleCenter;
             txt.text = label;

@@ -421,14 +421,14 @@ namespace TacSim.Core
             SpaceStage.OnSpaceAlert += msg =>
             {
                 if (Hud != null)
-                    Hud.AppendLogLine($"<color=#FFAA44>[HELM]</color> {MushProtocol.EscapeUnityRichText(msg)}");
+                    Hud.AppendLogLine(TacSimLogLine.AtTheControls("Helm", MushProtocol.EscapeUnityRichText(msg)));
             };
             SpaceStage.OnOrderRefused += why =>
             {
                 Audio?.PlayUiClick();
                 string line = MushProtocol.EscapeUnityRichText(why);
                 Hud?.FloatingCallouts?.ShowCallout(line, new Color(1f, 0.72f, 0.24f, 1f), 2.4f);
-                Hud?.AppendLogLine($"<color=#FFAA44>[HELM]</color> {line}");
+                Hud?.AppendLogLine(TacSimLogLine.AtTheControls("Helm", line));
             };
             SpaceStage.OnSpaceCriticalAlarm += _ =>
             {
@@ -446,14 +446,14 @@ namespace TacSim.Core
                     SpaceStage.NotifyApproachOrdered(safeToken);
                     RefreshOrbitalReadout();
                     if (Hud != null)
-                        Hud.AppendLogLine($"<color=#66FFCC>[MINING]</color> Ordering approach toward Asteroid Pocket <b>{safeId}</b> — click <b>MATCH VEL</b> (`+helm/match {safeId}`) once inside 2,000 m & ‹ 5 m/s.");
+                        Hud.AppendLogLine(TacSimLogLine.AtTheControls("Mining", $"Ordering approach toward Asteroid Pocket <b>{safeId}</b>. Click <b>MATCH VEL</b> (`+helm/match {safeId}`) once inside 2,000 m and below 5 m/s."));
                     if (_ws != null && _ws.IsConnected)
                         _ws.SendLine($"+helm/approach {safeToken}");
                 }
                 else
                 {
                     if (Hud != null)
-                        Hud.AppendLogLine($"<color=#FFBB55>[TAC]</color> Requesting target lock on <b>{safeId}</b>...");
+                        Hud.AppendLogLine(TacSimLogLine.AtTheControls(null, $"Requesting target lock on <b>{safeId}</b>..."));
                     if (_ws != null && _ws.IsConnected)
                         _ws.SendLine($"+tac/lock {safeToken}");
                 }
@@ -482,7 +482,7 @@ namespace TacSim.Core
             };
             ArenaStage.OnFireHeldBack += line =>
             {
-                Hud?.AppendLogLine(MushProtocol.EscapeUnityRichText(line));
+                Hud?.AppendLogLine(TacSimLogLine.AtTheControls(null, MushProtocol.EscapeUnityRichText(line)));
                 Hud?.FloatingCallouts?.ShowCallout(line, new Color(1f, 0.78f, 0.32f, 1f), 2.4f);
             };
             ArenaStage.OnWeaponShotFired += isLaser =>
@@ -533,7 +533,8 @@ namespace TacSim.Core
                 }
             };
             ArenaStage.OnReplayClosed += HandleReplayOrObserverClosed;
-            ArenaStage.OnArenaCombatLog += ln => { if (Hud != null) Hud.AppendLogLine(ln); };
+            ArenaStage.OnArenaCombatLog += ln => { if (Hud != null) Hud.AppendLogLine(TacSimLogLine.AtTheControls(null, ln)); };
+            ArenaStage.OnNoticesRead += notices => Hud?.CommsLog?.TakeSides(notices.Select(one => (one.Text, TacSimLogLine.SideOf(one.Kind))));
             ArenaStage.OnNewDetachmentOrderReceived += ord =>
             {
                 if (ord == null) return;
@@ -547,10 +548,16 @@ namespace TacSim.Core
             Hud.OnEscapePressedWithNoModal += () =>
             {
                 if (_footWalk.Active)
+                {
                     StopFootWalk();
-                else if (ActiveStage == TacSimActiveStage.StationWalk || ActiveStage == TacSimActiveStage.ShipInteriorWalk)
-                    Player?.ClearSelectedTarget();
+                    return true;
+                }
+                bool onFoot = ActiveStage == TacSimActiveStage.StationWalk || ActiveStage == TacSimActiveStage.ShipInteriorWalk;
+                if (!onFoot || Player == null || Player.SelectedTarget == null) return false;
+                Player.ClearSelectedTarget();
+                return true;
             };
+            Hud.OnLeaveRequested += LeaveGame;
             if (Hud.ReplayHud != null)
             {
                 Hud.ReplayHud.OnCloseRequested += CloseActiveReplayOrObserver;
@@ -744,7 +751,7 @@ namespace TacSim.Core
                         _activeAvatarProfile.SwitchArchetype(preset);
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Showing <b>{TacSimAvatarProfile.GetArchetypeLabel(preset)}</b>. SAVE keeps it.");
+                    Hud.AppendLogLine(TacSimLogLine.Note("Avatar", $"Showing <b>{TacSimAvatarProfile.GetArchetypeLabel(preset)}</b>. SAVE keeps it."));
                 };
                 Hud.CharacterSheet.OnAvatarProfilePreviewed += profile =>
                 {
@@ -770,7 +777,7 @@ namespace TacSim.Core
                         return;
                     }
                     Hud.CharacterSheet.AdoptServerAvatar(_activeAvatarProfile, string.Empty);
-                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved the look on this computer. Connect and press SAVE to show it to others.");
+                    Hud.AppendLogLine(TacSimLogLine.Note("Avatar", "Saved the look on this computer. Connect and press SAVE to show it to others."));
                 };
                 Hud.CharacterSheet.OnAvatarProfileResetRequested += () =>
                 {
@@ -939,7 +946,7 @@ namespace TacSim.Core
                 Wayfinder.OnArrivedAtDestination += destName =>
                 {
                     if (Audio != null) Audio.PlayUiClick();
-                    Hud?.AppendLogLine($"<color=#66FFAA>[WAYFINDER]</color> Arrived at <b>{MushProtocol.EscapeUnityRichText(destName)}</b>.");
+                    Hud?.AppendLogLine(TacSimLogLine.OnTheWay($"Arrived at <b>{MushProtocol.EscapeUnityRichText(destName)}</b>."));
                     Hud?.FloatingCallouts?.ShowCallout($"ARRIVED: {destName.ToUpperInvariant()}", new Color(0.35f, 1f, 0.68f, 1f));
                     Hud?.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
                 };
@@ -1020,6 +1027,8 @@ namespace TacSim.Core
                         case "ui:journal": Hud.QuestJournal?.SetOpen(true); break;
                         case "ui:scene_intel": Hud.SceneIntelModal?.SetOpen(true); break;
                         case "ui:keybinds": Hud.KeybindHelp?.SetOpen(true); break;
+                        case "ui:menu": Hud.PanelBar?.Menu.SetOpen(true); break;
+                        case "ui:minds": Hud.OpenMinds(); break;
                         case "ui:options": Hud.DisplayOptions?.SetOpen(true); break;
                         case "ui:toggle_cinematic_hud": Hud.DisplayOptions?.ToggleCinematicHudMode(); break;
                         case "ui:cycle_cam": HandleCycleOrbitalCamera(); break;
@@ -1131,7 +1140,7 @@ namespace TacSim.Core
             _contentSync.OnSyncLog += msg =>
             {
                 if (Hud != null)
-                    Hud.AppendLogLine($"<color=#77CCFF>[PACK SYNC]</color> {MushProtocol.EscapeUnityRichText(msg)}");
+                    Hud.AppendLogLine(TacSimLogLine.Note("Content", MushProtocol.EscapeUnityRichText(msg)));
             };
             _contentSync.OnPacksUpdated += _ => RefreshLoadedContentAfterSync();
 
@@ -1172,7 +1181,7 @@ namespace TacSim.Core
             _ws.OnNarrativeReceived += HandleServerNarrative;
             _ws.OnChannelReceived += HandleServerChannel;
             _ws.OnComposingReceived += HandleServerComposing;
-            _ws.OnSystemLineWithMarkupReceived += HandleServerSystemLine;
+            _ws.OnSystemLineWithMarkupReceived += HandleServerLine;
             _ws.OnPanelUpdated += HandleServerPanelUpdated;
             _ws.PortFeeds.OnViewsChanged += HandlePortFeedViews;
             _ws.Offers.OnChanged += () => Hud?.ShowOffers(_ws.Offers);
@@ -1181,7 +1190,7 @@ namespace TacSim.Core
             _ws.OnConnectionStatusChanged += status =>
             {
                 if (Hud != null)
-                    Hud.AppendLogLine($"<color=#88CCFF>[NET]</color> {MushProtocol.EscapeUnityRichText(MushAuthClient.RedactSensitiveTokens(status))}");
+                    Hud.AppendLogLine(TacSimLogLine.Note("Connection", MushProtocol.EscapeUnityRichText(MushAuthClient.RedactSensitiveTokens(status))));
             };
             _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
             _ws.OnLineSent += line =>
@@ -1195,7 +1204,7 @@ namespace TacSim.Core
             {
                 StopBatchQueues(reason ?? "Command rejected.");
                 if (Hud != null && !string.IsNullOrEmpty(reason))
-                    Hud.AppendLogLine($"<color=#FF8866>[INPUT]</color> {MushProtocol.EscapeUnityRichText(reason)}");
+                    Hud.AppendLogLine(TacSimLogLine.Note("Not sent", MushProtocol.EscapeUnityRichText(reason)));
             };
         }
 
@@ -1281,9 +1290,7 @@ namespace TacSim.Core
             {
                 bool muted = Audio.ToggleMuted();
                 if (Hud != null)
-                    Hud.AppendLogLine(muted
-                        ? "<color=#88CCFF>[AUDIO]</color> Master audio muted (Ctrl+M to unmute)."
-                        : "<color=#88CCFF>[AUDIO]</color> Master audio unmuted.");
+                    Hud.AppendLogLine(TacSimLogLine.Note("Sound", muted ? "All sound is off. Ctrl+M turns it on again." : "The sound is on again."));
             }
 
             StepFootWalk();
@@ -1331,10 +1338,7 @@ namespace TacSim.Core
             if (Audio != null) Audio.PlayUiClick();
             Hud?.Minimap?.SnapToActiveStationFloor();
             Hud?.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
-            string tag = isQuestObjective
-                ? "<color=#FFDD44>[QUEST WAYFINDER]</color>"
-                : "<color=#66EEFF>[WAYFINDER]</color>";
-            Hud?.AppendLogLine($"{tag} 3D trail active to <b>{MushProtocol.EscapeUnityRichText(Wayfinder.TargetDisplayName)}</b> ({Wayfinder.RemainingHops} hop{(Wayfinder.RemainingHops == 1 ? "" : "s")}).");
+            Hud?.AppendLogLine(TacSimLogLine.OnTheWay($"The trail leads to <b>{MushProtocol.EscapeUnityRichText(Wayfinder.TargetDisplayName)}</b> ({Wayfinder.RemainingHops} hop{(Wayfinder.RemainingHops == 1 ? "" : "s")}).", isQuestObjective));
 
             if (autoWalk)
                 StartFootWalk();
@@ -1356,7 +1360,7 @@ namespace TacSim.Core
             if (Audio != null) Audio.PlayUiClick();
             Hud?.Minimap?.SnapToActiveStationFloor();
             Hud?.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
-            Hud?.AppendLogLine($"<color=#66EEFF>[WAYFINDER]</color> Ship deck trail active to <b>{MushProtocol.EscapeUnityRichText(Wayfinder.TargetDisplayName)}</b> ({Wayfinder.RemainingHops} hop{(Wayfinder.RemainingHops == 1 ? "" : "s")}).");
+            Hud?.AppendLogLine(TacSimLogLine.OnTheWay($"The trail on the deck leads to <b>{MushProtocol.EscapeUnityRichText(Wayfinder.TargetDisplayName)}</b> ({Wayfinder.RemainingHops} hop{(Wayfinder.RemainingHops == 1 ? "" : "s")}).", isQuestObjective));
 
             if (autoWalk)
                 StartFootWalk();
@@ -3308,7 +3312,7 @@ namespace TacSim.Core
                 await _ws.ConnectAsync(session, chosen.Key, resetResume: true);
                 Hud.SetConnectionBadge(_ws.State);
                 Hud.ShowLoginOverlay(false);
-                Hud.AppendLogLine($"<color=#66FFAA>[CONNECTED]</color> Attached as <b>{safeChar}</b> ({safeAcct}) on {safeUrl}.");
+                Hud.AppendLogLine(TacSimLogLine.Note("Connection", $"Attached as <b>{safeChar}</b> ({safeAcct}) on {safeUrl}."));
                 if (Application.isPlaying)
                     TriggerClientUpdateCheck(session.BaseHttpUrl);
             }
@@ -3357,7 +3361,7 @@ namespace TacSim.Core
                 var res = await MushAuthClient.SubmitBugReportAsync(session.BaseHttpUrl, session.Token, payload);
                 string safeId = MushProtocol.EscapeUnityRichText(res.Id);
                 string shotPart = res.ScreenshotBytes > 0 ? $" (+{Mathf.Max(1, res.ScreenshotBytes / 1024)} KB screenshot)" : string.Empty;
-                Hud?.AppendLogLine($"<color=#66FFAA>[BUG REPORT]</color> Queued as <b>{safeId}</b>{shotPart}. Thank you!");
+                Hud?.AppendLogLine(TacSimLogLine.Note("Bug report", $"Queued as <b>{safeId}</b>{shotPart}. Thank you!"));
                 onDone?.Invoke(true, $"Submitted! Queued as {res.Id}{shotPart}.");
             }
             catch (Exception ex)
@@ -3381,7 +3385,7 @@ namespace TacSim.Core
                 Hud.ShowClientUpdateAvailable(result);
                 if (!Hud.IsLoginOverlayVisible)
                 {
-                    Hud.AppendLogLine($"<color=#66FFBB>[UPDATER]</color> {MushProtocol.EscapeUnityRichText(result.FormatSummary())} — click <b>UPDATE!</b> in the top bar.");
+                    Hud.AppendLogLine(TacSimLogLine.Note("Update", $"{MushProtocol.EscapeUnityRichText(result.FormatSummary())}. Click <b>UPDATE!</b> in the top bar."));
                 }
             }
         }
@@ -3400,7 +3404,7 @@ namespace TacSim.Core
                     (p, status) => Hud?.SetClientUpdateProgress(p, status, inProgress: true));
                 Hud?.SetClientUpdateProgress(startedSwap ? 1f : 0f, msg, inProgress: startedSwap);
                 if (!startedSwap && Hud != null && !Hud.IsLoginOverlayVisible)
-                    Hud.AppendLogLine($"<color=#FFCC66>[UPDATER]</color> {MushProtocol.EscapeUnityRichText(msg)}");
+                    Hud.AppendLogLine(TacSimLogLine.Note("Update", MushProtocol.EscapeUnityRichText(msg)));
             }
             finally
             {
@@ -3410,6 +3414,7 @@ namespace TacSim.Core
 
         private void HandleFatalSessionEnded(string reason)
         {
+            if (EndOfLeaving()) return;
             ResetSessionState();
             string safeReason = MushProtocol.EscapeUnityRichText(MushAuthClient.RedactSensitiveTokens(reason));
             string display = string.IsNullOrWhiteSpace(safeReason)
@@ -4615,7 +4620,7 @@ namespace TacSim.Core
             string ceresExitCmd = FindExitToCeresFreeport(_lastRoomView);
             string safeRoom = MushProtocol.EscapeUnityRichText(_lastRoomView.Name);
             string safeCmd = MushProtocol.EscapeUnityRichText(ceresExitCmd);
-            Hud.AppendLogLine($"<color=#88DDFF>[TRANSIT]</color> Stepping from <b>{safeRoom}</b> into Ceres Freeport ({safeCmd})...");
+            Hud.AppendLogLine(TacSimLogLine.OnTheWay($"Stepping from <b>{safeRoom}</b> into Ceres Freeport ({safeCmd})..."));
             if (_ws != null && _ws.IsConnected)
                 _ws.SendLine(ceresExitCmd);
             else
@@ -4824,7 +4829,7 @@ namespace TacSim.Core
             string atomicCmd = TradeState.FormatOneClickAtomicBuyCommand(row.ListingId, quantity, unitMinor);
             if (string.IsNullOrEmpty(atomicCmd))
             {
-                Hud.AppendLogLine("<color=#FFAA55>[MARKET]</color> Cannot place 1-click buy without a known positive listing price; refresh the trade board first.");
+                Hud.AppendLogLine(TacSimLogLine.Note("Market", "The price of this row is not known, so nothing was bought. Refresh the trade board first."));
                 return;
             }
             ExecutePlayerCommand(atomicCmd);
@@ -4856,10 +4861,10 @@ namespace TacSim.Core
 
         private void LogDisconnectedCommandNotice()
         {
-            const string msg = "<color=#FF7766>[NET] Disconnected from mushd — command not sent.</color>";
+            const string msg = "<color=#FF7766>Not sent: the client has no connection to the server.</color>";
             if (Hud != null)
             {
-                Hud.AppendLogLine(msg);
+                Hud.AppendLogLine(TacSimLogLine.Note("Not sent", "The client has no connection to the server."));
                 if (Hud.IsModalOpen)
                     Hud.AppendModalResponseLine(msg);
             }
@@ -4976,14 +4981,14 @@ namespace TacSim.Core
             {
                 if (Audio != null) Audio.PlayUiClick();
                 if (Hud?.SolarMap != null)
-                    Hud.SolarMap.SetOpen(!Hud.SolarMap.IsOpen);
+                    Hud.WindowStack?.Press("SolarSystemMapOverlay", () => Hud.SolarMap.SetOpen(!Hud.SolarMap.IsOpen));
                 return;
             }
             if (cmd == "ui:ground_chart")
             {
                 if (Audio != null) Audio.PlayUiClick();
                 if (Hud?.GroundChart != null)
-                    Hud.GroundChart.SetOpen(!Hud.GroundChart.IsOpen);
+                    Hud.WindowStack?.Press("PlanetaryGroundChartModal", Hud.GroundChart.ToggleOpen);
                 return;
             }
             if (cmd.StartsWith(TacSimCoopOffer.SignOnCommand + " ", StringComparison.Ordinal))
@@ -5177,7 +5182,7 @@ namespace TacSim.Core
                 if (string.IsNullOrEmpty(wireCmd))
                 {
                     if (Audio != null) Audio.PlayUiClick();
-                    Hud.AppendLogLine($"<color=#FFAA55>[MINING]</color> {refusal}");
+                    Hud.AppendLogLine(TacSimLogLine.AtTheControls("Mining", refusal));
                     return;
                 }
                 if (Audio != null)
@@ -5198,7 +5203,7 @@ namespace TacSim.Core
                 if (Audio != null) Audio.PlayUiClick();
                 if (!MushProtocol.TryValidateSafeCommandToken(SpaceStage.SelectedRockId, out string stakeRock))
                 {
-                    Hud.AppendLogLine("<color=#FFAA55>[MINING]</color> Select an orbital rock (`A`, `B`, or `C`) before staking a claim.");
+                    Hud.AppendLogLine(TacSimLogLine.AtTheControls("Mining", "Select an orbital rock (`A`, `B`, or `C`) before staking a claim."));
                     return;
                 }
                 string stakeCmd = $"+mine/stake {stakeRock.ToUpperInvariant()}";
@@ -5220,7 +5225,7 @@ namespace TacSim.Core
                 if (Audio != null) Audio.PlayUiClick();
                 if (!MushProtocol.TryValidateSafeCommandToken(SpaceStage.SelectedRockId, out string contestRock))
                 {
-                    Hud.AppendLogLine("<color=#FFAA55>[MINING]</color> Select an orbital rock (`A`, `B`, or `C`) before contesting a claim.");
+                    Hud.AppendLogLine(TacSimLogLine.AtTheControls("Mining", "Select an orbital rock (`A`, `B`, or `C`) before contesting a claim."));
                     return;
                 }
                 string contestCmd = TacSimSpaceCombatTactics.BuildMineContestCommand(contestRock);
@@ -5336,7 +5341,7 @@ namespace TacSim.Core
                     var pathToAirlock = ShipInterior.FindExitPath(_serverShipCompartment, "airlock");
                     if (pathToAirlock != null && pathToAirlock.Count > 0)
                     {
-                        Hud?.AppendLogLine("<color=#66EEFF>[AIRLOCK]</color> Heading to the Airlock to step ashore...");
+                        Hud?.AppendLogLine(TacSimLogLine.OnTheWay("Heading to the Airlock to step ashore..."));
                         if (Wayfinder != null)
                         {
                             Vector3 pPos = Player != null ? Player.transform.position : ShipInterior.GetCompartmentSpawnWorldPos(_serverShipCompartment);
@@ -5352,7 +5357,7 @@ namespace TacSim.Core
             if (Hud != null) Hud.SceneIntelModal?.CloseVoidOffer();
             string echo = $"<color=#66CCFF>> {MushProtocol.EscapeUnityRichText(cmd)}</color>";
             Hud.CommsLog.Sent(cmd);
-            Hud.AppendLogLine(echo);
+            Hud.AppendLogLine(TacSimLogLine.Sent(cmd));
             if (Hud.IsModalOpen) Hud.AppendModalResponseLine(echo, resetPreviousResponses: true);
 
             if (cmd.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && cmd.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) _walkedFromTheGround = false;
@@ -5587,9 +5592,9 @@ namespace TacSim.Core
             {
                 return;
             }
-            Hud.AppendLogLine(isClampCandidate
-                ? "<color=#88DDFF>[DOCKING]</color> Collar gates aligned — submitting 60 Hz RLE tape for server verification..."
-                : "<color=#FFAA66>[DOCKING]</color> Collar contact outside gate tolerance — submitting 60 Hz RLE tape...");
+            Hud.AppendLogLine(TacSimLogLine.AtTheControls("Docking", isClampCandidate
+                ? "The collar is aligned. The server checks the approach..."
+                : "The collar touched outside its tolerance. The server checks the approach..."));
             if (_ws != null && _ws.IsConnected)
                 _ws.SendLine(tapeCommand);
         }
@@ -5601,13 +5606,13 @@ namespace TacSim.Core
             if (norm == "clamped")
             {
                 Audio?.PlayDockHardClamp();
-                Hud?.AppendLogLine("<color=#55FF99>[HARD CLAMP CONFIRMED]</color> Authoritative server collar seal locked.");
+                Hud?.AppendLogLine(TacSimLogLine.AtTheControls("Docking", "The clamps hold and the collar is sealed."));
                 CameraRig?.SetMode(seatedAtHelm ? CameraRigMode.ShipBridgeHolo : CameraRigMode.ThirdPersonWalk);
                 Audio?.SetSoundscape(AmbientSoundscape.ShipInterior);
             }
             else
             {
-                Hud?.AppendLogLine($"<color=#FF8866>[DOCKING CLOSED]</color> Session ended ({MushProtocol.EscapeUnityRichText(norm)}).");
+                Hud?.AppendLogLine(TacSimLogLine.AtTheControls("Docking", $"The approach ended ({MushProtocol.EscapeUnityRichText(norm)})."));
                 CameraRig?.SetMode(seatedAtHelm ? CameraRigMode.OrbitalExterior : CameraRigMode.ThirdPersonWalk);
             }
             if (SpaceStage != null)
@@ -5616,7 +5621,7 @@ namespace TacSim.Core
 
         private void HandleDockingAborted()
         {
-            Hud?.AppendLogLine("<color=#FF8866>[DOCKING]</color> Approach aborted.");
+            Hud?.AppendLogLine(TacSimLogLine.AtTheControls("Docking", "Approach aborted."));
             if (_ws != null && _ws.IsConnected)
                 _ws.SendLine("+helm/dock abort");
             bool seatedAtHelm = Player != null && Player.IsSeatedAtHelm;
@@ -5664,7 +5669,6 @@ namespace TacSim.Core
                 StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
             }
             _nextMoveStepAllowedAt = Time.time + 0.22f;
-            SyncRoomNpcAddressChips(rv);
 
             if (rv.IcTime != null)
             {
@@ -6028,9 +6032,8 @@ namespace TacSim.Core
 
             if (!string.IsNullOrWhiteSpace(rv.Name))
             {
-                string safeRoomName = MushProtocol.EscapeUnityRichText(rv.Name);
                 string descMarkup = !string.IsNullOrWhiteSpace(rv.RichDesc) ? rv.RichDesc : MushProtocol.EscapeUnityRichText(rv.Desc);
-                Hud.AppendLogLine($"<color=#88DDFF>[{safeRoomName}]</color> {descMarkup}");
+                Hud.AppendLogLine(TacSimLogLine.OfRoom(rv.Name, rv.Desc, descMarkup, _ws?.FrameSentMs ?? 0));
             }
         }
 
@@ -6239,7 +6242,7 @@ namespace TacSim.Core
         }
 
         /// <summary>
-        /// Somebody came into the room or left it: their figure, their TALK chip, their row in the list of who is here,
+        /// Somebody came into the room or left it: their figure, their row in the list of who is here,
         /// and a talk window that is open with them. The player stays where they stand.
         /// </summary>
         private void ApplyRoomPeople(JsonNode data)
@@ -6259,7 +6262,6 @@ namespace TacSim.Core
             {
                 StationWorld.SyncPeople(rv, selfId, entry);
             }
-            SyncRoomNpcAddressChips(rv);
             Hud?.OpsDirectory?.UpdateLiveRoom(rv, ActiveStage);
             if (wasHere) EndTalkWhenGone(talksWith);
         }
@@ -6312,36 +6314,12 @@ namespace TacSim.Core
         {
             if (HasPerson(_lastRoomView, talksWith)) return;
             Hud.CloseDetailModal();
-            Hud.AppendLogLine($"<color=#A0B0C0>{MushProtocol.EscapeUnityRichText(talksWith)} is no longer here.</color>");
+            Hud.AppendLogLine(TacSimLogLine.OnTheWay($"{MushProtocol.EscapeUnityRichText(talksWith)} is no longer here."));
         }
 
         private static bool HasPerson(MushRoomView rv, string name) =>
             rv != null && !string.IsNullOrEmpty(name) &&
             rv.Contents.Exists(o => string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase));
-
-        private void SyncRoomNpcAddressChips(MushRoomView rv)
-        {
-            if (Hud == null) return;
-            var npcNames = new List<string>();
-            var allActors = new List<string>();
-            if (rv != null && rv.Contents != null)
-            {
-                string selfId = _ws != null && _ws.ActiveCharacter != null ? _ws.ActiveCharacter.Id : string.Empty;
-                for (int i = 0; i < rv.Contents.Count; i++)
-                {
-                    var obj = rv.Contents[i];
-                    if (obj == null || string.IsNullOrWhiteSpace(obj.Name)) continue;
-                    bool isNpc = rv.NpcIds != null && rv.NpcIds.Contains(obj.Id);
-                    bool isDormant = rv.DormantNpcIds != null && rv.DormantNpcIds.Contains(obj.Id);
-                    bool isPlayer = rv.PlayerIds != null && rv.PlayerIds.Contains(obj.Id);
-                    if (isNpc || isPlayer)
-                        allActors.Add(obj.Name);
-                    if (isNpc && !isDormant && !string.Equals(obj.Id, selfId, StringComparison.Ordinal))
-                        npcNames.Add(obj.Name);
-                }
-            }
-            Hud.SetRoomNpcAddressTargets(npcNames, allActors);
-        }
 
         public static bool IsLimboStartRoom(MushRoomView rv)
         {
@@ -6395,7 +6373,7 @@ namespace TacSim.Core
             string body = !string.IsNullOrEmpty(nar.RichMarkup) ? nar.RichMarkup : MushProtocol.EscapeUnityRichText(nar.Text);
             string formatted = MushProtocol.NarrativeLine(nar.Kind, speaker, body);
 
-            Hud.AppendLogLine(formatted);
+            Hud.AppendLogLine(TacSimLogLine.Narrative(nar.Kind, nar.Actor?.Name, nar.Text, body, _ws?.FrameSentMs ?? 0));
             if (Hud.IsModalOpen)
                 Hud.AppendModalResponseLine(formatted, playerText: true, unasked: true);
 
@@ -6419,10 +6397,8 @@ namespace TacSim.Core
 
         private void HandleServerChannel(MushChannelEvent ch)
         {
-            string safeChan = MushProtocol.EscapeUnityRichText(ch.Channel);
-            string safeSpeaker = MushProtocol.EscapeUnityRichText(ch.Actor?.Name ?? string.Empty);
             string body = !string.IsNullOrEmpty(ch.RichMarkup) ? ch.RichMarkup : MushProtocol.EscapeUnityRichText(ch.Text);
-            Hud.AppendLogLine($"<color=#77DDAA>[{safeChan}]</color> {safeSpeaker}: {body}");
+            Hud.AppendLogLine(TacSimLogLine.OnChannel(ch.Channel, ch.Kind, ch.Actor?.Name, ch.Text, body, _ws?.FrameSentMs ?? 0));
             Hud.SocialModal?.IngestChannelMessage(ch);
         }
 
@@ -6461,14 +6437,15 @@ namespace TacSim.Core
             string plainLine,
             string richMarkup,
             bool playerText = false,
-            bool unasked = false)
+            bool unasked = false) =>
+            HandleServerLine(TacSimLogLine.OfServer(null, plainLine, !string.IsNullOrEmpty(richMarkup) ? richMarkup : MushProtocol.EscapeUnityRichText(plainLine)), playerText, unasked);
+
+        private void HandleServerLine(TacSimLogLine line, bool playerText, bool unasked)
         {
-            string display = !string.IsNullOrEmpty(richMarkup)
-                ? $"<color=#BBD8EE>{richMarkup}</color>"
-                : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
+            string plainLine = line.Plain, display = $"<color=#BBD8EE>{line.Markup}</color>";
             // No desk reads a help page. The open trade terminal shows it in a view of its own.
             bool helps = !playerText && Hud.TryShowTradeHelp(plainLine);
-            Hud.AppendLogLine(display);
+            Hud.AppendLogLine(line);
             if (helps) return;
             if (Hud.IsModalOpen) Hud.AppendModalResponseLine(display, playerText: playerText, unasked: unasked);
 
@@ -6628,7 +6605,6 @@ namespace TacSim.Core
                         else
                             StationWorld?.SetActorThinking(npcId, npcName, active);
                         Hud?.SetNpcModalThinking(npcName, active);
-                        Hud?.SetRoomNpcThinking(npcName, active);
                     }
                     break;
                 case "tacsim.quests":

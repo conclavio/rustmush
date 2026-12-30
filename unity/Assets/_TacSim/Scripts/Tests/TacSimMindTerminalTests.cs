@@ -778,7 +778,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MindTerminal_LoginBlocking_TopStripPill_FocusChecks_LiveTraceUnfollow_AndSessionReset()
+        public void MindTerminal_LoginBlocking_FocusChecks_LiveTraceUnfollow_AndSessionReset()
         {
             using var ws = new MushWsClient();
             var hudGo = new GameObject("TestHudForMind");
@@ -793,11 +793,6 @@ namespace TacSim.Tests
                 term.BuildTerminalUi();
                 term.BindClient(ws);
                 term.BindHud(hud);
-
-                // Launcher pill sits docked inside TopStrip (`y = -58..-16`), strictly above top-right gameplay cards (`y <= -74`) (`U-H29`).
-                Assert.IsNotNull(term.LauncherPillRect);
-                Assert.GreaterOrEqual(term.LauncherPillRect.offsetMin.y, -64f, "Launcher pill must stay inside TopStrip above gameplay cards");
-                Assert.LessOrEqual(term.LauncherPillRect.offsetMax.y, -10f);
 
                 // While Login Overlay is active (`ShowLoginOverlay(true)`), F10 & SetTerminalOpen(true) are blocked and sortingOrder < 20 (`U-H29`).
                 Assert.IsTrue(hud.IsLoginOverlayVisible);
@@ -1295,7 +1290,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MindTerminal_HidesLauncherPillAndYieldsZOrder_WhenSolarMapOrHudModalOpens()
+        public void MindTerminal_YieldsZOrder_WhenSolarMapOrHudModalOpens()
         {
             using var ws = new MushWsClient();
             var hudGo = new GameObject("TestHudForMindZOrder");
@@ -1315,22 +1310,19 @@ namespace TacSim.Tests
                 term.BindClient(ws);
                 term.BindHud(hud);
 
-                // Online with no HUD modal open -> pill visible in TopStrip, canvas at 22.
+                // Online with no HUD modal open -> canvas at 22.
                 term.SyncPresentationLayer();
-                Assert.IsTrue(term.IsLauncherPillVisible, "Launcher pill should be visible online with no HUD modal open");
                 Assert.AreEqual(22, term.TerminalCanvas.sortingOrder);
 
-                // Opening SolarMap (TacSimCanvas sortingOrder 20) hides pill & lowers MindTerminalCanvas < 20 so CLOSE [ESC] is unobstructed.
+                // Opening SolarMap (TacSimCanvas sortingOrder 20) lowers MindTerminalCanvas < 20 so CLOSE [ESC] is unobstructed.
                 hud.SolarMap.SetOpen(true);
                 term.SyncPresentationLayer();
                 Assert.IsTrue(hud.HasHudCanvasModalOpen);
-                Assert.IsFalse(term.IsLauncherPillVisible, "[F10] launcher pill must hide while SolarMap is open");
                 Assert.Less(term.TerminalCanvas.sortingOrder, 20, "Closed MindTerminal canvas must drop below TacSimCanvas while HUD modal is open");
 
-                // Closing SolarMap restores launcher pill and z-order.
+                // Closing SolarMap restores the z-order.
                 hud.SolarMap.SetOpen(false);
                 term.SyncPresentationLayer();
-                Assert.IsTrue(term.IsLauncherPillVisible, "Launcher pill must reappear after closing SolarMap");
                 Assert.AreEqual(22, term.TerminalCanvas.sortingOrder);
 
                 // Explicitly opening MindTerminal (F10) while SolarMap is open still brings MindTerminal above TacSimCanvas.

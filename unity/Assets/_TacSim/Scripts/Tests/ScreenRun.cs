@@ -26,7 +26,8 @@ namespace TacSim.Tests
         private const string StudioRequestFileName = "tacsim-studio-request.json";
         private const string StudioActiveRequestFileName = "tacsim-studio-active-request.json";
 
-        internal static readonly (int width, int height)[] Sizes = { (1920, 1080), (1280, 720) };
+        /// <summary>The smallest window, which is the board that the screens are designed on, and a wide one of the same height in units.</summary>
+        internal static readonly (int width, int height)[] Sizes = { (1600, 900), (2560, 1080) };
         /// <summary>The frames in which the windows are drawn after a new size.</summary>
         internal const int LayoutFrames = 20;
 

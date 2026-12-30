@@ -2436,7 +2436,7 @@ namespace TacSim.UI
 
         public void BuildOverlays(Transform gameplayHudRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             _familyBtnImages.Clear();
             _familyBtnLabels.Clear();
             _teamBtnImages.Clear();
@@ -4635,7 +4635,7 @@ namespace TacSim.UI
                 if (lbl != null)
                 {
                     lbl.fontSize = 10;
-                    lbl.fontStyle = FontStyle.Normal;
+                    TacSimFonts.Dress(lbl, FontStyle.Normal);
                     lbl.alignment = TextAnchor.MiddleLeft;
                     lbl.supportRichText = true;
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 1f), new Vector2(-4f, -1f));
@@ -6891,9 +6891,9 @@ namespace TacSim.UI
         private void BuildArenaLobbyModal(Transform parent)
         {
             _simHistoryPool.Clear();
-            _arenaLobbyModal = CreatePanel(parent, "OocArenaLobbyModal", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-470f, -404f), new Vector2(470f, 404f), new Color(0.04f, 0.07f, 0.12f, 0.99f));
+            _arenaLobbyModal = CreatePanel(parent, "OocArenaLobbyModal", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-470f, -401f), new Vector2(470f, 401f), new Color(0.04f, 0.07f, 0.12f, 0.99f));
             var lobbyHdrBar = CreatePanel(_arenaLobbyModal.transform, "ArenaLobbyHeaderChrome", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -60f), new Vector2(-8f, -4f), new Color(0.06f, 0.12f, 0.20f, 0.96f));
-            TacSimUiTheme.ApplyHeaderChrome(lobbyHdrBar.GetComponent<Image>(), new Color(0.06f, 0.12f, 0.20f, 0.96f), new Color(0.32f, 0.88f, 1f));
+            TacSimUiTheme.ApplyHeaderChrome(lobbyHdrBar.GetComponent<Image>(), new Color(0.06f, 0.12f, 0.20f, 0.96f));
 
             _arenaLobbyTitleText = CreateTxt(_arenaLobbyModal.transform, "OOC SIMULATOR SELECTOR CONSOLE — RED vs BLUE", 19, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.58f, 0.48f));
             SetRect(_arenaLobbyTitleText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -40f), new Vector2(-130f, -6f));
@@ -9751,6 +9751,7 @@ namespace TacSim.UI
                 var lockBg = _combatFeedLockBtn.GetComponent<Image>();
                 if (lockBg != null)
                     lockBg.color = feedTargetAlreadyLocked ? new Color(0.14f, 0.56f, 0.40f) : new Color(0.54f, 0.24f, 0.16f);
+                TacSimUiTheme.StayWhenOff(lockBg, feedTargetAlreadyLocked);
             }
             if (_combatFeedLockLabel != null && !string.IsNullOrEmpty(latestLockDesig))
                 _combatFeedLockLabel.text = feedTargetAlreadyLocked
@@ -9938,6 +9939,7 @@ namespace TacSim.UI
                     slot.Background.color = isActive ? new Color(0.14f, 0.52f, 0.34f) : ((switchCooling || mindOnRom) ? new Color(0.16f, 0.20f, 0.28f) : new Color(0.14f, 0.28f, 0.42f));
                 if (slot.Button != null)
                     slot.Button.interactable = !s.IsWreck && !mindOnRom && !isActive && !switchCooling;
+                TacSimUiTheme.StayWhenOff(slot.Background, isActive);
                 if (slot.Root != null && !slot.Root.activeSelf)
                     slot.Root.SetActive(true);
             }
@@ -9960,6 +9962,7 @@ namespace TacSim.UI
                 }
                 if (kv.Value.btn != null)
                     kv.Value.btn.interactable = !s.IsWreck && !mindOnRom && !isCur;
+                TacSimUiTheme.StayWhenOff(kv.Value.bg, isCur && !s.IsWreck && !mindOnRom);
             }
 
             if (_rulesToggleBtnLabel != null)
@@ -10829,6 +10832,8 @@ namespace TacSim.UI
                         _detachmentWilcoBg.color = isWilco ? new Color(0.16f, 0.66f, 0.42f) : new Color(0.14f, 0.48f, 0.30f);
                     if (_detachmentNegativeBg != null)
                         _detachmentNegativeBg.color = isNeg ? new Color(0.76f, 0.22f, 0.20f) : new Color(0.54f, 0.18f, 0.18f);
+                    TacSimUiTheme.StayWhenOff(_detachmentWilcoBg, isWilco);
+                    TacSimUiTheme.StayWhenOff(_detachmentNegativeBg, isNeg);
                 }
                 else
                 {
@@ -11033,7 +11038,7 @@ namespace TacSim.UI
                 shown++;
                 bool isLocked = string.Equals(s.LockedDesignator, c.Designator, StringComparison.OrdinalIgnoreCase);
                 Color rowBg = c.IsWreck ? new Color(0.18f, 0.16f, 0.16f, 0.85f)
-                            : isLocked ? (isFriendly ? new Color(0.14f, 0.36f, 0.56f, 0.96f) : (isNeutral ? new Color(0.22f, 0.36f, 0.46f, 0.96f) : new Color(0.62f, 0.38f, 0.10f, 0.96f)))
+                            : isLocked ? (isFriendly ? new Color(0.14f, 0.36f, 0.56f, 0.96f) : (isNeutral ? new Color(0.24f, 0.44f, 0.56f, 0.96f) : new Color(0.62f, 0.38f, 0.10f, 0.96f)))
                             : isFriendly ? new Color(0.10f, 0.24f, 0.36f, 0.90f)
                             : isNeutral ? new Color(0.14f, 0.22f, 0.28f, 0.90f)
                             : new Color(0.42f, 0.14f, 0.16f, 0.92f);
@@ -11124,15 +11129,7 @@ namespace TacSim.UI
 
         private Text CreateTxt(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Txt", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Txt", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

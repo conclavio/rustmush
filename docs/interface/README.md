@@ -20,6 +20,7 @@ the plans that act on it, and a page on the Unity client. Programme letter: **I*
 | [09-screens.md](09-screens.md) | Pictures of every screen of the clients, side by side, from their recorded servers: how to take them, how to compare two runs, and how to add a screen. [screens.json](screens.json) is the list. |
 | [10-looks-for-the-design-round.md](10-looks-for-the-design-round.md) | What those pictures show that is a choice for the design round and not a fault, by the id of the screen. |
 | [11-unity-hud-assessment.md](11-unity-hud-assessment.md) | The Unity HUD redesign of 2026-12-29 (13 boards) read against the tree: what must be built, what the boards leave out or have wrong, server work, an order of cuts and the questions for the owner. |
+| [12-unity-hud-second-round.md](12-unity-hud-second-round.md) | The second round of boards (frame, small windows, choosing a trip): what the build changes in them, three parts that need a drawing first, server work, the newer order of cuts. |
 | [unity-hud-brief/](unity-hud-brief/) | What the next design sessions have to draw: the rules, corrections to the first boards, 35 more boards in six batches with checked facts for each, and the open questions. |
 
 The design docs these build on live in [`../design/`](../design/): 02
