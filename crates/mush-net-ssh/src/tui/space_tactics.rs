@@ -208,6 +208,29 @@ pub fn is_cluster_pocket_id(id: &str) -> bool {
     matches!(id.trim().to_ascii_uppercase().as_str(), "A" | "B" | "C")
 }
 
+/// The steps of the throttle that `w` and `s` go through, in permille.
+const THROTTLE_STEPS: [i64; 4] = [0, 350, 700, 1000];
+
+/// The order for one step more or less thrust, or `None` at the end of the scale. More goes ahead,
+/// and less keeps the way that she burns. A frame can say 699 for 700, so a step counts from a
+/// little beside it.
+#[must_use]
+pub fn throttle_step_order(at_permille: i64, more: bool) -> Option<String> {
+    let step = if more {
+        THROTTLE_STEPS
+            .iter()
+            .find(|&&step| step > at_permille.saturating_add(25))
+    } else {
+        THROTTLE_STEPS
+            .iter()
+            .rfind(|&&step| step < at_permille.saturating_sub(25))
+    };
+    step.map(|&step| {
+        let same = if more || step == 0 { "" } else { ",same" };
+        format!("+helm/thrust {step}{same}")
+    })
+}
+
 /// The bridge as `space.cockpit` gives it (doc 53 unit CL.8). No line of text sets any of it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpaceBridge {
@@ -251,6 +274,15 @@ impl SpaceBridge {
     #[must_use]
     pub fn lock_guided(&self) -> bool {
         self.in_encounter() && matches!(self.guidance.as_deref(), Some("intercept" | "match"))
+    }
+
+    /// Whether the pilot has the throttle: in an encounter or in free flight, while nothing steers
+    /// her for them.
+    #[must_use]
+    pub fn flown_by_hand(&self) -> bool {
+        matches!(self.mode.as_str(), "bubble" | "free_flight")
+            && self.autopilot.is_none()
+            && !self.lock_guided()
     }
 
     /// Who the player is on the bridge and what the ship is doing, or `None` before a frame.

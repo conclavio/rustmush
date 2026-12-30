@@ -2154,6 +2154,17 @@ impl PixelView {
                     let next = super::space_tactics::next_space_emcon(&self.space_snap.emcon);
                     self.order(format!("+helm/emcon {next}"));
                 }
+                Key::Char(c @ ('w' | 'W' | 's' | 'S')) => {
+                    let (at, more) = (
+                        self.space_snap.thrust_permille,
+                        c.eq_ignore_ascii_case(&'w'),
+                    );
+                    if self.space_snap.bridge.flown_by_hand()
+                        && let Some(line) = super::space_tactics::throttle_step_order(at, more)
+                    {
+                        self.order(line);
+                    }
+                }
                 Key::Char('x' | 'X') => self.order("+helm/thrust 0"),
                 Key::Char('u' | 'U') => self.order("+helm/decouple"),
                 Key::Char(c @ ('o' | 'O' | 'b' | 'B')) => {

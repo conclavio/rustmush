@@ -313,7 +313,11 @@ namespace TacSim.Space
         /// <summary>Whether `+helm/thrust 0` ends anything: a burn, or an order that steers her against her lock, also
         /// while she coasts.</summary>
         public bool CanCutThrust => ThrottlePermille > 0f
-            || (FlightMode == "bubble" && (GuidanceMode == "intercept" || GuidanceMode == "match"));
+            || IsSteeredAgainstLock;
+        private bool IsSteeredAgainstLock => FlightMode == "bubble" && (GuidanceMode == "intercept" || GuidanceMode == "match");
+        /// <summary>Whether the pilot has the throttle: in an encounter or in free flight, while nothing steers her for them.</summary>
+        public bool IsFlownByHand => (FlightMode == "bubble" || FlightMode == "free_flight")
+            && AutopilotDestination.Length == 0 && !IsSteeredAgainstLock;
         /// <summary>The place the ship flies to by itself.</summary>
         public string AutopilotDestination { get; private set; } = string.Empty;
         /// <summary>The player's own station, `none` without one. Empty before a frame.</summary>

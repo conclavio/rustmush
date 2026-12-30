@@ -44,9 +44,13 @@ use super::bubble::{
 };
 use super::cockpit_frame::{ClusterFeed, CockpitFrame, FlightMode, tow_and_clamp};
 use super::orders::OrderList;
+use super::throttle::{
+    FreeFlightBurn, MAX_BURN_IC_S, THROTTLE_BURN_IC_S, cut_free_flight_drive,
+    engage_free_flight_burn, present_way, throttle_mmps2,
+};
 use super::tick::{
-    ActiveInterdictionBubble, FreeFlightGuidanceMode, SpaceBubbleBook, SpaceFreeFlightRecord,
-    apply_bubble_command,
+    ActiveInterdictionBubble, FreeFlightGuidanceMode, HeldThrottle, SpaceBubbleBook,
+    SpaceFreeFlightRecord, apply_bubble_command,
 };
 use super::view::MountFamily;
 use super::weapons::LaserMode;
@@ -1504,7 +1508,10 @@ fn build_tier1_space_panel_payloads(
         .checked_div(max_hp)
         .map_or(100, |pct| pct.min(100));
     let thrust_permille = if let Some(ff) = book.and_then(|b| b.free_flight_for_hull(hull)) {
-        accel_vec_thrust_permille(ff.thrust_mmps2, super::view::drive_mmps2(&tier1_ship))
+        ff.held_throttle.map_or_else(
+            || accel_vec_thrust_permille(ff.thrust_mmps2, super::view::drive_mmps2(&tier1_ship)),
+            |throttle| u32::from(throttle.permille),
+        )
     } else if book
         .and_then(|b| b.cluster_sessions.get(&hull))
         .is_some_and(|cs| cs.approaching_rock.is_some())
@@ -1791,9 +1798,11 @@ fn helm_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             ));
         }
         if let Some(ff) = book.free_flight_for_hull(hull).cloned() {
-            let burn_rem = ff
-                .burn_remaining_ic_s
-                .map_or_else(|| "none".to_owned(), |s| format!("{s}s"));
+            let burn_rem = match (ff.held_throttle, ff.burn_remaining_ic_s) {
+                (Some(throttle), _) => format!("throttle held at {}‰", throttle.permille),
+                (None, Some(s)) => format!("{s}s"),
+                (None, None) => "none".to_owned(),
+            };
             lines.push(format!(
                 "  Free flight ({} -> {}) — pos ({}, {}, {}) km, vel ({}, {}, {}) m/s, thrust ({}, {}, {}) mm/s² (burn remaining: {burn_rem}), guidance={}.",
                 ff.origin_place,
@@ -2158,7 +2167,7 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let raw = ctx.args.raw().trim();
     if raw.is_empty() {
         return Err(CmdError::msg(
-            "Usage: +helm/thrust <permille 0..1000>[,<ahead|astern|port|starboard|up|down>|,<dir_x>,<dir_y>,<dir_z>] [force]",
+            "Usage: +helm/thrust <permille 0..1000>[,<ahead|astern|port|starboard|up|down|same>|,<dir_x>,<dir_y>,<dir_z>] [force]",
         ));
     }
     let all_parts: Vec<&str> = raw
@@ -2199,20 +2208,28 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         }
         [dx, dy, dz]
     } else {
+        let same = match parts.as_slice() {
+            [_, word] if word.eq_ignore_ascii_case("same") => Some(
+                present_way(ctx.w, hull)
+                    .unwrap_or_else(|| ShipWay::Ahead.direction(ship_attitude(ctx.w, hull))),
+            ),
+            _ => None,
+        };
         let way = match parts.as_slice() {
             [_, word] => ShipWay::parse(word),
             [_] => Some(ShipWay::Ahead),
             _ => None,
-        }
-        .ok_or_else(|| {
-            CmdError::msg(
-                "Thrust goes ahead, astern, port, starboard, up or down, or along three components (-1000..=1000).",
-            )
-        })?;
-        way.direction(ship_attitude(ctx.w, hull))
+        };
+        same.or_else(|| way.map(|way| way.direction(ship_attitude(ctx.w, hull))))
+            .ok_or_else(|| {
+                CmdError::msg(
+                    "Thrust goes ahead, astern, port, starboard, up or down, the same way as now (`same`), or along three components (-1000..=1000).",
+                )
+            })?
     };
 
     let effective_accel_mmps2: Option<[i64; 3]>;
+    let mut holds = false;
     let mut bubble_cmd: Option<BubbleInputCommand> = None;
     if let Some((ship_id, max_accel_mmps2)) = active_carrier_ship_and_max_accel_mmps2(ctx.w, hull) {
         if thrust_permille > 0 {
@@ -2264,41 +2281,34 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .is_some_and(|b| b.free_flight_for_hull(hull).is_some())
     {
         if thrust_permille == 0 {
-            if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>()
-                && let Some(ff) = book.free_flight_for_hull_mut(hull)
-            {
-                ff.thrust_mmps2 = [0, 0, 0];
-                ff.burn_remaining_ic_s = None;
-            }
+            cut_free_flight_drive(ctx, hull);
             effective_accel_mmps2 = Some([0, 0, 0]);
         } else {
-            let (basis, live_kg) = live_hull_basis_and_propellant_kg(ctx, hull)?;
-            let non_prop_payload = basis
-                .payload
-                .saturating_sub(basis.tank.saturating_mul(1_000))
-                .saturating_add(towed_mass_kg(ctx.w, hull));
-            let effective_payload = non_prop_payload.saturating_add(live_kg);
-            let max_accel_mmps2 = crate::port::passage::flip_accel_mps2(
-                &basis.spec.drive,
-                basis.spec.dry_kg,
-                effective_payload,
-            )
-            .map_or(1, |a| ((a * 1_000.0).round() as i64).max(1));
-            let scale = i64::from(thrust_permille);
-            let dir_mag = super::weapons::isqrt_i128(
-                (burn_dir[0] as i128).pow(2)
-                    + (burn_dir[1] as i128).pow(2)
-                    + (burn_dir[2] as i128).pow(2),
-            )
-            .max(1) as i64;
-            let requested_mmps2 = [
-                (max_accel_mmps2 * scale * i64::from(burn_dir[0])) / (1_000 * dir_mag),
-                (max_accel_mmps2 * scale * i64::from(burn_dir[1])) / (1_000 * dir_mag),
-                (max_accel_mmps2 * scale * i64::from(burn_dir[2])) / (1_000 * dir_mag),
-            ];
-            let engaged =
-                engage_free_flight_burn(ctx, hull, requested_mmps2, 60, force_into_reserve)?;
+            let throttle = HeldThrottle {
+                permille: thrust_permille,
+                way: burn_dir,
+            };
+            let asked = throttle_mmps2(ctx, hull, throttle)?;
+            let burn = FreeFlightBurn {
+                asked_mmps2: asked,
+                dur_ic_s: THROTTLE_BURN_IC_S,
+                paid_ic_s: 0,
+                force_into_reserve,
+                unasked: false,
+            };
+            let engaged = engage_free_flight_burn(ctx, hull, burn)?;
             effective_accel_mmps2 = Some(engaged.flown_mmps2);
+            // A burn that is forced into the reserve stays one burn, and a ship that flies by
+            // herself has no throttle to hold.
+            if !force_into_reserve
+                && engaged.flown_mag_mmps2 > 0
+                && let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>()
+                && let Some(ff) = book.free_flight_for_hull_mut(hull)
+                && ff.cluster_arrival_ic_s.is_none()
+            {
+                ff.held_throttle = Some(throttle);
+                holds = true;
+            }
         }
     } else {
         return Err(CmdError::msg(
@@ -2330,12 +2340,17 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ctx.actor,
         "tacsim.space",
         format!(
-            "Helm thrust set: {thrust_permille}‰ burn=({}, {}, {}){accel_clause} (standing order `{}` rev {}).",
+            "Helm thrust set: {thrust_permille}‰ burn=({}, {}, {}){accel_clause} (standing order `{}` rev {}).{}",
             burn_dir[0],
             burn_dir[1],
             burn_dir[2],
             order.channel().token(),
-            order.revision()
+            order.revision(),
+            if holds {
+                " She holds it until you change it or she comes to her return reserve."
+            } else {
+                ""
+            }
         ),
     );
     push_space_panels(ctx, hull);
@@ -2583,7 +2598,7 @@ fn shift_bubble_tow_payload(w: &mut World, hull: ObjId, towed_kg: u64, on: bool)
     }
 }
 
-fn live_hull_basis_and_propellant_kg(
+pub(super) fn live_hull_basis_and_propellant_kg(
     ctx: &Ctx<'_>,
     hull: ObjId,
 ) -> Result<(crate::port::voyage::Basis, u64), CmdError> {
@@ -2643,7 +2658,7 @@ fn open_port_places(
     out
 }
 
-fn compute_hull_return_reserve(
+pub(super) fn compute_hull_return_reserve(
     w: &World,
     basis: &crate::port::voyage::Basis,
     live_kg: u64,
@@ -3157,7 +3172,7 @@ pub(crate) fn submit_queued_space_burn(
     Ok(())
 }
 
-fn submit_space_burn_if_needed(
+pub(super) fn submit_space_burn_if_needed(
     ctx: &mut Ctx<'_>,
     hull: ObjId,
     vault: u64,
@@ -3205,6 +3220,7 @@ pub(crate) fn cut_unpaid_passage(ctx: &mut Ctx<'_>, hull: ObjId) -> bool {
             flight.guidance = FreeFlightGuidanceMode::Manual;
             flight.thrust_mmps2 = [0, 0, 0];
             flight.burn_remaining_ic_s = None;
+            flight.held_throttle = None;
             return true;
         }
     }
@@ -3544,6 +3560,8 @@ fn free_flight_from_corridor(
         vel_mps,
         thrust_mmps2: [0, 0, 0],
         burn_remaining_ic_s: None,
+        held_throttle: None,
+        fuel_credit_g: 0,
         guidance: FreeFlightGuidanceMode::Manual,
         braking_flipped: false,
         roll_deg: 0,
@@ -3687,156 +3705,6 @@ pub(super) fn refuse_while_docking(w: &World, hull: ObjId) -> Result<(), CmdErro
     Ok(())
 }
 
-struct EngagedFreeFlightBurn {
-    flown_mmps2: [i64; 3],
-    flown_mag_mmps2: i64,
-    asked_mag_mmps2: i64,
-    rated_mmps2: i64,
-    dv_mps: u32,
-    burn_kg: u64,
-    after_kg: u64,
-}
-
-/// Validate and debit a timed free-flight burn (`+helm/burn` and free-flight `+helm/thrust`)
-/// against `hull`'s rated mass-adjusted drive acceleration, live propellant ledger, docking hold,
-/// and post-burn `RETURN_RESERVE` (`D-35-6`, `SF.R4`, `SF.R28`).
-fn engage_free_flight_burn(
-    ctx: &mut Ctx<'_>,
-    hull: ObjId,
-    asked_mmps2: [i64; 3],
-    dur_ic_s: u32,
-    force_into_reserve: bool,
-) -> Result<EngagedFreeFlightBurn, CmdError> {
-    let ff = ctx
-        .w
-        .module_state::<SpaceBubbleBook>()
-        .and_then(|b| b.free_flight_for_hull(hull).cloned())
-        .ok_or_else(|| {
-            CmdError::msg(
-                "Ship is not in free flight; use +helm/decouple first (or +helm/thrust inside a bubble).",
-            )
-        })?;
-
-    let accel_sq = i128::from(asked_mmps2[0]).pow(2)
-        + i128::from(asked_mmps2[1]).pow(2)
-        + i128::from(asked_mmps2[2]).pow(2);
-    let asked_mag_mmps2 = libm::sqrt(accel_sq as f64).round() as i64;
-
-    if asked_mag_mmps2 > 0 {
-        refuse_while_docking(ctx.w, hull)?;
-    }
-
-    let (basis, live_kg) = live_hull_basis_and_propellant_kg(ctx, hull)?;
-    let non_prop_payload = basis
-        .payload
-        .saturating_sub(basis.tank.saturating_mul(1_000))
-        .saturating_add(towed_mass_kg(ctx.w, hull));
-    let effective_payload = non_prop_payload.saturating_add(live_kg);
-    // `SF.R28` (doc 35d §6.4): the burn flies at the drive's rating for her mass, in mm/s², when
-    // more is asked. The rating used to be rounded up to a whole m/s², which let a hull rated
-    // under 1 m/s² burn at twice it.
-    let rated_mmps2 = crate::port::passage::flip_accel_mps2(
-        &basis.spec.drive,
-        basis.spec.dry_kg,
-        effective_payload,
-    )
-    .map_or(1, |a| ((a * 1_000.0).round() as i64).max(1));
-    let flown_mmps2 = if asked_mag_mmps2 > rated_mmps2 && asked_mag_mmps2 > 0 {
-        asked_mmps2.map(|a| {
-            i64::try_from(i128::from(a) * i128::from(rated_mmps2) / i128::from(asked_mag_mmps2))
-                .unwrap_or(0)
-        })
-    } else {
-        asked_mmps2
-    };
-    let flown_mag_mmps2 = asked_mag_mmps2.min(rated_mmps2);
-
-    if flown_mag_mmps2 == 0 {
-        if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>()
-            && let Some(rec) = book.free_flight_for_hull_mut(hull)
-        {
-            rec.thrust_mmps2 = [0, 0, 0];
-            rec.burn_remaining_ic_s = None;
-        }
-        return Ok(EngagedFreeFlightBurn {
-            flown_mmps2: [0, 0, 0],
-            flown_mag_mmps2: 0,
-            asked_mag_mmps2: 0,
-            rated_mmps2,
-            dv_mps: 0,
-            burn_kg: 0,
-            after_kg: live_kg,
-        });
-    }
-
-    let dv_mps = u32::try_from((i128::from(flown_mag_mmps2) * i128::from(dur_ic_s) + 500) / 1_000)
-        .unwrap_or(u32::MAX);
-    let burn_kg = crate::port::passage::burn_kg_for_dv(
-        &basis.spec.drive,
-        basis.spec.dry_kg,
-        effective_payload,
-        dv_mps.max(1),
-    )
-    .map_err(|e| CmdError::msg(e.to_string()))?
-    .max(1);
-
-    if live_kg == 0 || burn_kg > live_kg {
-        return Err(CmdError::msg(format!(
-            "Insufficient propellant: burn requires {burn_kg} kg ({dv_mps} m/s Δv), tank holds {live_kg} kg."
-        )));
-    }
-
-    let now_ic = ctx.w.world_ic_now().at;
-    let remaining_after_burn_kg = live_kg.saturating_sub(burn_kg);
-    let mut post_ff = ff;
-    post_ff.thrust_mmps2 = flown_mmps2;
-    post_ff.burn_remaining_ic_s = Some(dur_ic_s);
-    post_ff.step_ic_s(i64::from(dur_ic_s), None);
-    let post_burn_ic = now_ic.saturating_add(i64::from(dur_ic_s));
-    if let Some((reserve, nearest_port)) = compute_hull_return_reserve(
-        ctx.w,
-        &basis,
-        remaining_after_burn_kg,
-        post_ff.pos_km,
-        post_ff.vel_mps,
-        post_burn_ic,
-    ) && remaining_after_burn_kg < reserve.reserve_kg
-        && !force_into_reserve
-    {
-        return Err(CmdError::msg(format!(
-            "RETURN_RESERVE warning: burn requires {burn_kg} kg ({dv_mps} m/s Δv), leaving {remaining_after_burn_kg} kg below the {} kg ({} t, {} m/s Δv) return reserve to {nearest_port}. Pass `force` to override.",
-            reserve.reserve_kg, reserve.plan.burn_t, reserve.reserve_dv_mps
-        )));
-    }
-
-    ensure_space_burn_capacity(ctx.w, hull)?;
-    let whole_tonnes = {
-        let book = ctx
-            .w
-            .module_state_mut::<SpaceBubbleBook>()
-            .ok_or_else(|| CmdError::msg("Space bubble state is not registered."))?;
-        let ledger = book.propellant_ledger_mut(hull);
-        let tonnes = ledger.record_burn_kg(basis.tank, burn_kg);
-        if let Some(rec) = book.free_flight_for_hull_mut(hull) {
-            rec.thrust_mmps2 = flown_mmps2;
-            rec.burn_remaining_ic_s = Some(dur_ic_s);
-        }
-        tonnes
-    };
-
-    let _ = submit_space_burn_if_needed(ctx, hull, basis.vault.0, whole_tonnes, 0)?;
-
-    Ok(EngagedFreeFlightBurn {
-        flown_mmps2,
-        flown_mag_mmps2,
-        asked_mag_mmps2,
-        rated_mmps2,
-        dv_mps,
-        burn_kg,
-        after_kg: remaining_after_burn_kg,
-    })
-}
-
 /// The direction, in thousandths, of a word that `+helm/burn` takes: a way of the ship, or `brake`,
 /// which is against her course wherever her guidance mode points her nose.
 fn burn_way(w: &World, hull: ObjId, word: &str) -> Option<[i32; 3]> {
@@ -3907,13 +3775,20 @@ fn helm_burn(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             .map_err(|_| CmdError::msg("Burn duration must be a positive integer (IC seconds)."))?,
         None => 60,
     };
-    if dur_ic_s == 0 || dur_ic_s > 86_400 {
+    if dur_ic_s == 0 || dur_ic_s > MAX_BURN_IC_S {
         return Err(CmdError::msg(
             "Burn duration must be in 1..=86400 IC seconds.",
         ));
     }
 
-    let engaged = engage_free_flight_burn(ctx, hull, asked_mmps2, dur_ic_s, force_into_reserve)?;
+    let burn = FreeFlightBurn {
+        asked_mmps2,
+        dur_ic_s,
+        paid_ic_s: 0,
+        force_into_reserve,
+        unasked: false,
+    };
+    let engaged = engage_free_flight_burn(ctx, hull, burn)?;
 
     let (domain, generation, tick) = domain_stamp_for_hull(ctx.w, hull);
     let throttle_scalar = i32::try_from(engaged.flown_mag_mmps2 / 5)
@@ -4051,6 +3926,8 @@ pub(crate) fn promote_departed_hull_to_space_free_flight(
         vel_mps: start_vel_mps,
         thrust_mmps2: [0, 0, 0],
         burn_remaining_ic_s: None,
+        held_throttle: None,
+        fuel_credit_g: 0,
         guidance: FreeFlightGuidanceMode::Intercept,
         braking_flipped: false,
         roll_deg: 0,
@@ -4247,6 +4124,8 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             vel_mps: start_vel_mps,
             thrust_mmps2: [0, 0, 0],
             burn_remaining_ic_s: None,
+            held_throttle: None,
+            fuel_credit_g: 0,
             guidance: FreeFlightGuidanceMode::Intercept,
             braking_flipped: false,
             roll_deg: 0,
@@ -4414,6 +4293,8 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             vel_mps: start_vel_mps,
             thrust_mmps2: [0, 0, 0],
             burn_remaining_ic_s: None,
+            held_throttle: None,
+            fuel_credit_g: 0,
             guidance: FreeFlightGuidanceMode::Intercept,
             braking_flipped: false,
             roll_deg: 0,
@@ -4899,12 +4780,8 @@ fn active_carrier_ship_and_max_accel_mmps2(w: &World, hull: ObjId) -> Option<(St
     let active = w.module_state::<SpaceBubbleBook>()?.active_for_hull(hull)?;
     let ship_id = active.carrier_ship_id_for(hull);
     let ship = active.bubble.ships.get(ship_id)?;
-    let max_mmps2 = if ship.max_accel_mmps2 > 0 {
-        ship.max_accel_mmps2
-    } else {
-        ship.max_accel_mps2.saturating_mul(1_000).max(1)
-    };
-    Some((ship_id.to_owned(), max_mmps2))
+    // What the frame's throttle is reckoned from too, so a damaged drive has one scale.
+    Some((ship_id.to_owned(), super::view::drive_mmps2(ship)))
 }
 
 fn active_carrier_attitude(w: &World, hull: ObjId) -> Option<(String, i32, i32)> {
@@ -9068,6 +8945,8 @@ mod thrust_permille_tests {
                 vel_mps: [1_000, 0, 0],
                 thrust_mmps2: [0, 0, 0],
                 burn_remaining_ic_s: None,
+                held_throttle: None,
+                fuel_credit_g: 0,
                 guidance: super::super::tick::FreeFlightGuidanceMode::Manual,
                 braking_flipped: false,
                 roll_deg: 0,

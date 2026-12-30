@@ -28,6 +28,7 @@ pub mod picket;
 pub mod save;
 pub mod sortie;
 pub mod thinks;
+pub(crate) mod throttle;
 pub mod tick;
 pub mod view;
 pub mod weapons;

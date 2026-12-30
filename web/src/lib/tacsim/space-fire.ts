@@ -3151,6 +3151,21 @@ export function buildProgradeSlewCommand(
   return buildAttitudeSlewCommand(bearing, pitch);
 }
 
+/** The steps of the throttle that `W` and `S` go through, in permille. */
+const THROTTLE_STEPS = [0, 350, 700, 1000];
+
+/**
+ * The order for one step more (`1`) or less (`-1`) thrust, or null at the end of the scale. More goes ahead, and
+ * less keeps the way that she burns. A frame can say 699
+ * for 700, so a step counts from a little beside it.
+ */
+export function throttleStepOrder(atPermille: number | null, dir: 1 | -1): string | null {
+  const from = (atPermille ?? 0) + dir * 25;
+  const step = dir > 0 ? THROTTLE_STEPS.find((it) => it > from) : THROTTLE_STEPS.filter((it) => it < from).at(-1);
+  if (step === undefined) return null;
+  return dir < 0 && step > 0 ? `+helm/thrust ${step},same` : `+helm/thrust ${step}`;
+}
+
 /** What the screen shows that a key of the bridge aims by. */
 export interface SpaceHotkeyAim {
   salvoCount?: number;
@@ -3163,6 +3178,8 @@ export interface SpaceHotkeyAim {
   /** Whether `H` and `Y` steer against the lock (Q-53-15). */
   inEncounter?: boolean;
   lockIsDerelict?: boolean;
+  /** Whether the pilot has the throttle: she does not fly by herself. */
+  flownByHand?: boolean;
 }
 
 /** The rock that `H` and `Y` act on: the one of an approach or of the collar panel, or the nearest. */
@@ -3187,7 +3204,7 @@ export function rockIsMatched(snap: SpaceFireSnapshot, rock: string): boolean {
 export function resolveSpaceBridgeHotkey(
   key: string,
   snap: SpaceFireSnapshot,
-  { salvoCount = 1, slew = null, rock = null, standoffReset = null, inEncounter = false, lockIsDerelict = false }: SpaceHotkeyAim = {},
+  { salvoCount = 1, slew = null, rock = null, standoffReset = null, inEncounter = false, lockIsDerelict = false, flownByHand = false }: SpaceHotkeyAim = {},
 ): string[] {
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const only = (line: string | null) => (line ? [line] : []);
@@ -3210,6 +3227,10 @@ export function resolveSpaceBridgeHotkey(
       return [snap.pdcMode === "AUTO" ? "+tac/pdc manual" : "+tac/pdc auto"];
     case "k":
       return [`+helm/emcon ${nextSpaceEmconPosture(snap.emcon)}`];
+    case "w":
+      return flownByHand ? only(throttleStepOrder(snap.thrustPermille, 1)) : [];
+    case "s":
+      return flownByHand ? only(throttleStepOrder(snap.thrustPermille, -1)) : [];
     case "x":
       return ["+helm/thrust 0"];
     case "u":

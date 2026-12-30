@@ -42,7 +42,7 @@ Assign or claim a bridge station before issuing flight or tactical orders:
 - `+helm/heading <yaw_deg>[,<pitch_deg>]` sets nose attitude in degrees (`yaw_deg` `0..360`, optional `pitch_deg` `-90..90`) and writes `StandingOrder::Heading`.
 - `+helm/roll <roll_deg>` sets bank angle in degrees (`-180..180`) to rotate fresh armor facets toward incoming fire.
 - A way is `ahead`, `astern`, `port`, `starboard`, `up` or `down`, and it is always relative to the ship: `ahead` is where her nose points, and her sides and her top turn when she turns or rolls. In free flight the guidance mode points her nose: `prograde`, `retrograde`, `radial_in`, `radial_out`, `normal` and `anti_normal` each give it a course. In any other mode her nose is where your last `+helm/heading` put it. A new `+helm/heading` sets the mode back to `manual`.
-- `+helm/thrust <permille>[,<way>|,<x>,<y>,<z>] [force]` sets main-drive throttle in permille (`0..1000`) and writes `StandingOrder::Thrust`. She burns ahead unless you name a way, such as `+helm/thrust 500,astern`. Three numbers are a direction along the axes of the map instead. `force` overrides the return-reserve warning.
+- `+helm/thrust <permille>[,<way>|,<x>,<y>,<z>] [force]` sets main-drive throttle in permille (`0..1000`) and writes `StandingOrder::Thrust`. She burns ahead unless you name a way, such as `+helm/thrust 500,astern`. `same` is the way she burns already. Three numbers are a direction along the axes of the map instead. The throttle holds until you change it, along the way that she was turned when you gave the order. In free flight it also ends, and the bridge is told so, when the next burn would go into the return reserve or no port is in reach; it ends when you dock, when the autopilot takes her, when you give a `+helm/burn`, and when nobody of the crew has a link. `force` overrides the return-reserve warning. In free flight that is one burn of 60 IC seconds and does not hold.
 - `+helm/burn <accel>,<way> [<s_ic>] [force]` executes a timed reaction-mass burn in free flight, such as `+helm/burn 5,port 10`: `<accel>` is `1..100` m/s². Here `<way>` can also be `brake`, such as `+helm/burn 5,brake 10`: it burns against her course, wherever her nose points. `+helm/burn <ax>,<ay>,<az> [<s_ic>] [force]` is the same burn along the axes of the map (`-100..100` per axis). A burn asked above the drive's rating for the ship's mass flies at that rating, which is under 1 m/s² for a laden Dray, and a derelict on your tow line counts as mass. It lasts `<s_ic>` IC seconds (`1..86400`, default `60`) and spends `stow.propellant`. Pass `force` to burn into the return reserve.
 - `+helm/guidance <attitude_deg|mode>` sets a guidance yaw (`0..359`) or flight-computer mode (`manual`, `prograde`, `retrograde`, `radial_in`, `radial_out`, `normal`, `anti_normal`, `intercept`, `match`). In free flight, after `+helm/decouple`, it takes every mode.
 - In an encounter `+helm/guidance intercept` and `+helm/guidance match` steer the ship against the contact that your crew have locked (`+tac/lock`). `intercept` flies her to it and stops about 250 m from it. `match` takes off her speed against it, and keeps it off while the contact burns. A difference of 5 m/s or less is left alone. Your nose stays where you put it, so `+helm/roll` and the guns are yours.
@@ -170,6 +170,8 @@ G                fire everything that is ready
 R                scan
 P                point defense: auto or manual
 K                the next emissions posture
+W                more thrust, while you fly her by hand
+S                less thrust, while you fly her by hand
 X                cut the thrust
 U                leave the corridor for free flight
 O                point the ship along her course
@@ -180,6 +182,10 @@ Y                approach the rock or a locked derelict, or intercept your lock
 Tab              lock the next contact
 Shift+Tab        lock the previous contact
 ```
+
+`W` and `S` go through four steps: 0, 350, 700 and 1000 permille. `W` burns ahead, and `S` eases off the burn she makes, whichever way it goes. They give nothing while she flies by
+herself, on a passage, under autopilot or while guidance steers her against your lock, and nothing beside a rock,
+where `H` and `Y` move her.
 
 When the ship is matched to the rock already, `H` and `Y` say so and send nothing. Nearer than 250 m to
 that rock she cannot launch drones, so there `Y` does send the approach: it takes her back out to 600 m.

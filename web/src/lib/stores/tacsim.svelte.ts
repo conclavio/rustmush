@@ -217,6 +217,12 @@ export class TacsimPortStore {
   get spaceLockGuided(): boolean {
     return this.spaceFlightMode === "bubble" && ["intercept", "match"].includes(this.spaceGuidanceMode ?? "");
   }
+  /** Whether the pilot has the throttle: in an encounter or in free flight, while nothing steers her for them. */
+  get spaceFlownByHand(): boolean {
+    return (
+      ["bubble", "free_flight"].includes(this.spaceFlightMode ?? "") && !this.spaceAutopilotDest && !this.spaceLockGuided
+    );
+  }
   /** The derelict on the tow line, as `#42`. */
   spaceTowTarget = $state<string | null>(null);
   /** The same derelict's id among the contacts, which is another word; null when none of them is hers. */

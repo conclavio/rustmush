@@ -954,6 +954,18 @@ impl FreeFlightGuidanceMode {
 /// Solar gravitational parameter $\mu_{\odot} = 132{,}712{,}440{,}018\text{ km}^3/\text{s}^2$.
 pub const SOLAR_MU_KM3_S2: f64 = 132_712_440_018.0;
 
+/// The throttle of a ship in free flight, which holds until it is changed (owner, 2026-12-29), as
+/// it does in an encounter. It is paid for burn by burn: [`step_free_flight_records`] has the next
+/// one paid as the last one runs out, and never one that goes into her return reserve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeldThrottle {
+    /// What her drive is asked for, `1..=1000`.
+    pub permille: u16,
+    /// The way of the burn along the axes of the map, of any length.
+    pub way: [i32; 3],
+}
+
 /// Tier-1 interplanetary free-flight state for a carrier hull that has decoupled from its
 /// corridor route (`+helm/decouple`, `SF.R4`, `D-35-5`, `D-35-6`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -974,6 +986,12 @@ pub struct SpaceFreeFlightRecord {
     /// Remaining timed-burn duration in IC seconds; when this reaches `0`, thrust resets to `[0, 0, 0]`
     /// so a timed burn never latches (`35a` §5 #4).
     pub burn_remaining_ic_s: Option<u32>,
+    /// The throttle her pilot has set. `None` while she coasts and under a timed burn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_throttle: Option<HeldThrottle>,
+    /// Fuel that she has paid for and not used, grams. The next burn takes it first.
+    #[serde(default)]
+    pub fuel_credit_g: u64,
     /// Active guidance mode (`35a` §5 #5).
     pub guidance: FreeFlightGuidanceMode,
     /// Whether `Intercept` / `MatchVelocity` has flipped to braking against the target-relative velocity.
@@ -3195,6 +3213,9 @@ struct SpacePresenceHook;
 
 impl mush_core::EventHook for SpacePresenceHook {
     fn connected(&self, ctx: &mut Ctx<'_>, player: ObjId) {
+        if let Some(hull) = hull_crewed_by(ctx.w, player) {
+            super::throttle::end_throttle_of_an_empty_bridge(ctx, hull, player);
+        }
         handle_crew_revived_or_connected(ctx, player);
     }
 
@@ -3329,6 +3350,7 @@ fn begin_linkdead_for_hull(ctx: &mut Ctx<'_>, hull: ObjId, announce_grace: bool)
         if let Some(ff) = book.free_flights.get_mut(&hull) {
             ff.thrust_mmps2 = [0, 0, 0];
             ff.burn_remaining_ic_s = None;
+            ff.held_throttle = None;
             affected = true;
         }
         if let Some(cs) = book.cluster_sessions.get_mut(&hull) {
@@ -3413,6 +3435,7 @@ fn expire_linkdead_grace_for_hull(ctx: &mut Ctx<'_>, hull: ObjId) {
         if let Some(ff) = book.free_flights.get_mut(&hull) {
             ff.thrust_mmps2 = [0, 0, 0];
             ff.burn_remaining_ic_s = None;
+            ff.held_throttle = None;
             ff.guidance = FreeFlightGuidanceMode::Retrograde;
         }
         // Q-53-15: the mind has the helm, so her crew's guidance order is over with it.
@@ -5230,6 +5253,20 @@ fn tell_crews_on_passage(ctx: &mut Ctx<'_>) {
 fn step_free_flight_records(ctx: &mut Ctx<'_>, now: &ClockStamp) {
     if ctx.w.world_timeline().is_frozen() {
         return;
+    }
+    let held: Vec<ObjId> = ctx
+        .w
+        .module_state::<SpaceBubbleBook>()
+        .map(|book| {
+            book.free_flights
+                .iter()
+                .filter(|(_, flight)| flight.held_throttle.is_some())
+                .map(|(&hull, _)| hull)
+                .collect()
+        })
+        .unwrap_or_default();
+    for hull in held {
+        super::throttle::pay_for_held_throttle(ctx, hull, now.at);
     }
     let (hulls, paused_hulls): (
         Vec<(ObjId, mush_core::CanonicalId)>,
@@ -7278,6 +7315,8 @@ pub(super) mod interdictor_tests {
                 vel_mps: [0, 18_000, 0],
                 thrust_mmps2: [0, 0, 0],
                 burn_remaining_ic_s: None,
+                held_throttle: None,
+                fuel_credit_g: 0,
                 guidance,
                 braking_flipped: false,
                 roll_deg: 0,
@@ -7301,6 +7340,8 @@ pub(super) mod interdictor_tests {
             vel_mps: [100, 0, 0],
             thrust_mmps2: [5_000, 0, 0],
             burn_remaining_ic_s: None,
+            held_throttle: None,
+            fuel_credit_g: 0,
             guidance: FreeFlightGuidanceMode::Manual,
             braking_flipped: false,
             roll_deg: 0,
@@ -7681,6 +7722,8 @@ pub(super) mod interdictor_tests {
                     vel_mps: [10, 0, 0],
                     thrust_mmps2: [1_000, 0, 0],
                     burn_remaining_ic_s: Some(300),
+                    held_throttle: None,
+                    fuel_credit_g: 0,
                     guidance: FreeFlightGuidanceMode::Intercept,
                     braking_flipped: false,
                     roll_deg: 0,

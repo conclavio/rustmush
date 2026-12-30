@@ -5864,6 +5864,8 @@ export class TacsimStage3D {
     if (!this.supported || this.contextLost) return;
     if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
     if (this.cb.isUiBlockingInput() || isTextField(ev.target)) return;
+    // Nobody walks in the view of the ship from outside. There these two are the throttle.
+    if (this.orbitalModeActive && (ev.code === "KeyW" || ev.code === "KeyS")) return;
 
     if (
       ev.code === "KeyW" ||

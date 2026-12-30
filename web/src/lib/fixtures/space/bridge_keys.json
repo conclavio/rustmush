@@ -1,6 +1,62 @@
 {
   "about": "What each key does while the player is on a bridge. The tests of the web client, the terminal and Unity press every key of this table, and docs/help/space.md prints it. `gives` are the lines that go out, without the id of the lock, which the server knows. A test adds the rows of the orders to a frame, all on. `says` is what the player is told. `view` and `thrust` name what changes without a line.",
   "frames": {
+    "coasting": {
+      "cockpit": {
+        "seated": true, "mode": "free_flight", "bubble_active": false, "hull_pct": 100, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 0, "contacts": [], "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": true, "can_match": true }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }] }
+    },
+    "one_third": {
+      "cockpit": {
+        "seated": true, "mode": "free_flight", "bubble_active": false, "hull_pct": 100, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 350, "contacts": [], "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "prograde", "autopilot": null, "can_intercept": true, "can_match": true }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }] }
+    },
+    "nearly_two": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 100, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 699, "contacts": [], "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": true, "can_match": true }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }] }
+    },
+    "full": {
+      "cockpit": {
+        "seated": true, "mode": "free_flight", "bubble_active": false, "hull_pct": 100, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 1000, "contacts": [], "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": true, "can_match": true }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }] }
+    },
+    "autopilot": {
+      "cockpit": {
+        "seated": true, "mode": "free_flight", "bubble_active": false, "hull_pct": 100, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 0, "contacts": [], "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "intercept", "autopilot": "Ceres Halo", "can_intercept": true, "can_match": true }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }] }
+    },
+    "steered": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 100, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 500, "contacts": [], "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "match", "autopilot": null, "can_intercept": true, "can_match": true }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }] }
+    },
+    "passage": {
+      "cockpit": {
+        "seated": true, "mode": "passage", "bubble_active": false, "hull_pct": 100, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "thrust_permille": 1000, "contacts": [], "fire": { "lock_id": null, "lock": null, "mounts": [] },
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": "Stickney Yards", "can_intercept": true, "can_match": true }
+      },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }] }
+    },
     "fight": {
       "cockpit": {
         "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
@@ -98,6 +154,26 @@
     { "keys": ["R"], "does": "scan", "cases": [{ "frame": "fight", "gives": ["+tac/scan"] }] },
     { "keys": ["P"], "does": "point defense: auto or manual", "cases": [{ "frame": "fight", "gives": ["+tac/pdc manual"] }, { "frame": "manual", "gives": ["+tac/pdc auto"] }] },
     { "keys": ["K"], "does": "the next emissions posture", "cases": [{ "frame": "fight", "gives": ["+helm/emcon combat"] }, { "frame": "manual", "gives": ["+helm/emcon ghost"] }] },
+    { "keys": ["W"], "does": "more thrust, while you fly her by hand", "cases": [
+      { "frame": "coasting", "gives": ["+helm/thrust 350"] },
+      { "frame": "one_third", "gives": ["+helm/thrust 700"] },
+      { "frame": "nearly_two", "gives": ["+helm/thrust 1000"] },
+      { "frame": "full", "gives": [] },
+      { "frame": "autopilot", "gives": [] },
+      { "frame": "steered", "gives": [] },
+      { "frame": "passage", "gives": [] },
+      { "frame": "cluster", "gives": [] }
+    ] },
+    { "keys": ["S"], "does": "less thrust, while you fly her by hand", "cases": [
+      { "frame": "coasting", "gives": [] },
+      { "frame": "one_third", "gives": ["+helm/thrust 0"] },
+      { "frame": "nearly_two", "gives": ["+helm/thrust 350,same"] },
+      { "frame": "full", "gives": ["+helm/thrust 700,same"] },
+      { "frame": "autopilot", "gives": [] },
+      { "frame": "steered", "gives": [] },
+      { "frame": "passage", "gives": [] },
+      { "frame": "cluster", "gives": [] }
+    ] },
     { "keys": ["X"], "does": "cut the thrust", "cases": [{ "frame": "fight", "gives": ["+helm/thrust 0"] }] },
     { "keys": ["U"], "does": "leave the corridor for free flight", "cases": [{ "frame": "fight", "gives": ["+helm/decouple"] }] },
     { "keys": ["O"], "does": "point the ship along her course", "cases": [{ "frame": "fight", "gives": ["+helm/heading 45,10"] }, { "frame": "salvage", "gives": [] }] },
@@ -132,6 +208,6 @@
     { "keys": ["X"], "does": "the dampeners on or off", "thrust": { "dampeners": 1 } },
     { "keys": ["Backspace"], "does": "break off the docking", "thrust": { "abort": 1 } }
   ],
-  "no_order": ["C", "E", "Q", "S", "W", "Left", "Right", "Up", "Down"],
+  "no_order": ["C", "E", "Q", "Left", "Right", "Up", "Down"],
   "no_thrust": ["Space", "G", "C", "Tab"]
 }

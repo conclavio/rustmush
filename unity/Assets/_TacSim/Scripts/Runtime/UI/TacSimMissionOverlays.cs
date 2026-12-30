@@ -1233,6 +1233,14 @@ namespace TacSim.UI
             return GiveSpaceOrder(SpaceManeuverBurn("starboard"));
         }
 
+        /// <summary>W and S: one step more or less thrust, while the pilot flies her by hand.</summary>
+        public bool GiveThrottleByKey(int dir)
+        {
+            if (_space == null || !_space.IsFlownByHand) return false;
+            string order = TacSimSpaceCombatTactics.ThrottleStepCommand(_space.ThrottlePermille, dir);
+            return order != null && GiveSpaceOrder(order);
+        }
+
         public bool ClickSpaceCutThrustForTests()
         {
             return GiveSpaceOrder("+helm/thrust 0");

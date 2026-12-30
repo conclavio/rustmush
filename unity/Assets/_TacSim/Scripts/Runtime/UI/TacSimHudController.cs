@@ -4662,6 +4662,10 @@ namespace TacSim.UI
                 return false;
             switch (key)
             {
+                case KeyCode.W:
+                    return Overlays.GiveThrottleByKey(1);
+                case KeyCode.S:
+                    return Overlays.GiveThrottleByKey(-1);
                 case KeyCode.X:
                     return Overlays.ClickSpaceCutThrustForTests();
                 case KeyCode.U:
@@ -4686,7 +4690,7 @@ namespace TacSim.UI
         private static readonly KeyCode[] BridgeKeys =
         {
             KeyCode.Space, KeyCode.F1, KeyCode.T, KeyCode.F2, KeyCode.F, KeyCode.F3, KeyCode.G, KeyCode.R, KeyCode.P,
-            KeyCode.K, KeyCode.X, KeyCode.U, KeyCode.O, KeyCode.B, KeyCode.J, KeyCode.H, KeyCode.Y
+            KeyCode.K, KeyCode.W, KeyCode.S, KeyCode.X, KeyCode.U, KeyCode.O, KeyCode.B, KeyCode.J, KeyCode.H, KeyCode.Y
         };
 
         /// <summary>An order key of the bridge. True when the key is taken.</summary>
