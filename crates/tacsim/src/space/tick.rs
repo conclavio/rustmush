@@ -955,7 +955,7 @@ impl FreeFlightGuidanceMode {
 pub const SOLAR_MU_KM3_S2: f64 = 132_712_440_018.0;
 
 /// The throttle of a ship in free flight, which holds until it is changed (owner, 2026-12-29), as
-/// it does in an encounter. It is paid for burn by burn: [`step_free_flight_records`] has the next
+/// it does in an encounter. It is paid for burn by burn: `step_free_flight_records` has the next
 /// one paid as the last one runs out, and never one that goes into her return reserve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
