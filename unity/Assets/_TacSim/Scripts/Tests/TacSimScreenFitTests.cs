@@ -94,6 +94,17 @@ namespace TacSim.Tests
             Assert.AreEqual(75, Options.SelectedUiScalePct, "smaller, and still a whole board");
         }
 
+        [TestCase(1920, 1080, 1600, 900, true)]
+        [TestCase(1600, 900, 1584, 810, false)]
+        [TestCase(1366, 768, 1350, 678, false)]
+        public void AWindowLeavesRoomForItsFrameAndTheTaskbar(int monitorWidth, int monitorHeight, int width, int height, bool startsInAWindow)
+        {
+            Assert.AreEqual(new TacSimResolutionChoice(width, height), TacSimScreenFit.SmallestWindow(monitorWidth, monitorHeight));
+            Assert.AreEqual(startsInAWindow, TacSimDisplayOptions.DefaultMode(monitorWidth, monitorHeight) == TacSimDisplayModeOption.Windowed);
+            var first = TacSimDisplayOptions.ComputeDefaultWindowSize(monitorWidth, monitorHeight, 1f);
+            Assert.LessOrEqual(first.Height, monitorHeight - 90, "its foot is not under the taskbar");
+        }
+
         [Test]
         public void FullScreenIsNotPulled()
         {

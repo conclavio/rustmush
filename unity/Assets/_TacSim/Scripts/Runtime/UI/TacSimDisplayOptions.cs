@@ -229,7 +229,7 @@ namespace TacSim.UI
             TryAdd(2240, 1260);
             TryAdd(1920, 1200);
             TryAdd(1920, 1080);
-            TryAdd(1600, 900);
+            TryAdd(smallest.Width, smallest.Height);
 
             if (list.Count == 0)
                 list.Add(new TacSimResolutionChoice(1600, 900));
@@ -897,15 +897,25 @@ namespace TacSim.UI
             int monW = GetMonitorWidth();
             int monH = GetMonitorHeight();
             TacSimResolutionChoice defSize = ComputeDefaultWindowSize(monW, monH, dpiScale);
-            _selectedMode = TacSimDisplayModeOption.Windowed;
+            _selectedMode = DefaultMode(monW, monH);
             _lastWindowedWidth = defSize.Width;
             _lastWindowedHeight = defSize.Height;
-            SelectOrInsertResolution(defSize.Width, defSize.Height);
+            SelectDefaultSize(defSize);
             _chosenUiScalePct = TacSimScreenFit.FollowsWindow;
             _selectedQualityIndex = QualitySettings.GetQualityLevel();
 
             ApplyCurrentSettingsToEngine();
             RefreshVisualState();
+        }
+
+        /// <summary>On a monitor that has no room for the smallest window with its frame, the board needs all of it.</summary>
+        internal static TacSimDisplayModeOption DefaultMode(int monitorWidth, int monitorHeight) =>
+            TacSimScreenFit.HoldsBoard(monitorWidth, monitorHeight) ? TacSimDisplayModeOption.Windowed : TacSimDisplayModeOption.BorderlessFullscreen;
+
+        private void SelectDefaultSize(TacSimResolutionChoice window)
+        {
+            if (_selectedMode == TacSimDisplayModeOption.Windowed) SelectOrInsertResolution(window.Width, window.Height);
+            else SelectOrInsertResolution(GetMonitorWidth(), GetMonitorHeight());
         }
 
         public void ToggleBorderlessFullscreen()
@@ -927,6 +937,12 @@ namespace TacSim.UI
             else
             {
                 _selectedMode = TacSimDisplayModeOption.Windowed;
+                if (!TacSimScreenFit.HoldsBoard(GetMonitorWidth(), GetMonitorHeight()))
+                {
+                    TacSimResolutionChoice smallest = TacSimScreenFit.SmallestWindow(GetMonitorWidth(), GetMonitorHeight());
+                    _lastWindowedWidth = Math.Min(_lastWindowedWidth, smallest.Width);
+                    _lastWindowedHeight = Math.Min(_lastWindowedHeight, smallest.Height);
+                }
                 SelectOrInsertResolution(_lastWindowedWidth, _lastWindowedHeight);
                 Screen.SetResolution(_lastWindowedWidth, _lastWindowedHeight, FullScreenMode.Windowed);
             }
@@ -947,8 +963,8 @@ namespace TacSim.UI
             int monW = GetMonitorWidth();
             int monH = GetMonitorHeight();
             TacSimResolutionChoice defSize = ComputeDefaultWindowSize(monW, monH, dpiScale);
-            _selectedMode = TacSimDisplayModeOption.Windowed;
-            SelectOrInsertResolution(defSize.Width, defSize.Height);
+            _selectedMode = DefaultMode(monW, monH);
+            SelectDefaultSize(defSize);
             _chosenUiScalePct = TacSimScreenFit.FollowsWindow;
             ApplyAndSaveSelections();
         }
