@@ -200,6 +200,25 @@ namespace TacSim.Tests
             IsInView(Desk.BayActForTests("+works/collect 171"));
         }
 
+        [Test]
+        public void TheOrderOfTheQuest_LeadsAgainWhenTheWorksIsOpenedAfterTheBay()
+        {
+            _server.Frames["port.industry"]["orders"] = BookFeed.List(OrderOfMetals(171, "delivered", false));
+            OpenTrade(TradeTerminalTab.Industry);
+            WantsFiveRuns(ordered: 5);
+            Press("Ship Bay");
+            Follow();
+            Follow(0);
+            StringAssert.StartsWith("[SHIP BAY & ORDNANCE]", Desk.BayDeskTextForTests);
+            ScrollDown();
+            Assert.IsTrue(_coord.Hud.TryCloseTopmostModal() && !_coord.Hud.IsTradePanelOpen);
+
+            _coord.ExecutePlayerCommand(TacSimQuestProgress.OpenWorks);
+            Follow();
+            Follow(0);
+            IsInView(Desk.BayActForTests("+works/collect 171"));
+        }
+
         [TestCase("Core Shop", "[GOVERNED CORE SHOP]")]
         [TestCase("Posture", "[POSTURE & CAPTIVES]")]
         [TestCase("Ship Mind", "[MIND ABOARD]")]

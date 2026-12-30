@@ -40,6 +40,13 @@ namespace TacSim.UI
             if (open && _industryOrderCardsRoot != null) ((RectTransform)_industryOrderCardsRoot).anchoredPosition = Vector2.zero;
         }
 
+        /// <summary>The player opens the works, so its quote or its order leads again, whichever desk they opened before.</summary>
+        public void ShowWorks()
+        {
+            BringUp(IndustryDesk.Works);
+            RebuildIndustryOrderCards();
+        }
+
         /// <summary>The quests changed, or the player tracks another one.</summary>
         internal void FollowWorksStep(MushQuestCheckpoint step)
         {

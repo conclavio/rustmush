@@ -4682,6 +4682,7 @@ namespace TacSim.Core
         {
             OpenVisualTradeTerminal("WORKS & SHIPYARD", openSailingTab: false);
             Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: true);
+            Hud.EconomyPanels?.ShowWorks();
         }
 
         /// <summary>Buys fuel and stores, each when the one before it is done (B-154).</summary>
