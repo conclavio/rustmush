@@ -754,7 +754,7 @@ OPTIONS:
   --runner <mode>        Catalog runner backend: auto (default: standalone if built, else editor), standalone, editor
   --catalog-player <exe> Explicit path to TacSimCatalogRunner.exe (overrides default unity/Builds/CatalogRunner path)
   --only <id-or-group>   Filter --catalog by screen id or group (comma-separated, e.g. Sign-in or login,trade-exchange)
-  --sizes <WxH,...>      Target resolution(s) for --catalog (default: 1920x1080)
+  --sizes <WxH,...>      Target resolution(s) for --catalog (default: 1600x900)
   --repo <dir>           Repository / worktree root containing docs/interface/screens.json (auto-detected if omitted)
   --undo-hotkey <chord>  Global undo-last-shot hotkey (default: Ctrl+Shift+Back, or 'none')
   --out <dir>            Root sessions directory for this run (default: the folder chosen in the options,

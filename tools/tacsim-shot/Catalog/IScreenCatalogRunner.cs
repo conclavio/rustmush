@@ -4,9 +4,9 @@ public readonly record struct CatalogResolution(int Width, int Height)
 {
     public override string ToString() => $"{Width}x{Height}";
 
-    public static readonly CatalogResolution Hd1080 = new(1920, 1080);
-    public static readonly CatalogResolution Qhd1440 = new(2560, 1440);
-    public static readonly CatalogResolution Hd720 = new(1280, 720);
+    public static readonly CatalogResolution Board1600x900 = new(1600, 900);
+    public static readonly CatalogResolution Wide2560x1080 = new(2560, 1080);
+    public static readonly CatalogResolution Qhd2560x1440 = new(2560, 1440);
 
     public static List<CatalogResolution> ParseList(string? raw)
     {
@@ -27,7 +27,7 @@ public readonly record struct CatalogResolution(int Width, int Height)
             }
         }
         if (list.Count == 0)
-            list.Add(Hd1080);
+            list.Add(Board1600x900);
         return list;
     }
 }
