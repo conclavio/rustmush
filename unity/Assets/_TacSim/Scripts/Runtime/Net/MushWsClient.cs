@@ -929,7 +929,10 @@ namespace TacSim.Net
                     string sysRich = MushProtocol.RenderRichTextToUnityMarkup(d);
                     if (!string.IsNullOrEmpty(sysPlain))
                     {
-                        OnSystemLineWithMarkupReceived?.Invoke(sysPlain, sysRich, MushProtocol.HasPlayerText(d), false);
+                        // What the arena tells of a fight answers no command.
+                        bool ofTheArena = MushProtocol.IsArenaNotice(d);
+                        if (ofTheArena) sysRich = $"<color=#FFCC66>{MushProtocol.ArenaNoticeMark}</color> {sysRich}";
+                        OnSystemLineWithMarkupReceived?.Invoke(sysPlain, sysRich, MushProtocol.HasPlayerText(d), ofTheArena);
                         OnSystemLineReceived?.Invoke(sysPlain);
                     }
                     break;

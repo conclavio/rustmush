@@ -5227,7 +5227,7 @@ namespace TacSim.UI
                         {
                             tourMastered = true;
                             sb.Append($"<color=#55EE99><b>★ CORRIDOR CAPTAIN — GUIDED TOUR COMPLETE ({tourDone}/{tourTotal}) ★</b></color>\n");
-                            sb.Append("<color=#88AAC8>All 7 guided onboarding steps complete. Browse corridor haulage, survey commissions (+market/jobs), or optional NPC contracts next.</color>");
+                            sb.Append($"<color=#88AAC8>All {tourTotal} guided onboarding steps complete. Browse corridor haulage, survey commissions (+market/jobs), or optional NPC contracts next.</color>");
                             showPrefill = true;
                             if (_qPrefillLbl != null)
                                 _qPrefillLbl.text = "JOBS BOARD";

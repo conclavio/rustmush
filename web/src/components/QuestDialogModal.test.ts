@@ -580,6 +580,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
 
     const card = screen.getByLabelText("guided tour mastery");
     expect(card.textContent).toContain("Corridor Captain — Guided Tour Complete (8/8)");
+    expect(card.textContent).toContain("All 8 guided onboarding steps complete.");
     expect(card.textContent).not.toContain("Maren Halvorsen");
 
     await fireEvent.click(screen.getByRole("button", { name: /Jobs Board \(\+market\/jobs\)/i }));

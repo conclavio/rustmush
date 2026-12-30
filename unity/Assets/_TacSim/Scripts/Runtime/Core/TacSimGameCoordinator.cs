@@ -5377,6 +5377,8 @@ namespace TacSim.Core
                 LogDisconnectedCommandNotice();
             }
             if (cmd.TrimStart().StartsWith("+locker/open", StringComparison.OrdinalIgnoreCase)) TradeState?.RefreshLocker();
+            // Nothing else tells of a slot that is claimed or given up in the bay of a ship.
+            if (cmd.TrimStart().StartsWith("sim ", StringComparison.OrdinalIgnoreCase)) _simulatorFeed.Refresh();
         }
 
         private void SitAtBridgeHelm()
@@ -6072,10 +6074,23 @@ namespace TacSim.Core
             Hud.Overlays?.RefreshLobbySelectionHighlights();
         }
 
+        /// <summary>Whether the last `simulator` was the bay of a ship.</summary>
+        private bool _readShipBay;
+
+        internal void ReadSimulatorForTests(JsonNode simulator) => ApplySimulatorTradeRoster(simulator);
+
         private void ApplySimulatorTradeRoster(JsonNode simNode)
         {
             if (simNode == null || !simNode.IsObject || ArenaStage == null) return;
-            ArenaStage.IsShipSimBay = simNode.Bool("is_ship_sim", false);
+            bool isShipBay = simNode.Bool("is_ship_sim", false);
+            ArenaStage.IsShipSimBay = isShipBay;
+            // The center does not say its mode and its own unit, so those of a ship do not stay on its console.
+            if (_readShipBay && !isShipBay)
+            {
+                ArenaStage.SelectedLobbyUnit = "line_tank";
+                ArenaStage.SelectedLobbyMode = "skirmish";
+            }
+            _readShipBay = isShipBay;
             string rigName = simNode.Str("rig_name", string.Empty);
             if (!string.IsNullOrEmpty(rigName))
                 ArenaStage.ShipSimRigName = rigName;
@@ -6104,7 +6119,11 @@ namespace TacSim.Core
             string myTeam = simNode.Str("my_team", string.Empty);
             if (!string.IsNullOrEmpty(myTeam))
                 ArenaStage.SelectedLobbyTeam = myTeam;
+            // Without a slot the pod has the unit of the bay, which is not the same in each hull.
             string myUnit = simNode.Str("my_unit", string.Empty);
+            if (string.IsNullOrEmpty(myUnit)) myUnit = simNode.Str("default_unit", string.Empty);
+            string mode = simNode.Str("mode", string.Empty);
+            if (!string.IsNullOrEmpty(mode)) ArenaStage.SelectedLobbyMode = mode;
             if (!string.IsNullOrEmpty(myUnit))
                 ArenaStage.SelectedLobbyUnit = myUnit.Replace("tacsim.unit.", string.Empty);
 
@@ -6388,7 +6407,8 @@ namespace TacSim.Core
             }
 
             // No hint tells of the seats in the simulator lobby, so ask for them when somebody there acts, at most every 0.6 s.
-            if (string.Equals(_serverStationRoomEntry, "room.simulator_lobby", StringComparison.OrdinalIgnoreCase) &&
+            bool atOpenBay = ArenaStage != null && ArenaStage.IsShipSimBay && Hud?.Overlays != null && Hud.Overlays.IsArenaLobbyModalOpen;
+            if ((atOpenBay || string.Equals(_serverStationRoomEntry, "room.simulator_lobby", StringComparison.OrdinalIgnoreCase)) &&
                 Time.unscaledTime - _lastAutoTradeRefreshAt >= 0.6f)
             {
                 _lastAutoTradeRefreshAt = Time.unscaledTime;

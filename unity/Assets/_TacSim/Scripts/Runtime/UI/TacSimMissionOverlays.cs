@@ -1813,7 +1813,9 @@ namespace TacSim.UI
         private int _selectedLobbyAiClassIdx = -1;
         private int _selectedLobbyAiMindIdx;
         private int _selectedLobbyOwnMindIdx = -1;
+        private Button _lobbyAiMindCycleBtn;
         private Text _lobbyAiMindCycleLabel;
+        private Button _lobbyLeaveBtn, _lobbyConcedeBtn, _lobbyAbortBtn;
         private Button _lobbyOwnMindCycleBtn;
         private Text _lobbyOwnMindCycleLabel;
         /// <summary>A match or a run in the list over the console, with a button for its replay.</summary>
@@ -6033,8 +6035,8 @@ namespace TacSim.UI
         private TacSimCoreAsk CoreAsk => _surface != null ? RigOf(_surface.AddressedRigSlot)?.Ask : null;
 
         /// <summary>
-        /// What the drill button gives: the next core of the same hole, or at a site with echoes the ore of the quest where this
-        /// pocket has it, or else what the server picks.
+        /// What the drill button gives: the next core of the same hole, or the ore of the quest where this pocket has it, or
+        /// else what the server picks, which is the ore with the most tonnes left.
         /// </summary>
         private string DrillOrder
         {
@@ -6042,8 +6044,8 @@ namespace TacSim.UI
             {
                 string yes = CoreAsk?.Yes ?? string.Empty;
                 if (yes.Length > 0) return yes;
-                bool isForQuest = _surface != null && _surface.HasEchoes && _questJournal != null
-                    && _questJournal.TryGetActiveSurfaceMiningStatus(out var quest) && !quest.MineDone
+                bool isForQuest = _surface != null && _questJournal != null
+                    && _questJournal.TryGetActiveSurfaceMiningStatus(out var quest) && quest.HasMineStep && !quest.MineDone
                     && _surface.QuestReadings() is TacSimSiteReadings site && site.Slot == _surface.AddressedRigSlot && site.NearestPocket?.IsHere == true;
                 return isForQuest ? $"surface:mine_targeted:{_surface.QuestTargetFamily}:" : Drill;
             }
@@ -6616,6 +6618,9 @@ namespace TacSim.UI
                 sb.AppendLine($"<color=#FFDD44><b>[QUEST]{stepTag} {MushProtocol.EscapeUnityRichText(qMine.QuestTitle)}</b></color>");
                 sb.AppendLine($"{scanMark} Scan Site   {soundMark} Sound Pocket   {mineMark} Mine {MushProtocol.EscapeUnityRichText(qMine.TargetOreSlug)}");
                 sb.AppendLine($"<color=#FFEE88>Hold: {holdOre}t {MushProtocol.EscapeUnityRichText(oreName)}   |   Hopper: {_surface.HopperLoadedTonnes}t</color>{holdStatusBadge}");
+                string runOre = RigOf(_surface.AddressedRigSlot)?.Doing?.RunOre ?? string.Empty;
+                if (qMine.HasMineStep && !qMine.MineDone && runOre.Length > 0 && oreName.Length > 0 && runOre != oreName)
+                    sb.AppendLine($"<color=#FFAA55><b>THIS RUN DRILLS {MushProtocol.EscapeUnityRichText(runOre.ToUpperInvariant())}.</b> The quest needs {MushProtocol.EscapeUnityRichText(oreName)}.</color>");
                 if (!oreStowedInHold)
                     sb.AppendLine($"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(_questJournal.PrepLine(qMine))}</color>");
                 if (!needsRigRecovery && TryResolvePostMineReturnPort(qMine, out string retPortId, out string retPortLabel))
@@ -7041,6 +7046,7 @@ namespace TacSim.UI
                     _lobbyAiMindCycleLabel.text = $"AI MIND: {prof.ToUpperInvariant()}";
                 OnCommandRequested?.Invoke(TacSimGroundCombatTactics.BuildSimMindProfileCommand(prof, forAiFill: true));
             });
+            _lobbyAiMindCycleBtn = mindCycleBtn;
             _lobbyAiMindCycleLabel = mindCycleBtn.GetComponentInChildren<Text>();
             _lobbyOwnMindCycleBtn = CreateBtn(aiRow, "MY MIND: DEFAULT", new Color(0.18f, 0.32f, 0.38f), () =>
             {
@@ -7170,17 +7176,19 @@ namespace TacSim.UI
             CreateBtn(mgmtRow, "STATUS", new Color(0.16f, 0.28f, 0.40f), () => OnCommandRequested?.Invoke("sim status"));
             CreateBtn(mgmtRow, "HISTORY", new Color(0.24f, 0.36f, 0.48f), () => ShowSimHistory(true));
             CreateBtn(mgmtRow, "DEBRIEF", new Color(0.22f, 0.38f, 0.44f), () => OnCommandRequested?.Invoke("sim report"));
-            CreateBtn(mgmtRow, "LEAVE", new Color(0.38f, 0.24f, 0.20f), () => OnCommandRequested?.Invoke("sim leave"));
+            _lobbyLeaveBtn = CreateBtn(mgmtRow, "LEAVE", new Color(0.38f, 0.24f, 0.20f), () => OnCommandRequested?.Invoke("sim leave"));
             Button concedeBtn = null;
             concedeBtn = CreateBtn(mgmtRow, "CONCEDE", new Color(0.44f, 0.26f, 0.14f), () =>
             {
                 if (_twice.Press("sim concede", string.Empty, concedeBtn, "CONCEDE", "CONFIRM CONCEDE")) OnCommandRequested?.Invoke("sim concede");
             });
+            _lobbyConcedeBtn = concedeBtn;
             Button abortBtn = null;
             abortBtn = CreateBtn(mgmtRow, "ABORT", new Color(0.46f, 0.18f, 0.20f), () =>
             {
                 if (_twice.Press("sim abort", string.Empty, abortBtn, "ABORT", "CONFIRM ABORT")) OnCommandRequested?.Invoke("sim abort");
             });
+            _lobbyAbortBtn = abortBtn;
             _arenaLobbyReturnIcBtn = CreateBtn(mgmtRow, "RETURN IC (+ic)", new Color(0.16f, 0.40f, 0.36f), () =>
             {
                 _arenaLobbyModal.SetActive(false);
@@ -7860,7 +7868,7 @@ namespace TacSim.UI
         public bool IsLobbyDebriefNextDrillInteractable => _arenaLobbyNextDrillBtn != null && _arenaLobbyNextDrillBtn.gameObject.activeSelf && _arenaLobbyNextDrillBtn.interactable;
         public bool IsLobbyModeInteractable => _modeButtons.Count > 0 && _modeButtons[0] != null && _modeButtons[0].interactable;
         public bool IsLobbyQuickPresetInteractable => _lobbyQuickPresets.Count > 0 && _lobbyQuickPresets[0].btn != null && _lobbyQuickPresets[0].btn.interactable;
-        public bool IsLobbyAiClassInteractable => _aiClassButtons.Count > 0 && _aiClassButtons[0] != null && _aiClassButtons[0].interactable;
+        public bool IsLobbyAiClassInteractable => _aiClassButtons.Count > 0 && _aiClassButtons[0] != null && _aiClassButtons[0].gameObject.activeSelf && _aiClassButtons[0].interactable;
         public string GetLobbyQuickPresetLabelForTests(int index) =>
             (index >= 0 && index < _lobbyQuickPresets.Count && _lobbyQuickPresets[index].label != null)
                 ? (_lobbyQuickPresets[index].label.text ?? string.Empty)
@@ -8035,7 +8043,8 @@ namespace TacSim.UI
                     _arenaLobbyRelayText.text = "OOC Simulator Center terminal — full 6v6 arenas & tournament board. Drills launch from the simulator bay in your ship's Engineering.";
                 }
             }
-            bool matchRunning = string.Equals(_arena.LiveLobbyMatchState, "running", StringComparison.OrdinalIgnoreCase);
+            bool IsLobbyState(string word) => string.Equals(_arena.LiveLobbyMatchState, word, StringComparison.OrdinalIgnoreCase);
+            bool matchRunning = IsLobbyState("running");
             bool shipSimWrecked = IsLobbyShipHullWrecked();
             bool launchBlocked = matchRunning || shipSimWrecked;
             if (_arenaLobbyStartBtn != null)
@@ -8062,9 +8071,18 @@ namespace TacSim.UI
             }
             for (int ci = 0; ci < _aiClassButtons.Count; ci++)
             {
-                if (_aiClassButtons[ci] != null)
-                    _aiClassButtons[ci].interactable = !launchBlocked;
+                if (_aiClassButtons[ci] == null) continue;
+                // The bay of a ship runs Standard Doctrine alone: the server refuses a class there, and sets no mind.
+                _aiClassButtons[ci].gameObject.SetActive(!shipBay);
+                _aiClassButtons[ci].interactable = !launchBlocked;
             }
+            if (_lobbyAiMindCycleBtn != null) _lobbyAiMindCycleBtn.gameObject.SetActive(!shipBay);
+            if (_lobbyOwnMindCycleBtn != null) _lobbyOwnMindCycleBtn.gameObject.SetActive(!shipBay);
+            // A bay has a slot to give up from the first claim on, and a match to end only while one runs.
+            bool claimed = matchRunning || IsLobbyState("selection") || IsLobbyState("boarding") || IsLobbyState("stopping");
+            if (_lobbyLeaveBtn != null) _lobbyLeaveBtn.gameObject.SetActive(!shipBay || claimed);
+            if (_lobbyConcedeBtn != null) _lobbyConcedeBtn.gameObject.SetActive(!shipBay || matchRunning);
+            if (_lobbyAbortBtn != null) _lobbyAbortBtn.gameObject.SetActive(!shipBay || matchRunning);
             if (_arenaLobbyWalkRedBtn != null) _arenaLobbyWalkRedBtn.SetActive(!shipBay);
             if (_arenaLobbyWalkBlueBtn != null) _arenaLobbyWalkBlueBtn.SetActive(!shipBay);
             if (_arenaLobbyBoardBtn != null) _arenaLobbyBoardBtn.SetActive(!shipBay);
@@ -8095,7 +8113,7 @@ namespace TacSim.UI
             for (int i = 0; i < _aiFillButtons.Count && i < aiCounts.Length; i++)
             {
                 bool isThreePill = aiCounts[i] == 3;
-                bool showPill = !isThreePill || (shipBay && maxCap == 3);
+                bool showPill = shipBay ? aiCounts[i] <= maxCap : !isThreePill;
                 if (_aiFillButtons[i] != null && _aiFillButtons[i].gameObject.activeSelf != showPill)
                     _aiFillButtons[i].gameObject.SetActive(showPill);
                 bool allowed = showPill && aiCounts[i] <= maxCap && !launchBlocked;
@@ -10661,7 +10679,7 @@ namespace TacSim.UI
                 if (slot.Label != null)
                     slot.Label.text = isBestSlot ? $"[{i + 1}] {shortName} {statusTxt} ★" : $"[{i + 1}] {shortName} {statusTxt}";
                 if (slot.Button != null)
-                    slot.Button.interactable = !outOfAmmo && !s.IsWreck && !powerNotOnline && !lockedTargetNonFireable;
+                    slot.Button.interactable = w.Ready && !outOfAmmo && !s.IsWreck && !powerNotOnline && !lockedTargetNonFireable;
                 if (slot.Background != null)
                 {
                     slot.Background.color = outOfAmmo

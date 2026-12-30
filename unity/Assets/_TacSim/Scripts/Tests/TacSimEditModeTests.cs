@@ -7914,8 +7914,7 @@ namespace TacSim.Tests
                 // Catchup log emitted once on reclaim
                 Assert.IsTrue(arena.State.HasReceivedCatchup);
                 Assert.AreEqual(42L, arena.State.LastCatchupAwaySec);
-                Assert.IsTrue(combatLogs.Exists(l => l.Contains("[CATCH-UP]") && l.Contains("42s")),
-                    "Reclaim catchup summary must be emitted to arena combat log");
+                Assert.IsFalse(combatLogs.Exists(l => l.Contains("42s")), "the server says it in a line of its own");
 
                 // 2. Sealed Mind Profile & Hull Posture Deck
                 Assert.IsNotNull(arena.State.Mind);
@@ -9659,6 +9658,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(1f, hud.Overlays.GetWeaponSlotCooldownFillForTests(1), 0.02f, "Ready laser must show 100% fill");
                 StringAssert.Contains("84%", hud.Overlays.GetWeaponSlotLabelForTests(1));
                 Assert.IsTrue(hud.Overlays.IsWeaponSlotInteractableForTests(1));
+                Assert.IsFalse(hud.Overlays.IsWeaponSlotInteractableForTests(0), "a gun that cycles would only be refused");
                 StringAssert.Contains("OUT", hud.Overlays.GetWeaponSlotLabelForTests(2));
                 Assert.IsFalse(hud.Overlays.IsWeaponSlotInteractableForTests(2), "Out-of-ammo weapon slot must be non-interactable");
 
@@ -28514,7 +28514,8 @@ namespace TacSim.Tests
                 }"));
                 var blkAlerts = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(arena.State);
                 Assert.IsTrue(blkAlerts.Exists(a => a.Id == "movement_blocked"));
-                Assert.IsTrue(catchupLogs.Exists(l => l.Contains("+2/-1 contacts")));
+                Assert.IsEmpty(catchupLogs, "the server says it in a line of its own");
+                StringAssert.Contains("+2/-1 CONTACTS", arena.State.LastCatchupSummary);
 
                 // Wave BE: Space Alpha Strike coordinated volley & Ground stale plot warning
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
@@ -41603,7 +41604,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.IsLobbyDebriefNextDrillInteractable);
                 Assert.IsTrue(overlays.IsLobbyModeInteractable);
                 Assert.IsTrue(overlays.IsLobbyAiFillInteractableForTests(0));
-                Assert.IsTrue(overlays.IsLobbyAiClassInteractable);
+                Assert.IsFalse(overlays.IsLobbyAiClassInteractable, "the bay of a ship takes no AI class");
                 Assert.IsTrue(overlays.IsLobbyQuickPresetInteractable);
 
                 // 2. Running match disables all drill launches, debrief refly/next, mode, AI fill/class, and quick presets

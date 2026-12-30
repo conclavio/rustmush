@@ -4450,7 +4450,7 @@ pub fn render_quest_overlay_full(
                         .add_modifier(Modifier::BOLD),
                 )));
                 detail_lines.push(Line::from(Span::styled(
-                    "All 7 guided tour steps complete.",
+                    format!("All {} guided tour steps complete.", GUIDED_TOUR_KEYS.len()),
                     Style::default().fg(Color::Cyan),
                 )));
                 detail_lines.push(Line::from(vec![
@@ -6857,6 +6857,10 @@ mod tests {
         st.open = true;
         st.tab = QuestTab::Active;
         let master_txt = render_full(&st, &mastered, Some("stickney"));
+        assert!(
+            master_txt.contains("All 8 guided tour steps complete."),
+            "{master_txt}"
+        );
         assert!(
             master_txt.contains("* Corridor Captain (8/8) *"),
             "expected Corridor Captain mastery card in empty Active tab:\n{master_txt}"

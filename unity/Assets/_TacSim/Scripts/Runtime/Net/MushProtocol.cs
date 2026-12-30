@@ -501,10 +501,23 @@ namespace TacSim.Net
         public const string PlayerTextTag = "player_text";
 
         /// <summary>Whether another person wrote a part of this line. Their words are shown, and nothing is read from them.</summary>
-        public static bool HasPlayerText(JsonNode richText)
+        public static bool HasPlayerText(JsonNode richText) => HasTag(richText, PlayerTextTag);
+
+        /// <summary>
+        /// The tag on the line that says a notice of the arena's next frame (`tacsim::arena_bridge::NOTICE_SENTENCE_TAG`). The
+        /// log shows that line, so the frame's own copy of the sentence stays out of it.
+        /// </summary>
+        public const string ArenaNoticeTag = "arena-notice";
+
+        /// <summary>What such a line begins with in the log, by which it is found for the combat tab.</summary>
+        public const string ArenaNoticeMark = "[COCKPIT]";
+
+        public static bool IsArenaNotice(JsonNode richText) => HasTag(richText, ArenaNoticeTag);
+
+        private static bool HasTag(JsonNode richText, string tag)
         {
             var spans = richText?.AsArray();
-            return spans != null && spans.Exists(span => span.IsObject && span.Str("tag", string.Empty) == PlayerTextTag);
+            return spans != null && spans.Exists(span => span.IsObject && span.Str("tag", string.Empty) == tag);
         }
 
         /// <summary>

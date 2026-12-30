@@ -7,6 +7,7 @@ using TacSim.Net;
 using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
@@ -260,6 +261,70 @@ namespace TacSim.Tests
             _server.Client.PumpMainThread();
             CollectionAssert.IsEmpty(OfferTexts);
             foreach (string way in new[] { "offer", "player_text", "system", "say" }) StringAssert.Contains($"{way} {Fare}", _coord.Hud.ChatLogSnapshot);
+        }
+
+        /// <summary>The server says each notice of a fight in a line and again in the next frame.</summary>
+        [Test]
+        public void ANoticeOfAFight_StandsInTheLogOnce_UnderCombat()
+        {
+            OpenClient();
+            const string said = "BA's turret is destroyed.";
+            _server.Deliver("sys", $@"[{{""text"":""{said}"",""tag"":""arena-notice""}}]");
+            _server.Panel("arena.map", "keyframe", ScreenStage.Fixture("cockpit/arena_map.json"));
+            _server.Panel("arena.cockpit", "keyframe", ScreenStage.Fixture("cockpit/cockpit_frame.json"));
+            _server.Client.PumpMainThread();
+            string log = _coord.Hud.ChatLogSnapshot;
+            Assert.AreEqual(2, log.Split(new[] { said }, System.StringSplitOptions.None).Length, log);
+            StringAssert.Contains(MushProtocol.ArenaNoticeMark, log);
+            Assert.AreEqual(ChatLogTab.Combat, TacSimHudController.ClassifyLogCategory($"<color=#FFCC66>{MushProtocol.ArenaNoticeMark}</color> {said}"));
+            Assert.IsTrue(_coord.ArenaStage.State.RecentNotices.Exists(notice => notice.Text == said), "the frame still feeds the cockpit");
+        }
+
+        /// <summary>The bay of a ship refuses a class and a mind, and has nothing to leave or end until somebody claims a slot.</summary>
+        [Test]
+        public void TheSimulatorOfAShip_ShowsOnlyWhatItsBayTakes()
+        {
+            OpenClient();
+            var overlays = _coord.Hud.Overlays;
+            overlays.ShowArenaLobbyModal(true);
+            void Bay(string state, string rest) => _coord.ReadSimulatorForTests(JsonNode.Parse($@"{{ ""is_ship_sim"": true, ""max_pods"": 2, ""max_ai_per_side"": 3,
+                ""default_unit"": ""tacsim.unit.biped_mk1"", ""match_state"": ""{state}"", ""mode"": ""hold"", ""ai_fill"": 1, ""slots"": [], {rest} }}"));
+            var lobby = _coord.Hud.GetComponentsInChildren<Transform>(true).Single(part => part.name == "OocArenaLobbyModal");
+            string Shown() => string.Join(" ", new[] { "LEAVE", "CONCEDE", "ABORT", "AI CLASS 0", "AI MIND: LINE", "MY MIND: DEFAULT", "SIM AI 3 (3v3)", "SIM AI 4 (4v4)", "SIM AI 6 (6v6 FULL)" }
+                .Where(word => lobby.GetComponentsInChildren<Button>(true).Single(button => button.name == $"Btn_{word}").gameObject.activeSelf));
+
+            Bay("idle", @"""my_unit"": null");
+            Assert.AreEqual("SIM AI 3 (3v3)", Shown());
+            Assert.AreEqual("biped_mk1", _coord.ArenaStage.SelectedLobbyUnit, "without a slot the bay fields its own unit");
+            Assert.AreEqual("hold", _coord.ArenaStage.SelectedLobbyMode);
+            Bay("selection", @"""my_unit"": ""tacsim.unit.scout_mk1""");
+            Assert.AreEqual("LEAVE SIM AI 3 (3v3)", Shown());
+            Assert.AreEqual("scout_mk1", _coord.ArenaStage.SelectedLobbyUnit);
+            Bay("running", @"""my_unit"": ""tacsim.unit.scout_mk1""");
+            Assert.AreEqual("LEAVE CONCEDE ABORT SIM AI 3 (3v3)", Shown());
+
+            _coord.ReadSimulatorForTests(JsonNode.Parse(@"{ ""is_ship_sim"": false, ""match_state"": ""idle"", ""ai_fill"": 1, ""slots"": [] }"));
+            Assert.AreEqual("LEAVE CONCEDE ABORT AI CLASS 0 AI MIND: LINE MY MIND: DEFAULT SIM AI 4 (4v4) SIM AI 6 (6v6 FULL)", Shown());
+            Assert.AreEqual(("line_tank", "skirmish"), (_coord.ArenaStage.SelectedLobbyUnit, _coord.ArenaStage.SelectedLobbyMode), "those of the ship stay with her");
+        }
+
+        /// <summary>No hint of the server names the simulator, so the lobby asks after each of its own orders.</summary>
+        [Test]
+        public void AnOrderToTheSimulator_AsksForTheLobbyAgain()
+        {
+            OpenClient();
+            _coord.Hud.Overlays.ShowArenaLobbyModal(true);
+            _coord.FollowPortFeeds();
+            _server.Pass(AnsweredMs);
+            _server.Asked.Clear();
+            _coord.FollowPortFeeds();
+            _server.Pass(AnsweredMs);
+            CollectionAssert.IsEmpty(_server.Asked, "it is on the screen already");
+            _coord.Hud.GetComponentsInChildren<Transform>(true).Single(part => part.name == "OocArenaLobbyModal").GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "Btn_CLAIM BLUE TEAM SLOT (SIM TEAM BLUE)").onClick.Invoke();
+            _coord.FollowPortFeeds();
+            _server.Pass(AnsweredMs);
+            Assert.IsTrue(_server.Asked.Any(ask => ask.Contains("\"simulator\"")), string.Join("\n", _server.Asked));
         }
 
         /// <summary>B-566: the fare that a traveler names shows in the window of the talk with them.</summary>
