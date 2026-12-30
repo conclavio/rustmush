@@ -3,6 +3,7 @@ using System.Text.Json;
 using TacSimShot.App;
 using TacSimShot.Capture;
 using TacSimShot.Catalog;
+using TacSimShot.Compare;
 using TacSimShot.Models;
 using TacSimShot.Png;
 using TacSimShot.Session;
@@ -40,6 +41,10 @@ internal static class Program
         string? inspectChunk = null;
         string? extractPath = null;
         string? extractOutDir = null;
+        string? compareSessionA = null;
+        string? compareSessionB = null;
+        string? paritySessions = null;
+        string? reportOutPath = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -194,6 +199,16 @@ internal static class Program
                     if (i + 1 < args.Length && !args[i + 1].StartsWith('-'))
                         extractOutDir = args[++i];
                     break;
+                case "--compare":
+                    if (!TryNextArg(args, ref i, a, out compareSessionA)) return 2;
+                    if (!TryNextArg(args, ref i, a, out compareSessionB)) return 2;
+                    break;
+                case "--parity":
+                    if (!TryNextArg(args, ref i, a, out paritySessions)) return 2;
+                    break;
+                case "--report":
+                    if (!TryNextArg(args, ref i, a, out reportOutPath)) return 2;
+                    break;
                 default:
                     Console.Error.WriteLine($"Unknown argument: {a}. Use --help for usage.");
                     return 2;
@@ -208,7 +223,7 @@ internal static class Program
 
         try
         {
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath);
         }
         catch (Exception ex)
         {
@@ -217,12 +232,18 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
         string rootDir = root.Directory;
         if (root.Notice != null) Console.WriteLine($"{(root.Failed ? "[warn] " : "")}{root.Notice}");
+
+        if (!string.IsNullOrWhiteSpace(compareSessionA) && !string.IsNullOrWhiteSpace(compareSessionB))
+            return RunCompareCli(rootDir, compareSessionA, compareSessionB, reportOutPath);
+
+        if (!string.IsNullOrWhiteSpace(paritySessions))
+            return RunParityCli(rootDir, paritySessions, reportOutPath);
 
         if (rebuildIndex)
             return RebuildIndex(rootDir, sessionName);
@@ -793,6 +814,70 @@ internal static class Program
         return true;
     }
 
+    private static int RunCompareCli(string rootDir, string sessionA, string sessionB, string? reportOutPath)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dirA = mgr.FindSession(sessionA);
+        string? dirB = mgr.FindSession(sessionB);
+        if (dirA == null) { Console.Error.WriteLine($"Session A not found: '{sessionA}' under '{rootDir}'."); return 1; }
+        if (dirB == null) { Console.Error.WriteLine($"Session B not found: '{sessionB}' under '{rootDir}'."); return 1; }
+
+        var storeA = new SessionStore(dirA);
+        var storeB = new SessionStore(dirB);
+        var manA = storeA.Manifest;
+        var manB = storeB.Manifest;
+
+        var report = ShotComparisonEngine.RunSessionComparisonReport(
+            manA.SessionName, dirA, manA.Shots,
+            manB.SessionName, dirB, manB.Shots);
+
+        Console.WriteLine($"Compare: {report.SessionA} vs {report.SessionB}");
+        Console.WriteLine($"  Matched: {report.MatchedPairs}  |  Visually changed: {report.VisuallyChangedPairs}  |  State changed: {report.StateChangedPairs}  |  Only A: {report.OnlyInA}  |  Only B: {report.OnlyInB}");
+        foreach (var item in report.Items)
+        {
+            string vis = item.ChangedPercent.HasValue ? $"Δ {item.ChangedPercent.Value:0.00}% (sim {item.SimilarityScore * 100:0.0}%)" : item.Kind;
+            Console.WriteLine($"  - {item.DisplayLabel,-42} {vis,-26} stateDiffs={item.StateDiffCount}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote JSON report: {Path.GetFullPath(reportOutPath)}");
+        }
+        return 0;
+    }
+
+    private static int RunParityCli(string rootDir, string sessionsCsv, string? reportOutPath)
+    {
+        var mgr = new SessionManager(rootDir);
+        var sources = new List<(string, string, IReadOnlyList<SessionShotEntry>)>();
+        foreach (string raw in sessionsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string? dir = mgr.FindSession(raw);
+            if (dir == null) { Console.Error.WriteLine($"Session not found: '{raw}' under '{rootDir}'."); return 1; }
+            var store = new SessionStore(dir);
+            var man = store.Manifest;
+            sources.Add((man.SessionName, dir, man.Shots));
+        }
+
+        var rows = ShotComparisonEngine.BuildParityMatrix(sources);
+        Console.WriteLine($"3-Client Parity Matrix ({rows.Count} screen(s)):");
+        foreach (var row in rows)
+        {
+            string u = row.Unity != null ? "U" : "-";
+            string w = row.Web != null ? "W" : "-";
+            string t = row.Terminal != null ? "T" : "-";
+            Console.WriteLine($"  [{u}{w}{t}] {row.ScreenId,-30} fields={row.Fields.Count,-4} gaps={row.GapCount}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(rows, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote parity report: {Path.GetFullPath(reportOutPath)}");
+        }
+        return 0;
+    }
+
     private static void PrintHelp()
     {
         Console.WriteLine("""
@@ -809,6 +894,8 @@ USAGE:
   tacsim-shot --build-all [--debug-server]   Compile Rust mushd server + Unity Game Client + Standalone Catalog Player
   tacsim-shot --inspect <png> [--chunk <k>]  Print embedded PNG iTXt metadata chunks
   tacsim-shot --extract <png> [outDir]       Extract all embedded tacsim.* PNG chunks to .json files
+  tacsim-shot --compare <sessA> <sessB>      Run visual & PNG iTXt state diff between two sessions [--report out.json]
+  tacsim-shot --parity <s1,s2,...>           Build a 3-client (Unity/Web/Terminal) panel parity matrix [--report out.json]
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files
                                              that manifest.json does not list are added to it
 
