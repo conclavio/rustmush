@@ -45,6 +45,8 @@ namespace TacSim.UI
 
         /// <summary>A panel over the world.</summary>
         public static readonly Color PanelFill = OverWorld(Panel, 0.92f);
+        /// <summary>A panel over other panels.</summary>
+        public static readonly Color PanelSolid = Panel;
         /// <summary>A panel that fills the right area, such as a desk.</summary>
         public static readonly Color TerminalFill = OverWorld(Panel, 0.95f);
         /// <summary>Over the 3D view while a desk is open.</summary>

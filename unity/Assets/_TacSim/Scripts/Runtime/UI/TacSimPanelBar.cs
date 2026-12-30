@@ -169,9 +169,7 @@ namespace TacSim.UI
             var entry = One("Nav_Journal");
             JournalAsks = asks;
             entry.Word.color = asks ? TacSimBarParts.Amber : TacSimBarParts.Bright;
-            var fill = TacSimBarParts.Amber;
-            fill.a = 0.14f;
-            TacSimBarParts.Fill(entry.Button, asks ? fill : TacSimBarParts.Clear);
+            TacSimBarParts.Fill(entry.Button, asks ? TacSimPalette.OnPanel(TacSimPalette.Amber, 0.14f) : TacSimBarParts.Clear);
             ShowBadge(entry, mark, TacSimBarParts.Amber);
         }
 

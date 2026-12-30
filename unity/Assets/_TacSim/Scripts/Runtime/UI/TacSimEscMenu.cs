@@ -59,9 +59,10 @@ namespace TacSim.UI
             _font = font;
             _twice = new TacSimSecondPress(() => IsOpen);
             _root = TacSimBarParts.Box(layer, MenuName);
-            var fill = TacSimBarParts.Panel;
-            fill.a = 1f;
-            TacSimUiTheme.ApplyPanelChrome(_root.gameObject.AddComponent<Image>(), fill);
+            // It lies over the words of the map and the tracker, so nothing may show through.
+            var fill = _root.gameObject.AddComponent<Image>();
+            fill.color = TacSimPalette.PanelSolid;
+            TacSimUiTheme.KeepColor(fill);
 
             Open("Menu_Options", default, null, "Options", () => _hud.DisplayOptions.SetOpen(true));
             Open("Menu_Minds", KeyCode.F10, "F10", "Minds & Sealing", () => _hud.OpenMinds());
