@@ -354,6 +354,35 @@ namespace TacSim.Tests
             Assert.AreEqual((LogInputMode.Say, "hello"), (stage.Hud.InputMode, stage.Hud.ChatInputForTests.text));
         });
 
+        /// <summary>The engine selects all words of a field that gets the keys, and the next letter would wipe them.</summary>
+        [Test]
+        public void TheCursorStandsBehindTheWords_AndNoneIsSelected() => With("main-log", stage =>
+        {
+            var hud = stage.Hud;
+            var field = hud.ChatInputForTests;
+            void AtTheEnd(string how)
+            {
+                typeof(InputField).GetMethod("LateUpdate", Hidden).Invoke(field, null);
+                int end = field.text.Length;
+                Assert.Greater(end, 0);
+                Assert.AreEqual((end, end), (field.selectionAnchorPosition, field.selectionFocusPosition), how);
+            }
+            hud.PrefillChatInput("page Bob=Is the lot still open?");
+            AtTheEnd("a line that is put there");
+            field.DeactivateInputField();
+            stage.PressNamed("LogMode_Say");
+            AtTheEnd("a mode");
+            field.DeactivateInputField();
+            Assert.IsTrue(hud.TryHandleChatActivationInput(string.Empty, false, false, false, enterKeyDown: true));
+            AtTheEnd("Enter");
+            field.DeactivateInputField();
+            field.ActivateInputField();
+            AtTheEnd("a click");
+            Enter(stage, "hello");
+            hud.RecallCommandHistory(-1);
+            Assert.AreEqual((5, 5), (field.selectionAnchorPosition, field.selectionFocusPosition), "the history");
+        });
+
         [Test]
         public void TheRoomSeesOnlyWhatIsForIt() => With("main-log", stage =>
         {
@@ -370,6 +399,15 @@ namespace TacSim.Tests
             field.text = "a secret";
             Assert.IsFalse(shows);
         });
+
+        /// <summary>What the engine does with Esc in a field that was empty when the player came.</summary>
+        private static void Escapes(InputField field)
+        {
+            field.DeactivateInputField();
+            typeof(InputField).GetProperty("wasCanceled").SetValue(field, true);
+            field.text = string.Empty;
+            field.onEndEdit.Invoke(string.Empty);
+        }
 
         /// <summary>The engine puts the old text back on Esc, and tells of it as if it was typed.</summary>
         [Test]
@@ -397,15 +435,6 @@ namespace TacSim.Tests
             Enter(stage, "say wait for me");
             CollectionAssert.IsEmpty(sent);
             Assert.AreEqual("say wait for me", hud.ChatInputForTests.text);
-        /// <summary>What the engine does with Esc in a field that was empty when the player came.</summary>
-        private static void Escapes(InputField field)
-        {
-            field.DeactivateInputField();
-            typeof(InputField).GetProperty("wasCanceled").SetValue(field, true);
-            field.text = string.Empty;
-            field.onEndEdit.Invoke(string.Empty);
-        }
-
             Assert.IsFalse(Part(stage, "LogEnter").GetComponent<Button>().interactable);
             Assert.IsFalse(Part(stage, "LogOlder").GetComponent<Button>().interactable);
 

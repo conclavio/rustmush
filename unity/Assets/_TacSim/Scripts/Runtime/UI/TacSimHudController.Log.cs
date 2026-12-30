@@ -40,7 +40,6 @@ namespace TacSim.UI
         private int _commandHistoryCursor = -1;
         /// <summary>What stood in the field before the player went through the history.</summary>
         private (LogInputMode mode, string to, string words) _draft;
-        private int _pendingChatCaretToEndFrames;
         private const int MaxCommandHistory = 40;
         private int _chatFocusArmedFrame = -10;
         private string _chatFocusArmedPrefix;
@@ -49,9 +48,9 @@ namespace TacSim.UI
         internal LogInputMode InputMode { get; private set; }
         /// <summary>Who gets the pages while the mode is <see cref="LogInputMode.Page"/>, or nobody yet.</summary>
         internal string PagesTo { get; private set; }
+        private string _lastPaged;
         /// <summary>The person whom a press put before the words, as in `Rook Adeyemi, `. The next press puts another one in that place.</summary>
         private string _addressed;
-        private string _lastPaged;
         /// <summary>The words in the field, for when Esc puts back those from before.</summary>
         private string _chatWords = string.Empty, _searchWords = string.Empty;
 
@@ -148,10 +147,10 @@ namespace TacSim.UI
             _commandHistoryCursor = 0;
             _draft = default;
             _lastPaged = null;
+            _addressed = null;
             _chatFocusArmedPrefix = null;
             CommsLog?.Clear();
             if (_log == null) return;
-            _addressed = null;
             _commsSearchInput.SetTextWithoutNotify(string.Empty);
             _log.SearchRow.gameObject.SetActive(false);
             WriteInput(LogInputMode.Command, null, string.Empty);
@@ -185,22 +184,20 @@ namespace TacSim.UI
             _chatFocusArmedPrefix = begins ? value : null;
             if (begins) _chatFocusArmedFrame = Time.frameCount;
             var (mode, to, words) = TacSimInputMode.Of(value, InputMode, PagesTo, ChannelWords);
-            WriteInput(mode, to, words);
-            FocusChatInput();
-        }
             // `say Rook Adeyemi, ` is a name, and the words after it are still to come.
             string said = words.TrimEnd();
             _addressed = mode == LogInputMode.Say && said.EndsWith(",", StringComparison.Ordinal) ? said.Substring(0, said.Length - 1) : null;
+            WriteInput(mode, to, words);
+            FocusChatInput();
+        }
 
         /// <summary>Puts the cursor behind the words that stand in the field.</summary>
         private void FocusChatInput()
         {
             _chatInput.Select();
             _chatInput.ActivateInputField();
-            MoveChatCaretToEnd();
-            // Unity's InputField defers ActivateInputFieldInternal() -> SelectAll() to LateUpdate on the next frame;
-            // re-apply MoveChatCaretToEnd() in LateUpdate for 2 frames so typing appends instead of overwriting the words.
-            _pendingChatCaretToEndFrames = 2;
+            // The field gets the keys only at the end of the frame, and keeps the cursor there then (`TacSimLineField`).
+            _chatInput.MoveTextEnd(shift: false);
             HandleInputComposingEdited(_chatInput.text, isNpcSayBox: false);
         }
 
@@ -298,15 +295,6 @@ namespace TacSim.UI
             }
         }
 
-        private void MoveChatCaretToEnd()
-        {
-            if (_chatInput == null) return;
-            int len = _chatInput.text != null ? _chatInput.text.Length : 0;
-            _chatInput.caretPosition = len;
-            _chatInput.selectionAnchorPosition = len;
-            _chatInput.selectionFocusPosition = len;
-        }
-
         private void HandleChatInputValueChanged(string val)
         {
             // While the engine puts the old words back, those of the player are not these.
@@ -319,7 +307,7 @@ namespace TacSim.UI
                     string single = _chatFocusArmedPrefix;
                     _chatFocusArmedPrefix = null;
                     WriteInput(InputMode, PagesTo, single);
-                    MoveChatCaretToEnd();
+                    _chatInput.MoveTextEnd(shift: false);
                     HandleInputComposingEdited(single, isNpcSayBox: false);
                     return;
                 }
@@ -465,7 +453,7 @@ namespace TacSim.UI
             if (before == _commandHistory.Count) _draft = (InputMode, PagesTo, _chatInput.text);
             var (mode, to, words) = isDraft ? _draft : TacSimInputMode.Of(recalled, _draft.mode, _draft.to, ChannelWords);
             WriteInput(mode, to, words);
-            _pendingChatCaretToEndFrames = 2;
+            _chatInput.MoveTextEnd(shift: false);
             HandleInputComposingEdited(words, isNpcSayBox: false);
             return isDraft ? words ?? string.Empty : recalled;
         }

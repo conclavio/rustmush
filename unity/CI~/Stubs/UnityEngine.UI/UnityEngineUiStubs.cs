@@ -258,8 +258,21 @@ namespace UnityEngine
             public UnityEvent<string> onEndEdit { get; } = new UnityEvent<string>();
             public UnityEvent<string> onSubmit { get; } = new UnityEvent<string>();
             public void SetTextWithoutNotify(string input) => SetText(input, sendCallback: false);
-            public void ActivateInputField() => _isFocused = true;
-            public void DeactivateInputField() => _isFocused = false;
+            public void ActivateInputField()
+            {
+                _selects |= !_isFocused;
+                _isFocused = true;
+            }
+            public void DeactivateInputField() => _isFocused = _selects = false;
+            private bool _selects;
+            /// <summary>The engine gives the keys to the field at the end of the frame, and selects all that stands in it.</summary>
+            protected virtual void LateUpdate()
+            {
+                if (!_selects) return;
+                _selects = false;
+                selectionAnchorPosition = _text.Length;
+                caretPosition = selectionFocusPosition = 0;
+            }
             public void MoveTextEnd(bool shift)
             {
                 int len = _text.Length;
@@ -267,7 +280,7 @@ namespace UnityEngine
                 selectionFocusPosition = len;
                 if (!shift) selectionAnchorPosition = len;
             }
-            public override void Select() => _isFocused = true;
+            public override void Select() => ActivateInputField();
 
             private void SetText(string value, bool sendCallback)
             {

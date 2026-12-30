@@ -3216,12 +3216,6 @@ namespace TacSim.UI
                 PanelBar.Refresh();
                 NoteWhoHasTheKeys();
             }
-            if (_pendingChatCaretToEndFrames > 0)
-            {
-                _pendingChatCaretToEndFrames--;
-                if (_chatInput != null && _chatInput.isFocused)
-                    MoveChatCaretToEnd();
-            }
         }
 
         /// <summary>

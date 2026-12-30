@@ -25,7 +25,7 @@ namespace TacSim.Tests
             new ScreenPicture
             {
                 Id = "main-input-page", At = "StationWalk", Words = "Page to Margit",
-                Go = Ways(stage => { stage.Hud.PrefillChatInput("page Margit Søndergaard-Achebe="); stage.Hud.ChatInputForTests.text = "Is the lot still open?"; }),
+                Go = Ways(stage => stage.Hud.PrefillChatInput("page Margit Søndergaard-Achebe=Is the lot still open?")),
             },
         };
 

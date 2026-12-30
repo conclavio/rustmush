@@ -27381,7 +27381,7 @@ namespace TacSim.Tests
                 // The target frame and the list of who is here address a person; a second one takes the words over.
                 hud.PrefillAddressToNpc("Rosalind Qureshi-Mbeki");
                 Assert.AreEqual("say Rosalind Qureshi-Mbeki, ", hud.CurrentChatInputTextForTests);
-                hud.PrefillChatInput("say Rosalind, check the board?");
+                hud.ChatInputForTests.text = "Rosalind Qureshi-Mbeki, check the board?";
                 hud.PrefillAddressToNpc("Margit Søndergaard-Achebe");
                 Assert.AreEqual("say Margit Søndergaard-Achebe, check the board?", hud.CurrentChatInputTextForTests);
                 // The list of who is here puts the name there without a call of its own.
