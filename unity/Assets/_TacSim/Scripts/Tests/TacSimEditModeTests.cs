@@ -27389,6 +27389,8 @@ namespace TacSim.Tests
                 hud.PrefillAddressToNpc("Margit Søndergaard-Achebe");
                 hud.PrefillAddressToNpc("Margit Søndergaard-Achebe");
                 Assert.AreEqual("say Margit Søndergaard-Achebe, ", hud.CurrentChatInputTextForTests);
+                // A line from the history can have the name of this person already.
+                Assert.AreEqual("say Rook Adeyemi, hi", TacSim.UI.TacSimHudController.ApplyNpcAddressPrefill("say Rook Adeyemi, hi", "Rook Adeyemi", "Margit Søndergaard-Achebe"));
                 // A comma of the player ends no name, also where they wrote the command.
                 foreach (var (mode, typed) in new[] { ("say ", "Hi, can you help me"), (string.Empty, "say Hi, can you help me") })
                 {

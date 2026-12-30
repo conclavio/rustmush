@@ -378,6 +378,11 @@ namespace TacSim.Tests
             field.DeactivateInputField();
             field.ActivateInputField();
             AtTheEnd("a click");
+            // The player goes back in the line, or selects a word.
+            field.selectionAnchorPosition = 2;
+            field.selectionFocusPosition = 4;
+            typeof(InputField).GetMethod("LateUpdate", Hidden).Invoke(field, null);
+            Assert.AreEqual((2, 4), (field.selectionAnchorPosition, field.selectionFocusPosition), "the player moves it as they like");
             Enter(stage, "hello");
             hud.RecallCommandHistory(-1);
             Assert.AreEqual((5, 5), (field.selectionAnchorPosition, field.selectionFocusPosition), "the history");
