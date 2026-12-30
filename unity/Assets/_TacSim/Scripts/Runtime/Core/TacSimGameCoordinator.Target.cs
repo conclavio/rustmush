@@ -24,6 +24,7 @@ namespace TacSim.Core
             Hud.Around = new TacSimAround
             {
                 Of = AboutOne,
+                IsOpen = IsOpenAlready,
                 Feet = () => Player != null ? Player.transform.position : Vector3.zero,
                 Camera = () => CameraRig != null && CameraRig.ControlledCamera != null ? CameraRig.ControlledCamera : Camera.main,
                 Use = () => Player?.PressUse(),

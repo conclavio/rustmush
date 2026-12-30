@@ -71,6 +71,20 @@ namespace TacSim.Tests
             for (int i = 1; i < entries.Count; i++) Assert.AreEqual(entries[i - 1].xMax + 2f, entries[i].xMin, 0.01f);
         }
 
+        [Test]
+        public void BesideAPanelTheBarMayHaveThreeRows_AndStaysBesideIt()
+        {
+            var bar = Bar(Enumerable.Range(1, 9).Select(n => Slot($"Walk to the far room number {n}", quest: n == 1)).ToArray());
+            bar.Follow(1600f, TacSimFrameLayout.PanelWidth);
+            var place = PlaceOf(bar.Root);
+            Assert.AreEqual(750f, place.center.x, 1f);
+            Assert.GreaterOrEqual(place.xMin, TacSimFrameLayout.RightAreaLeft);
+            Assert.LessOrEqual(place.xMax, 1600f - 24f - 520f - 16f);
+            Assert.AreEqual(3, Entries(bar).Select(one => PlaceOf((RectTransform)one.transform).yMax).Distinct().Count());
+            bar.Follow(1600f);
+            Assert.AreEqual(82f, PlaceOf(bar.Root).height, 0.01f, "two again without the panel");
+        }
+
         [TestCase(1600f)]
         [TestCase(2133f)]
         public void NineLongActsStandInTwoRows_AndNoneLeavesTheBar(float screen)

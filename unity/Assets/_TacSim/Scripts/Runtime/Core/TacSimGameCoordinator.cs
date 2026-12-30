@@ -1046,6 +1046,7 @@ namespace TacSim.Core
                 Hud.QuestJournal.OnRefreshRequested += AskQuests;
                 if (StationWorld != null) StationWorld.PersonToSeeIn = Hud.QuestJournal.PersonToSeeIn;
                 Hud.QuestJournal.ShopsOfKeeper = CountersOf;
+                Hud.QuestJournal.WayTo = WayToRoom;
                 Hud.QuestJournal.OnOpenShopRequested += OpenCounter;
                 Hud.QuestJournal.OnPrefillCommandRequested += cmd => Hud?.PrefillChatInput(cmd);
                 Hud.QuestJournal.OnWayfinderRoomRequested += targetRoom =>
@@ -3636,6 +3637,7 @@ namespace TacSim.Core
             if (cmd.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && cmd.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) _walkedFromTheGround = false;
             OnCommandDispatched?.Invoke(cmd);
             Hud.QuestJournal?.NoteSent(cmd);
+            Hud.Panels.Sent(cmd);
 
             if (_ws != null && _ws.IsConnected)
             {
@@ -3910,7 +3912,9 @@ namespace TacSim.Core
             string talksWith = Hud != null ? Hud.OpenTalkName : null;
             bool wasHere = HasPerson(_lastRoomView, talksWith);
             _lastRoomView = rv;
-            if (wasHere) EndTalkWhenGone(talksWith);
+            bool isSameRoom = string.Equals(prevRoomId, rv?.Id, StringComparison.Ordinal);
+            if (wasHere) EndTalkWhenGone(talksWith, says: isSameRoom);
+            if (prevRoomId != null && !isSameRoom) Hud?.Panels.LeaveRoom();
             _limboStepWaits = false;
             if (!string.IsNullOrEmpty(prevRoomId) && !string.Equals(prevRoomId, rv?.Id, StringComparison.Ordinal))
             {
@@ -4536,7 +4540,7 @@ namespace TacSim.Core
                 StationWorld.SyncPeople(rv, selfId, entry);
             }
             Hud?.OpsDirectory?.UpdateLiveRoom(rv, ActiveStage);
-            if (wasHere) EndTalkWhenGone(talksWith);
+            if (wasHere) EndTalkWhenGone(talksWith, says: true);
         }
 
         /// <summary>
@@ -4708,6 +4712,7 @@ namespace TacSim.Core
             Hud.AppendLogLine(line);
             if (helps) return;
             if (Hud.IsModalOpen) Hud.AppendModalResponseLine(display, playerText: playerText, unasked: unasked);
+            if (!playerText && !unasked) Hud.Panels.Hear(line);
 
             // What another person wrote stays off the walls: it can be a letter.
             if (playerText) return;

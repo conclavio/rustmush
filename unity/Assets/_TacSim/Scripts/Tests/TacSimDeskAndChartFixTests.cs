@@ -330,7 +330,7 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(answers);
             hud.ShowDetailModal("DOV AKINTOLA", "The chandler looks up.");
             CollectionAssert.AreEqual(new[] { (79UL, "__cancel__") }, answers);
-            hud.CloseDetailModal();
+            hud.CloseDetailModal(cancelServerRequest: true);
             Assert.AreEqual(1, answers.Count);
         }
 

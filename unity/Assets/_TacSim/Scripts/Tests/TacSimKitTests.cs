@@ -611,6 +611,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(-one.offsetMin.y, room.MiddleFoot, one.name);
             }
             Assert.AreEqual(850f, TacSimFrameLayout.MiddleOf(1600f));
+            Assert.AreEqual((750f, 780f, 580f), (TacSimFrameLayout.MiddleOf(1600f, TacSimFrameLayout.PanelWidth), TacSimFrameLayout.RoomBeside(1600f), TacSimFrameLayout.RoomBeside(1600f, TacSimFrameLayout.PanelWidth)));
             Assert.AreEqual(341f, TacSimFrameLayout.LogTop);
         });
 

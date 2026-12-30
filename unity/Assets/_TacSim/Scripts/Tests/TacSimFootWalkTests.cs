@@ -976,6 +976,20 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ASidePanelStopsNoWalk()
+        {
+            Show("room.c01_berth_gallery");
+            _coord.Hud.ShowLoginOverlay(false);
+            _coord.Hud.QuestionPanel.Show(() => new TacSim.UI.TacSimPanelPage { Key = "a" });
+            Assert.IsTrue(_coord.Hud.OnFoot);
+            _coord.ExecutePlayerCommand("ui:walk_to room.c07_exchange");
+            Vector3 at = At;
+            Run(2f);
+            Assert.IsTrue(Walks);
+            Assert.Greater(Vector3.Distance(at, At), 5f);
+        }
+
+        [Test]
         public void WhereTwoRoomsShareNoWallTheWalkLeadsToTheArch_AndTheServerThroughIt()
         {
             Show("room.welcome_hall");

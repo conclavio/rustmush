@@ -19,6 +19,11 @@ namespace TacSim.Core
                 Hud?.QuestJournal != null && Hud.QuestJournal.HasQuestForNpc(npcId);
         }
 
+        /// <summary>Whether [E] at this person would open the page that stands in the side panel now: their quest, or the talk with them.</summary>
+        private bool IsOpenAlready(WorldInteractable wi) =>
+            wi != null && wi.kind == InteractableKind.NpcActor && !wi.isRemotePlayer && Hud != null &&
+            Hud.IsPanelOpenWith(HasQuestAct(wi.actorId) ? TacSimHudController.QuestPanelName : TacSimHudController.TalkPanelName, wi.actorId);
+
         /// <summary>
         /// This person has something for the player that their desk has not: a quest, or the license and the rig that the tracked
         /// quest asks for, which are to be had in Rosalind's talk window.
@@ -51,7 +56,7 @@ namespace TacSim.Core
                 OpenShop(counter);
                 return;
             }
-            Hud.CloseDetailModal(cancelServerRequest: false);
+            Hud.CloseDetailModal();
             OpenServiceDeskModal(counter.DeskCommand);
         }
     }

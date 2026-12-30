@@ -150,7 +150,7 @@ namespace TacSim.UI
         {
             if (_quickBar == null || !_quickBar.Root.gameObject.activeSelf) return;
             if (_quickWhyOff != WhyNothingGoes) SwitchQuickSlots();
-            _quickBar.Follow(QuickBarScreen);
+            _quickBar.Follow(QuickBarScreen, SideWidth);
         }
 
         private float QuickBarScreen => ((RectTransform)_hudRoot.transform).rect.width;
@@ -1114,7 +1114,7 @@ namespace TacSim.UI
             _quickWhyOff = null;
             if (WhyNothingGoes != null) SwitchQuickSlots();
             else _quickBar.ShowWhy(null);
-            _quickBar.Follow(QuickBarScreen);
+            _quickBar.Follow(QuickBarScreen, SideWidth);
             ShowQuickBar();
         }
 

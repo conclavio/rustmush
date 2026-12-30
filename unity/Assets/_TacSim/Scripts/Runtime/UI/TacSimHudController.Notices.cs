@@ -98,11 +98,11 @@ namespace TacSim.UI
             if (_updateChip == null || PanelBar == null || _cinematicRestoreChip == null) return;
             DrawRestoreChip();
             // It goes with the figures of the ship. In a fight their place is behind the cards, and that of the chip on the score.
-            bool active = !_isCinematicHudActive && !IsModalOpen && !(ReplayHud != null && ReplayHud.IsVisible) && !IsSteppedBack(Room?.Named(TacSimPanelBar.StatusStrip));
+            bool active = !_isCinematicHudActive && !HoldsControls && !(ReplayHud != null && ReplayHud.IsVisible) && !IsSteppedBack(Room?.Named(TacSimPanelBar.StatusStrip));
             float right = PanelBar.IsStripShown ? PanelBar.StripLeft - TacSimUpdateChip.Gap : -TacSimFrameLayout.SideMargin;
             // The room can make the chip clear by itself, and the panel under it is on another canvas.
             _updateChip.Refresh(active && !IsSteppedBack(_updateChip.Root), active, right);
-            _mailNotice.Step(seconds, QuickBarScreen, MailTop);
+            _mailNotice.Step(seconds, QuickBarScreen, MailTop, SideWidth);
         }
 
         private static bool IsSteppedBack(RectTransform part)

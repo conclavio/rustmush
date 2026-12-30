@@ -642,7 +642,7 @@ namespace TacSim.UI
                     if (row.Name.Width <= forName)
                     {
                         row.Name.LayOut(side, at, forName, On._linesOf);
-                        at += value.LayOutLine(side + width - wide, at);
+                        at += value.LayOutLine(side + width - wide, at, atRight: true);
                     }
                     else
                     {

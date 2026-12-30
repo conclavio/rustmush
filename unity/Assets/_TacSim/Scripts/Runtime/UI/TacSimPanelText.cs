@@ -52,15 +52,22 @@ namespace TacSim.UI
         /// <returns>The height of all its lines.</returns>
         internal float LayOut(float x, float y, float width, TacSimLinesOf linesOf)
         {
-            if (Text.horizontalOverflow != HorizontalWrapMode.Wrap) Text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            Hang(HorizontalWrapMode.Wrap, TextAnchor.UpperLeft);
             return Stand(x, y, width, LinesAt(width, linesOf));
         }
 
         /// <summary>The same for words that have room on one line, whose box is just as wide as they are: a pixel less would break them.</summary>
-        internal float LayOutLine(float x, float y)
+        /// <param name="atRight">It ends at the right end of its box, such as a figure at the end of its row.</param>
+        internal float LayOutLine(float x, float y, bool atRight = false)
         {
-            if (Text.horizontalOverflow != HorizontalWrapMode.Overflow) Text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            Hang(HorizontalWrapMode.Overflow, atRight ? TextAnchor.UpperRight : TextAnchor.UpperLeft);
             return Stand(x, y, Width, 1);
+        }
+
+        private void Hang(HorizontalWrapMode mode, TextAnchor on)
+        {
+            if (Text.horizontalOverflow != mode) Text.horizontalOverflow = mode;
+            if (Text.alignment != on) Text.alignment = on;
         }
 
         private float Stand(float x, float y, float width, int lines)

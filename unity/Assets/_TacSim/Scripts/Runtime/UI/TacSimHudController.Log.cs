@@ -369,7 +369,8 @@ namespace TacSim.UI
             }
             if (enterKeyDown && !_windowFieldHadKeys)
             {
-                FocusChatInput();
+                // A talk with a field takes the next line. A click, or `/`, still writes in the log.
+                if (!Panels.TakesEnter()) FocusChatInput();
                 return true;
             }
 

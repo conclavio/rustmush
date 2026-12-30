@@ -35,6 +35,8 @@ namespace TacSim.Core
 
                 case InteractableKind.NpcActor:
                 {
+                    // It would only be opened again, and what was said in it would be gone.
+                    if (IsOpenAlready(wi)) break;
                     if (HasQuestAct(wi.actorId))
                     {
                         Audio?.PlayUiClick();
@@ -126,7 +128,7 @@ namespace TacSim.Core
                                     bayRigOrders.Add((padLabel, padAct.Command));
                                     bayActions.Add((padLabel, () =>
                                     {
-                                        Hud.CloseDetailModal(cancelServerRequest: false);
+                                        Hud.CloseDetailModal();
                                         ExecutePlayerCommand(padCmd);
                                     }));
                                 }
@@ -142,7 +144,7 @@ namespace TacSim.Core
                                         string finishCmd = trackedBay.FinishCmd;
                                         bayActions.Add(("Turn In Now (?)", () =>
                                         {
-                                            Hud.CloseDetailModal(cancelServerRequest: false);
+                                            Hud.CloseDetailModal();
                                             ExecutePlayerCommand(finishCmd);
                                         }));
                                     }
@@ -157,7 +159,7 @@ namespace TacSim.Core
                                     {
                                         bayActions.Add(("Step Ashore (+ship/leave)", () =>
                                         {
-                                            Hud.CloseDetailModal(cancelServerRequest: false);
+                                            Hud.CloseDetailModal();
                                             ExecutePlayerCommand("+ship/leave");
                                         }));
                                     }
@@ -251,7 +253,7 @@ namespace TacSim.Core
                 string npcIdCapture = wi.actorId;
                 topics.Add(($"[{sym}] Open Quest Dialog", () =>
                 {
-                    Hud.CloseDetailModal(cancelServerRequest: false);
+                    Hud.CloseDetailModal();
                     Hud.QuestJournal.OpenNpcQuestDialog(npcIdCapture);
                 }));
 
@@ -263,7 +265,7 @@ namespace TacSim.Core
                         questStatusNote = $"<color=#FF7766><b>[RECOVER RIG FIRST]</b> Stow mined ore ({TacSimRecoverRig.Command}) before turning in.</color>\n";
                         topics.Add(($"[!] Recover Rig ({TacSimRecoverRig.Command})", () =>
                         {
-                            Hud.CloseDetailModal(cancelServerRequest: false);
+                            Hud.CloseDetailModal();
                             ExecutePlayerCommand(TacSimRecoverRig.Command);
                         }));
                     }
@@ -285,7 +287,7 @@ namespace TacSim.Core
                                 {
                                     topics.Add(("[!] Clear Hold at Exchange (+market/list)", () =>
                                     {
-                                        Hud.CloseDetailModal(cancelServerRequest: false);
+                                        Hud.CloseDetailModal();
                                         ExecutePlayerCommand("ui:open_exchange");
                                     }));
                                 }
@@ -293,7 +295,7 @@ namespace TacSim.Core
                                 {
                                     topics.Add(("[Q] Show the Co-op Yard", () =>
                                     {
-                                        Hud.CloseDetailModal(cancelServerRequest: false);
+                                        Hud.CloseDetailModal();
                                         ExecutePlayerCommand("ui:open_yard");
                                     }));
                                 }
@@ -311,7 +313,7 @@ namespace TacSim.Core
                                 addedQuestActionTopic = true;
                                 topics.Add(($"[!] Open Exchange (Restock {restockNeed.CommoditySlug})", () =>
                                 {
-                                    Hud.CloseDetailModal(cancelServerRequest: false);
+                                    Hud.CloseDetailModal();
                                     ExecutePlayerCommand("ui:open_exchange");
                                 }));
                             }
@@ -325,7 +327,7 @@ namespace TacSim.Core
                             {
                                 topics.Add(("[Q] Open Co-op Desk (+coop)", () =>
                                 {
-                                    Hud.CloseDetailModal(cancelServerRequest: false);
+                                    Hud.CloseDetailModal();
                                     ExecutePlayerCommand("ui:open_coop_enrol");
                                 }));
                             }
@@ -333,7 +335,7 @@ namespace TacSim.Core
                             {
                                 topics.Add(("[!] Open Exchange (+market/list)", () =>
                                 {
-                                    Hud.CloseDetailModal(cancelServerRequest: false);
+                                    Hud.CloseDetailModal();
                                     ExecutePlayerCommand("ui:open_exchange");
                                 }));
                             }
@@ -341,7 +343,7 @@ namespace TacSim.Core
                             {
                                 topics.Add(("[Q] Sell at Exchange (+market/list)", () =>
                                 {
-                                    Hud.CloseDetailModal(cancelServerRequest: false);
+                                    Hud.CloseDetailModal();
                                     ExecutePlayerCommand("ui:open_exchange");
                                 }));
                             }
@@ -350,7 +352,7 @@ namespace TacSim.Core
                                 string sailPortCap = modalSailId;
                                 topics.Add(($"[Q] Sailing Plan → {modalSailLabel} (+ship/plan {sailPortCap})", () =>
                                 {
-                                    Hud.CloseDetailModal(cancelServerRequest: false);
+                                    Hud.CloseDetailModal();
                                     if (TradeState != null) TradeState.SelectedDestinationPort = sailPortCap;
                                     ExecutePlayerCommand("ui:open_sailing");
                                 }));
@@ -592,7 +594,7 @@ namespace TacSim.Core
                     {
                         topics.Insert(0, ("[CHARTER DRAY SHIP] Enroll Co-op Dray", () =>
                         {
-                            Hud.CloseDetailModal(cancelServerRequest: false);
+                            Hud.CloseDetailModal();
                             ExecutePlayerCommand("ui:open_coop_enrol");
                         }));
                     }
@@ -736,7 +738,7 @@ namespace TacSim.Core
             bool hasBay = Hud.ShipHasBay();
             void Go(string where)
             {
-                Hud.CloseDetailModal(cancelServerRequest: false);
+                Hud.CloseDetailModal();
                 ExecutePlayerCommand(where);
             }
             var ways = new List<(string, Action)>();
@@ -867,12 +869,12 @@ namespace TacSim.Core
                 ("Ship Status (+ship)", () => ExecutePlayerCommand("+ship")),
                 ("Walk to Engineering Sim Bay", () =>
                 {
-                    Hud?.CloseDetailModal(cancelServerRequest: false);
+                    Hud?.CloseDetailModal();
                     ExecutePlayerCommand("ui:goto_engineering");
                 }),
                 ("Walk to Bridge", () =>
                 {
-                    Hud?.CloseDetailModal(cancelServerRequest: false);
+                    Hud?.CloseDetailModal();
                     PlotShipWayfinderRoute("bridge", autoWalk: true);
                 })
             };
@@ -910,12 +912,12 @@ namespace TacSim.Core
                 ("Async Leaderboard (SIM TOURNAMENT)", () => ExecutePlayerCommand("sim tournament")),
                 ("Walk to Engineering Sim Bay", () =>
                 {
-                    Hud?.CloseDetailModal(cancelServerRequest: false);
+                    Hud?.CloseDetailModal();
                     ExecutePlayerCommand("ui:goto_engineering");
                 }),
                 ("Walk to Bridge", () =>
                 {
-                    Hud?.CloseDetailModal(cancelServerRequest: false);
+                    Hud?.CloseDetailModal();
                     PlotShipWayfinderRoute("bridge", autoWalk: true);
                 })
             };
@@ -985,12 +987,13 @@ namespace TacSim.Core
             }
         }
 
-        /// <summary>Closes the talk window and says so when the person it is with is not in the room.</summary>
-        private void EndTalkWhenGone(string talksWith)
+        /// <summary>Closes the talk window when the person it is with is not in the room.</summary>
+        /// <param name="says">The person has left, and not the player.</param>
+        private void EndTalkWhenGone(string talksWith, bool says)
         {
             if (HasPerson(_lastRoomView, talksWith)) return;
-            Hud.CloseDetailModal();
-            Hud.AppendLogLine(TacSimLogLine.OnTheWay($"{MushProtocol.EscapeUnityRichText(talksWith)} is no longer here."));
+            Hud.CloseDetailModal(cancelServerRequest: true);
+            if (says) Hud.AppendLogLine(TacSimLogLine.OnTheWay($"{MushProtocol.EscapeUnityRichText(talksWith)} is no longer here."));
         }
 
         private static bool HasPerson(MushRoomView rv, string name) =>

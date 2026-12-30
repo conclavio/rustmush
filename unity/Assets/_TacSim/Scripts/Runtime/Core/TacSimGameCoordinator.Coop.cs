@@ -99,7 +99,7 @@ namespace TacSim.Core
                 {
                     actions.Add(("Board Ship (+ship/board)", () =>
                     {
-                        Hud.CloseDetailModal(cancelServerRequest: false);
+                        Hud.CloseDetailModal();
                         ExecutePlayerCommand("+ship/board");
                     }));
                 }

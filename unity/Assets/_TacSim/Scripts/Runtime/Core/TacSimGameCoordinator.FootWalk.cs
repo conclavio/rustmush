@@ -56,6 +56,26 @@ namespace TacSim.Core
             Hud.QuestJournal?.SetTrackerRouteBreadcrumb(name, command, rooms);
         }
 
+        /// <summary>How far a room of a quest is from the player, by its entry.</summary>
+        private TacSimWay WayToRoom(string entry)
+        {
+            if (string.IsNullOrEmpty(entry)) return TacSimWay.Unknown;
+            string here = ServerRoom;
+            if (entry == here) return TacSimWay.Here;
+            bool isKnown = _isAboardShip
+                ? ShipInterior != null && ShipInterior.Template != null && ShipInterior.Template.Compartments.ContainsKey(entry)
+                : StationWorld != null && StationWorld.Pack != null && StationWorld.Pack.Rooms.ContainsKey(entry);
+            if (isKnown)
+            {
+                int rooms = string.IsNullOrEmpty(here) ? 0 : (_isAboardShip ? ShipInterior.FindExitPath(here, entry) : StationWorld.FindExitPath(here, entry)).Count;
+                return rooms > 0 ? TacSimWay.Away(rooms) : TacSimWay.Unknown;
+            }
+            // Aboard, a room of the port where the ship lies is behind the airlock, and no walk leads there.
+            string port = TacSimQuestJournal.InferStationPortFromRoomEntry(entry);
+            string docked = !_isAboardShip ? TacSimQuestJournal.InferStationPortFromRoomEntry(here) : _hullIsDocked ? NormalizeCorridorPortSlug(TradeState?.AboardDockedPortHint) : null;
+            return port == null || string.Equals(port, docked, StringComparison.OrdinalIgnoreCase) ? TacSimWay.Unknown : TacSimWay.At(TacSimQuestJournal.FormatPortDisplayName(port));
+        }
+
         /// <summary>Walks to the end of the trail. False when that cannot be now.</summary>
         private bool StartFootWalk()
         {
@@ -119,7 +139,7 @@ namespace TacSim.Core
             _footWalk.Start(legs, goal, place,
                 behind.Count > 0 ? behind[behind.Count - 1] : (FootLeg?)null, Time.time);
             _footWalkAboard = _isAboardShip;
-            _footWalkWaitsForWindow = Hud != null && Hud.IsModalOpen;
+            _footWalkWaitsForWindow = Hud != null && Hud.HoldsControls;
             return true;
         }
 
@@ -129,7 +149,7 @@ namespace TacSim.Core
         {
             if (Hud?.OpsDirectory != null) Hud.OpsDirectory.IsWalking = _footWalk.Active;
             if (!_footWalk.Active) return;
-            bool windowOpen = Hud != null && Hud.IsModalOpen;
+            bool windowOpen = Hud != null && Hud.HoldsControls;
             _footWalkWaitsForWindow &= windowOpen;
             if (((_ws == null || !_ws.IsConnected) && !_simulateConnectedForTests) ||
                 Player.PhysicsSuspended || Player.IsSeatedAtHelm || SpaceStage.IsDockingActive ||

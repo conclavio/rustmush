@@ -254,7 +254,7 @@ namespace TacSim.UI
         {
             _highest = highest;
             if (_pool.Count == 0) return;
-            width = Mathf.Min(width, Width);
+            width = Mathf.Min(width, Mathf.Min(Width, _room));
             StandMilestone(middle, Mathf.Min(460f, width), Mathf.Min(MilestoneHeight, highest));
             if (middle == _middle && width == _pool[0].Rect.sizeDelta.x) return;
             float was = Middle;
@@ -275,16 +275,21 @@ namespace TacSim.UI
         /// not the frame of the target. The milestone stays at the top.
         /// </summary>
         /// <param name="begin">Where a line begins, up from the middle of the screen, or null in every other mode.</param>
-        internal void StandOverPrompt(float? begin)
+        /// <param name="side">The width of what stands at the right edge.</param>
+        /// <param name="room">The width that is left for the lines.</param>
+        internal void StandOverPrompt(float? begin, float side = TacSimFrameLayout.TrackerWidth, float room = float.MaxValue)
         {
-            if (_overPrompt == begin) return;
+            _room = begin.HasValue ? room : float.MaxValue;
+            if (_overPrompt == begin && _side == side) return;
             var was = new Vector2(Middle, _overPrompt ?? Begin);
             _overPrompt = begin;
+            _side = side;
             Move(new Vector2(Middle, _overPrompt ?? Begin) - was);
         }
 
         /// <summary>The middle of the lines. The prompt stands between the column and the tracker.</summary>
-        private float Middle => _overPrompt.HasValue ? TacSimFrameLayout.MiddleOf(0f) : _middle;
+        private float Middle => _overPrompt.HasValue ? TacSimFrameLayout.MiddleOf(0f, _side) : _middle;
+        private float _side = TacSimFrameLayout.TrackerWidth, _room = float.MaxValue;
 
         private void Move(Vector2 by)
         {

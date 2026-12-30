@@ -21761,7 +21761,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[PROVISIONS SHORT]", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("→ Freeport Commons", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Restock provisions at Co-op Chandlery", coord.Hud.DetailModalBodySnapshot);
-                coord.Hud.CloseDetailModal(cancelServerRequest: false);
+                coord.Hud.CloseDetailModal();
 
                 // 3. Provisions stocked (10d) -> Target Frame returns to [?] + QUEST action & NPC Modal shows [READY TO LEAVE]
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -22266,7 +22266,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Stores 10d OK", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Tank 12t OK", coord.Hud.DetailModalBodySnapshot);
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Clear Hold at Exchange"));
-                coord.Hud.CloseDetailModal(cancelServerRequest: false);
+                coord.Hud.CloseDetailModal();
 
                 // 2. Empty cargo (provisions 10d & tank 12t OK) -> Target Frame flips to [Q] + YARD, and both lead to the desk of the Co-op's yard
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -22359,7 +22359,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "Talk", "Enroll", "Quest" }, frame.ActWords);
                 Assert.IsTrue(frame.Press("Talk"));
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Open Co-op Desk"));
-                coord.Hud.CloseDetailModal(cancelServerRequest: false);
+                coord.Hud.CloseDetailModal();
 
                 // 2. Step 6 at Ceres: 0t metals -> [!] + EXCHANGE; 5t metals + fuel/stores -> [Q] + SAIL (preselects stickney)
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{

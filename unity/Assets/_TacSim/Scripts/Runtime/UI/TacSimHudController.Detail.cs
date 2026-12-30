@@ -143,7 +143,10 @@ namespace TacSim.UI
             }
         }
 
-        public void CloseDetailModal(bool cancelServerRequest = true)
+        /// <summary>Closes it. A question that stood in it is forgotten, and nobody answers it.</summary>
+        public void CloseDetailModal() => CloseDetailModal(cancelServerRequest: false);
+
+        public void CloseDetailModal(bool cancelServerRequest)
         {
             if (_modalPanel != null)
                 _modalPanel.SetActive(false);
@@ -233,7 +236,7 @@ namespace TacSim.UI
                    b.IndexOf(a, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        private static int NpcQuestMarkerPriority(MushNpcQuestMarker m)
+        internal static int NpcQuestMarkerPriority(MushNpcQuestMarker m)
         {
             if (m == null) return 3;
             if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase)) return 0;

@@ -1226,8 +1226,17 @@ namespace TacSim.UI
 
         public bool TryGetQuestHoldReadinessSummary(MushActiveQuest q, out string summary, out bool ready)
         {
+            bool any = TryGetHold(q, out summary, out var said);
+            ready = said.IsReady;
+            return any;
+        }
+
+        /// <summary>What of the goods of a quest is aboard: as one line with a tag, which many places read, and in plain words.</summary>
+        private bool TryGetHold(MushActiveQuest q, out string summary, out TacSimQuestReadiness said)
+        {
             summary = string.Empty;
-            ready = false;
+            said = default;
+            bool ready;
             if (q == null || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                 return false;
 
@@ -1250,6 +1259,8 @@ namespace TacSim.UI
                 string storesTxt = $"Stores {_boundTradeState.StoresCrewDays}d OK";
                 string tag = ready ? "[READY]" : "[REFIT CHECK]";
                 summary = $"{tag} {cargoTxt} | {storesTxt} | Tank {tankT}t OK";
+                said = new TacSimQuestReadiness(ready ? "The hold is clear for the refit"
+                    : $"Clear the hold first{(_boundTradeState.HoldMassTonnes > 0 ? $": {_boundTradeState.HoldMassTonnes} t of cargo aboard" : string.Empty)}", ready);
                 return true;
             }
 
@@ -1278,6 +1289,8 @@ namespace TacSim.UI
                 {
                     summary = $"[ORE HOLD] {oreLabel}: {oreCur}/1 t";
                 }
+                string ore = $"{GoodWords(qm.TargetOreSlug)} {oreCur} of 1 t in the hold";
+                said = new TacSimQuestReadiness(!ready && qm.RecoverRig ? $"Recover rig first: {ore}" : TacSimFeedWords.Capital(ore), ready, !ready && qm.RecoverRig);
                 return true;
             }
 
@@ -1307,6 +1320,7 @@ namespace TacSim.UI
             string holdTag = ready ? "[HOLD READY]" : unrecorded ? "[ABOARD]" : "[HOLD]";
             var sb = new StringBuilder(96);
             sb.Append($"{holdTag} {label}: {current}/{target} {unit}");
+            var aboard = new List<string> { AboardWords(need, current, target) };
             if (qNeeds.Count > 1)
             {
                 bool appended = false;
@@ -1325,14 +1339,22 @@ namespace TacSim.UI
                     string exLabel = ex.CommoditySlug.Replace('_', ' ').ToUpperInvariant();
                     sb.Append(appended ? ", " : " | ");
                     appended = true;
+                    aboard.Add(AboardWords(ex, exCur, exTgt));
                     sb.Append(exCur >= exTgt
                         ? $"{exLabel} {exCur}/{exTgt}{exUnit} OK"
                         : $"{exLabel} {exCur}/{exTgt}{exUnit}");
                 }
             }
             summary = sb.ToString();
+            said = new TacSimQuestReadiness($"{TacSimFeedWords.Capital(string.Join(" · ", aboard))} aboard", ready);
             return true;
         }
+
+        private static string GoodWords(string good) => (good ?? string.Empty).Replace('_', ' ');
+
+        /// <summary>`metals 12 of 60 t`, in the unit of the good.</summary>
+        private static string AboardWords(QuestTradeNeed need, int have, int target) =>
+            $"{GoodWords(need.CommoditySlug)} {have} of {TacSimFeedWords.Amount(target, TacSimReference.HasGood(need.CommoditySlug) ? TacSimReference.Text("goods", need.CommoditySlug, "unit") : null)}";
 
         /// <summary>What is in the way of the open step, when that is to buy goods, or nothing. Plain text.</summary>
         private string OpenStepIsBlockedBy(MushActiveQuest q)
@@ -1351,8 +1373,17 @@ namespace TacSim.UI
 
         public bool TryGetQuestPreflightReadinessSummary(MushActiveQuest q, out string summary, out bool stocked)
         {
+            bool any = TryGetFlight(q, out summary, out var said);
+            stocked = said.IsReady;
+            return any;
+        }
+
+        /// <summary>Whether the ship can fly to where the quest leads: as one line with a tag, which many places read, and in plain words.</summary>
+        private bool TryGetFlight(MushActiveQuest q, out string summary, out TacSimQuestReadiness said)
+        {
             summary = string.Empty;
-            stocked = false;
+            said = default;
+            bool stocked;
             if (q == null || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                 return false;
             if (TryGetSurfaceMiningStatusForQuest(q, out var pm) && pm.MineDone &&
@@ -1377,6 +1408,7 @@ namespace TacSim.UI
             {
                 stocked = true;
                 summary = $"[IN TRANSIT] {_boundTradeState.VoyageLine} | Fuel {fuelT}t | Provisions {provD}d";
+                said = new TacSimQuestReadiness($"{_boundTradeState.VoyageLine} · fuel {fuelT} t · provisions {provD} d", true);
                 return true;
             }
             var passage = _boundTradeState.Passages.To(destPortId);
@@ -1400,7 +1432,10 @@ namespace TacSim.UI
             stocked = cargoOk && IsStocked(passage);
             QuestTradeNeed restockNeed = default;
             if (!stocked) TryGetOriginPortRestockNeed(q, out restockNeed);
-            summary = DepartureLine(passage, cargoSeg, destLabel, destPortId, restockNeed);
+            string line = summary = DepartureLine(passage, cargoSeg, destLabel, destPortId, restockNeed);
+            // The tag at the start is the one that the line was made with.
+            string tag = new[] { CargoMissing, passage.Tag }.FirstOrDefault(one => line.StartsWith(one, StringComparison.Ordinal)) ?? string.Empty;
+            said = new TacSimQuestReadiness(line.Substring(tag.Length).TrimStart(), stocked);
             return true;
         }
 
@@ -1831,9 +1866,13 @@ namespace TacSim.UI
         public string PinnedTitle { get; private set; } = string.Empty;
         public string PinnedDetail { get; private set; } = string.Empty;
 
-        public void BuildUi(Transform hudRoot, Font sharedFont)
+        /// <param name="panels">The side panels of the HUD. A journal that stands alone gets a set of its own.</param>
+        /// <param name="whyNot">Why nothing can be sent now, or null.</param>
+        internal void BuildUi(Transform hudRoot, Font sharedFont, TacSimSidePanels panels = null, Func<string> whyNot = null)
         {
             _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
+            Panels = panels ?? new TacSimSidePanels();
+            _whyNot = whyNot;
 
             BuildPinnedTrackerCard(hudRoot);
             BuildJournalModal(hudRoot);

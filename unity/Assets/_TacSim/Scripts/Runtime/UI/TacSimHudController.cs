@@ -178,7 +178,8 @@ namespace TacSim.UI
             (CharacterSheet != null && CharacterSheet.IsOpen) ||
             (OpsDirectory != null && OpsDirectory.IsOpen) ||
             (CommandPalette != null && CommandPalette.IsOpen) ||
-            (QuestJournal != null && QuestJournal.HasAnyModalOpen);
+            (QuestJournal != null && QuestJournal.HasAnyModalOpen) ||
+            Panels.Wants(TacSimPanelFeeds.Board);
 
         internal TacSimCoopOffer CoopOffer => _coopOffer ??= new TacSimCoopOffer(this);
         private TacSimCoopOffer _coopOffer;
@@ -196,9 +197,11 @@ namespace TacSim.UI
             Overlays?.FollowFeeds(feeds);
             bool sheet = CharacterSheet != null && CharacterSheet.IsOpen;
             bool advisor = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry && EconomyPanels.IsProfitAdvisorOpen;
-            _boundTradeState?.Charter.Follow(feeds, sheet || advisor,
-                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen,
-                _boundTradeState.KnownCreditsMinor);
+            bool charter = Panels.Wants(TacSimPanelFeeds.Charter);
+            _boundTradeState?.Charter.Follow(feeds, sheet || advisor || charter,
+                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen || Panels.Wants(TacSimPanelFeeds.License),
+                _boundTradeState.KnownCreditsMinor, offer: charter);
+            FollowRigOffers(feeds);
             CoopOffer.Follow(feeds);
             QuestJournal?.FollowFeeds(feeds);
             if (RigProgress != null && RigProgress.FollowField(feeds)) Overlays?.RefreshSurfaceHud();
@@ -207,7 +210,7 @@ namespace TacSim.UI
             // The loops of the other tabs go behind the filed plan too.
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
             PlanDraft.Tick();
-            _hullsFeed.Follow(trades || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false), feeds);
+            _hullsFeed.Follow(trades || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false) || Panels.Wants(TacSimPanelFeeds.Hulls), feeds);
             if (Time.unscaledTime >= _drawLegsAt && IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing) RefreshSailingOutputBox();
             if (Time.unscaledTime < _askHullsAt) return;
             _askHullsAt = float.MaxValue;
@@ -230,6 +233,7 @@ namespace TacSim.UI
             BookedPassenger.Read();
             DrawPerson();
             if (IsTradePanelOpen) RefreshTradeTerminal();
+            Panels.Redraw();
         }
 
         private readonly PortFeedPane _hullsFeed = new PortFeedPane(TacSimSailingPlan.Feed, "hulls");
@@ -1334,7 +1338,7 @@ namespace TacSim.UI
 
             BuildPanels(_hudRoot.transform);
             QuestJournal = gameObject.GetComponent<TacSimQuestJournal>() ?? gameObject.AddComponent<TacSimQuestJournal>();
-            QuestJournal.BuildUi(_hudRoot.transform, _uiFont);
+            QuestJournal.BuildUi(_hudRoot.transform, _uiFont, Panels, () => WhyNothingGoes);
             Overlays?.BindQuestJournal(QuestJournal);
             GroundChart?.BindQuestJournal(QuestJournal);
             SolarMap?.BindQuestJournal(QuestJournal);
@@ -1356,6 +1360,7 @@ namespace TacSim.UI
                 }
                 if (_tradePanel != null && _tradePanel.activeSelf)
                     RefreshTradeTerminal();
+                Panels.Redraw();
             };
 
             SceneIntelModal = gameObject.GetComponent<TacSimSceneAndIntelModal>() ?? gameObject.AddComponent<TacSimSceneAndIntelModal>();
@@ -3116,7 +3121,12 @@ namespace TacSim.UI
             {
                 LayOutChat();
                 WindowStack.Follow();
+                Panels.Follow(OnFoot);
                 Room.NoContacts = Overlays.ShownContactRows == 0;
+                Room.SidePanel = Panels.Shown?.Root;
+                Room.PanelIsFree = Panels.Shown != null && !HoldsControls;
+                Room.SideWidth = SideWidth;
+                Room.MindsAreBehind = ResolveActiveMindTerminal()?.IsBehind ?? false;
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 FollowPlace();
                 FollowOffers();
@@ -3155,6 +3165,9 @@ namespace TacSim.UI
                 _commsSearchInput?.DeactivateInputField();
                 EventSystem.current?.SetSelectedGameObject(null);
             }
+            // A field of a side panel holds words that the player means to send, so the first Esc is for the field. In a palette, where
+            // the player types all the time, it closes the window.
+            else if (_windowFieldHadKeys && Panels.LeavesField()) _windowFieldHadKeys = false;
             else if (!TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
             {
                 PanelBar?.Menu.SetOpen(true);
@@ -3495,23 +3508,7 @@ namespace TacSim.UI
             bool gameplayHotkeysReady = !activatedChatThisFrame && !IsTextInputFocused &&
                 !IsDockingHudVisible &&
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
-                (_modalPanel == null || !_modalPanel.activeSelf) &&
-                (_tradePanel == null || !_tradePanel.activeSelf) &&
-                (SolarMap == null || !SolarMap.IsOpen) &&
-                (GroundChart == null || !GroundChart.IsOpen) &&
-                (CharacterSheet == null || !CharacterSheet.IsOpen) &&
-                (InventoryModal == null || !InventoryModal.IsOpen) &&
-                (OpsDirectory == null || !OpsDirectory.IsOpen) &&
-                (CommandPalette == null || !CommandPalette.IsOpen) &&
-                (KeybindHelp == null || !KeybindHelp.IsOpen) &&
-                (SocialModal == null || !SocialModal.IsOpen) &&
-                (QuestJournal == null || !QuestJournal.HasAnyModalOpen) &&
-                (SceneIntelModal == null || !SceneIntelModal.IsOpen) &&
-                (DisplayOptions == null || !DisplayOptions.IsOpen) &&
-                (BugReportModal == null || !BugReportModal.IsOpen) &&
-                !(ResolveActiveMindTerminal()?.IsTerminalOpen ?? false) &&
-                !(ResolveActiveContentStudio()?.IsStudioOpen ?? false) &&
-                !(Overlays?.IsLobbyModalOpen ?? false);
+                !HoldsControls;
 
             if (gameplayHotkeysReady)
             {

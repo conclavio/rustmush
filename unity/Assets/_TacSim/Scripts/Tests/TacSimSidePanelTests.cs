@@ -220,6 +220,18 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void InScrolledActsTheButtonStaysUnderThePointerToo()
+        {
+            var panel = Panel();
+            panel.Show(() => Page(acts: Rows(20, act: i => Act($"act {i}", names: "does it"))));
+            AMoment();
+            Part(panel, "PanelActs", "Content").anchoredPosition = new Vector2(0f, 100f);
+            float before = TopOf(panel, "act 7"), under = TopOf(panel, "act 9"), over = TopOf(panel, "act 5");
+            panel.Press("act 7");
+            Assert.AreEqual((before, under, over - 23f), (TopOf(panel, "act 7"), TopOf(panel, "act 9"), TopOf(panel, "act 5")));
+        }
+
+        [Test]
         public void AfterAnotherPageASecondClickGoesToNothing()
         {
             var panel = Panel();
