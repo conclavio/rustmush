@@ -298,6 +298,7 @@ namespace TacSim.Tests
             stage.Hud.ResetSessionState();
             Assert.IsFalse(stage.Hud.IsChatOfferBarVisible);
             CollectionAssert.IsEmpty(stage.Hud.ChatOffersForTests);
+            CollectionAssert.IsEmpty(stage.Server.Client.Offers.Standing, "or the next answer would bring them back");
             Assert.AreEqual(0, stage.Hud.VisibleModalOfferCount);
         });
 

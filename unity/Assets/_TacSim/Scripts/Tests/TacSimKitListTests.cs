@@ -198,9 +198,9 @@ namespace TacSim.Tests
             row.Figure = "1,240,000 cr";
             _list.Draw(Data(Whole), new[] { row }, "Nothing.");
             string shown = _list.Rows.Shown.Single();
-            StringAssert.Contains("… | ", shown);
+            StringAssert.EndsWith("…", shown.Split(new[] { " | " }, StringSplitOptions.None)[0]);
             StringAssert.Contains(" | 1,240,000 cr | Buy", shown);
-            Assert.Greater(_list.ContentHeight, TacSimKitRows.ListRow, "two lines and the one under them need more");
+            Assert.AreEqual(2f * 17f + 16f + 11f, _list.ContentHeight, "two lines, and the one under them");
             row.Name = "water ice";
             _list.Draw(Data(Whole), new[] { row }, "Nothing.");
             Assert.AreEqual(TacSimKitRows.ListRow, _list.ContentHeight);
@@ -229,7 +229,7 @@ namespace TacSim.Tests
         {
             _list.Draw(Data(Whole), new[] { Row(), Row("metal", "2") }, "Nothing.");
             var metal = _list.Rows.ButtonOf("2");
-            _list.Draw(Data(Whole), new[] { Row("new", "3"), Row("metal", "2") }, "Nothing.");
+            _list.Draw(Data(Whole), new[] { Row("metal", "2"), Row("new", "3") }, "Nothing.");
             Assert.AreSame(metal, _list.Rows.ButtonOf("2"));
             Assert.IsNull(_list.Rows.ButtonOf("1"));
             // Two rows of the same key are two rows.
