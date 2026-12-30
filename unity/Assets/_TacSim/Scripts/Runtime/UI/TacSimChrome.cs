@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -29,6 +30,10 @@ namespace TacSim.UI
         private float _radius;
         private bool _over;
         private bool _held;
+        private bool _off;
+
+        /// <summary>A button that is off because it is the one in force. It says so, and not that it cannot be had.</summary>
+        internal bool StaysWhenOff { get; private set; }
 
         /// <param name="made">The color from the caller. A later one is compared with it, to see what is on and what is off.</param>
         /// <param name="radius">In units of the board.</param>
@@ -48,11 +53,19 @@ namespace TacSim.UI
             if (graphic != null) graphic.SetVerticesDirty();
         }
 
-        internal void Touch(bool over, bool held)
+        internal void Touch(bool over, bool held, bool off)
         {
-            if (_over == over && _held == held) return;
+            if (_over == over && _held == held && _off == off) return;
             _over = over;
             _held = held;
+            _off = off;
+            Redraw();
+        }
+
+        internal void StayWhenOff(bool stay)
+        {
+            if (StaysWhenOff == stay) return;
+            StaysWhenOff = stay;
             Redraw();
         }
 
@@ -60,14 +73,17 @@ namespace TacSim.UI
         internal TacSimSkin SkinFor(Color now, float width, float height)
         {
             var plain = new TacSimSkin(now, Color.clear);
+            bool off = _off && !StaysWhenOff;
             switch (_kind)
             {
                 case Kind.Bar:
                     return plain;
                 case Kind.Tile:
-                    return Touched(new TacSimSkin(now, TacSimPalette.ControlBorder));
+                    return off
+                        ? new TacSimSkin(TacSimPalette.Mix(now, 0.55f, TacSimSkin.OffButton.Fill), TacSimSkin.OffButton.Ring)
+                        : Touched(new TacSimSkin(now, TacSimPalette.ControlBorder));
                 case Kind.Button:
-                    return Touched(TacSimSkin.ForButton(now, _made));
+                    return off ? TacSimSkin.ForOffButton(now, _made) : Touched(TacSimSkin.ForButton(now, _made));
                 case Kind.Field:
                     return TacSimSkin.ForField(now);
                 default:
@@ -174,13 +190,17 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// Shows that the pointer is on a button, or holds it. A ColorBlock can only multiply all of the box, and a line
-    /// that is already bright would lose its color.
+    /// Shows that the pointer is on a button, or holds it, and that a button is off. A ColorBlock can only multiply all of the
+    /// box, and a line that is already bright would lose its color.
     /// </summary>
     public sealed class TacSimButtonTouch : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler
     {
+        private readonly List<Text> _words = new List<Text>();
+        private Button _button;
+        private TacSimChrome _chrome;
         private bool _over;
         private bool _held;
+        private bool _off;
 
         public void OnPointerEnter(PointerEventData eventData) => Set(true, _held);
         public void OnPointerExit(PointerEventData eventData) => Set(false, _held);
@@ -190,13 +210,57 @@ namespace TacSim.UI
         // A window that closes under the pointer sends no exit.
         private void OnDisable() => Set(false, false);
 
+        // Nothing tells of a button that goes off, and its own click can do it while the pointer is still there.
+        private void LateUpdate() => Follow();
+
         private void Set(bool over, bool held)
         {
             _over = over;
             _held = held;
-            var button = GetComponent<Button>();
-            var chrome = GetComponent<TacSimChrome>();
-            if (chrome != null) chrome.Touch(over && (button == null || button.IsInteractable()), held);
+            Follow();
+        }
+
+        internal void Follow()
+        {
+            if (_chrome == null && (_chrome = GetComponent<TacSimChrome>()) == null) return;
+            if (_button == null) _button = GetComponent<Button>();
+            bool off = _button != null && !_button.IsInteractable();
+            _chrome.Touch(_over && !off, _held && !off, off);
+            off &= !_chrome.StaysWhenOff;
+            if (!off && !_off) return;
+            if (off != _off)
+            {
+                _off = off;
+                FindWords();
+            }
+            foreach (var one in _words)
+                if (one != null) Tint(one.canvasRenderer, off ? TintToOff(one.color) : Color.white);
+        }
+
+        /// <summary>The words of this button, and not those of a button that lies on it.</summary>
+        private void FindWords()
+        {
+            _words.Clear();
+            foreach (var one in GetComponentsInChildren<Text>(true))
+            {
+                var on = one.transform;
+                while (on != transform && on.GetComponent<Button>() == null) on = on.parent;
+                if (on == transform) _words.Add(one);
+            }
+        }
+
+        /// <summary>The renderer multiplies the color of the text, which stays the window's own.</summary>
+        private static void Tint(CanvasRenderer renderer, Color tint)
+        {
+            if (!renderer.GetColor().Equals(tint)) renderer.SetColor(tint);
+        }
+
+        /// <summary>Makes a text of this color look as <see cref="TacSimPalette.TextOff"/>. It can only darken.</summary>
+        internal static Color TintToOff(Color words)
+        {
+            var off = TacSimPalette.TextOff;
+            float Part(float want, float have) => have <= want ? 1f : want / have;
+            return new Color(Part(off.r, words.r), Part(off.g, words.g), Part(off.b, words.b), 1f);
         }
     }
 }

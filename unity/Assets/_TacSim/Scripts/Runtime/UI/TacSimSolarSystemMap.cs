@@ -1049,7 +1049,7 @@ namespace TacSim.UI
                     ? new Color(0.48f, 0.36f, 0.12f)
                     : (b.Here
                         ? new Color(0.42f, 0.34f, 0.12f)
-                        : (isSel ? new Color(0.18f, 0.44f, 0.58f) : new Color(0.10f, 0.17f, 0.25f)));
+                        : (isSel ? new Color(0.22f, 0.56f, 0.72f) : new Color(0.10f, 0.17f, 0.25f)));
                 string prefix = isQuest ? "[QUEST] " : string.Empty;
                 var btn = CreateButton(_routeListRoot, $"{prefix}{b.Label}  —  {b.RadiusAu:0.00} AU  [{tag}]", col, () => SelectBody(bId));
                 var le = btn.gameObject.AddComponent<LayoutElement>();

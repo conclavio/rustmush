@@ -1393,6 +1393,13 @@ namespace UnityEngine
         }
         public static void ForceUpdateCanvases() { }
     }
+    /// <summary>It multiplies what a graphic draws. The graphic's own color is not changed.</summary>
+    public sealed class CanvasRenderer : Component
+    {
+        private Color _color = Color.white;
+        public Color GetColor() => _color;
+        public void SetColor(Color color) => _color = color;
+    }
     public class CanvasGroup : Behaviour
     {
         public float alpha { get; set; } = 1f;

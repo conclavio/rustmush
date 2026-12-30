@@ -9751,6 +9751,7 @@ namespace TacSim.UI
                 var lockBg = _combatFeedLockBtn.GetComponent<Image>();
                 if (lockBg != null)
                     lockBg.color = feedTargetAlreadyLocked ? new Color(0.14f, 0.56f, 0.40f) : new Color(0.54f, 0.24f, 0.16f);
+                TacSimUiTheme.StayWhenOff(lockBg, feedTargetAlreadyLocked);
             }
             if (_combatFeedLockLabel != null && !string.IsNullOrEmpty(latestLockDesig))
                 _combatFeedLockLabel.text = feedTargetAlreadyLocked
@@ -9938,6 +9939,7 @@ namespace TacSim.UI
                     slot.Background.color = isActive ? new Color(0.14f, 0.52f, 0.34f) : ((switchCooling || mindOnRom) ? new Color(0.16f, 0.20f, 0.28f) : new Color(0.14f, 0.28f, 0.42f));
                 if (slot.Button != null)
                     slot.Button.interactable = !s.IsWreck && !mindOnRom && !isActive && !switchCooling;
+                TacSimUiTheme.StayWhenOff(slot.Background, isActive);
                 if (slot.Root != null && !slot.Root.activeSelf)
                     slot.Root.SetActive(true);
             }
@@ -9960,6 +9962,7 @@ namespace TacSim.UI
                 }
                 if (kv.Value.btn != null)
                     kv.Value.btn.interactable = !s.IsWreck && !mindOnRom && !isCur;
+                TacSimUiTheme.StayWhenOff(kv.Value.bg, isCur && !s.IsWreck && !mindOnRom);
             }
 
             if (_rulesToggleBtnLabel != null)
@@ -10829,6 +10832,8 @@ namespace TacSim.UI
                         _detachmentWilcoBg.color = isWilco ? new Color(0.16f, 0.66f, 0.42f) : new Color(0.14f, 0.48f, 0.30f);
                     if (_detachmentNegativeBg != null)
                         _detachmentNegativeBg.color = isNeg ? new Color(0.76f, 0.22f, 0.20f) : new Color(0.54f, 0.18f, 0.18f);
+                    TacSimUiTheme.StayWhenOff(_detachmentWilcoBg, isWilco);
+                    TacSimUiTheme.StayWhenOff(_detachmentNegativeBg, isNeg);
                 }
                 else
                 {
@@ -11033,7 +11038,7 @@ namespace TacSim.UI
                 shown++;
                 bool isLocked = string.Equals(s.LockedDesignator, c.Designator, StringComparison.OrdinalIgnoreCase);
                 Color rowBg = c.IsWreck ? new Color(0.18f, 0.16f, 0.16f, 0.85f)
-                            : isLocked ? (isFriendly ? new Color(0.14f, 0.36f, 0.56f, 0.96f) : (isNeutral ? new Color(0.22f, 0.36f, 0.46f, 0.96f) : new Color(0.62f, 0.38f, 0.10f, 0.96f)))
+                            : isLocked ? (isFriendly ? new Color(0.14f, 0.36f, 0.56f, 0.96f) : (isNeutral ? new Color(0.24f, 0.44f, 0.56f, 0.96f) : new Color(0.62f, 0.38f, 0.10f, 0.96f)))
                             : isFriendly ? new Color(0.10f, 0.24f, 0.36f, 0.90f)
                             : isNeutral ? new Color(0.14f, 0.22f, 0.28f, 0.90f)
                             : new Color(0.42f, 0.14f, 0.16f, 0.92f);

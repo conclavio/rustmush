@@ -16,7 +16,7 @@ namespace TacSim.UI
         // The view has no height until the canvas was laid out once.
         private const float HeightBeforeLayout = 480f;
 
-        private static readonly Color SelectedColor = new Color(0.18f, 0.36f, 0.50f);
+        private static readonly Color SelectedColor = new Color(0.20f, 0.56f, 0.76f);
         private static readonly Color RowColor = new Color(0.09f, 0.13f, 0.20f);
 
         private sealed class Row

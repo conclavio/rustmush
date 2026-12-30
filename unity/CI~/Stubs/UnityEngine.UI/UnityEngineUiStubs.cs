@@ -98,6 +98,8 @@ namespace UnityEngine
             public Color color { get; set; } = Color.white;
             public bool raycastTarget { get; set; } = true;
             public RectTransform rectTransform => transform as RectTransform ?? gameObject?.AddComponent<RectTransform>();
+            /// <summary>In the engine every graphic has one from the start.</summary>
+            public CanvasRenderer canvasRenderer => gameObject.GetComponent<CanvasRenderer>() ?? gameObject.AddComponent<CanvasRenderer>();
             /// <summary>The nearest one above.</summary>
             public Canvas canvas
             {

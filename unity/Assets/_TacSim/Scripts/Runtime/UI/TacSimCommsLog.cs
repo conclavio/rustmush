@@ -318,6 +318,8 @@ namespace TacSim.UI
             text.transform.SetParent(_content, false);
             text.font = _font;
             text.fontSize = 13;
+            // The lines of Plex are higher than those that the pane was made for.
+            if (_font != null && _font == TacSimFonts.Of(TacSimFace.Body)) text.lineSpacing = TacSimFonts.BuiltInLine / TacSimFonts.PlexLine;
             text.color = TacSimLogLine.TextColor;
             text.raycastTarget = false;
             TacSimEconomyPanels.LetGrow(text);

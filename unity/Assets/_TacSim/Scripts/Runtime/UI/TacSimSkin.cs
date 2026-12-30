@@ -29,6 +29,8 @@ namespace TacSim.UI
         public static readonly TacSimSkin Field = new TacSimSkin(TacSimPalette.Raised(0.03f), TacSimPalette.ControlBorder);
         public static readonly TacSimSkin Button = new TacSimSkin(TacSimPalette.Raised(0.05f), TacSimPalette.ControlBorder);
         public static readonly TacSimSkin OffButton = new TacSimSkin(TacSimPalette.Raised(0.07f), TacSimPalette.Raised(0.10f));
+        /// <summary>A button of a group that is off as a whole, which is still the one that is chosen.</summary>
+        public static readonly TacSimSkin OffChoice = new TacSimSkin(TacSimPalette.Raised(0.07f), TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.45f));
         /// <summary>A button that is on, where the old look had orange.</summary>
         public static readonly TacSimSkin LitButton = new TacSimSkin(TacSimPalette.Raised(0.18f), TacSimPalette.Raised(0.75f));
 
@@ -43,21 +45,33 @@ namespace TacSim.UI
         /// <summary>The skin of a button, a slot or a pill.</summary>
         /// <param name="now">The color that the window gives it now.</param>
         /// <param name="made">The color that it was made with.</param>
-        public static TacSimSkin ForButton(Color now, Color made)
+        public static TacSimSkin ForButton(Color now, Color made) => RoleOf(now, made).At(now.a);
+
+        /// <summary>The skin of a button that cannot be pressed.</summary>
+        public static TacSimSkin ForOffButton(Color now, Color made)
+        {
+            bool chosen = !Same(now, made) && Same(RoleOf(now, made).Ring, Selected.Ring);
+            return (chosen ? OffChoice : OffButton).At(now.a);
+        }
+
+        private static TacSimSkin RoleOf(Color now, Color made)
         {
             var c = new Hsl(now);
-            float rise = c.L - new Hsl(made).L;
-            bool strong = c.L >= 0.40f || rise >= 0.06f;
-            var skin = c.Red ? (strong ? StrongBad : Bad)
+            var old = new Hsl(made);
+            float rise = c.L - old.L;
+            // The windows raise some greens by just 0.06, which comes out a hair less.
+            bool strong = c.L >= 0.40f || rise >= 0.055f;
+            // Most windows say "on" with a blue or a teal that is no lighter than the one at rest, but stronger.
+            bool stronger = c.Chroma >= 0.27f && c.Chroma - old.Chroma >= 0.075f;
+            return c.Red ? (strong ? StrongBad : Bad)
                 : c.Gold ? (strong ? StrongQuest : Quest)
                 : c.Green ? (strong ? StrongGood : Good)
                 // Gray where it was made brighter: it cannot be used now.
                 : c.S < 0.30f && rise <= -0.06f ? OffButton
                 : c.Orange ? (Same(now, made) ? Button : LitButton)
-                : c.Blue && ((c.S >= 0.50f && c.L >= 0.43f) || (c.S >= 0.35f && rise >= 0.10f && now.b >= 0.54f)) ? Selected
+                : c.Blue && ((c.S >= 0.50f && c.L >= 0.43f) || (c.S >= 0.35f && rise >= 0.10f && now.b >= 0.54f) || stronger) ? Selected
                 : c.L >= 0.43f ? LitButton
                 : Button;
-            return skin.At(now.a);
         }
 
         /// <summary>The skin of a panel, a card or a row. Nothing for a bright one, which is a bar, a mark or a light.</summary>
@@ -113,12 +127,15 @@ namespace TacSim.UI
             private readonly float _hue;
             public readonly float S;
             public readonly float L;
+            /// <summary>How far it is from a gray.</summary>
+            public readonly float Chroma;
 
             public Hsl(Color c)
             {
                 float max = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
                 float min = Mathf.Min(c.r, Mathf.Min(c.g, c.b));
                 float d = max - min;
+                Chroma = d;
                 L = (max + min) * 0.5f;
                 S = d < 0.0001f ? 0f : d / (1f - Mathf.Abs(2f * L - 1f) + 0.0001f);
                 float sixth = d < 0.0001f ? 0f

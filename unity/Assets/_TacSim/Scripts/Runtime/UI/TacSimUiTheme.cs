@@ -141,6 +141,16 @@ namespace TacSim.UI
             if (img != null) Skin(img, TacSimChrome.Kind.Tile, img.color, ControlRadius);
         }
 
+        /// <summary>
+        /// For a button that is off because it is the choice in force: it keeps the look of one, where any other that is off
+        /// gets gray. A choice in cyan needs this only when it is off for that reason alone.
+        /// </summary>
+        public static void StayWhenOff(Image img, bool stay)
+        {
+            var chrome = img != null ? img.GetComponent<TacSimChrome>() : null;
+            if (chrome != null) chrome.StayWhenOff(stay);
+        }
+
         /// <summary>Skins a small badge or the number of a slot.</summary>
         public static void ApplySlotChrome(Image img, Color bg)
         {
@@ -372,8 +382,8 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// A ColorBlock multiplies the fill and the line together, so it only darkens a button that is off. The pointer is shown
-        /// by <see cref="TacSimButtonTouch"/>.
+        /// A ColorBlock multiplies the fill and the line together, so it leaves both as they are. The pointer, and a button that is
+        /// off, are shown by <see cref="TacSimButtonTouch"/>.
         /// </summary>
         private static ColorBlock ButtonColors()
         {
@@ -383,7 +393,7 @@ namespace TacSim.UI
                 highlightedColor = Color.white,
                 pressedColor = Color.white,
                 selectedColor = Color.white,
-                disabledColor = new Color(0.55f, 0.55f, 0.55f, 0.70f),
+                disabledColor = Color.white,
                 colorMultiplier = 1f,
                 fadeDuration = 0.06f
             };

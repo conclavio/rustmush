@@ -55,6 +55,23 @@ namespace TacSim.Tests
         private float AboveTheView => _column.rect.height - ViewHeight + _log.Place;
 
         [Test]
+        public void TheLinesAreNoHigherInPlexThanTheyWere([Values(true, false)] bool plex)
+        {
+            try
+            {
+                TacSimFonts.LoadFrom(file => plex ? new Font { name = file } : null);
+                _log = new TacSimCommsLog(_root.GetComponent<ScrollRect>(), _column, TacSimFonts.Base, _below);
+                Say(0, 1);
+                float line = plex ? TacSimFonts.PlexLine : TacSimFonts.BuiltInLine;
+                Assert.AreEqual(TacSimFonts.BuiltInLine, _log.Blocks.Last().lineSpacing * line, 0.001f);
+            }
+            finally
+            {
+                TacSimFonts.LoadFrom(null);
+            }
+        }
+
+        [Test]
         public void ANewLineIsSeen_WhileThePlayerIsAtTheEnd()
         {
             Say(0, 50);

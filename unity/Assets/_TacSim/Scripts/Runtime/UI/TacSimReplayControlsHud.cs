@@ -840,6 +840,7 @@ namespace TacSim.UI
                     _topGunBg.color = following
                         ? new Color(0.68f, 0.52f, 0.14f, 1f)
                         : new Color(0.38f, 0.30f, 0.12f, 0.94f);
+                    TacSimUiTheme.StayWhenOff(_topGunBg, following);
                 }
             }
             RefreshRosterRows(doc, frame, obs, isLive);
