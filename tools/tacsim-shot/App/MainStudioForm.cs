@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using TacSimShot.Audit;
 using TacSimShot.Capture;
+using TacSimShot.Export;
 using TacSimShot.Catalog;
 using TacSimShot.Models;
 using TacSimShot.Png;
@@ -76,6 +77,8 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnOpenGallery;
     private readonly Button _btnCompare;
     private readonly Button _btnAudit;
+    private readonly Button _btnStoryboard;
+    private readonly Button _btnExportPack;
     private readonly Label _lblGameStatus;
     private readonly Button _btnEdgeBridge;
     private readonly Button _btnBuildTools;
@@ -96,6 +99,7 @@ public sealed class MainStudioForm : Form
 
     // UI Controls — Left Filmstrip
     private readonly TextBox _txtFilter;
+    private readonly ComboBox _cmbTriageFilter;
     private readonly CheckBox _chkFollowLatest;
     private readonly CheckBox _chkIssuesOnly;
     private readonly Label _lblShotCount;
@@ -263,7 +267,13 @@ public sealed class MainStudioForm : Form
         _btnAudit = DarkTheme.MakeButton("✓ Audit");
         _btnAudit.Click += (_, _) => OpenAuditDialog();
 
-        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare, _btnAudit]);
+        _btnStoryboard = DarkTheme.MakeButton("▤ Board");
+        _btnStoryboard.Click += (_, _) => OpenStoryboardDialog();
+
+        _btnExportPack = DarkTheme.MakeButton("📦 Pack");
+        _btnExportPack.Click += (_, _) => OpenExportPackDialog();
+
+        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare, _btnAudit, _btnStoryboard, _btnExportPack]);
 
         _lblGameStatus = new Label
         {
@@ -473,10 +483,31 @@ public sealed class MainStudioForm : Form
         leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
+        var filterTopRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 6) };
+        filterTopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        filterTopRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
         _txtFilter = DarkTheme.MakeTextBox("Filter shots, videos, modals, tags...");
         _txtFilter.Dock = DockStyle.Fill;
-        _txtFilter.Margin = new Padding(0, 0, 0, 6);
+        _txtFilter.Margin = new Padding(0, 1, 4, 0);
         _txtFilter.TextChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
+
+        _cmbTriageFilter = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.SmallFont,
+            Width = 104,
+            Margin = new Padding(0)
+        };
+        _cmbTriageFilter.Items.AddRange(["All Status", "NeedsRedesign", "Bug", "InProgress", "Approved", "Archived"]);
+        _cmbTriageFilter.SelectedIndex = 0;
+        _cmbTriageFilter.SelectedIndexChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
+
+        filterTopRow.Controls.Add(_txtFilter, 0, 0);
+        filterTopRow.Controls.Add(_cmbTriageFilter, 1, 0);
 
         var filmSubBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, 6) };
         filmSubBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -525,17 +556,18 @@ public sealed class MainStudioForm : Form
             Dock = DockStyle.Fill,
             BackColor = DarkTheme.Bg,
             ForeColor = DarkTheme.Text,
-            BorderStyle = BorderStyle.FixedSingle
+            BorderStyle = BorderStyle.FixedSingle,
+            SelectionMode = SelectionMode.MultiExtended
         };
         _filmstrip.SelectedIndexChanged += (_, _) => OnFilmstripSelectionChanged();
         _filmstrip.MouseDown += OnFilmstripMouseDown;
         _filmstrip.DoubleClick += (_, _) => OpenSelectedMedia();
         _filmstrip.KeyDown += (_, e) =>
         {
-            if (e.KeyCode == Keys.Delete && _filmstrip.SelectedItem is SessionShotEntry s)
+            if (e.KeyCode == Keys.Delete && _filmstrip.SelectedItems.Count > 0)
             {
                 e.Handled = true;
-                DeleteSelectedShot(s);
+                DeleteSelectedShots();
             }
             else if (e.Control && e.KeyCode == Keys.C && _filmstrip.SelectedItem is SessionShotEntry)
             {
@@ -556,15 +588,30 @@ public sealed class MainStudioForm : Form
         {
             OpenCompareDialog((_filmstrip.SelectedItem as SessionShotEntry)?.FileName);
         });
-        var menuDelete = new ToolStripMenuItem("Delete Item", null, (_, _) =>
+        var menuCopyGh = new ToolStripMenuItem("Copy as GitHub Issue Markdown", null, (_, _) => CopySelectedAsGitHubMarkdown());
+        var menuTriage = new ToolStripMenuItem("Set Triage Status");
+        foreach (string st in new[] { "NeedsRedesign", "InProgress", "Bug", "Approved", "Archived", "None" })
         {
-            if (_filmstrip.SelectedItem is SessionShotEntry s) DeleteSelectedShot(s);
-        });
-        shotMenu.Items.AddRange([_menuOpenViewer, _menuCopyClipboard, menuCopyAnnotated, menuExportAnnotated, _menuCopyPosterClipboard, menuReveal, _menuExportMeta, menuCompareShot, new ToolStripSeparator(), menuDelete]);
+            string statusVal = st;
+            menuTriage.DropDownItems.Add(new ToolStripMenuItem(statusVal, null, (_, _) => SetTriageOnSelectedShots(statusVal)));
+        }
+        var menuMoveUp = new ToolStripMenuItem("Move Earlier in Order ▲", null, (_, _) => MoveSelectedShotOrder(-1));
+        var menuMoveDown = new ToolStripMenuItem("Move Later in Order ▼", null, (_, _) => MoveSelectedShotOrder(+1));
+        var menuCopyToSession = new ToolStripMenuItem("Copy Selected to Another Session...", null, (_, _) => TransferSelectedShots(move: false));
+        var menuMoveToSession = new ToolStripMenuItem("Move Selected to Another Session...", null, (_, _) => TransferSelectedShots(move: true));
+        var menuDelete = new ToolStripMenuItem("Delete Selected Item(s)", null, (_, _) => DeleteSelectedShots());
+        shotMenu.Items.AddRange([
+            _menuOpenViewer, _menuCopyClipboard, menuCopyAnnotated, menuExportAnnotated,
+            _menuCopyPosterClipboard, menuCopyGh, menuReveal, _menuExportMeta, menuCompareShot,
+            new ToolStripSeparator(),
+            menuTriage, menuMoveUp, menuMoveDown, menuCopyToSession, menuMoveToSession,
+            new ToolStripSeparator(),
+            menuDelete
+        ]);
         shotMenu.Opening += (_, _) => UpdateShotContextMenuLabels();
         _filmstrip.ContextMenuStrip = shotMenu;
 
-        leftLayout.Controls.Add(_txtFilter, 0, 0);
+        leftLayout.Controls.Add(filterTopRow, 0, 0);
         leftLayout.Controls.Add(filmSubBar, 0, 1);
         leftLayout.Controls.Add(_filmstrip, 0, 2);
         outerSplit.Panel1.Controls.Add(leftLayout);
@@ -1740,7 +1787,7 @@ public sealed class MainStudioForm : Form
         RefreshSessionDropdown();
         RebuildFilmstrip(preserveSelection: false);
         if (_filmstrip.Items.Count > 0)
-            _filmstrip.SelectedIndex = Math.Clamp(prevIndex, 0, _filmstrip.Items.Count - 1);
+            SelectSingleFilmstripIndex(Math.Clamp(prevIndex, 0, _filmstrip.Items.Count - 1));
         SetStatus($"Deleted #{shot.Sequence:D3}: {shot.FileName} is now in '{_store.UndoneDirectory}'.");
     }
 
@@ -1978,9 +2025,12 @@ public sealed class MainStudioForm : Form
         string q = _txtFilter.Text.Trim();
         _filteredShots.Clear();
 
+        string? triageFilter = _cmbTriageFilter.SelectedIndex > 0 ? _cmbTriageFilter.SelectedItem?.ToString() : null;
         foreach (var shot in _store.Manifest.Shots)
         {
             if (_chkIssuesOnly.Checked && shot.WarningCount == 0 && !_auditFlaggedSequences.Contains(shot.Sequence))
+                continue;
+            if (triageFilter != null && !string.Equals(shot.TriageStatus, triageFilter, StringComparison.OrdinalIgnoreCase))
                 continue;
             if (string.IsNullOrEmpty(q) || MatchesFilter(shot, q))
                 _filteredShots.Add(shot);
@@ -2076,11 +2126,19 @@ public sealed class MainStudioForm : Form
         return File.Exists(fallback) ? fallback : null;
     }
 
+    private void SelectSingleFilmstripIndex(int idx)
+    {
+        if (idx < 0 || idx >= _filmstrip.Items.Count) return;
+        _filmstrip.ClearSelected();
+        _filmstrip.SelectedIndex = idx;
+    }
+
     private void StepSelection(int delta)
     {
         if (_filmstrip.Items.Count == 0) return;
-        int idx = Math.Clamp(_filmstrip.SelectedIndex + delta, 0, _filmstrip.Items.Count - 1);
-        _filmstrip.SelectedIndex = idx;
+        int cur = _filmstrip.SelectedIndex;
+        int idx = Math.Clamp((cur < 0 ? 0 : cur) + delta, 0, _filmstrip.Items.Count - 1);
+        SelectSingleFilmstripIndex(idx);
     }
 
     private void UpdateNavControls()
@@ -2111,8 +2169,11 @@ public sealed class MainStudioForm : Form
         if (e.Button == MouseButtons.Right)
         {
             int idx = _filmstrip.IndexFromPoint(e.Location);
-            if (idx >= 0 && idx < _filmstrip.Items.Count)
+            if (idx >= 0 && idx < _filmstrip.Items.Count && !_filmstrip.SelectedIndices.Contains(idx))
+            {
+                _filmstrip.ClearSelected();
                 _filmstrip.SelectedIndex = idx;
+            }
         }
     }
 
@@ -2221,6 +2282,206 @@ public sealed class MainStudioForm : Form
             baked.Save(sfd.FileName, System.Drawing.Imaging.ImageFormat.Png);
             SetStatus($"Exported annotated PNG to {Path.GetFileName(sfd.FileName)}.");
         }
+    }
+
+    private List<SessionShotEntry> GetSelectedShots()
+    {
+        var list = new List<SessionShotEntry>();
+        foreach (var item in _filmstrip.SelectedItems)
+        {
+            if (item is SessionShotEntry s) list.Add(s);
+        }
+        return list;
+    }
+
+    private void SetTriageOnSelectedShots(string status)
+    {
+        var selected = GetSelectedShots();
+        if (selected.Count == 0) return;
+        int updated = 0;
+        if (TryFiles("Updating triage status", () =>
+            updated = _store.UpdateShotsTriageAndTags(selected.Select(s => s.Sequence), status, setTriageStatus: true)))
+        {
+            RebuildFilmstrip(preserveSelection: true);
+            SetStatus($"Set triage status '{status}' on {updated} shot(s) (saved into PNG tacsim.meta).");
+        }
+    }
+
+    private void MoveSelectedShotOrder(int delta)
+    {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before reordering shots.", isError: true);
+            return;
+        }
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot) return;
+        if (!_inspector.SaveUnsavedText()) return;
+
+        var ordered = _store.Manifest.Shots.OrderBy(s => s.Sequence).Select(s => s.Sequence).ToList();
+        int idx = ordered.IndexOf(shot.Sequence);
+        int next = idx + delta;
+        if (idx < 0 || next < 0 || next >= ordered.Count) return;
+
+        (ordered[idx], ordered[next]) = (ordered[next], ordered[idx]);
+        if (TryFiles("Reordering shots", () => _store.ReorderShots(ordered)))
+        {
+            _auditFlaggedSequences.Clear();
+            ClearThumbnailCache();
+            RebuildFilmstrip(preserveSelection: false, selectSequence: next + 1);
+            SetStatus($"Moved shot to sequence #{next + 1:D3}.");
+        }
+    }
+
+    private void DeleteSelectedShots()
+    {
+        var selected = GetSelectedShots();
+        if (selected.Count == 0) return;
+        if (selected.Count == 1)
+        {
+            DeleteSelectedShot(selected[0]);
+            return;
+        }
+        if (MessageBox.Show(this, $"Move {selected.Count} selected items to the 'undone' folder?",
+            "Delete Selected Items", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            return;
+
+        if (!_inspector.SaveUnsavedText()) return;
+        int count = 0;
+        foreach (var shot in selected.OrderByDescending(s => s.Sequence))
+        {
+            if (TryFiles("Delete", () => _store.DeleteShot(shot.Sequence)))
+            {
+                EvictThumbnail(shot);
+                count++;
+            }
+        }
+        RefreshSessionDropdown();
+        RebuildFilmstrip(preserveSelection: false);
+        SetStatus($"Deleted {count} selected item(s) to '{_store.UndoneDirectory}'.");
+    }
+
+    private void TransferSelectedShots(bool move)
+    {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before transferring shots.", isError: true);
+            return;
+        }
+        var selected = GetSelectedShots();
+        if (selected.Count == 0) return;
+        if (!_inspector.SaveUnsavedText()) return;
+
+        var others = _sessionManager.ListSessions()
+            .Where(s => !string.Equals(s.FullPath, _store.OutputDirectory, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (others.Count == 0)
+        {
+            SetStatus("Create another session first before copying or moving shots.", isError: true);
+            return;
+        }
+
+        using var picker = new Form
+        {
+            Text = move ? "Move Selected Shots to Session" : "Copy Selected Shots to Session",
+            Size = new Size(420, 165),
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            StartPosition = FormStartPosition.CenterParent,
+            BackColor = DarkTheme.Bg,
+            ForeColor = DarkTheme.Text,
+            Font = DarkTheme.UiFont
+        };
+        picker.HandleCreated += (_, _) => DarkTheme.EnableDarkTitleBar(picker);
+        var cmb = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            FlatStyle = FlatStyle.Flat,
+            Left = 16,
+            Top = 20,
+            Width = 370
+        };
+        foreach (var o in others) cmb.Items.Add(new SessionComboItem(o));
+        cmb.SelectedIndex = 0;
+        var btnOk = DarkTheme.MakeButton(move ? "Move" : "Copy", primary: true);
+        btnOk.Left = 296;
+        btnOk.Top = 68;
+        btnOk.DialogResult = DialogResult.OK;
+        var btnCancel = DarkTheme.MakeButton("Cancel");
+        btnCancel.Left = 206;
+        btnCancel.Top = 68;
+        btnCancel.DialogResult = DialogResult.Cancel;
+        picker.Controls.AddRange([cmb, btnCancel, btnOk]);
+        picker.AcceptButton = btnOk;
+
+        if (picker.ShowDialog(this) != DialogResult.OK || cmb.SelectedItem is not SessionComboItem chosen) return;
+
+        int moved = 0;
+        bool ok = false;
+        try
+        {
+            ok = TryFiles(move ? "Moving shots" : "Copying shots", () =>
+            {
+                var targetStore = _sessionManager.OpenSession(chosen.Summary.FolderName);
+                moved = _store.CopyOrMoveShotsToSession(selected.Select(s => s.Sequence), targetStore, move);
+            });
+        }
+        finally
+        {
+            RefreshSessionDropdown();
+            if (move)
+            {
+                foreach (var s in selected) EvictThumbnail(s);
+                RebuildFilmstrip(preserveSelection: false);
+            }
+        }
+        if (ok)
+            SetStatus($"{(move ? "Moved" : "Copied")} {moved} shot(s) to '{chosen.Summary.DisplayName}'.");
+    }
+
+    private void CopySelectedAsGitHubMarkdown()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot) return;
+        string path = Path.Combine(_store.OutputDirectory, shot.FileName);
+        string md = DesignPackExporter.FormatGitHubIssueMarkdown(shot, path);
+        Clipboard.SetText(md);
+        SetStatus($"Copied GitHub Issue / PR Markdown block for #{shot.Sequence:D3} to clipboard.");
+    }
+
+    private void OpenStoryboardDialog()
+    {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before opening the storyboard curator.", isError: true);
+            return;
+        }
+        if (!_inspector.SaveUnsavedText()) return;
+
+        using var dlg = new StoryboardDialog(_store);
+        int? jumpedSeq = null;
+        dlg.JumpToShotRequested += seq =>
+        {
+            jumpedSeq = seq;
+            RebuildFilmstrip(preserveSelection: false, selectSequence: seq);
+            if (!dlg.HasPendingReorder) dlg.Close();
+        };
+        dlg.ShowDialog(this);
+        if (dlg.OrderChanged)
+        {
+            _auditFlaggedSequences.Clear();
+            ClearThumbnailCache();
+            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq ?? 1);
+            SetStatus("Applied storyboard sequence reorder and renumbered session files.");
+        }
+        if (jumpedSeq.HasValue) Activate();
+    }
+
+    private void OpenExportPackDialog()
+    {
+        using var dlg = new ExportDesignPackDialog(_store, _settings.RepoRootPath);
+        dlg.ShowDialog(this);
     }
 
     private void OpenAuditDialog()

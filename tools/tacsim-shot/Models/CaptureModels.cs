@@ -59,6 +59,7 @@ public sealed class MetaChunk
     public List<string> Tags { get; set; } = new();
     public string NamingSource { get; set; } = string.Empty;
     public string? DesignNote { get; set; }
+    public string? TriageStatus { get; set; }
     public string MediaKind { get; set; } = "image";
     public CaptureRegion? CaptureRegion { get; set; }
     public VideoCaptureInfo? Video { get; set; }
@@ -391,6 +392,7 @@ public sealed class SessionShotEntry
     public string CapturedAtUtc { get; set; } = string.Empty;
     public string InferredTitle { get; set; } = string.Empty;
     public string? DesignNote { get; set; }
+    public string? TriageStatus { get; set; }
     public string Location { get; set; } = string.Empty;
     public string? RoomId { get; set; }
     public string? Stage { get; set; }

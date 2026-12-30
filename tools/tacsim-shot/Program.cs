@@ -5,6 +5,7 @@ using TacSimShot.Audit;
 using TacSimShot.Capture;
 using TacSimShot.Catalog;
 using TacSimShot.Compare;
+using TacSimShot.Export;
 using TacSimShot.Models;
 using TacSimShot.Png;
 using TacSimShot.Session;
@@ -47,6 +48,7 @@ internal static class Program
         string? paritySessions = null;
         string? reportOutPath = null;
         bool runAudit = false;
+        string? exportPackOut = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -214,6 +216,9 @@ internal static class Program
                 case "--audit":
                     runAudit = true;
                     break;
+                case "--export-pack":
+                    if (!TryNextArg(args, ref i, a, out exportPackOut)) return 2;
+                    break;
                 default:
                     Console.Error.WriteLine($"Unknown argument: {a}. Use --help for usage.");
                     return 2;
@@ -228,7 +233,7 @@ internal static class Program
 
         try
         {
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, exportPackOut);
         }
         catch (Exception ex)
         {
@@ -237,7 +242,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, string? exportPackOut)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -254,6 +259,12 @@ internal static class Program
         {
             var auditSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
             return RunAuditCli(rootDir, sessionName, auditSettings.RepoRootPath, reportOutPath);
+        }
+
+        if (!string.IsNullOrWhiteSpace(exportPackOut))
+        {
+            var packSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunExportPackCli(rootDir, sessionName, packSettings.RepoRootPath, exportPackOut);
         }
 
         if (rebuildIndex)
@@ -919,6 +930,23 @@ internal static class Program
         return report.ErrorCount > 0 ? 1 : 0;
     }
 
+    private static int RunExportPackCli(string rootDir, string? sessionName, string? repoRootPath, string exportPackOut)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (dir == null) { Console.Error.WriteLine($"Session not found under '{rootDir}'."); return 1; }
+
+        var store = new SessionStore(dir);
+        var res = DesignPackExporter.ExportDesignPack(store, exportPackOut, new DesignPackOptions(
+            ExportAsZip: exportPackOut.EndsWith(".zip", StringComparison.OrdinalIgnoreCase),
+            RepoRootPath: repoRootPath));
+        Console.WriteLine($"Exported Design Critique Pack: {res.OutputPath}");
+        Console.WriteLine($"  Shots: {res.ExportedShots}  |  Annotated PNGs: {res.AnnotatedCopiesWritten}  |  Unique panel schemas: {res.UniqueFeedSchemas}  |  QA findings: {res.AuditFindingCount}");
+        return 0;
+    }
+
     private static void PrintHelp()
     {
         Console.WriteLine("""
@@ -938,6 +966,7 @@ USAGE:
   tacsim-shot --compare <sessA> <sessB>      Run visual & PNG iTXt state diff between two sessions [--report out.json]
   tacsim-shot --parity <s1,s2,...>           Build a 3-client (Unity/Web/Terminal) panel parity matrix [--report out.json]
   tacsim-shot --audit [--session <name>]     Run automated QA/UI regression lints on a session [--report out.json]
+  tacsim-shot --export-pack <dir-or-zip>     Export a Design Critique Pack (brief, deduplicated schemas, PNGs)
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files
                                              that manifest.json does not list are added to it
 
