@@ -10,7 +10,8 @@ namespace TacSim.UI
     /// <summary>
     /// Makes the line that goes to the server from the words in the field and the mode beside it, and the other way around for a line
     /// that a window or the history puts there. The rules are those of the web client (`web/src/lib/composer.ts`): the marks
-    /// `"`, `:`, `;` and `\` and the word of a channel win over the mode. A line with `+`, `@` or `/` is always a command.
+    /// `"`, `:`, `;` and `\` and the word of a channel win over the mode. A line with `+`, `@` or `/` is always a command. The web has
+    /// no mode for a page. Here only a command wins over it, or private words that begin with a mark would go to the room.
     /// </summary>
     public static class TacSimInputMode
     {
@@ -32,7 +33,7 @@ namespace TacSim.UI
         public static string LineOf(LogInputMode mode, string to, string typed, IEnumerable<string> channels = null)
         {
             string words = (typed ?? string.Empty).Trim();
-            if (words.Length == 0 || mode == LogInputMode.Command || SaysItself(words, channels)) return words;
+            if (words.Length == 0 || mode == LogInputMode.Command || Wins(words, mode, channels)) return words;
             if (mode != LogInputMode.Page || !string.IsNullOrEmpty(to)) return Before(mode, to) + words;
             int at = words.IndexOf('=');
             return at < 0 ? PageWord + words : $"{PageWord}{words.Substring(0, at).Trim()}={words.Substring(at + 1).Trim()}";
@@ -49,15 +50,17 @@ namespace TacSim.UI
 
         /// <summary>
         /// The mode for a line that a window or the history brings, and what then stands in the field. Any line but speech is a command,
-        /// or an order to a unit would be spoken aloud. A command that says so itself, and a mark of speech, leave the mode as it is.
+        /// or an order to a unit would be spoken aloud. A command that says so itself, and a mark of speech, leave the mode as it is,
+        /// but in a page a mark makes the line a command, or what is for the room would go to one person.
         /// </summary>
         public static (LogInputMode mode, string to, string words) Of(string line, LogInputMode now, string toNow, IEnumerable<string> channels = null)
         {
             line = (line ?? string.Empty).TrimStart();
-            if (line.Length == 0 || IsCommand(line) || HasMark(line)) return (now, toNow, line);
+            if (line.Length == 0 || IsCommand(line)) return (now, toNow, line);
+            if (HasMark(line)) return (now == LogInputMode.Page ? LogInputMode.Command : now, toNow, line);
             var (mode, to, words) = Speech(line);
             // The words may begin with a mark or with the word of a channel. In the mode they would be another line.
-            if (mode == LogInputMode.Command || words.Trim().Length > 0 && SaysItself(words.Trim(), channels)) return (LogInputMode.Command, toNow, line);
+            if (mode == LogInputMode.Command || words.Trim().Length > 0 && Wins(words.Trim(), mode, channels)) return (LogInputMode.Command, toNow, line);
             return (mode, mode == LogInputMode.Page ? to : toNow, words);
         }
 
@@ -97,6 +100,8 @@ namespace TacSim.UI
             return (channels ?? Array.Empty<string>()).Contains(end < 0 ? words : words.Substring(0, end), StringComparer.OrdinalIgnoreCase);
         }
 
-        private static bool SaysItself(string words, IEnumerable<string> channels) => IsCommand(words) || HasMark(words) || IsOnChannel(words, channels);
+        /// <summary>Whether the words are a line of their own in this mode, and get nothing before them.</summary>
+        private static bool Wins(string words, LogInputMode mode, IEnumerable<string> channels) =>
+            IsCommand(words) || mode != LogInputMode.Page && (HasMark(words) || IsOnChannel(words, channels));
     }
 }

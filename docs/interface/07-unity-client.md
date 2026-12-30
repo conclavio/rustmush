@@ -95,8 +95,9 @@ from before the oldest that the log still has. While the player reads further up
 - **The newest room has its exits as buttons**, each with its name and its way. A press walks there by the plan of the place,
   or sends `goto` where the client has no plan. In a seat they are words.
 - **The input line has a mode that stays**: Command, Say, Pose, or Page to a name (`TacSimInputMode`). A line with `+`, `@`
-  or `/` is a command in every mode, and `"`, `:`, `;`, `\` and the word of a channel win over the mode, as on the web. Others
-  see that the player is writing only in Say and Pose.
+  or `/` is a command in every mode, and `"`, `:`, `;`, `\` and the word of a channel win over Command, Say and Pose, as on
+  the web. Over a page only a command wins, so that private words which begin with a mark never go to the room. Others see that
+  the player is writing only in Say and Pose.
 - **Without a connection** the words stay in the field, and the box says when the next try is. Esc leaves the field and
   keeps the words too.
 
