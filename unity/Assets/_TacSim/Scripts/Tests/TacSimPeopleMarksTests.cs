@@ -151,6 +151,29 @@ namespace TacSim.Tests
         public void NoNameShowsThroughAWindow(string id) => Picture(id, stage => Assert.Greater(NoNameLiesUnder(stage, "ModalInspector", "DeckMap", "CommsDrawer"), 0));
 
         [Test]
+        public void TheCardOfTheOptionsHidesNames_AndAPartThatSteppedBackDoesNot() => Picture("options-display", stage =>
+        {
+            var screen = new Vector2(1600f, 900f);
+            var room = stage.Hud.Room;
+            room.Arrange(screen, false);
+            Rect From(Rect at) => new Rect(at.x - 800f, at.y - 450f, at.width, at.height);
+            ((RectTransform)room.Named("DeckMap").parent).sizeDelta = screen;
+            var card = stage.Hud.DisplayOptions.Card;
+            room.FitCard(card);
+            var size = room.MadeSize(card) * card.localScale.x;
+            var at = new Rect(card.anchoredPosition - size * 0.5f, size);
+            Assert.IsTrue(room.Covered(screen).Any(one => one.Overlaps(at) && one.Contains(at.center) && one.width >= at.width - 0.01f));
+            stage.Hud.DisplayOptions.SetOpen(false);
+            room.FitCard(card);
+            Assert.IsFalse(room.Covered(screen).Any(one => one.Contains(at.center)), "it is closed");
+
+            var map = From(room.Place(room.Named("DeckMap"), screen));
+            CollectionAssert.Contains(room.Covered(screen), map);
+            TacSimWindowRoom.StepBack(room.Named("DeckMap").gameObject, true);
+            CollectionAssert.DoesNotContain(room.Covered(screen), map);
+        });
+
+        [Test]
         public void TheCameraMovesBeforeTheNamesArePut()
         {
             int Order(System.Type type) => type.GetCustomAttributes(typeof(DefaultExecutionOrder), true).Cast<DefaultExecutionOrder>().Select(one => one.order).FirstOrDefault();
