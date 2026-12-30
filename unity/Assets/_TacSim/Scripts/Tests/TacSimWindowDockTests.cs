@@ -6,6 +6,7 @@ using TacSim.Core;
 using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace TacSim.Tests
@@ -290,6 +291,47 @@ namespace TacSim.Tests
             Assert.IsFalse(stage.Hud.ChatInputForTests.isFocused);
             stage.Hud.NoteWhoHasTheKeys();
             Assert.IsTrue(Enter(stage), "the next one is for the log");
+        });
+
+        [TestCase("LogField")]
+        [TestCase("LogSearchField")]
+        public void TheEnterThatSendsALineOrEndsASearchDoesNotOpenTheFieldAgain(string name) => With("main-log", (stage, _) =>
+        {
+            stage.PressNamed("LogSearch");
+            foreach (var one in stage.Hud.GetComponentsInChildren<InputField>()) one.DeactivateInputField();
+            var field = stage.Hud.GetComponentsInChildren<InputField>().Single(one => one.name == name);
+            field.ActivateInputField();
+            TakesTheKeyFirst(stage, field);
+            Assert.IsFalse(Enter(stage));
+            Assert.IsFalse(stage.Hud.IsTextInputFocused, "the next keys are for the walk");
+            stage.Hud.NoteWhoHasTheKeys();
+            Assert.IsTrue(Enter(stage), "the next one opens it");
+        });
+
+        [Test]
+        public void AfterTheEnterThatSendsALineTheFirstEscIsForTheGame() => With("main-log", (stage, _) =>
+        {
+            int world = 0;
+            stage.Hud.OnEscapePressedWithNoModal += () => ++world > 0;
+            var before = EventSystem.current;
+            var events = new GameObject("Events").AddComponent<EventSystem>();
+            EventSystem.current = events;
+            try
+            {
+                var line = stage.Hud.ChatInputForTests;
+                Assert.IsTrue(Enter(stage));
+                events.SetSelectedGameObject(line.gameObject);
+                TakesTheKeyFirst(stage, line);
+                Assert.IsFalse(Enter(stage));
+                stage.Hud.NoteWhoHasTheKeys();
+                stage.Hud.HandleEscape();
+                Assert.AreEqual(1, world, "the field was left with the Enter already");
+            }
+            finally
+            {
+                EventSystem.current = before;
+                UnityEngine.Object.DestroyImmediate(events.gameObject);
+            }
         });
 
         [TestCase("options-display")]

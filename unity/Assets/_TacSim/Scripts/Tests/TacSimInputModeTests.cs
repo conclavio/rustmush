@@ -33,10 +33,14 @@ namespace TacSim.Tests
         [TestCase("\\Rain falls.")]
         [TestCase("pub hello")]
         [TestCase("PUB :waves")]
-        public void ALineThatSaysWhatItIsWinsOverEachMode(string typed)
+        public void ALineThatSaysWhatItIsWinsOverEachMode_ButOnlyACommandWinsOverAPage(string typed)
         {
-            foreach (var mode in new[] { LogInputMode.Command, LogInputMode.Say, LogInputMode.Pose, LogInputMode.Page })
+            foreach (var mode in new[] { LogInputMode.Command, LogInputMode.Say, LogInputMode.Pose })
                 Assert.AreEqual(typed, TacSimInputMode.LineOf(mode, "Bob", typed, Channels), mode.ToString());
+            bool wins = TacSimInputMode.IsCommand(typed);
+            Assert.AreEqual(wins ? typed : $"page Bob={typed}", TacSimInputMode.LineOf(LogInputMode.Page, "Bob", typed, Channels));
+            Assert.AreEqual(wins ? typed : $"page {typed}", TacSimInputMode.LineOf(LogInputMode.Page, null, typed, Channels), "and none goes out to all because nobody is named yet");
+            Assert.AreEqual(wins ? LogInputMode.Command : LogInputMode.Page, TacSimInputMode.Lit(LogInputMode.Page, typed), "the field says where it goes");
         }
 
         [Test]
@@ -73,6 +77,11 @@ namespace TacSim.Tests
         public void ACommandThatSaysSoLeavesTheMode(string line) =>
             Assert.AreEqual((LogInputMode.Say, "Bob", line), TacSimInputMode.Of(line, LogInputMode.Say, "Bob", Channels));
 
+        [TestCase("p Bob=:waves", "Bob", ":waves")]
+        [TestCase("page Bob=pub is closed", "Bob", "pub is closed")]
+        public void APageMayBeginWithAMark(string line, string to, string words) =>
+            Assert.AreEqual((LogInputMode.Page, to, words), TacSimInputMode.Of(line, LogInputMode.Command, null, Channels));
+
         /// <summary>What comes back from the history goes out as it did the first time, whatever it says.</summary>
         [Test]
         public void ALineGoesOutAsItWasPutThere()
@@ -80,11 +89,12 @@ namespace TacSim.Tests
             foreach (string line in new[]
             {
                 "say hello", "say +ship is a command", "say pub is closed", "say :waves", "say \"hello\" she said", "pose waves", "pose pub crawls", "page Bob=hi", "page Bob=+ship", "page Bob", "+ship", "look",
-                ":waves", "pub hello", "whisper Bob=hi", "ORDER DT:42 HOLD",
+                ":waves", "\"hello", "pub hello", "whisper Bob=hi", "page Bob=:waves", "page Bob=pub is closed", "ORDER DT:42 HOLD",
             })
+            foreach (var now in new[] { LogInputMode.Say, LogInputMode.Page })
             {
-                var (mode, to, words) = TacSimInputMode.Of(line, LogInputMode.Say, "Carol", Channels);
-                Assert.AreEqual(line, TacSimInputMode.LineOf(mode, to, words, Channels));
+                var (mode, to, words) = TacSimInputMode.Of(line, now, "Carol", Channels);
+                Assert.AreEqual(line, TacSimInputMode.LineOf(mode, to, words, Channels), now.ToString());
             }
         }
 

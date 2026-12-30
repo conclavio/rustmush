@@ -3216,18 +3216,12 @@ namespace TacSim.UI
                 PanelBar.Refresh();
                 NoteWhoHasTheKeys();
             }
-            if (_pendingChatCaretToEndFrames > 0)
-            {
-                _pendingChatCaretToEndFrames--;
-                if (_chatInput != null && _chatInput.isFocused)
-                    MoveChatCaretToEnd();
-            }
         }
 
         /// <summary>
         /// Who had the keys when the last frame ended. Unity gives Enter and Esc to a field before `Update` runs here, and the field
         /// has let go of the keys by then. So the Esc that leaves the log would also close the window beside it, and the Enter that
-        /// ends a line in a window would also put the cursor into the log.
+        /// ends a line, in a window or in the log itself, would also put the cursor into the log.
         /// </summary>
         private bool _logHadKeys, _windowFieldHadKeys;
 

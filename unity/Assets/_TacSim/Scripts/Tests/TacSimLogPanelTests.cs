@@ -185,6 +185,25 @@ namespace TacSim.Tests
             Assert.AreEqual("Times: off", Says(stage, "LogTimes"));
         });
 
+        /// <summary>Esc gives the keys back to the game. The engine puts the text from before the search back then, and tells of it.</summary>
+        [Test]
+        public void EscInTheSearchKeepsItsWords_AndThePlaceOfTheReader() => With("main-log", stage =>
+        {
+            var hud = stage.Hud;
+            for (int i = 0; i < 60; i++) hud.AppendLogLine($"metal {i}");
+            stage.PressNamed("LogSearch");
+            stage.Type("Find in the log", "metal");
+            Part(stage, "CommsViewport").sizeDelta = new Vector2(420f, 139f);
+            hud.CommsLog.Page(-1);
+            Assert.IsFalse(hud.CommsLog.AtEnd);
+            var field = Part(stage, "LogSearchField").GetComponent<InputField>();
+            Escapes(field);
+            Assert.AreEqual(("metal", "metal"), (field.text, hud.CommsSearchQuery));
+            Assert.IsFalse(hud.CommsLog.AtEnd, "the hits did not move");
+            stage.PressNamed("LogSearchClear");
+            Assert.AreEqual((string.Empty, string.Empty), (field.text, hud.CommsSearchQuery));
+        });
+
         // ---- Older lines --------------------------------------------------------------------------------------
 
         private static JsonNode Older(bool more, params int[] seqs) => JsonNode.Parse(
@@ -270,8 +289,12 @@ namespace TacSim.Tests
             Enter(stage, "again");
             hud.PrefillChatInput("page Margit Søndergaard-Achebe=");
             StringAssert.StartsWith("Page to Margit", Says(stage, "LogLead"));
-            Enter(stage, "hello");
-            CollectionAssert.AreEqual(new[] { "page Dee=hi", "page Dee=are you there", "page Bob=hello", "page Bob=again", "page Margit Søndergaard-Achebe=hello" }, sent);
+            Enter(stage, ":waves");
+            CollectionAssert.AreEqual(new[] { "page Dee=hi", "page Dee=are you there", "page Bob=hello", "page Bob=again", "page Margit Søndergaard-Achebe=:waves" }, sent);
+            stage.PressNamed("LogMode_Command");
+            Enter(stage, "page Dee=and you");
+            stage.PressNamed("LogMode_Page");
+            Assert.AreEqual("Page to Dee", Says(stage, "LogLead"), "the last one, also after a page that was a command");
         });
 
         [Test]
@@ -331,6 +354,40 @@ namespace TacSim.Tests
             Assert.AreEqual((LogInputMode.Say, "hello"), (stage.Hud.InputMode, stage.Hud.ChatInputForTests.text));
         });
 
+        /// <summary>The engine selects all words of a field that gets the keys, and the next letter would wipe them.</summary>
+        [Test]
+        public void TheCursorStandsBehindTheWords_AndNoneIsSelected() => With("main-log", stage =>
+        {
+            var hud = stage.Hud;
+            var field = hud.ChatInputForTests;
+            void AtTheEnd(string how)
+            {
+                typeof(InputField).GetMethod("LateUpdate", Hidden).Invoke(field, null);
+                int end = field.text.Length;
+                Assert.Greater(end, 0);
+                Assert.AreEqual((end, end), (field.selectionAnchorPosition, field.selectionFocusPosition), how);
+            }
+            hud.PrefillChatInput("page Bob=Is the lot still open?");
+            AtTheEnd("a line that is put there");
+            field.DeactivateInputField();
+            stage.PressNamed("LogMode_Say");
+            AtTheEnd("a mode");
+            field.DeactivateInputField();
+            Assert.IsTrue(hud.TryHandleChatActivationInput(string.Empty, false, false, false, enterKeyDown: true));
+            AtTheEnd("Enter");
+            field.DeactivateInputField();
+            field.ActivateInputField();
+            AtTheEnd("a click");
+            // The player goes back in the line, or selects a word.
+            field.selectionAnchorPosition = 2;
+            field.selectionFocusPosition = 4;
+            typeof(InputField).GetMethod("LateUpdate", Hidden).Invoke(field, null);
+            Assert.AreEqual((2, 4), (field.selectionAnchorPosition, field.selectionFocusPosition), "the player moves it as they like");
+            Enter(stage, "hello");
+            hud.RecallCommandHistory(-1);
+            Assert.AreEqual((5, 5), (field.selectionAnchorPosition, field.selectionFocusPosition), "the history");
+        });
+
         [Test]
         public void TheRoomSeesOnlyWhatIsForIt() => With("main-log", stage =>
         {
@@ -348,6 +405,15 @@ namespace TacSim.Tests
             Assert.IsFalse(shows);
         });
 
+        /// <summary>What the engine does with Esc in a field that was empty when the player came.</summary>
+        private static void Escapes(InputField field)
+        {
+            field.DeactivateInputField();
+            typeof(InputField).GetProperty("wasCanceled").SetValue(field, true);
+            field.text = string.Empty;
+            field.onEndEdit.Invoke(string.Empty);
+        }
+
         /// <summary>The engine puts the old text back on Esc, and tells of it as if it was typed.</summary>
         [Test]
         public void EscKeepsTheWords_AndTheMode() => With("main-log", stage =>
@@ -356,10 +422,7 @@ namespace TacSim.Tests
             stage.PressNamed("LogMode_Say");
             var field = hud.ChatInputForTests;
             field.text = "half a sentence";
-            field.DeactivateInputField();
-            typeof(InputField).GetProperty("wasCanceled").SetValue(field, true);
-            field.text = string.Empty;
-            field.onEndEdit.Invoke(string.Empty);
+            Escapes(field);
             Assert.AreEqual((LogInputMode.Say, "half a sentence"), (hud.InputMode, field.text));
         });
 

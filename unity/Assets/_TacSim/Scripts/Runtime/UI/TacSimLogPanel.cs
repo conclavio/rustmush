@@ -314,7 +314,7 @@ namespace TacSim.UI
 
             _lead = TacSimBarParts.Word(_box, font, ">", 14, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Cyan);
             _lead.name = "LogLead";
-            Input = Field(_box, "LogField", font, string.Empty, 14);
+            Input = Field(_box, "LogField", font, string.Empty, 14, keepsWords: true);
             TacSimFonts.WearCode(Input);
             _hint = (Text)Input.placeholder;
             _enter = TacSimBarParts.Flat(_box, "LogEnter", () => OnEnter?.Invoke());
@@ -493,11 +493,11 @@ namespace TacSim.UI
             TacSimBarParts.Place(rule.rectTransform, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 1f));
         }
 
-        private static InputField Field(Transform parent, string name, Font font, string hint, int size)
+        private static InputField Field(Transform parent, string name, Font font, string hint, int size, bool keepsWords = false)
         {
             var box = TacSimBarParts.Box(parent, name);
             box.gameObject.AddComponent<Image>().color = TacSimBarParts.Clear;
-            var field = TacSimTextFields.AddTo(box.gameObject);
+            var field = keepsWords ? TacSimTextFields.AddLineTo(box.gameObject) : TacSimTextFields.AddTo(box.gameObject);
             var empty = TacSimBarParts.Word(box, font, hint, size, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.TextOff);
             var typed = TacSimBarParts.Word(box, font, string.Empty, size, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.Text);
             foreach (var text in new[] { empty, typed }) TacSimBarParts.Place(text.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);

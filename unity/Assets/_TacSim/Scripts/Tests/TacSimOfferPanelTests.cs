@@ -164,10 +164,52 @@ namespace TacSim.Tests
             again.Id = "offer:9";
             Hear(again, Offer(2));
             StringAssert.DoesNotContain("Confirm", _panel.Shown[0]);
+            Time.unscaledTime += TacSimKitDesk.HoldSeconds;
             Act(9).Button.onClick.Invoke();
             CollectionAssert.IsEmpty(_sent);
             Act(9).Button.onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "+offer/take 1" }, _sent);
+        }
+
+        /// <summary>
+        /// The rows stand on a fixed foot, so the line of an offer moves those above it by its height when it comes and when it goes.
+        /// The button of another offer lies under the mouse then, and once took the second click of a double click.
+        /// </summary>
+        [Test]
+        public void WhenTheRowsHaveMoved_NoOtherOfferTakesAPressForAMoment()
+        {
+            void Click(int id) => Act(id).Button.onClick.Invoke();
+            void Moment() => Time.unscaledTime += TacSimKitDesk.HoldSeconds;
+            Hear(Offer(1, "Passage"), Offer(2, twice: true), Offer(3, "Passage"));
+            Click(2);
+            Click(1);
+            Named("OffersHide").onClick.Invoke();
+            CollectionAssert.IsEmpty(_sent);
+            Assert.IsNull(_hidden);
+            Click(2);
+            CollectionAssert.AreEqual(new[] { "+offer/take 2" }, _sent, "the one that was pressed waits for nothing");
+            Click(1);
+            Named("OffersHide").onClick.Invoke();
+            Assert.AreEqual(1, _sent.Count, "sent");
+            Assert.IsNull(_hidden);
+            Moment();
+            // Its row goes when the server has the answer.
+            Hear(Offer(1, "Passage"), Offer(3, "Passage"));
+            Click(1);
+            Assert.AreEqual(1, _sent.Count, "gone");
+            Moment();
+
+            Hear(Offer(1, "Passage"), Offer(4, twice: true));
+            Click(4);
+            Time.unscaledTime += TacSimSecondPress.WindowSeconds + 0.1f;
+            TacSimSecondPress.Tick();
+            Click(1);
+            Assert.AreEqual(1, _sent.Count, "fallen back");
+            Moment();
+            Click(1);
+            CollectionAssert.AreEqual(new[] { "+offer/take 2", "+offer/take 1" }, _sent);
+            Named("OffersHide").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "offer:1", "offer:4" }, _hidden);
         }
 
         [Test]

@@ -273,6 +273,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(TacSimKitState.Armed, button.State, "drawn again");
                 button.Show(other);
                 Assert.AreEqual(TacSimKitState.Rest, button.State);
+                Time.unscaledTime += TacSimKitDesk.HoldSeconds;
                 button.Button.onClick.Invoke();
                 Assert.AreEqual(TacSimKitState.Armed, button.State);
             }
@@ -323,7 +324,11 @@ namespace TacSim.Tests
             int drawn = 0;
             desk.OnChanged += () => drawn++;
             TacSimAct one = Lease(id: "1"), two = Lease(id: "2");
-            foreach (var act in new[] { one, one, two, two }) desk.Press(act);
+            foreach (var act in new[] { one, one, two, two })
+            {
+                desk.Press(act);
+                Time.unscaledTime += TacSimKitDesk.HoldSeconds;
+            }
             Assert.AreEqual(2, _sent.Count);
             Assert.IsTrue(desk.IsOut(one) && desk.IsOut(two));
             desk.WasRead("1");

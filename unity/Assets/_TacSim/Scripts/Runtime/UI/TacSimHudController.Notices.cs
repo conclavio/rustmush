@@ -138,6 +138,8 @@ namespace TacSim.UI
         internal void HideClientUpdate()
         {
             if (_loginUpdateBanner != null) _loginUpdateBanner.SetActive(false);
+            // A second try can end here, and the button was off for it.
+            if (_loginUpdateNowBtn != null) _loginUpdateNowBtn.interactable = true;
             _updateChip?.Hide();
         }
 
