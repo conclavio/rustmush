@@ -76,16 +76,19 @@ namespace TacSim.UI
         public void SetCoreShopOpen(bool open)
         {
             _coreShopOpen = open;
+            BringUp(IndustryDesk.CoreShop, open);
             FollowWorks(_ordersFeed.IsShown, _feedsHere);
             RebuildIndustryOrderCards();
         }
 
-        /// <summary>Shows what an order of it takes, with its price. The order is booked there.</summary>
+        /// <summary>Shows what an order of it takes, with its price, first in the list. The order is booked there.</summary>
         public void AskQuote(string recipe, int quantity)
         {
             _quoteAsks = TacSimWorksDesk.OfRecipe(recipe, quantity);
+            BringUp(IndustryDesk.Works);
             FollowWorks(_ordersFeed.IsShown, _feedsHere);
             RebuildIndustryOrderCards();
+            RebuildIndustryCatalogCards();
         }
 
         /// <summary>The Market screen and the Mind Workshop have what the desks of raw replies had.</summary>
@@ -100,6 +103,7 @@ namespace TacSim.UI
         private void ForgetWorks()
         {
             _quoteAsks = null;
+            ForgetWorksLead();
             _coreShopOpen = false;
             _finishedOpen = false;
             _offerCore = _offerBuyer = _offerCredits = string.Empty;
@@ -115,7 +119,7 @@ namespace TacSim.UI
             var orders = _ordersFeed.View("orders");
             var shop = _coreFeed.View("core_shop");
             var register = _registerFeed.View("end_user");
-            return string.Join("\n", _ordersFeed.IsShown, _coreShopOpen, _finishedOpen, _quoteAsks?.ToJson(), Of(_frontsFeed.View("facilities")), Of(orders), Of(_recipeFeed.View("recipes")),
+            return string.Join("\n", LeadDrawnFrom(), _ordersFeed.IsShown, _coreShopOpen, _finishedOpen, _quoteAsks?.ToJson(), Of(_frontsFeed.View("facilities")), Of(orders), Of(_recipeFeed.View("recipes")),
                 Of(shop), Of(register), _sentOrder.IsOut(orders), _sentCore.IsOut(shop), _sentRegister.IsOut(register));
         }
 
@@ -139,16 +143,7 @@ namespace TacSim.UI
             var fronts = _frontsFeed.View("facilities");
             if (fronts.Notice != null) BayRow(fronts.Notice, Color.clear);
             if (fronts.Data != null) DrawGroup(TacSimWorksDesk.FrontsOf(fronts.Data, fronts.Frame), OrderActs);
-            if (_quoteAsks != null)
-            {
-                var recipe = _recipeFeed.View("recipes");
-                if (recipe.Notice != null) BayRow(recipe.Notice, Color.clear);
-                if (recipe.Data != null)
-                {
-                    var (row, front) = TacSimWorksDesk.QuotedRow(recipe.Data);
-                    DrawGroup(TacSimWorksDesk.QuoteOf(row, front, fronts.Data != null ? fronts.Data[front] : JsonNode.Null, ResolveIndustryOrg()), OrderActs);
-                }
-            }
+            if (_inFront != IndustryDesk.Works) DrawWorksLead();
             var orders = _ordersFeed.View("orders");
             if (orders.Notice != null) BayRow(orders.Notice, Color.clear);
             if (orders.Data == null) return;
@@ -170,7 +165,8 @@ namespace TacSim.UI
                 collect.interactable = !isOut;
                 PlaceBayButton(collect, -126f, -6f);
             }
-            var groups = TacSimWorksDesk.OrdersOf(orders.Data);
+            string lead = LeadOrder;
+            var groups = TacSimWorksDesk.OrdersOf(orders.Data).FindAll(group => !IsOrder(group, lead));
             foreach (var group in groups.Where(group => _finishedOpen || group.Title != TacSimWorksDesk.Finished)) DrawGroup(group, OrderActs);
             if (!groups.Exists(group => group.Title == TacSimWorksDesk.Finished)) return;
             var done = BayRow(TacSimWorksDesk.Finished, Color.clear, 92f);
