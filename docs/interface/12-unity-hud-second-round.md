@@ -139,11 +139,22 @@ Nothing here holds up the next cuts.
 | Cut | What | Size | State |
 |---|---|---|---|
 | 1 | Scale of the board, smallest window, pictures at 1600x900 | S | written |
-| 2 | Palette, flat look, IBM Plex | M + M | started |
-| 3 | Typed log lines, panel bar and Esc menu, windows beside the left column | M + M + M | started |
+| 2 | Palette, flat look, IBM Plex | M + M | written |
+| 3 | Typed log lines, panel bar and Esc menu, windows beside the left column | M + M + M | written |
 | 4 | Kit of buttons and lists, left column, deck map, offers, target frame, talk prompt | XL | ready after 2 and 3 |
 | 5 | Side panel: talks, offers, questions, tracker, Journal, Co-op desk | XL | ready after 4 |
 | 6 | Terminal shell, Exchange, Spreads | L + L | ready after 4 |
 | 7 | Chart and belts | L | after 4 and the drawing of §4 |
 | 8 | Sailing: departure and plan. The runs list without its money columns | L + L | after 6 and the drawing of §4 |
 | 9 | Works, Dossier, simulator, helm, rig, combat | XL | after batches 3 to 5 |
+
+## 7. What cuts 2 and 3 leave for the later ones
+
+- **Colors.** The windows still write their old colors into the code. `TacSimSkin` gives each one its role when it is drawn. A cut that
+  rebuilds a window writes `TacSimPalette` roles itself. Gold that never meant a quest, such as "4x DRONES", stays a dim amber until then.
+- **Texts.** The colors inside rich text are the old ones. Figures are not in Plex Mono yet, since it is wider.
+- **The left column.** The player's frame, the map and the log stand in it by their old measures (16 from the edge, not 24).
+- **The log.** Lines are still text and not rows. The words before a line of the server (Quest, Ledger, Clearance) need a topic
+  from the server. The player's half of a page is found by its form, because a tag of its own would be dropped by the Discord bridge.
+- **The update chip** keeps its one press at the top left.
+- **The fight.** The small buttons of the lock card still break inside a word. The Combat board replaces that card.
