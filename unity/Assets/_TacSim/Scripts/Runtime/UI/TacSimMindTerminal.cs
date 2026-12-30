@@ -1555,9 +1555,7 @@ namespace TacSim.UI
         public void BuildTerminalUi()
         {
             ActiveInstance = this;
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (_font == null)
-                _font = Font.CreateDynamicFontFromOSFont("Consolas", 14);
+            _font = TacSimFonts.Base;
 
             for (int i = transform.childCount - 1; i >= 0; i--)
             {
@@ -1877,6 +1875,7 @@ namespace TacSim.UI
 
             _rhaiSourceInput.placeholder = srcPh;
             _rhaiSourceInput.textComponent = srcTxt;
+            TacSimFonts.WearCode(_rhaiSourceInput);
             _rhaiSourceInput.onValueChanged.AddListener(val =>
             {
                 if (!_suppressSourceDirtyCallback)
@@ -2485,15 +2484,7 @@ namespace TacSim.UI
 
         private Text CreateTxt(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Txt", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Txt", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

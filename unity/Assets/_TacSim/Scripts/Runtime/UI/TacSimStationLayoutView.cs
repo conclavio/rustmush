@@ -1361,16 +1361,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int fontSize, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            var t = go.AddComponent<Text>();
-            t.font = _font;
-            t.fontSize = fontSize;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
-            t.text = content;
-            return t;
+            return TacSimFonts.CreateText(parent, "Text", _font, content, fontSize, style, align, color);
         }
 
         private Button CreateButton(Transform parent, string label, Color bg, Action onClick)

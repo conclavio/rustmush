@@ -2436,7 +2436,7 @@ namespace TacSim.UI
 
         public void BuildOverlays(Transform gameplayHudRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             _familyBtnImages.Clear();
             _familyBtnLabels.Clear();
             _teamBtnImages.Clear();
@@ -4635,7 +4635,7 @@ namespace TacSim.UI
                 if (lbl != null)
                 {
                     lbl.fontSize = 10;
-                    lbl.fontStyle = FontStyle.Normal;
+                    TacSimFonts.Dress(lbl, FontStyle.Normal);
                     lbl.alignment = TextAnchor.MiddleLeft;
                     lbl.supportRichText = true;
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 1f), new Vector2(-4f, -1f));
@@ -11124,15 +11124,7 @@ namespace TacSim.UI
 
         private Text CreateTxt(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Txt", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Txt", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

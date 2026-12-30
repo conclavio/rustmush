@@ -32,8 +32,36 @@ namespace UnityEngine
         public interface IScrollHandler { void OnScroll(PointerEventData eventData); }
     }
 
+    public struct UIVertex
+    {
+        public Vector3 position;
+        public Vector4 uv0;
+    }
+
+    /// <summary>A character of a text that was laid out. A mark of the markup has no width.</summary>
+    public struct UICharInfo
+    {
+        public Vector2 cursorPos;
+        public float charWidth;
+    }
+
+    public struct UILineInfo
+    {
+        public int startCharIdx;
+        public int height;
+        public float topY;
+        public float leading;
+    }
+
     namespace UI
     {
+        public sealed class VertexHelper
+        {
+            public int currentVertCount { get; private set; }
+            public void Clear() => currentVertCount = 0;
+            public void AddUIVertexQuad(UIVertex[] verts) => currentVertCount += verts.Length;
+        }
+
         public struct TextGenerationSettings
         {
             public Vector2 generationExtents;
@@ -46,6 +74,11 @@ namespace UnityEngine
         {
             public float GetPreferredWidth(string str, TextGenerationSettings settings) => 0f;
             public float GetPreferredHeight(string str, TextGenerationSettings settings) => 0f;
+            public bool PopulateWithErrors(string str, TextGenerationSettings settings, GameObject context) => true;
+            public IList<UIVertex> verts { get; } = new List<UIVertex>();
+            public IList<UICharInfo> characters { get; } = new List<UICharInfo>();
+            public IList<UILineInfo> lines { get; } = new List<UILineInfo>();
+            public int fontSizeUsedForBestFit => 0;
         }
 
         public sealed class UnityEvent
@@ -69,6 +102,11 @@ namespace UnityEngine
             public Color color { get; set; } = Color.white;
             public bool raycastTarget { get; set; } = true;
             public RectTransform rectTransform => transform as RectTransform ?? gameObject?.AddComponent<RectTransform>();
+            public virtual void SetVerticesDirty() { }
+            public virtual void SetLayoutDirty() { }
+            public Vector2 PixelAdjustPoint(Vector2 point) => point;
+            public Rect GetPixelAdjustedRect() => rectTransform.rect;
+            protected virtual void OnPopulateMesh(VertexHelper vh) => vh.Clear();
         }
 
         public class MaskableGraphic : Graphic { }
@@ -108,6 +146,10 @@ namespace UnityEngine
             public float lineSpacing { get; set; } = 1f;
             public float pixelsPerUnit => 1f;
             public virtual float preferredWidth => 8f * text.Length;
+            public virtual float preferredHeight => 0f;
+            [NonSerialized] protected bool m_DisableFontTextureRebuiltCallback;
+            public static Vector2 GetTextAnchorPivot(TextAnchor anchor) => new Vector2((int)anchor % 3 * 0.5f, 1f - (int)anchor / 3 * 0.5f);
+            public TextGenerator cachedTextGenerator { get; } = new TextGenerator();
             public TextGenerator cachedTextGeneratorForLayout { get; } = new TextGenerator();
             public TextGenerationSettings GetGenerationSettings(Vector2 extents) => new TextGenerationSettings { generationExtents = extents, fontSize = fontSize };
         }

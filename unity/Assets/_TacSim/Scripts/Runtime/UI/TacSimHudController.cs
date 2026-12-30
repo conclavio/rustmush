@@ -1429,9 +1429,7 @@ namespace TacSim.UI
         public void BuildHud()
         {
             ActiveInstance = this;
-            _uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (_uiFont == null)
-                _uiFont = Font.CreateDynamicFontFromOSFont("Consolas", 14);
+            _uiFont = TacSimFonts.Base;
 
             EnsureEventSystem();
 
@@ -1765,7 +1763,7 @@ namespace TacSim.UI
                 _roomQuestBannerLabel.resizeTextForBestFit = true;
                 _roomQuestBannerLabel.resizeTextMinSize = 10;
                 _roomQuestBannerLabel.resizeTextMaxSize = 13;
-                _roomQuestBannerLabel.fontStyle = FontStyle.Bold;
+                TacSimFonts.Dress(_roomQuestBannerLabel, FontStyle.Bold);
                 _roomQuestBannerLabel.color = new Color(1f, 0.96f, 0.80f);
             }
             _roomQuestBannerBg = _roomQuestBannerBtn.GetComponent<Image>();
@@ -1936,7 +1934,7 @@ namespace TacSim.UI
                 if (lbl != null)
                 {
                     lbl.fontSize = 10;
-                    lbl.fontStyle = FontStyle.Bold;
+                    TacSimFonts.Dress(lbl, FontStyle.Bold);
                     lbl.resizeTextForBestFit = true;
                     lbl.resizeTextMinSize = 8;
                     lbl.resizeTextMaxSize = 11;
@@ -1973,7 +1971,7 @@ namespace TacSim.UI
                 if (lbl != null)
                 {
                     lbl.fontSize = 10;
-                    lbl.fontStyle = FontStyle.Bold;
+                    TacSimFonts.Dress(lbl, FontStyle.Bold);
                     lbl.resizeTextForBestFit = true;
                     lbl.resizeTextMinSize = 8;
                     lbl.resizeTextMaxSize = 11;
@@ -1989,7 +1987,7 @@ namespace TacSim.UI
             if (dismissLbl != null)
             {
                 dismissLbl.fontSize = 10;
-                dismissLbl.fontStyle = FontStyle.Bold;
+                TacSimFonts.Dress(dismissLbl, FontStyle.Bold);
                 dismissLbl.color = new Color(0.95f, 0.74f, 0.74f);
             }
             _chatOfferRow.SetActive(false);
@@ -2008,6 +2006,7 @@ namespace TacSim.UI
             AddCommsPrefixChip(prefixBar.transform, "CTRL+K", () => CommandPalette?.SetOpen(true));
 
             _chatInput = CreateInputField(commsPanel.transform, "Enter command (+coop, look, say hi)...", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-78f, 38f));
+            TacSimFonts.WearCode(_chatInput);
             _chatInput.onSubmit.AddListener(_ => SubmitChatInput());
             _chatInput.onValueChanged.AddListener(HandleChatInputValueChanged);
 
@@ -11547,15 +11546,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _uiFont;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _uiFont, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

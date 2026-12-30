@@ -65,7 +65,7 @@ namespace TacSim.UI
 
         public void BuildModal(Transform parent, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             LoadMacros();
 
             _modalRoot = CreatePanel(
@@ -176,6 +176,7 @@ namespace TacSim.UI
                 _labelInputs[i].SetTextWithoutNotify(_macroLabels[i]);
 
                 _cmdInputs[i] = CreateInputField(macroBox.transform, "Command (e.g. +ship, +quest, +tac/scan)...", new Vector2(0.32f, 1f), new Vector2(1f, 1f), new Vector2(6f, yBot + 2f), new Vector2(-94f, yTop - 2f));
+                TacSimFonts.WearCode(_cmdInputs[i]);
                 _cmdInputs[i].SetTextWithoutNotify(_macroCommands[i]);
 
                 var runBtn = CreateButton(macroBox.transform, "RUN", new Color(0.16f, 0.36f, 0.54f), () =>
@@ -314,15 +315,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

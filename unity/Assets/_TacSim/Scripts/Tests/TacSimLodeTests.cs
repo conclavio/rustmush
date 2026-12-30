@@ -115,13 +115,11 @@ namespace TacSim.Tests
             var label = words.rectTransform;
             var room = new Vector2(rest / bar.childCount + label.offsetMax.x - label.offsetMin.x, high + label.offsetMax.y - label.offsetMin.y);
 
-            // The bold letters of the client's font, in thousandths of their size. A line is 1.15 high.
-            int Wide(char letter) => "GO".IndexOf(letter) >= 0 ? 778 : "CDRU".IndexOf(letter) >= 0 ? 722 : "EPS".IndexOf(letter) >= 0 ? 667 : "FLT".IndexOf(letter) >= 0 ? 611
-                : char.IsDigit(letter) ? 556 : letter == '%' ? 889 : letter == '·' ? 333 : letter == ' ' ? 278 : throw new ArgumentException(letter.ToString());
+            var letters = new FontFile("IBMPlexSans-SemiBold");
             Vector2 Measure(string text, int size, float width)
             {
-                float Length(string part) => part.Sum(Wide) * size / 1000f;
-                if (width <= 0f) return new Vector2(Length(text), size * 1.15f);
+                float Length(string part) => letters.Width(part, size);
+                if (width <= 0f) return new Vector2(Length(text), size * TacSimFonts.BuiltInLine);
                 int lines = 1;
                 float at = 0f;
                 foreach (string word in text.Split(' '))
@@ -129,7 +127,7 @@ namespace TacSim.Tests
                     if (at > 0f && at + Length(word) > width) { lines++; at = 0f; }
                     at += Length(word + " ");
                 }
-                return new Vector2(width, lines * size * 1.15f);
+                return new Vector2(width, lines * size * TacSimFonts.BuiltInLine);
             }
             Assert.AreEqual("GO DEEPER · UP TO 82%", words.text);
             int given = TacSimButtonWords.SizeFor(words.text, words.fontSize, room, Measure);

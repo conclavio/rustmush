@@ -3668,7 +3668,7 @@ namespace TacSim.UI
         public void BuildStudioUi()
         {
             if (_windowRoot != null) return;
-            _font = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI", "DejaVu Sans", "Arial" }, 13);
+            _font = TacSimFonts.Base;
 
             var canvasGo = new GameObject("ContentStudioCanvas");
             canvasGo.transform.SetParent(transform, false);
@@ -3866,6 +3866,7 @@ namespace TacSim.UI
 
             _rawJsonInput = CreateInputField(_rawJsonPanel.transform, "RawJsonInput", "{}", true);
             SetRect(_rawJsonInput.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, -32f));
+            TacSimFonts.WearCode(_rawJsonInput);
             _rawJsonPanel.SetActive(false);
 
             // Visual 2D Station Blueprint View (mounted inside rightPane when Stations tab is active)
@@ -4518,6 +4519,7 @@ namespace TacSim.UI
             if (_fieldBLabel != null) _fieldBLabel.text = b;
             if (_fieldCLabel != null) _fieldCLabel.text = c;
             if (_bodyLabel != null) _bodyLabel.text = body;
+            TacSimFonts.WearCode(_bodyInput, body == "Raw Entry JSON" || body == "Unified Diff Preview");
         }
 
         private void SetFieldValues(string a, string b, string c, string body)
@@ -4584,16 +4586,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string text, int fontSize, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text");
-            go.transform.SetParent(parent, false);
-            go.AddComponent<RectTransform>();
-            var t = go.AddComponent<Text>();
-            t.font = _font;
-            t.text = text;
-            t.fontSize = fontSize;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, text, fontSize, style, align, color);
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Overflow;
             return t;
