@@ -1,5 +1,5 @@
 // Takes the pictures of the web client. `scripts/screens/run.mjs` calls it. `docs/interface/09-screens.md` says how.
-import { rmSync } from "node:fs";
+import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,20 @@ const SIZES = [
   { width: 1600, height: 1000 },
   { width: 1280, height: 800 },
 ];
+
+function parseSizes(raw) {
+  if (!raw) return SIZES;
+  const parsed = [];
+  for (const token of String(raw).split(/[,;\s]+/).filter(Boolean)) {
+    const [wStr, hStr] = token.split(/[xX]/);
+    const width = Number(wStr);
+    const height = Number(hStr);
+    if (Number.isInteger(width) && Number.isInteger(height) && width >= 320 && height >= 240 && width <= 7680 && height <= 4320) {
+      if (!parsed.some((s) => s.width === width && s.height === height)) parsed.push({ width, height });
+    }
+  }
+  return parsed.length > 0 ? parsed : SIZES;
+}
 /** Draws in software, and the same each time. */
 const FLAGS = [
   "--use-angle=swiftshader",
@@ -123,9 +137,9 @@ async function unroll(page, size, save) {
 /** What went wrong, on one line and without the colors of a terminal. */
 const words = (error) => String(error?.message ?? error).replace(/\u001b\[\d+m/g, "").replace(/\s+/g, " ").slice(0, 600);
 
-async function take(chrome, url, capture, size, out) {
+async function take(chrome, url, capture, size, out, studioState = false) {
   const name = `${size.width}x${size.height}`;
-  const row = { id: capture.id, size: name };
+  const row = { id: capture.id, size: name, width: size.width, height: size.height };
   const context = await chrome.newContext({
     viewport: size,
     deviceScaleFactor: 1,
@@ -165,11 +179,24 @@ async function take(chrome, url, capture, size, out) {
     const shot = { animations: "disabled", caret: "hide" };
     row.file = `${capture.id}@${name}.png`;
     await page.screenshot({ path: join(out, row.file), ...shot });
-    await unroll(page, size, async (pane, piece) => {
-      const file = `${capture.id}-full${piece > 1 ? `-${piece}` : ""}@${name}.png`;
-      await pane.screenshot({ path: join(out, file), ...shot });
-      (row.full ??= []).push(file);
-    });
+    if (studioState) {
+      try {
+        const snapshot = await page.evaluate((id) => window.__tacsimShotSnapshot?.(id) ?? null, capture.id);
+        if (snapshot) {
+          row.stateFile = `${capture.id}@${name}.state.json`;
+          writeFileSync(join(out, row.stateFile), JSON.stringify(snapshot));
+        }
+      } catch {
+        // State export is best-effort; screenshot still succeeds
+      }
+    }
+    if (!studioState) {
+      await unroll(page, size, async (pane, piece) => {
+        const file = `${capture.id}-full${piece > 1 ? `-${piece}` : ""}@${name}.png`;
+        await pane.screenshot({ path: join(out, file), ...shot });
+        (row.full ??= []).push(file);
+      });
+    }
     if (errors.length > 0) throw new Error(`the page failed: ${errors[0]}`);
     row.ok = true;
   } catch (error) {
@@ -186,20 +213,65 @@ const { Hand } = await load("hand.ts");
 export const browser = () => chromium.executablePath();
 
 /** Takes the pictures of these ids into a folder. Gives a row for each, with why it failed when it did. */
-export async function takeAll(wanted, out) {
+export async function takeAll(wanted, out, options = {}) {
   const { CAPTURES } = await load("captures/index.ts");
+  const sizes = parseSizes(options.sizes ?? process.env.SCREENS_SIZES);
+  const studioState = Boolean(
+    options.studioState ?? (process.env.SCREENS_STUDIO_STATE === "1" || process.env.SCREENS_STUDIO_STATE === "true"),
+  );
+  const cancelFile = options.cancelFile ?? process.env.SCREENS_CANCEL_FILE ?? null;
+  const browserExe = options.browserExe ?? process.env.SCREENS_BROWSER_EXE ?? null;
+  const progressPath = studioState ? join(out, "progress.jsonl") : null;
+  if (progressPath) rmSync(progressPath, { force: true });
+
+  const appendProgress = (payload) => {
+    if (!progressPath) return;
+    try { appendFileSync(progressPath, `${JSON.stringify(payload)}\n`); } catch { /* ignore */ }
+  };
+
   const server = await serve();
   const url = server.resolvedUrls.local[0].replace(/\/$/, "");
-  const chrome = await chromium.launch({ args: FLAGS });
-  const jobs = CAPTURES.filter(({ id }) => wanted.has(id)).flatMap((capture) => SIZES.map((size) => ({ capture, size })));
+  const launchOpts = { args: FLAGS };
+  if (browserExe && existsSync(browserExe)) launchOpts.executablePath = browserExe;
+  const chrome = await chromium.launch(launchOpts);
+
+  const selected = CAPTURES.filter(({ id }) => wanted.size === 0 || wanted.has(id));
+  const jobs = selected.flatMap((capture) => sizes.map((size) => ({ capture, size })));
+  appendProgress({ event: "started", total: jobs.length, screenCount: selected.length, models: true });
+
   const rows = new Array(jobs.length);
   let next = 0;
+  let completed = 0;
+  let cancelled = false;
   const work = async () => {
-    for (let at = next++; at < jobs.length; at = next++) rows[at] = await take(chrome, url, jobs[at].capture, jobs[at].size, out);
+    for (let at = next++; at < jobs.length; at = next++) {
+      if (cancelFile && existsSync(cancelFile)) {
+        cancelled = true;
+        break;
+      }
+      const row = await take(chrome, url, jobs[at].capture, jobs[at].size, out, studioState);
+      rows[at] = row;
+      completed += 1;
+      appendProgress({
+        event: "screen",
+        index: completed,
+        total: jobs.length,
+        id: row.id,
+        size: row.size,
+        width: row.width,
+        height: row.height,
+        ok: row.ok,
+        ...(row.ok ? { file: row.file, stateFile: row.stateFile ?? null } : { why: row.why }),
+      });
+    }
   };
   await Promise.all(Array.from({ length: Math.min(10, Math.ceil(availableParallelism() / 2)) }, work));
   await chrome.close();
   await server.close();
   rmSync(built, { recursive: true, force: true });
-  return rows;
+
+  const finished = rows.filter(Boolean);
+  const failed = finished.filter((r) => !r.ok).length;
+  appendProgress({ event: "done", captured: finished.length - failed, failed, cancelled });
+  return finished;
 }

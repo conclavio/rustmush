@@ -45,6 +45,7 @@ mod offers;
 mod overlays;
 pub(crate) mod people;
 mod quest_way;
+pub(crate) mod snapshot;
 mod voyage;
 
 use super::action_bar::{

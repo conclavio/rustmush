@@ -26,6 +26,8 @@ public sealed class AppSettings
     public string? RepoRootPath { get; set; }
     public string? CatalogPlayerPath { get; set; }
     public string? AssetVaultPath { get; set; }
+    public string ManualCaptureSource { get; set; } = "Unity";
+    public int WebBridgePort { get; set; } = 47832;
 
     public AppSettings Clone() => new()
     {
@@ -45,7 +47,9 @@ public sealed class AppSettings
         LastSessionFolder = LastSessionFolder,
         RepoRootPath = RepoRootPath,
         CatalogPlayerPath = CatalogPlayerPath,
-        AssetVaultPath = AssetVaultPath
+        AssetVaultPath = AssetVaultPath,
+        ManualCaptureSource = ManualCaptureSource,
+        WebBridgePort = WebBridgePort
     };
 
     /// <summary>
@@ -75,7 +79,9 @@ public sealed class AppSettings
             LastSessionFolder = Pick(saved.LastSessionFolder, shown.LastSessionFolder, result.LastSessionFolder),
             RepoRootPath = Pick(saved.RepoRootPath, shown.RepoRootPath, result.RepoRootPath),
             CatalogPlayerPath = Pick(saved.CatalogPlayerPath, shown.CatalogPlayerPath, result.CatalogPlayerPath),
-            AssetVaultPath = Pick(saved.AssetVaultPath, shown.AssetVaultPath, result.AssetVaultPath)
+            AssetVaultPath = Pick(saved.AssetVaultPath, shown.AssetVaultPath, result.AssetVaultPath),
+            ManualCaptureSource = Pick(saved.ManualCaptureSource, shown.ManualCaptureSource, result.ManualCaptureSource),
+            WebBridgePort = Pick(saved.WebBridgePort, shown.WebBridgePort, result.WebBridgePort)
         };
     }
 
@@ -124,6 +130,8 @@ public sealed class SettingsOverrides
     public string? RepoRootPath { get; set; }
     public string? CatalogPlayerPath { get; set; }
     public string? AssetVaultPath { get; set; }
+    public string? ManualCaptureSource { get; set; }
+    public int? WebBridgePort { get; set; }
 
     /// <summary>The settings for this run; <paramref name="saved"/> stays as it is.</summary>
     public AppSettings ApplyTo(AppSettings saved)
@@ -143,6 +151,8 @@ public sealed class SettingsOverrides
         if (!string.IsNullOrWhiteSpace(RepoRootPath)) run.RepoRootPath = RepoRootPath;
         if (!string.IsNullOrWhiteSpace(CatalogPlayerPath)) run.CatalogPlayerPath = CatalogPlayerPath;
         if (!string.IsNullOrWhiteSpace(AssetVaultPath)) run.AssetVaultPath = AssetVaultPath;
+        if (!string.IsNullOrWhiteSpace(ManualCaptureSource)) run.ManualCaptureSource = ManualCaptureSource;
+        if (WebBridgePort.HasValue) run.WebBridgePort = Math.Clamp(WebBridgePort.Value, 1024, 65535);
         return run;
     }
 }

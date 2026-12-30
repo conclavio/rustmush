@@ -69,6 +69,7 @@ public sealed class CatalogCaptureDialog : Form
     private ScreenCatalog? _catalog;
     private List<ScreenCatalogEntry> _clientScreens = new();
     private readonly HashSet<string> _selectedIds = new(StringComparer.OrdinalIgnoreCase);
+    private string? _resolutionPresetsClientId;
     private bool _suppressCheckEvents;
 
     private CancellationTokenSource? _cts;
@@ -572,10 +573,15 @@ public sealed class CatalogCaptureDialog : Form
     private void RefreshRunnerAvailability()
     {
         string repo = _txtRepoRoot.Text.Trim();
+        bool isUnity = ActiveRunner.ClientId.Equals("unity", StringComparison.OrdinalIgnoreCase);
         bool isStandalone = ActiveRunner is UnityStandaloneCatalogRunner;
         _btnBuildPlayer.Visible = isStandalone;
         _btnBrowsePlayer.Visible = isStandalone;
         _chkPreferOpenEditor.Visible = ActiveRunner is UnityEditorCatalogRunner;
+        _btnImportAssets.Visible = isUnity;
+        _lblAssetsStatus.Visible = isUnity;
+
+        RefreshResolutionPresets();
 
         var avail = ActiveRunner.CheckAvailability(repo);
         _lblRunnerStatus.Text = (avail.Available ? "● " : "○ ") + avail.Summary;
@@ -584,14 +590,62 @@ public sealed class CatalogCaptureDialog : Form
             : DarkTheme.Warning;
         _btnBuildPlayer.Text = avail.Available ? "Rebuild Player" : "Build Player";
 
-        bool hasAssets = WorkspaceBuildTools.AreUnityAssetsImported(repo, out var packs);
-        _lblAssetsStatus.Text = hasAssets
-            ? $"● Models imported ({string.Join(", ", packs)})"
-            : "○ Graybox only (models/shaders not imported in worktree)";
-        _lblAssetsStatus.ForeColor = hasAssets ? DarkTheme.Success : DarkTheme.Warning;
+        if (isUnity)
+        {
+            bool hasAssets = WorkspaceBuildTools.AreUnityAssetsImported(repo, out var packs);
+            _lblAssetsStatus.Text = hasAssets
+                ? $"● Models imported ({string.Join(", ", packs)})"
+                : "○ Graybox only (models/shaders not imported in worktree)";
+            _lblAssetsStatus.ForeColor = hasAssets ? DarkTheme.Success : DarkTheme.Warning;
+        }
         _btnImportAssets.Enabled = !_running && ScreenCatalog.IsValidRepoRoot(repo);
         _btnBuildTools.Enabled = !_running && ScreenCatalog.IsValidRepoRoot(repo);
         UpdateStartButtonState();
+    }
+
+    private void RefreshResolutionPresets()
+    {
+        string clientId = ActiveRunner.ClientId.ToLowerInvariant();
+        if (string.Equals(_resolutionPresetsClientId, clientId, StringComparison.Ordinal))
+            return;
+
+        _resolutionPresetsClientId = clientId;
+        _cmbResolution.BeginUpdate();
+        try
+        {
+            _cmbResolution.Items.Clear();
+            switch (clientId)
+            {
+                case "terminal":
+                    _cmbResolution.Items.AddRange([
+                        new ResolutionPreset("160×50 (Wide terminal grid — fast single pass)", [new CatalogResolution(160, 50)]),
+                        new ResolutionPreset("120×36 (Compact terminal grid)", [new CatalogResolution(120, 36)]),
+                        new ResolutionPreset("160×50 + 120×36 (Standard 2-size matrix)", [new CatalogResolution(160, 50), new CatalogResolution(120, 36)])
+                    ]);
+                    break;
+                case "web":
+                    _cmbResolution.Items.AddRange([
+                        new ResolutionPreset("1600×1000 (Web desktop — wide)", [new CatalogResolution(1600, 1000)]),
+                        new ResolutionPreset("1280×800 (Web compact)", [new CatalogResolution(1280, 800)]),
+                        new ResolutionPreset("1600×1000 + 1280×800 (Standard 2-size matrix)", [new CatalogResolution(1600, 1000), new CatalogResolution(1280, 800)])
+                    ]);
+                    break;
+                default:
+                    _cmbResolution.Items.AddRange([
+                        new ResolutionPreset("1600×900 (Design board — fast single pass)", [CatalogResolution.Board1600x900]),
+                        new ResolutionPreset("2560×1080 (Wide — board height in units)", [CatalogResolution.Wide2560x1080]),
+                        new ResolutionPreset("2560×1440 (QHD — native wide)", [CatalogResolution.Qhd2560x1440]),
+                        new ResolutionPreset("1600×900 + 2560×1080 (Standard 2-size matrix)", [CatalogResolution.Board1600x900, CatalogResolution.Wide2560x1080])
+                    ]);
+                    break;
+            }
+            if (_cmbResolution.Items.Count > 0)
+                _cmbResolution.SelectedIndex = 0;
+        }
+        finally
+        {
+            _cmbResolution.EndUpdate();
+        }
     }
 
     private async Task QuickImportUnityAssetsAsync()

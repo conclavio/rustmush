@@ -16,7 +16,8 @@ public sealed record VideoRecordOptions(
     bool EnableMemory = true,
     bool EnableOcr = true,
     CaptureRegion? Region = null,
-    int TargetFps = 24);
+    int TargetFps = 24,
+    ManualCaptureSource Source = ManualCaptureSource.Unity);
 
 public sealed record CompletedVideo(
     string FilePath,
@@ -165,9 +166,14 @@ public sealed class VideoRecorder : IDisposable
 
     public static VideoRecorder Start(SessionStore store, VideoRecordOptions options)
     {
-        var win = WindowCapture.FindTacSimWindow(options.ProcessName, options.WindowTitleFilter)
-            ?? throw new InvalidOperationException(
-                $"Could not find a visible '{options.WindowTitleFilter}' ({options.ProcessName}) window. Is TacSim 3D running?");
+        var win = WindowCapture.FindTargetWindow(options.Source, options.ProcessName, options.WindowTitleFilter)
+            ?? throw new InvalidOperationException(options.Source switch
+            {
+                ManualCaptureSource.W11Term => "Could not find a visible w11term window. Is w11term running?",
+                ManualCaptureSource.Edge => "Could not find a visible Microsoft Edge window. Is Edge open?",
+                ManualCaptureSource.Auto => "Could not find a visible TacSim 3D, w11term, or Microsoft Edge window.",
+                _ => $"Could not find a visible '{options.WindowTitleFilter}' ({options.ProcessName}) window. Is TacSim 3D running?"
+            });
 
         var geom = WindowCapture.GetClientGeometry(win);
 
@@ -200,10 +206,16 @@ public sealed class VideoRecorder : IDisposable
             posterPng = ms.ToArray();
         }
 
+        bool isUnityWin = WindowCapture.IsGame(win.ProcessId, win.ProcessName, win.WindowTitle, win.WindowClass, options.ProcessName, options.WindowTitleFilter);
+
         // Kick off memory + OCR analysis on the starting frame asynchronously while video records
-        Task<MemoryExtractionResult> memTask = options.EnableMemory
+        Task<MemoryExtractionResult> memTask = options.EnableMemory && isUnityWin
             ? Task.Run(() => TacSimStateExtractor.Extract(win.ProcessId, win.ExecutablePath))
-            : Task.FromResult(new MemoryExtractionResult { Attached = false, Status = "Disabled by --no-memory" });
+            : Task.FromResult(new MemoryExtractionResult
+            {
+                Attached = false,
+                Status = isUnityWin ? "Disabled by --no-memory" : $"Non-Unity target ({win.ProcessName})"
+            });
 
         // Clone bitmap for async OCR task since firstCapture is disposed upon return
         var ocrBmp = (Bitmap)firstCapture.Bitmap.Clone();

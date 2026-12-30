@@ -68,6 +68,7 @@ mod voyage_legs;
 pub mod voyage_strip;
 pub mod world_desk;
 
+pub(crate) use app::snapshot::export_line_snapshot;
 pub use app::{
     InputResult, MAX_TUI_BURST_OPS, MAX_TUI_BURST_SUBMIT_BYTES, Mode, StickyMode, TuiApp,
     TuiManifest, exit_command,
@@ -182,6 +183,13 @@ impl TuiSession {
     #[cfg(test)]
     pub fn offer_count(&self) -> usize {
         self.app.offer_buttons().len()
+    }
+
+    /// Read-only snapshot of live HUD, modals, panel feeds, port-feed sections, room, quests,
+    /// and social state for side-channel inspection (`exec "tui snapshot"`).
+    #[must_use]
+    pub fn export_studio_snapshot(&self) -> serde_json::Value {
+        self.app.export_studio_snapshot()
     }
 
     /// Feed a burst of raw input bytes; see [`InputResult`].

@@ -23,6 +23,44 @@ use stage::Stage;
 /// The smallest terminal that a screen is laid out for, and a usual one.
 const SIZES: [(u16, u16); 2] = [(120, 36), (160, 50)];
 
+fn parse_sizes(raw: Option<&str>) -> Vec<(u16, u16)> {
+    let mut parsed = Vec::new();
+    if let Some(raw) = raw {
+        for token in raw.split(|c: char| c == ',' || c == ';' || c.is_whitespace()) {
+            let trimmed = token.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some((w, h)) = trimmed.split_once('x').or_else(|| trimmed.split_once('X'))
+                && let (Ok(w), Ok(h)) = (w.parse::<u16>(), h.parse::<u16>())
+                && (40..=400).contains(&w)
+                && (12..=200).contains(&h)
+            {
+                let pair = (w, h);
+                if !parsed.contains(&pair) {
+                    parsed.push(pair);
+                }
+            }
+        }
+    }
+    if parsed.is_empty() {
+        parsed.extend_from_slice(&SIZES);
+    }
+    parsed
+}
+
+fn plain_lines(buffer: &Buffer) -> Vec<String> {
+    (0..buffer.area.height)
+        .map(|y| {
+            let mut line = String::with_capacity(buffer.area.width as usize);
+            for x in 0..buffer.area.width {
+                line.push_str(buffer[(x, y)].symbol());
+            }
+            line.trim_end_matches(' ').to_owned()
+        })
+        .collect()
+}
+
 /// The run of cells that begins at `x`: its place, its text, its two colors and its styles.
 /// Whatever is not plain ASCII stands alone, because the font of the picture may draw it wider or narrower.
 fn run(x: u16, cell: &Cell) -> Value {
@@ -83,23 +121,42 @@ fn words(panic: &(dyn std::any::Any + Send)) -> String {
 fn take_the_pictures() {
     let out = std::env::var("SCREENS_OUT").expect("SCREENS_OUT names a file");
     let wanted = std::env::var("SCREENS_IDS").expect("SCREENS_IDS names the screens");
-    let wanted: BTreeSet<&str> = wanted.split(',').collect();
+    let wanted: BTreeSet<&str> = wanted.split(',').filter(|s| !s.is_empty()).collect();
+    let sizes = parse_sizes(std::env::var("SCREENS_SIZES").ok().as_deref());
+    let include_studio_state = matches!(
+        std::env::var("SCREENS_STUDIO_STATE").ok().as_deref(),
+        Some("1" | "true" | "TRUE")
+    );
     let mut taken = Vec::new();
-    for capture in captures().iter().filter(|it| wanted.contains(it.id)) {
-        for (width, height) in SIZES {
+    for capture in captures()
+        .iter()
+        .filter(|it| wanted.is_empty() || wanted.contains(it.id))
+    {
+        for &(width, height) in &sizes {
             let size = format!("{width}x{height}");
             let mut row =
                 json!({ "id": capture.id, "size": size, "width": width, "height": height });
             // One that fails does not stop the others.
             let open = || {
                 let mut stage = Stage::open(capture, width, height);
-                (stage.paint(), stage.picture())
+                let painted = stage.paint();
+                let picture = stage.picture();
+                let state = include_studio_state.then(|| stage.server.app.export_studio_snapshot());
+                (painted, picture, state)
             };
             match catch_unwind(AssertUnwindSafe(open)) {
-                Ok(((buffer, cursor), picture)) => {
+                Ok(((buffer, cursor), picture, state)) => {
                     row["picture"] = json!(picture);
                     row["rows"] = json!(rows(&buffer));
                     row["cursor"] = json!(cursor.map(|Position { x, y }| [x, y]));
+                    if include_studio_state {
+                        row["lines"] = json!(plain_lines(&buffer));
+                        row["room"] = json!(capture.room);
+                        row["says"] = json!(capture.says);
+                        if let Some(state) = state {
+                            row["state"] = state;
+                        }
+                    }
                 }
                 Err(panic) => row["why"] = json!(words(&*panic)),
             }
@@ -107,6 +164,17 @@ fn take_the_pictures() {
         }
     }
     std::fs::write(&out, json!(taken).to_string()).expect(&out);
+}
+
+#[test]
+fn parse_sizes_supports_custom_and_defaults() {
+    assert_eq!(parse_sizes(None), vec![(120, 36), (160, 50)]);
+    assert_eq!(parse_sizes(Some("160x50")), vec![(160, 50)]);
+    assert_eq!(
+        parse_sizes(Some("140x42, 120x36, 140x42")),
+        vec![(140, 42), (120, 36)]
+    );
+    assert_eq!(parse_sizes(Some("invalid")), vec![(120, 36), (160, 50)]);
 }
 
 #[test]

@@ -1,0 +1,328 @@
+using System.Drawing;
+using System.IO.Pipes;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using NUnit.Framework;
+using TacSimShot.Capture;
+using TacSimShot.Catalog;
+using TacSimShot.Session;
+
+namespace TacSimShot.Tests;
+
+[TestFixture]
+public sealed class WebAndW11TermTests
+{
+    [Test]
+    public void TerminalCellRenderer_ResolvesAnsi16_256_AndRgbColors()
+    {
+        var fallback = Color.FromArgb(0xCC, 0xCC, 0xCC);
+        Assert.That(TerminalCellRenderer.ResolveColor("Reset", fallback), Is.EqualTo(fallback));
+        Assert.That(TerminalCellRenderer.ResolveColor(null, fallback), Is.EqualTo(fallback));
+
+        var ansiRed = TerminalCellRenderer.ResolveColor("Red", fallback);
+        Assert.That(ansiRed.R, Is.GreaterThan(150));
+        Assert.That(ansiRed.G, Is.LessThan(60));
+
+        var idx256 = TerminalCellRenderer.ResolveColor("196", fallback);
+        Assert.That(idx256, Is.EqualTo(Color.FromArgb(255, 0, 0)));
+
+        var gray256 = TerminalCellRenderer.ResolveColor("244", fallback);
+        Assert.That(gray256.R, Is.EqualTo(gray256.G));
+        Assert.That(gray256.G, Is.EqualTo(gray256.B));
+
+        var rgb = TerminalCellRenderer.ResolveColor("#0cb4f5", fallback);
+        Assert.That(rgb, Is.EqualTo(Color.FromArgb(12, 180, 245)));
+    }
+
+    [Test]
+    public void TerminalCellRenderer_RendersCellsJsonWithStylesAndPixelBoxToValidPng()
+    {
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"tacsim_term_render_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            string cellsJson = """
+            {
+              "id": "trade-exchange",
+              "size": "40x12",
+              "width": 40,
+              "height": 12,
+              "cursor": [2, 1],
+              "picture": [20, 2, 18, 6],
+              "rows": [
+                [
+                  [0, "TRADE ", "Cyan", "Reset", "b"],
+                  [6, "DESK", "#38bdf8", "17", "bu"]
+                ],
+                [
+                  [0, "> ", "Yellow", "Reset", "d"],
+                  [2, "buy", "White", "Blue", "r"]
+                ]
+              ]
+            }
+            """;
+
+            using var doc = JsonDocument.Parse(cellsJson);
+            string outPng = Path.Combine(tmpDir, "trade.png");
+            var (w, h) = TerminalCellRenderer.RenderScreenToPng(doc.RootElement, outPng);
+
+            Assert.That(File.Exists(outPng), Is.True);
+            Assert.That(w, Is.EqualTo(400));
+            Assert.That(h, Is.EqualTo(240));
+
+            using var bmp = new Bitmap(outPng);
+            Assert.That(bmp.Width, Is.EqualTo(w));
+            Assert.That(bmp.Height, Is.EqualTo(h));
+
+            // Verify non-background pixels were painted (text, colored cells, cursor, and picture frame)
+            int lit = 0;
+            for (int y = 0; y < bmp.Height; y += 3)
+            {
+                for (int x = 0; x < bmp.Width; x += 3)
+                {
+                    var px = bmp.GetPixel(x, y);
+                    if (px.R > 30 || px.G > 30 || px.B > 40) lit++;
+                }
+            }
+            Assert.That(lit, Is.GreaterThan(40), "Rendered terminal PNG should contain visible text/UI pixels.");
+        }
+        finally
+        {
+            try { Directory.Delete(tmpDir, recursive: true); } catch { }
+        }
+    }
+
+    [Test]
+    public void TerminalCatalogRunner_NormalizesPixelAndGridSizesAndReportsAvailability()
+    {
+        var gridsFromPixels = TerminalCatalogRunner.NormalizeTerminalGridSizes([CatalogResolution.Board1600x900, new CatalogResolution(1280, 800)]);
+        Assert.That(gridsFromPixels, Is.EqualTo(new[] { new CatalogResolution(160, 50), new CatalogResolution(120, 36) }));
+
+        var explicitGrids = TerminalCatalogRunner.NormalizeTerminalGridSizes([new CatalogResolution(140, 42)]);
+        Assert.That(explicitGrids, Is.EqualTo(new[] { new CatalogResolution(140, 42) }));
+
+        var parsedGrids = CatalogResolution.ParseList("120x36, 160x50", allowTerminalGrid: true);
+        Assert.That(parsedGrids, Is.EqualTo(new[] { new CatalogResolution(120, 36), new CatalogResolution(160, 50) }));
+
+        string? repoRoot = ScreenCatalog.FindRepoRoot();
+        Assert.That(repoRoot, Is.Not.Null);
+        var runner = new TerminalCatalogRunner();
+        var avail = runner.CheckAvailability(repoRoot!);
+        Assert.That(avail.Available, Is.True, avail.Summary);
+    }
+
+    [Test]
+    public void WebCatalogRunner_LoadsWebScreensFromCatalogAndFindsEdgeIfInstalled()
+    {
+        string? repoRoot = ScreenCatalog.FindRepoRoot();
+        Assert.That(repoRoot, Is.Not.Null);
+
+        var catalog = ScreenCatalog.Load(repoRoot!);
+        var webScreens = catalog.ForClient("web");
+        var termScreens = catalog.ForClient("terminal");
+        Assert.That(webScreens.Count, Is.GreaterThan(100));
+        Assert.That(termScreens.Count, Is.GreaterThan(100));
+
+        // CheckAvailability should never throw even when web/node_modules is not installed in a fresh worktree
+        var runner = new WebCatalogRunner();
+        var avail = runner.CheckAvailability(repoRoot!);
+        Assert.That(avail.Summary, Is.Not.Null.And.Not.Empty);
+    }
+
+    [Test]
+    public async Task W11TermClient_SpeaksProtocolV1OverNamedPipe()
+    {
+        string pipeName = $"w11term-test-{Guid.NewGuid():N}";
+        string pipePath = $@"\\.\pipe\{pipeName}";
+        string tmpPng = Path.Combine(Path.GetTempPath(), $"w11term_mock_{Guid.NewGuid():N}.png");
+
+        using var serverCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serverTask = Task.Run(async () =>
+        {
+            for (int reqCount = 0; reqCount < 5; reqCount++)
+            {
+                await using var srv = new NamedPipeServerStream(
+                    pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                await srv.WaitForConnectionAsync(serverCts.Token);
+
+                using var sr = new StreamReader(srv, Encoding.UTF8, false, leaveOpen: true);
+                using var sw = new StreamWriter(srv, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+
+                string? line = await sr.ReadLineAsync(serverCts.Token);
+                Assert.That(line, Is.Not.Null);
+                using var doc = JsonDocument.Parse(line!);
+                string verb = doc.RootElement.GetProperty("verb").GetString()!;
+
+                string reply = verb switch
+                {
+                    "list" => """{"ok":true,"result":{"sessions":[{"id":7,"window_id":1,"tab_id":2,"label":"ssh","title":"Ceres Freeport","pane_name":"rustmush-tui","tab_title":"MUSH","cols":160,"rows":50,"visible":true,"active":true,"connection_generation":42,"status":"available"}]}}""",
+                    "get-text" => """{"ok":true,"result":{"generation":42,"lines":["PORT WATCH ARRIVALS","You see Maren Halvorsen."],"text":"PORT WATCH ARRIVALS\nYou see Maren Halvorsen.","alternate_screen":true}}""",
+                    "inspect" => """{"ok":true,"result":{"pane":7,"connection_generation":42,"cols":160,"rows":50,"pixel_width":1440,"pixel_height":900,"dpi":144,"alternate_screen":true,"reported_directory":"C:\\work"}}""",
+                    "screenshot" => BuildMockScreenshotReply(doc.RootElement.GetProperty("path").GetString()!),
+                    "rustmush-tui-snapshot" => """{"ok":true,"result":{"pane":7,"connection_generation":42,"snapshot":{"schemaVersion":1,"client":"terminal","mode":"tui","activeScreen":"Station","hud":{"locationText":"Port Watch Arrivals"},"panels":{"advertisedPanels":["tacsim.quests"],"panelFeeds":{"tacsim.quests":{"active":[]}}}}}}""",
+                    _ => """{"ok":false,"error":"unexpected verb"}"""
+                };
+                await sw.WriteLineAsync(reply);
+            }
+        });
+
+        try
+        {
+            var inst = new W11TermInstance(Environment.ProcessId, pipePath);
+
+            var sessions = await W11TermClient.ListSessionsAsync(inst, serverCts.Token);
+            Assert.That(sessions, Has.Count.EqualTo(1));
+            Assert.That(sessions[0].Id, Is.EqualTo(7));
+            Assert.That(sessions[0].PaneName, Is.EqualTo("rustmush-tui"));
+            Assert.That(sessions[0].Cols, Is.EqualTo(160));
+            Assert.That(sessions[0].Active, Is.True);
+
+            var txt = await W11TermClient.GetTextAsync(inst, 7, serverCts.Token);
+            Assert.That(txt.AlternateScreen, Is.True);
+            Assert.That(txt.Lines, Is.EqualTo(new[] { "PORT WATCH ARRIVALS", "You see Maren Halvorsen." }));
+
+            var insp = await W11TermClient.TryInspectPaneAsync(inst, 7, serverCts.Token);
+            Assert.That(insp, Is.Not.Null);
+            Assert.That(insp!.Dpi, Is.EqualTo(144u));
+            Assert.That(insp.PixelWidth, Is.EqualTo(1440));
+            Assert.That(insp.ReportedDirectory, Is.EqualTo(@"C:\work"));
+
+            var shot = await W11TermClient.ScreenshotPaneAsync(inst, 7, tmpPng, serverCts.Token);
+            Assert.That(shot.PaneId, Is.EqualTo(7));
+            Assert.That(shot.Width, Is.EqualTo(32));
+            Assert.That(shot.Height, Is.EqualTo(24));
+            Assert.That(File.Exists(tmpPng), Is.True);
+
+            using var tuiSnap = await W11TermClient.TryGetRustmushTuiSnapshotAsync(inst, 7, 42, serverCts.Token);
+            Assert.That(tuiSnap, Is.Not.Null);
+            Assert.That(tuiSnap!.RootElement.GetProperty("mode").GetString(), Is.EqualTo("tui"));
+            Assert.That(tuiSnap.RootElement.GetProperty("hud").GetProperty("locationText").GetString(), Is.EqualTo("Port Watch Arrivals"));
+
+            await serverTask;
+        }
+        finally
+        {
+            try { if (File.Exists(tmpPng)) File.Delete(tmpPng); } catch { }
+        }
+    }
+
+    [Test]
+    public async Task WebBridgeServer_ServesCorsPnaStatusBookmarkletAndCaptureCallback()
+    {
+        WebBridgeCapturePayload? received = null;
+        using var bridge = new WebBridgeServer(
+            preferredPort: 48910,
+            getSessionName: () => "design-web-test",
+            onCapture: (payload, _) =>
+            {
+                received = payload;
+                return Task.FromResult(new WebBridgeCaptureResult(true, 14, "014_web_port-watch.png", "Web — Port Watch"));
+            });
+
+        Assert.That(bridge.IsListening, Is.True, bridge.StartupError);
+
+        using var http = new HttpClient();
+
+        // 1. GET /api/status
+        using (var statusReq = new HttpRequestMessage(HttpMethod.Get, $"{bridge.BaseUrl}/api/status"))
+        {
+            statusReq.Headers.Add("Origin", "https://conclav.io");
+            using var resp = await http.SendAsync(statusReq);
+            Assert.That(resp.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(resp.Headers.GetValues("Access-Control-Allow-Origin"), Does.Contain("https://conclav.io"));
+            Assert.That(resp.Headers.GetValues("Access-Control-Allow-Private-Network"), Does.Contain("true"));
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            Assert.That(doc.RootElement.GetProperty("ok").GetBoolean(), Is.True);
+            Assert.That(doc.RootElement.GetProperty("session").GetString(), Is.EqualTo("design-web-test"));
+        }
+
+        // 2. OPTIONS preflight with PNA
+        using (var optReq = new HttpRequestMessage(HttpMethod.Options, $"{bridge.BaseUrl}/api/web-capture"))
+        {
+            optReq.Headers.Add("Origin", "https://dev1.conclav.io");
+            optReq.Headers.Add("Access-Control-Request-Private-Network", "true");
+            using var resp = await http.SendAsync(optReq);
+            Assert.That(resp.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+            Assert.That(resp.Headers.GetValues("Access-Control-Allow-Private-Network"), Does.Contain("true"));
+            Assert.That(resp.Headers.GetValues("Access-Control-Allow-Methods"), Does.Contain("GET, POST, OPTIONS"));
+        }
+
+        // 3. GET /bookmarklet install page
+        string html = await http.GetStringAsync(bridge.BookmarkletPageUrl);
+        Assert.That(html, Does.Contain("javascript:(()=&gt;{"));
+        Assert.That(html, Does.Contain("design-web-test"));
+
+        // 4. POST /api/web-capture
+        string bodyJson = """
+        {
+          "pageTitle": "Ceres Freeport — Conclavio",
+          "url": "https://conclav.io/play",
+          "viewport": { "screenX": 0, "screenY": 0, "innerWidth": 1600, "innerHeight": 900, "outerWidth": 1600, "outerHeight": 980, "devicePixelRatio": 1.5 },
+          "state": { "schemaVersion": 1, "hud": { "locationText": "Port Watch Arrivals" } },
+          "domSummary": { "heading": "Port Watch Arrivals", "openDialogs": ["Trade"] }
+        }
+        """;
+        using (var postResp = await http.PostAsync(
+            $"{bridge.BaseUrl}/api/web-capture",
+            new StringContent(bodyJson, Encoding.UTF8, "application/json")))
+        {
+            Assert.That(postResp.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            using var doc = JsonDocument.Parse(await postResp.Content.ReadAsStringAsync());
+            Assert.That(doc.RootElement.GetProperty("ok").GetBoolean(), Is.True);
+            Assert.That(doc.RootElement.GetProperty("sequence").GetInt32(), Is.EqualTo(14));
+            Assert.That(doc.RootElement.GetProperty("fileName").GetString(), Is.EqualTo("014_web_port-watch.png"));
+        }
+
+        Assert.That(received, Is.Not.Null);
+        Assert.That(received!.PageTitle, Is.EqualTo("Ceres Freeport — Conclavio"));
+        Assert.That(received.Viewport?.DevicePixelRatio, Is.EqualTo(1.5));
+        Assert.That(received.DomSummary?.OpenDialogs, Does.Contain("Trade"));
+        Assert.That(received.State.HasValue, Is.True);
+    }
+
+    [Test]
+    public void WebBridgeServer_BookmarkletUriHasNoRawHashFragmentAndTargetsLoopback()
+    {
+        string uri = WebBridgeServer.BuildBookmarkletUri(47832);
+        Assert.That(uri, Does.StartWith("javascript:"));
+        Assert.That(uri, Does.Contain("http://127.0.0.1:47832/api/web-capture"));
+        Assert.That(uri, Does.Contain("__tacsimShotSnapshot"));
+        Assert.That(uri, Does.Not.Contain("#"), "Bookmarklet URI must not contain literal '#' so Edge favorites never truncate it.");
+    }
+
+    [Test]
+    public void ManualCaptureSource_ParsesAndPersistsThroughAppSettings()
+    {
+        Assert.That(WindowCapture.ParseManualCaptureSource("w11term"), Is.EqualTo(ManualCaptureSource.W11Term));
+        Assert.That(WindowCapture.ParseManualCaptureSource("terminal"), Is.EqualTo(ManualCaptureSource.W11Term));
+        Assert.That(WindowCapture.ParseManualCaptureSource("edge"), Is.EqualTo(ManualCaptureSource.Edge));
+        Assert.That(WindowCapture.ParseManualCaptureSource("web"), Is.EqualTo(ManualCaptureSource.Edge));
+        Assert.That(WindowCapture.ParseManualCaptureSource("auto"), Is.EqualTo(ManualCaptureSource.Auto));
+        Assert.That(WindowCapture.ParseManualCaptureSource("unknown"), Is.EqualTo(ManualCaptureSource.Unity));
+
+        var saved = new AppSettings { ManualCaptureSource = "W11Term", WebBridgePort = 47840 };
+        var cloned = saved.Clone();
+        Assert.That(cloned.ManualCaptureSource, Is.EqualTo("W11Term"));
+        Assert.That(cloned.WebBridgePort, Is.EqualTo(47840));
+
+        var overrides = new SettingsOverrides { ManualCaptureSource = "Edge", WebBridgePort = 47900 };
+        var effective = overrides.ApplyTo(saved);
+        Assert.That(effective.ManualCaptureSource, Is.EqualTo("Edge"));
+        Assert.That(effective.WebBridgePort, Is.EqualTo(47900));
+        Assert.That(saved.ManualCaptureSource, Is.EqualTo("W11Term"));
+    }
+
+    private static string BuildMockScreenshotReply(string path)
+    {
+        using (var bmp = new Bitmap(32, 24))
+            bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        return JsonSerializer.Serialize(new
+        {
+            ok = true,
+            result = new { pane = 7, generation = 42, path, width = 32, height = 24 }
+        });
+    }
+}

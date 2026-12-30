@@ -29,6 +29,8 @@ internal static class Program
         bool importUnityAssets = false;
         bool buildAllTargets = false;
         bool debugServerBuild = false;
+        bool captureW11Term = false;
+        int? w11TermPaneId = null;
         string? catalogOnly = null;
         string? catalogSizes = null;
         string? catalogRunnerMode = null;
@@ -76,6 +78,31 @@ internal static class Program
                     break;
                 case "--debug-server":
                     debugServerBuild = true;
+                    break;
+                case "--capture-w11term":
+                    captureW11Term = true;
+                    break;
+                case "--pane":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!int.TryParse(value, out int paneNum) || paneNum <= 0)
+                    {
+                        Console.Error.WriteLine($"Invalid --pane '{value}': expected positive pane ID.");
+                        return 2;
+                    }
+                    w11TermPaneId = paneNum;
+                    break;
+                case "--target":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    overrides.ManualCaptureSource = value;
+                    break;
+                case "--web-bridge-port":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!int.TryParse(value, out int portNum) || portNum < 1024 || portNum > 65535)
+                    {
+                        Console.Error.WriteLine($"Invalid --web-bridge-port '{value}': expected integer 1024..65535.");
+                        return 2;
+                    }
+                    overrides.WebBridgePort = portNum;
                     break;
                 case "--runner":
                     if (!TryNextArg(args, ref i, a, out catalogRunnerMode)) return 2;
@@ -181,7 +208,7 @@ internal static class Program
 
         try
         {
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec);
         }
         catch (Exception ex)
         {
@@ -190,7 +217,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -228,6 +255,15 @@ internal static class Program
         if (buildCatalogPlayer)
         {
             return RunBuildCatalogPlayerCli(settings);
+        }
+
+        if (captureW11Term)
+        {
+            var mgr = new SessionManager(rootDir);
+            SessionStore store = !string.IsNullOrWhiteSpace(sessionName)
+                ? mgr.OpenSession(sessionName)
+                : new SessionStore(rootDir, Path.GetFileName(rootDir));
+            return RunCaptureW11TermCli(store, settings, w11TermPaneId, cliRegion);
         }
 
         if (runCatalog)
@@ -467,6 +503,31 @@ internal static class Program
         }
     }
 
+    private static int RunCaptureW11TermCli(SessionStore store, AppSettings settings, int? paneId, CaptureRegion? region)
+    {
+        try
+        {
+            var shot = W11TermClient.CapturePaneAsync(
+                store,
+                preferredPaneId: paneId,
+                region: region,
+                enableOcr: settings.EnableOcr).GetAwaiter().GetResult();
+            var m = shot.Meta;
+            Console.WriteLine($"Saved w11term #{m.Sequence:D3}: {shot.FilePath}");
+            Console.WriteLine($"  Title  : {m.InferredTitle}");
+            Console.WriteLine($"  Window : {m.Window.Width}x{m.Window.Height} ({m.Window.CaptureMethod})");
+            Console.WriteLine($"  Pipe   : {m.Diagnostics.MemoryStatus}");
+            Console.WriteLine($"  OCR    : {m.Diagnostics.OcrLineCount} lines");
+            Console.WriteLine($"  Chunks : {string.Join(", ", shot.Entry.ChunksPresent)}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"w11term capture failed: {ex.Message}");
+            return 1;
+        }
+    }
+
     private static int RunCatalogCli(SessionStore store, AppSettings settings, string? onlyGroupOrId, string? sizesSpec, string? runnerMode)
     {
         string? repoRoot = ScreenCatalog.FindRepoRoot(settings.RepoRootPath);
@@ -479,13 +540,17 @@ internal static class Program
         var catalog = ScreenCatalog.Load(repoRoot);
         var standalone = new UnityStandaloneCatalogRunner(settings.CatalogPlayerPath);
         var editor = new UnityEditorCatalogRunner();
+        var web = new WebCatalogRunner();
+        var terminal = new TerminalCatalogRunner();
 
         IScreenCatalogRunner runner = (runnerMode ?? "auto").ToLowerInvariant() switch
         {
             "standalone" => standalone,
             "editor" => editor,
+            "web" => web,
+            "terminal" or "tui" => terminal,
             "auto" => standalone.CheckAvailability(repoRoot).Available ? standalone : editor,
-            _ => throw new ArgumentException($"Unknown --runner '{runnerMode}'. Expected auto, standalone, or editor.")
+            _ => throw new ArgumentException($"Unknown --runner '{runnerMode}'. Expected auto, standalone, editor, web, or terminal.")
         };
 
         var avail = runner.CheckAvailability(repoRoot);
@@ -502,7 +567,14 @@ internal static class Program
             return 2;
         }
 
-        var sizes = CatalogResolution.ParseList(sizesSpec);
+        bool isTerm = runner.ClientId.Equals("terminal", StringComparison.OrdinalIgnoreCase);
+        CatalogResolution defaultSize = runner.ClientId switch
+        {
+            "terminal" => new CatalogResolution(160, 50),
+            "web" => new CatalogResolution(1600, 1000),
+            _ => CatalogResolution.Board1600x900
+        };
+        var sizes = CatalogResolution.ParseList(sizesSpec, allowTerminalGrid: isTerm, fallback: defaultSize);
         bool multiSize = sizes.Count > 1;
         string stagingDir = Path.Combine(Path.GetTempPath(), $"tacsim_catalog_cli_{Guid.NewGuid():N}");
         Directory.CreateDirectory(stagingDir);
@@ -730,7 +802,8 @@ USAGE:
   tacsim-shot [options]                      Launch Studio UI (live filmstrip, inspector, sessions, hotkeys)
   tacsim-shot --headless [options]           Run tray-only global hotkey daemon without main window
   tacsim-shot --once [options]               Take one screenshot immediately and exit
-  tacsim-shot --catalog [options]            Capture fixture-backed Unity screen catalog with full PNG iTXt chunks
+  tacsim-shot --capture-w11term [--pane N]   Capture a live w11term terminal pane via Named Pipe v1 and exit
+  tacsim-shot --catalog [options]            Capture fixture-backed Unity, Web, or Terminal screen catalog with PNG iTXt chunks
   tacsim-shot --build-catalog-player         Build dev-only standalone TacSimCatalogRunner.exe headlessly (~2s boot)
   tacsim-shot --import-assets                Import Unity 3D models, textures, and URP shaders into the worktree
   tacsim-shot --build-all [--debug-server]   Compile Rust mushd server + Unity Game Client + Standalone Catalog Player
@@ -751,11 +824,15 @@ OPTIONS:
   --asset-vault <dir>    Local 3D asset vault root (auto-detects %APPDATA%\Unity\Asset Store-5.x if omitted)
   --build-all            Compile Rust server (mushd), Unity Game Client, and Standalone Catalog Player
   --debug-server         Use debug cargo profile for --build-all (default: --release)
-  --runner <mode>        Catalog runner backend: auto (default: standalone if built, else editor), standalone, editor
+  --runner <mode>        Catalog runner backend: auto (default: standalone if built, else editor), standalone, editor, web, terminal
   --catalog-player <exe> Explicit path to TacSimCatalogRunner.exe (overrides default unity/Builds/CatalogRunner path)
   --only <id-or-group>   Filter --catalog by screen id or group (comma-separated, e.g. Sign-in or login,trade-exchange)
-  --sizes <WxH,...>      Target resolution(s) for --catalog (default: 1600x900)
+  --sizes <WxH,...>      Target resolution(s) or terminal grid size(s) for --catalog (default: 1600x900 / 1600x1000 / 160x50)
   --repo <dir>           Repository / worktree root containing docs/interface/screens.json (auto-detected if omitted)
+  --capture-w11term      Capture the active (or --pane <id>) w11term pane directly via Named Pipe v1
+  --pane <id>            Specific w11term pane ID to capture with --capture-w11term
+  --target <source>      Manual capture target for Studio: unity (default), w11term, edge, or auto
+  --web-bridge-port <p>  Loopback HTTP port for Microsoft Edge bookmarklet bridge (default: 47832)
   --undo-hotkey <chord>  Global undo-last-shot hotkey (default: Ctrl+Shift+Back, or 'none')
   --out <dir>            Root sessions directory for this run (default: the folder chosen in the options,
                          else %USERPROFILE%\Pictures\tacsim_shots)
