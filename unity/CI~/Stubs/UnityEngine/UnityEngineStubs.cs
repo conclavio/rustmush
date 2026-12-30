@@ -25,6 +25,11 @@ namespace UnityEngine
     }
     public sealed class DisallowMultipleComponent : Attribute { }
     public sealed class ExecuteAlways : Attribute { }
+    public sealed class DefaultExecutionOrder : Attribute
+    {
+        public int order { get; }
+        public DefaultExecutionOrder(int order) => this.order = order;
+    }
     public sealed class HideInInspector : Attribute { }
     public enum RuntimeInitializeLoadType { AfterSceneLoad, BeforeSceneLoad, SubsystemRegistration }
     public sealed class RuntimeInitializeOnLoadMethodAttribute : Attribute

@@ -255,6 +255,103 @@ namespace TacSim.Tests
             Assert.AreEqual(114f, 900f - room.Place(banners[0], Small).yMax, 0.01f, "and they go back up");
         });
 
+        private static List<float> LinesOf(ScreenStage stage, string begin) => stage.Hud.FloatingCallouts.GetComponentsInChildren<Text>()
+            .Where(text => text.text.StartsWith(begin, StringComparison.Ordinal)).OrderBy(text => text.text, StringComparer.Ordinal)
+            .Select(text => Small.y * 0.5f + text.rectTransform.anchoredPosition.y).ToList();
+
+        private static void FollowPeople(ScreenStage stage) => typeof(TacSimHudController).GetMethod("FollowPeople", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(stage.Hud, null);
+
+        [Test]
+        public void OnFootTheLinesOfNewsStandOverThePlaceOfThePrompt() => With("main-prompt-two-keys", (stage, room) =>
+        {
+            room.Arrange(Small, false);
+            FollowPeople(stage);
+            var prompt = room.Place(room.Named(TacSimTalkPrompt.ObjectName), Small);
+            Assert.IsTrue(stage.Hud.Prompt.IsShown);
+            var callouts = stage.Hud.FloatingCallouts;
+            callouts.ResetSessionState();
+            callouts.ShowCallout("NEWS 1", Color.white, 9f);
+            Assert.AreEqual(prompt.yMax + 18f, LinesOf(stage, "NEWS").Single(), 0.01f, "just above it");
+            callouts.StepAnimation(0.2f);
+            callouts.ShowCallout("NEWS 2", Color.white, 9f);
+            var at = LinesOf(stage, "NEWS");
+            Assert.AreEqual(prompt.yMax + 18f, at[1], 0.01f, "the newest is the lowest");
+            Assert.GreaterOrEqual(at[0] - at[1], 26f, "and the older one makes room");
+            for (int frame = 0; frame < 100; frame++) callouts.StepAnimation(0.05f);
+            at = LinesOf(stage, "NEWS");
+            Assert.AreEqual(prompt.yMax + 18f + 40f, at[1], 0.01f);
+            Assert.AreEqual(26f, at[0] - at[1], 0.01f);
+            Assert.AreEqual(prompt.center.x, Small.x * 0.5f + callouts.GetComponentsInChildren<Text>().First(text => text.text == "NEWS 1").rectTransform.anchoredPosition.x, 1f);
+
+            // Without a prompt they stand in the same place, and at the helm where they always were.
+            stage.Hud.SetFocusedInteractable(null);
+            FollowPeople(stage);
+            Assert.AreEqual(at, LinesOf(stage, "NEWS"));
+        });
+
+        [Test]
+        public void AtTheHelmTheLinesOfNewsBeginInTheMiddle() => With("space-bridge", (stage, room) =>
+        {
+            room.Arrange(Small, false);
+            FollowPeople(stage);
+            stage.Hud.FloatingCallouts.ResetSessionState();
+            stage.Hud.FloatingCallouts.ShowCallout("NEWS", Color.white, 9f);
+            Assert.AreEqual(450f + 128f, LinesOf(stage, "NEWS").Single(), 0.01f);
+            // One who gets up takes the line along, and one who sits down again too.
+            stage.Hud.FloatingCallouts.StandOverPrompt(-200f);
+            Assert.AreEqual(250f, LinesOf(stage, "NEWS").Single(), 0.01f);
+            stage.Hud.FloatingCallouts.StandOverPrompt(null);
+            Assert.AreEqual(450f + 128f, LinesOf(stage, "NEWS").Single(), 0.01f);
+        });
+
+        [Test]
+        public void TheMilestoneStandsUnderTheFrameOfTheTarget_AndUnderThePillOfALetter() => With("main-target-crew", (stage, room) =>
+        {
+            stage.Hud.FloatingCallouts.ShowMilestoneBanner("QUEST COMPLETED: FIRST PAPERS", Color.green, 60f);
+            Rect Milestone() => room.Place(stage.Hud.FloatingCallouts.Milestone, Small);
+            room.Arrange(Small, false);
+            var frame = room.Place(room.Named(TacSimTargetFrame.ObjectName), Small);
+            Assert.Less(frame.yMin, 900f - 227f, "it reaches down over the old place");
+            Assert.LessOrEqual(Milestone().yMax, frame.yMin);
+            foreach (string name in new[] { "RoomQuestActionBanner", "ActiveRpSceneBanner" })
+            {
+                Assert.IsTrue(Seen(room.Named(name)));
+                Assert.IsFalse(Milestone().Overlaps(room.Place(room.Named(name), Small)), name);
+            }
+            stage.Hud.ShowMailNotice(2);
+            stage.Hud.StepNotices(1f);
+            room.Arrange(Small, false);
+            Assert.IsTrue(stage.Hud.MailNotice.IsShown);
+            Assert.LessOrEqual(Milestone().yMax, room.Place(stage.Hud.MailNotice.Root, Small).yMin);
+            stage.Hud.StepNotices(9f);
+            stage.Game.Player.ClearSelectedTarget();
+            foreach (string name in new[] { TacSimTargetFrame.ObjectName, "RoomQuestActionBanner", "ActiveRpSceneBanner" }) room.Named(name).gameObject.SetActive(false);
+            room.Arrange(Small, false);
+            Assert.AreEqual(450f + 205f, Milestone().center.y, 0.01f, "and then it goes back up");
+        });
+
+        [Test]
+        public void InAFightTheNewsStaysUnderThePillOfALetter_AndElseWhereItWas() => With("cockpit-seat", (stage, room) =>
+        {
+            stage.Hud.ShowMailNotice(2);
+            stage.Hud.StepNotices(1f);
+            stage.Hud.FloatingCallouts.ResetSessionState();
+            stage.Hud.FloatingCallouts.ShowCallout("NEWS", Color.white, 60f);
+            stage.Hud.FloatingCallouts.ShowMilestoneBanner("FIRST BLOOD", Color.red, 60f);
+            float Settles()
+            {
+                room.Arrange(Small, false);
+                for (int frame = 0; frame < 60; frame++) stage.Hud.FloatingCallouts.StepAnimation(0.05f);
+                return LinesOf(stage, "NEWS").Single();
+            }
+            float foot = room.Place(stage.Hud.MailNotice.Root, Small).yMin;
+            Assert.AreEqual(foot - 20f, Settles(), 0.01f);
+            Assert.LessOrEqual(room.Place(stage.Hud.FloatingCallouts.Milestone, Small).yMax, foot);
+            stage.Hud.StepNotices(9f);
+            Assert.AreEqual(900f - 226f, Settles(), 0.01f);
+            Assert.AreEqual(450f + 205f, room.Place(stage.Hud.FloatingCallouts.Milestone, Small).center.y, 0.01f);
+        });
+
         [TestCase("cockpit-seat")]
         [TestCase("replay-match")]
         [TestCase("space-bridge")]
