@@ -156,7 +156,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheDrillTakesTheOreOfTheQuest_WhereThePocketHasIt_AtASiteWithEchoesOnly()
+        public void TheDrillTakesTheOreOfTheQuest_WhereThePocketHasIt()
         {
             OnTheGround();
             _coord.Hud.QuestJournal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.Mining, 0));
@@ -176,7 +176,47 @@ namespace TacSim.Tests
             }
             Assert.AreEqual("+tv/1 mine carbon go", Sends(true, 4));
             Assert.AreEqual("+tv/1 mine go", Sends(true, 60), "the pocket with it is somewhere else");
-            Assert.AreEqual("+tv/1 mine go", Sends(false, 4));
+            Assert.AreEqual("+tv/1 mine carbon go", Sends(false, 4), "with no ore named, the server takes the one with the most tonnes left");
+            Assert.AreEqual("+tv/1 mine go", Sends(false, 60));
+        }
+
+        /// <summary>A quest that asks for a scan and a sounding alone needs no ore.</summary>
+        [Test]
+        public void AQuestWithoutAMiningStep_NamesNoOre()
+        {
+            OnTheGround();
+            var panel = TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.Mining, 0);
+            foreach (var quest in panel.Active) quest.Checkpoints.RemoveAll(step => step.Title.StartsWith("Mine at least"));
+            _coord.Hud.QuestJournal.ApplyQuestsPanel(panel);
+            Assert.IsTrue(_coord.Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var status) && !status.HasMineStep, "the quest of this test has a mining step");
+            var map = Echoes();
+            map["site"]["family_word"] = JsonNode.FromString("carbon");
+            var rig = map["site"]["rigs"][0];
+            rig["ask"] = JsonNode.Null;
+            Maps(map);
+            _sent.Clear();
+            Ground.TriggerSurfaceActionSlot(2);
+            CollectionAssert.AreEqual(new[] { "+tv/1 mine go" }, _sent);
+            rig["run"] = JsonNode.Parse(@"{ ""k"": 1, ""cycles"": 4, ""text"": ""drilling"" }");
+            rig["doing"] = JsonNode.Parse(@"{ ""kind"": ""mine"", ""k"": 1, ""cycles"": 4, ""ore"": ""ice ore"" }");
+            Maps(map);
+            StringAssert.DoesNotContain("THIS RUN DRILLS", Ground.SurfaceReadingsTextForTests);
+        }
+
+        [TestCase("ice ore", true)]
+        [TestCase("carbon ore", false)]
+        public void TheCardSaysWhenARunDrillsAnotherOreThanTheQuestNeeds(string ore, bool warns)
+        {
+            OnTheGround();
+            _coord.Hud.QuestJournal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.Mining, 0));
+            var map = Echoes();
+            var rig = map["site"]["rigs"][0];
+            rig["ask"] = JsonNode.Null;
+            rig["run"] = JsonNode.Parse(@"{ ""k"": 1, ""cycles"": 4, ""text"": ""drilling"" }");
+            rig["doing"] = JsonNode.Parse($@"{{ ""kind"": ""mine"", ""k"": 1, ""cycles"": 4, ""ore"": ""{ore}"" }}");
+            Maps(map);
+            const string warning = "THIS RUN DRILLS ICE ORE.</b> The quest needs carbon ore.";
+            Assert.AreEqual(warns, Ground.SurfaceReadingsTextForTests.Contains(warning), Ground.SurfaceReadingsTextForTests);
         }
 
         [Test]

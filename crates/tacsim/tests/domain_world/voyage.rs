@@ -19554,3 +19554,6 @@ mod passage_feed;
 
 #[path = "voyage_chart.rs"]
 mod charts;
+
+#[path = "voyage_throttle.rs"]
+mod throttle;

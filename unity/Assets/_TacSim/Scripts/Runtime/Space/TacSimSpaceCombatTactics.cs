@@ -528,6 +528,19 @@ namespace TacSim.Space
             }
         }
 
+        private static readonly int[] ThrottleSteps = { 0, 350, 700, 1000 };
+
+        /// <summary>
+        /// The order for one step more (1) or less (-1) thrust, or null at the end of the scale. More goes ahead, and
+        /// less keeps the way that she burns. A frame can say 699 for 700, so a step counts from a little beside it.
+        /// </summary>
+        public static string ThrottleStepCommand(float atPermille, int dir)
+        {
+            float from = atPermille + dir * 25;
+            int at = dir > 0 ? Array.FindIndex(ThrottleSteps, step => step > from) : Array.FindLastIndex(ThrottleSteps, step => step < from);
+            return at < 0 ? null : $"+helm/thrust {ThrottleSteps[at]}{(dir < 0 && at > 0 ? ",same" : string.Empty)}";
+        }
+
         public static string BuildAutopilotCommand(string dest)
         {
             string raw = (dest ?? string.Empty).Trim().ToLowerInvariant();

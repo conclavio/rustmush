@@ -1355,6 +1355,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const activeEv = new KeyboardEvent("keydown", { code: "ArrowUp", cancelable: true, bubbles: true });
     window.dispatchEvent(activeEv);
     expect(activeEv.defaultPrevented).toBe(true);
+    // In the view of the ship from outside W and S are the throttle, which the deck reads after the stage.
+    for (const [orbital, taken] of [
+      [false, true],
+      [true, false],
+    ]) {
+      (liveStage as unknown as { orbitalModeActive: boolean }).orbitalModeActive = orbital!;
+      for (const code of ["KeyW", "KeyS"]) {
+        const throttleEv = new KeyboardEvent("keydown", { code, cancelable: true, bubbles: true });
+        window.dispatchEvent(throttleEv);
+        expect(throttleEv.defaultPrevented, `${code} ${orbital}`).toBe(taken);
+      }
+    }
     liveStage.dispose();
     const afterDisposeEv = new KeyboardEvent("keydown", { code: "ArrowUp", cancelable: true, bubbles: true });
     window.dispatchEvent(afterDisposeEv);

@@ -19,6 +19,8 @@ the plans that act on it, and a page on the Unity client. Programme letter: **I*
 | [08-panel-feeds.md](08-panel-feeds.md) | The rules for a client author that the six port feeds of the panels share (`port.industry`, `port.finance`, `port.fleet`, `port.operations`, `port.network`, `port.jobs`), and `party` and `campaign` with them: the sample frame of each, how a row, a list, a time and an amount are written, and how a frame says that a record could not be read or that rows were cut. |
 | [09-screens.md](09-screens.md) | Pictures of every screen of the clients, side by side, from their recorded servers: how to take them, how to compare two runs, and how to add a screen. [screens.json](screens.json) is the list. |
 | [10-looks-for-the-design-round.md](10-looks-for-the-design-round.md) | What those pictures show that is a choice for the design round and not a fault, by the id of the screen. |
+| [11-unity-hud-assessment.md](11-unity-hud-assessment.md) | The Unity HUD redesign of 2026-12-29 (13 boards) read against the tree: what must be built, what the boards leave out or have wrong, server work, an order of cuts and the questions for the owner. |
+| [unity-hud-brief/](unity-hud-brief/) | What the next design sessions have to draw: the rules, corrections to the first boards, 35 more boards in six batches with checked facts for each, and the open questions. |
 
 The design docs these build on live in [`../design/`](../design/): 02
 (connectivity: SSH, session, web, protocol), 10 and 10b (TacSim foundations

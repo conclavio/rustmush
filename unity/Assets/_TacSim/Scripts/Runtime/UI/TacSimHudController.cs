@@ -1801,7 +1801,7 @@ namespace TacSim.UI
             // 2b. Cold-Arrival Welcome Banner (Ceres Arrivals, fresh pilot with 0 active/completed quests)
             // Anchored strictly right of CommsDrawer (`x = 452`) and left of PinnedObjectiveTracker (`x = -244`) so never hidden beneath chat!
             _arrivalWelcomeCard = CreatePanel(_hudRoot.transform, "ArrivalWelcomeCard", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 100f), new Vector2(-244f, 164f), new Color(0.04f, 0.11f, 0.17f, 0.95f));
-            var awText = CreateText(_arrivalWelcomeCard.transform, "<b>WELCOME TO CERES FREEPORT</b>\nStart the optional 7-step Guided Tour with Maren Halvorsen, or explore freely.", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.95f, 1f));
+            var awText = CreateText(_arrivalWelcomeCard.transform, $"<b>WELCOME TO CERES FREEPORT</b>\nStart the optional {TacSimQuestJournal.TourSteps}-step Guided Tour with Maren Halvorsen, or explore freely.", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.95f, 1f));
             awText.supportRichText = true;
             awText.resizeTextForBestFit = true;
             awText.resizeTextMinSize = 10;
@@ -4662,6 +4662,10 @@ namespace TacSim.UI
                 return false;
             switch (key)
             {
+                case KeyCode.W:
+                    return Overlays.GiveThrottleByKey(1);
+                case KeyCode.S:
+                    return Overlays.GiveThrottleByKey(-1);
                 case KeyCode.X:
                     return Overlays.ClickSpaceCutThrustForTests();
                 case KeyCode.U:
@@ -4686,7 +4690,7 @@ namespace TacSim.UI
         private static readonly KeyCode[] BridgeKeys =
         {
             KeyCode.Space, KeyCode.F1, KeyCode.T, KeyCode.F2, KeyCode.F, KeyCode.F3, KeyCode.G, KeyCode.R, KeyCode.P,
-            KeyCode.K, KeyCode.X, KeyCode.U, KeyCode.O, KeyCode.B, KeyCode.J, KeyCode.H, KeyCode.Y
+            KeyCode.K, KeyCode.W, KeyCode.S, KeyCode.X, KeyCode.U, KeyCode.O, KeyCode.B, KeyCode.J, KeyCode.H, KeyCode.Y
         };
 
         /// <summary>An order key of the bridge. True when the key is taken.</summary>
@@ -5086,6 +5090,7 @@ namespace TacSim.UI
         {
             if (string.IsNullOrEmpty(richLine)) return ChatLogTab.System;
             if (richLine.IndexOf("[TAC]", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                richLine.IndexOf(MushProtocol.ArenaNoticeMark, StringComparison.OrdinalIgnoreCase) >= 0 ||
                 richLine.IndexOf("[ARENA]", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 richLine.IndexOf("[COMBAT]", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 richLine.IndexOf("[HELM]", StringComparison.OrdinalIgnoreCase) >= 0 ||

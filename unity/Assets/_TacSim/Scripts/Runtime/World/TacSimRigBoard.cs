@@ -50,6 +50,9 @@ namespace TacSim.World
         /// <summary>A run of drilling, beside which the server takes a scan or a sounding.</summary>
         public bool IsRun => Kind == "mine";
 
+        /// <summary>The ore that a run drills, as `carbon ore`. Empty where nobody has read the pocket.</summary>
+        public string RunOre => IsRun && !_isCore ? _ore : string.Empty;
+
         /// <summary>For the bar, as `Mining carbon ore, cycle 2 of 4`.</summary>
         public string Words => !IsRun || _isCore ? Short : $"{Short}{(_ore.Length > 0 ? $" {_ore}" : string.Empty)}{(Cycles > 1 ? $", cycle {Cycle} of {Cycles}" : string.Empty)}";
 

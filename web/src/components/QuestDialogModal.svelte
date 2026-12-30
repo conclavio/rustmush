@@ -812,7 +812,7 @@
                   </span>
                 </div>
                 <p class="next-line">
-                  All 7 guided onboarding steps complete. Take corridor haulage, survey commissions, or optional NPC contracts next.
+                  All {tour.total} guided onboarding steps complete. Take corridor haulage, survey commissions, or optional NPC contracts next.
                 </p>
                 <div class="qcard-actions">
                   <button

@@ -74,6 +74,8 @@ export const KEY_HELP = {
       row("r R", "scan", "R"),
       row("p P", "point defense: auto or manual", "P"),
       row("k K", "the next emissions posture", "K"),
+      row("w W", "more thrust, while you fly her by hand", "W"),
+      row("s S", "less thrust, while you fly her by hand", "S"),
       row("x X", "cut the thrust", "X"),
       row("u U", "leave the corridor for free flight", "U"),
       row("o O", "point the ship along her course", "O"),

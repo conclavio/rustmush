@@ -2130,6 +2130,8 @@ pub fn step_clusters_on_tick(ctx: &mut Ctx<'_>, now: ClockStamp) {
                 vel_mps,
                 thrust_mmps2: [0, 0, 0],
                 burn_remaining_ic_s: None,
+                held_throttle: None,
+                fuel_credit_g: 0,
                 guidance: super::tick::FreeFlightGuidanceMode::Manual,
                 braking_flipped: false,
                 roll_deg: 0,

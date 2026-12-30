@@ -2583,8 +2583,6 @@ namespace TacSim.Arena
                 State.LastCatchupAwaySec = awayS;
                 string rdsPart = rdsSpent > 0 ? $", {rdsSpent} rds spent" : string.Empty;
                 State.LastCatchupSummary = $"RECLAIMED AFTER {awayS}s AWAY (+{newC}/-{lostC} CONTACTS, {secCount} SEC{rdsPart})";
-                OnArenaCombatLog?.Invoke(
-                    $"<color=#66DDFF>[CATCH-UP]</color> Reclaimed hull after {awayS}s away (+{newC}/-{lostC} contacts, {secCount} section updates{rdsPart}).");
             }
 
             State.Rules.Clear();
@@ -3128,9 +3126,6 @@ namespace TacSim.Arena
                         State.HasDriveWaypoint = false;
                         SyncArenaTacticalVisuals();
                     }
-
-                    if (!string.IsNullOrEmpty(txt))
-                        OnArenaCombatLog?.Invoke($"<color=#FFCC66>[COCKPIT]</color> {TacSim.Net.MushProtocol.EscapeUnityRichText(txt)}");
 
                     if (kind == "hit" || kind == "miss" || kind == "kill" || kind == "slot_fired" ||
                         kind == "target_section_lost" || kind.Contains("fire") || kind.Contains("shot"))

@@ -2299,6 +2299,7 @@
         standoffReset: orbitalDroneBayGuard.resetStandoffCommand,
         inEncounter: app.tacsim.spaceFlightMode === "bubble",
         lockIsDerelict: lockedOrbitalRole === "derelict",
+        flownByHand: app.tacsim.spaceFlownByHand,
       });
       if (orders.length > 0) {
         ev.preventDefault();
