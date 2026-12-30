@@ -23,7 +23,7 @@ describe("the button of an offer", () => {
     const made = offerButton(offer, answer);
     const { id, command } = offer;
     expect(made && { ...made, gate: undefined }).toEqual(
-      button && { id, command, label: button["label"], names: button["names"], twice: button["twice"], gate: undefined },
+      button && { id, command, label: button["label"], names: button["names"], parts: button["parts"], twice: button["twice"], gate: undefined },
     );
     if (made) expect([made.gate.disabled, made.gate.reason]).toEqual([button!["disabled"], button!["reason"]]);
   });
