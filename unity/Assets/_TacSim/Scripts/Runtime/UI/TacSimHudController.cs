@@ -543,6 +543,8 @@ namespace TacSim.UI
         private ulong? _oldestNarrativeBacklogSeq;
         private bool _hasMoreNarrativeBacklog = true;
         private readonly List<Image> _chatTabImages = new List<Image>();
+        /// <summary>The dot on a tab with something unread. The open tab is cyan as a whole, so this may not be.</summary>
+        private readonly List<Image> _chatTabDots = new List<Image>();
         private readonly bool[] _chatTabUnread = new bool[5];
         private readonly List<string> _commandHistory = new List<string>();
         private int _commandHistoryCursor = -1;
@@ -1411,6 +1413,7 @@ namespace TacSim.UI
             _destPortImages.Clear();
             _tradeTabBtnImages.Clear();
             _chatTabImages.Clear();
+            _chatTabDots.Clear();
             _quickSlotActions.Clear();
             _quickSlotLabels.Clear();
             _quickSlotButtons.Clear();
@@ -1756,6 +1759,12 @@ namespace TacSim.UI
                 var tTxt = tb.GetComponentInChildren<Text>();
                 if (tTxt != null) tTxt.fontSize = 9;
                 _chatTabImages.Add(tb.GetComponent<Image>());
+                var dot = TacSimBarParts.Box(tb.transform, "UnreadDot").gameObject.AddComponent<Image>();
+                dot.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Dot);
+                dot.color = TacSimPalette.Cyan;
+                dot.raycastTarget = false;
+                SetRect(dot.rectTransform, Vector2.one, Vector2.one, new Vector2(-9f, -9f), new Vector2(-3f, -3f));
+                _chatTabDots.Add(dot);
             }
 
             _commsHistoryBtn = CreateButton(commsPanel.transform, "<<", new Color(0.12f, 0.24f, 0.34f), RequestEarlierNarrativeBacklog);
@@ -4809,10 +4818,8 @@ namespace TacSim.UI
             {
                 if (_chatTabImages[i] == null) continue;
                 bool active = i == (int)ActiveChatTab;
-                bool unread = !active && i < _chatTabUnread.Length && _chatTabUnread[i];
-                _chatTabImages[i].color = active
-                    ? new Color(0.20f, 0.56f, 0.74f, 1f)
-                    : (unread ? new Color(0.13f, 0.36f, 0.48f, 0.96f) : new Color(0.09f, 0.16f, 0.24f, 0.92f));
+                _chatTabImages[i].color = active ? new Color(0.20f, 0.56f, 0.74f, 1f) : new Color(0.09f, 0.16f, 0.24f, 0.92f);
+                _chatTabDots[i].enabled = !active && i < _chatTabUnread.Length && _chatTabUnread[i];
             }
         }
 

@@ -248,13 +248,11 @@ namespace TacSim.Tests
 
             button.interactable = false;
             touch.OnPointerEnter(null);
-            Assert.AreEqual(rest, Now(), "a button that is off does not answer");
+            Assert.AreEqual(TacSimSkin.ForOffButton(image.color, image.color), Now(), "a button that is off does not answer");
 
-            // A ColorBlock multiplies the line too. White changes nothing, and a gray only darkens.
+            // A ColorBlock multiplies the line too, and white changes nothing.
             var colors = button.colors;
-            foreach (var one in new[] { colors.normalColor, colors.highlightedColor, colors.pressedColor, colors.selectedColor }) Assert.AreEqual(Color.white, one);
-            Assert.AreEqual(colors.disabledColor.r, colors.disabledColor.b);
-            Assert.Less(colors.disabledColor.r, 1f);
+            foreach (var one in new[] { colors.normalColor, colors.highlightedColor, colors.pressedColor, colors.selectedColor, colors.disabledColor }) Assert.AreEqual(Color.white, one);
         }
 
         [Test]
