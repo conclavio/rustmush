@@ -97,10 +97,10 @@ internal sealed class CatalogProgressTailer
                 else if (ev == "screen")
                 {
                     SawStarted = true;
-                    string id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? string.Empty : string.Empty;
-                    int w = root.TryGetProperty("width", out var wEl) ? wEl.GetInt32() : 1600;
-                    int h = root.TryGetProperty("height", out var hEl) ? hEl.GetInt32() : 900;
-                    int idx = root.TryGetProperty("index", out var idxEl) ? idxEl.GetInt32() : Captured + Failed + 1;
+                    string id = root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String ? idEl.GetString() ?? string.Empty : string.Empty;
+                    int w = root.TryGetProperty("width", out var wEl) && wEl.TryGetInt32(out int wv) ? wv : 1600;
+                    int h = root.TryGetProperty("height", out var hEl) && hEl.TryGetInt32(out int hv) ? hv : 900;
+                    int idx = root.TryGetProperty("index", out var idxEl) && idxEl.TryGetInt32(out int iv) ? iv : Captured + Failed + 1;
                     bool ok = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True;
                     string? file = root.TryGetProperty("file", out var fEl) ? fEl.GetString() : null;
                     string? stateFile = root.TryGetProperty("stateFile", out var sfEl) && sfEl.ValueKind == JsonValueKind.String ? sfEl.GetString() : null;
@@ -131,7 +131,7 @@ internal sealed class CatalogProgressTailer
                         ok ? $"Captured {id} ({w}×{h})" : $"Failed {id} ({w}×{h}): {why}",
                         ModelsImported));
 
-                    await onScreenCaptured(evt);
+                    await onScreenCaptured(evt).ConfigureAwait(false);
                 }
                 else if (ev == "done")
                 {
@@ -183,7 +183,7 @@ internal sealed class CatalogProgressTailer
                     ClientId: _clientId,
                     RunnerName: _runnerName,
                     ModelsImported: ModelsImported,
-                    UnityVersion: UnityVersion));
+                    UnityVersion: UnityVersion)).ConfigureAwait(false);
             }
         }
         catch { }

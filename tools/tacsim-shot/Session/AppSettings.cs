@@ -28,6 +28,7 @@ public sealed class AppSettings
     public string? AssetVaultPath { get; set; }
     public string ManualCaptureSource { get; set; } = "Unity";
     public int WebBridgePort { get; set; } = 47832;
+    public string? WebBridgeToken { get; set; }
 
     public AppSettings Clone() => new()
     {
@@ -49,7 +50,8 @@ public sealed class AppSettings
         CatalogPlayerPath = CatalogPlayerPath,
         AssetVaultPath = AssetVaultPath,
         ManualCaptureSource = ManualCaptureSource,
-        WebBridgePort = WebBridgePort
+        WebBridgePort = WebBridgePort,
+        WebBridgeToken = WebBridgeToken
     };
 
     /// <summary>
@@ -81,7 +83,8 @@ public sealed class AppSettings
             CatalogPlayerPath = Pick(saved.CatalogPlayerPath, shown.CatalogPlayerPath, result.CatalogPlayerPath),
             AssetVaultPath = Pick(saved.AssetVaultPath, shown.AssetVaultPath, result.AssetVaultPath),
             ManualCaptureSource = Pick(saved.ManualCaptureSource, shown.ManualCaptureSource, result.ManualCaptureSource),
-            WebBridgePort = Pick(saved.WebBridgePort, shown.WebBridgePort, result.WebBridgePort)
+            WebBridgePort = Pick(saved.WebBridgePort, shown.WebBridgePort, result.WebBridgePort),
+            WebBridgeToken = Pick(saved.WebBridgeToken, shown.WebBridgeToken, result.WebBridgeToken)
         };
     }
 

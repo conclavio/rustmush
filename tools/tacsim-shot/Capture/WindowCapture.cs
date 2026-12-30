@@ -573,9 +573,13 @@ public static class WindowCapture
         try { geom = GetClientGeometry(target); }
         catch { return false; }
 
+        if (geom.ClientWidth < 2 || geom.ClientHeight < 2)
+            return false;
+
         if (scratchWindowBmp == null || scratchWindowBmp.Width != geom.WindowWidth || scratchWindowBmp.Height != geom.WindowHeight)
         {
             scratchWindowBmp?.Dispose();
+            scratchWindowBmp = null;
             scratchWindowBmp = new Bitmap(geom.WindowWidth, geom.WindowHeight, PixelFormat.Format32bppArgb);
         }
 
@@ -594,9 +598,11 @@ public static class WindowCapture
         if (scratchFrameBmp == null || scratchFrameBmp.Width != targetWidth || scratchFrameBmp.Height != targetHeight)
         {
             scratchFrameBmp?.Dispose();
+            scratchFrameBmp = null;
             scratchFrameBmp = new Bitmap(targetWidth, targetHeight, PixelFormat.Format32bppArgb);
         }
 
+        bool needScreenBitBlt = !printed;
         if (printed)
         {
             using var g = Graphics.FromImage(scratchFrameBmp);
@@ -608,27 +614,55 @@ public static class WindowCapture
                 new Rectangle(0, 0, targetWidth, targetHeight),
                 new Rectangle(geom.ClientOffsetX + crop.X, geom.ClientOffsetY + crop.Y, crop.Width, crop.Height),
                 GraphicsUnit.Pixel);
+
+            if (IsNearlyAllBlack(scratchFrameBmp) && GetForegroundWindow() == target.Handle)
+                needScreenBitBlt = true;
         }
-        else if (GetForegroundWindow() == target.Handle)
+
+        if (needScreenBitBlt)
         {
-            using var g = Graphics.FromImage(scratchFrameBmp);
-            IntPtr dstHdc = g.GetHdc();
-            IntPtr srcHdc = GetDC(IntPtr.Zero);
-            try
+            if (GetForegroundWindow() != target.Handle)
+                return printed;
+
+            if (crop.Width == targetWidth && crop.Height == targetHeight)
             {
-                if (!BitBlt(dstHdc, 0, 0, targetWidth, targetHeight, srcHdc, geom.ScreenX + crop.X, geom.ScreenY + crop.Y, SRCCOPY | CAPTUREBLT))
-                    return false;
+                using var g = Graphics.FromImage(scratchFrameBmp);
+                IntPtr dstHdc = g.GetHdc();
+                IntPtr srcHdc = GetDC(IntPtr.Zero);
+                try
+                {
+                    if (!BitBlt(dstHdc, 0, 0, targetWidth, targetHeight, srcHdc, geom.ScreenX + crop.X, geom.ScreenY + crop.Y, SRCCOPY | CAPTUREBLT))
+                        return printed;
+                }
+                finally
+                {
+                    ReleaseDC(IntPtr.Zero, srcHdc);
+                    g.ReleaseHdc(dstHdc);
+                }
             }
-            finally
+            else
             {
-                ReleaseDC(IntPtr.Zero, srcHdc);
-                g.ReleaseHdc(dstHdc);
+                using var cropBmp = new Bitmap(crop.Width, crop.Height, PixelFormat.Format32bppArgb);
+                using (var gCrop = Graphics.FromImage(cropBmp))
+                {
+                    IntPtr dstHdc = gCrop.GetHdc();
+                    IntPtr srcHdc = GetDC(IntPtr.Zero);
+                    try
+                    {
+                        if (!BitBlt(dstHdc, 0, 0, crop.Width, crop.Height, srcHdc, geom.ScreenX + crop.X, geom.ScreenY + crop.Y, SRCCOPY | CAPTUREBLT))
+                            return printed;
+                    }
+                    finally
+                    {
+                        ReleaseDC(IntPtr.Zero, srcHdc);
+                        gCrop.ReleaseHdc(dstHdc);
+                    }
+                }
+                using var gOut = Graphics.FromImage(scratchFrameBmp);
+                gOut.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+                gOut.DrawImage(cropBmp, new Rectangle(0, 0, targetWidth, targetHeight), new Rectangle(0, 0, crop.Width, crop.Height), GraphicsUnit.Pixel);
             }
             usedScreenFallback = true;
-        }
-        else
-        {
-            return false;
         }
 
         CopyBitmapToBgraBytes(scratchFrameBmp, destinationBgra);

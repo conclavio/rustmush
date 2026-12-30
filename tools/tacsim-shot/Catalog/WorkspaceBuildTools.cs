@@ -34,13 +34,24 @@ public sealed record WorkspaceBuildPlan(
 /// </summary>
 public static class WorkspaceBuildTools
 {
+    // Actual directory names extracted under unity/Assets/ by AssetPackImporter.cs
     private static readonly string[] ExpectedAssetPackMarkers =
     [
         "Ida Faber",
-        "DOTTEAM",
+        "IdaFaber",
         "Heavy Station Kit",
-        "Vattalus Assets",
-        "MSGDI"
+        "VattalusAssets",
+        "Freighters",
+        "Shipyards",
+        "MiningOperation",
+        "SF_Icons"
+    ];
+
+    // Core packs required for non-graybox standalone builds (mirrors TacSimStandaloneBuilder.cs)
+    private static readonly string[] RequiredAssetPackMarkers =
+    [
+        "Ida Faber",
+        "Heavy Station Kit"
     ];
 
     public static string? ResolveAssetVaultPath(string? configuredPath = null)
@@ -107,7 +118,7 @@ public static class WorkspaceBuildTools
                 detectedPacks.Add(marker);
         }
 
-        return detectedPacks.Count > 0;
+        return RequiredAssetPackMarkers.All(req => Directory.Exists(Path.Combine(assetsDir, req)));
     }
 
     public static string GetServerExePath(string repoRoot, bool release = true) =>
@@ -205,8 +216,11 @@ public static class WorkspaceBuildTools
         if (exit != 0)
             throw new InvalidOperationException($"Unity asset import failed (exit {exit}) after {sw.Elapsed.TotalSeconds:0.0}s. See log: {logPath}");
 
-        AreUnityAssetsImported(repoRoot, out var packs);
-        log?.Report($"Asset import complete in {sw.Elapsed.TotalSeconds:0.0}s ({(packs.Count > 0 ? string.Join(", ", packs) : "done")}).");
+        bool imported = AreUnityAssetsImported(repoRoot, out var packs);
+        if (!imported)
+            throw new InvalidOperationException(
+                $"Unity exited 0, but required 3D asset packs ({string.Join(", ", RequiredAssetPackMarkers)}) were not found under unity/Assets/. Check vault path '{assetVaultPath}' and log: {logPath}");
+        log?.Report($"Asset import complete in {sw.Elapsed.TotalSeconds:0.0}s ({string.Join(", ", packs)}).");
     }
 
     public static async Task<string> BuildServerAsync(
@@ -239,14 +253,23 @@ public static class WorkspaceBuildTools
         using Process proc = Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start 'cargo'. Is Rust installed and on PATH?");
 
-        using var reg = ct.Register(() =>
+        Task outTask = PumpLinesAsync(proc.StandardOutput, line => log?.Report($"[cargo] {line}"), ct);
+        Task errTask = PumpLinesAsync(proc.StandardError, line => log?.Report($"[cargo] {line}"), ct);
+        try
+        {
+            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+            await Task.WhenAll(outTask, errTask).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
         {
             try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
-        });
-
-        Task outTask = PumpLinesAsync(proc.StandardOutput, line => log?.Report($"[cargo] {line}"));
-        Task errTask = PumpLinesAsync(proc.StandardError, line => log?.Report($"[cargo] {line}"));
-        await Task.WhenAll(outTask, errTask, proc.WaitForExitAsync(ct));
+            try { proc.WaitForExit(3000); } catch { }
+            throw;
+        }
+        catch (TimeoutException)
+        {
+            // Ignore trailing pipe drain timeout after process already exited
+        }
 
         sw.Stop();
         if (proc.ExitCode != 0)
@@ -382,21 +405,29 @@ public static class WorkspaceBuildTools
         using Process proc = Process.Start(psi)
             ?? throw new InvalidOperationException($"Failed to launch Unity Editor at '{editorExe}'.");
 
-        using var reg = ct.Register(() =>
+        try
+        {
+            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
         {
             try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
-        });
-
-        await proc.WaitForExitAsync(ct);
+            try { proc.WaitForExit(3000); } catch { }
+            throw;
+        }
         return proc.ExitCode;
     }
 
-    private static async Task PumpLinesAsync(StreamReader reader, Action<string> onLine)
+    private static async Task PumpLinesAsync(StreamReader reader, Action<string> onLine, CancellationToken ct)
     {
-        while (await reader.ReadLineAsync() is { } line)
+        try
         {
-            if (!string.IsNullOrWhiteSpace(line))
-                onLine(line);
+            while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+            {
+                if (!string.IsNullOrWhiteSpace(line))
+                    onLine(line);
+            }
         }
+        catch (OperationCanceledException) { }
     }
 }

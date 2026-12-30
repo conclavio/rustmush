@@ -134,7 +134,7 @@ public sealed class WebCatalogRunner : IScreenCatalogRunner
         {
             while (!tailer.SawDone)
             {
-                await tailer.DrainProgressLinesAsync(progress, onScreenCaptured);
+                await tailer.DrainProgressLinesAsync(progress, onScreenCaptured).ConfigureAwait(false);
                 if (tailer.SawDone) break;
 
                 if (ct.IsCancellationRequested && !cancelled)
@@ -148,8 +148,8 @@ public sealed class WebCatalogRunner : IScreenCatalogRunner
 
                 if (proc.HasExited)
                 {
-                    await Task.Delay(200, CancellationToken.None);
-                    await tailer.DrainProgressLinesAsync(progress, onScreenCaptured);
+                    await Task.Delay(200, CancellationToken.None).ConfigureAwait(false);
+                    await tailer.DrainProgressLinesAsync(progress, onScreenCaptured).ConfigureAwait(false);
                     break;
                 }
 
@@ -159,18 +159,37 @@ public sealed class WebCatalogRunner : IScreenCatalogRunner
                     break;
                 }
 
-                await Task.Delay(180, CancellationToken.None);
+                await Task.Delay(180, CancellationToken.None).ConfigureAwait(false);
             }
 
-            await tailer.DrainFallbackIndexAsync(onScreenCaptured);
-            await Task.WhenAll(outTask, errTask);
+            if (!proc.HasExited)
+            {
+                using var exitCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                try { await proc.WaitForExitAsync(exitCts.Token).ConfigureAwait(false); }
+                catch { }
+                if (!proc.HasExited)
+                {
+                    try { proc.Kill(entireProcessTree: true); proc.WaitForExit(3000); } catch { }
+                }
+            }
+
+            await tailer.DrainFallbackIndexAsync(onScreenCaptured).ConfigureAwait(false);
+            try { await Task.WhenAll(outTask, errTask).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false); }
+            catch (TimeoutException) { }
             lock (logLines) File.WriteAllLines(logPath, logLines);
 
             if (!tailer.SawDone && tailer.Captured == 0 && tailer.Failed == 0 && !cancelled)
-                throw new InvalidOperationException($"Web catalog runner exited (code {proc.ExitCode}) before producing screenshots. See log: {logPath}");
+            {
+                int code = proc.HasExited ? proc.ExitCode : -1;
+                throw new InvalidOperationException($"Web catalog runner exited (code {code}) before producing screenshots. See log: {logPath}");
+            }
         }
         finally
         {
+            if (!proc.HasExited)
+            {
+                try { proc.Kill(entireProcessTree: true); proc.WaitForExit(3000); } catch { }
+            }
             TryDelete(cancelPath);
         }
 

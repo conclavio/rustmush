@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -47,27 +48,44 @@ public sealed record WebBridgeCaptureResult(
 public sealed partial class WebBridgeServer : IDisposable
 {
     private const int MaxPayloadBytes = 8 * 1024 * 1024;
+    private static readonly TimeSpan BodyReadTimeout = TimeSpan.FromSeconds(5);
 
     private readonly Func<string> _getSessionName;
     private readonly Func<WebBridgeCapturePayload, CancellationToken, Task<WebBridgeCaptureResult>> _onCapture;
     private readonly HttpListener _listener = new();
     private readonly CancellationTokenSource _cts = new();
+    private readonly SemaphoreSlim _requestGate = new(2, 2);
+    private readonly SemaphoreSlim _captureGate = new(1, 1);
     private Task? _acceptLoop;
+    private volatile string _authToken;
     private bool _disposed;
 
     public int Port { get; }
     public bool IsListening { get; }
     public string? StartupError { get; }
+    public string AuthToken => _authToken;
     public string BaseUrl => $"http://127.0.0.1:{Port}";
     public string BookmarkletPageUrl => $"{BaseUrl}/bookmarklet";
+
+    public static string GenerateToken() =>
+        Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+    public string RotateToken()
+    {
+        string fresh = GenerateToken();
+        _authToken = fresh;
+        return fresh;
+    }
 
     public WebBridgeServer(
         int preferredPort,
         Func<string> getSessionName,
-        Func<WebBridgeCapturePayload, CancellationToken, Task<WebBridgeCaptureResult>> onCapture)
+        Func<WebBridgeCapturePayload, CancellationToken, Task<WebBridgeCaptureResult>> onCapture,
+        string? authToken = null)
     {
         _getSessionName = getSessionName;
         _onCapture = onCapture;
+        _authToken = string.IsNullOrWhiteSpace(authToken) ? GenerateToken() : authToken.Trim();
 
         int basePort = Math.Clamp(preferredPort, 1024, 65500);
         string? lastErr = null;
@@ -135,42 +153,85 @@ public sealed partial class WebBridgeServer : IDisposable
     {
         var req = ctx.Request;
         var resp = ctx.Response;
+        bool closed = false;
+        bool enteredGate = false;
+
+        async Task SendJsonAsync(int statusCode, object payload)
+        {
+            await WriteJsonAsync(resp, statusCode, payload, ct).ConfigureAwait(false);
+            closed = true;
+        }
+
         try
         {
-            AddCorsAndPnaHeaders(req, resp);
+            resp.Headers["Cache-Control"] = "no-store";
+            if (!await _requestGate.WaitAsync(0, ct).ConfigureAwait(false))
+            {
+                await SendJsonAsync(429, new { ok = false, error = "Bridge is busy; try again shortly." }).ConfigureAwait(false);
+                return;
+            }
+            enteredGate = true;
 
             string method = req.HttpMethod.ToUpperInvariant();
             string path = (req.Url?.AbsolutePath ?? "/").TrimEnd('/');
             if (path.Length == 0) path = "/";
 
+            // Install page is local-only: NEVER emit CORS or PNA headers on / or /bookmarklet
+            // so untrusted web origins cannot read the embedded token.
+            if (method == "GET" && (path == "/bookmarklet" || path == "/"))
+            {
+                string? pageOrigin = req.Headers["Origin"];
+                if (!string.IsNullOrWhiteSpace(pageOrigin) && !IsLoopbackOrigin(pageOrigin))
+                {
+                    await SendJsonAsync(403, new { ok = false, error = "Cross-origin access to /bookmarklet is forbidden." }).ConfigureAwait(false);
+                    return;
+                }
+
+                string html = BuildBookmarkletInstallHtml(Port, _getSessionName(), _authToken);
+                byte[] bytes = Encoding.UTF8.GetBytes(html);
+                resp.StatusCode = 200;
+                resp.ContentType = "text/html; charset=utf-8";
+                resp.ContentLength64 = bytes.Length;
+                await resp.OutputStream.WriteAsync(bytes, ct).ConfigureAwait(false);
+                resp.Close();
+                closed = true;
+                return;
+            }
+
+            string? origin = req.Headers["Origin"];
+            bool originAllowed = IsAllowedApiOrigin(origin);
+            if (originAllowed)
+                AddCorsAndPnaHeaders(origin, resp);
+
             if (method == "OPTIONS")
             {
-                resp.StatusCode = 204;
+                resp.StatusCode = originAllowed ? 204 : 403;
                 resp.Close();
+                closed = true;
+                return;
+            }
+
+            if (!originAllowed)
+            {
+                await SendJsonAsync(403, new { ok = false, error = "Origin is not allowed to access the local TacSim Shot bridge." }).ConfigureAwait(false);
+                return;
+            }
+
+            if (!HasValidToken(req.Headers["X-TacSim-Token"]))
+            {
+                await SendJsonAsync(401, new { ok = false, error = "Missing or invalid X-TacSim-Token. Re-copy the bookmarklet from Studio." }).ConfigureAwait(false);
                 return;
             }
 
             if (method == "GET" && path == "/api/status")
             {
-                await WriteJsonAsync(resp, 200, new
+                await SendJsonAsync(200, new
                 {
                     ok = true,
                     port = Port,
                     session = _getSessionName(),
                     bridge = "tacsim-shot"
-                });
-                return;
-            }
-
-            if (method == "GET" && (path == "/bookmarklet" || path == "/"))
-            {
-                string html = BuildBookmarkletInstallHtml(Port, _getSessionName());
-                byte[] bytes = Encoding.UTF8.GetBytes(html);
-                resp.StatusCode = 200;
-                resp.ContentType = "text/html; charset=utf-8";
-                resp.ContentLength64 = bytes.Length;
-                await resp.OutputStream.WriteAsync(bytes, ct);
-                resp.Close();
+                }).ConfigureAwait(false);
                 return;
             }
 
@@ -178,84 +239,153 @@ public sealed partial class WebBridgeServer : IDisposable
             {
                 if (req.ContentLength64 > MaxPayloadBytes)
                 {
-                    await WriteJsonAsync(resp, 413, new { ok = false, error = "Capture payload exceeds 8 MB limit." });
+                    await SendJsonAsync(413, new { ok = false, error = "Capture payload exceeds 8 MB limit." }).ConfigureAwait(false);
                     return;
                 }
 
-                string body;
-                using (var ms = new MemoryStream())
+                if (!await _captureGate.WaitAsync(0, ct).ConfigureAwait(false))
                 {
-                    byte[] buf = new byte[16384];
-                    int read;
-                    int total = 0;
-                    while ((read = await req.InputStream.ReadAsync(buf, ct)) > 0)
-                    {
-                        total += read;
-                        if (total > MaxPayloadBytes)
-                        {
-                            await WriteJsonAsync(resp, 413, new { ok = false, error = "Capture payload exceeds 8 MB limit." });
-                            return;
-                        }
-                        ms.Write(buf, 0, read);
-                    }
-                    body = Encoding.UTF8.GetString(ms.ToArray());
+                    await SendJsonAsync(429, new { ok = false, error = "A web capture is already in progress." }).ConfigureAwait(false);
+                    return;
                 }
 
-                WebBridgeCapturePayload payload;
                 try
                 {
-                    payload = string.IsNullOrWhiteSpace(body)
-                        ? new WebBridgeCapturePayload()
-                        : JsonSerializer.Deserialize<WebBridgeCapturePayload>(body, TacSimJsonOptions.Pretty)
-                          ?? new WebBridgeCapturePayload();
-                }
-                catch (Exception ex)
-                {
-                    await WriteJsonAsync(resp, 400, new { ok = false, error = $"Invalid JSON payload: {ex.Message}" });
+                    WebBridgeCapturePayload payload;
+                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    readCts.CancelAfter(BodyReadTimeout);
+
+                    using (var ms = new MemoryStream())
+                    {
+                        byte[] buf = new byte[16384];
+                        int read;
+                        int total = 0;
+                        try
+                        {
+                            while ((read = await req.InputStream.ReadAsync(buf, readCts.Token).ConfigureAwait(false)) > 0)
+                            {
+                                total += read;
+                                if (total > MaxPayloadBytes)
+                                {
+                                    await SendJsonAsync(413, new { ok = false, error = "Capture payload exceeds 8 MB limit." }).ConfigureAwait(false);
+                                    return;
+                                }
+                                ms.Write(buf, 0, read);
+                            }
+                        }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                        {
+                            await SendJsonAsync(408, new { ok = false, error = "Timed out reading capture payload." }).ConfigureAwait(false);
+                            return;
+                        }
+
+                        if (total == 0)
+                        {
+                            payload = new WebBridgeCapturePayload();
+                        }
+                        else
+                        {
+                            ms.Position = 0;
+                            try
+                            {
+                                payload = await JsonSerializer.DeserializeAsync<WebBridgeCapturePayload>(ms, TacSimJsonOptions.Pretty, readCts.Token).ConfigureAwait(false)
+                                          ?? new WebBridgeCapturePayload();
+                            }
+                            catch (Exception ex)
+                            {
+                                await SendJsonAsync(400, new { ok = false, error = $"Invalid JSON payload: {ex.Message}" }).ConfigureAwait(false);
+                                return;
+                            }
+                        }
+                    }
+
+                    var result = await _onCapture(payload, ct).ConfigureAwait(false);
+                    await SendJsonAsync(result.Ok ? 200 : 500, new
+                    {
+                        ok = result.Ok,
+                        sequence = result.Sequence,
+                        fileName = result.FileName,
+                        title = result.Title,
+                        error = result.Error
+                    }).ConfigureAwait(false);
                     return;
                 }
-
-                var result = await _onCapture(payload, ct);
-                await WriteJsonAsync(resp, result.Ok ? 200 : 500, new
+                finally
                 {
-                    ok = result.Ok,
-                    sequence = result.Sequence,
-                    fileName = result.FileName,
-                    title = result.Title,
-                    error = result.Error
-                });
-                return;
+                    _captureGate.Release();
+                }
             }
 
-            await WriteJsonAsync(resp, 404, new { ok = false, error = $"Unknown route: {method} {path}" });
+            await SendJsonAsync(404, new { ok = false, error = $"Unknown route: {method} {path}" }).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            try
+            if (!closed)
             {
-                await WriteJsonAsync(resp, 500, new { ok = false, error = ex.Message });
+                try { await SendJsonAsync(500, new { ok = false, error = ex.Message }).ConfigureAwait(false); }
+                catch { }
             }
-            catch { }
+        }
+        finally
+        {
+            if (!closed)
+            {
+                try { resp.Abort(); } catch { }
+            }
+            if (enteredGate)
+            {
+                try { _requestGate.Release(); } catch { }
+            }
         }
     }
 
-    private static void AddCorsAndPnaHeaders(HttpListenerRequest req, HttpListenerResponse resp)
+    private bool HasValidToken(string? presented)
     {
-        string? origin = req.Headers["Origin"];
-        resp.Headers["Access-Control-Allow-Origin"] = string.IsNullOrWhiteSpace(origin) ? "*" : origin;
+        if (string.IsNullOrWhiteSpace(presented)) return false;
+        byte[] a = Encoding.UTF8.GetBytes(presented.Trim());
+        byte[] b = Encoding.UTF8.GetBytes(_authToken);
+        return a.Length == b.Length && CryptographicOperations.FixedTimeEquals(a, b);
+    }
+
+    internal static bool IsLoopbackOrigin(string? origin)
+    {
+        if (string.IsNullOrWhiteSpace(origin)) return true;
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+        return (uri.Scheme is "http" or "https") && uri.IsLoopback;
+    }
+
+    internal static bool IsAllowedApiOrigin(string? origin)
+    {
+        if (string.IsNullOrWhiteSpace(origin)) return true;
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme is not ("http" or "https")) return false;
+        if (uri.IsLoopback) return true;
+        string host = uri.Host;
+        return uri.Scheme == "https" &&
+               (host.Equals("conclav.io", StringComparison.OrdinalIgnoreCase) ||
+                host.EndsWith(".conclav.io", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void AddCorsAndPnaHeaders(string? origin, HttpListenerResponse resp)
+    {
+        if (!string.IsNullOrWhiteSpace(origin))
+        {
+            resp.Headers["Access-Control-Allow-Origin"] = origin;
+            resp.Headers["Vary"] = "Origin";
+            resp.Headers["Access-Control-Allow-Private-Network"] = "true";
+        }
         resp.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
-        resp.Headers["Access-Control-Allow-Headers"] = "Content-Type";
-        resp.Headers["Access-Control-Allow-Private-Network"] = "true";
+        resp.Headers["Access-Control-Allow-Headers"] = "Content-Type, X-TacSim-Token";
         resp.Headers["Cache-Control"] = "no-store";
     }
 
-    private static async Task WriteJsonAsync(HttpListenerResponse resp, int statusCode, object payload)
+    private static async Task WriteJsonAsync(HttpListenerResponse resp, int statusCode, object payload, CancellationToken ct)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload, TacSimJsonOptions.Compact));
         resp.StatusCode = statusCode;
         resp.ContentType = "application/json; charset=utf-8";
         resp.ContentLength64 = bytes.Length;
-        await resp.OutputStream.WriteAsync(bytes);
+        await resp.OutputStream.WriteAsync(bytes, ct).ConfigureAwait(false);
         resp.Close();
     }
 
@@ -264,8 +394,13 @@ public sealed partial class WebBridgeServer : IDisposable
     /// Deliberately avoids literal <c>#</c> characters so dragging the link onto the Edge
     /// Favorites Bar never truncates the bookmarklet at a URL fragment delimiter.
     /// </summary>
-    public static string BuildBookmarkletUri(int port)
+    public static string BuildBookmarkletUri(int port, string? authToken = null)
     {
+        string safeToken = (authToken ?? string.Empty).Replace("\\", string.Empty).Replace("'", string.Empty).Replace("#", string.Empty);
+        string tokenHeader = string.IsNullOrEmpty(safeToken)
+            ? string.Empty
+            : $",'X-TacSim-Token':'{safeToken}'";
+
         string js =
             "(()=>{" +
             "const t=(m,err)=>{let e=document.getElementById('tacsim-shot-toast');" +
@@ -287,7 +422,7 @@ public sealed partial class WebBridgeServer : IDisposable
             "openDialogs:q('[role=dialog],dialog[open]')," +
             "visiblePanels:q('[data-panel],[data-feed]')," +
             "textExcerpt:(document.body?.innerText||'').trim().slice(0,1200)}};" +
-            $"fetch('http://127.0.0.1:{port}/api/web-capture',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(p)}})" +
+            $"fetch('http://127.0.0.1:{port}/api/web-capture',{{method:'POST',headers:{{'Content-Type':'application/json'{tokenHeader}}},body:JSON.stringify(p)}})" +
             ".then(r=>r.json()).then(d=>{if(d&&d.ok){t('TacSim Shot saved '+d.fileName,false);}else{t('TacSim Shot error: '+(d&&d.error||'unknown'),true);}})" +
             ".catch(e=>t('TacSim Shot Studio not reachable on 127.0.0.1:" + port + " ('+e.message+')',true));" +
             "})();";
@@ -295,10 +430,11 @@ public sealed partial class WebBridgeServer : IDisposable
         return "javascript:" + js;
     }
 
-    public static string BuildBookmarkletInstallHtml(int port, string sessionName)
+    public static string BuildBookmarkletInstallHtml(int port, string sessionName, string? authToken = null)
     {
-        string bookmarkletHref = WebUtility.HtmlEncode(BuildBookmarkletUri(port));
+        string bookmarkletHref = WebUtility.HtmlEncode(BuildBookmarkletUri(port, authToken));
         string safeSession = WebUtility.HtmlEncode(sessionName);
+        string safeJsToken = JsonSerializer.Serialize(authToken ?? string.Empty);
 
         return $$"""
 <!DOCTYPE html>
@@ -356,9 +492,13 @@ public sealed partial class WebBridgeServer : IDisposable
     }
     async function testBridge() {
       try {
-        const r = await fetch('http://127.0.0.1:{{port}}/api/status');
+        const r = await fetch('http://127.0.0.1:{{port}}/api/status', {
+          headers: { 'X-TacSim-Token': {{safeJsToken}} }
+        });
         const d = await r.json();
-        document.getElementById('pingOut').textContent = 'Connected: session "' + d.session + '" on port ' + d.port;
+        document.getElementById('pingOut').textContent = d.ok
+          ? ('Connected: session "' + d.session + '" on port ' + d.port)
+          : ('Failed: ' + (d.error || r.status));
       } catch (e) {
         document.getElementById('pingOut').textContent = 'Failed: ' + e.message;
       }
@@ -431,6 +571,8 @@ public sealed partial class WebBridgeServer : IDisposable
             StageLabel = "Web Client (Microsoft Edge)",
             NetBadgeText = TryExtractHost(url)
         };
+        hud.Modals ??= new();
+        hud.RecentChatLog ??= new();
 
         if (panels == null)
         {
@@ -458,25 +600,33 @@ public sealed partial class WebBridgeServer : IDisposable
                 }
             };
         }
-        else if (!string.IsNullOrWhiteSpace(url))
+        else
         {
-            panels.PanelFeeds["web.page"] = new JsonObject
+            panels.AdvertisedPanels ??= new();
+            panels.PanelFeeds ??= new();
+            panels.PortFeeds ??= new();
+            panels.PortFeedAnswers ??= new();
+            if (!string.IsNullOrWhiteSpace(url))
             {
-                ["pageTitle"] = pageTitle,
-                ["url"] = url
-            };
+                panels.PanelFeeds["web.page"] = new JsonObject
+                {
+                    ["pageTitle"] = pageTitle,
+                    ["url"] = url
+                };
+            }
         }
 
         var openModals = new List<string>();
         var activeTabs = new Dictionary<string, string>();
-        foreach (var modal in hud.Modals.Where(m => m.IsOpen))
+        foreach (var modal in hud.Modals.Where(m => m != null && m.IsOpen))
         {
+            if (string.IsNullOrWhiteSpace(modal.Id)) continue;
             openModals.Add(modal.Id);
             if (!string.IsNullOrWhiteSpace(modal.ActiveTab))
                 activeTabs[modal.Id] = modal.ActiveTab!;
         }
-        if (openModals.Count == 0 && payload?.DomSummary?.OpenDialogs.Count > 0)
-            openModals.AddRange(payload.DomSummary.OpenDialogs.Take(4));
+        if (openModals.Count == 0 && payload?.DomSummary?.OpenDialogs is { Count: > 0 } domDialogs)
+            openModals.AddRange(domDialogs.Where(s => !string.IsNullOrWhiteSpace(s)).Take(4));
 
         string location = !string.IsNullOrWhiteSpace(hud.LocationText) ? hud.LocationText! : pageTitle;
         string slugBase = Slugify(openModals.Count > 0 ? $"{location}_{openModals[0]}" : location);
@@ -608,6 +758,8 @@ public sealed partial class WebBridgeServer : IDisposable
         try { if (_listener.IsListening) _listener.Stop(); } catch { }
         try { _listener.Close(); } catch { }
         try { _acceptLoop?.Wait(TimeSpan.FromSeconds(2)); } catch { }
+        _requestGate.Dispose();
+        _captureGate.Dispose();
         _cts.Dispose();
     }
 

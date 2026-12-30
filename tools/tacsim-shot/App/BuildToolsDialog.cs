@@ -39,6 +39,7 @@ public sealed class BuildToolsDialog : Form
 
     private CancellationTokenSource? _cts;
     private bool _running;
+    private bool _closePending;
 
     public string? SelectedRepoRoot =>
         string.IsNullOrWhiteSpace(_txtRepoRoot.Text) ? null : _txtRepoRoot.Text.Trim();
@@ -273,9 +274,21 @@ public sealed class BuildToolsDialog : Form
     {
         if (_running)
         {
-            var res = MessageBox.Show(this, "A build or asset import is running. Cancel it and close?", "Cancel Operation", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            if (res != DialogResult.Yes) { e.Cancel = true; return; }
-            _cts?.Cancel();
+            if (_closePending)
+            {
+                e.Cancel = true;
+                return;
+            }
+            var res = MessageBox.Show(this, "A build or asset import is running. Cancel it and close once it stops?", "Cancel Operation", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            e.Cancel = true;
+            if (res == DialogResult.Yes)
+            {
+                _closePending = true;
+                _btnClose.Enabled = false;
+                _btnCancelRun.Enabled = false;
+                _cts?.Cancel();
+            }
+            return;
         }
         base.OnFormClosing(e);
     }
@@ -375,20 +388,29 @@ public sealed class BuildToolsDialog : Form
         {
             var log = new Progress<string>(m => SafeUi(() => AppendLog(m)));
             await WorkspaceBuildTools.ImportUnityAssetsAsync(repo, vault, log, _cts.Token);
-            _lblStatus.ForeColor = DarkTheme.Success;
-            _lblStatus.Text = "Unity 3D assets imported! Rebuild Unity Game Client / Catalog Player to bake them in.";
+            if (!IsDisposed)
+            {
+                _lblStatus.ForeColor = DarkTheme.Success;
+                _lblStatus.Text = "Unity 3D assets imported! Rebuild Unity Game Client / Catalog Player to bake them in.";
+            }
         }
         catch (OperationCanceledException)
         {
-            _lblStatus.ForeColor = DarkTheme.Warning;
-            _lblStatus.Text = "Unity asset import cancelled.";
-            AppendLog("Cancelled.");
+            if (!IsDisposed)
+            {
+                _lblStatus.ForeColor = DarkTheme.Warning;
+                _lblStatus.Text = "Unity asset import cancelled.";
+                AppendLog("Cancelled.");
+            }
         }
         catch (Exception ex)
         {
-            _lblStatus.ForeColor = DarkTheme.Danger;
-            _lblStatus.Text = $"Asset import failed: {ex.Message}";
-            AppendLog($"ERROR: {ex.Message}");
+            if (!IsDisposed)
+            {
+                _lblStatus.ForeColor = DarkTheme.Danger;
+                _lblStatus.Text = $"Asset import failed: {ex.Message}";
+                AppendLog($"ERROR: {ex.Message}");
+            }
         }
         finally
         {
@@ -398,6 +420,7 @@ public sealed class BuildToolsDialog : Form
             {
                 SetRunningUi(false);
                 RefreshStatus();
+                if (_closePending) Close();
             }
         }
     }
@@ -428,20 +451,29 @@ public sealed class BuildToolsDialog : Form
 
             var log = new Progress<string>(m => SafeUi(() => AppendLog(m)));
             await WorkspaceBuildTools.RunBuildPlanAsync(plan, log, _cts.Token);
-            _lblStatus.ForeColor = DarkTheme.Success;
-            _lblStatus.Text = "Selected server & Unity builds succeeded!";
+            if (!IsDisposed)
+            {
+                _lblStatus.ForeColor = DarkTheme.Success;
+                _lblStatus.Text = "Selected server & Unity builds succeeded!";
+            }
         }
         catch (OperationCanceledException)
         {
-            _lblStatus.ForeColor = DarkTheme.Warning;
-            _lblStatus.Text = "Build cancelled.";
-            AppendLog("Cancelled.");
+            if (!IsDisposed)
+            {
+                _lblStatus.ForeColor = DarkTheme.Warning;
+                _lblStatus.Text = "Build cancelled.";
+                AppendLog("Cancelled.");
+            }
         }
         catch (Exception ex)
         {
-            _lblStatus.ForeColor = DarkTheme.Danger;
-            _lblStatus.Text = $"Build failed: {ex.Message}";
-            AppendLog($"ERROR: {ex.Message}");
+            if (!IsDisposed)
+            {
+                _lblStatus.ForeColor = DarkTheme.Danger;
+                _lblStatus.Text = $"Build failed: {ex.Message}";
+                AppendLog($"ERROR: {ex.Message}");
+            }
         }
         finally
         {
@@ -451,6 +483,7 @@ public sealed class BuildToolsDialog : Form
             {
                 SetRunningUi(false);
                 RefreshStatus();
+                if (_closePending) Close();
             }
         }
     }
@@ -466,9 +499,13 @@ public sealed class BuildToolsDialog : Form
 
     private void SafeUi(Action action)
     {
-        if (IsDisposed) return;
-        if (InvokeRequired) BeginInvoke(action);
-        else action();
+        if (IsDisposed || Disposing || !IsHandleCreated) return;
+        try
+        {
+            if (InvokeRequired) BeginInvoke(action);
+            else action();
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException) { }
     }
 
     private void AppendLog(string line)

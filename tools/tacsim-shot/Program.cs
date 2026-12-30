@@ -463,7 +463,7 @@ internal static class Program
                 BuildUnityClient: buildAll,
                 BuildCatalogPlayer: buildAll,
                 CustomCatalogPlayerPath: settings.CatalogPlayerPath,
-                AllowGraybox: !WorkspaceBuildTools.AreUnityAssetsImported(repoRoot, out _));
+                AllowGraybox: !importAssets && !WorkspaceBuildTools.AreUnityAssetsImported(repoRoot, out _));
 
             WorkspaceBuildTools.RunBuildPlanAsync(plan, log, cts.Token).GetAwaiter().GetResult();
             return 0;

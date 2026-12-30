@@ -145,10 +145,17 @@ public sealed class MainStudioForm : Form
             ? _sessionManager.OpenSession(initialSessionArg)
             : _sessionManager.OpenInitialSession(initialFolder);
 
+        if (string.IsNullOrWhiteSpace(_saved.WebBridgeToken))
+        {
+            _saved.WebBridgeToken = WebBridgeServer.GenerateToken();
+            _settings.WebBridgeToken = _saved.WebBridgeToken;
+            SaveSettings();
+        }
         _webBridge = new WebBridgeServer(
             _settings.WebBridgePort,
             () => _store.Manifest.SessionName,
-            HandleWebBridgeCaptureAsync);
+            HandleWebBridgeCaptureAsync,
+            _settings.WebBridgeToken);
 
         Text = "TacSim Shot Studio — UI Design Screenshot & Video Collector";
         BackColor = DarkTheme.Bg;
@@ -697,7 +704,7 @@ public sealed class MainStudioForm : Form
         }
         if (_activeRecorder != null && !_stoppingVideo)
         {
-            try { _activeRecorder.StopAndSaveAsync().GetAwaiter().GetResult(); }
+            try { Task.Run(() => _activeRecorder.StopAndSaveAsync()).GetAwaiter().GetResult(); }
             catch { _activeRecorder.CancelAndDiscard(); }
             _activeRecorder.Dispose();
             _activeRecorder = null;
@@ -908,69 +915,90 @@ public sealed class MainStudioForm : Form
 
     private void OpenWebBookmarkletDialog()
     {
-        using var dlg = new WebBookmarkletDialog(_webBridge, () => TriggerCaptureForSource(ManualCaptureSource.Edge));
+        using var dlg = new WebBookmarkletDialog(
+            _webBridge,
+            () => TriggerCaptureForSource(ManualCaptureSource.Edge),
+            freshToken =>
+            {
+                _settings.WebBridgeToken = _saved.WebBridgeToken = freshToken;
+                SaveSettings();
+            });
         dlg.ShowDialog(this);
     }
 
-    private Task<WebBridgeCaptureResult> HandleWebBridgeCaptureAsync(WebBridgeCapturePayload payload, CancellationToken ct)
+    private async Task<WebBridgeCaptureResult> HandleWebBridgeCaptureAsync(WebBridgeCapturePayload payload, CancellationToken ct)
     {
         var tcs = new TaskCompletionSource<WebBridgeCaptureResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        if (IsDisposed)
+        if (IsDisposed || Disposing || !IsHandleCreated)
+            return new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, "Studio window is not ready.");
+
+        using var reg = ct.Register(() => tcs.TrySetCanceled(ct));
+
+        try
         {
-            tcs.TrySetResult(new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, "Studio window is closing."));
-            return tcs.Task;
+            BeginInvoke(async () =>
+            {
+                if (IsDisposed || Disposing)
+                {
+                    tcs.TrySetResult(new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, "Studio window is closing."));
+                    return;
+                }
+                var store = _store;
+                try
+                {
+                    _toast.HideImmediately();
+                    var shot = await WebBridgeServer.CaptureEdgeToStoreAsync(store, payload, _activeRegion, _settings.EnableOcr);
+                    var m = shot.Meta;
+
+                    bool copied = false;
+                    string? clipWarning = null;
+                    if (_settings.AutoCopyToClipboard)
+                    {
+                        copied = ClipboardHelper.TryCopyImageFile(shot.FilePath, out string? clipErr);
+                        if (!copied) clipWarning = $"Clipboard copy failed: {clipErr}";
+                    }
+
+                    if (_settings.PlaySound) SystemSounds.Asterisk.Play();
+                    string stateInfo = m.Diagnostics.MemoryAttached
+                        ? $"Svelte: {m.PanelFeedKeys.Count} panels"
+                        : "DOM summary";
+                    string clipInfo = copied ? " · Copied" : string.Empty;
+
+                    if (_settings.ShowToast && !IsDisposed)
+                    {
+                        _toast.ShowToast(
+                            $"#{m.Sequence:D3} {m.InferredTitle}",
+                            $"{m.FileName} · {stateInfo}{clipInfo} · {shot.TotalMs} ms");
+                    }
+
+                    if (!IsDisposed)
+                    {
+                        RefreshSessionDropdown();
+                        if (store == _store)
+                            RebuildFilmstrip(preserveSelection: !_settings.FollowLatestShot, selectSequence: _settings.FollowLatestShot ? m.Sequence : null);
+
+                        SetStatus(
+                            $"Edge Bookmarklet #{m.Sequence:D3} {m.FileName} ({m.Window.Width}×{m.Window.Height}, {stateInfo}{clipInfo}, {shot.TotalMs} ms) {clipWarning}".TrimEnd(),
+                            isError: clipWarning != null);
+                    }
+
+                    tcs.TrySetResult(new WebBridgeCaptureResult(true, m.Sequence, m.FileName, m.InferredTitle));
+                }
+                catch (Exception ex)
+                {
+                    if (_settings.PlaySound) SystemSounds.Hand.Play();
+                    if (!IsDisposed) SetStatus($"Edge bookmarklet capture failed: {ex.Message}", isError: true);
+                    tcs.TrySetResult(new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, ex.Message));
+                }
+            });
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+        {
+            return new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, "Studio window is closing.");
         }
 
-        BeginInvoke(async () =>
-        {
-            var store = _store;
-            try
-            {
-                _toast.HideImmediately();
-                var shot = await WebBridgeServer.CaptureEdgeToStoreAsync(store, payload, _activeRegion, _settings.EnableOcr);
-                var m = shot.Meta;
-
-                bool copied = false;
-                string? clipWarning = null;
-                if (_settings.AutoCopyToClipboard)
-                {
-                    copied = ClipboardHelper.TryCopyImageFile(shot.FilePath, out string? clipErr);
-                    if (!copied) clipWarning = $"Clipboard copy failed: {clipErr}";
-                }
-
-                if (_settings.PlaySound) SystemSounds.Asterisk.Play();
-                string stateInfo = m.Diagnostics.MemoryAttached
-                    ? $"Svelte: {m.PanelFeedKeys.Count} panels"
-                    : "DOM summary";
-                string clipInfo = copied ? " · Copied" : string.Empty;
-
-                if (_settings.ShowToast)
-                {
-                    _toast.ShowToast(
-                        $"#{m.Sequence:D3} {m.InferredTitle}",
-                        $"{m.FileName} · {stateInfo}{clipInfo} · {shot.TotalMs} ms");
-                }
-
-                RefreshSessionDropdown();
-                if (store == _store)
-                    RebuildFilmstrip(preserveSelection: !_settings.FollowLatestShot, selectSequence: _settings.FollowLatestShot ? m.Sequence : null);
-
-                SetStatus(
-                    $"Edge Bookmarklet #{m.Sequence:D3} {m.FileName} ({m.Window.Width}×{m.Window.Height}, {stateInfo}{clipInfo}, {shot.TotalMs} ms) {clipWarning}".TrimEnd(),
-                    isError: clipWarning != null);
-
-                tcs.TrySetResult(new WebBridgeCaptureResult(true, m.Sequence, m.FileName, m.InferredTitle));
-            }
-            catch (Exception ex)
-            {
-                if (_settings.PlaySound) SystemSounds.Hand.Play();
-                SetStatus($"Edge bookmarklet capture failed: {ex.Message}", isError: true);
-                tcs.TrySetResult(new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, ex.Message));
-            }
-        });
-
-        return tcs.Task;
+        return await tcs.Task.ConfigureAwait(false);
     }
 
     private void OpenCatalogCaptureDialog()
@@ -1024,8 +1052,7 @@ public sealed class MainStudioForm : Form
             _settings.RepoRootPath = _saved.RepoRootPath = dlg.SelectedRepoRoot;
             settingsChanged = true;
         }
-        if (!string.IsNullOrWhiteSpace(dlg.SelectedCatalogPlayerPath) &&
-            !string.Equals(dlg.SelectedCatalogPlayerPath, _saved.CatalogPlayerPath, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(dlg.SelectedCatalogPlayerPath, _saved.CatalogPlayerPath, StringComparison.OrdinalIgnoreCase))
         {
             _settings.CatalogPlayerPath = _saved.CatalogPlayerPath = dlg.SelectedCatalogPlayerPath;
             settingsChanged = true;
@@ -2001,11 +2028,16 @@ public sealed class MainStudioForm : Form
     private void EvictThumbnail(SessionShotEntry shot)
     {
         string prefix1 = Path.Combine(_store.OutputDirectory, shot.FileName) + "|";
-        string? poster = ResolvePosterPath(shot);
-        string? prefix2 = poster != null ? poster + "|" : null;
+        string? prefix2 = !string.IsNullOrEmpty(shot.PosterFileName)
+            ? Path.Combine(_store.OutputDirectory, shot.PosterFileName.Replace('/', Path.DirectorySeparatorChar)) + "|"
+            : null;
+        string? prefix3 = shot.IsVideo
+            ? Path.Combine(_store.PostersDirectory, $"{Path.GetFileNameWithoutExtension(shot.FileName)}.png") + "|"
+            : null;
         foreach (string k in _thumbCache.Keys.Where(k =>
             k.StartsWith(prefix1, StringComparison.OrdinalIgnoreCase) ||
-            (prefix2 != null && k.StartsWith(prefix2, StringComparison.OrdinalIgnoreCase))).ToList())
+            (prefix2 != null && k.StartsWith(prefix2, StringComparison.OrdinalIgnoreCase)) ||
+            (prefix3 != null && k.StartsWith(prefix3, StringComparison.OrdinalIgnoreCase))).ToList())
         {
             _thumbCache[k].Dispose();
             _thumbCache.Remove(k);

@@ -184,8 +184,8 @@ public sealed class PanelsChunk
 
     /// <summary>The feeds with data in this capture: each panel feed, and `feed/section` of the port feeds.</summary>
     public List<string> FeedKeys() =>
-        PanelFeeds.Keys
-            .Concat(PortFeeds.Where(p => p.Data != null).Select(p => p.Key))
+        (PanelFeeds?.Keys ?? Enumerable.Empty<string>())
+            .Concat((PortFeeds ?? Enumerable.Empty<PortFeedSnapshot>()).Where(p => p?.Data != null).Select(p => p.Key))
             .Distinct()
             .OrderBy(k => k, StringComparer.Ordinal)
             .ToList();
@@ -308,6 +308,9 @@ public sealed class CaptureRegion
 
     public PixelRect ResolveForClient(int clientWidth, int clientHeight, bool evenAlign = false)
     {
+        clientWidth = Math.Max(1, clientWidth);
+        clientHeight = Math.Max(1, clientHeight);
+
         int x, y, w, h;
         if (SourceClientWidth == clientWidth && SourceClientHeight == clientHeight && ClientPixels.Width > 0 && ClientPixels.Height > 0)
         {
@@ -326,13 +329,15 @@ public sealed class CaptureRegion
 
         x = Math.Clamp(x, 0, Math.Max(0, clientWidth - 2));
         y = Math.Clamp(y, 0, Math.Max(0, clientHeight - 2));
-        w = Math.Clamp(w, 2, clientWidth - x);
-        h = Math.Clamp(h, 2, clientHeight - y);
+        int maxW = Math.Max(1, clientWidth - x);
+        int maxH = Math.Max(1, clientHeight - y);
+        w = Math.Clamp(w, Math.Min(2, maxW), maxW);
+        h = Math.Clamp(h, Math.Min(2, maxH), maxH);
 
         if (evenAlign)
         {
-            w = Math.Max(2, w & ~1);
-            h = Math.Max(2, h & ~1);
+            if (clientWidth >= 2) w = Math.Max(2, w & ~1);
+            if (clientHeight >= 2) h = Math.Max(2, h & ~1);
             if (x + w > clientWidth) x = Math.Max(0, clientWidth - w);
             if (y + h > clientHeight) y = Math.Max(0, clientHeight - h);
         }

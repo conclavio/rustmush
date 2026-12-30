@@ -107,7 +107,11 @@ internal sealed unsafe class WgcWindowCaptureSession : IDisposable
     private void OnItemClosed(GraphicsCaptureItem sender, object args)
     {
         _closed = true;
-        _frameReady.Set();
+        lock (_frameLock)
+        {
+            if (_disposed) return;
+            _frameReady.Set();
+        }
     }
 
     private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
@@ -300,7 +304,7 @@ internal sealed unsafe class WgcWindowCaptureSession : IDisposable
 
         int cw = cr.Right - cr.Left;
         int ch = cr.Bottom - cr.Top;
-        if (cw <= 0 || ch <= 0)
+        if (cw < 2 || ch < 2)
             return false;
 
         // Borderless fullscreen or frameless window: texture already matches client area 1:1
@@ -322,11 +326,16 @@ internal sealed unsafe class WgcWindowCaptureSession : IDisposable
                 return false;
         }
 
-        offsetX = Math.Clamp(clientOrigin.X - frameRect.Left, 0, Math.Max(0, texW - 1));
-        offsetY = Math.Clamp(clientOrigin.Y - frameRect.Top, 0, Math.Max(0, texH - 1));
+        int rawOffX = clientOrigin.X - frameRect.Left;
+        int rawOffY = clientOrigin.Y - frameRect.Top;
+        if (rawOffX >= texW || rawOffY >= texH)
+            return false;
+
+        offsetX = Math.Clamp(rawOffX, 0, Math.Max(0, texW - 1));
+        offsetY = Math.Clamp(rawOffY, 0, Math.Max(0, texH - 1));
         clientW = Math.Min(cw, texW - offsetX);
         clientH = Math.Min(ch, texH - offsetY);
-        return clientW > 0 && clientH > 0;
+        return clientW >= 2 && clientH >= 2;
     }
 
     private void EnsureStagingTexture(int width, int height)
