@@ -2248,6 +2248,7 @@ impl Handler for ConnHandler {
                 && self.pty_seen
                 && !self.exec_submitted
                 && !self.closing
+                && self.sftp_channel.is_none()
                 && self.inspect_channel.is_none()
             {
                 let inspect_id = channel.id();

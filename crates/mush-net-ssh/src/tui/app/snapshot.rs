@@ -258,7 +258,7 @@ impl TuiApp {
             "activeScreen": active_screen.name,
             "hud": {
                 "locationText": location_text,
-                "stageLabel": format!("TUI — {} ({}×{})", active_screen.name, self.caps.width, self.caps.height),
+                "stageLabel": format!("Terminal TUI — {} ({}×{})", active_screen.name, self.caps.width, self.caps.height),
                 "roomId": room_id,
                 "netBadgeText": format!("{}×{}", self.caps.width, self.caps.height),
                 "modals": modals,
