@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
+using System.Text;
 using TacSimShot.Catalog;
 
 namespace TacSimShot.App;
@@ -12,6 +14,10 @@ namespace TacSimShot.App;
 /// </summary>
 public sealed class BuildToolsDialog : Form
 {
+    private const int MaxLogChars = 220_000;
+    private const int TrimLogToChars = 160_000;
+
+    private readonly TableLayoutPanel _root;
     private readonly TextBox _txtRepoRoot;
     private readonly Button _btnBrowseRepo;
     private readonly TextBox _txtAssetVault;
@@ -37,6 +43,10 @@ public sealed class BuildToolsDialog : Form
     private readonly Button _btnCancelRun;
     private readonly Button _btnClose;
 
+    private readonly ConcurrentQueue<string> _pendingLogLines = new();
+    private readonly System.Windows.Forms.Timer _logFlushTimer;
+    private readonly string? _customCatalogPlayerPath;
+
     private CancellationTokenSource? _cts;
     private bool _running;
     private bool _closePending;
@@ -47,32 +57,33 @@ public sealed class BuildToolsDialog : Form
     public string? SelectedAssetVaultPath =>
         string.IsNullOrWhiteSpace(_txtAssetVault.Text) ? null : _txtAssetVault.Text.Trim();
 
+    private int S(int px) => (int)Math.Round(px * Math.Max(1.0, DeviceDpi / 96.0));
+
     public BuildToolsDialog(string? initialRepoRoot, string? initialAssetVault, string? customCatalogPlayerPath = null)
     {
         _customCatalogPlayerPath = customCatalogPlayerPath;
 
         Text = "TacSim Shot — Worktree Assets & Build Tools";
         StartPosition = FormStartPosition.CenterParent;
-        MinimumSize = new Size(820, 650);
-        ClientSize = new Size(900, 710);
         BackColor = DarkTheme.Bg;
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
-        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleMode = AutoScaleMode.None;
         ShowInTaskbar = false;
 
-        var root = new TableLayoutPanel
+        _root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(14),
+            Padding = new Padding(S(14)),
             ColumnCount = 1,
             RowCount = 5
         };
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // 0: Paths
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // 1: Worktree status
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // 2: Actions (Import Assets + Compile Server/Clients)
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // 3: Live log
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // 4: Bottom bar
+        _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // 0: Paths
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // 1: Worktree status
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // 2: Actions (Import Assets + Compile Server/Clients)
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // 3: Live log
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // 4: Bottom bar
 
         // ── 0. WORKTREE & VAULT PATHS ────────────────────────────────
         var pathsBox = MakeSection("WORKTREE & 3D ASSET VAULT", out var pathsBody);
@@ -83,20 +94,26 @@ public sealed class BuildToolsDialog : Form
 
         _txtRepoRoot = DarkTheme.MakeTextBox("Path to rustmush worktree...");
         _txtRepoRoot.Dock = DockStyle.Fill;
-        _txtRepoRoot.Margin = new Padding(6, 3, 6, 4);
+        _txtRepoRoot.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _txtRepoRoot.Margin = new Padding(S(6), S(3), S(6), S(4));
         _txtRepoRoot.Text = ScreenCatalog.FindRepoRoot(initialRepoRoot) ?? initialRepoRoot ?? string.Empty;
         _txtRepoRoot.Leave += (_, _) => RefreshStatus();
 
-        _btnBrowseRepo = DarkTheme.MakeButton("Browse...", width: 92);
+        _btnBrowseRepo = MakeScaledButton("Browse...", minWidth: 96);
+        _btnBrowseRepo.Margin = new Padding(S(4), S(2), 0, S(4));
         _btnBrowseRepo.Click += (_, _) => BrowseFolder(_txtRepoRoot, "Select rustmush repository / worktree root");
 
-        _txtAssetVault = DarkTheme.MakeTextBox("Path to Unity Asset Store-5.x or 3D asset packs vault...");
+        _txtAssetVault = DarkTheme.MakeTextBox("Path to local 3D asset packs vault (e.g. C:\\Users\\faeni\\3d_assets)...");
         _txtAssetVault.Dock = DockStyle.Fill;
-        _txtAssetVault.Margin = new Padding(6, 3, 6, 2);
-        _txtAssetVault.Text = WorkspaceBuildTools.ResolveAssetVaultPath(initialAssetVault) ?? initialAssetVault ?? string.Empty;
+        _txtAssetVault.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _txtAssetVault.Margin = new Padding(S(6), S(3), S(6), S(2));
+        _txtAssetVault.Text = WorkspaceBuildTools.ResolveAssetVaultPath(initialAssetVault)
+            ?? initialAssetVault
+            ?? WorkspaceBuildTools.DefaultAssetVaultPath;
         _txtAssetVault.Leave += (_, _) => RefreshStatus();
 
-        _btnBrowseVault = DarkTheme.MakeButton("Browse...", width: 92);
+        _btnBrowseVault = MakeScaledButton("Browse...", minWidth: 96);
+        _btnBrowseVault.Margin = new Padding(S(4), S(2), 0, S(2));
         _btnBrowseVault.Click += (_, _) => BrowseFolder(_txtAssetVault, "Select local 3D asset vault folder (.unitypackage root)");
 
         pGrid.Controls.Add(MakeLabel("Repo / Worktree:"), 0, 0);
@@ -111,7 +128,7 @@ public sealed class BuildToolsDialog : Form
         // ── 1. WORKTREE BUILD STATUS ─────────────────────────────────
         var statusBox = MakeSection("WORKTREE STATUS", out var statusBody);
         var sGrid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 4 };
-        sGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180));
+        sGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         sGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         _lblAssetsStatus = MakeStatusLabel();
@@ -132,24 +149,33 @@ public sealed class BuildToolsDialog : Form
         // ── 2. ACTIONS: IMPORT ASSETS + COMPILE SERVER & CLIENTS ─────
         var actBox = MakeSection("UTILITY ACTIONS", out var actBody);
         var actLayout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, RowCount = 3 };
+        actLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        var importRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 8) };
-        _btnImportAssets = DarkTheme.MakeButton("Import Unity Assets (Models, Textures & Shaders)", primary: true);
-        _btnImportAssets.Padding = new Padding(12, 4, 12, 4);
+        var importRow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            Margin = new Padding(0, 0, 0, S(8))
+        };
+        _btnImportAssets = MakeScaledButton("Import Unity Assets (Models, Textures & Shaders)", primary: true);
+        _btnImportAssets.Padding = new Padding(S(12), S(5), S(12), S(5));
+        _btnImportAssets.Margin = new Padding(0, 0, S(10), S(4));
         _btnImportAssets.Click += async (_, _) => await RunImportAssetsAsync();
         importRow.Controls.Add(_btnImportAssets);
         importRow.Controls.Add(new Label
         {
             Text = "Runs AssetPackImporter.ImportAllBatch headlessly into this worktree.",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallFont,
             AutoSize = true,
-            Margin = new Padding(10, 9, 0, 0)
+            Margin = new Padding(0, S(9), 0, S(4))
         });
 
-        var sep = new Panel { Dock = DockStyle.Fill, Height = 1, BackColor = DarkTheme.Border, Margin = new Padding(0, 2, 0, 8) };
+        var sep = new Panel { Dock = DockStyle.Fill, Height = 1, BackColor = DarkTheme.Border, Margin = new Padding(0, S(2), 0, S(8)) };
 
-        var buildRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 2 };
+        var buildRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1 };
         buildRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         buildRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
@@ -165,8 +191,9 @@ public sealed class BuildToolsDialog : Form
         _chkBuildCatalogPlayer.CheckedChanged += (_, _) => UpdateActionButtons();
         checksFlow.Controls.AddRange([_chkBuildServer, _chkReleaseServer, _chkBuildClient, _chkBuildCatalogPlayer, _chkAllowGraybox]);
 
-        _btnBuildSelected = DarkTheme.MakeButton("Build Server & Unity Clients", primary: true);
-        _btnBuildSelected.Padding = new Padding(14, 4, 14, 4);
+        _btnBuildSelected = MakeScaledButton("Build Server & Unity Clients", primary: true);
+        _btnBuildSelected.Padding = new Padding(S(14), S(5), S(14), S(5));
+        _btnBuildSelected.Margin = new Padding(S(10), S(2), 0, 0);
         _btnBuildSelected.Anchor = AnchorStyles.Right | AnchorStyles.Top;
         _btnBuildSelected.Click += async (_, _) => await RunBuildSelectedAsync();
 
@@ -183,8 +210,9 @@ public sealed class BuildToolsDialog : Form
         {
             Dock = DockStyle.Fill,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(10),
-            Margin = new Padding(0, 0, 0, 8)
+            Padding = new Padding(S(10)),
+            Margin = new Padding(0, 0, 0, S(8)),
+            MinimumSize = new Size(0, S(120))
         };
         logBox.Paint += (_, e) =>
         {
@@ -193,6 +221,7 @@ public sealed class BuildToolsDialog : Form
         };
 
         var logLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+        logLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         logLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         logLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         logLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -200,26 +229,28 @@ public sealed class BuildToolsDialog : Form
         _lblStatus = new Label
         {
             Text = "Ready. Import Unity assets once per worktree, then compile Server & Unity Clients.",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(0, 0, 0, 6)
+            Margin = new Padding(0, 0, 0, S(6))
         };
 
         _progressBar = new ProgressBar
         {
             Dock = DockStyle.Fill,
-            Height = 14,
+            Height = S(14),
             Style = ProgressBarStyle.Continuous,
             Value = 0,
-            Margin = new Padding(0, 0, 0, 8)
+            Margin = new Padding(0, 0, 0, S(8))
         };
 
         _txtLog = new TextBox
         {
             Multiline = true,
             ReadOnly = true,
-            ScrollBars = ScrollBars.Vertical,
+            WordWrap = false,
+            ScrollBars = ScrollBars.Both,
             Dock = DockStyle.Fill,
             BackColor = DarkTheme.Bg,
             ForeColor = DarkTheme.Text,
@@ -233,41 +264,95 @@ public sealed class BuildToolsDialog : Form
         logBox.Controls.Add(logLayout);
 
         // ── 4. BOTTOM BUTTONS ────────────────────────────────────────
-        var botBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
+        var botBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0) };
         botBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         botBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-        _btnOpenLogs = DarkTheme.MakeButton("Open Unity Logs Folder");
+        _btnOpenLogs = MakeScaledButton("Open Unity Logs Folder");
+        _btnOpenLogs.Margin = new Padding(0);
         _btnOpenLogs.Click += (_, _) => OpenUnityLogsFolder();
 
-        var rightBtns = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Margin = new Padding(0) };
-        _btnClose = DarkTheme.MakeButton("Close", width: 92);
+        var rightBtns = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false,
+            Margin = new Padding(0)
+        };
+        _btnClose = MakeScaledButton("Close", minWidth: 92);
+        _btnClose.Margin = new Padding(S(6), 0, 0, 0);
         _btnClose.Click += (_, _) => Close();
-        _btnCancelRun = DarkTheme.MakeButton("Cancel", danger: true, width: 98);
+        _btnCancelRun = MakeScaledButton("Cancel", danger: true, minWidth: 96);
+        _btnCancelRun.Margin = new Padding(S(6), 0, 0, 0);
         _btnCancelRun.Visible = false;
-        _btnCancelRun.Click += (_, _) => { _btnCancelRun.Enabled = false; _cts?.Cancel(); AppendLog("[cancel] Stopping build..."); };
+        _btnCancelRun.Click += (_, _) =>
+        {
+            _btnCancelRun.Enabled = false;
+            _cts?.Cancel();
+            EnqueueLog("[cancel] Stopping build...");
+            FlushLogQueue();
+        };
         rightBtns.Controls.Add(_btnClose);
         rightBtns.Controls.Add(_btnCancelRun);
 
         botBar.Controls.Add(_btnOpenLogs, 0, 0);
         botBar.Controls.Add(rightBtns, 1, 0);
 
-        root.Controls.Add(pathsBox, 0, 0);
-        root.Controls.Add(statusBox, 0, 1);
-        root.Controls.Add(actBox, 0, 2);
-        root.Controls.Add(logBox, 0, 3);
-        root.Controls.Add(botBar, 0, 4);
+        _root.Controls.Add(pathsBox, 0, 0);
+        _root.Controls.Add(statusBox, 0, 1);
+        _root.Controls.Add(actBox, 0, 2);
+        _root.Controls.Add(logBox, 0, 3);
+        _root.Controls.Add(botBar, 0, 4);
 
-        Controls.Add(root);
+        Controls.Add(_root);
+
+        _logFlushTimer = new System.Windows.Forms.Timer { Interval = 100 };
+        _logFlushTimer.Tick += (_, _) => FlushLogQueue();
+
+        // Set DPI-aware initial size; refined in OnLoad once monitor working area is known
+        MinimumSize = new Size(S(820), S(560));
+        ClientSize = new Size(S(960), S(740));
+
         RefreshStatus();
     }
-
-    private readonly string? _customCatalogPlayerPath;
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
         DarkTheme.EnableDarkTitleBar(this);
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        ApplyDpiFitSize();
+    }
+
+    private void ApplyDpiFitSize()
+    {
+        Rectangle area = (Owner != null ? Screen.FromControl(Owner) : Screen.FromControl(this)).WorkingArea;
+        int maxW = Math.Max(S(640), area.Width - S(40));
+        int maxH = Math.Max(S(500), area.Height - S(40));
+
+        _root.PerformLayout();
+        int desiredW = Math.Min(maxW, Math.Max(S(960), _root.GetPreferredSize(new Size(maxW, 0)).Width + S(24)));
+        int prefH = _root.GetPreferredSize(new Size(desiredW, 0)).Height;
+        int desiredH = Math.Min(maxH, Math.Max(S(740), prefH + S(120)));
+
+        MinimumSize = new Size(Math.Min(S(820), maxW), Math.Min(S(560), maxH));
+        ClientSize = new Size(desiredW, desiredH);
+
+        // Center within Owner or working area and clamp so bottom/right edges are never off-screen
+        int left = Owner != null
+            ? Owner.Left + (Owner.Width - Width) / 2
+            : area.Left + (area.Width - Width) / 2;
+        int top = Owner != null
+            ? Owner.Top + (Owner.Height - Height) / 2
+            : area.Top + (area.Height - Height) / 2;
+
+        Location = new Point(
+            Math.Clamp(left, area.Left, Math.Max(area.Left, area.Right - Width)),
+            Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -291,6 +376,16 @@ public sealed class BuildToolsDialog : Form
             return;
         }
         base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _logFlushTimer.Stop();
+            _logFlushTimer.Dispose();
+        }
+        base.Dispose(disposing);
     }
 
     private void BrowseFolder(TextBox target, string description)
@@ -356,9 +451,11 @@ public sealed class BuildToolsDialog : Form
     private void SetRunningUi(bool running)
     {
         _running = running;
-        _txtRepoRoot.Enabled = !running;
+        _txtRepoRoot.ReadOnly = running;
+        _txtRepoRoot.ForeColor = running ? DarkTheme.Muted : DarkTheme.Text;
         _btnBrowseRepo.Enabled = !running;
-        _txtAssetVault.Enabled = !running;
+        _txtAssetVault.ReadOnly = running;
+        _txtAssetVault.ForeColor = running ? DarkTheme.Muted : DarkTheme.Text;
         _btnBrowseVault.Enabled = !running;
         _chkBuildServer.Enabled = !running;
         _chkReleaseServer.Enabled = !running && _chkBuildServer.Checked;
@@ -369,6 +466,8 @@ public sealed class BuildToolsDialog : Form
         _btnCancelRun.Enabled = running;
         _progressBar.Style = running ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
         _progressBar.Value = running ? 30 : 0;
+        if (running) _logFlushTimer.Start();
+        else _logFlushTimer.Stop();
         UpdateActionButtons();
     }
 
@@ -378,6 +477,7 @@ public sealed class BuildToolsDialog : Form
         string repo = _txtRepoRoot.Text.Trim();
         string vault = _txtAssetVault.Text.Trim();
 
+        while (_pendingLogLines.TryDequeue(out _)) { }
         SetRunningUi(true);
         _txtLog.Clear();
         _lblStatus.ForeColor = DarkTheme.Accent;
@@ -386,8 +486,9 @@ public sealed class BuildToolsDialog : Form
 
         try
         {
-            var log = new Progress<string>(m => SafeUi(() => AppendLog(m)));
+            var log = new DirectProgress(EnqueueLog);
             await WorkspaceBuildTools.ImportUnityAssetsAsync(repo, vault, log, _cts.Token);
+            FlushLogQueue();
             if (!IsDisposed)
             {
                 _lblStatus.ForeColor = DarkTheme.Success;
@@ -396,20 +497,24 @@ public sealed class BuildToolsDialog : Form
         }
         catch (OperationCanceledException)
         {
+            FlushLogQueue();
             if (!IsDisposed)
             {
                 _lblStatus.ForeColor = DarkTheme.Warning;
                 _lblStatus.Text = "Unity asset import cancelled.";
-                AppendLog("Cancelled.");
+                EnqueueLog("Cancelled.");
+                FlushLogQueue();
             }
         }
         catch (Exception ex)
         {
+            FlushLogQueue();
             if (!IsDisposed)
             {
                 _lblStatus.ForeColor = DarkTheme.Danger;
                 _lblStatus.Text = $"Asset import failed: {ex.Message}";
-                AppendLog($"ERROR: {ex.Message}");
+                EnqueueLog($"ERROR: {ex.Message}");
+                FlushLogQueue();
             }
         }
         finally
@@ -418,6 +523,7 @@ public sealed class BuildToolsDialog : Form
             _cts = null;
             if (!IsDisposed)
             {
+                FlushLogQueue();
                 SetRunningUi(false);
                 RefreshStatus();
                 if (_closePending) Close();
@@ -430,6 +536,7 @@ public sealed class BuildToolsDialog : Form
         if (_running) return;
         string repo = _txtRepoRoot.Text.Trim();
 
+        while (_pendingLogLines.TryDequeue(out _)) { }
         SetRunningUi(true);
         _txtLog.Clear();
         _lblStatus.ForeColor = DarkTheme.Accent;
@@ -449,8 +556,9 @@ public sealed class BuildToolsDialog : Form
                 CustomCatalogPlayerPath: _customCatalogPlayerPath,
                 AllowGraybox: _chkAllowGraybox.Checked);
 
-            var log = new Progress<string>(m => SafeUi(() => AppendLog(m)));
+            var log = new DirectProgress(EnqueueLog);
             await WorkspaceBuildTools.RunBuildPlanAsync(plan, log, _cts.Token);
+            FlushLogQueue();
             if (!IsDisposed)
             {
                 _lblStatus.ForeColor = DarkTheme.Success;
@@ -459,20 +567,24 @@ public sealed class BuildToolsDialog : Form
         }
         catch (OperationCanceledException)
         {
+            FlushLogQueue();
             if (!IsDisposed)
             {
                 _lblStatus.ForeColor = DarkTheme.Warning;
                 _lblStatus.Text = "Build cancelled.";
-                AppendLog("Cancelled.");
+                EnqueueLog("Cancelled.");
+                FlushLogQueue();
             }
         }
         catch (Exception ex)
         {
+            FlushLogQueue();
             if (!IsDisposed)
             {
                 _lblStatus.ForeColor = DarkTheme.Danger;
                 _lblStatus.Text = $"Build failed: {ex.Message}";
-                AppendLog($"ERROR: {ex.Message}");
+                EnqueueLog($"ERROR: {ex.Message}");
+                FlushLogQueue();
             }
         }
         finally
@@ -481,6 +593,7 @@ public sealed class BuildToolsDialog : Form
             _cts = null;
             if (!IsDisposed)
             {
+                FlushLogQueue();
                 SetRunningUi(false);
                 RefreshStatus();
                 if (_closePending) Close();
@@ -497,33 +610,64 @@ public sealed class BuildToolsDialog : Form
         catch { }
     }
 
-    private void SafeUi(Action action)
+    private sealed class DirectProgress(Action<string> report) : IProgress<string>
+    {
+        public void Report(string value) => report(value);
+    }
+
+    private void EnqueueLog(string line)
+    {
+        if (string.IsNullOrEmpty(line)) return;
+        _pendingLogLines.Enqueue($"[{DateTime.Now:HH:mm:ss}] {line}");
+    }
+
+    private void FlushLogQueue()
     {
         if (IsDisposed || Disposing || !IsHandleCreated) return;
-        try
+        if (_pendingLogLines.IsEmpty) return;
+
+        var sb = new StringBuilder();
+        while (_pendingLogLines.TryDequeue(out string? line))
         {
-            if (InvokeRequired) BeginInvoke(action);
-            else action();
+            if (sb.Length > 0 || _txtLog.TextLength > 0)
+                sb.AppendLine();
+            sb.Append(line);
         }
-        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException) { }
+        if (sb.Length == 0) return;
+
+        if (_txtLog.TextLength + sb.Length > MaxLogChars)
+        {
+            string combined = _txtLog.Text + sb;
+            int cut = Math.Max(0, combined.Length - TrimLogToChars);
+            int nl = combined.IndexOf('\n', cut);
+            string kept = nl >= 0 ? combined[(nl + 1)..] : combined[cut..];
+            _txtLog.Text = kept;
+            _txtLog.SelectionStart = _txtLog.TextLength;
+            _txtLog.ScrollToCaret();
+        }
+        else
+        {
+            _txtLog.AppendText(sb.ToString());
+        }
     }
 
-    private void AppendLog(string line)
+    private Button MakeScaledButton(string text, bool primary = false, bool danger = false, int minWidth = 0)
     {
-        if (IsDisposed) return;
-        if (_txtLog.TextLength > 0) _txtLog.AppendText(Environment.NewLine);
-        _txtLog.AppendText($"[{DateTime.Now:HH:mm:ss}] {line}");
+        var btn = DarkTheme.MakeButton(text, primary: primary, danger: danger, width: 0);
+        btn.MinimumSize = new Size(minWidth > 0 ? S(minWidth) : 0, S(34));
+        btn.Padding = new Padding(S(10), S(4), S(10), S(4));
+        return btn;
     }
 
-    private static Panel MakeSection(string title, out Panel body)
+    private Panel MakeSection(string title, out Panel body)
     {
         var outer = new Panel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(10, 8, 10, 8),
-            Margin = new Padding(0, 0, 0, 10)
+            Padding = new Padding(S(10), S(8), S(10), S(8)),
+            Margin = new Padding(0, 0, 0, S(10))
         };
         outer.Paint += (_, e) =>
         {
@@ -531,13 +675,15 @@ public sealed class BuildToolsDialog : Form
             e.Graphics.DrawRectangle(pen, 0, 0, outer.Width - 1, outer.Height - 1);
         };
         var stack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1 };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         stack.Controls.Add(new Label
         {
             Text = title,
+            UseMnemonic = false,
             ForeColor = DarkTheme.Accent,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(2, 0, 0, 5)
+            Margin = new Padding(S(2), 0, 0, S(5))
         }, 0, 0);
         body = new Panel { Dock = DockStyle.Fill, AutoSize = true };
         stack.Controls.Add(body, 0, 1);
@@ -545,32 +691,31 @@ public sealed class BuildToolsDialog : Form
         return outer;
     }
 
-    private static Label MakeLabel(string text) => new()
+    private Label MakeLabel(string text) => new()
     {
         Text = text,
+        UseMnemonic = false,
         ForeColor = DarkTheme.Text,
         Font = DarkTheme.UiFont,
         AutoSize = true,
         Anchor = AnchorStyles.Left,
-        Margin = new Padding(2, 5, 6, 4)
+        Margin = new Padding(S(2), S(5), S(8), S(4))
     };
 
-    private static Label MakeStatusLabel() => new()
+    private Label MakeStatusLabel() => new()
     {
+        UseMnemonic = false,
         AutoSize = true,
         Font = DarkTheme.SmallBold,
         ForeColor = DarkTheme.Muted,
         Anchor = AnchorStyles.Left,
-        Margin = new Padding(2, 6, 4, 4)
+        Margin = new Padding(S(2), S(6), S(4), S(4))
     };
 
-    private static CheckBox MakeCheck(string text, bool isChecked) => new()
+    private CheckBox MakeCheck(string text, bool isChecked)
     {
-        Text = text,
-        Checked = isChecked,
-        ForeColor = DarkTheme.Text,
-        Font = DarkTheme.SmallFont,
-        AutoSize = true,
-        Margin = new Padding(2, 5, 14, 4)
-    };
+        var cb = DarkTheme.MakeCheckBox(text, isChecked, DarkTheme.SmallFont);
+        cb.Margin = new Padding(S(2), S(5), S(14), S(4));
+        return cb;
+    }
 }

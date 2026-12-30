@@ -54,6 +54,9 @@ public static class WorkspaceBuildTools
         "Heavy Station Kit"
     ];
 
+    public static string DefaultAssetVaultPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "3d_assets");
+
     public static string? ResolveAssetVaultPath(string? configuredPath = null)
     {
         if (!string.IsNullOrWhiteSpace(configuredPath) && Directory.Exists(configuredPath))
@@ -62,6 +65,15 @@ public static class WorkspaceBuildTools
         string? envVault = Environment.GetEnvironmentVariable("TACSIM_3D_ASSETS");
         if (!string.IsNullOrWhiteSpace(envVault) && Directory.Exists(envVault))
             return Path.GetFullPath(envVault);
+
+        // Prefer user's standard ~/3d_assets vault (e.g. C:\Users\<user>\3d_assets)
+        try
+        {
+            string userDefault = DefaultAssetVaultPath;
+            if (!string.IsNullOrWhiteSpace(userDefault) && Directory.Exists(userDefault))
+                return Path.GetFullPath(userDefault);
+        }
+        catch { }
 
         // Check Unity EditorPrefs saved vault path in HKCU
         try
@@ -210,7 +222,8 @@ public static class WorkspaceBuildTools
             {
                 ["TACSIM_3D_ASSETS"] = Path.GetFullPath(assetVaultPath)
             },
-            ct);
+            log: log,
+            ct: ct);
 
         sw.Stop();
         if (exit != 0)
@@ -310,7 +323,7 @@ public static class WorkspaceBuildTools
             int tmpExit = await RunUnityHeadlessAsync(
                 editorExe, unityProject, repoRoot,
                 "TacSim.Editor.TacSimStandaloneBuilder.ImportTextMeshProBatch",
-                tmpLog, quitOnFinish: false, extraEnv: null, ct);
+                tmpLog, quitOnFinish: false, extraEnv: null, log: log, ct: ct);
             if (tmpExit != 0 || !File.Exists(tmpSettings))
                 throw new InvalidOperationException($"TextMeshPro import failed (exit {tmpExit}). See log: {tmpLog}");
         }
@@ -331,7 +344,7 @@ public static class WorkspaceBuildTools
         int exit = await RunUnityHeadlessAsync(
             editorExe, unityProject, repoRoot,
             "TacSim.Editor.TacSimStandaloneBuilder.BuildWindows64Batch",
-            buildLog, quitOnFinish: true, extraEnv: env, ct);
+            buildLog, quitOnFinish: true, extraEnv: env, log: log, ct: ct);
 
         sw.Stop();
         if (exit != 0 || !File.Exists(outExe))
@@ -369,7 +382,7 @@ public static class WorkspaceBuildTools
         log?.Report($"All selected build tasks finished in {totalSw.Elapsed.TotalSeconds:0.0}s.");
     }
 
-    private static async Task<int> RunUnityHeadlessAsync(
+    internal static async Task<int> RunUnityHeadlessAsync(
         string editorExe,
         string unityProject,
         string workingDir,
@@ -377,8 +390,12 @@ public static class WorkspaceBuildTools
         string logPath,
         bool quitOnFinish,
         Dictionary<string, string>? extraEnv,
+        IProgress<string>? log,
         CancellationToken ct)
     {
+        // Clear any stale log file so live tailing only streams lines from this invocation
+        try { if (File.Exists(logPath)) File.Delete(logPath); } catch { }
+
         var psi = new ProcessStartInfo
         {
             FileName = editorExe,
@@ -405,6 +422,11 @@ public static class WorkspaceBuildTools
         using Process proc = Process.Start(psi)
             ?? throw new InvalidOperationException($"Failed to launch Unity Editor at '{editorExe}'.");
 
+        using var tailStop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task tailTask = log != null
+            ? TailLogFileAsync(logPath, line => log.Report($"[unity] {line}"), tailStop.Token)
+            : Task.CompletedTask;
+
         try
         {
             await proc.WaitForExitAsync(ct).ConfigureAwait(false);
@@ -415,7 +437,94 @@ public static class WorkspaceBuildTools
             try { proc.WaitForExit(3000); } catch { }
             throw;
         }
+        finally
+        {
+            try { tailStop.Cancel(); } catch { }
+            try { await tailTask.WaitAsync(TimeSpan.FromSeconds(3), CancellationToken.None).ConfigureAwait(false); }
+            catch { }
+        }
         return proc.ExitCode;
+    }
+
+    /// <summary>
+    /// Continuously tails a growing log file (such as Unity's <c>-logFile</c>) with shared read/write
+    /// access until <paramref name="stopToken"/> is signaled, performing one final drain pass so
+    /// trailing lines written right before process exit are never dropped.
+    /// </summary>
+    public static async Task TailLogFileAsync(
+        string logPath,
+        Action<string> onLine,
+        CancellationToken stopToken,
+        int pollIntervalMs = 200)
+    {
+        long offset = 0;
+        var pending = new StringBuilder();
+
+        void Drain(bool flushPartial)
+        {
+            if (!File.Exists(logPath)) return;
+            try
+            {
+                using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (fs.Length < offset)
+                {
+                    offset = 0;
+                    pending.Clear();
+                }
+                if (fs.Length == offset && !flushPartial)
+                    return;
+
+                fs.Seek(offset, SeekOrigin.Begin);
+                using var sr = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: offset == 0, bufferSize: 8192, leaveOpen: true);
+                string chunk = sr.ReadToEnd();
+                offset = fs.Position;
+
+                if (!string.IsNullOrEmpty(chunk))
+                {
+                    pending.Append(chunk);
+                    int start = 0;
+                    for (int i = 0; i < pending.Length; i++)
+                    {
+                        if (pending[i] == '\n')
+                        {
+                            int len = i - start;
+                            if (len > 0 && pending[i - 1] == '\r') len--;
+                            if (len > 0)
+                            {
+                                string line = pending.ToString(start, len);
+                                if (!string.IsNullOrWhiteSpace(line))
+                                    onLine(line);
+                            }
+                            start = i + 1;
+                        }
+                    }
+                    if (start > 0)
+                        pending.Remove(0, start);
+                }
+
+                if (flushPartial && pending.Length > 0)
+                {
+                    string tail = pending.ToString().TrimEnd('\r', '\n');
+                    pending.Clear();
+                    if (!string.IsNullOrWhiteSpace(tail))
+                        onLine(tail);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Transient lock while Unity creates/rotates the log; retry on next poll
+            }
+        }
+
+        while (!stopToken.IsCancellationRequested)
+        {
+            Drain(flushPartial: false);
+            try { await Task.Delay(pollIntervalMs, stopToken).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
+        }
+
+        // Final drain after process exit so last lines are always visible
+        Drain(flushPartial: true);
     }
 
     private static async Task PumpLinesAsync(StreamReader reader, Action<string> onLine, CancellationToken ct)
