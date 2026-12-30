@@ -41,6 +41,10 @@ namespace TacSim.UI
         private const float NameLine = 22f, UnderLine = 16f, LineGap = 2f, MarkGap = 8f;
         private const float PickedSide = 10f, PickedEnd = 4f;
         private const float WidestName = 320f;
+        /// <summary>A name that a panel took away, or sent up, comes back when it is this far from the panel. Else one at the edge would come and go in each frame.</summary>
+        internal const float BackFrom = 8f;
+        private const int MostUp = 2;
+        internal const int Nowhere = -1;
 
         internal enum Form
         {
@@ -58,9 +62,12 @@ namespace TacSim.UI
             public readonly Vector2 Foot;
             public readonly Vector2 Whole, NameOnly;
             public readonly bool HasMark;
+            /// <summary>How many times it stood up in the last frame, or <see cref="Nowhere"/>.</summary>
+            public readonly int Was;
 
-            public Wanted(Vector2 foot, Vector2 whole, Vector2 nameOnly, bool hasMark)
+            public Wanted(Vector2 foot, Vector2 whole, Vector2 nameOnly, bool hasMark, int was = Nowhere)
             {
+                Was = was;
                 Foot = foot;
                 Whole = whole;
                 NameOnly = nameOnly;
@@ -79,6 +86,7 @@ namespace TacSim.UI
             public int ShownDecimeters = -1;
             public float Metres;
             public Form Form;
+            public int Up = Nowhere;
         }
 
         private readonly RectTransform _layer;
@@ -190,7 +198,8 @@ namespace TacSim.UI
         /// <param name="camera">Null hides them all.</param>
         /// <param name="feet">Where the player stands.</param>
         /// <param name="canvas">The size of the HUD.</param>
-        public void Draw(Camera camera, Vector3 feet, Vector2 canvas)
+        /// <param name="covered">Where the panels and the windows are, from the middle of the screen.</param>
+        public void Draw(Camera camera, Vector3 feet, Vector2 canvas, IReadOnlyList<Rect> covered = null)
         {
             bool sees = camera != null || ProjectForTests != null;
             _layer.gameObject.SetActive(sees);
@@ -220,10 +229,18 @@ namespace TacSim.UI
                 : one.Metres.CompareTo(other.Metres));
             _wanted.Clear();
             foreach (var label in _inView) _wanted.Add(WantedBy(label));
-            var places = Arrange(_wanted);
-            for (int i = 0; i < _inView.Count; i++) Stand(_inView[i], places[i].At, places[i].Form);
+            var places = Arrange(_wanted, covered);
+            for (int i = 0; i < _inView.Count; i++)
+            {
+                _inView[i].Up = places[i].Up;
+                Stand(_inView[i], places[i].At, places[i].Form);
+            }
             foreach (var label in _labels.Values)
-                if (label.Form == Form.None) label.Root.gameObject.SetActive(false);
+            {
+                if (label.Form != Form.None) continue;
+                label.Up = Nowhere;
+                label.Root.gameObject.SetActive(false);
+            }
         }
 
         private static Wanted WantedBy(Label label)
@@ -232,36 +249,53 @@ namespace TacSim.UI
             float side = label.Is.IsPicked ? 2f * PickedSide : 0f, ends = label.Is.IsPicked ? 2f * PickedEnd : 0f;
             float name = label.NameWidth + (hasMark ? TacSimMarkBox.Size + MarkGap : 0f);
             return new Wanted(label.Root.anchoredPosition, new Vector2(Mathf.Max(name, label.UnderWidth) + side, NameLine + LineGap + UnderLine + ends),
-                new Vector2(name + side, NameLine + ends), hasMark);
+                new Vector2(name + side, NameLine + ends), hasMark, label.Up);
         }
 
         /// <summary>
         /// Where each label stands, so that none lies over another. The first of the list has its place, and each other one goes up by
         /// its own height, twice at most. Then it loses its second line, and in the end its name, but never its mark.
+        /// Who stands behind a panel has no label at all, and takes no place from the others.
         /// </summary>
-        internal static List<(Rect At, Form Form)> Arrange(IReadOnlyList<Wanted> labels)
+        /// <param name="covered">Where the panels and the windows are.</param>
+        internal static List<(Rect At, Form Form, int Up)> Arrange(IReadOnlyList<Wanted> labels, IReadOnlyList<Rect> covered = null)
         {
-            var places = new List<(Rect At, Form Form)>();
-            foreach (var label in labels)
-            {
-                (Rect At, Form Form)? found = null;
-                foreach (var (size, form) in new[]
-                {
-                    (label.Whole, Form.Whole), (label.NameOnly, Form.NameOnly), (new Vector2(TacSimMarkBox.Size, TacSimMarkBox.Size), Form.MarkOnly),
-                })
-                {
-                    if (form == Form.MarkOnly && !label.HasMark) break;
-                    for (int up = 0; up <= 2 && found == null; up++)
-                    {
-                        var at = Over(label.Foot, size, up);
-                        if (!places.Exists(place => place.Form != Form.None && place.At.Overlaps(at))) found = (at, form);
-                    }
-                    if (found == null && form == Form.MarkOnly) found = (Over(label.Foot, size, 0), form);
-                    if (found != null) break;
-                }
-                places.Add(found ?? (default, Form.None));
-            }
+            var places = new List<(Rect At, Form Form, int Up)>();
+            foreach (var label in labels) places.Add(PlaceOf(label, places, covered ?? Array.Empty<Rect>()));
             return places;
+        }
+
+        private static (Rect At, Form Form, int Up) PlaceOf(Wanted label, List<(Rect At, Form Form, int Up)> places, IReadOnlyList<Rect> covered)
+        {
+            (Rect At, Form Form, int Up)? least = null;
+            foreach (var (size, form) in new[]
+            {
+                (label.Whole, Form.Whole), (label.NameOnly, Form.NameOnly), (new Vector2(TacSimMarkBox.Size, TacSimMarkBox.Size), Form.MarkOnly),
+            })
+            {
+                if (form == Form.MarkOnly && !label.HasMark) break;
+                bool isFree = false;
+                for (int up = 0; up <= MostUp; up++)
+                {
+                    var at = Over(label.Foot, size, up);
+                    if (IsCovered(at, up == label.Was ? 0f : BackFrom, covered)) continue;
+                    isFree = true;
+                    if (!places.Exists(place => place.Form != Form.None && place.At.Overlaps(at))) return (at, form, up);
+                    if (form == Form.MarkOnly) least ??= (at, form, up);
+                }
+                // The panel is in the way, and not another name.
+                if (!isFree && form == Form.Whole) break;
+            }
+            return least ?? (default, Form.None, Nowhere);
+        }
+
+        /// <param name="margin">How far the panels have to be away.</param>
+        private static bool IsCovered(Rect at, float margin, IReadOnlyList<Rect> covered)
+        {
+            var wide = new Rect(at.x - margin, at.y - margin, at.width + 2f * margin, at.height + 2f * margin);
+            for (int i = 0; i < covered.Count; i++)
+                if (covered[i].Overlaps(wide)) return true;
+            return false;
         }
 
         private static Rect Over(Vector2 foot, Vector2 size, int up) => new Rect(foot.x - size.x * 0.5f, foot.y + up * (size.y + LineGap), size.x, size.y);

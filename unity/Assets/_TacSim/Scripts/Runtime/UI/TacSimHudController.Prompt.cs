@@ -75,7 +75,10 @@ namespace TacSim.UI
             _prompt.StandOn(QuickBarTop + PromptOverQuickBar);
             if (!ShowsPrompt) _prompt.Hide();
             var size = ((RectTransform)_hudRoot.transform).rect.size;
-            if (OnFoot && !_isCinematicHudActive && Around != null) PeopleMarks.Draw(Around.Camera(), Around.Feet(), size.x > 1f && size.y > 1f ? size : new Vector2(1600f, 900f));
+            if (size.x <= 1f || size.y <= 1f) size = new Vector2(1600f, 900f);
+            // The lines keep their place while no prompt is there, so that they do not jump when one comes.
+            FloatingCallouts.StandOverPrompt(OnFoot ? QuickBarTop + PromptOverQuickBar + TacSimTalkPrompt.Height + TacSimFloatingCallouts.OverPrompt - size.y * 0.5f : (float?)null);
+            if (OnFoot && !_isCinematicHudActive && Around != null) PeopleMarks.Draw(Around.Camera(), Around.Feet(), size, Room?.Covered(size));
             else PeopleMarks.Hide();
         }
 

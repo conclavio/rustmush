@@ -149,6 +149,29 @@ namespace TacSim.Tests
             Assert.IsFalse(Of("StatusStrip").Overlaps(Of("PinnedObjectiveTracker")));
         });
 
+        [Test]
+        public void TheSmallLettersOfTheHeaderCanBeReadOverAWhiteLamp() => With("main-log", stage =>
+        {
+            var header = stage.Hud.Room.Named("PlaceHeader");
+            var small = header.GetComponentsInChildren<UnityEngine.UI.Text>().Where(text => text.fontSize < 18).ToList();
+            Assert.AreEqual(2, small.Count);
+            float Light(Color color) => TacSimPalette.Contrast(color, Color.black) * 0.05f - 0.05f;
+            foreach (var text in small)
+            {
+                float left = header.offsetMin.x, top = -header.offsetMax.y - text.rectTransform.offsetMax.y, foot = -header.offsetMax.y - text.rectTransform.offsetMin.y;
+                foreach (float x in new[] { left, left + TacSimFrameLayout.ColumnWidth })
+                    foreach (float y in new[] { top, foot })
+                    {
+                        float dark = TacSimPlaceHeader.ShadeAt(x, y);
+                        float behind = dark * Light(TacSimPalette.WorldDim) + (1f - dark);
+                        Assert.GreaterOrEqual((Light(text.color) + 0.05f) / (behind + 0.05f), 4.5f, $"{text.text} at {x}, {y}");
+                    }
+            }
+            Assert.AreEqual(0f, TacSimPlaceHeader.ShadeAt(TacSimPlaceHeader.ShadeWidth, 0f), "it ends without an edge");
+            Assert.AreEqual(0f, TacSimPlaceHeader.ShadeAt(0f, TacSimPlaceHeader.ShadeHeight));
+            Assert.Greater(stage.Hud.Room.Named("DeckMap").GetSiblingIndex(), header.GetSiblingIndex(), "the map lies over its foot");
+        });
+
         [TestCase("main-log", 124f)]
         [TestCase("main-bridge", 124f)]
         [TestCase("space-bridge", 354f)]

@@ -16,7 +16,11 @@ namespace TacSim.UI
         private const float Width = TacSimFrameLayout.ColumnWidth;
         private const float KickerHeight = 16f, TitleTop = 18f, TitleHeight = 32f, LineTop = 52f, LineHeight = 17f;
         private const int TitleSize = 28, LeastTitleSize = 18;
-        private const float ShadeWidth = 480f, ShadeHeight = 110f, ShadeAlpha = 0.75f;
+        /// <summary>The dark is whole behind all of the words, also at the end of a long line of clocks, and fades out beside them and behind the map.</summary>
+        internal const float ShadeWidth = 580f, ShadeHeight = 130f;
+        private const float WholeWidth = TacSimFrameLayout.ColumnRight + 12f, WholeHeight = 94f;
+        /// <summary>With this the small letters keep a contrast of 4.5 also over a white lamp.</summary>
+        private const float ShadeAlpha = 0.80f;
         /// <summary>How often the words are made anew while nothing has changed: a countdown is in them.</summary>
         private const float Every = 0.25f;
 
@@ -122,6 +126,13 @@ namespace TacSim.UI
             return on.preferredWidth;
         });
 
+        /// <summary>How dark it is this far from the left and from the upper edge of the screen, for light that is mixed linear.</summary>
+        internal static float ShadeAt(float x, float y)
+        {
+            float beside = Mathf.Clamp01((ShadeWidth - x) / (ShadeWidth - WholeWidth)), under = Mathf.Clamp01((ShadeHeight - y) / (ShadeHeight - WholeHeight));
+            return TacSimPalette.LinearAlpha(TacSimPalette.WorldDim, ShadeAlpha * beside * under, 0.35f);
+        }
+
         /// <summary>Dark at the upper left, and nothing at the foot and at the right end.</summary>
         private static Sprite Shade()
         {
@@ -133,9 +144,8 @@ namespace TacSim.UI
             for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++)
                 {
-                    float up = y / (size - 1f), right = Mathf.Clamp01((1f - x / (size - 1f)) * 3f);
                     Color color = dark;
-                    color.a = TacSimPalette.LinearAlpha(dark, ShadeAlpha * up * right, 0.35f);
+                    color.a = ShadeAt(x / (size - 1f) * ShadeWidth, (1f - y / (size - 1f)) * ShadeHeight);
                     pixels[y * size + x] = color;
                 }
             texture.SetPixels32(pixels);

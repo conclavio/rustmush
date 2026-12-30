@@ -113,10 +113,10 @@ that no other offer takes a press, and neither does Hide (`TacSimKitDesk.IsHeld`
 **On foot the left column begins with the place** (`TacSimPlaceHeader`): port and deck, or class, mark and berth of the ship,
 then its name, then the player's own time with the time of the game beside it. Under it stands **the map of the deck**
 (`TacSimDeckMap`): the public rooms of the floor from the pack with their doors, open sides and stairs, or the compartments
-of the hull. The room of the player has a box and `You`. The room of the quest is amber with a diamond. When it is on another
-deck, it stands in the head of the map and at the stair that leads there. A press on a room walks there. Short names come
-from the exits that lead into a room. At the helm, on the ground and in the arena the strip at the top, the frame of the
-player and the minimap are there instead.
+of the hull. The room of the player has a box and `You`. The room of the quest is amber with a diamond, under its name or, in
+a low room, beside it. When it is on another deck, it stands in the head of the map and at the stair that leads there. A press
+on a room walks there. Short names come from the exits that lead into a room. At the helm, on the ground and in the arena the
+strip at the top, the frame of the player and the minimap are there instead.
 
 **The line under the panel bar** has the ship, hold, tank, stores and whole credits. What the server has not said is left
 out. Without a ship it says `No charter · no ship`.
@@ -127,6 +127,7 @@ they are. `Walk closer` walks there, stops in reach and opens nothing. The cross
 
 **The names over people** (`TacSimPeopleMarks`) have a mark: `!` offers a quest, `?` takes one in, a dashed `?` has one in
 hand, `$` a passenger, `#` for hire. In a crowd the picked one keeps its place first, then one with a mark, then the nearest.
+No panel is quite opaque, so a name that would lie behind a panel or a window goes up, and is not drawn where that does not help.
 At the foot of the view E and F each have a block that can be clicked too (`TacSimTalkPrompt`). An amber key is a quest, a red
 one is blocked and says why.
 
@@ -137,6 +138,11 @@ the HUD hidden the keys 1 to 9 do nothing, E and F still work, and only the butt
 when the connection is lost.
 
 **A new letter** shows for four seconds as a pill under the banners. The count stays on Social.
+
+**The lines that drift up and fade** (`TacSimFloatingCallouts`) stand like subtitles over the place of the E and F blocks while
+the player walks, the newest lowest. In every other mode they stand in the upper half of the view, below the banner of a
+finished quest while it is there. That banner stands at the top in every mode, under the frame of the target, the other banners
+and the pill of a letter.
 
 **A button that spends or ends something** has one look for its second press in all windows (`TacSimKitLook`). `TacSimKitList`
 draws a list from its `PortSectionView`: loading, no answer, refused, not for this player, empty, out of date, cut short, and a

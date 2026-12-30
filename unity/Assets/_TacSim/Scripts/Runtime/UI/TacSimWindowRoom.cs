@@ -95,6 +95,9 @@ namespace TacSim.UI
             "ArenaBannerLine", "ReplayTopBanner",
         };
 
+        /// <summary>The parts on the canvas of the panel bar, which no window covers.</summary>
+        private static readonly string[] BarNames = { TacSimPanelBar.BarName, TacSimEscMenu.MenuName, TacSimUpdateChip.NoteName };
+
         /// <summary>The height of the contacts with a few of their rows.</summary>
         private const float FewestContacts = 200f;
         /// <summary>Their height without a row: the header, and the places to drive to.</summary>
@@ -104,6 +107,11 @@ namespace TacSim.UI
         private readonly TacSimFloatingCallouts _callouts;
         private readonly TacSimTacticalMinimap _map;
         private readonly GameObject _shield;
+        /// <summary>The windows that are open now, with the strip of the answer.</summary>
+        private readonly List<Rect> _open = new List<Rect>();
+        private readonly List<Rect> _covered = new List<Rect>();
+        /// <summary>Where the card of the options stands while it is open.</summary>
+        private Rect? _cardPlace;
         private readonly Dictionary<string, RectTransform> _named = new Dictionary<string, RectTransform>();
         private readonly Dictionary<RectTransform, Rect> _made = new Dictionary<RectTransform, Rect>();
         private bool _writes;
@@ -132,7 +140,7 @@ namespace TacSim.UI
             whole.offsetMin = whole.offsetMax = Vector2.zero;
             _shield.GetComponent<Image>().color = Color.clear;
             _shield.SetActive(false);
-            var wanted = new HashSet<string>(WindowNames.Concat(CardOf.Values).Concat(PartNames).Concat(BehindCards).Concat(CardNames).Concat(MiddleNames).Append(AnswerStrip));
+            var wanted = new HashSet<string>(WindowNames.Concat(CardOf.Values).Concat(PartNames).Concat(BehindCards).Concat(CardNames).Concat(MiddleNames).Concat(BarNames).Append(AnswerStrip));
             foreach (var one in hud.GetComponentsInChildren<RectTransform>(true))
                 if (wanted.Contains(one.name) && !_named.ContainsKey(one.name)) _named.Add(one.name, one);
             foreach (string name in WindowNames) Named(name)?.SetAsLastSibling();
@@ -160,7 +168,8 @@ namespace TacSim.UI
         internal void Arrange(Vector2 screen, bool writes, RectTransform minds = null, params RectTransform[] others)
         {
             if (screen.x < 1f || screen.y < 1f) return;
-            var open = new List<Rect>();
+            var open = _open;
+            open.Clear();
             foreach (var window in Windows.Append(minds))
             {
                 if (window == null || !window.gameObject.activeInHierarchy) continue;
@@ -208,7 +217,9 @@ namespace TacSim.UI
                 if (Shown("ActiveRpSceneBanner")) MiddleFoot = 34f - top;
             }
 
-            FitMiddle(screen, MiddleFoot + 20f);
+            // The pill of a letter stands there too, for as long as it is shown. It takes its place from the lowest banner, so it is no part of that.
+            float belowPill = Shown(TacSimMailNotice.Name) ? 20f - Named(TacSimMailNotice.Name).offsetMin.y : 0f;
+            FitMiddle(screen, MiddleFoot + 20f, belowPill);
             _callouts?.StepBack(isOpen);
             FitTarget(screen);
 
@@ -329,7 +340,26 @@ namespace TacSim.UI
         internal void FitCard(RectTransform card)
         {
             var screen = _hud.rect.size;
-            if (card != null && screen.x >= 1f && screen.y >= 1f) Stand(card, screen, BelowTopStrip, Edge);
+            _cardPlace = null;
+            if (card == null || screen.x < 1f || screen.y < 1f) return;
+            var place = Stand(card, screen, BelowTopStrip, Edge);
+            if (card.gameObject.activeInHierarchy) _cardPlace = place;
+        }
+
+        /// <summary>
+        /// The place of every part and every window that is on the screen now, from the middle of the screen. No panel is quite opaque, so
+        /// the names over people keep out of all of them.
+        /// </summary>
+        internal IReadOnlyList<Rect> Covered(Vector2 screen)
+        {
+            _covered.Clear();
+            void Add(Rect place) => _covered.Add(new Rect(place.x - screen.x * 0.5f, place.y - screen.y * 0.5f, place.width, place.height));
+            foreach (var window in _open) Add(window);
+            if (_cardPlace is { } card) Add(card);
+            foreach (string name in PartNames.Concat(BarNames))
+                if (Shown(name) && !(Named(name).GetComponent<CanvasGroup>() is { } group && group != null && group.alpha <= 0f)) Add(Place(Named(name), screen));
+            if (_callouts != null && _callouts.Milestone is { } milestone) Add(Place(milestone, screen));
+            return _covered;
         }
 
         /// <summary>
@@ -355,12 +385,13 @@ namespace TacSim.UI
         }
 
         /// <param name="belowBanners">How far down the lowest banner reaches, and half a line more.</param>
-        private void FitMiddle(Vector2 screen, float belowBanners)
+        /// <param name="belowPill">The same for the pill of a letter, or 0 without one.</param>
+        private void FitMiddle(Vector2 screen, float belowBanners, float belowPill)
         {
             string card = RightCards.FirstOrDefault(Shown);
             if (card == null)
             {
-                _callouts?.KeepTo(0f, float.MaxValue, screen.y * 0.5f - Mathf.Max(BelowScene, belowBanners));
+                _callouts?.KeepTo(0f, float.MaxValue, screen.y * 0.5f - Mathf.Max(BelowScene, Mathf.Max(belowBanners, belowPill)));
                 return;
             }
             float right = Place(Named(card), screen).xMin - 10f;
@@ -374,7 +405,7 @@ namespace TacSim.UI
                 one.offsetMax = new Vector2(to - screen.x * 0.5f, made.yMax);
             }
             var (first, last) = Between(TacSimFloatingCallouts.Width, left, right, screen.x);
-            _callouts?.KeepTo((first + last - screen.x) * 0.5f, last - first, screen.y * 0.5f - BelowMiddle);
+            _callouts?.KeepTo((first + last - screen.x) * 0.5f, last - first, screen.y * 0.5f - Mathf.Max(BelowMiddle, belowPill));
         }
 
         /// <summary>Where a part of the HUD stands on the screen, from its anchors and those of what it is in.</summary>

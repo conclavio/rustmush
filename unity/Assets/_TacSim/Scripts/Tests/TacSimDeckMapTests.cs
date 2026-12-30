@@ -53,6 +53,8 @@ namespace TacSim.Tests
                 foreach (float marks in new[] { 0f, 10f, 20f, 34f })
                 {
                     var (name, mark) = TacSimDeckLayout.WordsIn(cell, marks);
+                    if (marks > 0f && mark.yMin >= name.yMax - 0.01f && (name.yMin < TacSimDeckLayout.Air || cell.Box.height - mark.yMax < TacSimDeckLayout.Air) && cell.Stairs == 0)
+                        Assert.Greater(name.width + TacSimDeckLayout.Gap + marks, cell.Box.width - 2f * TacSimDeckLayout.Air, $"\"{NameOf(cell)}\" is pressed against the wall, and a mark of {marks} has room beside it");
                     foreach (var words in marks > 0f ? new[] { name, mark } : new[] { name })
                     {
                         string where = $"\"{NameOf(cell)}\" with a mark of {marks}: {words} in {cell.Box.size}, {cell.Stairs} stair";
@@ -263,6 +265,36 @@ namespace TacSim.Tests
             map.SetQuest(null);
             Assert.AreEqual(string.Empty, Marked(root));
         });
+
+        [Test]
+        public void InALowRoomTheDiamondStandsBesideTheName_AndInAHighOneUnderIt()
+        {
+            var picture = TacSimDeckLayout.Lay(AtlasFloorPlan.Of(Port("ceres_freeport"), Port("ceres_freeport").Rooms["room.c07_exchange"].FloorIndex, null), WidthOf);
+            var low = picture.Cells.Single(cell => NameOf(cell) == "Chandlery");
+            Assert.Less(low.Box.height, TacSimDeckLayout.LineHeight + TacSimDeckLayout.MarkHeight + 2f * TacSimDeckLayout.Air);
+            var (name, mark) = TacSimDeckLayout.WordsIn(low, 10f);
+            Assert.AreEqual(name.xMax + TacSimDeckLayout.Gap, mark.xMin, 0.01f);
+            Assert.AreEqual(name.center.y, mark.center.y, 0.01f);
+            Assert.AreEqual(low.Box.height * 0.5f, name.center.y, 0.01f, "the name is in the middle and not at the wall");
+            Assert.AreEqual(low.Box.width, name.xMin + mark.xMax, 0.01f);
+            var high = picture.Cells.Single(cell => NameOf(cell) == "Exchange");
+            (name, mark) = TacSimDeckLayout.WordsIn(high, 10f);
+            Assert.AreEqual(name.yMax, mark.yMin, 0.01f);
+            Assert.GreaterOrEqual(name.yMin, TacSimDeckLayout.Air);
+        }
+
+        [Test]
+        public void InALowRoomWithAStairTheMarkStaysClearOfTheStair()
+        {
+            var cell = new DeckCell { Id = "a", Lines = new[] { "Sales Floor" }, NameWidth = 60f, Place = new Rect(0f, 0f, 100f, 36f), Inset = 4f, Stairs = 1 };
+            var stair = new Rect(4f, 14f, TacSimDeckLayout.StairWidth, TacSimDeckLayout.StairHeight);
+            var (name, mark) = TacSimDeckLayout.WordsIn(cell, 10f);
+            Assert.IsFalse(name.Overlaps(stair), "beside the mark the name would lie over it");
+            Assert.IsFalse(mark.Overlaps(stair));
+            cell.Stairs = 0;
+            (name, mark) = TacSimDeckLayout.WordsIn(cell, 10f);
+            Assert.AreEqual(name.center.y, mark.center.y, 0.01f);
+        }
 
         [Test]
         public void AQuestOnAnotherDeckStandsInTheHeadAndAtTheStair() => OnAMap((map, root) =>

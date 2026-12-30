@@ -54,16 +54,142 @@ namespace TacSim.Tests
             Assert.IsTrue(places.All(one => one.Form == Form.Whole && one.At.yMin == 0f));
         }
 
+        private static Wanted One(float x, bool hasMark = false, int was = TacSimPeopleMarks.Nowhere) => new Wanted(new Vector2(x, 0f), Whole, NameOnly, hasMark, was);
+        private static (Form, float) At(IReadOnlyList<Rect> covered, params Wanted[] labels) => TacSimPeopleMarks.Arrange(labels, covered).Select(one => (one.Form, one.At.yMin)).Last();
+
+        [Test]
+        public void UnderAPanelALabelGoesUp_AndWhereEveryStepIsCoveredThereIsNone_AndItTakesNoPlace()
+        {
+            Assert.AreEqual((Form.Whole, 42f), At(new[] { new Rect(-300f, -20f, 600f, 30f) }, One(0f)));
+            // Only the second line of the lowest place is covered, and the name would have room.
+            var high = new[] { new Rect(-300f, 32f, 600f, 200f) };
+            Assert.AreEqual((Form.None, 0f), At(high, One(0f)));
+            Assert.AreEqual((Form.None, 0f), At(high, One(0f, hasMark: true)), "nor does the mark show through");
+            // The one at the left has the panel over its end, and would else send up the one beside it.
+            Assert.AreEqual((Form.Whole, 0f), At(new[] { new Rect(-300f, -20f, 110f, 300f) }, One(-150f, hasMark: true), One(0f)));
+            // In a crowd a mark is not left out, but it keeps out of the panel too.
+            var crowd = new[] { One(0f, true), One(0f, true), One(0f, true) };
+            Assert.AreEqual((Form.MarkOnly, 24f), At(new[] { new Rect(-300f, -20f, 600f, 20f) }, crowd[0], crowd[1], crowd[2], One(0f, true)));
+        }
+
+        [Test]
+        public void AtTheEdgeOfAPanelALabelDoesNotComeAndGo()
+        {
+            // It keeps its place until the panel touches it, and has it again when it is well away.
+            Rect[] Panel(float edge) => new[] { new Rect(100f + edge, -20f, 300f, 300f) };
+            Assert.AreEqual((Form.Whole, 0f), At(Panel(0.5f), One(0f, was: 0)));
+            Assert.AreEqual((Form.None, 0f), At(Panel(-0.5f), One(0f, was: 0)));
+            Assert.AreEqual((Form.None, 0f), At(Panel(TacSimPeopleMarks.BackFrom - 0.5f), One(0f)));
+            Assert.AreEqual((Form.Whole, 0f), At(Panel(TacSimPeopleMarks.BackFrom + 0.5f), One(0f)));
+            // The same for one that the panel sent up.
+            Rect[] Low(float edge) => new[] { new Rect(-300f, -100f, 600f, 100f + edge) };
+            Assert.AreEqual((Form.Whole, 42f), At(Low(0.5f), One(0f, was: 0)));
+            Assert.AreEqual((Form.Whole, 42f), At(Low(-0.5f), One(0f, was: 1)));
+            Assert.AreEqual((Form.Whole, 0f), At(Low(-TacSimPeopleMarks.BackFrom - 0.5f), One(0f, was: 1)));
+        }
+
+        // ---- Behind the panels ----------------------------------------------------------------------------------
+
+        private static void Follow(ScreenStage stage) =>
+            typeof(TacSimHudController).GetMethod("FollowPeople", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(stage.Hud, null);
+
+        /// <summary>The people of the hall stand behind one point of the view after another, over all of it.</summary>
+        private static int NoNameLiesUnder(ScreenStage stage, params string[] parts)
+        {
+            var screen = new Vector2(1600f, 900f);
+            var room = stage.Hud.Room;
+            room.Arrange(screen, false);
+            Follow(stage);
+            var places = parts.Select(name =>
+            {
+                var part = stage.Hud.GetComponentsInChildren<RectTransform>().Single(one => one.name == name);
+                Assert.IsTrue(part.GetComponent<CanvasGroup>() == null || part.GetComponent<CanvasGroup>().alpha > 0f, name);
+                // A window has its place by its middle, and is made smaller where it has no room.
+                var size = room.MadeSize(part) * part.localScale.x;
+                var at = room.Place(part, screen);
+                return (name, at: room.Windows.Contains(part) ? new Rect(part.anchoredPosition - size * 0.5f, size) : new Rect(at.x - 800f, at.y - 450f, at.width, at.height));
+            }).ToList();
+            int shown = 0;
+            for (float x = 10f; x < 1600f; x += 60f)
+                for (float y = 10f; y < 900f; y += 22f)
+                {
+                    stage.Hud.PeopleMarks.ProjectForTests = _ => new Vector3(x, y, 5f);
+                    Follow(stage);
+                    foreach (var label in stage.Hud.PeopleMarks.Shown)
+                    {
+                        shown++;
+                        foreach (var (name, at) in places) Assert.IsFalse(at.Overlaps(label.At), $"{label.Name} at {label.At} and {name} at {at}");
+                    }
+                }
+            return shown;
+        }
+
+        private static void Picture(string id, System.Action<ScreenStage> check)
+        {
+            var picture = ScreenPictures.All.First(one => one.Id == id);
+            using var stage = new ScreenStage(picture);
+            stage.Pass(ScreenStage.SettleMs);
+            foreach (var way in picture.Go)
+            {
+                way(stage);
+                stage.Pass(ScreenStage.SettleMs);
+            }
+            check(stage);
+        }
+
+        [Test]
+        public void NoNameShowsThroughAPartOfTheHud() => Picture("main-target-crew", stage =>
+        {
+            stage.Hud.FloatingCallouts.ShowMilestoneBanner("QUEST COMPLETED: FIRST PAPERS", Color.green, 60f);
+            int shown = NoNameLiesUnder(stage, "DeckMap", "CommsDrawer", "PinnedObjectiveTracker", "TargetFrame", "RoomQuestActionBanner", "ActiveRpSceneBanner",
+                "StatusStrip", "PanelBar", "ArenaMilestoneBanner", "InteractBanner", "QuickActionBar");
+            Assert.Greater(shown, 100, "and in the open view there are names");
+        });
+
+        [TestCase("main-ask-confirm")]
+        [TestCase("detail-note")]
+        public void NoNameShowsThroughAWindow(string id) => Picture(id, stage => Assert.Greater(NoNameLiesUnder(stage, "ModalInspector", "DeckMap", "CommsDrawer"), 0));
+
+        [Test]
+        public void TheCardOfTheOptionsHidesNames_AndAPartThatSteppedBackDoesNot() => Picture("options-display", stage =>
+        {
+            var screen = new Vector2(1600f, 900f);
+            var room = stage.Hud.Room;
+            room.Arrange(screen, false);
+            Rect From(Rect at) => new Rect(at.x - 800f, at.y - 450f, at.width, at.height);
+            ((RectTransform)room.Named("DeckMap").parent).sizeDelta = screen;
+            var card = stage.Hud.DisplayOptions.Card;
+            room.FitCard(card);
+            var size = room.MadeSize(card) * card.localScale.x;
+            var at = new Rect(card.anchoredPosition - size * 0.5f, size);
+            Assert.IsTrue(room.Covered(screen).Any(one => one.Overlaps(at) && one.Contains(at.center) && one.width >= at.width - 0.01f));
+            stage.Hud.DisplayOptions.SetOpen(false);
+            room.FitCard(card);
+            Assert.IsFalse(room.Covered(screen).Any(one => one.Contains(at.center)), "it is closed");
+
+            var map = From(room.Place(room.Named("DeckMap"), screen));
+            CollectionAssert.Contains(room.Covered(screen), map);
+            TacSimWindowRoom.StepBack(room.Named("DeckMap").gameObject, true);
+            CollectionAssert.DoesNotContain(room.Covered(screen), map);
+        });
+
+        [Test]
+        public void TheCameraMovesBeforeTheNamesArePut()
+        {
+            int Order(System.Type type) => type.GetCustomAttributes(typeof(DefaultExecutionOrder), true).Cast<DefaultExecutionOrder>().Select(one => one.order).FirstOrDefault();
+            Assert.Less(Order(typeof(TacSim.Character.TacSimCameraRig)), Order(typeof(TacSimHudController)));
+        }
+
         // ---- In the room ----------------------------------------------------------------------------------------
 
         private static void With(System.Action<PeopleRig> check)
         {
             using var rig = new PeopleRig();
-            // The player looks north. One meter is 40 units, so that nobody stands before another.
+            // The player looks north. One meter is 25 units, so that nobody stands before another or behind a panel.
             rig.Hud.PeopleMarks.ProjectForTests = at =>
             {
                 var from = at - rig.Player.transform.position;
-                return new Vector3(800f + from.x * 40f, 450f + from.y * 40f, from.z + 3.6f);
+                return new Vector3(800f + from.x * 25f, 450f + from.y * 25f, from.z + 3.6f);
             };
             check(rig);
         }
@@ -93,7 +219,7 @@ namespace TacSim.Tests
             CollectionAssert.Contains(Labels(rig), "None A visitor: 4.0 m (picked)");
             var at = rig.Hud.PeopleMarks.Shown.Single(one => one.IsPicked).At;
             Assert.AreEqual(0f, at.center.x, 1f, "over the head");
-            Assert.AreEqual(TacSimPeopleMarks.OverFeetM * 40f, at.yMin, 1f);
+            Assert.AreEqual(TacSimPeopleMarks.OverFeetM * 25f, at.yMin, 1f);
         });
 
         [Test]
@@ -108,6 +234,27 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "None Near: ", "None Picked: 6.0 m (picked)", "Passenger Marked: Passenger · 5.0 m" }, Labels(rig).OrderBy(one => one, System.StringComparer.Ordinal),
                 "the nearest lost its second line, and there is no room for the fourth");
             Assert.AreEqual("Picked", rig.Hud.PeopleMarks.Shown.OrderBy(one => one.At.yMin).First().Name, "it stands over the head");
+        });
+
+        [Test]
+        public void ANameThatAPanelTookAwayComesBackWhenItIsClearOfIt() => With(rig =>
+        {
+            rig.Shows(Exchange, Nadia);
+            Line(rig, 4f, Nadia);
+            Assert.AreEqual(1, Labels(rig).Length);
+            var marks = rig.Hud.PeopleMarks;
+            float end = marks.Shown.Single().At.xMax;
+            int Beside(float away)
+            {
+                marks.Draw(null, rig.Player.transform.position, new Vector2(1600f, 900f), new[] { new Rect(end + away, -450f, 300f, 900f) });
+                return marks.Shown.Count();
+            }
+            CollectionAssert.AreEqual(new[] { 1, 0, 0, 1, 1 }, new[] { Beside(0.5f), Beside(-0.5f), Beside(0.5f), Beside(TacSimPeopleMarks.BackFrom + 0.5f), Beside(0.5f) });
+            // Whoever was out of the view is new there, and has no place to keep.
+            Line(rig, -5f, Nadia);
+            Assert.AreEqual(0, Beside(0.5f));
+            Line(rig, 4f, Nadia);
+            Assert.AreEqual(0, Beside(0.5f));
         });
 
         [Test]

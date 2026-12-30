@@ -26,6 +26,8 @@ namespace TacSim.Character
     /// 7) High Orbital Tactical overview
     /// 8) 2.5D Ground Vehicle Overhead tactical battlefield view + decaying combat impulse camera shake
     /// </summary>
+    /// <remarks>It moves the camera before any other `LateUpdate`: the HUD puts the names over people where the camera sees them.</remarks>
+    [DefaultExecutionOrder(-50)]
     public sealed class TacSimCameraRig : MonoBehaviour
     {
         public Camera ControlledCamera;
