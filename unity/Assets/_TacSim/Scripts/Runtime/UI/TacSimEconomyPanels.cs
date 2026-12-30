@@ -980,6 +980,7 @@ namespace TacSim.UI
         {
             if (_acceptAllQuotesBtnLbl != null)
                 _acceptAllQuotesBtnLbl.text = $"{(armed ? "CONFIRM ACCEPT" : "ACCEPT ALL")} ({_openQuoteAcceptCmds.Count})";
+            TacSimKitLook.Dress(_acceptAllQuotesBtn, armed, false, () => _twice.TimeLeft);
         }
 
         /// <summary>What the profit advisor shows of the voyages: the one that it is on, and the ports that a loop can start with.</summary>

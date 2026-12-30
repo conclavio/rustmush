@@ -1297,9 +1297,15 @@ namespace TacSim.UI
             return row.Gate.Reason == null ? label : $"{label} — <color=#FFCC66>{MushProtocol.EscapeUnityRichText(row.Gate.Reason)}</color>";
         }
 
+        private void ShowFineWaits(PooledFineRow row, bool waits)
+        {
+            row.Label.text = FineLabel(row, waits);
+            TacSimKitLook.Dress(row.Button, waits, false, () => _twice.TimeLeft);
+        }
+
         private void PayFine(PooledFineRow row)
         {
-            if (!_twice.Press(row.Command, row.Debt, waits => row.Label.text = FineLabel(row, waits))) return;
+            if (!_twice.Press(row.Command, row.Debt, waits => ShowFineWaits(row, waits))) return;
             Act(row.Command);
             _finesFeed.Refresh();
         }
@@ -1308,7 +1314,7 @@ namespace TacSim.UI
         {
             var act = RegisterLine?.Act;
             if (act == null || !act.Gate.Interactable || _sentRegister.IsOut(_registerFeed.View("end_user"))) return;
-            if (!_twice.Press(act.Command, act.Names, waits => _endUserActionBtnLabel.text = RegisterLabel(act, waits))) return;
+            if (!_twice.Press(act.Command, act.Names, waits => ShowRegisterWaits(act, waits))) return;
             Act(act.Command);
             // Nobody tells of a change in the register, so ask.
             _registerFeed.Refresh();
@@ -2074,7 +2080,7 @@ namespace TacSim.UI
                 if (!debt.ContainsKey("amount_text")) slot.Gate = slot.Gate.Off("The server did not say how much it is.");
                 slot.Button.interactable = slot.Gate.Interactable;
                 slot.Label.text = FineLabel(slot, false);
-                _twice.Redrawn(slot.Command, slot.Debt, waits => slot.Label.text = FineLabel(slot, waits));
+                _twice.Redrawn(slot.Command, slot.Debt, waits => ShowFineWaits(slot, waits));
                 slot.Button.gameObject.SetActive(slot.Gate.Offered);
             }
             for (int i = fines.Count; i < _fineRowPool.Count; i++) _fineRowPool[i].Button.gameObject.SetActive(false);
@@ -2098,7 +2104,13 @@ namespace TacSim.UI
             bool waits = _sentRegister.IsOut(view);
             _endUserActionBtn.interactable = line.Act.Gate.Interactable && !waits;
             _endUserActionBtnLabel.text = RegisterLabel(line.Act, false);
-            _twice.Redrawn(line.Act.Command, line.Act.Names, armed => _endUserActionBtnLabel.text = RegisterLabel(line.Act, armed));
+            _twice.Redrawn(line.Act.Command, line.Act.Names, armed => ShowRegisterWaits(line.Act, armed));
+        }
+
+        private void ShowRegisterWaits(TacSimBayAct act, bool armed)
+        {
+            _endUserActionBtnLabel.text = RegisterLabel(act, armed);
+            TacSimKitLook.Dress(_endUserActionBtn, armed, false, () => _twice.TimeLeft);
         }
 
         /// <summary>Where the player stands with the register, and null while it was not read.</summary>

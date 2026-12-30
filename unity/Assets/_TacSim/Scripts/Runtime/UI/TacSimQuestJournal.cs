@@ -4919,6 +4919,7 @@ namespace TacSim.UI
                 if (_dlgAbandonBtn != null) _dlgAbandonBtn.gameObject.SetActive(canDecline);
                 if (canDecline && _dlgAbandonLbl != null)
                     _dlgAbandonLbl.text = _twice.IsArmed(offer.DeclineCmd, offer.Title) ? "CONFIRM DECLINE" : "DECLINE";
+                TacSimKitLook.Dress(_dlgAbandonBtn, canDecline && _twice.IsArmed(offer.DeclineCmd, offer.Title), false, () => _twice.TimeLeft);
                 return;
             }
 
@@ -5020,6 +5021,7 @@ namespace TacSim.UI
                 if (_dlgAbandonBtn != null) _dlgAbandonBtn.gameObject.SetActive(true);
                 if (_dlgAbandonLbl != null)
                     _dlgAbandonLbl.text = _twice.IsArmed(active.AbandonCmd, active.Title) ? "CONFIRM ABANDON" : "ABANDON QUEST";
+                TacSimKitLook.Dress(_dlgAbandonBtn, _twice.IsArmed(active.AbandonCmd, active.Title), false, () => _twice.TimeLeft);
             }
         }
 
@@ -5342,6 +5344,7 @@ namespace TacSim.UI
                         if (_qWayfinderBtn != null) _qWayfinderBtn.gameObject.SetActive(WayOf(q).Length > 0);
                         if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(true);
                         if (_qAbandonLbl != null) _qAbandonLbl.text = _twice.IsArmed(q.AbandonCmd, q.Title) ? "CONFIRM ABANDON" : "ABANDON QUEST";
+                        TacSimKitLook.Dress(_qAbandonBtn, _twice.IsArmed(q.AbandonCmd, q.Title), false, () => _twice.TimeLeft);
                     }
                 }
                 else if (ActiveQuestSubTab == "available")
@@ -5381,6 +5384,7 @@ namespace TacSim.UI
                         if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(canDeclineOffer);
                         if (canDeclineOffer && _qAbandonLbl != null)
                             _qAbandonLbl.text = _twice.IsArmed(q.DeclineCmd, q.Title) ? "CONFIRM DECLINE" : "DECLINE";
+                        TacSimKitLook.Dress(_qAbandonBtn, canDeclineOffer && _twice.IsArmed(q.DeclineCmd, q.Title), false, () => _twice.TimeLeft);
                     }
                 }
                 else
