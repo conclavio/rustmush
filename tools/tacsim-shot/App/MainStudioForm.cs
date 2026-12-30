@@ -682,6 +682,11 @@ public sealed class MainStudioForm : Form
         markupBar.Controls.Add(markupFlow);
 
         _preview.RulerMeasured += m => _lblCaliperReadout.Text = $"ΔX {m.DeltaX}px · ΔY {m.DeltaY}px · {m.DistancePx:0.0}px";
+        _preview.EyedropperForegroundSampled += fg =>
+        {
+            _lblCaliperReadout.ForeColor = DarkTheme.Accent;
+            _lblCaliperReadout.Text = $"FG #{fg.R:X2}{fg.G:X2}{fg.B:X2} — click BG pixel";
+        };
         _preview.ContrastSampled += c =>
         {
             _lblCaliperReadout.ForeColor = c.PassesAaNormal ? DarkTheme.Success : (c.PassesAaLarge ? DarkTheme.Warning : DarkTheme.Danger);
@@ -2010,6 +2015,11 @@ public sealed class MainStudioForm : Form
         }
 
         string mediaPath = Path.Combine(_store.OutputDirectory, shot.FileName);
+        bool keepLiveMarkup = !shot.IsVideo
+            && _inspector.HasUnsavedMarkupEdit
+            && string.Equals(_inspector.CurrentMediaPath, mediaPath, StringComparison.OrdinalIgnoreCase);
+        var prevAnnotations = keepLiveMarkup ? _preview.CurrentAnnotations : null;
+        string? prevSelAnnId = keepLiveMarkup ? _preview.SelectedAnnotationId : null;
         var vision = _inspector.LoadScreenshot(mediaPath, shot);
 
         if (shot.IsVideo)
@@ -2021,8 +2031,9 @@ public sealed class MainStudioForm : Form
         else
         {
             Image? img = LoadBitmapUnlocked(mediaPath);
-            var annotations = SessionStore.ReadCanvasAnnotations(mediaPath);
+            var annotations = prevAnnotations ?? SessionStore.ReadCanvasAnnotations(mediaPath);
             _preview.SetScreenshot(img, vision, annotations);
+            if (prevSelAnnId != null) _preview.SelectAnnotation(prevSelAnnId);
         }
         UpdateNavControls();
     }
@@ -2104,22 +2115,56 @@ public sealed class MainStudioForm : Form
         }
     }
 
-    private void OnPreviewAnnotationsChanged(AnnotationsChunk annotations)
-    {
-        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
-        string path = Path.Combine(_store.OutputDirectory, shot.FileName);
-        if (TryFiles("Saving markup to PNG", () => _store.SaveCanvasAnnotations(path, annotations)))
-        {
-            _inspector.SetCanvasAnnotations(annotations);
-            _filmstrip.Invalidate();
-            SetStatus($"Saved {annotations.Items.Count} non-destructive annotation(s) into {shot.FileName} (tacsim.annotations).");
-        }
-    }
+    private void OnPreviewAnnotationsChanged(AnnotationsChunk annotations) =>
+        SaveCanvasAnnotationsAndSync(annotations, _preview.SelectedAnnotationId);
 
     private void OnInspectorAnnotationsEdited(AnnotationsChunk annotations)
     {
-        _preview.UpdateAnnotations(annotations);
-        OnPreviewAnnotationsChanged(annotations);
+        string? selId = _inspector.SelectedCanvasAnnotationId;
+        _preview.UpdateAnnotations(annotations, selId);
+        SaveCanvasAnnotationsAndSync(annotations, selId);
+    }
+
+    private void SaveCanvasAnnotationsAndSync(AnnotationsChunk annotations, string? selectedId)
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        string path = Path.Combine(_store.OutputDirectory, shot.FileName);
+        bool saved = false;
+        string? errMsg = null;
+        try
+        {
+            saved = _store.SaveCanvasAnnotations(path, annotations);
+            if (!saved) errMsg = $"Could not locate '{shot.FileName}' on disk.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            errMsg = ex.Message;
+        }
+
+        if (!saved)
+        {
+            var persisted = SessionStore.ReadCanvasAnnotations(path);
+            _preview.UpdateAnnotations(persisted, selectedId);
+            _inspector.SetCanvasAnnotations(persisted, selectedId);
+            SetStatus($"Saving markup failed: {errMsg}", isError: true);
+            return;
+        }
+
+        var updatedEntry = _store.Manifest.Shots.FirstOrDefault(s =>
+            string.Equals(s.FileName, shot.FileName, StringComparison.OrdinalIgnoreCase));
+        if (updatedEntry != null)
+        {
+            shot.FileSizeBytes = updatedEntry.FileSizeBytes;
+            shot.AnnotationCount = updatedEntry.AnnotationCount;
+            shot.ChunksPresent = new List<string>(updatedEntry.ChunksPresent);
+        }
+
+        _preview.UpdateAnnotations(annotations, selectedId);
+        _inspector.SetCanvasAnnotations(annotations, selectedId);
+        _inspector.RefreshRawChunksForAnnotations(annotations);
+        UpdateNavControls();
+        _filmstrip.Invalidate();
+        SetStatus($"Saved {annotations.Items.Count} non-destructive annotation(s) into {shot.FileName} (tacsim.annotations).");
     }
 
     private void CopyAnnotatedToClipboard()

@@ -87,7 +87,7 @@ public sealed class CompareCanvasPanel : Panel
         _rightLabel = rightLabel;
         _diffBoxes = diffBoxes ?? Array.Empty<NormalizedRectF>();
         _panOffset = PointF.Empty;
-        Invalidate();
+        if (!IsDisposed) Invalidate();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -175,7 +175,7 @@ public sealed class CompareCanvasPanel : Panel
         if (_leftImage == null && _rightImage == null)
         {
             using var br = new SolidBrush(DarkTheme.Muted);
-            var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
             g.DrawString("Select a matched screenshot pair on the left to compare.", DarkTheme.UiFont, br, ClientRectangle, sf);
             return;
         }
@@ -209,18 +209,20 @@ public sealed class CompareCanvasPanel : Panel
             DrawMissingPlaceholder(g, dest, "No image in B");
 
         // Clip left half and draw left (A)
-        var oldClip = g.Clip;
-        try
+        using (var oldClip = g.Clip)
         {
-            g.SetClip(new RectangleF(dest.X, dest.Y, Math.Max(0, splitX - dest.X), dest.Height));
-            if (_leftImage != null)
-                g.DrawImage(_leftImage, dest);
-            else
-                DrawMissingPlaceholder(g, dest, "No image in A");
-        }
-        finally
-        {
-            g.Clip = oldClip;
+            try
+            {
+                g.SetClip(new RectangleF(dest.X, dest.Y, Math.Max(0, splitX - dest.X), dest.Height));
+                if (_leftImage != null)
+                    g.DrawImage(_leftImage, dest);
+                else
+                    DrawMissingPlaceholder(g, dest, "No image in A");
+            }
+            finally
+            {
+                g.Clip = oldClip;
+            }
         }
 
         // Border around image
@@ -240,8 +242,8 @@ public sealed class CompareCanvasPanel : Panel
             g.DrawEllipse(handleBorder, handleRect);
         }
         using (var arrowBr = new SolidBrush(DarkTheme.Text))
+        using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         {
-            var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
             g.DrawString("◄►", DarkTheme.SmallBold, arrowBr, handleRect, sf);
         }
 
@@ -280,7 +282,7 @@ public sealed class CompareCanvasPanel : Panel
         else
         {
             var dest = ComputeImageRectInBounds(img, slot);
-            var oldClip = g.Clip;
+            using var oldClip = g.Clip;
             try
             {
                 g.SetClip(slot);
@@ -351,7 +353,7 @@ public sealed class CompareCanvasPanel : Panel
     private static void DrawMissingPlaceholder(Graphics g, RectangleF rect, string text)
     {
         using var br = new SolidBrush(DarkTheme.Muted);
-        var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         g.DrawString(text, DarkTheme.UiFontBold, br, rect, sf);
     }
 
