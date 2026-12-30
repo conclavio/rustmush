@@ -1,14 +1,23 @@
+using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace TacSim.UI
 {
-    /// <summary>Where the player is: the name of the place and the clock.</summary>
+    /// <summary>
+    /// Where the player is. While they walk it is the header without a panel and the map of the deck under it. In a seat, on the ground
+    /// and in a fight it is the strip at the top with the keys of that screen, the frame of the player and the minimap.
+    /// </summary>
     public sealed partial class TacSimHudController
     {
         private GameObject _topStripPanel;
         private Text _locationText;
         private Text _shipAndClockText;
+        private TacSimPlaceHeader _placeHeader;
+        private bool _placeIsHidden;
+
+        internal TacSimDeckMap DeckMap { get; } = new TacSimDeckMap();
+        internal string PlaceWords => _placeHeader.Words;
 
         /// <returns>What the panel bar takes its width from.</returns>
         private RectTransform BuildPlace()
@@ -27,12 +36,45 @@ namespace TacSim.UI
             _shipAndClockText.resizeTextMinSize = 8;
             _shipAndClockText.resizeTextMaxSize = 11;
             SetRect(_shipAndClockText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.44f), new Vector2(14f, 2f), new Vector2(-10f, 0f));
+            _placeHeader = new TacSimPlaceHeader(_hudRoot.transform, _uiFont);
             return topBar.GetComponent<RectTransform>();
         }
 
+        partial void BuildColumnMap(Transform hud) => DeckMap.Build(hud, _uiFont);
+
         partial void HidePlace(bool h)
         {
-            if (_topStripPanel != null) _topStripPanel.SetActive(!h);
+            _placeIsHidden = h;
+            StandPlace();
+        }
+
+        /// <summary>The strip and the frame of the player are written also while the header stands in their place.</summary>
+        internal void StandPlace()
+        {
+            bool walks = OnFoot && !_placeIsHidden, sits = !OnFoot && !_placeIsHidden;
+            if (_topStripPanel != null && _topStripPanel.activeSelf != sits) _topStripPanel.SetActive(sits);
+            _placeHeader?.SetShown(walks);
+            DeckMap.SetShown(walks);
+            UnitFrames?.ShowPlayer(!OnFoot);
+        }
+
+        internal void ShowPlace(in TacSimPlaceLine place)
+        {
+            _placeHeader.Show(place);
+            _placeHeader.Refresh(_boundTradeState);
+        }
+
+        partial void FollowPlace()
+        {
+            _placeHeader.Refresh(_boundTradeState);
+            DeckMap.Follow();
+            PanelBar.ShowShip(_boundTradeState);
+        }
+
+        partial void ResetPlace()
+        {
+            _placeHeader?.Forget();
+            DeckMap.Forget();
         }
 
         private string _lastTopBarClockAndHullLabel = string.Empty;

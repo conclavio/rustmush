@@ -562,6 +562,10 @@ namespace TacSim.World
         private bool _knowsHoldVolume;
         private bool _knowsTank;
         private bool _knowsStores;
+        /// <summary>Whether the server has said it of this ship. A line with little room leaves a gauge out that is not known.</summary>
+        public bool KnowsHoldMass => _knowsHoldMass;
+        public bool KnowsTank => _knowsTank;
+        public bool KnowsStores => _knowsStores;
         private string Gauge(bool known, string text) => known ? text : HasNoShip ? "no ship" : TacSim.UI.TacSimFeedWords.Unknown;
         public string HoldMassText => Gauge(_knowsHoldMass, $"{HoldMassKg / 1000.0:0.0} / {HoldMassLimitTonnes} t");
         public string HoldVolumeText => Gauge(_knowsHoldVolume, $"{HoldVolumeM3:0.0} / {HoldVolumeLimitM3:0} m³");

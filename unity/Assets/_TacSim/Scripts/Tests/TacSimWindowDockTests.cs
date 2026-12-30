@@ -87,8 +87,18 @@ namespace TacSim.Tests
             Assert.AreEqual(new Rect(460f, 20f, 500f, 802f), place);
         }
 
+        /// <summary>The bridge with the minimap in its corner, and a window over it.</summary>
+        private static void AtTheHelm(Action<ScreenStage> opens, Action<ScreenStage, TacSimWindowRoom> check) => With("space-bridge", (stage, room) =>
+        {
+            stage.Hud.Minimap.SetDockMidLeft(false);
+            opens(stage);
+            check(stage, room);
+        });
+
+        private static void Exchange(ScreenStage stage) => stage.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+
         [Test]
-        public void TheMapGoesToTheColumnWhenAWindowCoversItsCorner_AndComesBack() => With("trade-exchange", (stage, room) =>
+        public void TheMinimapGoesToTheColumnWhenAWindowCoversItsCorner_AndComesBack() => AtTheHelm(Exchange, (stage, room) =>
         {
             var map = room.Named("TacticalMinimap");
             room.Arrange(Smallest, false);
@@ -115,7 +125,7 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheMapStepsBackWhenTheColumnHasNoRoom() => With("trade-exchange", (stage, room) =>
+        public void TheMinimapStepsBackWhenTheColumnHasNoRoom() => AtTheHelm(Exchange, (stage, room) =>
         {
             room.Named("CommsDrawer").offsetMax = new Vector2(436f, 700f);
             room.Arrange(Smallest, false);
@@ -123,12 +133,21 @@ namespace TacSim.Tests
             Assert.IsFalse(Seen(room.Named("TacticalMinimap")));
         });
 
-        [Test]
-        public void ASmallWindowLeavesTheMapWhereItIs() => With("quests-offer", (stage, room) =>
+        [TestCase("trade-exchange")]
+        [TestCase("quests-offer")]
+        [TestCase("chart-sky")]
+        [TestCase("cargo-hold")]
+        public void TheMapOfTheDeckStandsStill_AndNoWindowCoversIt(string id) => With(id, (stage, room) =>
         {
-            room.Arrange(Smallest, false);
-            Assert.IsFalse(stage.Hud.Minimap.IsBesideWindow);
-            Assert.IsTrue(Seen(room.Named("TacticalMinimap")));
+            var map = room.Named("DeckMap");
+            foreach (var screen in Boards)
+            {
+                room.Arrange(screen, false);
+                Assert.IsTrue(Seen(map));
+                Assert.AreEqual(new Rect(TacSimFrameLayout.SideMargin, screen.y - TacSimFrameLayout.MapTop - TacSimFrameLayout.MapHeight, TacSimFrameLayout.ColumnWidth, TacSimFrameLayout.MapHeight), room.Place(map, screen));
+                Assert.IsFalse(room.Place(map, screen).Overlaps(Standing(stage, screen)));
+                Assert.IsTrue(Seen(room.Named("PlaceHeader")));
+            }
         });
 
         [Test]

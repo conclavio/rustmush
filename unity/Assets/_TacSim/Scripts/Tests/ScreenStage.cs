@@ -124,8 +124,42 @@ namespace TacSim.Tests
             hello["panels"] = Parts["panels"];
             Tell("hello", hello);
             Server.Take("#7");
-            Tell("room", Parts["rooms"][room]);
+            Tell("room", Real(Parts["rooms"][room]));
             foreach (var said in Parts["log"].AsArray()) Tell(said.Str("t"), said["d"]);
+        }
+
+        /// <summary>When it is in the game: 09:20 in the morning, as in most of the samples of the feeds.</summary>
+        private const string GameTime = @"{""unix"":292800,""hour"":9,""minute"":20,""season"":""winter"",""time_of_day"":""morning""}";
+
+        /// <summary>
+        /// A room of the parts with what the server says beside it: the time of the game, and the deck of a port or the mark of a ship. The
+        /// web and the terminal are drawn without that, so it is not in the file.
+        /// </summary>
+        private JsonNode Real(JsonNode room)
+        {
+            var real = room.Clone();
+            real["ambient"]["ic_time"] = JsonNode.Parse(GameTime);
+            var atlas = real["ambient"]["atlas"];
+            if (atlas.IsObject)
+            {
+                atlas["surface"] = JsonNode.FromString("floor 1");
+                atlas["neighborhood_pack"] = atlas["pack"];
+                atlas["neighborhood_entry"] = atlas["entry"];
+            }
+            var ship = real["ambient"]["tacsim"];
+            if (ship.IsObject) ship["mark"] = Server.Frames["port.trade"]["ship"]["mark"];
+            return real;
+        }
+
+        /// <summary>The player walks into this room of a port, and nobody else is there.</summary>
+        public void StandIn(string pack, string entry)
+        {
+            var room = TacSimContentLoader.LoadNeighborhoodPackById(pack).Rooms[entry];
+            Tell("room", Real(RecordedPortServer.Object(
+                ("id", JsonNode.FromString("#114")), ("name", JsonNode.FromString(room.Name)),
+                ("desc", JsonNode.Parse($@"[{{""text"":{JsonNode.FromString(room.Desc).ToJson()}}}]")),
+                ("contents", JsonNode.NewArray()), ("exits", JsonNode.NewArray()),
+                ("ambient", RecordedPortServer.Object(("atlas", RecordedPortServer.Object(("pack", JsonNode.FromString(pack)), ("entry", JsonNode.FromString(entry)))))))));
         }
 
         /// <summary>The client runs for this long. In the editor its own frames do the rest.</summary>

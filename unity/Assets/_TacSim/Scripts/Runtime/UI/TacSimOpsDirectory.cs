@@ -1401,7 +1401,7 @@ namespace TacSim.UI
             }
             else
             {
-                sb.AppendLine("• No active 3D wayfinder trail. Use the Deck Directory tab or click any room on the minimap.\n");
+                sb.AppendLine("• No active 3D wayfinder trail. Use the Deck Directory tab or click any room on the map.\n");
             }
 
             sb.AppendLine("<color=#FFCC66><b>SAILING PLAN & CORRIDOR ORDERS</b></color>");

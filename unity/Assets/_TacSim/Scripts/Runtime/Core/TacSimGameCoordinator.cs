@@ -608,16 +608,10 @@ namespace TacSim.Core
                     _ws.SendNarrativeBacklogQuery(beforeSeq, 30);
             };
 
+            Hud.DeckMap.OnRoomPressed += room => PlotStationWayfinderRoute(room, autoWalk: true);
+            Hud.DeckMap.OnCompartmentPressed += compartment => PlotShipWayfinderRoute(compartment, autoWalk: true);
             if (Hud.Minimap != null)
             {
-                Hud.Minimap.OnStationRoomClicked += targetRoomEntry =>
-                {
-                    PlotStationWayfinderRoute(targetRoomEntry, autoWalk: true);
-                };
-                Hud.Minimap.OnShipCompartmentClicked += targetComp =>
-                {
-                    PlotShipWayfinderRoute(targetComp, autoWalk: true);
-                };
                 Hud.Minimap.OnOrbitalBlipClicked += (id, isRock) =>
                 {
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
@@ -1336,7 +1330,6 @@ namespace TacSim.Core
             }
 
             if (Audio != null) Audio.PlayUiClick();
-            Hud?.Minimap?.SnapToActiveStationFloor();
             Hud?.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
             Hud?.AppendLogLine(TacSimLogLine.OnTheWay($"The trail leads to <b>{MushProtocol.EscapeUnityRichText(Wayfinder.TargetDisplayName)}</b> ({Wayfinder.RemainingHops} hop{(Wayfinder.RemainingHops == 1 ? "" : "s")}).", isQuestObjective));
 
@@ -1358,7 +1351,6 @@ namespace TacSim.Core
             }
 
             if (Audio != null) Audio.PlayUiClick();
-            Hud?.Minimap?.SnapToActiveStationFloor();
             Hud?.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
             Hud?.AppendLogLine(TacSimLogLine.OnTheWay($"The trail on the deck leads to <b>{MushProtocol.EscapeUnityRichText(Wayfinder.TargetDisplayName)}</b> ({Wayfinder.RemainingHops} hop{(Wayfinder.RemainingHops == 1 ? "" : "s")}).", isQuestObjective));
 

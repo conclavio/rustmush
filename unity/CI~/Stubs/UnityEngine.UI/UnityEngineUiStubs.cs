@@ -444,11 +444,11 @@ namespace UnityEngine
             }
         }
 
-        public class Outline : EventSystems.UIBehaviour
+        public class Shadow : EventSystems.UIBehaviour
         {
             public Color effectColor { get; set; }
             public Vector2 effectDistance { get; set; }
         }
-        public class Shadow : Outline { }
+        public class Outline : Shadow { }
     }
 }
