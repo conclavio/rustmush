@@ -98,8 +98,8 @@ internal sealed class CatalogProgressTailer
                 {
                     SawStarted = true;
                     string id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? string.Empty : string.Empty;
-                    int w = root.TryGetProperty("width", out var wEl) ? wEl.GetInt32() : 1920;
-                    int h = root.TryGetProperty("height", out var hEl) ? hEl.GetInt32() : 1080;
+                    int w = root.TryGetProperty("width", out var wEl) ? wEl.GetInt32() : 1600;
+                    int h = root.TryGetProperty("height", out var hEl) ? hEl.GetInt32() : 900;
                     int idx = root.TryGetProperty("index", out var idxEl) ? idxEl.GetInt32() : Captured + Failed + 1;
                     bool ok = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True;
                     string? file = root.TryGetProperty("file", out var fEl) ? fEl.GetString() : null;
@@ -158,7 +158,7 @@ internal sealed class CatalogProgressTailer
             foreach (var row in pics.EnumerateArray())
             {
                 string id = row.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? string.Empty : string.Empty;
-                string sizeStr = row.TryGetProperty("size", out var sEl) ? sEl.GetString() ?? "1920x1080" : "1920x1080";
+                string sizeStr = row.TryGetProperty("size", out var sEl) ? sEl.GetString() ?? "1600x900" : "1600x900";
                 var parsed = CatalogResolution.ParseList(sizeStr)[0];
                 string dedupeKey = $"{id}@{parsed.Width}x{parsed.Height}";
                 if (!_seenKeys.Add(dedupeKey)) continue;

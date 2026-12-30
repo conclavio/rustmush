@@ -572,7 +572,7 @@ internal static class Program
         {
             "terminal" => new CatalogResolution(160, 50),
             "web" => new CatalogResolution(1600, 1000),
-            _ => CatalogResolution.Hd1080
+            _ => CatalogResolution.Board1600x900
         };
         var sizes = CatalogResolution.ParseList(sizesSpec, allowTerminalGrid: isTerm, fallback: defaultSize);
         bool multiSize = sizes.Count > 1;
@@ -827,7 +827,7 @@ OPTIONS:
   --runner <mode>        Catalog runner backend: auto (default: standalone if built, else editor), standalone, editor, web, terminal
   --catalog-player <exe> Explicit path to TacSimCatalogRunner.exe (overrides default unity/Builds/CatalogRunner path)
   --only <id-or-group>   Filter --catalog by screen id or group (comma-separated, e.g. Sign-in or login,trade-exchange)
-  --sizes <WxH,...>      Target resolution(s) or terminal grid size(s) for --catalog (default: 1920x1080 / 1600x1000 / 160x50)
+  --sizes <WxH,...>      Target resolution(s) or terminal grid size(s) for --catalog (default: 1600x900 / 1600x1000 / 160x50)
   --repo <dir>           Repository / worktree root containing docs/interface/screens.json (auto-detected if omitted)
   --capture-w11term      Capture the active (or --pane <id>) w11term pane directly via Named Pipe v1
   --pane <id>            Specific w11term pane ID to capture with --capture-w11term

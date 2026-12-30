@@ -21,6 +21,12 @@ Authoritative pure-online Unity 6 Universal Render Pipeline (URP) 3D client for 
 4. Click **`TacSim -> 2. Build Vertical Slice Scene`** to generate and open `Assets/_TacSim/Scenes/VerticalSlice1.unity`.
 5. Press **Play**, enter your `mushd` server URL (e.g. `https://dev1.conclav.io` or `http://127.0.0.1:8080`), choose an avatar rig, and click **Login to mushd** or **Register Account**.
 
+## Typefaces
+
+The interface is written in IBM Plex, from IBM's own release. Its files are in `Fonts/Resources/Plex`, with their license beside them: the SIL Open Font License 1.1 (`OFL.txt`). It is in `Resources` too, because the license asks that it goes with each copy of the fonts, so each built client has it. Do not change the files: the license keeps the name "Plex" for the originals.
+
+Every text gets its face from `TacSimFonts.cs`. A weight is a file of its own, so set no `FontStyle.Bold` on a text: call `TacSimFonts.Dress`. A sign that Plex lacks, such as a star, comes from a font of the system. For a `<b>` inside a sentence the engine needs `IBMPlexSans-Regular.ttf.meta`, which names the bold file; without it the letters look smeared.
+
 ## Building a player
 
 `TacSim -> 3. Build Standalone Player` builds from the editor. `scripts/release-unity-client.ps1` builds, packs and can upload; close the editor first. When the checkout has no TextMeshPro resources, the script first imports them, in an editor run of its own. A build stops with a message in the cases below.

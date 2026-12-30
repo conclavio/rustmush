@@ -46,14 +46,14 @@ public sealed class CatalogCaptureTests
     [Test]
     public void CatalogResolution_ParsesSingleMultiAndFallback()
     {
-        var single = CatalogResolution.ParseList("2560x1440");
-        Assert.That(single, Is.EqualTo(new[] { new CatalogResolution(2560, 1440) }));
+        var single = CatalogResolution.ParseList("2560x1080");
+        Assert.That(single, Is.EqualTo(new[] { new CatalogResolution(2560, 1080) }));
 
-        var multi = CatalogResolution.ParseList("1920x1080, 1280x720, 1920x1080");
-        Assert.That(multi, Is.EqualTo(new[] { new CatalogResolution(1920, 1080), new CatalogResolution(1280, 720) }));
+        var multi = CatalogResolution.ParseList("1600x900, 2560x1080, 1600x900");
+        Assert.That(multi, Is.EqualTo(new[] { new CatalogResolution(1600, 900), new CatalogResolution(2560, 1080) }));
 
         var fallback = CatalogResolution.ParseList("not-a-size");
-        Assert.That(fallback, Is.EqualTo(new[] { CatalogResolution.Hd1080 }));
+        Assert.That(fallback, Is.EqualTo(new[] { CatalogResolution.Board1600x900 }));
     }
 
     [Test]

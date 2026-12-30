@@ -261,6 +261,15 @@ namespace TacSim.Tests
             button.onClick.Invoke();
         }
 
+        /// <summary>Presses the button with this name in the scene, such as `Nav_Sheet` in the panel bar. Its words can change.</summary>
+        public void PressNamed(string name)
+        {
+            var button = OnScreen<Button>().FirstOrDefault(one => one.name == name);
+            if (button == null) throw new InvalidOperationException($"no button on the screen has the name \"{name}\"");
+            if (!button.interactable) throw new InvalidOperationException($"the button \"{name}\" is off");
+            button.onClick.Invoke();
+        }
+
         /// <summary>Uses a thing or a person of the room, as the key E does.</summary>
         public void Use(InteractableKind kind, string name = "")
         {
@@ -352,6 +361,7 @@ namespace TacSim.Tests
                 Is(Studio.IsStudioOpen, $"studio {Studio.ActiveTab}");
                 Is(Hud.ReplayHud.IsVisible, "replay");
                 Is(Hud.IsDockingHudVisible, "docking");
+                Is(Hud.PanelBar.Menu.IsOpen, "menu");
                 return open.Count > 0 ? string.Join(" + ", open) : Game.ActiveStage.ToString();
             }
         }

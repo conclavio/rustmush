@@ -186,7 +186,7 @@ namespace TacSim.Tests
                 ("[Q] Refit Dray-P (+coop/refit prospector)", () => refit++),
                 ("[SHOP] Buy & Sell", () => shop++),
             });
-            Color Of(string label) => Named(_root, label).colors.normalColor;
+            Color Of(string label) => Named(_root, label).targetGraphic.color;
             hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
             hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(FirstPapers, "First Papers", "Enroll", "+coop/enroll <ship name>")));
             Color quest = Of("[Q] Enroll Charter Hull");

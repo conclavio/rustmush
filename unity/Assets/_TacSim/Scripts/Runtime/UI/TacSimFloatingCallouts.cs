@@ -137,7 +137,7 @@ namespace TacSim.UI
 
         public void BuildLayer(Transform hudRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             _pool.Clear();
             _nextSlot = 0;
             _middle = 0f;
@@ -153,7 +153,7 @@ namespace TacSim.UI
 
             for (int i = 0; i < PoolSize; i++)
             {
-                var pGo = new GameObject($"Callout_{i}", typeof(RectTransform), typeof(Text));
+                var pGo = new GameObject($"Callout_{i}", typeof(RectTransform), typeof(TacSimText));
                 pGo.transform.SetParent(_container, false);
                 var prt = pGo.GetComponent<RectTransform>();
                 prt.anchorMin = new Vector2(0.5f, 0.5f);
@@ -167,7 +167,7 @@ namespace TacSim.UI
                 txt.resizeTextForBestFit = true;
                 txt.resizeTextMinSize = 12;
                 txt.resizeTextMaxSize = 17;
-                txt.fontStyle = FontStyle.Bold;
+                TacSimFonts.Dress(txt, FontStyle.Bold);
                 txt.alignment = TextAnchor.MiddleCenter;
                 txt.supportRichText = false;
                 txt.raycastTarget = false;
@@ -207,7 +207,7 @@ namespace TacSim.UI
             TacSimUiTheme.ApplyBarFillChrome(_milestoneAccent, _milestoneAccentBase);
             _milestoneAccent.raycastTarget = false;
 
-            var mtGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            var mtGo = new GameObject("Text", typeof(RectTransform), typeof(TacSimText));
             mtGo.transform.SetParent(_milestoneRoot.transform, false);
             var mtrt = mtGo.GetComponent<RectTransform>();
             mtrt.anchorMin = Vector2.zero;
@@ -217,7 +217,7 @@ namespace TacSim.UI
             _milestoneText = mtGo.GetComponent<Text>();
             _milestoneText.font = _font;
             _milestoneText.fontSize = 16;
-            _milestoneText.fontStyle = FontStyle.Bold;
+            TacSimFonts.Dress(_milestoneText, FontStyle.Bold);
             _milestoneText.alignment = TextAnchor.MiddleCenter;
             _milestoneText.color = Color.white;
             _milestoneText.supportRichText = false;

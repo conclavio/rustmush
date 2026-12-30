@@ -28,7 +28,8 @@ namespace TacSim.Catalog
     {
         public const int LayoutFrames = 20;
         public const int ResizeWaitFrames = 30;
-        public static readonly (int width, int height)[] DefaultSizes = { (1920, 1080) };
+        /// <summary>The smallest window (design board 1600x900) and wide 2560x1080, matching ScreenRun.Sizes.</summary>
+        public static readonly (int width, int height)[] DefaultSizes = { (1600, 900), (2560, 1080) };
 
         public TacSimAssetCatalog AssetCatalog;
         public VolumeProfile PostProcessProfile;

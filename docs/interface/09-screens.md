@@ -62,7 +62,8 @@ draw each edge alike when it draws a very long pane, so now and then a `-full` p
 ## What is in the folder
 
 - `<client>/<id>@<size>.png` is the window as the player sees it. The web has 1600x1000 and 1280x800. The terminal
-  has 120x36, the smallest that it supports, and 160x50, in columns and rows. Unity has 1920x1080 and 1280x720.
+  has 120x36, the smallest that it supports, and 160x50, in columns and rows. Unity has 1600x900, the smallest window
+  and the size of the design boards, and 2560x1080. Its scale follows the window, whatever Windows is set to.
 - `<client>/<id>-full@<size>.png` is the largest pane that scrolls, or that is cut off, at its whole length. One that is
   longer than 10,000 pixels goes on in `-full-2`. Unity has none.
 - `<client>/index.json` says what was taken, and what failed and why.

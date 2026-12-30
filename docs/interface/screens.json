@@ -18,6 +18,8 @@
   { "id": "main-ask-text", "title": "The game asks for a line", "group": "Main screen", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "main-disconnected", "title": "The connection was ended by the server", "group": "Main screen", "clients": { "web": true, "terminal": "SSH ends with the connection", "unity": true } },
   { "id": "main-3d-station", "title": "The station around the player, as a picture", "group": "Main screen", "clients": { "web": true, "terminal": true, "unity": true } },
+  { "id": "esc-menu", "title": "The menu on Esc", "group": "Main screen", "clients": { "web": "the web client has no menu; its header has the characters and the sign-out", "terminal": "the terminal has no menu; `QUIT` ends the session", "unity": true } },
+  { "id": "esc-menu-fight", "title": "The menu over a fight, with Quit pressed once", "group": "Main screen", "clients": { "web": "the web client has no menu; its header has the characters and the sign-out", "terminal": "the terminal has no menu; `QUIT` ends the session", "unity": true } },
   { "id": "bug-report", "title": "The bug report", "group": "Main screen", "clients": { "web": "the web client has no bug report window", "terminal": "the terminal has no bug report window", "unity": true } },
   { "id": "options-display", "title": "The options: display", "group": "Main screen", "clients": { "web": "the web client has no options window", "terminal": "the terminal has no options window", "unity": true } },
   { "id": "options-audio", "title": "The options: sound", "group": "Main screen", "clients": { "web": "the web client has no options window", "terminal": "the terminal has no options window", "unity": true } },

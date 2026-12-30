@@ -60,6 +60,34 @@ in `Scripts/Runtime/UI`.
 | Shift+F8 | Content Studio, for staff | `TacSimContentStudioModal` |
 | PageUp, PageDown | scroll the chat, as the mouse wheel does | `TacSimCommsLog` |
 
+**The panel bar** (`TacSimPanelBar`) stands at the top right, also while a window is open. It has the state of the
+connection, a word for each window with the cap of its key, a Bug button and the menu. A key has its cap only where it
+does that on the screen where the player is, and `IsKeyLive` is the one place that says so. The picture tool and the
+tests press these buttons by their names in the scene, such as `Nav_Sheet` and `Menu_Quit`.
+
+**One rule for the windows** (`TacSimWindowStack`): the one that was opened last lies on top, whoever opened it, and Esc
+closes the one on top. A key or a word on the bar opens its window, brings it to the front when another lies over it, and
+closes it when it is on top. The options close when another window opens. The canvases have fixed orders: the HUD 20, the bar
+21, the minds 22 (15 while another window lies over them), the studio 23, the menu 24. The sign-in and the list of
+characters have a Quit button of their own, with one press.
+
+**Esc** leaves the input line, then closes the window on top, then ends a walk or drops the target, and only then opens
+the menu (`TacSimEscMenu`). The menu pauses nothing. "Change character" and "Quit" take a second press, send `QUIT`, and
+wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the server
+then keeps the character in the world for some minutes, as after a lost connection.
+
+**The tabs of the log** go by the type of a line (`TacSimLogLine`) and never by its words. LOCAL has the room and what is
+said in it, COMMS has pages, channels and mail, COMBAT has the fight and the controls, and SYS has the commands and what the
+server answers to them. The words of the player stand with those of the other: a page that they send is in COMMS, and a
+whisper in LOCAL. The server repeats both with the tag `system`, so the client finds them by the line that it sent.
+- **A command that the player types in LOCAL, COMMS or COMBAT opens the tab ALL**, since they would see neither the command
+  nor its answer there. That ends a search in the log too. A line of speech (say, pose, page, whisper, a channel) leaves the
+  tab alone, and so does a button.
+- **The question before a second press opens ALL in the same way**, and so does the reason why an offer beside the log is
+  shut.
+- **`+`, `/`, `@` and Enter write in the log**, but not while the options, the bug report or the studio cover it. In the
+  frame of such a key the cockpit takes none: `@` is also on the 2 key, and `+` on the `=` key.
+
 The trade terminal (`TacSimEconomyPanels`) opens from a desk in the station or from the palette. Its
 tabs are the exchange, price history, jobs, industry and the sailing plan.
 
@@ -71,7 +99,7 @@ first row, and so the one that Enter runs, when no entry holds your words.
 - in the arena, G, M, N and L;
 - while docking by hand, all eight letters in the table.
 
-A window that is already open still closes on its key, except G while docking.
+The panel bar and the menu show no cap for such a key there. A window that is already open still closes on its key, except G while docking.
 
 **At a counter E opens the desk and F talks to who stands behind it** (`TacSimDeskTalk`). When that person has a
 quest for the player, E talks to them, and their window has a button for the desk.

@@ -130,7 +130,7 @@ public sealed class UnityStandaloneCatalogRunner : IScreenCatalogRunner
         TryDelete(cancelPath);
 
         int totalExpected = request.Screens.Count * request.Sizes.Count;
-        var firstSize = request.Sizes.Count > 0 ? request.Sizes[0] : CatalogResolution.Hd1080;
+        var firstSize = request.Sizes.Count > 0 ? request.Sizes[0] : CatalogResolution.Board1600x900;
 
         var psi = new ProcessStartInfo
         {

@@ -23,7 +23,7 @@ One side panel for everything small that needs the player for a moment: a talk w
 - Confirm / Decline -> answers the question. One press.
 - Pass / Hold (any `options`) -> sends that option.
 - Submit, or Enter in the box -> sends the typed line.
-- Cancel, Close or Esc -> answers the server with "cancel". The server waits on every question, so closing is an answer too.
+- Cancel, Close or Esc -> answers the server with "cancel" today, which counts as an answer. **New:** Esc sends nothing and puts the question back on its card. A button of its own says no.
 - Topic buttons, for example "Ask about bunks & crew calls" or "Who's in port?" (Ma Petrossian) -> speak that line to the person. Two to three topics each.
 - "Open shop: Ice and fuel" -> opens that shop. Other desks read "Open desk: ...".
 - "[$] Ask for a fare" (passenger), "[#] Crew terms" (person for hire).
@@ -137,7 +137,7 @@ Parts of the always-visible frame that the first round left without a place: the
 - Quit, Change character -> **second press** (recommended; both are new).
 
 **States to draw**
-- Reconnecting: amber, all windows still open. The client retries after about 0.5, 1, 2, 5 and then every 15 seconds, or after 60 seconds when the server asks for a pause. Commands are **dropped, not queued**: "Disconnected - command not sent."
+- Reconnecting: a dashed ring and the word, no amber (rule 6), all windows still open. The client retries after about 0.5, 1, 2, 5 and then every 15 seconds, or after 60 seconds when the server asks for a pause. Commands are **dropped, not queued**: "Disconnected - command not sent."
 - Session ended: the whole HUD gives way to the sign-in screen with the server's reason in red, "Somebody signed in with this character elsewhere." Draw it on the sign-in card.
 - Connecting and Disconnected: seen mostly around sign-in.
 - Offer row: one offer, two plus "+5", one armed, one closed: "Accept Passage: Nadia Okafor-Sato (300.00cr): That ship has no free berth."

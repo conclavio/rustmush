@@ -97,7 +97,7 @@ public sealed class WebAndW11TermTests
     [Test]
     public void TerminalCatalogRunner_NormalizesPixelAndGridSizesAndReportsAvailability()
     {
-        var gridsFromPixels = TerminalCatalogRunner.NormalizeTerminalGridSizes([CatalogResolution.Hd1080, CatalogResolution.Hd720]);
+        var gridsFromPixels = TerminalCatalogRunner.NormalizeTerminalGridSizes([CatalogResolution.Board1600x900, new CatalogResolution(1280, 800)]);
         Assert.That(gridsFromPixels, Is.EqualTo(new[] { new CatalogResolution(160, 50), new CatalogResolution(120, 36) }));
 
         var explicitGrids = TerminalCatalogRunner.NormalizeTerminalGridSizes([new CatalogResolution(140, 42)]);

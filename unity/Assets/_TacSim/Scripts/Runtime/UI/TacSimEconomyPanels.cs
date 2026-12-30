@@ -5517,7 +5517,7 @@ namespace TacSim.UI
                 for (int ri = 0; ri < mrc.Ores.Count; ri++)
                 {
                     var ro = mrc.Ores[ri];
-                    var roc = CreateCardRow(_industryOrderCardsRoot, $"MiningRigOreRow_{ro.OreGood}", ro.HopperConstraint == "volume" ? new Color(0.24f, 0.18f, 0.16f, 0.94f) : new Color(0.12f, 0.18f, 0.26f, 0.94f), 30f);
+                    var roc = CreateCardRow(_industryOrderCardsRoot, $"MiningRigOreRow_{ro.OreGood}", ro.HopperConstraint == "volume" ? new Color(0.28f, 0.18f, 0.14f, 0.94f) : new Color(0.12f, 0.18f, 0.26f, 0.94f), 30f);
                     var rol = CreateText(roc.transform, $"  {ro.Label}: {ro.RigHopperTonnes}t/trip ({ro.HopperConstraintLabel}) · {TacSimEconomyParsers.FormatMinorCreditsCompact(ro.RigTripRevenueMinor)}/trip · {ro.TripsToFillCarrier} trips", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                     SetRect(rol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
                 }
@@ -6682,15 +6682,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

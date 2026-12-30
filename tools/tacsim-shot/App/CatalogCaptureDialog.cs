@@ -277,10 +277,10 @@ public sealed class CatalogCaptureDialog : Form
             Margin = new Padding(4, 3, 8, 4)
         };
         _cmbResolution.Items.AddRange([
-            new ResolutionPreset("1920×1080 (Full HD — fast single pass)", [CatalogResolution.Hd1080]),
-            new ResolutionPreset("2560×1440 (QHD — native wide)", [CatalogResolution.Qhd1440]),
-            new ResolutionPreset("1280×720 (HD compact)", [CatalogResolution.Hd720]),
-            new ResolutionPreset("1920×1080 + 1280×720 (Standard 2-size matrix)", [CatalogResolution.Hd1080, CatalogResolution.Hd720])
+            new ResolutionPreset("1600×900 (Design board — fast single pass)", [CatalogResolution.Board1600x900]),
+            new ResolutionPreset("2560×1080 (Wide — board height in units)", [CatalogResolution.Wide2560x1080]),
+            new ResolutionPreset("2560×1440 (QHD — native wide)", [CatalogResolution.Qhd2560x1440]),
+            new ResolutionPreset("1600×900 + 2560×1080 (Standard 2-size matrix)", [CatalogResolution.Board1600x900, CatalogResolution.Wide2560x1080])
         ]);
         _cmbResolution.SelectedIndex = 0;
         _cmbResolution.SelectedIndexChanged += (_, _) => UpdateStartButtonState();
@@ -534,7 +534,7 @@ public sealed class CatalogCaptureDialog : Form
 
     private ResolutionPreset ActiveResolutionPreset =>
         _cmbResolution.SelectedItem as ResolutionPreset
-        ?? new ResolutionPreset("1920×1080", [CatalogResolution.Hd1080]);
+        ?? new ResolutionPreset("1600×900", [CatalogResolution.Board1600x900]);
 
     private void BrowseRepoRoot()
     {
@@ -632,10 +632,10 @@ public sealed class CatalogCaptureDialog : Form
                     break;
                 default:
                     _cmbResolution.Items.AddRange([
-                        new ResolutionPreset("1920×1080 (Full HD — fast single pass)", [CatalogResolution.Hd1080]),
-                        new ResolutionPreset("2560×1440 (QHD — native wide)", [CatalogResolution.Qhd1440]),
-                        new ResolutionPreset("1280×720 (HD compact)", [CatalogResolution.Hd720]),
-                        new ResolutionPreset("1920×1080 + 1280×720 (Standard 2-size matrix)", [CatalogResolution.Hd1080, CatalogResolution.Hd720])
+                        new ResolutionPreset("1600×900 (Design board — fast single pass)", [CatalogResolution.Board1600x900]),
+                        new ResolutionPreset("2560×1080 (Wide — board height in units)", [CatalogResolution.Wide2560x1080]),
+                        new ResolutionPreset("2560×1440 (QHD — native wide)", [CatalogResolution.Qhd2560x1440]),
+                        new ResolutionPreset("1600×900 + 2560×1080 (Standard 2-size matrix)", [CatalogResolution.Board1600x900, CatalogResolution.Wide2560x1080])
                     ]);
                     break;
             }

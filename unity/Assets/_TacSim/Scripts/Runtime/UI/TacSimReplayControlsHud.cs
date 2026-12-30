@@ -281,7 +281,7 @@ namespace TacSim.UI
 
         public void BuildHud(Transform gameplayHudRoot, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             _rosterPool.Clear();
             _eventRowPool.Clear();
             _timelineMarkers.Clear();
@@ -840,6 +840,7 @@ namespace TacSim.UI
                     _topGunBg.color = following
                         ? new Color(0.68f, 0.52f, 0.14f, 1f)
                         : new Color(0.38f, 0.30f, 0.12f, 0.94f);
+                    TacSimUiTheme.StayWhenOff(_topGunBg, following);
                 }
             }
             RefreshRosterRows(doc, frame, obs, isLive);
@@ -1176,15 +1177,7 @@ namespace TacSim.UI
 
         private Text CreateTxt(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Txt", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Txt", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

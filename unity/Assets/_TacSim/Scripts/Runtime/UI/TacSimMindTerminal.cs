@@ -200,14 +200,11 @@ namespace TacSim.UI
         public MushWsClient BoundClient => _ws;
         public TacSimHudController BoundHud => _explicitHud;
         public Canvas TerminalCanvas => _canvas;
-        public RectTransform LauncherPillRect => _launcherPill != null ? _launcherPill.GetComponent<RectTransform>() : null;
-        public bool IsLauncherPillVisible => _launcherPill != null && _launcherPill.activeSelf;
 
         private MushWsClient _ws;
         private TacSimHudController _explicitHud;
         private Font _font;
         private Canvas _canvas;
-        private GameObject _launcherPill;
         private GameObject _windowRoot;
 
         private readonly List<Image> _tabBtnImages = new List<Image>();
@@ -405,7 +402,6 @@ namespace TacSim.UI
 
             if (_windowRoot != null) _windowRoot.SetActive(false);
             FollowBerth();
-            if (_launcherPill != null) _launcherPill.SetActive(false);
             if (_canvas != null) _canvas.sortingOrder = SortingOrderHiddenBehindLogin;
 
             if (_rhaiSourceInput != null)
@@ -1555,9 +1551,7 @@ namespace TacSim.UI
         public void BuildTerminalUi()
         {
             ActiveInstance = this;
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (_font == null)
-                _font = Font.CreateDynamicFontFromOSFont("Consolas", 14);
+            _font = TacSimFonts.Base;
 
             for (int i = transform.childCount - 1; i >= 0; i--)
             {
@@ -1578,18 +1572,8 @@ namespace TacSim.UI
             _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             _canvas.sortingOrder = IsLoginOverlayBlocking() ? SortingOrderHiddenBehindLogin : SortingOrderActiveOnline;
 
-            var scaler = canvasGo.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = TacSimDisplayOptions.ComputeScaledReferenceResolution(TacSimDisplayOptions.CurrentUiScale);
-            scaler.matchWidthOrHeight = 0.5f;
+            TacSimScreenFit.Set(canvasGo.AddComponent<CanvasScaler>(), TacSimDisplayOptions.CurrentUiScale);
             canvasGo.AddComponent<GraphicRaycaster>();
-
-            // Docked inside right edge of TopStrip (`y = -58..-16`) so it NEVER overlaps DockingHud,
-            // SpaceFireControlCard, QuarryCard, or ArenaContactsPanel (`y <= -74`) (`U-H29`).
-            _launcherPill = CreatePanel(canvasGo.transform, "MindLauncherPill", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-220f, -58f), new Vector2(-22f, -16f), new Color(0.08f, 0.20f, 0.32f, 0.92f));
-            var launchBtn = CreateBtn(_launcherPill.transform, "[F10] MINDS & SEALING", new Color(0.14f, 0.36f, 0.52f), () => SetTerminalOpen(!IsTerminalOpen));
-            SetRect(launchBtn.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            _launcherPill.SetActive(false);
 
             // Centered modal window
             _windowRoot = CreatePanel(canvasGo.transform, "MindTerminalWindow", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-490f, -315f), new Vector2(490f, 315f), new Color(0.03f, 0.06f, 0.11f, 0.99f));
@@ -1640,6 +1624,7 @@ namespace TacSim.UI
             if (!open && _followingTraceUnitId > 0)
                 StopFollowingMindTrace();
             _windowRoot.SetActive(open);
+            if (open) IsBehind = false;
             SyncPresentationLayer();
             if (open)
                 SwitchTab(ActiveTab, autoRefresh: true);
@@ -1647,22 +1632,29 @@ namespace TacSim.UI
                 FollowBerth();
         }
 
-        private bool IsHudCanvasModalBlockingLauncher()
+        private bool IsHudCanvasModalOpen()
         {
             var hud = ResolveActiveHud();
             return hud != null && hud.HasHudCanvasModalOpen;
         }
 
+        /// <summary>Whether a window that was opened later lies over this one. `TacSimWindowStack` says so, and an open brings it back.</summary>
+        internal bool IsBehind { get; private set; }
+
+        internal void SetBehind(bool behind)
+        {
+            IsBehind = behind;
+            SyncPresentationLayer();
+        }
+
         /// <summary>
-        /// Keeps the Mind Terminal canvas and `[F10]` launcher pill behind login screens and
-        /// yields to open `TacSimCanvas` modals (`SolarMap`, `GroundChart`, `TradePanel`, etc.)
-        /// when the Mind Terminal window itself is closed so the pill never overlaps `CLOSE [ESC]`.
+        /// Keeps the Mind Terminal canvas behind login screens and yields to open `TacSimCanvas` modals
+        /// (`SolarMap`, `GroundChart`, `TradePanel`, etc.) when they were opened later or the Mind Terminal window itself is closed.
         /// </summary>
         public void SyncPresentationLayer()
         {
             bool loginBlocking = IsLoginOverlayBlocking();
-            bool hudModalBlocking = !IsTerminalOpen && IsHudCanvasModalBlockingLauncher();
-            bool online = _ws != null && _ws.State == MushWsConnectionState.Online && !loginBlocking;
+            bool hudModalBlocking = IsTerminalOpen ? IsBehind : IsHudCanvasModalOpen();
 
             if (_canvas != null)
             {
@@ -1675,10 +1667,6 @@ namespace TacSim.UI
 
             if (loginBlocking && IsTerminalOpen)
                 SetTerminalOpen(false);
-
-            bool showLauncher = online && !hudModalBlocking;
-            if (_launcherPill != null && _launcherPill.activeSelf != showLauncher)
-                _launcherPill.SetActive(showLauncher);
         }
 
         public bool TryHandleHotkeyToggle()
@@ -1688,7 +1676,10 @@ namespace TacSim.UI
                 if (IsTerminalOpen) SetTerminalOpen(false);
                 return false;
             }
-            SetTerminalOpen(!IsTerminalOpen);
+            void Toggle() => SetTerminalOpen(!IsTerminalOpen);
+            var hud = ResolveActiveHud();
+            if (hud != null && hud.WindowStack != null) hud.WindowStack.Press(TacSimWindowStack.Minds, Toggle);
+            else Toggle();
             return true;
         }
 
@@ -1880,6 +1871,7 @@ namespace TacSim.UI
 
             _rhaiSourceInput.placeholder = srcPh;
             _rhaiSourceInput.textComponent = srcTxt;
+            TacSimFonts.WearCode(_rhaiSourceInput);
             _rhaiSourceInput.onValueChanged.AddListener(val =>
             {
                 if (!_suppressSourceDirtyCallback)
@@ -2488,15 +2480,7 @@ namespace TacSim.UI
 
         private Text CreateTxt(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Txt", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Txt", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

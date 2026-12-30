@@ -26,7 +26,10 @@ namespace TacSim.Tests
             ["SurfaceMiningController.cs"] = "a",
             ["TacSimCommandPalette.cs"] = "f",
             ["TacSimHudController.cs"] = "wfsa",
+            ["TacSimTypedLine.cs"] = "wf",
             ["TacSimMindTerminal.cs"] = "w",
+            ["TacSimPanelBar.cs"] = "w",
+            ["TacSimEscMenu.cs"] = "w",
         };
 
         /// <summary>The Content Studio shows its own keys on its buttons.</summary>

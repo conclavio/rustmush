@@ -396,8 +396,11 @@ namespace UnityEngine
         public static Vector3 mousePosition => Vector3.zero;
         public static Vector2 mouseScrollDelta => Vector2.zero;
         public static string inputString => string.Empty;
-        public static bool GetKey(KeyCode key) => false;
-        public static bool GetKeyDown(KeyCode key) => false;
+        /// <summary>The keys that a test presses in this frame, and those that it holds.</summary>
+        public static readonly System.Collections.Generic.HashSet<KeyCode> Pressed = new System.Collections.Generic.HashSet<KeyCode>();
+        public static readonly System.Collections.Generic.HashSet<KeyCode> Held = new System.Collections.Generic.HashSet<KeyCode>();
+        public static bool GetKey(KeyCode key) => Held.Contains(key) || Pressed.Contains(key);
+        public static bool GetKeyDown(KeyCode key) => Pressed.Contains(key);
         public static bool GetKeyUp(KeyCode key) => false;
         public static bool GetMouseButton(int button) => false;
         public static bool GetMouseButtonDown(int button) => false;
@@ -435,8 +438,8 @@ namespace UnityEngine
 
     public static class Screen
     {
-        public static int width { get; set; } = 1920;
-        public static int height { get; set; } = 1080;
+        public static int width { get; private set; } = 1920;
+        public static int height { get; private set; } = 1080;
         public static float dpi { get; set; } = 96f;
         public static FullScreenMode fullScreenMode { get; set; } = FullScreenMode.Windowed;
         public static Resolution[] resolutions { get; set; } = new[]
@@ -461,7 +464,7 @@ namespace UnityEngine
         public static float unscaledDeltaTime { get; set; } = 0.016f;
         public static float fixedDeltaTime { get; set; } = 0.02f;
         public static float captureDeltaTime { get; set; }
-        public static int frameCount { get; set; } = 1;
+        public static int frameCount { get; private set; } = 1;
     }
 
     public static class Application
@@ -795,6 +798,7 @@ namespace UnityEngine
         public Vector3 TransformPoint(Vector3 p) => position + p;
         public Vector3 TransformDirection(Vector3 d) => d;
         public Vector3 InverseTransformPoint(Vector3 p) => p - position;
+        public Vector3 InverseTransformVector(Vector3 v) => v;
         public IEnumerator<Transform> GetEnumerator() => _children.GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => _children.GetEnumerator();
     }
@@ -1370,9 +1374,36 @@ namespace UnityEngine
     public class Canvas : Behaviour
     {
         public RenderMode renderMode { get; set; }
+        public float scaleFactor { get; set; } = 1f;
+        public bool vertexColorAlwaysGammaSpace { get; set; }
         public int sortingOrder { get; set; }
+        private bool _overrideSorting;
+        /// <summary>Whether a canvas in another one has an order of its own. The engine does not take it while the object is off.</summary>
+        public bool overrideSorting
+        {
+            get => _overrideSorting;
+            set { if (gameObject.activeInHierarchy) _overrideSorting = value; }
+        }
         public Camera worldCamera { get; set; }
+        /// <summary>The highest one, this one included.</summary>
+        public Canvas rootCanvas
+        {
+            get
+            {
+                var root = this;
+                for (var at = transform.parent; at != null; at = at.parent)
+                    if (at.GetComponent<Canvas>() is { } found) root = found;
+                return root;
+            }
+        }
         public static void ForceUpdateCanvases() { }
+    }
+    /// <summary>It multiplies what a graphic draws. The graphic's own color is not changed.</summary>
+    public sealed class CanvasRenderer : Component
+    {
+        private Color _color = Color.white;
+        public Color GetColor() => _color;
+        public void SetColor(Color color) => _color = color;
     }
     public class CanvasGroup : Behaviour
     {
