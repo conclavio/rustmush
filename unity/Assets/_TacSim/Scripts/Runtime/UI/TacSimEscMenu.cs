@@ -16,6 +16,8 @@ namespace TacSim.UI
         public const string MenuName = "EscMenu";
         internal const float Width = 300f;
         internal const float Top = TacSimFrameLayout.TopMargin + TacSimFrameLayout.BarHeight + 6f;
+        /// <summary>Above all windows, and those of the minds and the studio have a canvas of their own.</summary>
+        internal const int SortingOrder = 24;
         internal const string Pauses = "The menu pauses nothing.";
         private const float RowHeight = 36f;
         private const float LineHeight = 17f;
@@ -37,6 +39,7 @@ namespace TacSim.UI
         private readonly TacSimPanelBar _bar;
         private readonly Font _font;
         private readonly RectTransform _root;
+        private readonly Canvas _canvas;
         private readonly RectTransform _line;
         private readonly RectTransform _timeLeft;
         private readonly Text _deed;
@@ -44,7 +47,8 @@ namespace TacSim.UI
         private readonly List<Row> _rows = new List<Row>();
         private readonly TacSimSecondPress _twice;
         private Row _asking;
-        private bool _overWindow;
+        /// <summary>The window that was on top when the menu opened.</summary>
+        private RectTransform _over;
 
         public bool IsOpen => _root != null && _root.gameObject.activeSelf;
         /// <summary>The player has pressed twice, and the client waits for the server's goodbye.</summary>
@@ -59,6 +63,9 @@ namespace TacSim.UI
             _font = font;
             _twice = new TacSimSecondPress(() => IsOpen);
             _root = TacSimBarParts.Box(layer, MenuName);
+            _canvas = _root.gameObject.AddComponent<Canvas>();
+            _canvas.vertexColorAlwaysGammaSpace = true;
+            _root.gameObject.AddComponent<GraphicRaycaster>();
             // It lies over the words of the map and the tracker, so nothing may show through.
             var fill = _root.gameObject.AddComponent<Image>();
             fill.color = TacSimPalette.PanelSolid;
@@ -155,7 +162,7 @@ namespace TacSim.UI
             _twice.Disarm();
             _asking = null;
             Leaves = false;
-            _overWindow = _hud.IsModalOpen;
+            _over = _hud.WindowOnTop;
             _root.gameObject.SetActive(open);
             LayOut();
             Refresh();
@@ -166,12 +173,22 @@ namespace TacSim.UI
         {
             if (!IsOpen) return;
             // A window that opens now is what the player wants to see.
-            if (_hud.IsModalOpen && !_overWindow) { SetOpen(false); return; }
+            var top = _hud.WindowOnTop;
+            if (top != null && top != _over) { SetOpen(false); return; }
+            StandAbove();
             // The match began, or the ship left: the press was for something else.
             if (_asking != null && _deed.text != DeedOf(_asking)) _twice.Disarm();
             foreach (var row in _rows)
                 if (row.Cap != null && row.Cap.gameObject.activeSelf != _bar.IsKeyLive(row.Key)) row.Cap.gameObject.SetActive(!row.Cap.gameObject.activeSelf);
             if (_asking != null) ShowTimeLeft();
+        }
+
+        /// <summary>The engine takes this only while the canvas is on the screen.</summary>
+        private void StandAbove()
+        {
+            if (_canvas.overrideSorting && _canvas.sortingOrder == SortingOrder) return;
+            _canvas.overrideSorting = true;
+            _canvas.sortingOrder = SortingOrder;
         }
 
         private void ShowTimeLeft()

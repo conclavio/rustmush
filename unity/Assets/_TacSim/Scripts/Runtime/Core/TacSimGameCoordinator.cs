@@ -4981,14 +4981,14 @@ namespace TacSim.Core
             {
                 if (Audio != null) Audio.PlayUiClick();
                 if (Hud?.SolarMap != null)
-                    Hud.SolarMap.SetOpen(!Hud.SolarMap.IsOpen);
+                    Hud.WindowStack?.Press("SolarSystemMapOverlay", () => Hud.SolarMap.SetOpen(!Hud.SolarMap.IsOpen));
                 return;
             }
             if (cmd == "ui:ground_chart")
             {
                 if (Audio != null) Audio.PlayUiClick();
                 if (Hud?.GroundChart != null)
-                    Hud.GroundChart.SetOpen(!Hud.GroundChart.IsOpen);
+                    Hud.WindowStack?.Press("PlanetaryGroundChartModal", Hud.GroundChart.ToggleOpen);
                 return;
             }
             if (cmd.StartsWith(TacSimCoopOffer.SignOnCommand + " ", StringComparison.Ordinal))

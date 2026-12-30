@@ -65,6 +65,12 @@ connection, a word for each window with the cap of its key, a Bug button and the
 does that on the screen where the player is, and `IsKeyLive` is the one place that says so. The picture tool and the
 tests press these buttons by their names in the scene, such as `Nav_Sheet` and `Menu_Quit`.
 
+**One rule for the windows** (`TacSimWindowStack`): the one that was opened last lies on top, whoever opened it, and Esc
+closes the one on top. A key or a word on the bar opens its window, brings it to the front when another lies over it, and
+closes it when it is on top. The options close when another window opens. The canvases have fixed orders: the HUD 20, the bar
+21, the minds 22 (15 while another window lies over them), the studio 23, the menu 24. The sign-in and the list of
+characters have a Quit button of their own, with one press.
+
 **Esc** leaves the input line, then closes the window on top, then ends a walk or drops the target, and only then opens
 the menu (`TacSimEscMenu`). The menu pauses nothing. "Change character" and "Quit" take a second press, send `QUIT`, and
 wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the server

@@ -131,13 +131,14 @@ namespace TacSim.UI
         public MushWsClient BoundWsClient => _boundWs;
         /// <summary>The panel bar at the top right, with the menu under it.</summary>
         public TacSimPanelBar PanelBar { get; private set; }
-        internal void AskForBugReport() => OnBugReportRequested?.Invoke();
+        /// <summary>Takes a new picture, unless a report lies under another window: then it comes to the front.</summary>
+        internal void AskForBugReport() => WindowStack?.Press(TacSimWindowStack.BugReport, () => OnBugReportRequested?.Invoke());
         internal void AskToLeave(bool toCharacters) => OnLeaveRequested?.Invoke(toCharacters);
         internal void OpenMinds() => ResolveActiveMindTerminal()?.SetTerminalOpen(true);
         internal bool IsShipOnHerWay => _boundTradeState != null && (_boundTradeState.IsVoyageUnderWay || _boundTradeState.BerthState == "free_flight");
         public bool IsLoginOverlayVisible => _loginPanel != null && _loginPanel.activeSelf;
 
-        private TacSimMindTerminal ResolveActiveMindTerminal()
+        internal TacSimMindTerminal ResolveActiveMindTerminal()
         {
             var term = TacSimMindTerminal.ActiveInstance;
             if (term == null) return null;
@@ -332,6 +333,9 @@ namespace TacSim.UI
             if (_boundWs != null && ReferenceEquals(studio.BoundClient, _boundWs)) return studio;
             return null;
         }
+
+        /// <summary>The window that the player sees before the others, or null. The studio covers them all.</summary>
+        internal RectTransform WindowOnTop => ResolveActiveContentStudio() is { IsStudioOpen: true } studio ? studio.Window : WindowStack?.TopWindow;
 
         public bool IsModalOpen
         {
@@ -1562,6 +1566,7 @@ namespace TacSim.UI
             TacSimEconomyPanels.MakeScrolling(answer, _answerText);
             answer.SetActive(false);
             Room = new TacSimWindowRoom(_hudRoot.transform, FloatingCallouts, Minimap);
+            WindowStack = new TacSimWindowStack(this, Room);
             ApplyHudDensityPreset(TacSimDisplayOptions.CurrentHudDensity);
 
             IsInitialized = true;
@@ -1570,6 +1575,8 @@ namespace TacSim.UI
 
         public bool IsCinematicHudActive => _isCinematicHudActive;
         internal TacSimWindowRoom Room { get; private set; }
+        /// <summary>Which window lies on top, for the keys, the panel bar and Esc.</summary>
+        internal TacSimWindowStack WindowStack { get; private set; }
         /// <summary>What the game answers to a press in a window that has no place for it and that covers the chat.</summary>
         private Text _answerText;
         private readonly List<string> _answerLines = new List<string>();
@@ -2368,7 +2375,7 @@ namespace TacSim.UI
                 _bridgeHoloModeChipLabel.text = string.IsNullOrEmpty(modeLabel) ? "Holo: Auto" : modeLabel;
         }
 
-        private void CloseTradeTerminal()
+        internal void CloseTradeTerminal()
         {
             _tradePanel.SetActive(false);
             EconomyPanels?.DisarmConfirm();
@@ -3374,6 +3381,10 @@ namespace TacSim.UI
             _loginPanel = CreatePanel(root, "LoginOverlay", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.02f, 0.04f, 0.07f, 0.90f));
             var loginOptionsBtn = CreateButton(_loginPanel.transform, "DISPLAY / OPTIONS", new Color(0.14f, 0.28f, 0.42f), () => DisplayOptions?.SetOpen(true));
             SetRect(loginOptionsBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-196f, -54f), new Vector2(-20f, -16f));
+            // One press, because there is no ship and no unit to lose here. The menu does not open on this screen.
+            var quitBtn = CreateButton(_loginPanel.transform, "QUIT", new Color(0.14f, 0.28f, 0.42f), () => AskToLeave(toCharacters: false));
+            quitBtn.name = "LoginQuitButton";
+            SetRect(quitBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-300f, -54f), new Vector2(-208f, -16f));
             var card = CreatePanel(_loginPanel.transform, "LoginCard", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-350f, -218f), new Vector2(350f, 218f), new Color(0.06f, 0.10f, 0.16f, 0.98f));
 
             var title = CreateText(card.transform, "RUSTMUSH // TACSIM 2350 — 3D CLIENT", 22, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.45f, 0.90f, 1f));
@@ -3816,6 +3827,7 @@ namespace TacSim.UI
             if (_hudRoot != null && Room != null)
             {
                 LayOutChat();
+                WindowStack.Follow();
                 Room.NoContacts = Overlays.ShownContactRows == 0;
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 Room.FitCard(DisplayOptions?.Card);
@@ -4129,8 +4141,8 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Closes ONLY the topmost active modal layer in deterministic priority order (`U-H30`):
-        /// MindTerminal &gt; Detail/Request Modal &gt; Trade Terminal &gt; Arena Lobby.
+        /// Closes ONLY what lies on top (`U-H30`): the menu, then the studio, then the window that was opened last
+        /// (<see cref="TacSimWindowStack"/>), and at last the replay.
         /// </summary>
         public bool TryCloseTopmostModal()
         {
@@ -4145,92 +4157,7 @@ namespace TacSim.UI
                 studio.SetStudioOpen(false);
                 return true;
             }
-            if (BugReportModal != null && BugReportModal.IsOpen)
-            {
-                BugReportModal.SetOpen(false);
-                return true;
-            }
-            if (DisplayOptions != null && DisplayOptions.IsOpen)
-            {
-                DisplayOptions.SetOpen(false);
-                return true;
-            }
-            if (CommandPalette != null && CommandPalette.IsOpen)
-            {
-                CommandPalette.SetOpen(false);
-                return true;
-            }
-            if (KeybindHelp != null && KeybindHelp.IsOpen)
-            {
-                KeybindHelp.SetOpen(false);
-                return true;
-            }
-            if (SocialModal != null && SocialModal.IsOpen)
-            {
-                SocialModal.SetOpen(false);
-                return true;
-            }
-            if (QuestJournal != null && QuestJournal.IsQuestDialogOpen)
-            {
-                QuestJournal.CloseQuestDialog();
-                return true;
-            }
-            if (QuestJournal != null && QuestJournal.IsOpen)
-            {
-                QuestJournal.SetOpen(false);
-                return true;
-            }
-            if (SceneIntelModal != null && SceneIntelModal.IsOpen)
-            {
-                SceneIntelModal.SetOpen(false);
-                return true;
-            }
-            if (SolarMap != null && SolarMap.IsOpen)
-            {
-                SolarMap.SetOpen(false);
-                return true;
-            }
-            if (GroundChart != null && GroundChart.IsOpen)
-            {
-                GroundChart.SetOpen(false);
-                return true;
-            }
-            if (CharacterSheet != null && CharacterSheet.IsOpen)
-            {
-                CharacterSheet.SetOpen(false);
-                return true;
-            }
-            if (InventoryModal != null && InventoryModal.IsOpen)
-            {
-                InventoryModal.SetOpen(false);
-                return true;
-            }
-            if (OpsDirectory != null && OpsDirectory.IsOpen)
-            {
-                OpsDirectory.SetOpen(false);
-                return true;
-            }
-            var term = ResolveActiveMindTerminal();
-            if (term != null && term.IsTerminalOpen)
-            {
-                term.SetTerminalOpen(false);
-                return true;
-            }
-            if (_modalPanel != null && _modalPanel.activeSelf)
-            {
-                CloseDetailModal(cancelServerRequest: true);
-                return true;
-            }
-            if (_tradePanel != null && _tradePanel.activeSelf)
-            {
-                CloseTradeTerminal();
-                return true;
-            }
-            if (Overlays != null && Overlays.IsLobbyModalOpen)
-            {
-                Overlays.ShowArenaLobbyModal(false);
-                return true;
-            }
+            if (WindowStack != null && WindowStack.CloseTop()) return true;
             if (ReplayHud != null && ReplayHud.IsVisible)
             {
                 OnCloseReplayRequested?.Invoke();
@@ -4415,7 +4342,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf))
             {
                 if (CommandPalette != null && CommandPalette.IsOpen)
-                    CommandPalette.SetOpen(false);
+                    WindowStack?.Press("CommandPaletteModal", CommandPalette.ToggleOpen);
                 else if (!IsTextInputFocused)
                     CommandPalette?.SetOpen(true);
             }
@@ -4427,7 +4354,7 @@ namespace TacSim.UI
                 (!IsTextInputFocused || (KeybindHelp != null && KeybindHelp.IsOpen && !KeybindHelp.IsAnyInputFocused));
             if (togglesKeys)
             {
-                KeybindHelp?.ToggleOpen();
+                WindowStack?.Press("KeybindsAndMacrosModal", KeybindHelp.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.F9) && !IsTextInputFocused &&
@@ -4444,7 +4371,7 @@ namespace TacSim.UI
             if (Input.GetKeyDown(KeyCode.F12) && !IsTextInputFocused &&
                 (_loginPanel == null || !_loginPanel.activeSelf))
             {
-                OnBugReportRequested?.Invoke();
+                AskForBugReport();
             }
 
             if (Input.GetKeyDown(KeyCode.M) && !IsTextInputFocused &&
@@ -4452,7 +4379,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((SolarMap != null && SolarMap.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.M)))
             {
-                SolarMap?.SetOpen(!(SolarMap != null && SolarMap.IsOpen));
+                WindowStack?.Press("SolarSystemMapOverlay", () => SolarMap.SetOpen(!SolarMap.IsOpen));
             }
 
             if (Input.GetKeyDown(KeyCode.G) && !IsTextInputFocused && !IsDockingHudVisible &&
@@ -4461,7 +4388,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((GroundChart != null && GroundChart.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.G)))
             {
-                GroundChart?.ToggleOpen();
+                WindowStack?.Press("PlanetaryGroundChartModal", GroundChart.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.C) && !IsTextInputFocused &&
@@ -4470,7 +4397,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((CharacterSheet != null && CharacterSheet.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.C)))
             {
-                CharacterSheet?.ToggleOpen();
+                WindowStack?.Press("CharacterShipSheetModal", CharacterSheet.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.I) && !IsTextInputFocused &&
@@ -4479,7 +4406,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((InventoryModal != null && InventoryModal.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.I)))
             {
-                InventoryModal?.ToggleOpen();
+                WindowStack?.Press("InventoryManifestModal", InventoryModal.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.N) && !IsTextInputFocused &&
@@ -4488,7 +4415,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((OpsDirectory != null && OpsDirectory.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.N)))
             {
-                OpsDirectory?.ToggleOpen();
+                WindowStack?.Press("OpsDirectoryModal", OpsDirectory.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.O) && !IsTextInputFocused &&
@@ -4497,7 +4424,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((SocialModal != null && SocialModal.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.O)))
             {
-                SocialModal?.ToggleOpen();
+                WindowStack?.Press("SocialMailCommsModal", SocialModal.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.J) && !IsTextInputFocused &&
@@ -4506,7 +4433,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((QuestJournal != null && QuestJournal.HasAnyModalOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.J)))
             {
-                QuestJournal?.ToggleOpen();
+                WindowStack?.Press("QuestAndOpsJournalModal", QuestJournal.ToggleOpen);
             }
 
             if (Input.GetKeyDown(KeyCode.L) && !IsTextInputFocused &&
@@ -4515,7 +4442,7 @@ namespace TacSim.UI
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 ((SceneIntelModal != null && SceneIntelModal.IsOpen) || !ShouldSuppressModalHotkeyForCombat(KeyCode.L)))
             {
-                SceneIntelModal?.ToggleOpen();
+                WindowStack?.Press("SceneAndSignalIntelModal", SceneIntelModal.ToggleOpen);
             }
 
             // Quick command/chat focus hotkeys (`+`, `/`, `@`, and `Enter`).
@@ -4994,6 +4921,8 @@ namespace TacSim.UI
                 _charSelectGroup.SetActive(false);
             }
             if (_hudRoot != null) _hudRoot.SetActive(!visible);
+            // It lies over the sign-in, on the buttons there. A clean view that was saved gets it when the player comes in.
+            if (_cinematicRestoreChip != null) _cinematicRestoreChip.SetActive(_isCinematicHudActive && !visible);
             if (statusMessage != null && _loginStatusText != null)
                 _loginStatusText.text = statusMessage;
         }
