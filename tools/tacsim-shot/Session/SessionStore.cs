@@ -174,6 +174,7 @@ public sealed partial class SessionStore
             CapturedAtUtc = meta?.CapturedAtUtc ?? File.GetLastWriteTimeUtc(path).ToString("O"),
             InferredTitle = string.IsNullOrWhiteSpace(meta?.InferredTitle) ? slug : meta.InferredTitle,
             DesignNote = meta?.DesignNote,
+            TriageStatus = meta?.TriageStatus,
             Location = meta?.Location ?? string.Empty,
             RoomId = meta?.RoomId,
             Stage = meta?.Stage,
@@ -635,6 +636,318 @@ public sealed partial class SessionStore
             manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
             return true;
         });
+    }
+
+    /// <summary>
+    /// Bulk-updates triage status and/or tags across one or more shots, persisting directly into each PNG's `tacsim.meta` chunk.
+    /// </summary>
+    public int UpdateShotsTriageAndTags(
+        IEnumerable<int> sequences,
+        string? triageStatus,
+        bool setTriageStatus,
+        string? addTag = null,
+        string? removeTag = null)
+    {
+        var seqSet = new HashSet<int>(sequences);
+        if (seqSet.Count == 0) return 0;
+
+        string? normalizedStatus = string.IsNullOrWhiteSpace(triageStatus) || triageStatus.Equals("None", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : triageStatus.Trim();
+        string? tagToAdd = string.IsNullOrWhiteSpace(addTag) ? null : addTag.Trim();
+        string? tagToRemove = string.IsNullOrWhiteSpace(removeTag) ? null : removeTag.Trim();
+
+        return Change(manifest =>
+        {
+            int changed = 0;
+            foreach (var entry in manifest.Shots)
+            {
+                if (!seqSet.Contains(entry.Sequence)) continue;
+                if (setTriageStatus)
+                    entry.TriageStatus = normalizedStatus;
+                if (tagToAdd != null && !entry.Tags.Contains(tagToAdd, StringComparer.OrdinalIgnoreCase))
+                    entry.Tags.Add(tagToAdd);
+                if (tagToRemove != null)
+                    entry.Tags.RemoveAll(t => t.Equals(tagToRemove, StringComparison.OrdinalIgnoreCase));
+
+                if (!entry.IsVideo)
+                {
+                    string pngPath = Path.Combine(OutputDirectory, entry.FileName);
+                    if (File.Exists(pngPath))
+                    {
+                        byte[] pngBytes = AtomicFile.Retry(() => File.ReadAllBytes(pngPath));
+                        var chunks = PngMetadataCodec.ReadTextChunks(pngBytes);
+                        if (chunks.TryGetValue(PngChunkKeywords.Meta, out var metaChunk) &&
+                            JsonNode.Parse(metaChunk.Text) is JsonObject metaObj)
+                        {
+                            if (setTriageStatus)
+                            {
+                                if (normalizedStatus == null) metaObj.Remove("triageStatus");
+                                else metaObj["triageStatus"] = normalizedStatus;
+                            }
+                            if (tagToAdd != null || tagToRemove != null)
+                            {
+                                var arr = new JsonArray();
+                                foreach (string t in entry.Tags) arr.Add(t);
+                                metaObj["tags"] = arr;
+                            }
+                            byte[] updated = PngMetadataCodec.InjectItxtChunks(
+                                pngBytes,
+                                [new PngTextChunk(PngChunkKeywords.Meta, metaObj.ToJsonString(TacSimJsonOptions.Pretty), Compressed: false)]);
+                            AtomicFile.Write(pngPath, updated);
+                            entry.FileSizeBytes = updated.LongLength;
+                        }
+                    }
+                }
+                changed++;
+            }
+            if (changed > 0) manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+            return changed;
+        });
+    }
+
+    /// <summary>
+    /// Reorders shots into the supplied sequence order using a collision-safe two-phase file rename,
+    /// renumbering filenames (`001_`, `002_`, ...) and updating embedded `tacsim.meta` sequence/fileName.
+    /// </summary>
+    public bool ReorderShots(IReadOnlyList<int> orderedSequences)
+    {
+        if (orderedSequences.Count == 0) return false;
+        return Change(manifest =>
+        {
+            var bySeq = manifest.Shots.ToDictionary(s => s.Sequence);
+            var ordered = new List<SessionShotEntry>();
+            var seen = new HashSet<int>();
+            foreach (int seq in orderedSequences)
+            {
+                if (bySeq.TryGetValue(seq, out var e) && seen.Add(seq))
+                    ordered.Add(e);
+            }
+            // Append any shots not explicitly listed so nothing is ever lost
+            foreach (var e in manifest.Shots)
+            {
+                if (seen.Add(e.Sequence))
+                    ordered.Add(e);
+            }
+            if (ordered.Count != manifest.Shots.Count) return false;
+
+            // Phase 1: move every file (plus video sidecar/poster) to a unique temp path
+            string nonce = Guid.NewGuid().ToString("N")[..6];
+            var staged = new List<(SessionShotEntry Entry, string TempMedia, string? TempSidecar, string? TempPoster, string Slug, string Ext)>();
+
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                var entry = ordered[i];
+                string srcMedia = Path.Combine(OutputDirectory, entry.FileName);
+                string ext = Path.GetExtension(entry.FileName);
+                if (string.IsNullOrEmpty(ext)) ext = entry.IsVideo ? ".mp4" : ".png";
+                var match = SeqFileRegex().Match(entry.FileName);
+                string slug = match.Success ? match.Groups[2].Value : Path.GetFileNameWithoutExtension(entry.FileName);
+
+                string tmpMedia = Path.Combine(OutputDirectory, $".reorder-{nonce}-{i}{ext}");
+                if (File.Exists(srcMedia)) AtomicFile.Retry(() => File.Move(srcMedia, tmpMedia));
+
+                string? tmpSidecar = null;
+                if (entry.IsVideo && !string.IsNullOrEmpty(entry.MetadataSidecarFileName))
+                {
+                    string srcSidecar = Path.Combine(OutputDirectory, entry.MetadataSidecarFileName);
+                    if (File.Exists(srcSidecar))
+                    {
+                        tmpSidecar = Path.Combine(OutputDirectory, $".reorder-{nonce}-{i}.tacsim.json");
+                        AtomicFile.Retry(() => File.Move(srcSidecar, tmpSidecar));
+                    }
+                }
+
+                string? tmpPoster = null;
+                if (entry.IsVideo && !string.IsNullOrEmpty(entry.PosterFileName))
+                {
+                    string srcPoster = Path.Combine(OutputDirectory, entry.PosterFileName.Replace('/', Path.DirectorySeparatorChar));
+                    if (File.Exists(srcPoster))
+                    {
+                        tmpPoster = Path.Combine(PostersDirectory, $".reorder-{nonce}-{i}.png");
+                        AtomicFile.Retry(() => File.Move(srcPoster, tmpPoster));
+                    }
+                }
+
+                staged.Add((entry, tmpMedia, tmpSidecar, tmpPoster, slug, ext));
+            }
+
+            // Phase 2: move to final sequential filenames (`001_...`, `002_...`) and patch tacsim.meta
+            for (int i = 0; i < staged.Count; i++)
+            {
+                var (entry, tmpMedia, tmpSidecar, tmpPoster, slug, ext) = staged[i];
+                int newSeq = i + 1;
+                string newStem = $"{newSeq:D3}_{slug}";
+                string newFileName = $"{newStem}{ext}";
+                string dstMedia = Path.Combine(OutputDirectory, newFileName);
+
+                if (File.Exists(tmpMedia))
+                {
+                    AtomicFile.Retry(() => File.Move(tmpMedia, dstMedia));
+                    if (!entry.IsVideo)
+                    {
+                        try
+                        {
+                            byte[] pngBytes = AtomicFile.Retry(() => File.ReadAllBytes(dstMedia));
+                            var chunks = PngMetadataCodec.ReadTextChunks(pngBytes);
+                            if (chunks.TryGetValue(PngChunkKeywords.Meta, out var mc) &&
+                                JsonNode.Parse(mc.Text) is JsonObject metaObj)
+                            {
+                                metaObj["sequence"] = newSeq;
+                                metaObj["fileName"] = newFileName;
+                                byte[] updated = PngMetadataCodec.InjectItxtChunks(
+                                    pngBytes,
+                                    [new PngTextChunk(PngChunkKeywords.Meta, metaObj.ToJsonString(TacSimJsonOptions.Pretty), false)]);
+                                AtomicFile.Write(dstMedia, updated);
+                                entry.FileSizeBytes = updated.LongLength;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
+                if (tmpSidecar != null && File.Exists(tmpSidecar))
+                {
+                    string newSidecar = $"{newStem}.tacsim.json";
+                    AtomicFile.Retry(() => File.Move(tmpSidecar, Path.Combine(OutputDirectory, newSidecar)));
+                    entry.MetadataSidecarFileName = newSidecar;
+                }
+                if (tmpPoster != null && File.Exists(tmpPoster))
+                {
+                    string newPosterRel = $"{PostersFolderName}/{newStem}.png";
+                    AtomicFile.Retry(() => File.Move(tmpPoster, Path.Combine(PostersDirectory, $"{newStem}.png")));
+                    entry.PosterFileName = newPosterRel;
+                }
+
+                entry.Sequence = newSeq;
+                entry.FileName = newFileName;
+            }
+
+            manifest.Shots = ordered;
+            manifest.NextSequence = ordered.Count + 1;
+            manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// Copies or moves selected shots cleanly into another session store, preserving all embedded PNG chunks.
+    /// </summary>
+    public int CopyOrMoveShotsToSession(IEnumerable<int> sequences, SessionStore targetStore, bool move)
+    {
+        if (string.Equals(OutputDirectory, targetStore.OutputDirectory, StringComparison.OrdinalIgnoreCase))
+            return 0;
+
+        var seqList = sequences.Distinct().OrderBy(s => s).ToList();
+        int transferred = 0;
+
+        foreach (int seq in seqList)
+        {
+            var entry = Manifest.Shots.FirstOrDefault(s => s.Sequence == seq);
+            if (entry == null) continue;
+            string srcMedia = Path.Combine(OutputDirectory, entry.FileName);
+            if (!File.Exists(srcMedia)) continue;
+
+            var match = SeqFileRegex().Match(entry.FileName);
+            string slug = match.Success ? match.Groups[2].Value : Path.GetFileNameWithoutExtension(entry.FileName);
+            string ext = Path.GetExtension(entry.FileName);
+            if (string.IsNullOrEmpty(ext)) ext = entry.IsVideo ? ".mp4" : ".png";
+
+            targetStore.Change(targetMan =>
+            {
+                int newSeq = Math.Max(targetMan.NextSequence, targetMan.Shots.Count > 0 ? targetMan.Shots.Max(s => s.Sequence) + 1 : 1);
+                string newStem = $"{newSeq:D3}_{slug}";
+                string newFile = $"{newStem}{ext}";
+                string dstMedia = Path.Combine(targetStore.OutputDirectory, newFile);
+                File.Copy(srcMedia, dstMedia, overwrite: true);
+
+                if (!entry.IsVideo)
+                {
+                    try
+                    {
+                        byte[] pngBytes = File.ReadAllBytes(dstMedia);
+                        var chunks = PngMetadataCodec.ReadTextChunks(pngBytes);
+                        if (chunks.TryGetValue(PngChunkKeywords.Meta, out var mc) &&
+                            JsonNode.Parse(mc.Text) is JsonObject metaObj)
+                        {
+                            metaObj["sequence"] = newSeq;
+                            metaObj["fileName"] = newFile;
+                            byte[] updated = PngMetadataCodec.InjectItxtChunks(
+                                pngBytes,
+                                [new PngTextChunk(PngChunkKeywords.Meta, metaObj.ToJsonString(TacSimJsonOptions.Pretty), false)]);
+                            AtomicFile.Write(dstMedia, updated);
+                        }
+                    }
+                    catch { }
+                }
+
+                string? newSidecar = null;
+                if (entry.IsVideo && !string.IsNullOrEmpty(entry.MetadataSidecarFileName))
+                {
+                    string srcSc = Path.Combine(OutputDirectory, entry.MetadataSidecarFileName);
+                    if (File.Exists(srcSc))
+                    {
+                        newSidecar = $"{newStem}.tacsim.json";
+                        File.Copy(srcSc, Path.Combine(targetStore.OutputDirectory, newSidecar), overwrite: true);
+                    }
+                }
+
+                string? newPoster = null;
+                if (entry.IsVideo && !string.IsNullOrEmpty(entry.PosterFileName))
+                {
+                    string srcP = Path.Combine(OutputDirectory, entry.PosterFileName.Replace('/', Path.DirectorySeparatorChar));
+                    if (File.Exists(srcP))
+                    {
+                        Directory.CreateDirectory(targetStore.PostersDirectory);
+                        newPoster = $"{PostersFolderName}/{newStem}.png";
+                        File.Copy(srcP, Path.Combine(targetStore.PostersDirectory, $"{newStem}.png"), overwrite: true);
+                    }
+                }
+
+                var cloned = new SessionShotEntry
+                {
+                    Sequence = newSeq,
+                    FileName = newFile,
+                    MediaKind = entry.MediaKind,
+                    CapturedAtUtc = entry.CapturedAtUtc,
+                    InferredTitle = entry.InferredTitle,
+                    DesignNote = entry.DesignNote,
+                    TriageStatus = entry.TriageStatus,
+                    Location = entry.Location,
+                    RoomId = entry.RoomId,
+                    Stage = entry.Stage,
+                    ActiveScreen = entry.ActiveScreen,
+                    OpenModals = new List<string>(entry.OpenModals),
+                    ActiveTabs = new Dictionary<string, string>(entry.ActiveTabs),
+                    Tags = new List<string>(entry.Tags),
+                    Width = entry.Width,
+                    Height = entry.Height,
+                    FileSizeBytes = new FileInfo(dstMedia).Length,
+                    MemoryAttached = entry.MemoryAttached,
+                    WarningCount = entry.WarningCount,
+                    AnnotationCount = entry.AnnotationCount,
+                    PanelFeedKeys = new List<string>(entry.PanelFeedKeys),
+                    ChunksPresent = new List<string>(entry.ChunksPresent),
+                    CaptureRegion = entry.CaptureRegion,
+                    DurationSeconds = entry.DurationSeconds,
+                    FrameCount = entry.FrameCount,
+                    AverageFps = entry.AverageFps,
+                    PosterFileName = newPoster,
+                    MetadataSidecarFileName = newSidecar
+                };
+                targetMan.Shots.Add(cloned);
+                targetMan.NextSequence = newSeq + 1;
+                targetMan.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+                return true;
+            });
+
+            if (move)
+                DeleteShot(seq);
+
+            transferred++;
+        }
+
+        return transferred;
     }
 
     public void UpdateSessionDetails(string newName, string? description) => Change(manifest =>
