@@ -28,6 +28,8 @@ namespace UnityEngine
         public interface IPointerClickHandler { void OnPointerClick(PointerEventData eventData); }
         public interface IPointerDownHandler { void OnPointerDown(PointerEventData eventData); }
         public interface IPointerUpHandler { void OnPointerUp(PointerEventData eventData); }
+        public interface IPointerEnterHandler { void OnPointerEnter(PointerEventData eventData); }
+        public interface IPointerExitHandler { void OnPointerExit(PointerEventData eventData); }
         public interface IDragHandler { void OnDrag(PointerEventData eventData); }
         public interface IScrollHandler { void OnScroll(PointerEventData eventData); }
     }
@@ -69,6 +71,45 @@ namespace UnityEngine
             public Color color { get; set; } = Color.white;
             public bool raycastTarget { get; set; } = true;
             public RectTransform rectTransform => transform as RectTransform ?? gameObject?.AddComponent<RectTransform>();
+            /// <summary>The nearest one above.</summary>
+            public Canvas canvas
+            {
+                get
+                {
+                    for (var at = transform; at != null; at = at.parent)
+                        if (at.GetComponent<Canvas>() is { } found) return found;
+                    return null;
+                }
+            }
+            /// <summary>Nothing is drawn here. A test asks a <see cref="BaseMeshEffect"/> for its mesh itself.</summary>
+            public virtual void SetVerticesDirty() { }
+        }
+
+        public struct UIVertex
+        {
+            public Vector3 position;
+            public Color32 color;
+            public Vector4 uv0;
+        }
+
+        public class VertexHelper
+        {
+            private readonly List<UIVertex> _vertices = new List<UIVertex>();
+            private readonly List<int> _indices = new List<int>();
+            public int currentVertCount => _vertices.Count;
+            public int currentIndexCount => _indices.Count;
+            public void Clear() { _vertices.Clear(); _indices.Clear(); }
+            public void AddVert(Vector3 position, Color32 color, Vector4 uv0) => _vertices.Add(new UIVertex { position = position, color = color, uv0 = uv0 });
+            public void AddTriangle(int idx0, int idx1, int idx2) { _indices.Add(idx0); _indices.Add(idx1); _indices.Add(idx2); }
+            public void PopulateUIVertex(ref UIVertex vertex, int i) => vertex = _vertices[i];
+        }
+
+        public interface IMeshModifier { void ModifyMesh(VertexHelper verts); }
+
+        public abstract class BaseMeshEffect : EventSystems.UIBehaviour, IMeshModifier
+        {
+            protected Graphic graphic => GetComponent<Graphic>();
+            public abstract void ModifyMesh(VertexHelper vh);
         }
 
         public class MaskableGraphic : Graphic { }
@@ -136,6 +177,7 @@ namespace UnityEngine
         public class Selectable : EventSystems.UIBehaviour
         {
             public bool interactable { get; set; } = true;
+            public virtual bool IsInteractable() => interactable;
             public Graphic targetGraphic { get; set; }
             public Image image { get; set; }
             public ColorBlock colors { get; set; } = ColorBlock.defaultColorBlock;

@@ -41,7 +41,14 @@ namespace TacSim.UI
         public static void Set(CanvasScaler scaler, float scale)
         {
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+            bool other = scaler.scaleFactor != scale;
             scaler.scaleFactor = scale;
+            // Else Unity turns the colors to linear light in 8 bits, where the dark ones of the palette all fall on two or three steps.
+            var canvas = scaler.GetComponent<Canvas>();
+            if (canvas != null) canvas.vertexColorAlwaysGammaSpace = true;
+            if (!other) return;
+            // The lines are whole pixels, so each scale has a mesh of its own.
+            foreach (var chrome in scaler.GetComponentsInChildren<TacSimChrome>(true)) chrome.Redraw();
         }
     }
 }

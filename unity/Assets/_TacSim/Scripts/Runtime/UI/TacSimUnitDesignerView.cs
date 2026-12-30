@@ -557,6 +557,7 @@ namespace TacSim.UI
             {
                 int captured = _sectionTiles.Count;
                 var btn = CreateButton(_paperDollArea, string.Empty, new Color(0.12f, 0.24f, 0.36f), () => OnSectionClicked(captured));
+                TacSimUiTheme.KeepColor(btn.GetComponent<Image>());
                 var lbl = btn.GetComponentInChildren<Text>();
                 lbl.fontSize = 10;
                 _sectionTiles.Add(btn);

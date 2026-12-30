@@ -1368,6 +1368,8 @@ namespace UnityEngine
     public class Canvas : Behaviour
     {
         public RenderMode renderMode { get; set; }
+        public float scaleFactor { get; set; } = 1f;
+        public bool vertexColorAlwaysGammaSpace { get; set; }
         public int sortingOrder { get; set; }
         public Camera worldCamera { get; set; }
         public static void ForceUpdateCanvases() { }
