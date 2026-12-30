@@ -649,7 +649,7 @@ namespace TacSim.Tests
             LooksOpen(Journal.DialogBodySnapshot, 2);
             Journal.SetOpen(true);
             Journal.SelectQuestSubTab("active");
-            LooksOpen(Journal.JournalBodySnapshot, 2);
+            StringAssert.Contains("0 of 2 recorded", Journal.JournalBodySnapshot);
 
             // The server has it recorded.
             var quest = FullHoldFeed.Quest();

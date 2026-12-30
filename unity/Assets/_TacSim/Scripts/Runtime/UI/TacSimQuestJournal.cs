@@ -425,7 +425,6 @@ namespace TacSim.UI
         public event Action<string> OnCommandRequested;
         /// <summary>The journal wants its feed again.</summary>
         public event Action OnRefreshRequested;
-        public event Action<string> OnPrefillCommandRequested;
         public event Action<string> OnWayfinderRoomRequested;
         public event Action OnQuestsPanelUpdated;
         /// <summary>
@@ -441,7 +440,6 @@ namespace TacSim.UI
         private Font _font;
         /// <summary>What the server answered to the last `+quest`. It shows until the panel feed has quests.</summary>
         private bool _manualPinActive;
-        private int _selectedQuestIndex;
         /// <summary>The second press of ABANDON and DECLINE, in the journal and in the talk window.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private bool _hasHydratedPanel;
@@ -1043,10 +1041,6 @@ namespace TacSim.UI
         public bool IsTrackerCollapsed => _trackerCollapsed;
         public bool IsTrackerWayfinderVisible => _trackerNavBtn != null && _trackerNavBtn.gameObject.activeSelf;
         public bool IsTrackerCycleVisible => _trackerCycleBtn != null && _trackerCycleBtn.gameObject.activeSelf;
-        public bool IsJournalPrefillVisible => _qPrefillBtn != null && _qPrefillBtn.gameObject.activeSelf;
-        public bool IsJournalWayfinderVisible => _qWayfinderBtn != null && _qWayfinderBtn.gameObject.activeSelf;
-        public string JournalPrefillLabelSnapshot => _qPrefillLbl != null ? _qPrefillLbl.text : string.Empty;
-        public string JournalPrimaryLabelSnapshot => _qPrimaryLbl != null ? _qPrimaryLbl.text : string.Empty;
         public string GuidedTourProgressSnapshot
         {
             get
@@ -1656,6 +1650,7 @@ namespace TacSim.UI
         {
             _ordersFeed.Follow(_buysForQuest, feeds);
             _worksFeed.Follow(_worksForQuest, feeds);
+            FollowJournal();
             if (!_countsDown || Time.unscaledTime < _nextCountAt) return;
             _nextCountAt = Time.unscaledTime + 1f;
             SyncStructuredTrackerCard();
@@ -2908,6 +2903,7 @@ namespace TacSim.UI
             ClearPinnedObjective();
             CloseQuestDialog();
             SetOpen(false);
+            ForgetJournal();
             OnQuestsPanelUpdated?.Invoke();
         }
 

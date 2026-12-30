@@ -593,9 +593,8 @@ namespace TacSim.Tests
                 Assert.AreEqual("RECOVER RIG [!]", Says(Primary("_dlgPrimaryBtn")));
                 RigSays(1, "out", @"{ ""kind"": ""recover"", ""started_ic"": 10024, ""due_ic"": 10504 }");
                 Assert.AreEqual("off: Coming back to the bay, 0:20", Says(Primary("_dlgPrimaryBtn")));
-                journal.SetOpen(true);
                 After(1f);
-                Assert.AreEqual("off: Coming back to the bay, 0:19", Says(Primary("_qPrimaryBtn")));
+                Assert.AreEqual("off: Coming back to the bay, 0:19", Says(Primary("_dlgPrimaryBtn")));
                 journal.TriggerPrimaryDialogAction();
                 CollectionAssert.DoesNotContain(_sent, "+tv/1 recover go");
             }

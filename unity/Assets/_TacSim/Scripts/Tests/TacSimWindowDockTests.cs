@@ -52,7 +52,6 @@ namespace TacSim.Tests
         [TestCase("cargo-hold")]
         [TestCase("simulator-lobby")]
         [TestCase("directory-decks")]
-        [TestCase("quests-log")]
         [TestCase("quests-offer")]
         [TestCase("mail-inbox")]
         [TestCase("world-scene")]

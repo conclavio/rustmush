@@ -394,8 +394,9 @@ namespace TacSim.Tests
             Assert.IsFalse(Journal.TryGetActiveTradeNeed(out _));
             Journal.OpenQuestDialogByKey(Milling);
             StringAssert.Contains(words, Journal.DialogBodySnapshot);
+            // The Journal names the step, and leads to the page that says this.
             Journal.SetOpen(true);
-            StringAssert.Contains(words, Journal.JournalBodySnapshot);
+            StringAssert.Contains("Next: ", Journal.JournalBodySnapshot);
         }
 
         [Test]
