@@ -17,6 +17,7 @@ public static class DarkTheme
     public static readonly Color Danger = Color.FromArgb(242, 100, 100);
     public static readonly Color Text = Color.FromArgb(232, 239, 250);
     public static readonly Color Muted = Color.FromArgb(143, 164, 194);
+    public static readonly Color DisabledText = Color.FromArgb(132, 150, 178);
     public static readonly Color Selection = Color.FromArgb(31, 52, 84);
 
     public static readonly Font UiFont = new("Segoe UI", 9.5f, FontStyle.Regular);
@@ -37,7 +38,7 @@ public static class DarkTheme
 
     public static Button MakeButton(string text, bool primary = false, bool danger = false, int width = 0)
     {
-        var btn = new Button
+        var btn = new DarkButton(primary, danger)
         {
             Text = text,
             UseMnemonic = false,
@@ -46,19 +47,128 @@ public static class DarkTheme
             ForeColor = primary ? Color.FromArgb(8, 14, 24) : (danger ? Danger : Text),
             BackColor = primary ? Accent : SurfaceElevated,
             Cursor = Cursors.Hand,
-            AutoSize = width <= 0,
+            AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             MinimumSize = new Size(width > 0 ? width : 0, 34),
-            Height = 34,
-            Padding = new Padding(10, 2, 10, 2),
+            Padding = new Padding(10, 4, 10, 4),
             Margin = new Padding(4, 0, 4, 0)
         };
-        if (width > 0) btn.Width = width;
         btn.FlatAppearance.BorderColor = primary ? Accent : (danger ? Color.FromArgb(120, 48, 54) : Border);
         btn.FlatAppearance.BorderSize = 1;
         btn.FlatAppearance.MouseOverBackColor = primary ? AccentHover : Color.FromArgb(34, 49, 76);
         btn.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(62, 145, 228) : Color.FromArgb(26, 38, 60);
         return btn;
+    }
+
+    public static CheckBox MakeCheckBox(string text, bool isChecked = false, Font? font = null) =>
+        new DarkCheckBox
+        {
+            Text = text,
+            Checked = isChecked,
+            UseMnemonic = false,
+            ForeColor = Text,
+            BackColor = Color.Transparent,
+            Font = font ?? SmallFont,
+            AutoSize = true,
+            Cursor = Cursors.Hand
+        };
+
+    private sealed class DarkButton : Button
+    {
+        private readonly bool _primary;
+        private readonly bool _danger;
+
+        public DarkButton(bool primary, bool danger)
+        {
+            _primary = primary;
+            _danger = danger;
+        }
+
+        protected override void OnPaint(PaintEventArgs pevent)
+        {
+            if (Enabled)
+            {
+                base.OnPaint(pevent);
+                return;
+            }
+
+            Color bg = _primary
+                ? Color.FromArgb(28, 50, 78)
+                : (_danger ? Color.FromArgb(44, 24, 28) : Color.FromArgb(18, 26, 40));
+            Color border = Color.FromArgb(42, 58, 84);
+
+            using (var br = new SolidBrush(bg))
+                pevent.Graphics.FillRectangle(br, ClientRectangle);
+            using (var pen = new Pen(border))
+                pevent.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+
+            TextRenderer.DrawText(
+                pevent.Graphics,
+                Text,
+                Font,
+                ClientRectangle,
+                DisabledText,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    private sealed class DarkCheckBox : CheckBox
+    {
+        protected override void OnPaint(PaintEventArgs pevent)
+        {
+            if (Enabled)
+            {
+                base.OnPaint(pevent);
+                return;
+            }
+
+            Color bg = BackColor;
+            if (bg == Color.Transparent)
+            {
+                Control? p = Parent;
+                while (p != null && p.BackColor == Color.Transparent) p = p.Parent;
+                bg = p?.BackColor ?? Surface;
+            }
+            using (var br = new SolidBrush(bg))
+                pevent.Graphics.FillRectangle(br, ClientRectangle);
+
+            var state = Checked
+                ? System.Windows.Forms.VisualStyles.CheckBoxState.CheckedDisabled
+                : System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedDisabled;
+            Size glyph = CheckBoxRenderer.GetGlyphSize(pevent.Graphics, state);
+            int boxSize = Math.Max(13, Math.Min(glyph.Width, glyph.Height));
+            int gx = Padding.Left + 1;
+            int gy = Math.Max(0, (Height - boxSize) / 2);
+            var boxRect = new Rectangle(gx, gy, boxSize, boxSize);
+
+            using (var fill = new SolidBrush(Checked ? Color.FromArgb(34, 54, 82) : Color.FromArgb(16, 23, 36)))
+                pevent.Graphics.FillRectangle(fill, boxRect);
+            using (var pen = new Pen(Color.FromArgb(72, 92, 122)))
+                pevent.Graphics.DrawRectangle(pen, boxRect.X, boxRect.Y, boxRect.Width - 1, boxRect.Height - 1);
+
+            if (Checked)
+            {
+                var prevMode = pevent.Graphics.SmoothingMode;
+                pevent.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using var checkPen = new Pen(DisabledText, Math.Max(1.6f, boxSize / 7.5f));
+                pevent.Graphics.DrawLines(checkPen, [
+                    new PointF(boxRect.X + boxSize * 0.22f, boxRect.Y + boxSize * 0.52f),
+                    new PointF(boxRect.X + boxSize * 0.43f, boxRect.Y + boxSize * 0.74f),
+                    new PointF(boxRect.X + boxSize * 0.80f, boxRect.Y + boxSize * 0.28f)
+                ]);
+                pevent.Graphics.SmoothingMode = prevMode;
+            }
+
+            int textX = gx + boxSize + Math.Max(5, boxSize / 3);
+            var textRect = new Rectangle(textX, 0, Math.Max(0, Width - textX), Height);
+            TextRenderer.DrawText(
+                pevent.Graphics,
+                Text,
+                Font,
+                textRect,
+                DisabledText,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
     }
 
     public static TextBox MakeTextBox(string? placeholder = null)
