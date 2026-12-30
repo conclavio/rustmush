@@ -257,8 +257,6 @@ namespace TacSim.Tests
                     if (!lines.Skip(i).Take(4).Any(line => line.Contains("TacSimKitLook.Dress("))) missing.Add($"{System.IO.Path.GetFileName(file)}:{i + 1}");
                 }
             }
-            // The offers have rows of their own, whose lane changes them.
-            missing.RemoveAll(one => one.StartsWith("TacSimHudController.Offers.cs"));
             CollectionAssert.IsEmpty(missing);
         }
 
