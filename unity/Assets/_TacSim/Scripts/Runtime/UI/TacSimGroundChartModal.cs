@@ -479,9 +479,11 @@ namespace TacSim.UI
             _sitePool.Clear();
             _familyPool.Clear();
 
-            _overlay = CreatePanel(parent, "PlanetaryGroundChartModal", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.01f, 0.03f, 0.06f, 0.84f));
+            _overlay = CreatePanel(parent, "PlanetaryGroundChartModal", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
 
-            var card = CreatePanel(_overlay.transform, "GroundChartCard", new Vector2(0.06f, 0.07f), new Vector2(0.94f, 0.93f), Vector2.zero, Vector2.zero, new Color(0.03f, 0.06f, 0.11f, 0.99f));
+            // The ground map gains from each unit of a larger screen, so the card fills the right area.
+            var card = CreatePanel(_overlay.transform, "GroundChartCard", Vector2.zero, Vector2.one,
+                new Vector2(TacSimFrameLayout.RightAreaLeft, TacSimFrameLayout.BottomMargin), new Vector2(-TacSimFrameLayout.SideMargin, -TacSimFrameLayout.RightAreaTop), new Color(0.03f, 0.06f, 0.11f, 0.99f));
             CreatePanel(card.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.32f, 0.92f, 0.72f, 0.95f));
 
             _headingText = CreateText(card.transform, "PLANETARY GROUND SURVEY CHART [G]  //  WAITING FOR LIVE BODY.GROUND...", 16, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.96f, 0.84f));
