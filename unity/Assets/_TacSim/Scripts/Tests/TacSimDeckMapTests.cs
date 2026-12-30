@@ -132,6 +132,22 @@ namespace TacSim.Tests
             Assert.AreEqual(("room.c03_arrivals", false), AtlasFloorPlan.Of(ceres, 1, null).Stairs.Select(stair => (stair.Room, stair.Up)).Single());
         }
 
+        [TestCase(false, false, 1, 1)]
+        [TestCase(true, false, 0, 0)]
+        [TestCase(false, true, 0, 0)]
+        public void AWayThatIsHiddenOrLockedIsNeitherADoorNorAStair(bool hidden, bool locked, int doors, int stairs)
+        {
+            var pack = new AtlasNeighborhoodPack { Name = "Test" };
+            void Add(string id, int floor, float x) => pack.Rooms[id] = new AtlasRoomDef { EntryId = id, Name = id, FloorIndex = floor, MinX = x, MaxX = x + 20f, MaxY = 20f };
+            Add("a", 0, 0f);
+            Add("b", 0, 20f);
+            Add("up", 1, 0f);
+            foreach (string to in new[] { "b", "up" })
+                pack.Exits.Add(new AtlasExitDef { FromRoom = "a", ToRoom = to, Mode = "door", Hidden = hidden, Locked = locked });
+            var plan = AtlasFloorPlan.Of(pack, 0, null);
+            Assert.AreEqual((2, doors, stairs), (plan.Rooms.Count, plan.Doors.Count, plan.Stairs.Count));
+        }
+
         [Test]
         public void ADoorIsAGapWithTwoJambs_AnOpenSideHasNoWall_AndNoExitIsAWholeWall()
         {
