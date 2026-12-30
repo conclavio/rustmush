@@ -21,6 +21,7 @@ public sealed class SettingsDialog : Form
     private readonly CheckBox _chkAutoCopy;
     private readonly CheckBox _chkMinToTray;
     private readonly TextBox _txtRootDir;
+    private readonly TextBox _txtRepoRoot;
     private readonly TextBox _txtProcess;
     private readonly TextBox _txtTitle;
     private readonly Label _lblError;
@@ -43,7 +44,7 @@ public sealed class SettingsDialog : Form
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(585, 645);
+        ClientSize = new Size(585, 685);
 
         var root = new TableLayoutPanel
         {
@@ -174,6 +175,24 @@ public sealed class SettingsDialog : Form
                 _txtRootDir.Text = dlg.SelectedPath;
         };
 
+        _txtRepoRoot = DarkTheme.MakeTextBox("(auto-detect rustmush checkout)");
+        _txtRepoRoot.Text = currentSettings.RepoRootPath ?? string.Empty;
+        _txtRepoRoot.Dock = DockStyle.Fill;
+        _txtRepoRoot.Margin = new Padding(4);
+
+        var btnBrowseRepo = DarkTheme.MakeButton("Browse...", width: 92);
+        btnBrowseRepo.Click += (_, _) =>
+        {
+            using var dlg = new FolderBrowserDialog
+            {
+                Description = "Select rustmush repository / worktree root for Screen Catalog captures",
+                SelectedPath = Directory.Exists(_txtRepoRoot.Text) ? _txtRepoRoot.Text : Directory.GetCurrentDirectory(),
+                UseDescriptionForTitle = true
+            };
+            if (dlg.ShowDialog(this) == DialogResult.OK)
+                _txtRepoRoot.Text = dlg.SelectedPath;
+        };
+
         _txtProcess = DarkTheme.MakeTextBox("RustMUSH_TacSim");
         _txtProcess.Text = currentSettings.ProcessName;
         _txtProcess.Dock = DockStyle.Fill;
@@ -188,12 +207,16 @@ public sealed class SettingsDialog : Form
         tgtGrid.Controls.Add(_txtRootDir, 1, 0);
         tgtGrid.Controls.Add(btnBrowse, 2, 0);
 
-        tgtGrid.Controls.Add(MakeFieldLabel("Target Process Name:"), 0, 1);
-        tgtGrid.Controls.Add(_txtProcess, 1, 1);
+        tgtGrid.Controls.Add(MakeFieldLabel("Repo / Catalog Path:"), 0, 1);
+        tgtGrid.Controls.Add(_txtRepoRoot, 1, 1);
+        tgtGrid.Controls.Add(btnBrowseRepo, 2, 1);
+
+        tgtGrid.Controls.Add(MakeFieldLabel("Target Process Name:"), 0, 2);
+        tgtGrid.Controls.Add(_txtProcess, 1, 2);
         tgtGrid.SetColumnSpan(_txtProcess, 2);
 
-        tgtGrid.Controls.Add(MakeFieldLabel("Fallback Window Title:"), 0, 2);
-        tgtGrid.Controls.Add(_txtTitle, 1, 2);
+        tgtGrid.Controls.Add(MakeFieldLabel("Fallback Window Title:"), 0, 3);
+        tgtGrid.Controls.Add(_txtTitle, 1, 3);
         tgtGrid.SetColumnSpan(_txtTitle, 2);
         tgtBody.Controls.Add(tgtGrid);
 
@@ -290,7 +313,8 @@ public sealed class SettingsDialog : Form
             MinimizeToTrayOnClose = _chkMinToTray.Checked,
             ProcessName = string.IsNullOrWhiteSpace(_txtProcess.Text) ? "RustMUSH_TacSim" : _txtProcess.Text.Trim(),
             WindowTitleFilter = string.IsNullOrWhiteSpace(_txtTitle.Text) ? "TacSim 3D" : _txtTitle.Text.Trim(),
-            LastSessionFolder = ResultSettings.LastSessionFolder
+            LastSessionFolder = ResultSettings.LastSessionFolder,
+            RepoRootPath = string.IsNullOrWhiteSpace(_txtRepoRoot.Text) ? null : _txtRepoRoot.Text.Trim()
         };
         ResultRootDirectory = Path.GetFullPath(rootDir);
 

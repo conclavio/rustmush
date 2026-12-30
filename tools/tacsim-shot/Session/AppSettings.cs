@@ -23,6 +23,7 @@ public sealed class AppSettings
     public bool AutoCopyToClipboard { get; set; } = false;
     public bool MinimizeToTrayOnClose { get; set; } = false;
     public string? LastSessionFolder { get; set; }
+    public string? RepoRootPath { get; set; }
 
     public AppSettings Clone() => new()
     {
@@ -39,7 +40,8 @@ public sealed class AppSettings
         FollowLatestShot = FollowLatestShot,
         AutoCopyToClipboard = AutoCopyToClipboard,
         MinimizeToTrayOnClose = MinimizeToTrayOnClose,
-        LastSessionFolder = LastSessionFolder
+        LastSessionFolder = LastSessionFolder,
+        RepoRootPath = RepoRootPath
     };
 
     /// <summary>
@@ -66,7 +68,8 @@ public sealed class AppSettings
             FollowLatestShot = Pick(saved.FollowLatestShot, shown.FollowLatestShot, result.FollowLatestShot),
             AutoCopyToClipboard = Pick(saved.AutoCopyToClipboard, shown.AutoCopyToClipboard, result.AutoCopyToClipboard),
             MinimizeToTrayOnClose = Pick(saved.MinimizeToTrayOnClose, shown.MinimizeToTrayOnClose, result.MinimizeToTrayOnClose),
-            LastSessionFolder = Pick(saved.LastSessionFolder, shown.LastSessionFolder, result.LastSessionFolder)
+            LastSessionFolder = Pick(saved.LastSessionFolder, shown.LastSessionFolder, result.LastSessionFolder),
+            RepoRootPath = Pick(saved.RepoRootPath, shown.RepoRootPath, result.RepoRootPath)
         };
     }
 
@@ -112,6 +115,7 @@ public sealed class SettingsOverrides
     public bool? ShowToast { get; set; }
     public bool? PlaySound { get; set; }
     public bool? AutoCopyToClipboard { get; set; }
+    public string? RepoRootPath { get; set; }
 
     /// <summary>The settings for this run; <paramref name="saved"/> stays as it is.</summary>
     public AppSettings ApplyTo(AppSettings saved)
@@ -128,6 +132,7 @@ public sealed class SettingsOverrides
         run.ShowToast = ShowToast ?? run.ShowToast;
         run.PlaySound = PlaySound ?? run.PlaySound;
         run.AutoCopyToClipboard = AutoCopyToClipboard ?? run.AutoCopyToClipboard;
+        if (!string.IsNullOrWhiteSpace(RepoRootPath)) run.RepoRootPath = RepoRootPath;
         return run;
     }
 }

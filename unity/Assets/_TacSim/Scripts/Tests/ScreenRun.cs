@@ -16,35 +16,50 @@ namespace TacSim.Tests
 {
     /// <summary>
     /// Takes the pictures of the Unity client in the editor (`docs/interface/09-screens.md`). It plays an empty scene, puts a
-    /// whole client into a new one for each picture, and reads the Game view. `scripts/screens/unity.mjs` starts it.
+    /// whole client into a new one for each picture, and reads the Game view. `scripts/screens/unity.mjs` and
+    /// `tools/tacsim-shot` Studio Catalog Capture start it.
     /// </summary>
     internal static class ScreenRun
     {
         private const string Waits = "TacSim.Screens.Waits";
         private const string Quits = "TacSim.Screens.Quits";
+        private const string StudioRequestFileName = "tacsim-studio-request.json";
+        private const string StudioActiveRequestFileName = "tacsim-studio-active-request.json";
+
         internal static readonly (int width, int height)[] Sizes = { (1920, 1080), (1280, 720) };
         /// <summary>The frames in which the windows are drawn after a new size.</summary>
         internal const int LayoutFrames = 20;
 
+        private static System.Threading.Timer _awake;
+        private static double _nextStudioPollAt;
+
+        private static string TempFile(string name) =>
+            Path.Combine(Path.GetFullPath(Path.Combine(Application.dataPath, "..")), "Temp", name);
+
         [MenuItem("TacSim/Take Pictures", priority = 30)]
         private static void TakeFromMenu()
         {
-            if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) Play(quits: false);
+            if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                Try(() => File.Delete(TempFile(StudioActiveRequestFileName)));
+                Play(quits: false);
+            }
         }
 
         /// <summary>
         /// For `-executeMethod`, with a window: without one Unity draws no Game view. SCREENS_OUT is the folder for the pictures,
-        /// and SCREENS_IDS names those to take. The editor closes in the end.
+        /// SCREENS_IDS names those to take, SCREENS_SIZES overrides resolutions (e.g. `1920x1080`), SCREENS_STUDIO_STATE=1 writes
+        /// rich `.state.json` + streaming `progress.jsonl` for TacSim Shot Studio, and SCREENS_CANCEL_FILE stops cleanly if created.
+        /// The editor closes in the end.
         /// </summary>
         public static void TakeFromCli()
         {
             // A window in the background sleeps until somebody clicks it, and does not call what waits in `delayCall`.
             var wake = typeof(EditorApplication).GetMethod("SignalTick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
             if (wake != null) _awake = new System.Threading.Timer(_ => wake.Invoke(null, null), null, 0, 30);
+            Try(() => File.Delete(TempFile(StudioActiveRequestFileName)));
             EditorApplication.update += Start;
         }
-
-        private static System.Threading.Timer _awake;
 
         private static void Start()
         {
@@ -63,7 +78,41 @@ namespace TacSim.Tests
         }
 
         [InitializeOnLoadMethod]
-        private static void Listen() => EditorApplication.playModeStateChanged += Changed;
+        private static void Listen()
+        {
+            EditorApplication.playModeStateChanged += Changed;
+            EditorApplication.update += PollStudioRequest;
+        }
+
+        /// <summary>
+        /// Lets TacSim Shot Studio trigger a catalog sweep inside an already-open Unity Editor
+        /// without hitting UnityLockfile or cold-booting a second Editor instance.
+        /// </summary>
+        private static void PollStudioRequest()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            double now = EditorApplication.timeSinceStartup;
+            if (now < _nextStudioPollAt) return;
+            _nextStudioPollAt = now + 0.5;
+
+            string triggerPath = TempFile(StudioRequestFileName);
+            if (!File.Exists(triggerPath)) return;
+
+            string raw;
+            try
+            {
+                raw = File.ReadAllText(triggerPath);
+                File.Delete(triggerPath);
+            }
+            catch
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            File.WriteAllText(TempFile(StudioActiveRequestFileName), raw);
+            Play(quits: false);
+        }
 
         internal static void Changed(PlayModeStateChange change)
         {
@@ -108,13 +157,115 @@ namespace TacSim.Tests
 
         private static int _failed;
 
-        private static IEnumerator TakeAll()
+        internal static (int width, int height)[] ParseSizes(string raw)
         {
+            if (string.IsNullOrWhiteSpace(raw)) return Sizes;
+            var list = new List<(int width, int height)>();
+            foreach (string token in raw.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] parts = token.Trim().Split(new[] { 'x', 'X' }, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length == 2
+                    && int.TryParse(parts[0], out int w)
+                    && int.TryParse(parts[1], out int h)
+                    && w >= 320 && h >= 240 && w <= 7680 && h <= 4320)
+                {
+                    list.Add((w, h));
+                }
+            }
+            return list.Count > 0 ? list.ToArray() : Sizes;
+        }
+
+        private sealed class RunRequest
+        {
+            public string OutDir;
+            public string[] Ids;
+            public (int width, int height)[] Sizes;
+            public bool ExportStudioState;
+            public string CancelFile;
+        }
+
+        private static RunRequest ResolveRunRequest()
+        {
+            string stored = string.Empty;
+            string activePath = TempFile(StudioActiveRequestFileName);
+            if (File.Exists(activePath))
+            {
+                try
+                {
+                    stored = File.ReadAllText(activePath);
+                    File.Delete(activePath);
+                }
+                catch { }
+            }
+
+            if (!string.IsNullOrWhiteSpace(stored))
+            {
+                var doc = JsonNode.Parse(stored);
+                var ids = doc["ids"].IsArray
+                    ? doc["ids"].AsArray().Select(x => x.AsString()).Where(s => !string.IsNullOrWhiteSpace(s)).ToArray()
+                    : Array.Empty<string>();
+                string sizesRaw = doc["sizes"].IsArray
+                    ? string.Join(",", doc["sizes"].AsArray().Select(x => x.AsString()))
+                    : doc.Str("sizes");
+                string outDir = doc.Str("outDir");
+                if (string.IsNullOrWhiteSpace(outDir))
+                    outDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "screens", "unity"));
+                return new RunRequest
+                {
+                    OutDir = outDir,
+                    Ids = ids,
+                    Sizes = ParseSizes(sizesRaw),
+                    ExportStudioState = doc.Bool("studioState", true),
+                    CancelFile = doc.Str("cancelFile"),
+                };
+            }
+
             string folder = Environment.GetEnvironmentVariable("SCREENS_OUT");
             if (string.IsNullOrEmpty(folder)) folder = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "screens", "unity"));
-            string[] ids = (Environment.GetEnvironmentVariable("SCREENS_IDS") ?? string.Empty).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-            var wanted = ScreenPictures.All.Where(picture => ids.Length == 0 || ids.Contains(picture.Id)).ToList();
+            string[] envIds = (Environment.GetEnvironmentVariable("SCREENS_IDS") ?? string.Empty).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            string envSizes = Environment.GetEnvironmentVariable("SCREENS_SIZES");
+            string envStudio = Environment.GetEnvironmentVariable("SCREENS_STUDIO_STATE");
+            bool studioState = string.Equals(envStudio, "1", StringComparison.Ordinal)
+                               || string.Equals(envStudio, "true", StringComparison.OrdinalIgnoreCase);
+
+            return new RunRequest
+            {
+                OutDir = folder,
+                Ids = envIds,
+                Sizes = ParseSizes(envSizes),
+                ExportStudioState = studioState,
+                CancelFile = Environment.GetEnvironmentVariable("SCREENS_CANCEL_FILE"),
+            };
+        }
+
+        private static bool IsCancelled(string cancelFile) =>
+            !string.IsNullOrWhiteSpace(cancelFile) && File.Exists(cancelFile);
+
+        private static void AppendProgress(string progressPath, JsonNode payload)
+        {
+            if (string.IsNullOrEmpty(progressPath)) return;
+            try
+            {
+                File.AppendAllText(progressPath, payload.ToJson() + "\n");
+            }
+            catch
+            {
+                // Ignore transient progress log contention
+            }
+        }
+
+        private static IEnumerator TakeAll()
+        {
+            RunRequest req = ResolveRunRequest();
+            string folder = req.OutDir;
+            var wanted = req.Ids.Length == 0
+                ? ScreenPictures.All.ToList()
+                : req.Ids.Select(id => ScreenPictures.All.FirstOrDefault(p => p.Id == id)).Where(p => p != null).ToList();
+            var sizes = req.Sizes;
             Directory.CreateDirectory(folder);
+
+            string progressPath = req.ExportStudioState ? Path.Combine(folder, "progress.jsonl") : null;
+            if (progressPath != null) File.Delete(progressPath);
 
             PlayerPrefs.InMemory = new Dictionary<string, object>();
             AudioListener.volume = 0f;
@@ -122,20 +273,39 @@ namespace TacSim.Tests
             PlayModeWindow.SetViewType(PlayModeWindow.PlayModeViewTypes.GameView);
             var catalog = TacSimAssetCatalog.LoadOrDefault();
             bool models = catalog.stationFloorTile != null || catalog.stellarTrooperFemale != null;
-            Debug.Log($"[Screens] {wanted.Count} screens to {folder}{(models ? string.Empty : ", without the bought models: gray boxes stand in for them")}");
+            Debug.Log($"[Screens] {wanted.Count} screens ({sizes.Length} size(s)) to {folder}{(models ? string.Empty : ", without the bought models: gray boxes stand in for them")}");
+
+            int totalCaptures = wanted.Count * sizes.Length;
+            int completedIndex = 0;
+            bool cancelled = false;
+            string unityVersion = typeof(Application).GetProperty("unityVersion", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public)?.GetValue(null) as string ?? string.Empty;
+
+            AppendProgress(progressPath, RecordedPortServer.Object(
+                ("event", JsonNode.FromString("started")),
+                ("total", JsonNode.FromLong(totalCaptures)),
+                ("screenCount", JsonNode.FromLong(wanted.Count)),
+                ("models", JsonNode.FromBool(models)),
+                ("unityVersion", JsonNode.FromString(unityVersion))));
 
             var rows = JsonNode.NewArray();
             string thrown = null;
             void Heard(string message, string trace, LogType type) { if (type == LogType.Exception) thrown ??= message; }
             Application.logMessageReceived += Heard;
+
             foreach (var picture in wanted)
             {
+                if (IsCancelled(req.CancelFile))
+                {
+                    cancelled = true;
+                    break;
+                }
+
                 thrown = null;
                 var last = SceneManager.GetActiveScene();
                 SceneManager.SetActiveScene(SceneManager.CreateScene($"Screen {picture.Id}"));
                 yield return SceneManager.UnloadSceneAsync(last);
                 yield return Resources.UnloadUnusedAssets();
-                Resize(Sizes[0]);
+                Resize(sizes[0]);
                 VerticalSliceSceneBuilder.AddLights();
                 VerticalSliceSceneBuilder.AddCamera();
                 // Chance falls alike in each run: where people stand, and what the stars look like.
@@ -145,7 +315,7 @@ namespace TacSim.Tests
                 string why = Try(() => stage = new ScreenStage(picture));
                 foreach (var way in new Action<ScreenStage>[] { null }.Concat(picture.Go))
                 {
-                    if (why != null) break;
+                    if (why != null || IsCancelled(req.CancelFile)) break;
                     if (way != null) why = Try(() => way(stage));
                     int frames = picture.Go.Length > 0 && way == picture.Go.Last() ? picture.Settle : 60;
                     for (int frame = 0; frame < frames && why == null; frame++)
@@ -154,10 +324,28 @@ namespace TacSim.Tests
                         yield return null;
                     }
                 }
-                foreach (var size in Sizes)
+
+                if (IsCancelled(req.CancelFile))
                 {
+                    if (stage != null) Try(stage.Dispose);
+                    cancelled = true;
+                    break;
+                }
+
+                foreach (var size in sizes)
+                {
+                    if (IsCancelled(req.CancelFile))
+                    {
+                        cancelled = true;
+                        break;
+                    }
+
+                    completedIndex++;
                     string file = $"{picture.Id}@{size.width}x{size.height}.png";
+                    string stateFile = req.ExportStudioState ? $"{picture.Id}@{size.width}x{size.height}.state.json" : null;
                     File.Delete(Path.Combine(folder, file));
+                    if (stateFile != null) File.Delete(Path.Combine(folder, stateFile));
+
                     string bad = why;
                     if (bad == null)
                     {
@@ -172,20 +360,67 @@ namespace TacSim.Tests
                         yield return null;
                         yield return new WaitForEndOfFrame();
                         bad ??= Try(() => Write(Path.Combine(folder, file), size)) ?? thrown;
+
+                        if (bad == null && stateFile != null)
+                        {
+                            string stateErr = Try(() =>
+                            {
+                                var snapshot = ScreenStateExporter.Export(stage, picture, size.width, size.height, models);
+                                File.WriteAllText(Path.Combine(folder, stateFile), snapshot.ToJson());
+                            });
+                            if (stateErr != null)
+                                Debug.LogWarning($"[Screens] {picture.Id} state export warning: {stateErr}");
+                        }
                     }
-                    rows.Add(RecordedPortServer.Object(
-                        ("id", JsonNode.FromString(picture.Id)), ("size", JsonNode.FromString($"{size.width}x{size.height}")),
-                        ("ok", JsonNode.FromBool(bad == null)),
-                        bad == null ? ("file", JsonNode.FromString(file)) : ("why", JsonNode.FromString(bad.Split('\n')[0]))));
-                    if (bad != null) Debug.LogWarning($"[Screens] {picture.Id}@{size.width}x{size.height} failed: {bad}");
+
+                    bool ok = bad == null;
+                    string reason = ok ? null : bad.Split('\n')[0];
+                    var row = RecordedPortServer.Object(
+                        ("id", JsonNode.FromString(picture.Id)),
+                        ("size", JsonNode.FromString($"{size.width}x{size.height}")),
+                        ("ok", JsonNode.FromBool(ok)),
+                        ok ? ("file", JsonNode.FromString(file)) : ("why", JsonNode.FromString(reason)));
+                    if (ok && stateFile != null && File.Exists(Path.Combine(folder, stateFile)))
+                        row["stateFile"] = JsonNode.FromString(stateFile);
+                    rows.Add(row);
+
+                    AppendProgress(progressPath, RecordedPortServer.Object(
+                        ("event", JsonNode.FromString("screen")),
+                        ("index", JsonNode.FromLong(completedIndex)),
+                        ("total", JsonNode.FromLong(totalCaptures)),
+                        ("id", JsonNode.FromString(picture.Id)),
+                        ("size", JsonNode.FromString($"{size.width}x{size.height}")),
+                        ("width", JsonNode.FromLong(size.width)),
+                        ("height", JsonNode.FromLong(size.height)),
+                        ("ok", JsonNode.FromBool(ok)),
+                        ok ? ("file", JsonNode.FromString(file)) : ("why", JsonNode.FromString(reason)),
+                        ("stateFile", ok && stateFile != null && File.Exists(Path.Combine(folder, stateFile))
+                            ? JsonNode.FromString(stateFile)
+                            : JsonNode.Null)));
+
+                    if (!ok) Debug.LogWarning($"[Screens] {picture.Id}@{size.width}x{size.height} failed: {bad}");
                 }
+
                 if (stage != null) Try(stage.Dispose);
+                if (cancelled) break;
             }
+
             Application.logMessageReceived -= Heard;
             File.WriteAllText(Path.Combine(folder, "index.json"), RecordedPortServer.Object(
-                ("client", JsonNode.FromString("unity")), ("models", JsonNode.FromBool(models)), ("pictures", rows)).ToPrettyJson());
+                ("client", JsonNode.FromString("unity")),
+                ("models", JsonNode.FromBool(models)),
+                ("cancelled", JsonNode.FromBool(cancelled)),
+                ("pictures", rows)).ToPrettyJson());
+
             _failed = rows.AsArray().Count(row => !row.Bool("ok"));
-            Debug.Log($"[Screens] {rows.Count - _failed} of {rows.Count} pictures taken");
+            int succeeded = rows.Count - _failed;
+            AppendProgress(progressPath, RecordedPortServer.Object(
+                ("event", JsonNode.FromString("done")),
+                ("captured", JsonNode.FromLong(succeeded)),
+                ("failed", JsonNode.FromLong(_failed)),
+                ("cancelled", JsonNode.FromBool(cancelled))));
+
+            Debug.Log($"[Screens] {succeeded} of {rows.Count} pictures taken{(cancelled ? " (cancelled)" : string.Empty)}");
         }
 
         private static void Resize((int width, int height) size) =>

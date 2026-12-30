@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using TacSimShot.App;
 using TacSimShot.Capture;
+using TacSimShot.Catalog;
 using TacSimShot.Models;
 using TacSimShot.Png;
 using TacSimShot.Session;
@@ -23,6 +24,9 @@ internal static class Program
         bool runOnce = false;
         bool runHeadless = false;
         bool rebuildIndex = false;
+        bool runCatalog = false;
+        string? catalogOnly = null;
+        string? catalogSizes = null;
         double? recordSeconds = null;
         string? regionSpec = null;
         string? inspectPath = null;
@@ -48,6 +52,19 @@ internal static class Program
                     break;
                 case "--rebuild-index":
                     rebuildIndex = true;
+                    break;
+                case "--catalog":
+                    runCatalog = true;
+                    break;
+                case "--only":
+                    if (!TryNextArg(args, ref i, a, out catalogOnly)) return 2;
+                    break;
+                case "--sizes":
+                    if (!TryNextArg(args, ref i, a, out catalogSizes)) return 2;
+                    break;
+                case "--repo":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    overrides.RepoRootPath = value;
                     break;
                 case "--no-memory":
                     overrides.EnableMemory = false;
@@ -136,7 +153,7 @@ internal static class Program
 
         try
         {
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, recordSeconds, regionSpec);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, catalogOnly, catalogSizes, recordSeconds, regionSpec);
         }
         catch (Exception ex)
         {
@@ -145,7 +162,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, double? recordSeconds, string? regionSpec)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, string? catalogOnly, string? catalogSizes, double? recordSeconds, string? regionSpec)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -174,6 +191,16 @@ internal static class Program
             EnableMemory: settings.EnableMemory,
             EnableOcr: settings.EnableOcr,
             Region: cliRegion);
+
+        if (runCatalog)
+        {
+            var mgr = new SessionManager(rootDir);
+            string targetName = !string.IsNullOrWhiteSpace(sessionName)
+                ? sessionName
+                : $"catalog-{DateTime.Now:yyyyMMdd-HHmm}";
+            SessionStore store = mgr.OpenSession(targetName);
+            return RunCatalogCli(store, settings, catalogOnly, catalogSizes);
+        }
 
         if (recordSeconds.HasValue)
         {
@@ -338,6 +365,99 @@ internal static class Program
         return true;
     }
 
+    private static int RunCatalogCli(SessionStore store, AppSettings settings, string? onlyGroupOrId, string? sizesSpec)
+    {
+        string? repoRoot = ScreenCatalog.FindRepoRoot(settings.RepoRootPath);
+        if (repoRoot == null)
+        {
+            Console.Error.WriteLine("Could not locate rustmush repository containing docs/interface/screens.json. Pass --repo <path>.");
+            return 1;
+        }
+
+        var catalog = ScreenCatalog.Load(repoRoot);
+        IScreenCatalogRunner runner = new UnityEditorCatalogRunner();
+        var avail = runner.CheckAvailability(repoRoot);
+        if (!avail.Available)
+        {
+            Console.Error.WriteLine($"Catalog runner unavailable: {avail.Summary}");
+            return 1;
+        }
+
+        var chosen = catalog.Filter(runner.ClientId, onlyGroupOrId);
+        if (chosen.Count == 0)
+        {
+            Console.Error.WriteLine($"No {runner.ClientId} screens match --only '{onlyGroupOrId}'.");
+            return 2;
+        }
+
+        var sizes = CatalogResolution.ParseList(sizesSpec);
+        bool multiSize = sizes.Count > 1;
+        string stagingDir = Path.Combine(Path.GetTempPath(), $"tacsim_catalog_cli_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(stagingDir);
+
+        Console.WriteLine($"Catalog : {chosen.Count} {runner.ClientId} screen(s) × {string.Join(", ", sizes)}");
+        Console.WriteLine($"Session : {store.Manifest.SessionName} ({store.OutputDirectory})");
+        Console.WriteLine($"Runner  : {runner.DisplayName} ({avail.Summary})");
+
+        var byId = chosen.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
+        int failed = 0;
+
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+
+        var progress = new Progress<CatalogProgressUpdate>(u =>
+        {
+            if (u.Phase is "starting" or "running" or "done")
+                Console.WriteLine($"[{u.Phase}] {u.Message}");
+        });
+
+        try
+        {
+            var req = new CatalogRunRequest(
+                RepoRoot: repoRoot,
+                Screens: chosen,
+                Sizes: sizes,
+                StagingDirectory: stagingDir,
+                EnableOcr: settings.EnableOcr,
+                PreferOpenEditor: true);
+
+            var summary = runner.RunAsync(
+                req,
+                progress,
+                async captured =>
+                {
+                    if (!captured.Ok)
+                    {
+                        failed++;
+                        Console.WriteLine($"  FAIL {captured.ScreenId}@{captured.Width}x{captured.Height}: {captured.Error}");
+                        return;
+                    }
+                    if (!byId.TryGetValue(captured.ScreenId, out var entry)) return;
+                    var shot = await CatalogIngestor.IngestAsync(store, entry, captured, settings.EnableOcr, multiSize);
+                    var m = shot.Meta;
+                    Console.WriteLine($"  OK   #{m.Sequence:D3} {m.FileName} ({m.Window.Width}x{m.Window.Height}, {m.PanelFeedKeys.Count} panels, {m.Diagnostics.OcrLineCount} OCR lines)");
+                },
+                cts.Token).GetAwaiter().GetResult();
+
+            if (failed == 0 && summary.Failed == 0)
+            {
+                try { Directory.Delete(stagingDir, recursive: true); } catch { }
+            }
+            else if (summary.LogPath != null)
+            {
+                Console.WriteLine($"Runner log: {summary.LogPath}");
+            }
+
+            Console.WriteLine($"Gallery : {store.IndexHtmlPath}");
+            return (failed + summary.Failed) > 0 ? 1 : 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Catalog capture failed: {ex.Message}");
+            return 1;
+        }
+    }
+
     private static int RunRecordSeconds(SessionStore store, VideoRecordOptions opts, double seconds)
     {
         try
@@ -498,6 +618,7 @@ USAGE:
   tacsim-shot [options]                      Launch Studio UI (live filmstrip, inspector, sessions, hotkeys)
   tacsim-shot --headless [options]           Run tray-only global hotkey daemon without main window
   tacsim-shot --once [options]               Take one screenshot immediately and exit
+  tacsim-shot --catalog [options]            Capture fixture-backed Unity screen catalog with full PNG iTXt chunks
   tacsim-shot --inspect <png> [--chunk <k>]  Print embedded PNG iTXt metadata chunks
   tacsim-shot --extract <png> [outDir]       Extract all embedded tacsim.* PNG chunks to .json files
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files
@@ -509,6 +630,10 @@ OPTIONS:
   --record-hotkey <ch>   Global start/stop MP4 video recording hotkey (default: Ctrl+Shift+F4, or 'none')
   --fps <5..60>          Target H.264 MP4 video frame rate (default: 24)
   --auto-copy            Automatically copy each captured screenshot image to the Windows clipboard
+  --catalog              Capture the fixture-backed Unity screen catalog (docs/interface/screens.json)
+  --only <id-or-group>   Filter --catalog by screen id or group (comma-separated, e.g. Sign-in or login,trade-exchange)
+  --sizes <WxH,...>      Target resolution(s) for --catalog (default: 1920x1080)
+  --repo <dir>           Repository / worktree root containing docs/interface/screens.json (auto-detected if omitted)
   --undo-hotkey <chord>  Global undo-last-shot hotkey (default: Ctrl+Shift+Back, or 'none')
   --out <dir>            Root sessions directory for this run (default: the folder chosen in the options,
                          else %USERPROFILE%\Pictures\tacsim_shots)
