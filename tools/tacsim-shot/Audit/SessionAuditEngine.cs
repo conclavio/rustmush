@@ -125,38 +125,48 @@ public static class SessionAuditEngine
             // 6. Local pixel contrast inside OCR text boxes + 7. Consecutive duplicate detection
             if (File.Exists(pngPath) && (opts.EnablePixelContrastCheck || opts.EnableDuplicateDetection))
             {
-                try
-                {
-                    using var bmp = ShotComparisonEngine.LoadBitmapUnlocked(pngPath);
-                    if (opts.EnablePixelContrastCheck && vision?.OcrLines is { Count: > 0 })
-                    {
-                        AuditOcrTextContrast(shot, bmp, vision.OcrLines, opts, findings);
-                    }
+                Bitmap? bmp = null;
+                try { bmp = ShotComparisonEngine.LoadBitmapUnlocked(pngPath); }
+                catch { }
 
-                    if (opts.EnableDuplicateDetection)
+                if (bmp != null)
+                {
+                    using (bmp)
                     {
-                        byte[] luma16 = ComputeLuma16x16(bmp);
-                        if (prevLuma16 != null &&
-                            string.Equals(prevClient, clientKind, StringComparison.OrdinalIgnoreCase) &&
-                            prevSize == (bmp.Width, bmp.Height))
+                        if (opts.EnablePixelContrastCheck && vision?.OcrLines is { Count: > 0 })
                         {
-                            double meanDelta = MeanByteDelta(prevLuma16, luma16);
-                            if (meanDelta <= opts.DuplicateMaxChannelDelta)
-                            {
-                                findings.Add(new AuditFinding(
-                                    shot.Sequence, shot.FileName, "DuplicateConsecutiveFrame",
-                                    AuditSeverity.Info,
-                                    $"Near-identical to #{prevSeq:D3}",
-                                    $"Mean 16×16 luma delta is only {meanDelta:0.00} vs previous shot #{prevSeq:D3} (possible duplicate capture or stuck modal transition)."));
-                            }
+                            try { AuditOcrTextContrast(shot, bmp, vision.OcrLines, opts, findings); }
+                            catch { }
                         }
-                        prevLuma16 = luma16;
-                        prevClient = clientKind;
-                        prevSize = (bmp.Width, bmp.Height);
-                        prevSeq = shot.Sequence;
+
+                        if (opts.EnableDuplicateDetection)
+                        {
+                            try
+                            {
+                                byte[] luma16 = ComputeLuma16x16(bmp);
+                                if (prevLuma16 != null &&
+                                    string.Equals(prevClient, clientKind, StringComparison.OrdinalIgnoreCase) &&
+                                    prevSize == (bmp.Width, bmp.Height))
+                                {
+                                    double meanDelta = MeanByteDelta(prevLuma16, luma16);
+                                    if (meanDelta <= opts.DuplicateMaxChannelDelta)
+                                    {
+                                        findings.Add(new AuditFinding(
+                                            shot.Sequence, shot.FileName, "DuplicateConsecutiveFrame",
+                                            AuditSeverity.Info,
+                                            $"Near-identical to #{prevSeq:D3}",
+                                            $"Mean 16×16 luma delta is only {meanDelta:0.00} vs previous shot #{prevSeq:D3} (possible duplicate capture or stuck modal transition)."));
+                                    }
+                                }
+                                prevLuma16 = luma16;
+                                prevClient = clientKind;
+                                prevSize = (bmp.Width, bmp.Height);
+                                prevSeq = shot.Sequence;
+                            }
+                            catch { }
+                        }
                     }
                 }
-                catch { }
             }
         }
 
@@ -220,14 +230,20 @@ public static class SessionAuditEngine
         foreach (var item in arr)
         {
             if (item is not JsonObject row) continue;
-            int shown = row["shown"]?.GetValue<int>() ?? 0;
+            int shown = 0;
+            if (row["shown"] is JsonValue sv)
+            {
+                if (sv.TryGetValue<int>(out int sInt)) shown = sInt;
+                else if (sv.TryGetValue<double>(out double sDbl) && double.IsFinite(sDbl)) shown = (int)Math.Round(sDbl);
+                else if (sv.TryGetValue<bool>(out bool sBool)) shown = sBool ? 1 : 0;
+            }
             if (shown <= 0) continue;
 
             string feed = row["feed"]?.ToString() ?? "unknown";
             string? section = row["section"]?.ToString();
             string label = string.IsNullOrWhiteSpace(section) ? feed : $"{feed}/{section}";
             string state = row["state"]?.ToString() ?? string.Empty;
-            bool isOld = row["old"]?.GetValue<bool>() == true;
+            bool isOld = row["old"] is JsonValue ov && ov.TryGetValue<bool>(out bool oVal) && oVal;
             string? trouble = row["trouble"]?.ToString();
 
             if (state.Equals("Loading", StringComparison.OrdinalIgnoreCase) ||
@@ -322,44 +338,58 @@ public static class SessionAuditEngine
         OcrLineInfo? worstLine = null;
 
         int checkedBoxes = 0;
-        foreach (var line in lines)
+        var bd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
         {
-            if (checkedBoxes >= 35) break;
-            if (string.IsNullOrWhiteSpace(line.Text) || line.Text.Trim().Length < 3) continue;
+            int stride = Math.Abs(bd.Stride);
+            byte[] pixels = new byte[stride * h];
+            System.Runtime.InteropServices.Marshal.Copy(bd.Scan0, pixels, 0, pixels.Length);
 
-            int rx = Math.Clamp((int)(line.NormalizedBounds.X * w), 0, w - 1);
-            int ry = Math.Clamp((int)(line.NormalizedBounds.Y * h), 0, h - 1);
-            int rw = Math.Clamp((int)(line.NormalizedBounds.Width * w), 4, w - rx);
-            int rh = Math.Clamp((int)(line.NormalizedBounds.Height * h), 4, h - ry);
-            if (rw < 8 || rh < 6) continue;
-            checkedBoxes++;
-
-            // Sample up to ~64 pixels across the OCR box and compare p10 vs p90 luminance
-            var lumas = new List<(double L, Color C)>(64);
-            int stepX = Math.Max(1, rw / 12);
-            int stepY = Math.Max(1, rh / 5);
-            for (int py = ry; py < ry + rh; py += stepY)
+            foreach (var line in lines)
             {
-                for (int px = rx; px < rx + rw; px += stepX)
+                if (checkedBoxes >= 35) break;
+                if (string.IsNullOrWhiteSpace(line.Text) || line.Text.Trim().Length < 3) continue;
+
+                int rx = Math.Clamp((int)(line.NormalizedBounds.X * w), 0, w - 1);
+                int ry = Math.Clamp((int)(line.NormalizedBounds.Y * h), 0, h - 1);
+                int rw = Math.Clamp((int)(line.NormalizedBounds.Width * w), 0, w - rx);
+                int rh = Math.Clamp((int)(line.NormalizedBounds.Height * h), 0, h - ry);
+                if (rw < 8 || rh < 6) continue;
+                checkedBoxes++;
+
+                // Sample up to ~64 pixels across the OCR box and compare p10 vs p90 luminance
+                var lumas = new List<(double L, Color C)>(64);
+                int stepX = Math.Max(1, rw / 12);
+                int stepY = Math.Max(1, rh / 5);
+                for (int py = ry; py < ry + rh; py += stepY)
                 {
-                    Color c = bmp.GetPixel(px, py);
-                    lumas.Add((DesignCalipersMath.RelativeLuminance(c), c));
+                    int rowOff = py * stride;
+                    for (int px = rx; px < rx + rw; px += stepX)
+                    {
+                        int off = rowOff + px * 4;
+                        Color c = Color.FromArgb(255, pixels[off + 2], pixels[off + 1], pixels[off]);
+                        lumas.Add((DesignCalipersMath.RelativeLuminance(c), c));
+                    }
+                }
+                if (lumas.Count < 6) continue;
+                lumas.Sort((a, b) => a.L.CompareTo(b.L));
+                Color dark = lumas[(int)(lumas.Count * 0.10)].C;
+                Color light = lumas[(int)(lumas.Count * 0.90)].C;
+                var contrast = DesignCalipersMath.ComputeContrast(light, dark);
+                if (contrast.ContrastRatio < opts.MinTextContrastRatio)
+                {
+                    lowCount++;
+                    if (contrast.ContrastRatio < worstRatio)
+                    {
+                        worstRatio = contrast.ContrastRatio;
+                        worstLine = line;
+                    }
                 }
             }
-            if (lumas.Count < 6) continue;
-            lumas.Sort((a, b) => a.L.CompareTo(b.L));
-            Color dark = lumas[(int)(lumas.Count * 0.10)].C;
-            Color light = lumas[(int)(lumas.Count * 0.90)].C;
-            var contrast = DesignCalipersMath.ComputeContrast(light, dark);
-            if (contrast.ContrastRatio < opts.MinTextContrastRatio)
-            {
-                lowCount++;
-                if (contrast.ContrastRatio < worstRatio)
-                {
-                    worstRatio = contrast.ContrastRatio;
-                    worstLine = line;
-                }
-            }
+        }
+        finally
+        {
+            bmp.UnlockBits(bd);
         }
 
         if (lowCount > 0 && worstLine != null)

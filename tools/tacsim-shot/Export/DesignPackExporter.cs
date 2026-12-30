@@ -47,6 +47,19 @@ public sealed record DesignPackExportResult(
 /// </summary>
 public static class DesignPackExporter
 {
+    private static bool TryResolveSessionFile(string sessionDir, string? fileName, out string fullSrcPath, out string safeName)
+    {
+        fullSrcPath = string.Empty;
+        safeName = string.Empty;
+        if (!SessionStore.IsSafeBareFileName(fileName)) return false;
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sessionDir)) + Path.DirectorySeparatorChar;
+        string candidate = Path.GetFullPath(Path.Combine(sessionDir, fileName!));
+        if (!candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return false;
+        fullSrcPath = candidate;
+        safeName = fileName!;
+        return true;
+    }
+
     public static List<DeduplicatedFeedSchema> BuildDeduplicatedPanelSchemas(
         string sessionDir,
         IReadOnlyList<SessionShotEntry> shots)
@@ -81,8 +94,8 @@ public static class DesignPackExporter
         foreach (var shot in shots)
         {
             if (shot.IsVideo) continue;
-            string pngPath = Path.Combine(sessionDir, shot.FileName);
-            if (!File.Exists(pngPath)) continue;
+            if (!TryResolveSessionFile(sessionDir, shot.FileName, out string pngPath, out _) || !File.Exists(pngPath))
+                continue;
 
             try
             {
@@ -148,9 +161,21 @@ public static class DesignPackExporter
             .ToList();
 
         bool zipMode = opts.ExportAsZip || outputPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+        string fullOutPath = Path.GetFullPath(outputPath);
+        string sessionNorm = Path.TrimEndingDirectorySeparator(Path.GetFullPath(store.OutputDirectory));
+        if (!zipMode)
+        {
+            string outNorm = Path.TrimEndingDirectorySeparator(fullOutPath);
+            if (string.Equals(outNorm, sessionNorm, StringComparison.OrdinalIgnoreCase) ||
+                outNorm.StartsWith(sessionNorm + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Cannot export a plain Design Pack folder inside the source session directory.");
+            }
+        }
+
         string stagingDir = zipMode
             ? Path.Combine(Path.GetTempPath(), $"tacsim_pack_{Guid.NewGuid():N}")
-            : Path.GetFullPath(outputPath);
+            : fullOutPath;
 
         Directory.CreateDirectory(stagingDir);
 
@@ -161,15 +186,19 @@ public static class DesignPackExporter
             if (opts.IncludeRawPngs) Directory.CreateDirectory(rawDir);
 
             int annotatedWritten = 0;
+            var exportedShots = new List<SessionShotEntry>();
             var annotationsBySeq = new Dictionary<int, AnnotationsChunk>();
+            var annotatedWrittenSeqs = new HashSet<int>();
 
             foreach (var shot in selectedShots)
             {
-                string srcPath = Path.Combine(store.OutputDirectory, shot.FileName);
+                if (!TryResolveSessionFile(store.OutputDirectory, shot.FileName, out string srcPath, out string safeName))
+                    continue;
                 if (!File.Exists(srcPath)) continue;
 
+                exportedShots.Add(shot);
                 if (opts.IncludeRawPngs)
-                    File.Copy(srcPath, Path.Combine(rawDir, shot.FileName), overwrite: true);
+                    File.Copy(srcPath, Path.Combine(rawDir, safeName), overwrite: true);
 
                 var ann = SessionStore.ReadCanvasAnnotations(srcPath);
                 if (ann.Items.Count > 0)
@@ -180,14 +209,15 @@ public static class DesignPackExporter
                         Directory.CreateDirectory(annDir);
                         using var raw = ShotComparisonEngine.LoadBitmapUnlocked(srcPath);
                         using var baked = AnnotationRenderer.BakeAnnotatedBitmap(raw, ann);
-                        baked.Save(Path.Combine(annDir, shot.FileName), ImageFormat.Png);
+                        baked.Save(Path.Combine(annDir, safeName), ImageFormat.Png);
                         annotatedWritten++;
+                        annotatedWrittenSeqs.Add(shot.Sequence);
                     }
                 }
             }
 
             List<DeduplicatedFeedSchema> schemas = opts.IncludePanelSchemas
-                ? BuildDeduplicatedPanelSchemas(store.OutputDirectory, selectedShots)
+                ? BuildDeduplicatedPanelSchemas(store.OutputDirectory, exportedShots)
                 : new List<DeduplicatedFeedSchema>();
 
             if (opts.IncludePanelSchemas)
@@ -197,10 +227,37 @@ public static class DesignPackExporter
                     JsonSerializer.Serialize(schemas, TacSimJsonOptions.Pretty));
             }
 
-            SessionAuditReport? audit = opts.IncludeQaAudit
-                ? SessionAuditEngine.AuditSession(manifest.SessionName, store.OutputDirectory, selectedShots,
-                    new AuditOptions(RepoRootPath: opts.RepoRootPath))
-                : null;
+            SessionAuditReport? audit = null;
+            if (opts.IncludeQaAudit)
+            {
+                // Run audit over the full session so catalog coverage & consecutive-frame duplicate
+                // checks aren't skewed by a triage filter, then keep findings relevant to exported shots.
+                var fullAudit = SessionAuditEngine.AuditSession(
+                    manifest.SessionName,
+                    store.OutputDirectory,
+                    manifest.Shots,
+                    new AuditOptions(RepoRootPath: opts.RepoRootPath));
+                if (string.IsNullOrWhiteSpace(opts.FilterTriageStatus))
+                {
+                    audit = fullAudit;
+                }
+                else
+                {
+                    var exportedSeqs = exportedShots.Select(s => s.Sequence).ToHashSet();
+                    var filteredFindings = fullAudit.Findings
+                        .Where(f => f.Sequence == 0 || exportedSeqs.Contains(f.Sequence))
+                        .ToList();
+                    audit = fullAudit with
+                    {
+                        TotalShots = exportedShots.Count,
+                        ShotsWithIssues = filteredFindings.Where(f => f.Sequence > 0).Select(f => f.Sequence).Distinct().Count(),
+                        ErrorCount = filteredFindings.Count(f => f.Severity == AuditSeverity.Error),
+                        WarningCount = filteredFindings.Count(f => f.Severity == AuditSeverity.Warning),
+                        InfoCount = filteredFindings.Count(f => f.Severity == AuditSeverity.Info),
+                        Findings = filteredFindings
+                    };
+                }
+            }
 
             if (audit != null)
             {
@@ -209,19 +266,18 @@ public static class DesignPackExporter
                     JsonSerializer.Serialize(audit, TacSimJsonOptions.Pretty));
             }
 
-            string briefMd = BuildDesignBriefMarkdown(manifest, selectedShots, annotationsBySeq, schemas, audit, opts);
+            string briefMd = BuildDesignBriefMarkdown(manifest, exportedShots, annotationsBySeq, annotatedWrittenSeqs, schemas, audit, opts);
             File.WriteAllText(Path.Combine(stagingDir, "DESIGN_BRIEF.md"), briefMd, Encoding.UTF8);
 
             if (zipMode)
             {
-                string fullZip = Path.GetFullPath(outputPath);
-                Directory.CreateDirectory(Path.GetDirectoryName(fullZip)!);
-                if (File.Exists(fullZip)) File.Delete(fullZip);
-                ZipFile.CreateFromDirectory(stagingDir, fullZip, CompressionLevel.Optimal, includeBaseDirectory: false);
-                return new DesignPackExportResult(fullZip, selectedShots.Count, annotatedWritten, schemas.Count, audit?.Findings.Count ?? 0);
+                Directory.CreateDirectory(Path.GetDirectoryName(fullOutPath)!);
+                if (File.Exists(fullOutPath)) File.Delete(fullOutPath);
+                ZipFile.CreateFromDirectory(stagingDir, fullOutPath, CompressionLevel.Optimal, includeBaseDirectory: false);
+                return new DesignPackExportResult(fullOutPath, exportedShots.Count, annotatedWritten, schemas.Count, audit?.Findings.Count ?? 0);
             }
 
-            return new DesignPackExportResult(stagingDir, selectedShots.Count, annotatedWritten, schemas.Count, audit?.Findings.Count ?? 0);
+            return new DesignPackExportResult(stagingDir, exportedShots.Count, annotatedWritten, schemas.Count, audit?.Findings.Count ?? 0);
         }
         finally
         {
@@ -305,6 +361,7 @@ public static class DesignPackExporter
         SessionManifest manifest,
         List<SessionShotEntry> shots,
         Dictionary<int, AnnotationsChunk> annotationsBySeq,
+        HashSet<int> annotatedWrittenSeqs,
         List<DeduplicatedFeedSchema> schemas,
         SessionAuditReport? audit,
         DesignPackOptions opts)
@@ -329,9 +386,9 @@ public static class DesignPackExporter
         sb.AppendLine();
         foreach (var shot in shots)
         {
-            string imgRel = annotationsBySeq.ContainsKey(shot.Sequence) && opts.IncludeAnnotatedPngs
+            string? imgRel = annotatedWrittenSeqs.Contains(shot.Sequence)
                 ? $"annotated/{shot.FileName}"
-                : $"images/{shot.FileName}";
+                : (opts.IncludeRawPngs ? $"images/{shot.FileName}" : null);
             sb.AppendLine($"### #{shot.Sequence:D3} — {shot.InferredTitle}");
             sb.AppendLine($"- **File**: `{shot.FileName}` ({shot.Width}×{shot.Height}) | **Location**: {shot.Location} | **Screen**: `{shot.ActiveScreen ?? "manual"}`{(string.IsNullOrWhiteSpace(shot.TriageStatus) ? "" : $" | **Status**: `{shot.TriageStatus}`")}");
             if (shot.OpenModals.Count > 0)
@@ -348,7 +405,7 @@ public static class DesignPackExporter
                     sb.AppendLine($"  - **[{item.Severity}] {prefix}**: {item.Label}{(string.IsNullOrWhiteSpace(item.Note) ? "" : $" — {item.Note}")}");
                 }
             }
-            if (opts.IncludeRawPngs || opts.IncludeAnnotatedPngs)
+            if (imgRel != null)
                 sb.AppendLine($"\n![#{shot.Sequence:D3} {shot.InferredTitle}]({imgRel})\n");
         }
 

@@ -231,19 +231,37 @@ internal static class Program
                     break;
                 case "--start":
                     if (!TryNextArg(args, ref i, a, out value)) return 2;
-                    double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out gifStart);
+                    if (!double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out gifStart) ||
+                        !double.IsFinite(gifStart) || gifStart < 0)
+                    {
+                        Console.Error.WriteLine($"Invalid --start '{value}': expected non-negative number of seconds.");
+                        return 2;
+                    }
                     break;
                 case "--end":
                     if (!TryNextArg(args, ref i, a, out value)) return 2;
-                    double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out gifEnd);
+                    if (!double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out gifEnd) ||
+                        !double.IsFinite(gifEnd) || gifEnd < 0)
+                    {
+                        Console.Error.WriteLine($"Invalid --end '{value}': expected non-negative number of seconds.");
+                        return 2;
+                    }
                     break;
                 case "--gif-fps":
                     if (!TryNextArg(args, ref i, a, out value)) return 2;
-                    int.TryParse(value, out gifFps);
+                    if (!int.TryParse(value, out gifFps) || gifFps < 2 || gifFps > 20)
+                    {
+                        Console.Error.WriteLine($"Invalid --gif-fps '{value}': expected integer 2..20.");
+                        return 2;
+                    }
                     break;
                 case "--gif-width":
                     if (!TryNextArg(args, ref i, a, out value)) return 2;
-                    int.TryParse(value, out gifWidth);
+                    if (!int.TryParse(value, out gifWidth) || (gifWidth != 0 && (gifWidth < 16 || gifWidth > 8192)))
+                    {
+                        Console.Error.WriteLine($"Invalid --gif-width '{value}': expected 0 (original width) or integer 16..8192.");
+                        return 2;
+                    }
                     break;
                 default:
                     Console.Error.WriteLine($"Unknown argument: {a}. Use --help for usage.");
@@ -257,15 +275,22 @@ internal static class Program
         if (!string.IsNullOrEmpty(extractPath))
             return RunExtract(extractPath, extractOutDir);
 
-        if (!string.IsNullOrWhiteSpace(exportGifSrc) && !string.IsNullOrWhiteSpace(exportGifOut))
+        if (!string.IsNullOrWhiteSpace(exportGifSrc) && !string.IsNullOrWhiteSpace(exportGifOut) &&
+            gifEnd > 0 && gifEnd <= gifStart)
         {
-            int frames = VideoTrimService.ExportAnimatedGif(exportGifSrc, exportGifOut, gifStart, gifEnd, gifFps, gifWidth);
-            Console.WriteLine($"Exported animated GIF ({frames} frames): {Path.GetFullPath(exportGifOut)}");
-            return 0;
+            Console.Error.WriteLine($"Invalid GIF range: --end ({gifEnd}) must be greater than --start ({gifStart}).");
+            return 2;
         }
 
         try
         {
+            if (!string.IsNullOrWhiteSpace(exportGifSrc) && !string.IsNullOrWhiteSpace(exportGifOut))
+            {
+                int frames = VideoTrimService.ExportAnimatedGif(exportGifSrc, exportGifOut, gifStart, gifEnd, gifFps, gifWidth);
+                Console.WriteLine($"Exported animated GIF ({frames} frames): {Path.GetFullPath(exportGifOut)}");
+                return 0;
+            }
+
             return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, exportPackOut);
         }
         catch (Exception ex)
@@ -289,10 +314,16 @@ internal static class Program
             return RunParityCli(rootDir, paritySessions, reportOutPath);
 
         if (runAudit)
-            return RunAuditCli(rootDir, sessionName, overrides.RepoRootPath, reportOutPath);
+        {
+            var auditSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunAuditCli(rootDir, sessionName, auditSettings.RepoRootPath, reportOutPath);
+        }
 
         if (!string.IsNullOrWhiteSpace(exportPackOut))
-            return RunExportPackCli(rootDir, sessionName, overrides.RepoRootPath, exportPackOut);
+        {
+            var packSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunExportPackCli(rootDir, sessionName, packSettings.RepoRootPath, exportPackOut);
+        }
 
         if (rebuildIndex)
             return RebuildIndex(rootDir, sessionName);

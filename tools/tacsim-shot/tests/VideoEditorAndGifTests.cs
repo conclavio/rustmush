@@ -108,6 +108,55 @@ public sealed class VideoEditorAndGifTests
         using var loadedGif = Image.FromFile(gifPath);
         Assert.That(loadedGif.Width, Is.EqualTo(120));
         Assert.That(loadedGif.GetFrameCount(FrameDimension.Time), Is.EqualTo(gifFrames));
+
+        // 6. Verify forward/backward sequential frame stepping on MediaFoundationVideoReader
+        using (var stepReader = new MediaFoundationVideoReader(replay.FilePath))
+        {
+            using var f0 = stepReader.ReadFrameAt(0.0);
+            Assert.That(f0, Is.Not.Null);
+            using var f1 = stepReader.ReadNextFrameAfter(f0!.TimestampHns);
+            Assert.That(f1, Is.Not.Null);
+            Assert.That(f1!.TimestampHns, Is.GreaterThan(f0.TimestampHns));
+            using var f2 = stepReader.ReadNextFrameAfter(f1.TimestampHns);
+            Assert.That(f2, Is.Not.Null);
+            Assert.That(f2!.TimestampHns, Is.GreaterThan(f1.TimestampHns));
+
+            using var back = stepReader.ReadFrameBefore(f2.TimestampHns);
+            Assert.That(back, Is.Not.Null);
+            Assert.That(back!.TimestampHns, Is.LessThan(f2.TimestampHns));
+        }
+    }
+
+    [Test]
+    public void AnimatedGifEncoder_DecodesCleanlyAtLzwCodeSizeEoiBoundary()
+    {
+        // Construct a 255x1 image of distinct 6x6x6 cube colors so LZW inserts exactly 254 new codes
+        // (258..511), leaving nextCode == 512 (== maxCodeForSize) right before EOI.
+        using var bmp = new Bitmap(255, 1, PixelFormat.Format32bppArgb);
+        for (int x = 0; x < 255; x++)
+        {
+            int c = x < 216 ? x : (x - 216);
+            int r = (c / 36) * 51;
+            int g = ((c / 6) % 6) * 51;
+            int b = (c % 6) * 51;
+            // Shift second cycle pairs so no pair repeats early
+            if (x >= 216) { r = (x * 51) % 256; g = ((x / 3) * 51) % 256; b = ((x / 7) * 51) % 256; }
+            bmp.SetPixel(x, 0, Color.FromArgb(255, r, g, b));
+        }
+
+        using var ms = new MemoryStream();
+        using (var enc = new AnimatedGifEncoder(ms, 255, 1, leaveOpen: true))
+        {
+            enc.AddFrame(bmp, 100);
+            enc.Finish();
+        }
+
+        ms.Position = 0;
+        using var decoded = new Bitmap(ms);
+        Assert.That(decoded.Width, Is.EqualTo(255));
+        Assert.That(decoded.Height, Is.EqualTo(1));
+        Assert.That(decoded.GetPixel(0, 0).R, Is.EqualTo(0));
+        Assert.That(decoded.GetPixel(215, 0).R, Is.EqualTo(255));
     }
 
     private static byte[] MakeJpeg(int w, int h, Color fill)

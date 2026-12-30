@@ -49,10 +49,14 @@ public sealed class CompareSessionsDialog : Form
     private List<SessionSummary> _sessions = new();
     private List<ShotPairMatch> _allPairs = new();
     private List<ShotPairMatch> _visiblePairs = new();
-    private readonly Dictionary<string, (double ChangedPct, double Similarity)> _pairDiffCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (double ChangedPct, double Similarity)> _pairDiffCache = new(StringComparer.OrdinalIgnoreCase);
     private Bitmap? _loadedLeft;
     private Bitmap? _loadedRight;
     private VisualDiffResult? _currentVisualDiff;
+    private int _expectedParityClients = 3;
+
+    private static string PairCacheKey(ShotPairMatch pair) =>
+        $"{pair.LeftPath ?? string.Empty}|{pair.RightPath ?? string.Empty}";
 
     // --- Tab 2: 3-Client Parity ---
     private readonly ComboBox _cmbParityUnity;
@@ -554,18 +558,54 @@ public sealed class CompareSessionsDialog : Form
 
     private void ApplyPairFilter()
     {
+        var previousSelection = _lstPairs.SelectedItem as ShotPairMatch;
         bool changedOnly = _chkChangedOnly.Checked;
+
+        if (changedOnly)
+        {
+            // Populate visual diff cache for any unvisited matched pair so "Changed only"
+            // accurately filters identical pairs without building full heatmaps.
+            foreach (var p in _allPairs)
+            {
+                if (p.Kind is ShotMatchKind.OnlyInA or ShotMatchKind.OnlyInB) continue;
+                string key = PairCacheKey(p);
+                if (_pairDiffCache.ContainsKey(key)) continue;
+                if (string.IsNullOrEmpty(p.LeftPath) || string.IsNullOrEmpty(p.RightPath) ||
+                    !File.Exists(p.LeftPath) || !File.Exists(p.RightPath))
+                    continue;
+                try
+                {
+                    using var lb = ShotComparisonEngine.LoadBitmapUnlocked(p.LeftPath);
+                    using var rb = ShotComparisonEngine.LoadBitmapUnlocked(p.RightPath);
+                    using var diff = ShotComparisonEngine.ComputeVisualDiff(lb, rb, channelThreshold: 10, buildHeatmap: false);
+                    _pairDiffCache[key] = (diff.ChangedPercent, diff.SimilarityScore);
+                }
+                catch { }
+            }
+        }
+
         _visiblePairs = _allPairs.Where(p =>
         {
             if (!changedOnly) return true;
             if (p.Kind is ShotMatchKind.OnlyInA or ShotMatchKind.OnlyInB) return true;
-            return !_pairDiffCache.TryGetValue(p.MatchKey, out var cached) || cached.ChangedPct > 0.001;
+            return !_pairDiffCache.TryGetValue(PairCacheKey(p), out var cached) || cached.ChangedPct > 0.001;
         }).ToList();
 
         _lstPairs.BeginUpdate();
         _lstPairs.Items.Clear();
         foreach (var p in _visiblePairs) _lstPairs.Items.Add(p);
         _lstPairs.EndUpdate();
+
+        if (_visiblePairs.Count == 0)
+        {
+            LoadSelectedPair();
+            return;
+        }
+
+        int keepIdx = previousSelection != null
+            ? _visiblePairs.FindIndex(p => string.Equals(PairCacheKey(p), PairCacheKey(previousSelection), StringComparison.OrdinalIgnoreCase))
+            : -1;
+        _lstPairs.SelectedIndex = keepIdx >= 0 ? keepIdx : 0;
     }
 
     private void LoadSelectedPair()
@@ -589,18 +629,19 @@ public sealed class CompareSessionsDialog : Form
                 _loadedLeft = ShotComparisonEngine.LoadBitmapUnlocked(pair.LeftPath);
             if (pair.RightPath != null && File.Exists(pair.RightPath))
                 _loadedRight = ShotComparisonEngine.LoadBitmapUnlocked(pair.RightPath);
+
+            if (_loadedLeft != null && _loadedRight != null)
+            {
+                _currentVisualDiff = ShotComparisonEngine.ComputeVisualDiff(_loadedLeft, _loadedRight, channelThreshold: 10, buildHeatmap: true);
+                _pairDiffCache[PairCacheKey(pair)] = (_currentVisualDiff.ChangedPercent, _currentVisualDiff.SimilarityScore);
+                _lstPairs.Invalidate();
+            }
         }
         catch (Exception ex)
         {
+            DisposeLoadedComparison();
             _lblPairStats.Text = $"Could not load pair images: {ex.Message}";
             return;
-        }
-
-        if (_loadedLeft != null && _loadedRight != null)
-        {
-            _currentVisualDiff = ShotComparisonEngine.ComputeVisualDiff(_loadedLeft, _loadedRight, channelThreshold: 10, buildHeatmap: true);
-            _pairDiffCache[pair.MatchKey] = (_currentVisualDiff.ChangedPercent, _currentVisualDiff.SimilarityScore);
-            _lstPairs.Invalidate();
         }
 
         _compareCanvas.SetComparison(
@@ -666,20 +707,42 @@ public sealed class CompareSessionsDialog : Form
     private void LoadParityMatrix()
     {
         _parityLoaded = true;
-        var uniqueFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var sources = new List<(string, string, IReadOnlyList<SessionShotEntry>)>();
-
-        foreach (var cmb in new[] { _cmbParityUnity, _cmbParityWeb, _cmbParityTerm })
+        var slotChoices = new (ComboBox Combo, string Role)[]
         {
-            if (cmb.SelectedItem is SessionChoice sc && !string.IsNullOrEmpty(sc.FolderName) && uniqueFolders.Add(sc.FolderName))
+            (_cmbParityUnity, "unity"),
+            (_cmbParityWeb, "web"),
+            (_cmbParityTerm, "terminal")
+        };
+
+        var folderRoles = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        int selectedSlots = 0;
+        foreach (var (cmb, role) in slotChoices)
+        {
+            if (cmb.SelectedItem is SessionChoice sc && !string.IsNullOrEmpty(sc.FolderName))
             {
-                var store = _sessionManager.OpenSession(sc.FolderName);
-                var man = store.Manifest;
-                sources.Add((man.SessionName, store.OutputDirectory, man.Shots));
+                selectedSlots++;
+                if (!folderRoles.TryGetValue(sc.FolderName, out var roles))
+                {
+                    roles = new List<string>();
+                    folderRoles[sc.FolderName] = roles;
+                }
+                roles.Add(role);
             }
         }
+        _expectedParityClients = Math.Max(1, selectedSlots);
 
-        _parityRows = ShotComparisonEngine.BuildParityMatrix(sources);
+        var sources = new List<(string SessionName, string SessionDir, IReadOnlyList<SessionShotEntry> Shots, string? RoleHint)>();
+        foreach (var (folder, roles) in folderRoles)
+        {
+            var store = _sessionManager.OpenSession(folder);
+            var man = store.Manifest;
+            // If a session is assigned to a single dropdown slot, pass that slot's role hint;
+            // if the same mixed session is shared across multiple dropdowns, auto-classify by shot tags/metadata.
+            string? roleHint = roles.Count == 1 ? roles[0] : null;
+            sources.Add((man.SessionName, store.OutputDirectory, man.Shots, roleHint));
+        }
+
+        _parityRows = ShotComparisonEngine.BuildParityMatrix(sources, _expectedParityClients);
         _lstParityScreens.BeginUpdate();
         _lstParityScreens.Items.Clear();
         foreach (var row in _parityRows) _lstParityScreens.Items.Add(row);
@@ -814,7 +877,7 @@ public sealed class CompareSessionsDialog : Form
             badge = "ONLY IN B";
             badgeColor = DarkTheme.Success;
         }
-        else if (_pairDiffCache.TryGetValue(pair.MatchKey, out var cached))
+        else if (_pairDiffCache.TryGetValue(PairCacheKey(pair), out var cached))
         {
             badge = cached.ChangedPct <= 0.001 ? "IDENTICAL (0%)" : $"Δ {cached.ChangedPct:0.00}%  ·  Sim {cached.Similarity * 100:0.0}%";
             badgeColor = cached.ChangedPct <= 0.001 ? DarkTheme.Success : (cached.ChangedPct < 15.0 ? DarkTheme.Warning : DarkTheme.Danger);
@@ -850,8 +913,29 @@ public sealed class CompareSessionsDialog : Form
         DrawMiniBadge(e.Graphics, "W", row.Web != null, DarkTheme.Success, ref px, py);
         DrawMiniBadge(e.Graphics, "T", row.Terminal != null, DarkTheme.Warning, ref px, py);
 
-        string gapText = row.GapCount == 0 ? "full parity" : $"{row.GapCount} gap(s)";
-        using var gapBr = new SolidBrush(row.GapCount == 0 ? DarkTheme.Success : DarkTheme.Muted);
+        string gapText;
+        Color gapColor;
+        if (row.Fields.Count == 0)
+        {
+            gapText = row.ClientCount <= 1 ? "1 client · no panels" : $"{row.ClientCount}/{_expectedParityClients} · no panels";
+            gapColor = DarkTheme.Muted;
+        }
+        else if (row.GapCount == 0 && row.ClientCount >= Math.Max(2, _expectedParityClients))
+        {
+            gapText = "full parity";
+            gapColor = DarkTheme.Success;
+        }
+        else if (row.GapCount == 0)
+        {
+            gapText = $"{row.ClientCount}/{_expectedParityClients} clients";
+            gapColor = DarkTheme.Warning;
+        }
+        else
+        {
+            gapText = $"{row.GapCount} gap(s)";
+            gapColor = DarkTheme.Warning;
+        }
+        using var gapBr = new SolidBrush(gapColor);
         e.Graphics.DrawString(gapText, DarkTheme.SmallFont, gapBr, px + 6, py);
 
         using var sep = new Pen(DarkTheme.Border);
@@ -924,6 +1008,8 @@ public sealed class CompareSessionsDialog : Form
 
     private void DisposeLoadedComparison()
     {
+        if (!_compareCanvas.IsDisposed)
+            _compareCanvas.SetComparison(null, "A", null, "B", null, null);
         _currentVisualDiff?.Dispose();
         _currentVisualDiff = null;
         _loadedLeft?.Dispose();

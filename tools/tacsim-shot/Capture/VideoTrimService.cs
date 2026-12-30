@@ -28,43 +28,64 @@ public static class VideoTrimService
         int evenH = Math.Max(16, reader.Height & ~1);
         int fps = Math.Clamp(targetFps > 0 ? targetFps : (int)Math.Round(reader.Fps), 5, 60);
 
-        var frames = reader.ReadFramesInRange(startSeconds, endSeconds, maxFps: fps, maxFrames: 3600);
-        if (frames.Count == 0)
-            throw new InvalidOperationException("No video frames found within the selected trim range.");
+        byte[] bgra = new byte[evenW * evenH * 4];
+        MediaFoundationVideoWriter? writer = null;
+        DecodedVideoFrame? prev = null;
+        long baseHns = 0;
+
+        void WriteFrame(MediaFoundationVideoWriter w, DecodedVideoFrame f, long relHns, long durHns)
+        {
+            if (f.Bitmap.Width == evenW && f.Bitmap.Height == evenH)
+            {
+                WindowCapture.CopyBitmapToBgraBytes(f.Bitmap, bgra);
+            }
+            else
+            {
+                using var resized = new Bitmap(evenW, evenH, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(resized))
+                    g.DrawImage(f.Bitmap, 0, 0, evenW, evenH);
+                WindowCapture.CopyBitmapToBgraBytes(resized, bgra);
+            }
+
+            w.WriteFrameBgra(bgra, relHns, durHns);
+        }
 
         try
         {
-            long baseHns = frames[0].TimestampHns;
-            byte[] bgra = new byte[evenW * evenH * 4];
-
-            using var writer = new MediaFoundationVideoWriter(destMp4Path, evenW, evenH, fps);
-            for (int i = 0; i < frames.Count; i++)
+            foreach (var curr in reader.EnumerateFramesInRange(startSeconds, endSeconds, maxFps: fps, maxFrames: null))
             {
-                var f = frames[i];
-                long relHns = Math.Max(0L, f.TimestampHns - baseHns);
-                long durHns = i + 1 < frames.Count
-                    ? Math.Max(100_000L, frames[i + 1].TimestampHns - f.TimestampHns)
-                    : Math.Max(100_000L, f.DurationHns);
-
-                if (f.Bitmap.Width == evenW && f.Bitmap.Height == evenH)
+                if (prev == null)
                 {
-                    WindowCapture.CopyBitmapToBgraBytes(f.Bitmap, bgra);
-                }
-                else
-                {
-                    using var resized = new Bitmap(evenW, evenH, PixelFormat.Format32bppArgb);
-                    using (var g = Graphics.FromImage(resized))
-                        g.DrawImage(f.Bitmap, 0, 0, evenW, evenH);
-                    WindowCapture.CopyBitmapToBgraBytes(resized, bgra);
+                    baseHns = curr.TimestampHns;
+                    writer = new MediaFoundationVideoWriter(destMp4Path, evenW, evenH, fps);
+                    prev = curr;
+                    continue;
                 }
 
-                writer.WriteFrameBgra(bgra, relHns, durHns);
+                long relHns = Math.Max(0L, prev.TimestampHns - baseHns);
+                long durHns = Math.Max(100_000L, curr.TimestampHns - prev.TimestampHns);
+                WriteFrame(writer!, prev, relHns, durHns);
+                prev.Dispose();
+                prev = curr;
             }
+
+            if (prev == null || writer == null)
+                throw new InvalidOperationException("No video frames found within the selected trim range.");
+
+            WriteFrame(writer, prev, Math.Max(0L, prev.TimestampHns - baseHns), Math.Max(100_000L, prev.DurationHns));
             writer.Finish();
+        }
+        catch
+        {
+            writer?.Dispose();
+            writer = null;
+            try { if (File.Exists(destMp4Path)) File.Delete(destMp4Path); } catch { }
+            throw;
         }
         finally
         {
-            foreach (var f in frames) f.Dispose();
+            prev?.Dispose();
+            writer?.Dispose();
         }
     }
 
@@ -319,30 +340,52 @@ public static class VideoTrimService
         int maxWidth = 960)
     {
         int clampedFps = Math.Clamp(fps, 2, 20);
+        int fallbackDelayMs = 1000 / clampedFps;
         using var reader = new MediaFoundationVideoReader(sourceMp4Path);
         double end = endSeconds > startSeconds ? endSeconds : Math.Max(startSeconds + 0.1, reader.DurationSeconds);
-        var decoded = reader.ReadFramesInRange(startSeconds, end, maxFps: clampedFps, maxFrames: 300);
-        if (decoded.Count == 0)
-            throw new InvalidOperationException("No video frames could be decoded for GIF export.");
+
+        AnimatedGifEncoder? encoder = null;
+        DecodedVideoFrame? prev = null;
+        int written = 0;
 
         try
         {
-            var inputs = new List<(Bitmap Frame, int DelayMs)>(decoded.Count);
-            int fallbackDelayMs = 1000 / clampedFps;
-            for (int i = 0; i < decoded.Count; i++)
+            foreach (var curr in reader.EnumerateFramesInRange(startSeconds, end, maxFps: clampedFps, maxFrames: 300))
             {
-                int delay = i + 1 < decoded.Count
-                    ? Math.Clamp((int)Math.Round((decoded[i + 1].TimeSeconds - decoded[i].TimeSeconds) * 1000.0), 30, 1000)
-                    : fallbackDelayMs;
-                inputs.Add((decoded[i].Bitmap, delay));
+                if (prev == null)
+                {
+                    (int dstW, int dstH) = AnimatedGifEncoder.ComputeScaledDimensions(curr.Bitmap.Width, curr.Bitmap.Height, maxWidth);
+                    encoder = new AnimatedGifEncoder(File.Create(destGifPath), dstW, dstH);
+                    prev = curr;
+                    continue;
+                }
+
+                int delay = Math.Clamp((int)Math.Round((curr.TimeSeconds - prev.TimeSeconds) * 1000.0), 30, 1000);
+                encoder!.AddFrame(prev.Bitmap, delay);
+                written++;
+                prev.Dispose();
+                prev = curr;
             }
 
-            AnimatedGifEncoder.EncodeFrames(destGifPath, inputs, maxWidth);
-            return decoded.Count;
+            if (prev == null || encoder == null)
+                throw new InvalidOperationException("No video frames could be decoded for GIF export.");
+
+            encoder.AddFrame(prev.Bitmap, fallbackDelayMs);
+            written++;
+            encoder.Finish();
+            return written;
+        }
+        catch
+        {
+            encoder?.Dispose();
+            encoder = null;
+            try { if (File.Exists(destGifPath)) File.Delete(destGifPath); } catch { }
+            throw;
         }
         finally
         {
-            foreach (var d in decoded) d.Dispose();
+            prev?.Dispose();
+            encoder?.Dispose();
         }
     }
 

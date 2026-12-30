@@ -43,22 +43,26 @@ public sealed class AnimatedGifEncoder : IDisposable
         if (frames.Count == 0)
             throw new ArgumentException("At least one frame is required to encode a GIF.", nameof(frames));
 
-        int srcW = frames[0].Frame.Width;
-        int srcH = frames[0].Frame.Height;
-        int dstW = srcW;
-        int dstH = srcH;
-        if (maxWidth > 0 && srcW > maxWidth)
-        {
-            double scale = (double)maxWidth / srcW;
-            dstW = Math.Max(16, maxWidth);
-            dstH = Math.Max(16, (int)Math.Round(srcH * scale));
-        }
+        (int dstW, int dstH) = ComputeScaledDimensions(frames[0].Frame.Width, frames[0].Frame.Height, maxWidth);
 
         using var fs = File.Create(outputGifPath);
         using var enc = new AnimatedGifEncoder(fs, dstW, dstH);
         foreach (var (frame, delayMs) in frames)
             enc.AddFrame(frame, delayMs);
         enc.Finish();
+    }
+
+    public static (int Width, int Height) ComputeScaledDimensions(int srcW, int srcH, int maxWidth)
+    {
+        int dstW = Math.Max(1, srcW);
+        int dstH = Math.Max(1, srcH);
+        if (maxWidth > 0 && dstW > maxWidth)
+        {
+            double scale = (double)maxWidth / dstW;
+            dstW = Math.Max(16, maxWidth);
+            dstH = Math.Max(16, (int)Math.Round(dstH * scale));
+        }
+        return (dstW, dstH);
     }
 
     public void AddFrame(Bitmap frame, int delayMs = 100)
@@ -320,6 +324,10 @@ public sealed class AnimatedGifEncoder : IDisposable
             }
 
             writer.WriteBits(prefix, codeSize);
+            // If the final dictionary entry filled maxCodeForSize, decoders bump codeSize
+            // right after consuming prefix, so EOI must be emitted at the incremented bit width.
+            if (nextCode == maxCodeForSize && codeSize < 12)
+                codeSize++;
         }
 
         writer.WriteBits(eoiCode, codeSize);

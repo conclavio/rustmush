@@ -40,6 +40,7 @@ public sealed class MediaFoundationVideoReader : IDisposable
     private bool _mfStarted;
     private bool _disposed;
     private int _stride;
+    private long _cursorTimestampHns = -1;
 
     public int Width { get; private set; }
     public int Height { get; private set; }
@@ -97,34 +98,192 @@ public sealed class MediaFoundationVideoReader : IDisposable
         long seekHns = Math.Max(0L, (long)(Math.Clamp(targetSeconds, 0, Math.Max(0, DurationSeconds)) * 10_000_000.0));
         SeekToHns(seekHns);
 
-        DecodedVideoFrame? best = null;
-        for (int guard = 0; guard < 180; guard++)
-        {
-            var next = ReadNextFrame();
-            if (next == null) break;
+        IMFSample? prevSample = null;
+        long prevTs = 0;
+        long prevDur = 0;
 
-            if (best != null && next.TimestampHns > seekHns)
+        try
+        {
+            for (int guard = 0; guard < 100_000; guard++)
             {
-                // Keep whichever is closer to target
-                if (Math.Abs(next.TimestampHns - seekHns) < Math.Abs(best.TimestampHns - seekHns))
+                if (!TryReadNextRawSample(out var nextSample, out long nextTs, out long nextDur) || nextSample == null)
+                    break;
+
+                if (prevSample != null && nextTs > seekHns)
                 {
-                    best.Dispose();
-                    return next;
+                    if (Math.Abs(nextTs - seekHns) <= Math.Abs(prevTs - seekHns))
+                    {
+                        Marshal.ReleaseComObject(prevSample);
+                        prevSample = null;
+                        try
+                        {
+                            var frame = DecodeSample(nextSample, nextTs, nextDur);
+                            _cursorTimestampHns = frame.TimestampHns;
+                            return frame;
+                        }
+                        finally
+                        {
+                            Marshal.ReleaseComObject(nextSample);
+                        }
+                    }
+
+                    // Kept prevSample; reader cursor already advanced past nextSample, so invalidate sequential cursor
+                    Marshal.ReleaseComObject(nextSample);
+                    var bestFrame = DecodeSample(prevSample, prevTs, prevDur);
+                    _cursorTimestampHns = -1;
+                    return bestFrame;
                 }
-                next.Dispose();
-                return best;
+
+                if (prevSample != null) Marshal.ReleaseComObject(prevSample);
+                prevSample = nextSample;
+                prevTs = nextTs;
+                prevDur = nextDur;
+
+                if (prevTs >= seekHns)
+                {
+                    var exact = DecodeSample(prevSample, prevTs, prevDur);
+                    _cursorTimestampHns = exact.TimestampHns;
+                    return exact;
+                }
             }
 
-            best?.Dispose();
-            best = next;
-            if (best.TimestampHns >= seekHns)
-                return best;
-        }
+            if (prevSample != null)
+            {
+                var last = DecodeSample(prevSample, prevTs, prevDur);
+                _cursorTimestampHns = last.TimestampHns;
+                return last;
+            }
 
-        return best;
+            _cursorTimestampHns = -1;
+            return null;
+        }
+        finally
+        {
+            if (prevSample != null) Marshal.ReleaseComObject(prevSample);
+        }
     }
 
-    public List<DecodedVideoFrame> ReadFramesInRange(double startSeconds, double endSeconds, int maxFps = 24, int maxFrames = 600)
+    /// <summary>
+    /// Advances sequentially to the next video frame strictly after <paramref name="currentTimestampHns"/>.
+    /// Uses O(1) streaming read when the reader cursor is already aligned, avoiding redundant keyframe seeks.
+    /// </summary>
+    public DecodedVideoFrame? ReadNextFrameAfter(long currentTimestampHns)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_cursorTimestampHns == currentTimestampHns)
+        {
+            var sequential = ReadNextFrame();
+            if (sequential != null && sequential.TimestampHns > currentTimestampHns)
+                return sequential;
+            sequential?.Dispose();
+            if (sequential == null)
+                return null;
+        }
+
+        SeekToHns(Math.Max(0L, currentTimestampHns));
+        for (int guard = 0; guard < 100_000; guard++)
+        {
+            if (!TryReadNextRawSample(out var sample, out long ts, out long dur) || sample == null)
+            {
+                _cursorTimestampHns = -1;
+                return null;
+            }
+
+            if (ts > currentTimestampHns)
+            {
+                try
+                {
+                    var frame = DecodeSample(sample, ts, dur);
+                    _cursorTimestampHns = frame.TimestampHns;
+                    return frame;
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(sample);
+                }
+            }
+
+            Marshal.ReleaseComObject(sample);
+        }
+
+        _cursorTimestampHns = -1;
+        return null;
+    }
+
+    /// <summary>
+    /// Steps backward to the immediately preceding video frame strictly before <paramref name="currentTimestampHns"/>
+    /// without allocating Bitmaps for skipped pre-roll frames.
+    /// </summary>
+    public DecodedVideoFrame? ReadFrameBefore(long currentTimestampHns)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (currentTimestampHns <= 0)
+            return ReadFrameAt(0);
+
+        long[] backoffs = [2_000_000L, 10_000_000L, currentTimestampHns];
+        foreach (long backoff in backoffs)
+        {
+            long seekTarget = Math.Max(0L, currentTimestampHns - backoff);
+            SeekToHns(seekTarget);
+
+            IMFSample? prevSample = null;
+            long prevTs = 0;
+            long prevDur = 0;
+
+            try
+            {
+                for (int guard = 0; guard < 100_000; guard++)
+                {
+                    if (!TryReadNextRawSample(out var nextSample, out long nextTs, out long nextDur) || nextSample == null)
+                        break;
+
+                    if (nextTs >= currentTimestampHns)
+                    {
+                        Marshal.ReleaseComObject(nextSample);
+                        if (prevSample != null)
+                        {
+                            var prevFrame = DecodeSample(prevSample, prevTs, prevDur);
+                            _cursorTimestampHns = -1;
+                            return prevFrame;
+                        }
+                        break;
+                    }
+
+                    if (prevSample != null) Marshal.ReleaseComObject(prevSample);
+                    prevSample = nextSample;
+                    prevTs = nextTs;
+                    prevDur = nextDur;
+                }
+
+                if (prevSample != null)
+                {
+                    var prevFrame = DecodeSample(prevSample, prevTs, prevDur);
+                    _cursorTimestampHns = -1;
+                    return prevFrame;
+                }
+            }
+            finally
+            {
+                if (prevSample != null) Marshal.ReleaseComObject(prevSample);
+            }
+
+            if (seekTarget == 0L)
+                break;
+        }
+
+        return ReadFrameAt(0);
+    }
+
+    /// <summary>
+    /// Streams decoded frames within [<paramref name="startSeconds"/>, <paramref name="endSeconds"/>]
+    /// one at a time, skipping pre-roll and rate-decimated frames prior to Bitmap allocation.
+    /// Callers must dispose each yielded <see cref="DecodedVideoFrame"/>.
+    /// </summary>
+    public IEnumerable<DecodedVideoFrame> EnumerateFramesInRange(
+        double startSeconds,
+        double endSeconds,
+        int maxFps = 24,
+        int? maxFrames = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         double clampedStart = Math.Max(0, startSeconds);
@@ -135,42 +294,90 @@ public sealed class MediaFoundationVideoReader : IDisposable
 
         SeekToHns(startHns);
 
-        var frames = new List<DecodedVideoFrame>();
+        int yielded = 0;
         long lastAcceptedHns = long.MinValue;
 
-        while (frames.Count < maxFrames)
+        while (!maxFrames.HasValue || yielded < maxFrames.Value)
         {
-            var frame = ReadNextFrame();
-            if (frame == null) break;
+            if (!TryReadNextRawSample(out var sample, out long ts, out long dur) || sample == null)
+                break;
 
-            if (frame.TimestampHns + frame.DurationHns < startHns && frames.Count == 0)
+            if (ts + dur < startHns && yielded == 0)
             {
-                frame.Dispose();
+                Marshal.ReleaseComObject(sample);
                 continue;
             }
-            if (frame.TimestampHns > endHns && frames.Count > 0)
+            if (ts > endHns && yielded > 0)
             {
-                frame.Dispose();
+                Marshal.ReleaseComObject(sample);
                 break;
             }
-
-            if (lastAcceptedHns != long.MinValue && minStepHns > 0 && (frame.TimestampHns - lastAcceptedHns) < minStepHns - 50_000L)
+            if (lastAcceptedHns != long.MinValue && minStepHns > 0 && (ts - lastAcceptedHns) < minStepHns - 50_000L)
             {
-                frame.Dispose();
+                Marshal.ReleaseComObject(sample);
                 continue;
             }
 
-            lastAcceptedHns = frame.TimestampHns;
-            frames.Add(frame);
-        }
+            DecodedVideoFrame frame;
+            try
+            {
+                frame = DecodeSample(sample, ts, dur);
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(sample);
+            }
 
-        return frames;
+            lastAcceptedHns = ts;
+            _cursorTimestampHns = ts;
+            yielded++;
+            yield return frame;
+        }
+    }
+
+    public List<DecodedVideoFrame> ReadFramesInRange(double startSeconds, double endSeconds, int maxFps = 24, int maxFrames = 600)
+    {
+        var frames = new List<DecodedVideoFrame>();
+        try
+        {
+            foreach (var frame in EnumerateFramesInRange(startSeconds, endSeconds, maxFps, maxFrames))
+                frames.Add(frame);
+            return frames;
+        }
+        catch
+        {
+            foreach (var f in frames) f.Dispose();
+            throw;
+        }
     }
 
     public DecodedVideoFrame? ReadNextFrame()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_reader == null) return null;
+        if (!TryReadNextRawSample(out var sample, out long ts, out long dur) || sample == null)
+        {
+            _cursorTimestampHns = -1;
+            return null;
+        }
+
+        try
+        {
+            var frame = DecodeSample(sample, ts, dur);
+            _cursorTimestampHns = frame.TimestampHns;
+            return frame;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(sample);
+        }
+    }
+
+    private bool TryReadNextRawSample(out IMFSample? sample, out long timestampHns, out long durationHns)
+    {
+        sample = null;
+        timestampHns = 0;
+        durationHns = 0;
+        if (_reader == null) return false;
 
         while (true)
         {
@@ -179,8 +386,8 @@ public sealed class MediaFoundationVideoReader : IDisposable
                 0,
                 out _,
                 out uint flags,
-                out long timestampHns,
-                out IMFSample? sample);
+                out long rawTs,
+                out IMFSample? rawSample);
             CheckHr(hr, "ReadSample");
 
             if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) != 0)
@@ -188,54 +395,56 @@ public sealed class MediaFoundationVideoReader : IDisposable
 
             if ((flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0)
             {
-                if (sample != null) Marshal.ReleaseComObject(sample);
-                return null;
+                if (rawSample != null) Marshal.ReleaseComObject(rawSample);
+                return false;
             }
 
-            if (sample == null)
+            if (rawSample == null)
                 continue;
 
+            long durHns = 0;
+            try { rawSample.GetSampleDuration(out durHns); } catch { }
+            if (durHns <= 0) durHns = (long)(10_000_000.0 / Math.Max(1.0, Fps));
+
+            sample = rawSample;
+            timestampHns = Math.Max(0L, rawTs);
+            durationHns = durHns;
+            return true;
+        }
+    }
+
+    private DecodedVideoFrame DecodeSample(IMFSample sample, long timestampHns, long durationHns)
+    {
+        CheckHr(sample.ConvertToContiguousBuffer(out IMFMediaBuffer buffer), "ConvertToContiguousBuffer");
+        try
+        {
+            CheckHr(buffer.Lock(out IntPtr srcPtr, out _, out uint curLen), "Buffer.Lock");
             try
             {
-                long durHns = 0;
-                try { sample.GetSampleDuration(out durHns); } catch { }
-                if (durHns <= 0) durHns = (long)(10_000_000.0 / Math.Max(1.0, Fps));
-
-                CheckHr(sample.ConvertToContiguousBuffer(out IMFMediaBuffer buffer), "ConvertToContiguousBuffer");
-                try
+                var bmp = CopyFrameToBitmap(srcPtr, (int)curLen, Width, Height, _stride);
+                return new DecodedVideoFrame
                 {
-                    CheckHr(buffer.Lock(out IntPtr srcPtr, out _, out uint curLen), "Buffer.Lock");
-                    try
-                    {
-                        var bmp = CopyFrameToBitmap(srcPtr, (int)curLen, Width, Height, _stride);
-                        return new DecodedVideoFrame
-                        {
-                            Bitmap = bmp,
-                            TimestampHns = Math.Max(0, timestampHns),
-                            TimeSeconds = Math.Max(0, timestampHns / 10_000_000.0),
-                            DurationHns = durHns
-                        };
-                    }
-                    finally
-                    {
-                        buffer.Unlock();
-                    }
-                }
-                finally
-                {
-                    Marshal.ReleaseComObject(buffer);
-                }
+                    Bitmap = bmp,
+                    TimestampHns = timestampHns,
+                    TimeSeconds = timestampHns / 10_000_000.0,
+                    DurationHns = durationHns
+                };
             }
             finally
             {
-                Marshal.ReleaseComObject(sample);
+                buffer.Unlock();
             }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(buffer);
         }
     }
 
     private void SeekToHns(long hns)
     {
         if (_reader == null) return;
+        _cursorTimestampHns = -1;
         var pv = PropVariant.FromInt64(hns);
         Guid timeFormatNull = Guid.Empty;
         try

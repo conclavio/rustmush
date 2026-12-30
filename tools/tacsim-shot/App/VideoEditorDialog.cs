@@ -20,6 +20,7 @@ public sealed class VideoEditorDialog : Form
     private VideoMetadataSidecar? _sidecar;
     private Bitmap? _currentFrame;
     private double _currentTimeSec;
+    private long _currentTimestampHns;
     private double _durationSec;
     private double _inSec;
     private double _outSec;
@@ -31,10 +32,19 @@ public sealed class VideoEditorDialog : Form
     private readonly Label _lblTimelineState;
     private readonly Label _lblStatus;
     private readonly Button _btnPlayPause;
+    private readonly Button _btnBack;
+    private readonly Button _btnFwd;
+    private readonly Button _btnSetIn;
+    private readonly Button _btnSetOut;
+    private readonly Button _btnReset;
+    private readonly Button _btnExtract;
+    private readonly Button _btnTrimMp4;
+    private readonly Button _btnExportGif;
     private readonly ComboBox _cmbGifFps;
     private readonly ComboBox _cmbGifWidth;
     private readonly System.Windows.Forms.Timer _playTimer;
     private bool _suppressTrackEvent;
+    private bool _busy;
 
     public int? LastCreatedSequence { get; private set; }
     public bool SessionModified { get; private set; }
@@ -98,7 +108,7 @@ public sealed class VideoEditorDialog : Form
         };
         _trackScrub.ValueChanged += (_, _) =>
         {
-            if (_suppressTrackEvent || _durationSec <= 0) return;
+            if (_suppressTrackEvent || _busy || _durationSec <= 0) return;
             SeekAndRender(_durationSec * _trackScrub.Value / 1000.0);
         };
 
@@ -107,27 +117,27 @@ public sealed class VideoEditorDialog : Form
         _btnPlayPause = DarkTheme.MakeButton("▶ Play", primary: true);
         _btnPlayPause.Click += (_, _) => TogglePlayback();
 
-        var btnBack = DarkTheme.MakeButton("← -1f");
-        btnBack.Click += (_, _) => StepFrame(-1);
-        var btnFwd = DarkTheme.MakeButton("+1f →");
-        btnFwd.Click += (_, _) => StepFrame(+1);
+        _btnBack = DarkTheme.MakeButton("← -1f");
+        _btnBack.Click += (_, _) => StepFrame(-1);
+        _btnFwd = DarkTheme.MakeButton("+1f →");
+        _btnFwd.Click += (_, _) => StepFrame(+1);
 
-        var btnSetIn = DarkTheme.MakeButton("Set In [");
-        btnSetIn.Click += (_, _) =>
+        _btnSetIn = DarkTheme.MakeButton("Set In [");
+        _btnSetIn.Click += (_, _) =>
         {
             _inSec = Math.Min(_currentTimeSec, Math.Max(0, _outSec - 0.1));
             _trimIndicator.Invalidate();
             UpdateTimeLabels();
         };
-        var btnSetOut = DarkTheme.MakeButton("Set Out ]");
-        btnSetOut.Click += (_, _) =>
+        _btnSetOut = DarkTheme.MakeButton("Set Out ]");
+        _btnSetOut.Click += (_, _) =>
         {
             _outSec = Math.Max(_currentTimeSec, Math.Min(_durationSec, _inSec + 0.1));
             _trimIndicator.Invalidate();
             UpdateTimeLabels();
         };
-        var btnReset = DarkTheme.MakeButton("Reset Trim");
-        btnReset.Click += (_, _) =>
+        _btnReset = DarkTheme.MakeButton("Reset Trim");
+        _btnReset.Click += (_, _) =>
         {
             _inSec = 0;
             _outSec = _durationSec;
@@ -152,24 +162,24 @@ public sealed class VideoEditorDialog : Form
             Text = string.Empty
         };
 
-        transportFlow.Controls.AddRange([_btnPlayPause, btnBack, btnFwd, btnSetIn, btnSetOut, btnReset, _lblTime, _lblTimelineState]);
+        transportFlow.Controls.AddRange([_btnPlayPause, _btnBack, _btnFwd, _btnSetIn, _btnSetOut, _btnReset, _lblTime, _lblTimelineState]);
 
         // Row 3: Export / Extract actions
         var actionFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 2) };
-        var btnExtract = DarkTheme.MakeButton("📸 Extract Frame as PNG Shot", primary: true);
-        btnExtract.Click += async (_, _) => await ExtractCurrentFrameAsync();
+        _btnExtract = DarkTheme.MakeButton("📸 Extract Frame as PNG Shot", primary: true);
+        _btnExtract.Click += async (_, _) => await ExtractCurrentFrameAsync();
 
-        var btnTrimMp4 = DarkTheme.MakeButton("✂ Save Trimmed MP4 to Session");
-        btnTrimMp4.Click += async (_, _) => await SaveTrimmedMp4Async();
+        _btnTrimMp4 = DarkTheme.MakeButton("✂ Save Trimmed MP4 to Session");
+        _btnTrimMp4.Click += async (_, _) => await SaveTrimmedMp4Async();
 
         var lblGif = new Label { Text = "GIF:", ForeColor = DarkTheme.Muted, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(12, 8, 4, 0) };
         _cmbGifFps = MakeSmallCombo(["8 fps", "10 fps", "12 fps", "15 fps"], 1, 78);
         _cmbGifWidth = MakeSmallCombo(["640px", "800px", "960px", "1280px"], 2, 86);
 
-        var btnExportGif = DarkTheme.MakeButton("🎞 Export Animated GIF...");
-        btnExportGif.Click += async (_, _) => await ExportGifAsync();
+        _btnExportGif = DarkTheme.MakeButton("🎞 Export Animated GIF...");
+        _btnExportGif.Click += async (_, _) => await ExportGifAsync();
 
-        actionFlow.Controls.AddRange([btnExtract, btnTrimMp4, lblGif, _cmbGifFps, _cmbGifWidth, btnExportGif]);
+        actionFlow.Controls.AddRange([_btnExtract, _btnTrimMp4, lblGif, _cmbGifFps, _cmbGifWidth, _btnExportGif]);
 
         // Row 4: Status message
         _lblStatus = new Label
@@ -208,6 +218,7 @@ public sealed class VideoEditorDialog : Form
             _durationSec = _reader.DurationSeconds > 0.05
                 ? _reader.DurationSeconds
                 : (_sourceEntry.DurationSeconds ?? 1.0);
+            _playTimer.Interval = Math.Clamp((int)Math.Round(1000.0 / Math.Clamp(_reader.Fps, 5.0, 30.0)), 33, 200);
             _inSec = 0;
             _outSec = _durationSec;
             SeekAndRender(0);
@@ -219,20 +230,35 @@ public sealed class VideoEditorDialog : Form
         }
     }
 
+    private void RenderDecodedFrame(DecodedVideoFrame decoded)
+    {
+        var old = _currentFrame;
+        _currentFrame = new Bitmap(decoded.Bitmap);
+        _picFrame.Image = _currentFrame;
+        old?.Dispose();
+        _currentTimeSec = decoded.TimeSeconds;
+        _currentTimestampHns = decoded.TimestampHns;
+
+        _suppressTrackEvent = true;
+        if (_durationSec > 0)
+            _trackScrub.Value = Math.Clamp((int)Math.Round(_currentTimeSec / _durationSec * 1000.0), 0, 1000);
+        _suppressTrackEvent = false;
+
+        _trimIndicator.Invalidate();
+        UpdateTimeLabels();
+    }
+
     private void SeekAndRender(double timeSec)
     {
-        if (_reader == null) return;
+        if (_reader == null || _busy) return;
         _currentTimeSec = Math.Clamp(timeSec, 0, Math.Max(0, _durationSec));
         try
         {
             using var decoded = _reader.ReadFrameAt(_currentTimeSec);
             if (decoded != null)
             {
-                var old = _currentFrame;
-                _currentFrame = new Bitmap(decoded.Bitmap);
-                _picFrame.Image = _currentFrame;
-                old?.Dispose();
-                _currentTimeSec = decoded.TimeSeconds;
+                RenderDecodedFrame(decoded);
+                return;
             }
         }
         catch { }
@@ -261,8 +287,27 @@ public sealed class VideoEditorDialog : Form
         }
     }
 
+    private void SetBusy(bool busy)
+    {
+        _busy = busy;
+        UseWaitCursor = busy;
+        _trackScrub.Enabled = !busy;
+        _btnPlayPause.Enabled = !busy;
+        _btnBack.Enabled = !busy;
+        _btnFwd.Enabled = !busy;
+        _btnSetIn.Enabled = !busy;
+        _btnSetOut.Enabled = !busy;
+        _btnReset.Enabled = !busy;
+        _btnExtract.Enabled = !busy;
+        _btnTrimMp4.Enabled = !busy;
+        _btnExportGif.Enabled = !busy;
+        _cmbGifFps.Enabled = !busy;
+        _cmbGifWidth.Enabled = !busy;
+    }
+
     private void TogglePlayback()
     {
+        if (_busy || _reader == null) return;
         if (_playTimer.Enabled)
         {
             _playTimer.Stop();
@@ -270,7 +315,8 @@ public sealed class VideoEditorDialog : Form
         }
         else
         {
-            if (_currentTimeSec >= _outSec - 0.05) _currentTimeSec = _inSec;
+            if (_currentTimeSec >= _outSec - 0.05)
+                SeekAndRender(_inSec);
             _playTimer.Start();
             _btnPlayPause.Text = "⏸ Pause";
         }
@@ -278,31 +324,58 @@ public sealed class VideoEditorDialog : Form
 
     private void OnPlayTick()
     {
-        double next = _currentTimeSec + 0.10;
-        if (next >= _outSec)
+        if (_busy || _reader == null)
         {
             _playTimer.Stop();
             _btnPlayPause.Text = "▶ Play";
-            SeekAndRender(_outSec);
             return;
         }
-        SeekAndRender(next);
+
+        try
+        {
+            using var next = _reader.ReadNextFrameAfter(_currentTimestampHns);
+            if (next == null || next.TimeSeconds > _outSec + 0.005)
+            {
+                _playTimer.Stop();
+                _btnPlayPause.Text = "▶ Play";
+                return;
+            }
+            RenderDecodedFrame(next);
+            if (next.TimeSeconds >= _outSec)
+            {
+                _playTimer.Stop();
+                _btnPlayPause.Text = "▶ Play";
+            }
+        }
+        catch
+        {
+            _playTimer.Stop();
+            _btnPlayPause.Text = "▶ Play";
+        }
     }
 
     private void StepFrame(int delta)
     {
+        if (_busy || _reader == null) return;
         _playTimer.Stop();
         _btnPlayPause.Text = "▶ Play";
-        double step = 1.0 / Math.Max(5.0, _reader?.Fps ?? 24.0);
-        SeekAndRender(_currentTimeSec + delta * step);
+        try
+        {
+            using var decoded = delta >= 0
+                ? _reader.ReadNextFrameAfter(_currentTimestampHns)
+                : _reader.ReadFrameBefore(_currentTimestampHns);
+            if (decoded != null)
+                RenderDecodedFrame(decoded);
+        }
+        catch { }
     }
 
     private async Task ExtractCurrentFrameAsync()
     {
-        if (_currentFrame == null) return;
+        if (_busy || _currentFrame == null) return;
         _playTimer.Stop();
         _btnPlayPause.Text = "▶ Play";
-        UseWaitCursor = true;
+        SetBusy(true);
         _lblStatus.ForeColor = DarkTheme.Accent;
         _lblStatus.Text = "Extracting frame with nearest HUD/panel snapshot & OCR into session...";
 
@@ -311,6 +384,7 @@ public sealed class VideoEditorDialog : Form
             using var clone = new Bitmap(_currentFrame);
             double t = _currentTimeSec;
             var shot = await Task.Run(() => VideoTrimService.ExtractFrameAsShotAsync(_store, _sourceEntry, clone, t, _enableOcr));
+            if (IsDisposed) return;
             SessionModified = true;
             LastCreatedSequence = shot.Entry.Sequence;
             _lblStatus.ForeColor = DarkTheme.Success;
@@ -318,17 +392,21 @@ public sealed class VideoEditorDialog : Form
         }
         catch (Exception ex)
         {
-            _lblStatus.ForeColor = DarkTheme.Danger;
-            _lblStatus.Text = $"Extract failed: {ex.Message}";
+            if (!IsDisposed)
+            {
+                _lblStatus.ForeColor = DarkTheme.Danger;
+                _lblStatus.Text = $"Extract failed: {ex.Message}";
+            }
         }
         finally
         {
-            UseWaitCursor = false;
+            if (!IsDisposed) SetBusy(false);
         }
     }
 
     private async Task SaveTrimmedMp4Async()
     {
+        if (_busy) return;
         if (_outSec - _inSec < 0.1)
         {
             _lblStatus.ForeColor = DarkTheme.Warning;
@@ -337,7 +415,7 @@ public sealed class VideoEditorDialog : Form
         }
         _playTimer.Stop();
         _btnPlayPause.Text = "▶ Play";
-        UseWaitCursor = true;
+        SetBusy(true);
         _lblStatus.ForeColor = DarkTheme.Accent;
         _lblStatus.Text = $"Encoding trimmed MP4 ({_inSec:0.0}s–{_outSec:0.0}s)...";
 
@@ -345,6 +423,7 @@ public sealed class VideoEditorDialog : Form
         {
             double s = _inSec, e = _outSec;
             var completed = await Task.Run(() => VideoTrimService.TrimIntoSession(_store, _sourceEntry, s, e));
+            if (IsDisposed) return;
             SessionModified = true;
             LastCreatedSequence = completed.Entry.Sequence;
             _lblStatus.ForeColor = DarkTheme.Success;
@@ -352,17 +431,21 @@ public sealed class VideoEditorDialog : Form
         }
         catch (Exception ex)
         {
-            _lblStatus.ForeColor = DarkTheme.Danger;
-            _lblStatus.Text = $"Trim failed: {ex.Message}";
+            if (!IsDisposed)
+            {
+                _lblStatus.ForeColor = DarkTheme.Danger;
+                _lblStatus.Text = $"Trim failed: {ex.Message}";
+            }
         }
         finally
         {
-            UseWaitCursor = false;
+            if (!IsDisposed) SetBusy(false);
         }
     }
 
     private async Task ExportGifAsync()
     {
+        if (_busy) return;
         using var sfd = new SaveFileDialog
         {
             Title = "Export Looping Animated GIF",
@@ -376,7 +459,7 @@ public sealed class VideoEditorDialog : Form
 
         _playTimer.Stop();
         _btnPlayPause.Text = "▶ Play";
-        UseWaitCursor = true;
+        SetBusy(true);
         _lblStatus.ForeColor = DarkTheme.Accent;
         _lblStatus.Text = $"Encoding animated GIF ({_inSec:0.0}s–{_outSec:0.0}s @ {fps} fps, max {maxW}px)...";
 
@@ -385,19 +468,35 @@ public sealed class VideoEditorDialog : Form
             double s = _inSec, e = _outSec;
             string dest = sfd.FileName;
             int frames = await Task.Run(() => VideoTrimService.ExportAnimatedGif(_mp4Path, dest, s, e, fps, maxW));
+            if (IsDisposed) return;
             long kb = new FileInfo(dest).Length / 1024;
             _lblStatus.ForeColor = DarkTheme.Success;
             _lblStatus.Text = $"Exported animated GIF ({frames} frames, {kb:N0} KB) -> {Path.GetFileName(dest)}";
         }
         catch (Exception ex)
         {
-            _lblStatus.ForeColor = DarkTheme.Danger;
-            _lblStatus.Text = $"GIF export failed: {ex.Message}";
+            if (!IsDisposed)
+            {
+                _lblStatus.ForeColor = DarkTheme.Danger;
+                _lblStatus.Text = $"GIF export failed: {ex.Message}";
+            }
         }
         finally
         {
-            UseWaitCursor = false;
+            if (!IsDisposed) SetBusy(false);
         }
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (_busy)
+        {
+            e.Cancel = true;
+            _lblStatus.ForeColor = DarkTheme.Warning;
+            _lblStatus.Text = "Wait for the current export/extract operation to finish before closing.";
+            return;
+        }
+        base.OnFormClosing(e);
     }
 
     private void OnPaintTrimIndicator(object? sender, PaintEventArgs e)
@@ -431,6 +530,11 @@ public sealed class VideoEditorDialog : Form
 
     private void OnEditorKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_busy)
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.KeyCode == Keys.Escape) Close();
         else if (e.KeyCode == Keys.Space) { TogglePlayback(); e.Handled = true; }
         else if (e.KeyCode == Keys.Left) { StepFrame(-1); e.Handled = true; }

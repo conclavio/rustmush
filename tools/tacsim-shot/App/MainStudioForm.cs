@@ -59,6 +59,7 @@ public sealed class MainStudioForm : Form
     private StateTransitionWatcher? _autoSnapWatcher;
     private InstantReplayRecorder? _replayRecorder;
     private bool _savingReplay;
+    private Task? _savingReplayTask;
     private readonly HotkeyGate _hotkeys;
     private readonly ForegroundWatcher _foregroundWatcher;
     private readonly CapturePresses _presses = new();
@@ -585,10 +586,10 @@ public sealed class MainStudioForm : Form
         _filmstrip.DoubleClick += (_, _) => OpenSelectedMedia();
         _filmstrip.KeyDown += (_, e) =>
         {
-            if (e.KeyCode == Keys.Delete && _filmstrip.SelectedItem is SessionShotEntry s)
+            if (e.KeyCode == Keys.Delete && _filmstrip.SelectedItems.Count > 0)
             {
                 e.Handled = true;
-                DeleteSelectedShot(s);
+                DeleteSelectedShots();
             }
             else if (e.Control && e.KeyCode == Keys.C && _filmstrip.SelectedItem is SessionShotEntry)
             {
@@ -765,6 +766,11 @@ public sealed class MainStudioForm : Form
         markupBar.Controls.Add(markupRow1);
 
         _preview.RulerMeasured += m => _lblCaliperReadout.Text = $"ΔX {m.DeltaX}px · ΔY {m.DeltaY}px · {m.DistancePx:0.0}px";
+        _preview.EyedropperForegroundSampled += fg =>
+        {
+            _lblCaliperReadout.ForeColor = DarkTheme.Accent;
+            _lblCaliperReadout.Text = $"FG #{fg.R:X2}{fg.G:X2}{fg.B:X2} — click BG pixel";
+        };
         _preview.ContrastSampled += c =>
         {
             _lblCaliperReadout.ForeColor = c.PassesAaNormal ? DarkTheme.Success : (c.PassesAaLarge ? DarkTheme.Warning : DarkTheme.Danger);
@@ -949,6 +955,10 @@ public sealed class MainStudioForm : Form
             _recordingTimer.Stop();
             _recordingBorder.Hide();
         }
+        if (_savingReplayTask is { IsCompleted: false } pendingReplay)
+        {
+            try { pendingReplay.Wait(TimeSpan.FromSeconds(10)); } catch { }
+        }
         if (_inspector.HasNotSaved && e.CloseReason != CloseReason.WindowsShutDown &&
             MessageBox.Show(this, "A title or design note could not be saved and will be lost. Close anyway?",
                 "Note Not Saved", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -1093,6 +1103,7 @@ public sealed class MainStudioForm : Form
         if (IsHandleCreated) _hotkeys.Clear();
         _activeCaptureHotkey = null;
         _activeRecordHotkey = null;
+        _activeReplayHotkey = null;
         _activeUndoHotkey = null;
     }
 
@@ -1161,6 +1172,7 @@ public sealed class MainStudioForm : Form
         SaveSettings();
         _hotkeys.Update();
         UpdateCaptureModeButtons();
+        RefreshArmedWatchers(restartAutoSnap: true, restartReplay: true);
         _ = PollTacSimStatusAsync();
         SetStatus($"Manual capture target set to {src}.");
     }
@@ -1331,6 +1343,7 @@ public sealed class MainStudioForm : Form
         if (_activeRecorder != null) return;
         _activeRegion = null;
         UpdateCaptureModeButtons();
+        RefreshArmedWatchers(restartAutoSnap: false, restartReplay: true);
         SetStatus("Switched capture mode back to Full Window.");
     }
 
@@ -1389,6 +1402,7 @@ public sealed class MainStudioForm : Form
 
         _activeRegion = selected;
         UpdateCaptureModeButtons();
+        RefreshArmedWatchers(restartAutoSnap: false, restartReplay: true);
 
         switch (action)
         {
@@ -1649,8 +1663,6 @@ public sealed class MainStudioForm : Form
         catch (Exception ex)
         {
             _activeRecorder?.Dispose();
-            _autoSnapWatcher?.Dispose();
-            _replayRecorder?.Dispose();
             _activeRecorder = null;
             _recordingBorder.Hide();
             if (!IsDisposed)
@@ -1810,7 +1822,7 @@ public sealed class MainStudioForm : Form
         RefreshSessionDropdown();
         RebuildFilmstrip(preserveSelection: false);
         if (_filmstrip.Items.Count > 0)
-            _filmstrip.SelectedIndex = Math.Clamp(prevIndex, 0, _filmstrip.Items.Count - 1);
+            SelectSingleFilmstripIndex(Math.Clamp(prevIndex, 0, _filmstrip.Items.Count - 1));
         SetStatus($"Deleted #{shot.Sequence:D3}: {shot.FileName} is now in '{_store.UndoneDirectory}'.");
     }
 
@@ -1891,6 +1903,7 @@ public sealed class MainStudioForm : Form
 
                 bool rootIsRight = !rootChanged || ChangeRoot(dlg.ResultRootDirectory);
                 _settings.LastSessionFolder = _saved.LastSessionFolder = CurrentSessionFolderName();
+                RefreshArmedWatchers(restartAutoSnap: true, restartReplay: true);
                 if (SaveSettings() && rootIsRight)
                     SetStatus("Options & hotkeys saved and applied.");
             }
@@ -2115,6 +2128,11 @@ public sealed class MainStudioForm : Form
         }
 
         string mediaPath = Path.Combine(_store.OutputDirectory, shot.FileName);
+        bool keepLiveMarkup = !shot.IsVideo
+            && _inspector.HasUnsavedMarkupEdit
+            && string.Equals(_inspector.CurrentMediaPath, mediaPath, StringComparison.OrdinalIgnoreCase);
+        var prevAnnotations = keepLiveMarkup ? _preview.CurrentAnnotations : null;
+        string? prevSelAnnId = keepLiveMarkup ? _preview.SelectedAnnotationId : null;
         var vision = _inspector.LoadScreenshot(mediaPath, shot);
 
         if (shot.IsVideo)
@@ -2127,9 +2145,10 @@ public sealed class MainStudioForm : Form
         else
         {
             Image? img = LoadBitmapUnlocked(mediaPath);
-            var annotations = SessionStore.ReadCanvasAnnotations(mediaPath);
+            var annotations = prevAnnotations ?? SessionStore.ReadCanvasAnnotations(mediaPath);
             _preview.SetScreenshot(img, vision, annotations);
             _btnEditVideo.Visible = false;
+            if (prevSelAnnId != null) _preview.SelectAnnotation(prevSelAnnId);
         }
         UpdateNavControls();
     }
@@ -2145,11 +2164,19 @@ public sealed class MainStudioForm : Form
         return File.Exists(fallback) ? fallback : null;
     }
 
+    private void SelectSingleFilmstripIndex(int idx)
+    {
+        if (idx < 0 || idx >= _filmstrip.Items.Count) return;
+        _filmstrip.ClearSelected();
+        _filmstrip.SelectedIndex = idx;
+    }
+
     private void StepSelection(int delta)
     {
         if (_filmstrip.Items.Count == 0) return;
-        int idx = Math.Clamp(_filmstrip.SelectedIndex + delta, 0, _filmstrip.Items.Count - 1);
-        _filmstrip.SelectedIndex = idx;
+        int cur = _filmstrip.SelectedIndex;
+        int idx = Math.Clamp((cur < 0 ? 0 : cur) + delta, 0, _filmstrip.Items.Count - 1);
+        SelectSingleFilmstripIndex(idx);
     }
 
     private void UpdateNavControls()
@@ -2214,22 +2241,56 @@ public sealed class MainStudioForm : Form
         }
     }
 
-    private void OnPreviewAnnotationsChanged(AnnotationsChunk annotations)
-    {
-        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
-        string path = Path.Combine(_store.OutputDirectory, shot.FileName);
-        if (TryFiles("Saving markup to PNG", () => _store.SaveCanvasAnnotations(path, annotations)))
-        {
-            _inspector.SetCanvasAnnotations(annotations);
-            _filmstrip.Invalidate();
-            SetStatus($"Saved {annotations.Items.Count} non-destructive annotation(s) into {shot.FileName} (tacsim.annotations).");
-        }
-    }
+    private void OnPreviewAnnotationsChanged(AnnotationsChunk annotations) =>
+        SaveCanvasAnnotationsAndSync(annotations, _preview.SelectedAnnotationId);
 
     private void OnInspectorAnnotationsEdited(AnnotationsChunk annotations)
     {
-        _preview.UpdateAnnotations(annotations);
-        OnPreviewAnnotationsChanged(annotations);
+        string? selId = _inspector.SelectedCanvasAnnotationId;
+        _preview.UpdateAnnotations(annotations, selId);
+        SaveCanvasAnnotationsAndSync(annotations, selId);
+    }
+
+    private void SaveCanvasAnnotationsAndSync(AnnotationsChunk annotations, string? selectedId)
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        string path = Path.Combine(_store.OutputDirectory, shot.FileName);
+        bool saved = false;
+        string? errMsg = null;
+        try
+        {
+            saved = _store.SaveCanvasAnnotations(path, annotations);
+            if (!saved) errMsg = $"Could not locate '{shot.FileName}' on disk.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            errMsg = ex.Message;
+        }
+
+        if (!saved)
+        {
+            var persisted = SessionStore.ReadCanvasAnnotations(path);
+            _preview.UpdateAnnotations(persisted, selectedId);
+            _inspector.SetCanvasAnnotations(persisted, selectedId);
+            SetStatus($"Saving markup failed: {errMsg}", isError: true);
+            return;
+        }
+
+        var updatedEntry = _store.Manifest.Shots.FirstOrDefault(s =>
+            string.Equals(s.FileName, shot.FileName, StringComparison.OrdinalIgnoreCase));
+        if (updatedEntry != null)
+        {
+            shot.FileSizeBytes = updatedEntry.FileSizeBytes;
+            shot.AnnotationCount = updatedEntry.AnnotationCount;
+            shot.ChunksPresent = new List<string>(updatedEntry.ChunksPresent);
+        }
+
+        _preview.UpdateAnnotations(annotations, selectedId);
+        _inspector.SetCanvasAnnotations(annotations, selectedId);
+        _inspector.RefreshRawChunksForAnnotations(annotations);
+        UpdateNavControls();
+        _filmstrip.Invalidate();
+        SetStatus($"Saved {annotations.Items.Count} non-destructive annotation(s) into {shot.FileName} (tacsim.annotations).");
     }
 
     private void CopyAnnotatedToClipboard()
@@ -2286,7 +2347,14 @@ public sealed class MainStudioForm : Form
 
     private void MoveSelectedShotOrder(int delta)
     {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before reordering shots.", isError: true);
+            return;
+        }
         if (_filmstrip.SelectedItem is not SessionShotEntry shot) return;
+        if (!_inspector.SaveUnsavedText()) return;
+
         var ordered = _store.Manifest.Shots.OrderBy(s => s.Sequence).Select(s => s.Sequence).ToList();
         int idx = ordered.IndexOf(shot.Sequence);
         int next = idx + delta;
@@ -2295,6 +2363,7 @@ public sealed class MainStudioForm : Form
         (ordered[idx], ordered[next]) = (ordered[next], ordered[idx]);
         if (TryFiles("Reordering shots", () => _store.ReorderShots(ordered)))
         {
+            _auditFlaggedSequences.Clear();
             ClearThumbnailCache();
             RebuildFilmstrip(preserveSelection: false, selectSequence: next + 1);
             SetStatus($"Moved shot to sequence #{next + 1:D3}.");
@@ -2331,8 +2400,14 @@ public sealed class MainStudioForm : Form
 
     private void TransferSelectedShots(bool move)
     {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before transferring shots.", isError: true);
+            return;
+        }
         var selected = GetSelectedShots();
         if (selected.Count == 0) return;
+        if (!_inspector.SaveUnsavedText()) return;
 
         var others = _sessionManager.ListSessions()
             .Where(s => !string.Equals(s.FullPath, _store.OutputDirectory, StringComparison.OrdinalIgnoreCase))
@@ -2382,16 +2457,26 @@ public sealed class MainStudioForm : Form
         if (picker.ShowDialog(this) != DialogResult.OK || cmb.SelectedItem is not SessionComboItem chosen) return;
 
         int moved = 0;
-        if (TryFiles(move ? "Moving shots" : "Copying shots", () =>
+        bool ok = false;
+        try
         {
-            var targetStore = _sessionManager.OpenSession(chosen.Summary.FolderName);
-            moved = _store.CopyOrMoveShotsToSession(selected.Select(s => s.Sequence), targetStore, move);
-        }))
+            ok = TryFiles(move ? "Moving shots" : "Copying shots", () =>
+            {
+                var targetStore = _sessionManager.OpenSession(chosen.Summary.FolderName);
+                moved = _store.CopyOrMoveShotsToSession(selected.Select(s => s.Sequence), targetStore, move);
+            });
+        }
+        finally
         {
             RefreshSessionDropdown();
-            if (move) RebuildFilmstrip(preserveSelection: false);
-            SetStatus($"{(move ? "Moved" : "Copied")} {moved} shot(s) to '{chosen.Summary.DisplayName}'.");
+            if (move)
+            {
+                foreach (var s in selected) EvictThumbnail(s);
+                RebuildFilmstrip(preserveSelection: false);
+            }
         }
+        if (ok)
+            SetStatus($"{(move ? "Moved" : "Copied")} {moved} shot(s) to '{chosen.Summary.DisplayName}'.");
     }
 
     private void CopySelectedAsGitHubMarkdown()
@@ -2416,6 +2501,78 @@ public sealed class MainStudioForm : Form
         }
     }
 
+    private void RefreshArmedWatchers(bool restartAutoSnap, bool restartReplay)
+    {
+        if (restartAutoSnap && _autoSnapWatcher != null)
+        {
+            _autoSnapWatcher.Dispose();
+            _autoSnapWatcher = null;
+            ArmAutoSnapWatcher();
+        }
+
+        if (restartReplay)
+        {
+            _btnSaveReplay.Text = $"💾 Save {_settings.ReplayBufferSeconds}s";
+            if (_replayRecorder != null)
+            {
+                _replayRecorder.Dispose();
+                _replayRecorder = null;
+                ArmReplayRecorder();
+            }
+        }
+    }
+
+    private void ArmAutoSnapWatcher()
+    {
+        var policy = new StateTransitionPolicy(DebounceMs: Math.Clamp(_settings.AutoSnapDebounceMs, 200, 3000));
+        _autoSnapWatcher = new StateTransitionWatcher(
+            () => WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource),
+            _settings.ProcessName,
+            _settings.WindowTitleFilter,
+            policy);
+        _autoSnapWatcher.TransitionDetected += reason =>
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(() =>
+                {
+                    if (IsDisposed || _autoSnapWatcher == null) return;
+                    _btnAutoSnap.Text = $"⚡ Auto ({_autoSnapWatcher.AutoCapturedCount})";
+                    SetStatus($"Auto-Snap triggered: {reason}");
+                    TriggerCapture();
+                });
+            }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        };
+
+        _btnAutoSnap.Text = "⚡ Auto (ON)";
+        _btnAutoSnap.BackColor = Color.FromArgb(24, 72, 56);
+        _btnAutoSnap.ForeColor = DarkTheme.Success;
+        _btnAutoSnap.FlatAppearance.BorderColor = DarkTheme.Success;
+    }
+
+    private void ArmReplayRecorder()
+    {
+        var opts = new VideoRecordOptions(
+            ProcessName: _settings.ProcessName,
+            WindowTitleFilter: _settings.WindowTitleFilter,
+            EnableMemory: _settings.EnableMemory,
+            EnableOcr: _settings.EnableOcr,
+            Region: _activeRegion,
+            TargetFps: 15,
+            Source: WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource));
+
+        _replayRecorder = new InstantReplayRecorder(opts, _settings.ReplayBufferSeconds, replayFps: 15);
+        _btnReplayToggle.Text = $"↺ Replay ({_settings.ReplayBufferSeconds}s)";
+        _btnReplayToggle.BackColor = Color.FromArgb(30, 56, 86);
+        _btnReplayToggle.ForeColor = DarkTheme.Accent;
+        _btnReplayToggle.FlatAppearance.BorderColor = DarkTheme.Accent;
+        _btnSaveReplay.Text = $"💾 Save {_settings.ReplayBufferSeconds}s";
+        _btnSaveReplay.Visible = true;
+    }
+
     private void ToggleAutoSnap()
     {
         if (_autoSnapWatcher != null)
@@ -2430,28 +2587,7 @@ public sealed class MainStudioForm : Form
             return;
         }
 
-        var policy = new StateTransitionPolicy(DebounceMs: Math.Clamp(_settings.AutoSnapDebounceMs, 200, 3000));
-        _autoSnapWatcher = new StateTransitionWatcher(
-            () => WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource),
-            _settings.ProcessName,
-            _settings.WindowTitleFilter,
-            policy);
-        _autoSnapWatcher.TransitionDetected += reason =>
-        {
-            if (IsDisposed || !IsHandleCreated) return;
-            BeginInvoke(() =>
-            {
-                if (_autoSnapWatcher == null) return;
-                _btnAutoSnap.Text = $"⚡ Auto ({_autoSnapWatcher.AutoCapturedCount})";
-                SetStatus($"Auto-Snap triggered: {reason}");
-                TriggerCapture();
-            });
-        };
-
-        _btnAutoSnap.Text = "⚡ Auto (ON)";
-        _btnAutoSnap.BackColor = Color.FromArgb(24, 72, 56);
-        _btnAutoSnap.ForeColor = DarkTheme.Success;
-        _btnAutoSnap.FlatAppearance.BorderColor = DarkTheme.Success;
+        ArmAutoSnapWatcher();
         SetStatus("Hands-free Auto-Snap armed — captures automatically on room, modal, or tab transitions.");
     }
 
@@ -2470,22 +2606,7 @@ public sealed class MainStudioForm : Form
             return;
         }
 
-        var opts = new VideoRecordOptions(
-            ProcessName: _settings.ProcessName,
-            WindowTitleFilter: _settings.WindowTitleFilter,
-            EnableMemory: _settings.EnableMemory,
-            EnableOcr: _settings.EnableOcr,
-            Region: _activeRegion,
-            TargetFps: 15,
-            Source: WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource));
-
-        _replayRecorder = new InstantReplayRecorder(opts, _settings.ReplayBufferSeconds, replayFps: 15);
-        _btnReplayToggle.Text = $"↺ Replay ({_settings.ReplayBufferSeconds}s)";
-        _btnReplayToggle.BackColor = Color.FromArgb(30, 56, 86);
-        _btnReplayToggle.ForeColor = DarkTheme.Accent;
-        _btnReplayToggle.FlatAppearance.BorderColor = DarkTheme.Accent;
-        _btnSaveReplay.Text = $"💾 Save {_settings.ReplayBufferSeconds}s";
-        _btnSaveReplay.Visible = true;
+        ArmReplayRecorder();
         string hk = _activeReplayHotkey?.CanonicalName ?? _settings.ReplayHotkey;
         SetStatus($"Rolling {_settings.ReplayBufferSeconds}s Instant-Replay buffer armed. Press [{hk}] or click Save to dump last {_settings.ReplayBufferSeconds}s.");
     }
@@ -2506,37 +2627,60 @@ public sealed class MainStudioForm : Form
         {
             var recorder = _replayRecorder;
             var store = _store;
-            var completed = await Task.Run(() => recorder.SaveReplayToSession(store));
+            var task = Task.Run(() => recorder.SaveReplayToSession(store));
+            _savingReplayTask = task;
+            var completed = await task;
+            if (IsDisposed) return;
+
             RefreshSessionDropdown();
-            RebuildFilmstrip(preserveSelection: false, selectSequence: completed.Entry.Sequence);
+            if (store == _store)
+            {
+                RebuildFilmstrip(
+                    preserveSelection: !_settings.FollowLatestShot,
+                    selectSequence: _settings.FollowLatestShot ? completed.Entry.Sequence : null);
+            }
             SetStatus($"Saved Instant Replay #{completed.Entry.Sequence:D3} ({completed.Entry.DurationSeconds:0.0}s, {completed.Entry.FrameCount} frames) in {completed.FinalizeMs}ms.");
         }
         catch (Exception ex)
         {
-            SetStatus($"Instant Replay save failed: {ex.Message}", isError: true);
+            if (!IsDisposed)
+                SetStatus($"Instant Replay save failed: {ex.Message}", isError: true);
         }
         finally
         {
+            _savingReplayTask = null;
             _savingReplay = false;
-            _btnSaveReplay.Enabled = true;
+            if (!IsDisposed)
+                _btnSaveReplay.Enabled = true;
         }
     }
 
     private void OpenStoryboardDialog()
     {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo || _presses.Busy)
+        {
+            SetStatus("Stop recording or in-flight capture before opening the storyboard curator.", isError: true);
+            return;
+        }
+        if (!_inspector.SaveUnsavedText()) return;
+
         using var dlg = new StoryboardDialog(_store);
+        int? jumpedSeq = null;
         dlg.JumpToShotRequested += seq =>
         {
+            jumpedSeq = seq;
             RebuildFilmstrip(preserveSelection: false, selectSequence: seq);
-            Activate();
+            if (!dlg.HasPendingReorder) dlg.Close();
         };
         dlg.ShowDialog(this);
         if (dlg.OrderChanged)
         {
+            _auditFlaggedSequences.Clear();
             ClearThumbnailCache();
-            RebuildFilmstrip(preserveSelection: false, selectSequence: 1);
+            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq ?? 1);
             SetStatus("Applied storyboard sequence reorder and renumbered session files.");
         }
+        if (jumpedSeq.HasValue) Activate();
     }
 
     private void OpenExportPackDialog()
@@ -2548,12 +2692,14 @@ public sealed class MainStudioForm : Form
     private void OpenAuditDialog()
     {
         using var dlg = new SessionAuditDialog(_store, _settings.RepoRootPath);
+        int? jumpedSeq = null;
         dlg.JumpToShotRequested += seq =>
         {
+            jumpedSeq = seq;
             if (_chkIssuesOnly.Checked && !_auditFlaggedSequences.Contains(seq))
                 _auditFlaggedSequences.Add(seq);
             RebuildFilmstrip(preserveSelection: false, selectSequence: seq);
-            Activate();
+            dlg.Close();
         };
         dlg.ShowDialog(this);
         if (dlg.LastReport is { } report)
@@ -2564,8 +2710,12 @@ public sealed class MainStudioForm : Form
                 if (f.Sequence > 0) _auditFlaggedSequences.Add(f.Sequence);
             }
             SetStatus($"QA Audit: Health {report.HealthScore}/100 · {report.ErrorCount} errors · {report.WarningCount} warnings · {report.ShotsWithIssues} shot(s) flagged.");
-            if (_chkIssuesOnly.Checked) RebuildFilmstrip(preserveSelection: true);
+            if (jumpedSeq.HasValue)
+                RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq.Value);
+            else if (_chkIssuesOnly.Checked)
+                RebuildFilmstrip(preserveSelection: true);
         }
+        if (jumpedSeq.HasValue) Activate();
     }
 
     private void OpenCompareDialog(string? focusShotFileName)
