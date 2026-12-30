@@ -6882,6 +6882,7 @@ namespace TacSim.UI
         private void RefreshEconomyPanelsQuestGuidance()
         {
             if (EconomyPanels == null || QuestJournal == null) return;
+            EconomyPanels.FollowWorksStep(QuestJournal.TrackedWorksStep);
             string tradeSlug = string.Empty;
             string tradeTitle = string.Empty;
             if (QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var need, out _))

@@ -700,9 +700,19 @@ namespace TacSim.UI
         /// <summary>Whether the tracked quest has something to do at the works, and it can be done in this room.</summary>
         public bool WantsWorksIn(string roomEntry)
         {
-            var tracked = GetTrackedActiveQuest();
-            var step = tracked != null ? NextStepOf(tracked) : null;
-            return TacSimQuestProgress.IsWorks(step) && step.Progress?.Stage != "working" && IsRoomOf(step, roomEntry);
+            var step = TrackedWorksStep;
+            return step != null && step.Progress?.Stage != "working" && IsRoomOf(step, roomEntry);
+        }
+
+        /// <summary>The next step of the tracked quest when it waits for an order at the works, or null.</summary>
+        internal MushQuestCheckpoint TrackedWorksStep
+        {
+            get
+            {
+                var tracked = GetTrackedActiveQuest();
+                var step = tracked != null ? NextStepOf(tracked) : null;
+                return TacSimQuestProgress.IsWorks(step) ? step : null;
+            }
         }
 
         /// <summary>A rig or the works is at work, and the card says how long that still takes.</summary>

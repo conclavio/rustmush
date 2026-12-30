@@ -49,7 +49,7 @@ namespace TacSim.UI
         private static TacSimReference.Recipe RecipeOf(MushQuestCheckpoint step) =>
             TacSimReference.RecipesOf("works").Find(recipe => recipe.Id == step.Objective.Recipe);
 
-        private static string Goods(long amount, string good) =>
+        internal static string Goods(long amount, string good) =>
             $"{TacSimFeedWords.Amount(amount, TacSimReference.HasGood(good) ? TacSimReference.Text("goods", good, "unit") : null)} of {good.Replace('_', ' ')}";
 
         /// <summary>

@@ -117,6 +117,7 @@ namespace TacSim.UI
             _bayHull = hull ?? string.Empty;
             if (_bayHullInput != null) _bayHullInput.text = _bayHull;
             _bayPicks.Clear();
+            BringUp(IndustryDesk.Bay);
             RefreshBay();
             RebuildIndustryOrderCards();
         }

@@ -81,6 +81,7 @@ namespace TacSim.UI
         {
             if (_posturePanel == null) return;
             _posturePanel.SetActive(open);
+            BringUp(IndustryDesk.Posture, open);
             FollowField(_bayFeed.IsShown, _feedsHere);
             RefreshIndustryCards();
             UpdateIndustryVerticalLayout();

@@ -1237,6 +1237,7 @@ namespace TacSim.UI
         public void SetMindAboardOpen(bool open)
         {
             IsMindAboardOpen = open;
+            BringUp(IndustryDesk.Mind, open);
             FollowMind(_bayFeed.IsShown, _feedsHere);
             RefreshIndustryCards();
         }
@@ -1252,6 +1253,7 @@ namespace TacSim.UI
         {
             if (_benchPanel == null) return;
             _benchPanel.SetActive(open);
+            BringUp(IndustryDesk.Bench, open);
             UpdateIndustryVerticalLayout();
         }
 
@@ -3638,6 +3640,7 @@ namespace TacSim.UI
 
             var orderRow = CreateRow(IndustryTabBody.transform, "OrderEscrowRow", -126f, -88f);
             _industryBatchQtyInput = CreateMiniInput(orderRow, "Qty", "1");
+            _industryBatchQtyInput.onValueChanged.AddListener(_ => RebuildIndustryCatalogCards());
             _industryOrgInput = CreateMiniInput(orderRow, "Org (opt)", string.Empty);
             _industryOrgInput.onEndEdit.AddListener(_ => RefreshIndustryCards());
             CreateButton(orderRow, "Refresh Works", new Color(0.16f, 0.36f, 0.48f), RefreshWorks);
@@ -3808,7 +3811,7 @@ namespace TacSim.UI
             if (_industryBatchQtyInput != null &&
                 int.TryParse(_industryBatchQtyInput.text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int q))
             {
-                return Math.Max(1, Math.Min(99, q));
+                return Math.Max(1, Math.Min(MostRuns, q));
             }
             return 1;
         }
@@ -3852,7 +3855,8 @@ namespace TacSim.UI
                 for (int i = 0; i < chains.Count; i++)
                 {
                     var ch = chains[i];
-                    Color bg = ch.CraftableBatches > 0
+                    string recipe = ch.PrimaryRecipeId;
+                    Color bg = IsAsked(recipe) ? AskedRow : ch.CraftableBatches > 0
                         ? new Color(0.08f, 0.28f, 0.22f, 0.94f)
                         : new Color(0.08f, 0.16f, 0.26f, 0.94f);
                     var row = CreateCardRow(_industryCatalogRoot, $"OreChain_{ch.OreSlug}", bg, 46f);
@@ -3875,8 +3879,7 @@ namespace TacSim.UI
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-100f, -2f));
 
                     int qCnt = Math.Max(1, ch.CraftableBatches);
-                    string recipe = ch.PrimaryRecipeId;
-                    var qBtn = CreateButton(row.transform, $"QUOTE {qCnt}x", new Color(0.18f, 0.34f, 0.48f), () => AskQuote(recipe, qCnt));
+                    var qBtn = CreateButton(row.transform, IsAsked(recipe) ? "SHOWN" : $"QUOTE {qCnt}x", new Color(0.18f, 0.34f, 0.48f), () => AskQuote(recipe, qCnt));
                     SetRect(qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 5f), new Vector2(-8f, -5f));
                     if (_firstCatalogQuoteBtn == null) _firstCatalogQuoteBtn = qBtn;
                 }
@@ -3889,16 +3892,16 @@ namespace TacSim.UI
                 {
                     var e = entries[i];
                     var row = CreateCardRow(_industryCatalogRoot, $"IndCat_{e.Id}",
-                        e.HeavyYardOnly ? new Color(0.18f, 0.14f, 0.24f, 0.94f) : new Color(0.08f, 0.16f, 0.24f, 0.94f), 44f);
+                        IsAsked(e.Id) ? AskedRow : e.HeavyYardOnly ? new Color(0.18f, 0.14f, 0.24f, 0.94f) : new Color(0.08f, 0.16f, 0.24f, 0.94f), 44f);
                     string heavyTag = e.HeavyYardOnly ? " [HEAVY]" : string.Empty;
-                    string txt = $"{e.Label}{heavyTag} ({e.WorkUnits} WU)\n{e.InputsSummary} -> {e.OutputSummary}";
+                    string txt = $"{e.Label}{heavyTag} ({WorkWords(e.WorkUnits)})\n{e.InputsSummary} -> {e.OutputSummary}";
                     summaryLines.Add(txt);
 
                     var lbl = CreateText(row.transform, GoodsByName(txt), 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-100f, -2f));
 
-                    int runs = e.IsYard ? 1 : batchQty;
-                    var qBtn = CreateButton(row.transform, runs > 1 ? $"QUOTE {runs}x" : "QUOTE", new Color(0.18f, 0.34f, 0.48f), () => AskQuote(e.Id, runs));
+                    int runs = e.IsYard ? 1 : RunsOf(e.Id, batchQty);
+                    var qBtn = CreateButton(row.transform, IsAsked(e.Id) ? "SHOWN" : runs > 1 ? $"QUOTE {runs}x" : "QUOTE", new Color(0.18f, 0.34f, 0.48f), () => AskQuote(e.Id, runs));
                     SetRect(qBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 5f), new Vector2(-8f, -5f));
                     if (_firstCatalogQuoteBtn == null) _firstCatalogQuoteBtn = qBtn;
                 }
@@ -4671,6 +4674,7 @@ namespace TacSim.UI
 
         private void RebuildIndustryOrderCards(bool onlyIfChanged = false)
         {
+            SettleBooking();
             ulong data = TacSimDrawnData.Digest(
                 BayDrawnFrom(), WorksDrawnFrom(), MindDrawnFrom(), YardDrawnFrom(), FieldDrawnFrom(),
                 _resolveTradeState != null ? _resolveTradeState() : null,
@@ -4933,17 +4937,9 @@ namespace TacSim.UI
             _bayActBtns.Clear();
             _bayPickBtns.Clear();
             _bayTexts.Clear();
-            DrawMindDesk();
-            DrawBayDesk();
             if (_selectedIndustryCategory == TacSimEconomyParsers.IndustryCatalogCategory.Drydock)
                 RebuildIndustryCatalogCards(tradeForIndustry);
-
-            DrawCoreDesk();
-            DrawWorksDesk();
-
-            DrawPosture();
-
-            if (IsBenchOpen) DrawProvingBench();
+            DrawIndustryDesks();
 
             // Wave OQ: Live Refining Profit Analyzer ("Smelt vs Sell Raw") & Corridor Hazard Trade Matrix cards
             if (_profitAdvisorOpen && tradeForIndustry != null)
