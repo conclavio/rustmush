@@ -60,6 +60,16 @@ in `Scripts/Runtime/UI`.
 | Shift+F8 | Content Studio, for staff | `TacSimContentStudioModal` |
 | PageUp, PageDown | scroll the chat, as the mouse wheel does | `TacSimCommsLog` |
 
+**The panel bar** (`TacSimPanelBar`) stands at the top right, also while a window is open. It has the state of the
+connection, a word for each window with the cap of its key, a Bug button and the menu. A key has its cap only where it
+does that on the screen where the player is, and `IsKeyLive` is the one place that says so. The picture tool and the
+tests press these buttons by their names in the scene, such as `Nav_Sheet` and `Menu_Quit`.
+
+**Esc** leaves the input line, then closes the window on top, then ends a walk or drops the target, and only then opens
+the menu (`TacSimEscMenu`). The menu pauses nothing. "Change character" and "Quit" take a second press, send `QUIT`, and
+wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the server
+then keeps the character in the world for some minutes, as after a lost connection.
+
 The trade terminal (`TacSimEconomyPanels`) opens from a desk in the station or from the palette. Its
 tabs are the exchange, price history, jobs, industry and the sailing plan.
 
@@ -71,7 +81,7 @@ first row, and so the one that Enter runs, when no entry holds your words.
 - in the arena, G, M, N and L;
 - while docking by hand, all eight letters in the table.
 
-A window that is already open still closes on its key, except G while docking.
+The panel bar and the menu show no cap for such a key there. A window that is already open still closes on its key, except G while docking.
 
 **At a counter E opens the desk and F talks to who stands behind it** (`TacSimDeskTalk`). When that person has a
 quest for the player, E talks to them, and their window has a button for the desk.

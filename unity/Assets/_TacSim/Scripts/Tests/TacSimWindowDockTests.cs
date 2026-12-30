@@ -247,7 +247,7 @@ namespace TacSim.Tests
         public void EscInTheLogDoesNotDropTheTarget() => With("main-log", (stage, _) =>
         {
             int world = 0;
-            stage.Hud.OnEscapePressedWithNoModal += () => world++;
+            stage.Hud.OnEscapePressedWithNoModal += () => ++world > 0;
             Assert.IsTrue(Enter(stage));
             TakesTheKeyFirst(stage, stage.Hud.ChatInputForTests);
             stage.Hud.HandleEscape();

@@ -140,46 +140,12 @@ namespace TacSim.Tests
             Assert.AreEqual(Vector2.zero, answer.rectTransform.anchoredPosition, "scrolled back to the top");
         });
 
-        [Test]
-        public void ABugCanBeReportedWhileTheScreenIsDimmed() => With("options-display", (stage, room) =>
-        {
-            var chip = stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "BugReportChip");
-            var place = (RectTransform)chip.transform;
-            foreach (var screen in new[] { Large, Small })
-            {
-                room.Arrange(screen, false);
-                stage.Hud.SyncBugReportChip();
-                Assert.IsTrue(chip.gameObject.activeInHierarchy);
-                Assert.AreEqual(place.parent.childCount - 1, place.GetSiblingIndex(), "nothing dims it");
-                Assert.AreEqual(Vector2.right, place.anchorMin, "in the corner at the bottom right");
-                Assert.AreEqual(Vector2.right, place.anchorMax);
-                var at = Rect.MinMaxRect(screen.x + place.offsetMin.x, place.offsetMin.y, screen.x + place.offsetMax.x, place.offsetMax.y);
-                var window = TacSimWindowRoom.Fit(new Rect(-372f, -346f, 744f, 692f), screen, 8f, 8f, out _);
-                Assert.IsFalse(at.Overlaps(window), $"on no window at {screen.x}");
-                Assert.IsFalse(at.Overlaps(room.Place(room.Named(TacSimWindowRoom.AnswerStrip), screen)), "beside the answer");
-            }
-
-            int asked = 0;
-            stage.Hud.OnBugReportRequested += () => asked++;
-            chip.onClick.Invoke();
-            Assert.AreEqual(1, asked);
-            stage.Hud.DisplayOptions.SetHudDensityPreset(TacSimHudDensityPreset.Cinematic, save: false);
-            stage.Hud.SyncBugReportChip();
-            Assert.IsFalse(chip.gameObject.activeSelf, "the clean view has no buttons");
-            stage.Hud.DisplayOptions.SetHudDensityPreset(TacSimHudDensityPreset.Standard, save: false);
-        });
-
         private static void LateUpdate(ScreenStage stage) =>
             typeof(TacSimHudController).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(stage.Hud, null);
 
         [Test]
-        public void EachFrameSetsTheSecondBugButton_AndTheHeightOfTheContacts()
+        public void EachFrameSetsTheHeightOfTheContacts()
         {
-            With("options-display", (stage, _) =>
-            {
-                LateUpdate(stage);
-                Assert.IsTrue(stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "BugReportChip").gameObject.activeSelf);
-            });
             With("cockpit-seat", (stage, room) =>
             {
                 Assert.Greater(stage.Hud.Overlays.ShownContactRows, 0);
@@ -188,16 +154,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(room.NoContacts);
             });
         }
-
-        [TestCase("sheet-pilot")]
-        [TestCase("chart-sky")]
-        [TestCase("quarry-ground")]
-        public void TheButtonAtTheTopIsEnoughBelowAWindow(string id) => With(id, (stage, room) =>
-        {
-            room.Arrange(Small, false);
-            stage.Hud.SyncBugReportChip();
-            Assert.IsFalse(stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "BugReportChip").gameObject.activeSelf);
-        });
 
         [Test]
         public void ContactsWithoutARowAreOnlyAHeader_AndTheGroundShowsThrough() => With("cockpit-seat", (stage, room) =>
@@ -262,8 +218,8 @@ namespace TacSim.Tests
                     room.Named("RoomQuestActionBanner").gameObject.SetActive(offer);
                     room.Arrange(screen, false);
                     var place = room.Place(way, screen);
-                    Assert.AreEqual(offer ? 110f : 70f, screen.y - place.yMax, 0.01f);
-                    foreach (string name in new[] { "RoomQuestActionBanner", "ActiveRpSceneBanner", "TargetUnitFrame", "PlayerUnitFrame", "TopRightClockPill", "TopStrip" })
+                    Assert.AreEqual(offer ? 154f : 114f, screen.y - place.yMax, 0.01f);
+                    foreach (string name in new[] { "RoomQuestActionBanner", "ActiveRpSceneBanner", "TargetUnitFrame", "PlayerUnitFrame", "StatusStrip", "TopStrip" })
                         if (Seen(room.Named(name))) Assert.IsFalse(place.Overlaps(room.Place(room.Named(name), screen)), $"{name} at {screen.x}");
                 }
             }
@@ -282,7 +238,7 @@ namespace TacSim.Tests
                 if (room.Named("CommsDrawer") is { } chat) chat.offsetMax = new Vector2(436f, room.ChatTop(screen.y));
                 string[] names = TacSimWindowRoom.MiddleNames.Concat(TacSimWindowRoom.RightCards).Concat(new[]
                 {
-                    "PlayerUnitFrame", "TargetUnitFrame", "TopRightClockPill", "RoomQuestActionBanner", "ActiveRpSceneBanner", "CommsDrawer",
+                    "PlayerUnitFrame", "TargetUnitFrame", "StatusStrip", "RoomQuestActionBanner", "ActiveRpSceneBanner", "CommsDrawer",
                     "ArenaCombatFeedPanel", "OwnPlatformCard", "ArenaTargetInspectCard", "ArenaArmorSchematic", "ArenaSquadOrderBar",
                 }).Distinct().Where(name => Seen(room.Named(name))).ToArray();
                 Assert.Greater(names.Length, 2);

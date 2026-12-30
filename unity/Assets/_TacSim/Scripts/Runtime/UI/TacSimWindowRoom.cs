@@ -26,8 +26,8 @@ namespace TacSim.UI
         /// <summary>How far down the lines in the middle at the top of a fight reach, and half a line more.</summary>
         private const float BelowMiddle = 226f;
         /// <summary>The same for two rows of banners, such as the scene under the quest offer.</summary>
-        private const float BelowScene = 164f;
-        /// <summary>The right end of the banners is this far from the edge of the screen, beside the clock.</summary>
+        private const float BelowScene = 208f;
+        /// <summary>The right end of the banners is this far from the edge of the screen, beside the map.</summary>
         private const float BesideClock = 244f;
         /// <summary>How high the chat reaches when the player has not made it higher.</summary>
         internal const float ChatHeight = 282f;
@@ -63,7 +63,7 @@ namespace TacSim.UI
         /// <summary>What steps back when a window would cover a piece of it.</summary>
         internal static readonly string[] PartNames =
         {
-            "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", KeyPrompt, "ArrivalWelcomeCard", "TopRightClockPill",
+            "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", KeyPrompt, "ArrivalWelcomeCard", "StatusStrip",
             "ActiveRpSceneBanner", "RoomQuestActionBanner", Wayfinder, "PinnedObjectiveTracker", Map, "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
         };
@@ -74,7 +74,7 @@ namespace TacSim.UI
         /// </summary>
         private static readonly string[] BehindCards =
         {
-            "TopRightClockPill", "ActiveRpSceneBanner", "RoomQuestActionBanner", "ArenaArmorSchematic", "ArenaTargetInspectCard",
+            "StatusStrip", "ActiveRpSceneBanner", "RoomQuestActionBanner", "ArenaArmorSchematic", "ArenaTargetInspectCard",
             "ArenaCombatFeedPanel", "ArenaCompassTape", "DockStatusLine", "DockDampButton", "DockAssistButton", "DockAbortButton", "DockBrakeButton",
         };
 
@@ -168,8 +168,8 @@ namespace TacSim.UI
             }
             bool isOpen = open.Count > 0;
             if (_shield.activeSelf != isOpen) _shield.SetActive(isOpen);
-            // The banners have a row each: the offer of a quest, the way that is shown, and the scene.
-            float top = Shown("RoomQuestActionBanner") ? -110f : -70f;
+            // The banners have a row each, under the figures of the ship: the offer of a quest, the way that is shown, and the scene.
+            float top = Shown("RoomQuestActionBanner") ? -154f : -114f;
             if (Named(Wayfinder) is { } way && Shown(Wayfinder))
             {
                 var (from, to) = Between(Made(way).width, BesideFrames, screen.x - BesideClock, screen.x);
@@ -303,7 +303,7 @@ namespace TacSim.UI
         internal void FitCard(RectTransform card)
         {
             var screen = _hud.rect.size;
-            if (card != null && screen.x >= 1f && screen.y >= 1f) Stand(card, screen, Edge, Edge);
+            if (card != null && screen.x >= 1f && screen.y >= 1f) Stand(card, screen, BelowTopStrip, Edge);
         }
 
         /// <summary>

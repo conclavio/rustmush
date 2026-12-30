@@ -42,7 +42,7 @@ namespace TacSim.UI
     /// </summary>
     public readonly struct TacSimLogLine
     {
-        // The colors of the boards (HANDOFF, section 4). They stand here alone, so that a palette can take their place.
+        // The same as in `TacSimPalette`, as the markup of a text wants them. A test holds them together.
         public const string TextHex = "#E6EDF5";
         public const string SecondaryHex = "#C3CEDB";
         public const string MutedHex = "#93A4B8";
@@ -50,7 +50,7 @@ namespace TacSim.UI
         public const string CyanHex = "#6CC7E6";
         public const string RedHex = "#F0776B";
         public const string AmberHex = "#F2B544";
-        public static readonly Color TextColor = new Color32(0xE6, 0xED, 0xF5, 0xFF);
+        public static readonly Color TextColor = TacSimPalette.Text;
 
         /// <summary>The tags of the arena and of the tactical grid (`tacsim::arena_bridge::NOTICE_CATEGORY`).</summary>
         private const string ArenaTag = "arena";

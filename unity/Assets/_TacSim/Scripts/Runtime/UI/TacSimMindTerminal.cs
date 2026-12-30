@@ -200,14 +200,11 @@ namespace TacSim.UI
         public MushWsClient BoundClient => _ws;
         public TacSimHudController BoundHud => _explicitHud;
         public Canvas TerminalCanvas => _canvas;
-        public RectTransform LauncherPillRect => _launcherPill != null ? _launcherPill.GetComponent<RectTransform>() : null;
-        public bool IsLauncherPillVisible => _launcherPill != null && _launcherPill.activeSelf;
 
         private MushWsClient _ws;
         private TacSimHudController _explicitHud;
         private Font _font;
         private Canvas _canvas;
-        private GameObject _launcherPill;
         private GameObject _windowRoot;
 
         private readonly List<Image> _tabBtnImages = new List<Image>();
@@ -405,7 +402,6 @@ namespace TacSim.UI
 
             if (_windowRoot != null) _windowRoot.SetActive(false);
             FollowBerth();
-            if (_launcherPill != null) _launcherPill.SetActive(false);
             if (_canvas != null) _canvas.sortingOrder = SortingOrderHiddenBehindLogin;
 
             if (_rhaiSourceInput != null)
@@ -1579,13 +1575,6 @@ namespace TacSim.UI
             TacSimScreenFit.Set(canvasGo.AddComponent<CanvasScaler>(), TacSimDisplayOptions.CurrentUiScale);
             canvasGo.AddComponent<GraphicRaycaster>();
 
-            // Docked inside right edge of TopStrip (`y = -58..-16`) so it NEVER overlaps DockingHud,
-            // SpaceFireControlCard, QuarryCard, or ArenaContactsPanel (`y <= -74`) (`U-H29`).
-            _launcherPill = CreatePanel(canvasGo.transform, "MindLauncherPill", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-220f, -58f), new Vector2(-22f, -16f), new Color(0.08f, 0.20f, 0.32f, 0.92f));
-            var launchBtn = CreateBtn(_launcherPill.transform, "[F10] MINDS & SEALING", new Color(0.14f, 0.36f, 0.52f), () => SetTerminalOpen(!IsTerminalOpen));
-            SetRect(launchBtn.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            _launcherPill.SetActive(false);
-
             // Centered modal window
             _windowRoot = CreatePanel(canvasGo.transform, "MindTerminalWindow", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-490f, -315f), new Vector2(490f, 315f), new Color(0.03f, 0.06f, 0.11f, 0.99f));
 
@@ -1642,22 +1631,20 @@ namespace TacSim.UI
                 FollowBerth();
         }
 
-        private bool IsHudCanvasModalBlockingLauncher()
+        private bool IsHudCanvasModalOpen()
         {
             var hud = ResolveActiveHud();
             return hud != null && hud.HasHudCanvasModalOpen;
         }
 
         /// <summary>
-        /// Keeps the Mind Terminal canvas and `[F10]` launcher pill behind login screens and
-        /// yields to open `TacSimCanvas` modals (`SolarMap`, `GroundChart`, `TradePanel`, etc.)
-        /// when the Mind Terminal window itself is closed so the pill never overlaps `CLOSE [ESC]`.
+        /// Keeps the Mind Terminal canvas behind login screens and yields to open `TacSimCanvas` modals
+        /// (`SolarMap`, `GroundChart`, `TradePanel`, etc.) when the Mind Terminal window itself is closed.
         /// </summary>
         public void SyncPresentationLayer()
         {
             bool loginBlocking = IsLoginOverlayBlocking();
-            bool hudModalBlocking = !IsTerminalOpen && IsHudCanvasModalBlockingLauncher();
-            bool online = _ws != null && _ws.State == MushWsConnectionState.Online && !loginBlocking;
+            bool hudModalBlocking = !IsTerminalOpen && IsHudCanvasModalOpen();
 
             if (_canvas != null)
             {
@@ -1670,10 +1657,6 @@ namespace TacSim.UI
 
             if (loginBlocking && IsTerminalOpen)
                 SetTerminalOpen(false);
-
-            bool showLauncher = online && !hudModalBlocking;
-            if (_launcherPill != null && _launcherPill.activeSelf != showLauncher)
-                _launcherPill.SetActive(showLauncher);
         }
 
         public bool TryHandleHotkeyToggle()

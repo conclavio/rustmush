@@ -13604,10 +13604,10 @@ namespace TacSim.Tests
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
 
-                Assert.AreEqual("[J] LOG", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsFalse(hud.IsRoomQuestBannerVisible);
 
-                // 1. Enter room with an available quest offer -> [J] ! and clickable gold room banner
+                // 1. Enter room with an available quest offer -> Journal ! and clickable gold room banner
                 hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
                         ""npc_id"": ""#11"",
                         ""npc_name"": ""Maren Halvorsen"",
@@ -13625,7 +13625,7 @@ namespace TacSim.Tests
                         ""accept_cmd"": ""+quest/accept #11 tok1""
                     }]
                 }")));
-                Assert.AreEqual("[J] !", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("!", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
                 StringAssert.Contains("[!] Maren Halvorsen", hud.RoomQuestBannerLabelForTests);
                 StringAssert.Contains("First Papers", hud.RoomQuestBannerLabelForTests);
@@ -13670,7 +13670,7 @@ namespace TacSim.Tests
                         ""accept_cmd"": ""+quest/accept #11 tok3""
                     }]
                 }")));
-                Assert.AreEqual("[J] ?", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("?", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
                 StringAssert.Contains("[?] Ilse Oduya-Brandt", hud.RoomQuestBannerLabelForTests);
                 StringAssert.Contains("TURN IN", hud.RoomQuestBannerLabelForTests);
@@ -13680,7 +13680,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("#18", hud.QuestJournal.DialogNpcId);
                 hud.QuestJournal.CloseQuestDialog();
 
-                // 3. Leave room while an active quest remains -> [J] Q(1) and room banner hides
+                // 3. Leave room while an active quest remains -> Journal 1 and room banner hides
                 hud.QuestJournal.ObserveRoom("#20");
                 Assert.AreEqual(0, hud.QuestJournal.RoomMarkers.Count, "the marks of one room never go with another");
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -13692,7 +13692,7 @@ namespace TacSim.Tests
                     }],
                     ""available"": []
                 }")));
-                Assert.AreEqual("[J] Q(1)", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("1", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsFalse(hud.IsRoomQuestBannerVisible);
             }
             finally
@@ -13801,7 +13801,7 @@ namespace TacSim.Tests
                     ""available"": [{ ""key"": """ + keys[0] + @""", ""title"": ""First Papers"", ""giver_id"": ""#11"", ""giver_name"": ""Maren Halvorsen"", ""accept_cmd"": ""+quest/accept #11 tok1"" }],
                     ""active"": [], ""completed"": []
                 }")));
-                Assert.AreEqual("[J] !", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("!", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
 
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -19589,7 +19589,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
                 StringAssert.Contains("[Step 1/8]", hud.RoomQuestBannerLabelForTests);
 
-                // 2. Between guided steps (Step 1 done, walking in Concourse with no room markers) -> Next Step 2/8 banner + [J] ! 2/8 button
+                // 2. Between guided steps (Step 1 done, walking in Concourse with no room markers) -> Next Step 2/8 banner + Journal !
                 hud.QuestJournal.ObserveRoom("#20");
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
@@ -19599,7 +19599,7 @@ namespace TacSim.Tests
                         ""title"": ""First Papers at the Registry""
                     }]
                 }")));
-                Assert.AreEqual("[J] ! 2/8", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("!", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
                 StringAssert.Contains("[!] NEXT STEP 2/8:", hud.RoomQuestBannerLabelForTests);
                 StringAssert.Contains("Registry & Co-op Desk", hud.RoomQuestBannerLabelForTests);
@@ -19608,7 +19608,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("completed", hud.QuestJournal.ActiveQuestSubTab);
                 hud.QuestJournal.SetOpen(false);
 
-                // 3. All 8 guided steps completed -> [J] ★ 8/8 top button, room banner stays unobstructed
+                // 3. All 8 guided steps completed -> Journal asks for nothing, room banner stays unobstructed
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""available"": [], ""active"": [],
@@ -19622,7 +19622,7 @@ namespace TacSim.Tests
                         { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"", ""title"": ""7"" }
                     ]
                 }")));
-                Assert.AreEqual("[J] ★ 8/8", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsFalse(hud.IsRoomQuestBannerVisible);
             }
             finally
@@ -20902,8 +20902,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string blockedRoom, out bool blockedTurnIn, out _));
                 Assert.AreEqual("room.c07_exchange", blockedRoom);
                 Assert.IsFalse(blockedTurnIn);
-                Assert.AreEqual("[J] ! 4/8", hud.QuestTopButtonLabelForTests);
-                Assert.Greater(hud.QuestTopButtonColorForTests.r, hud.QuestTopButtonColorForTests.g);
+                Assert.AreEqual("!", hud.PanelBar.BadgeOf("Nav_Journal"));
+                Assert.IsTrue(hud.PanelBar.JournalAsks);
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
                 StringAssert.Contains("[!] RECOVER RIG FIRST", hud.RoomQuestBannerLabelForTests);
                 StringAssert.Contains("+tv/1 recover go", hud.RoomQuestBannerLabelForTests);
@@ -20935,8 +20935,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string readyRoom, out bool readyTurnIn, out _));
                 Assert.AreEqual("room.c07_exchange", readyRoom);
                 Assert.IsTrue(readyTurnIn);
-                Assert.AreEqual("[J] ?", hud.QuestTopButtonLabelForTests);
-                Assert.Greater(hud.QuestTopButtonColorForTests.g, hud.QuestTopButtonColorForTests.r);
+                Assert.AreEqual("?", hud.PanelBar.BadgeOf("Nav_Journal"));
+                Assert.IsTrue(hud.PanelBar.JournalAsks);
                 StringAssert.Contains("TURN IN", hud.RoomQuestBannerLabelForTests);
                 StringAssert.Contains("Rosalind Qureshi-Mbeki", hud.RoomQuestBannerLabelForTests);
             }
@@ -24919,7 +24919,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("Fuel 50/80t · Stores 10d · Hold 20/100t", coord.Hud.TopBarShipAndClockSnapshot);
+                StringAssert.Contains("Hold 20/100 t Tank 50/80 t Stores 10 d", coord.Hud.PanelBar.ShipLine);
 
                 // 2. Unfunded bid card includes (unfunded) description cue
                 coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
@@ -26360,17 +26360,17 @@ namespace TacSim.Tests
                 hud.BugReportModal.HandleSubmitClicked();
                 Assert.IsFalse(hud.BugReportModal.IsOpen, "BugReportModal must auto-close once submission succeeds");
 
-                // 8. TopRightClockPill exists, HelmFlightDeckBar sits cleanly above ContextFocusStrip (no ACCEL BURN overlap)
+                // 8. StatusStrip exists, HelmFlightDeckBar sits cleanly above ContextFocusStrip (no ACCEL BURN overlap)
                 UnityEngine.RectTransform clockPillRt = null;
                 UnityEngine.RectTransform focusStripRt = null;
                 UnityEngine.RectTransform helmBarRt = null;
                 foreach (var tr in rootGo.GetComponentsInChildren<UnityEngine.RectTransform>(true))
                 {
-                    if (tr.name == "TopRightClockPill") clockPillRt = tr;
+                    if (tr.name == "StatusStrip") clockPillRt = tr;
                     else if (tr.name == "ContextFocusStrip") focusStripRt = tr;
                     else if (tr.name == "HelmFlightDeckBar") helmBarRt = tr;
                 }
-                Assert.IsNotNull(clockPillRt, "TopRightClockPill must be present in top-right HUD");
+                Assert.IsNotNull(clockPillRt, "StatusStrip must be present in top-right HUD");
                 Assert.IsNotNull(focusStripRt);
                 Assert.IsNotNull(helmBarRt);
                 Assert.GreaterOrEqual(helmBarRt.offsetMin.y, focusStripRt.offsetMax.y + 2f,

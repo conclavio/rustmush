@@ -83,7 +83,10 @@ namespace TacSim.UI
         public event Action OnSpaceQuickFireRequested;
         public event Action<string> OnSpaceCombatHotkeyRequested;
         public event Action OnCloseReplayRequested;
-        public event Action OnEscapePressedWithNoModal;
+        /// <summary>Esc with no window open. True when it ended something, such as a walk; else it opens the menu.</summary>
+        public event Func<bool> OnEscapePressedWithNoModal;
+        /// <summary>The player has pressed twice to leave: to the list of characters (true), or out of the game.</summary>
+        public event Action<bool> OnLeaveRequested;
         public event Action OnBugReportRequested;
         public event Action OnClientUpdateInstallRequested;
         public event Action<ulong?> OnNarrativeBacklogRequested;
@@ -126,6 +129,12 @@ namespace TacSim.UI
         public string ActiveHullRef => _activeHullRef;
         public string ActivePortHint => _activePortHint;
         public MushWsClient BoundWsClient => _boundWs;
+        /// <summary>The panel bar at the top right, with the menu under it.</summary>
+        public TacSimPanelBar PanelBar { get; private set; }
+        internal void AskForBugReport() => OnBugReportRequested?.Invoke();
+        internal void AskToLeave(bool toCharacters) => OnLeaveRequested?.Invoke(toCharacters);
+        internal void OpenMinds() => ResolveActiveMindTerminal()?.SetTerminalOpen(true);
+        internal bool IsShipOnHerWay => _boundTradeState != null && (_boundTradeState.IsVoyageUnderWay || _boundTradeState.BerthState == "free_flight");
         public bool IsLoginOverlayVisible => _loginPanel != null && _loginPanel.activeSelf;
 
         private TacSimMindTerminal ResolveActiveMindTerminal()
@@ -140,8 +149,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// True when any modal hosted inside `TacSimCanvas` (sortingOrder 20) is open.
-        /// Used by `TacSimMindTerminal` so its top-right `[F10]` launcher pill never floats over
-        /// another modal's `CLOSE [ESC]` button.
+        /// `TacSimMindTerminal` puts its closed canvas below them then.
         /// </summary>
         public bool HasHudCanvasModalOpen =>
             (_modalPanel != null && _modalPanel.activeSelf) ||
@@ -394,17 +402,10 @@ namespace TacSim.UI
         // Top bar & HUD density chrome
         private GameObject _hudRoot;
         private GameObject _topStripPanel;
-        private GameObject _topRightClockPill;
         private GameObject _cinematicRestoreChip;
-        private GameObject _bugReportChip;
         private bool _isCinematicHudActive;
         private Text _locationText;
-        private Text _netBadgeText;
         private Text _shipAndClockText;
-        private Text _socialTopBtnLabel;
-        private Image _socialTopBtnImage;
-        private Text _logTopBtnLabel;
-        private Image _logTopBtnImage;
         private Button _roomQuestBannerBtn;
         private Text _roomQuestBannerLabel;
         private Image _roomQuestBannerBg;
@@ -1389,6 +1390,7 @@ namespace TacSim.UI
             UnitFrames?.ResetSessionState();
             Minimap?.ResetSessionState();
             ResolveActiveMindTerminal()?.ResetSessionState();
+            PanelBar?.Menu.SetOpen(false);
         }
 
         public void BuildHud()
@@ -1527,7 +1529,7 @@ namespace TacSim.UI
 
             SocialModal = gameObject.GetComponent<TacSimSocialAndMailModal>() ?? gameObject.AddComponent<TacSimSocialAndMailModal>();
             SocialModal.BuildModal(_hudRoot.transform, _uiFont);
-            SocialModal.OnUnreadMailCountChanged += UpdateSocialMailBadge;
+            SocialModal.OnUnreadMailCountChanged += PanelBar.ShowUnread;
 
             KeybindHelp = gameObject.GetComponent<TacSimKeybindHelp>() ?? gameObject.AddComponent<TacSimKeybindHelp>();
             KeybindHelp.BuildModal(_hudRoot.transform, _uiFont);
@@ -1555,13 +1557,6 @@ namespace TacSim.UI
             _cinematicRestoreChip = restoreBtn.gameObject;
             _cinematicRestoreChip.SetActive(false);
 
-            var bugChip = CreateButton(canvasGo.transform, "[F12] BUG", new Color(0.56f, 0.22f, 0.20f), () => OnBugReportRequested?.Invoke());
-            bugChip.name = "BugReportChip";
-            SetRect(bugChip.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-108f, 8f), new Vector2(-16f, 40f));
-            ConfigureTopStripButtonLabel(bugChip);
-            _bugReportChip = bugChip.gameObject;
-            _bugReportChip.SetActive(false);
-
             var answer = CreatePanel(_hudRoot.transform, TacSimWindowRoom.AnswerStrip, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 6f), new Vector2(-116f, TacSimWindowRoom.AnswerTop), new Color(0.03f, 0.06f, 0.10f, 0.98f));
             _answerText = CreateText(answer.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
             TacSimEconomyPanels.MakeScrolling(answer, _answerText);
@@ -1571,19 +1566,6 @@ namespace TacSim.UI
 
             IsInitialized = true;
             ShowLoginOverlay(true, "Sign in to mushd (e.g. https://dev1.conclav.io) to enter the 2350 Corridor.");
-        }
-
-        /// <summary>
-        /// The options dim the whole screen, and take each press on the strip at the top. The button for a bug report has a second
-        /// place then, below the window.
-        /// </summary>
-        internal void SyncBugReportChip()
-        {
-            bool shown = DisplayOptions.IsOpen && !BugReportModal.IsOpen && !_isCinematicHudActive && !IsLoginOverlayVisible;
-            if (_bugReportChip.activeSelf != shown) _bugReportChip.SetActive(shown);
-            // The options put themselves above all others when they open.
-            var chip = _bugReportChip.transform;
-            if (shown && chip.GetSiblingIndex() != chip.parent.childCount - 1) chip.SetAsLastSibling();
         }
 
         public bool IsCinematicHudActive => _isCinematicHudActive;
@@ -1609,7 +1591,7 @@ namespace TacSim.UI
             _isCinematicHudActive = preset == TacSimHudDensityPreset.Cinematic;
             bool showChrome = !_isCinematicHudActive;
             if (_topStripPanel != null) _topStripPanel.SetActive(showChrome);
-            if (_topRightClockPill != null) _topRightClockPill.SetActive(showChrome);
+            PanelBar?.SetHidden(_isCinematicHudActive);
             if (_commsPanelRect != null) _commsPanelRect.gameObject.SetActive(showChrome);
             if (_quickActionsStripPanel != null && _isCinematicHudActive)
                 _quickActionsStripPanel.SetActive(false);
@@ -1654,73 +1636,40 @@ namespace TacSim.UI
             FloatingCallouts.BuildLayer(_hudRoot.transform, _uiFont);
 
             // 1. Top Telemetry Strip
-            var topBar = CreatePanel(_hudRoot.transform, "TopStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -64f), new Vector2(-16f, -10f), new Color(0.04f, 0.07f, 0.11f, 0.86f));
+            // The name of the place and the clock at the left. The panel bar at the right says how much room there is.
+            var topBar = CreatePanel(_hudRoot.transform, "TopStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -TacSimFrameLayout.TopMargin - TacSimFrameLayout.BarHeight), new Vector2(-940f, -TacSimFrameLayout.TopMargin), new Color(0.04f, 0.07f, 0.11f, 0.86f));
             _topStripPanel = topBar;
             _locationText = CreateText(topBar.transform, "CERES FREEPORT — PORT WATCH ARRIVALS [PUBLIC DECK]", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.82f, 0.94f, 1f));
             _locationText.resizeTextForBestFit = true;
             _locationText.resizeTextMinSize = 11;
             _locationText.resizeTextMaxSize = 18;
-            SetRect(_locationText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 0f), new Vector2(-852f, 0f));
-
-            // 1a. Dedicated dark-backed Top-Right Clock & Network Status Card (docked cleanly above TacticalMinimap at x = -232..-16)
-            // Keeps IC clock, ship state, and [ONLINE] badge high-contrast and completely clear of TopStrip buttons at every UI scale!
-            _topRightClockPill = CreatePanel(_hudRoot.transform, "TopRightClockPill", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-232f, -108f), new Vector2(-16f, -68f), new Color(0.03f, 0.06f, 0.11f, 0.95f));
-            _netBadgeText = CreateText(_topRightClockPill.transform, "[DISCONNECTED]", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.72f, 0.82f));
-            _netBadgeText.resizeTextForBestFit = true;
-            _netBadgeText.resizeTextMinSize = 8;
-            _netBadgeText.resizeTextMaxSize = 10;
-            SetRect(_netBadgeText.rectTransform, new Vector2(0f, 0.56f), new Vector2(1f, 1f), new Vector2(8f, 0f), new Vector2(-8f, -2f));
-
-            _shipAndClockText = CreateText(_topRightClockPill.transform, "IC 08:00 UTC | HULL: UNCHARTERED", 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.90f, 1f));
+            SetRect(_locationText.rectTransform, new Vector2(0f, 0.42f), new Vector2(1f, 1f), new Vector2(14f, 0f), new Vector2(-10f, -2f));
+            _shipAndClockText = CreateText(topBar.transform, "IC 08:00 UTC | HULL: UNCHARTERED", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.90f, 1f));
             _shipAndClockText.resizeTextForBestFit = true;
             _shipAndClockText.resizeTextMinSize = 8;
             _shipAndClockText.resizeTextMaxSize = 11;
-            _shipAndClockText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_shipAndClockText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.60f), new Vector2(8f, 2f), new Vector2(-8f, 0f));
+            SetRect(_shipAndClockText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.44f), new Vector2(14f, 2f), new Vector2(-10f, 0f));
 
             _topUpdateBtn = CreateButton(topBar.transform, "UPDATE!", new Color(0.14f, 0.56f, 0.36f), () => OnClientUpdateInstallRequested?.Invoke());
             _topUpdateBtn.name = "TopUpdateAvailableButton";
-            SetRect(_topUpdateBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-924f, 6f), new Vector2(-852f, -6f));
+            SetRect(_topUpdateBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-78f, 5f), new Vector2(-6f, -5f));
             ConfigureTopStripButtonLabel(_topUpdateBtn);
             _topUpdateBtnLabel = _topUpdateBtn.GetComponentInChildren<Text>();
             _topUpdateBtn.gameObject.SetActive(false);
 
-            var cargoTopBtn = CreateButton(topBar.transform, "[I] CARGO", new Color(0.16f, 0.44f, 0.42f), () => InventoryModal?.ToggleOpen());
-            cargoTopBtn.name = "TopCargoButton";
-            SetRect(cargoTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-848f, 6f), new Vector2(-782f, -6f));
-            ConfigureTopStripButtonLabel(cargoTopBtn);
-
-            _hudUpdateProgressBanner = CreatePanel(_hudRoot.transform, "HudUpdateProgressBanner", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-240f, -104f), new Vector2(240f, -70f), new Color(0.06f, 0.24f, 0.18f, 0.96f));
+            // Between the frame of the target and the line with the figures of the ship.
+            _hudUpdateProgressBanner = CreatePanel(_hudRoot.transform, "HudUpdateProgressBanner", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(572f, -106f), new Vector2(972f, -74f), new Color(0.06f, 0.24f, 0.18f, 0.96f));
             _hudUpdateProgressText = CreateText(_hudUpdateProgressBanner.transform, string.Empty, 13, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.75f, 1f, 0.86f));
             SetRect(_hudUpdateProgressText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
             _hudUpdateProgressBanner.SetActive(false);
 
-            var bugTopBtn = CreateButton(topBar.transform, "[F12] BUG", new Color(0.56f, 0.22f, 0.20f), () => OnBugReportRequested?.Invoke());
-            bugTopBtn.name = "TopBugReportButton";
-            SetRect(bugTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-776f, 6f), new Vector2(-700f, -6f));
-            ConfigureTopStripButtonLabel(bugTopBtn);
-
-            var keysTopBtn = CreateButton(topBar.transform, "[?]", new Color(0.14f, 0.30f, 0.42f), () => KeybindHelp?.ToggleOpen());
-            SetRect(keysTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-694f, 6f), new Vector2(-654f, -6f));
-            ConfigureTopStripButtonLabel(keysTopBtn);
-
-            var socTopBtn = CreateButton(topBar.transform, "[O] SOC", new Color(0.14f, 0.38f, 0.40f), () => SocialModal?.ToggleOpen());
-            SetRect(socTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-648f, 6f), new Vector2(-584f, -6f));
-            _socialTopBtnLabel = socTopBtn.GetComponentInChildren<Text>();
-            _socialTopBtnImage = socTopBtn.GetComponent<Image>();
-            ConfigureTopStripButtonLabel(socTopBtn);
-
-            var logTopBtn = CreateButton(topBar.transform, "[J] LOG", new Color(0.32f, 0.28f, 0.14f), () => QuestJournal?.ToggleOpen());
-            SetRect(logTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-578f, 6f), new Vector2(-512f, -6f));
-            _logTopBtnLabel = logTopBtn.GetComponentInChildren<Text>();
-            _logTopBtnImage = logTopBtn.GetComponent<Image>();
-            ConfigureTopStripButtonLabel(logTopBtn);
+            PanelBar = new TacSimPanelBar(_hudRoot.transform, _uiFont, this, topBar.GetComponent<RectTransform>());
 
             // 1b. Center-Top Contextual Room Quest Action Banner (click to open NPC Quest Dialog directly)
-            // Docked strictly between TargetUnitFrame (`x = 16..562`) and TacticalMinimap (`x = -232..-16`) so zero overlap at any UI scale.
+            // Docked strictly between TargetUnitFrame (`x = 16..562`) and TacticalMinimap (`x = -232..-16`), under the line with the ship's figures.
             _roomQuestBannerBtn = CreateButton(_hudRoot.transform, "[!] QUEST AVAILABLE", new Color(0.56f, 0.39f, 0.10f, 0.94f), HandleRoomQuestBannerClicked);
             _roomQuestBannerBtn.name = "RoomQuestActionBanner";
-            SetRect(_roomQuestBannerBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(572f, -106f), new Vector2(-244f, -70f));
+            SetRect(_roomQuestBannerBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(572f, -150f), new Vector2(-244f, -114f));
             _roomQuestBannerLabel = _roomQuestBannerBtn.GetComponentInChildren<Text>();
             if (_roomQuestBannerLabel != null)
             {
@@ -1733,22 +1682,6 @@ namespace TacSim.UI
             }
             _roomQuestBannerBg = _roomQuestBannerBtn.GetComponent<Image>();
             _roomQuestBannerBtn.gameObject.SetActive(false);
-
-            var navTopBtn = CreateButton(topBar.transform, "[N] NAV", new Color(0.14f, 0.38f, 0.44f), () => OpsDirectory?.ToggleOpen());
-            SetRect(navTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-506f, 6f), new Vector2(-444f, -6f));
-            ConfigureTopStripButtonLabel(navTopBtn);
-
-            var sheetTopBtn = CreateButton(topBar.transform, "[C] SHEET", new Color(0.16f, 0.36f, 0.44f), () => CharacterSheet?.ToggleOpen());
-            SetRect(sheetTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-438f, 6f), new Vector2(-362f, -6f));
-            ConfigureTopStripButtonLabel(sheetTopBtn);
-
-            var chartTopBtn = CreateButton(topBar.transform, "[M] MAP", new Color(0.16f, 0.34f, 0.48f), () => SolarMap?.SetOpen(!(SolarMap != null && SolarMap.IsOpen)));
-            SetRect(chartTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-356f, 6f), new Vector2(-290f, -6f));
-            ConfigureTopStripButtonLabel(chartTopBtn);
-
-            var optionsTopBtn = CreateButton(topBar.transform, "OPTIONS", new Color(0.14f, 0.26f, 0.38f), () => DisplayOptions?.SetOpen(true));
-            SetRect(optionsTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-284f, 6f), new Vector2(-210f, -6f));
-            ConfigureTopStripButtonLabel(optionsTopBtn);
 
             // 2. Center-Bottom [E] Contextual Interaction Banner (strictly clear of CommsDrawer `x=14..436` and Right Quest Tracker `x=-232..-16`)
             _interactBanner = CreatePanel(_hudRoot.transform, "InteractBanner", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 100f), new Vector2(-244f, 168f), new Color(0.05f, 0.12f, 0.18f, 0.94f));
@@ -3564,7 +3497,8 @@ namespace TacSim.UI
                 _topUpdateBtn.gameObject.SetActive(true);
                 if (_topUpdateBtnLabel != null) _topUpdateBtnLabel.text = "UPDATE!";
                 if (_locationText != null)
-                    SetRect(_locationText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 0f), new Vector2(-834f, 0f));
+                    foreach (var line in new[] { _locationText, _shipAndClockText })
+                        line.rectTransform.offsetMax = new Vector2(-86f, line.rectTransform.offsetMax.y);
             }
         }
 
@@ -3885,8 +3819,8 @@ namespace TacSim.UI
                 Room.NoContacts = Overlays.ShownContactRows == 0;
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 Room.FitCard(DisplayOptions?.Card);
-                SyncBugReportChip();
                 SyncSailingUndockLabel();
+                PanelBar.Refresh();
                 NoteWhoHasTheKeys();
             }
             if (_pendingChatCaretToEndFrames > 0)
@@ -3912,7 +3846,7 @@ namespace TacSim.UI
             _windowFieldHadKeys = !_logHadKeys && IsTextInputFocused;
         }
 
-        /// <summary>Esc leaves the log first, then it closes a window, and then it is for the world.</summary>
+        /// <summary>Esc leaves the log first, then it closes a window, then it is for the world, and at last it opens the menu.</summary>
         internal void HandleEscape()
         {
             if (LogHasKeys || _logHadKeys)
@@ -3922,9 +3856,9 @@ namespace TacSim.UI
                 _commsSearchInput?.DeactivateInputField();
                 EventSystem.current?.SetSelectedGameObject(null);
             }
-            else if (!TryCloseTopmostModal())
+            else if (!TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
             {
-                OnEscapePressedWithNoModal?.Invoke();
+                PanelBar?.Menu.SetOpen(true);
             }
         }
 
@@ -3996,16 +3930,6 @@ namespace TacSim.UI
             return false;
         }
 
-        private void UpdateSocialMailBadge(int unread)
-        {
-            if (_socialTopBtnLabel != null)
-                _socialTopBtnLabel.text = unread > 0 ? $"MAIL({unread})" : "[O] SOC";
-            if (_socialTopBtnImage != null)
-                _socialTopBtnImage.color = unread > 0 ? new Color(0.72f, 0.46f, 0.14f, 1f) : Color.white;
-        }
-
-        public string QuestTopButtonLabelForTests => _logTopBtnLabel != null ? _logTopBtnLabel.text : string.Empty;
-        public Color QuestTopButtonColorForTests => _logTopBtnImage != null ? _logTopBtnImage.color : Color.clear;
         public bool IsRoomQuestBannerVisible => _roomQuestBannerBtn != null && _roomQuestBannerBtn.gameObject.activeSelf;
         public string RoomQuestBannerLabelForTests => _roomQuestBannerLabel != null ? _roomQuestBannerLabel.text : string.Empty;
         public string RoomQuestBannerPrefillForTests => _chatInput != null ? _chatInput.text : string.Empty;
@@ -4056,10 +3980,7 @@ namespace TacSim.UI
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = npcId;
                 _roomQuestBannerKey = questKey;
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = "[J] ?";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = new Color(0.16f, 0.56f, 0.36f, 1f);
+                PanelBar.ShowQuests("?", asks: true);
 
                 if (_roomQuestBannerBtn != null)
                 {
@@ -4083,10 +4004,7 @@ namespace TacSim.UI
                 _roomQuestBannerKey = recoverQuest?.Key ?? string.Empty;
                 int stepNo = TacSimQuestJournal.GuidedStepNumber(_roomQuestBannerKey);
                 string stepSuffix = TacSimQuestJournal.StepSuffix(stepNo);
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = stepNo > 0 ? $"[J] ! {TacSimQuestJournal.StepOf(stepNo)}" : "[J] !";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = new Color(0.76f, 0.28f, 0.22f, 1f);
+                PanelBar.ShowQuests("!", asks: true);
                 if (_roomQuestBannerBtn != null)
                 {
                     if (_roomQuestBannerLabel != null)
@@ -4101,10 +4019,7 @@ namespace TacSim.UI
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = npcId;
                 _roomQuestBannerKey = questKey;
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = "[J] !";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = new Color(0.76f, 0.52f, 0.12f, 1f);
+                PanelBar.ShowQuests("!", asks: true);
 
                 if (_roomQuestBannerBtn != null)
                 {
@@ -4126,10 +4041,7 @@ namespace TacSim.UI
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
                 _roomQuestBannerKey = string.Empty;
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = $"[J] ! {TacSimQuestJournal.StepOf(nextOffer.Step)}";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = new Color(0.66f, 0.46f, 0.12f, 1f);
+                PanelBar.ShowQuests("!", asks: true);
                 if (_roomQuestBannerBtn != null)
                 {
                     if (_roomQuestBannerLabel != null)
@@ -4146,10 +4058,7 @@ namespace TacSim.UI
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
                 _roomQuestBannerKey = string.Empty;
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = $"[J] ★ {TacSimQuestJournal.StepOf(TacSimQuestJournal.TourSteps)}";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = new Color(0.14f, 0.52f, 0.32f, 1f);
+                PanelBar.ShowQuests(string.Empty, asks: false);
                 if (_roomQuestBannerBtn != null)
                     _roomQuestBannerBtn.gameObject.SetActive(false);
             }
@@ -4158,12 +4067,7 @@ namespace TacSim.UI
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
                 _roomQuestBannerKey = string.Empty;
-                if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = activeCount > 0 ? $"[J] Q({activeCount})" : "[J] LOG";
-                if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = activeCount > 0
-                        ? new Color(0.46f, 0.36f, 0.14f, 1f)
-                        : new Color(0.32f, 0.28f, 0.14f, 1f);
+                PanelBar.ShowQuests(activeCount > 0 ? activeCount.ToString() : string.Empty, asks: activeCount > 0);
                 if (_roomQuestBannerBtn != null)
                     _roomQuestBannerBtn.gameObject.SetActive(false);
             }
@@ -4230,6 +4134,11 @@ namespace TacSim.UI
         /// </summary>
         public bool TryCloseTopmostModal()
         {
+            if (PanelBar != null && PanelBar.Menu.IsOpen)
+            {
+                PanelBar.Menu.SetOpen(false);
+                return true;
+            }
             var studio = ResolveActiveContentStudio();
             if (studio != null && studio.IsStudioOpen)
             {
@@ -5096,30 +5005,7 @@ namespace TacSim.UI
 
         public void SetConnectionBadge(MushWsConnectionState state)
         {
-            if (_netBadgeText == null) return;
-            switch (state)
-            {
-                case MushWsConnectionState.Online:
-                    _netBadgeText.text = "[ONLINE]";
-                    _netBadgeText.color = new Color(0.36f, 0.96f, 0.68f);
-                    break;
-                case MushWsConnectionState.Connecting:
-                    _netBadgeText.text = "[CONNECTING…]";
-                    _netBadgeText.color = new Color(0.55f, 0.85f, 1.0f);
-                    break;
-                case MushWsConnectionState.Reconnecting:
-                    _netBadgeText.text = "[RECONNECTING…]";
-                    _netBadgeText.color = new Color(1.0f, 0.78f, 0.35f);
-                    break;
-                case MushWsConnectionState.SessionEnded:
-                    _netBadgeText.text = "[SESSION ENDED]";
-                    _netBadgeText.color = new Color(1.0f, 0.45f, 0.42f);
-                    break;
-                default:
-                    _netBadgeText.text = "[DISCONNECTED]";
-                    _netBadgeText.color = new Color(0.62f, 0.72f, 0.82f);
-                    break;
-            }
+            PanelBar?.ShowConnection(state);
         }
 
         private string _lastTopBarClockAndHullLabel = string.Empty;
@@ -5140,10 +5026,7 @@ namespace TacSim.UI
             // The feed can name the ship after the room was drawn.
             if (trade != null && trade.ShipHullName.Length > 0 && !_lastTopBarClockAndHullLabel.Contains(trade.ShipHullName))
                 suffix = $" | {trade.ShipHullName}{suffix}";
-            if (trade != null && !string.IsNullOrEmpty(trade.ShipHullId) && !trade.IsAwayOrCleared)
-            {
-                suffix += $" | Fuel {trade.TankTonnes}/{trade.TankLimitTonnes}t · Stores {trade.StoresCrewDays}d · Hold {trade.HoldMassTonnes}/{trade.HoldMassLimitTonnes}t";
-            }
+            PanelBar.ShowShip(trade);
             _shipAndClockText.text = (_lastTopBarClockAndHullLabel + suffix).TrimStart(' ', '|');
         }
 

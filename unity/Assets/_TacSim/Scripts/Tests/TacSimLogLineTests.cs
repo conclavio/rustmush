@@ -44,6 +44,18 @@ namespace TacSim.Tests
             Assert.AreEqual(tab, TacSimLogLine.OfServer(tag, Misleading, Misleading).Tab);
 
         [Test]
+        public void TheMarkupHasTheColorsOfThePalette()
+        {
+            foreach (var (hex, role) in new[]
+            {
+                (TacSimLogLine.TextHex, TacSimPalette.Text), (TacSimLogLine.SecondaryHex, TacSimPalette.TextSecondary),
+                (TacSimLogLine.MutedHex, TacSimPalette.TextMuted), (TacSimLogLine.BodyHex, TacSimPalette.LogBody),
+                (TacSimLogLine.CyanHex, TacSimPalette.Cyan), (TacSimLogLine.RedHex, TacSimPalette.Red), (TacSimLogLine.AmberHex, TacSimPalette.Amber),
+            })
+                Assert.AreEqual(hex, "#" + string.Concat(new[] { role.r, role.g, role.b }.Select(part => Mathf.RoundToInt(part * 255f).ToString("X2"))));
+        }
+
+        [Test]
         public void TheClientsOwnLinesGoByTheirEvent()
         {
             Assert.AreEqual(ChatLogTab.System, TacSimLogLine.Note("Connection", Misleading).Tab);

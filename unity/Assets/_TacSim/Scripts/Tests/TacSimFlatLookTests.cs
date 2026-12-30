@@ -104,7 +104,7 @@ namespace TacSim.Tests
 
         private static IEnumerable<TestCaseData> Buttons()
         {
-            TestCaseData Is(string what, Color old, TacSimSkin skin) => new TestCaseData(old, skin).SetArgDisplayNames(what);
+            TestCaseData Is(string what, Color old, TacSimSkin skin) => new TestCaseData(old, skin).SetName("AnOldButtonColorHasItsRole: " + what);
             yield return Is("a plain button", new Color(0.18f, 0.36f, 0.50f), TacSimSkin.Button);
             yield return Is("teal, as Cargo", new Color(0.16f, 0.44f, 0.42f), TacSimSkin.Button);
             yield return Is("gray", new Color(0.24f, 0.28f, 0.34f), TacSimSkin.Button);

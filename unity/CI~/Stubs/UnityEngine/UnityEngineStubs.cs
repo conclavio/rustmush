@@ -435,8 +435,8 @@ namespace UnityEngine
 
     public static class Screen
     {
-        public static int width { get; set; } = 1920;
-        public static int height { get; set; } = 1080;
+        public static int width { get; private set; } = 1920;
+        public static int height { get; private set; } = 1080;
         public static float dpi { get; set; } = 96f;
         public static FullScreenMode fullScreenMode { get; set; } = FullScreenMode.Windowed;
         public static Resolution[] resolutions { get; set; } = new[]
@@ -461,7 +461,7 @@ namespace UnityEngine
         public static float unscaledDeltaTime { get; set; } = 0.016f;
         public static float fixedDeltaTime { get; set; } = 0.02f;
         public static float captureDeltaTime { get; set; }
-        public static int frameCount { get; set; } = 1;
+        public static int frameCount { get; private set; } = 1;
     }
 
     public static class Application
@@ -1371,6 +1371,13 @@ namespace UnityEngine
         public float scaleFactor { get; set; } = 1f;
         public bool vertexColorAlwaysGammaSpace { get; set; }
         public int sortingOrder { get; set; }
+        private bool _overrideSorting;
+        /// <summary>Whether a canvas in another one has an order of its own. The engine does not take it while the object is off.</summary>
+        public bool overrideSorting
+        {
+            get => _overrideSorting;
+            set { if (gameObject.activeInHierarchy) _overrideSorting = value; }
+        }
         public Camera worldCamera { get; set; }
         public static void ForceUpdateCanvases() { }
     }

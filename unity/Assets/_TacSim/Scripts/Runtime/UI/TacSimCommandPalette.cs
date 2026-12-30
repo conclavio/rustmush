@@ -1415,6 +1415,8 @@ namespace TacSim.UI
             _allEntries.Add(new PaletteEntry("UI", "Open Mission, Passage, Survey & Claims Journal [J]", "Active quests, passages, surveys, claims & HUD objective pin", () => OnUiActionRequested?.Invoke("ui:journal")));
             _allEntries.Add(new PaletteEntry("UI", "Open RP Scene Tracker & Signal Contacts Intel [L]", "Active timestop scene turn order, recap & light-delay signal contacts", () => OnUiActionRequested?.Invoke("ui:scene_intel")));
             _allEntries.Add(new PaletteEntry("UI", "Open Controls, Keybinds & Macros [?]", "Keybind reference & F5-F8 custom macros", () => OnUiActionRequested?.Invoke("ui:keybinds")));
+            _allEntries.Add(new PaletteEntry("UI", "Open Menu [Esc]", "Options, report a bug, change character or quit the game", () => OnUiActionRequested?.Invoke("ui:menu"), "exit leave logout log off sign out"));
+            _allEntries.Add(new PaletteEntry("UI", "Open Minds & Sealing [F10]", "Mind market, holdings, ship seal, workshop & live trace", () => OnUiActionRequested?.Invoke("ui:minds"), "mind market rhai doctrine"));
             _allEntries.Add(new PaletteEntry("UI", "Open Port Commodity Exchange", "Live market book, cargo gauges & trade", () => OnCommandRequested?.Invoke(TacSimShops.OpenWholePort)));
             _allEntries.Add(new PaletteEntry("UI", "Open Sailing Plan Builder", "Plot corridor fuel burn & departure orders", () => OnCommandRequested?.Invoke("ui:open_sailing")));
             _allEntries.Add(new PaletteEntry("UI", "Open Display, Audio & Camera Options", "Window size, UI scale, audio mixer, camera FOV & HUD density", () => OnUiActionRequested?.Invoke("ui:options")));
