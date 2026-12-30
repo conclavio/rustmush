@@ -214,7 +214,7 @@ namespace TacSim.UI
                 Vector2.one,
                 Vector2.zero,
                 Vector2.zero,
-                new Color(0.01f, 0.02f, 0.05f, 0.86f));
+                Color.clear); // It dims nothing: the log beside the chart is read and written in while it is open.
 
             var card = CreatePanel(
                 _overlay.transform,

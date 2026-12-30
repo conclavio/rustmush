@@ -1566,7 +1566,7 @@ namespace TacSim.UI
             _answerText = CreateText(answer.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
             TacSimEconomyPanels.MakeScrolling(answer, _answerText);
             answer.SetActive(false);
-            Room = new TacSimWindowRoom(_hudRoot.transform, FloatingCallouts);
+            Room = new TacSimWindowRoom(_hudRoot.transform, FloatingCallouts, Minimap);
             ApplyHudDensityPreset(TacSimDisplayOptions.CurrentHudDensity);
 
             IsInitialized = true;
@@ -1574,12 +1574,12 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// A chart and the options dim the whole screen, and take each press on the strip at the top. The button for a bug report
-        /// has a second place then, below the window.
+        /// The options dim the whole screen, and take each press on the strip at the top. The button for a bug report has a second
+        /// place then, below the window.
         /// </summary>
         internal void SyncBugReportChip()
         {
-            bool shown = (Room.Dimmed || DisplayOptions.IsOpen) && !BugReportModal.IsOpen && !_isCinematicHudActive && !IsLoginOverlayVisible;
+            bool shown = DisplayOptions.IsOpen && !BugReportModal.IsOpen && !_isCinematicHudActive && !IsLoginOverlayVisible;
             if (_bugReportChip.activeSelf != shown) _bugReportChip.SetActive(shown);
             // The options put themselves above all others when they open.
             var chip = _bugReportChip.transform;
@@ -3887,6 +3887,7 @@ namespace TacSim.UI
                 Room.FitCard(DisplayOptions?.Card);
                 SyncBugReportChip();
                 SyncSailingUndockLabel();
+                NoteWhoHasTheKeys();
             }
             if (_pendingChatCaretToEndFrames > 0)
             {
@@ -3895,6 +3896,40 @@ namespace TacSim.UI
                     MoveChatCaretToEnd();
             }
         }
+
+        /// <summary>
+        /// Who had the keys when the last frame ended. Unity gives Enter and Esc to a field before `Update` runs here, and the field
+        /// has let go of the keys by then. So the Esc that leaves the log would also close the window beside it, and the Enter that
+        /// ends a line in a window would also put the cursor into the log.
+        /// </summary>
+        private bool _logHadKeys, _windowFieldHadKeys;
+
+        private bool LogHasKeys => _chatInput != null && _chatInput.isFocused || _commsSearchInput != null && _commsSearchInput.isFocused;
+
+        internal void NoteWhoHasTheKeys()
+        {
+            _logHadKeys = LogHasKeys;
+            _windowFieldHadKeys = !_logHadKeys && IsTextInputFocused;
+        }
+
+        /// <summary>Esc leaves the log first, then it closes a window, and then it is for the world.</summary>
+        internal void HandleEscape()
+        {
+            if (LogHasKeys || _logHadKeys)
+            {
+                _logHadKeys = false;
+                _chatInput?.DeactivateInputField();
+                _commsSearchInput?.DeactivateInputField();
+                EventSystem.current?.SetSelectedGameObject(null);
+            }
+            else if (!TryCloseTopmostModal())
+            {
+                OnEscapePressedWithNoModal?.Invoke();
+            }
+        }
+
+        /// <summary>The options, the bug report and the studio stand over the log. All other windows stand beside it.</summary>
+        private bool IsLogCovered => DisplayOptions != null && DisplayOptions.IsOpen || BugReportModal != null && BugReportModal.IsOpen || (ResolveActiveContentStudio()?.IsStudioOpen ?? false);
 
         private void HandleChatInputValueChanged(string val)
         {
@@ -3918,8 +3953,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// Activates the command/chat input box when the player presses `+`, `/`, `@`, or `Enter`
-        /// outside of an already-focused text box. Works even while the Trade terminal is open so
-        /// players can type `+market/buy ...` without clicking into the chat box.
+        /// outside of an already-focused text box. Works while a window is open too, since the log stands beside it.
         /// </summary>
         public bool TryHandleChatActivationInput(string typedInput, bool plusKeyDown, bool slashKeyDown, bool atKeyDown, bool enterKeyDown)
         {
@@ -3928,8 +3962,6 @@ namespace TacSim.UI
             if (_loginPanel != null && _loginPanel.activeSelf)
                 return false;
             if (_hudRoot != null && !_hudRoot.activeSelf)
-                return false;
-            if (ResolveActiveMindTerminal()?.IsTerminalOpen ?? false)
                 return false;
             if (CommandPalette != null && CommandPalette.IsOpen)
                 return false;
@@ -3955,7 +3987,7 @@ namespace TacSim.UI
                 return true;
             }
 
-            if (enterKeyDown && !IsModalOpen)
+            if (enterKeyDown && !IsLogCovered && !_windowFieldHadKeys)
             {
                 PrefillChatInput(_chatInput.text);
                 return true;
@@ -4466,15 +4498,7 @@ namespace TacSim.UI
 
             if (Input.GetKeyDown(KeyCode.Escape))
             {
-                if (_chatInput != null && _chatInput.isFocused)
-                {
-                    _chatInput.DeactivateInputField();
-                    EventSystem.current?.SetSelectedGameObject(null);
-                }
-                else if (!TryCloseTopmostModal())
-                {
-                    OnEscapePressedWithNoModal?.Invoke();
-                }
+                HandleEscape();
             }
 
             if ((Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) &&
@@ -4585,7 +4609,7 @@ namespace TacSim.UI
                 SceneIntelModal?.ToggleOpen();
             }
 
-            // Quick command/chat focus hotkeys (`+`, `/`, `@`, and `Enter` when no modal is open).
+            // Quick command/chat focus hotkeys (`+`, `/`, `@`, and `Enter`).
             bool shiftHeld = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
             bool ctrlOrAltHeld = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
                                  Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
@@ -4621,7 +4645,8 @@ namespace TacSim.UI
             }
 
             // WoW/EQ 1-9 numbered Action Hotbar, F5-F8 Custom Macros & Tab target cycling when no modal, docking collar, or text box is active
-            bool gameplayHotkeysReady = !IsTextInputFocused &&
+            // The field of the log has the keys only at the end of the frame, and `@` is on the key of the second slot.
+            bool gameplayHotkeysReady = !activatedChatThisFrame && !IsTextInputFocused &&
                 !IsDockingHudVisible &&
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
                 (_modalPanel == null || !_modalPanel.activeSelf) &&
@@ -7946,15 +7971,19 @@ namespace TacSim.UI
             }
         }
 
-        /// <param name="asks">It is the question before a second press. It stands in the strip also over the trade window then, and larger.</param>
+        /// <param name="asks">
+        /// It is the question before a second press, which waits for seconds only. The log shows its end then, on the tab with all lines.
+        /// </param>
         public void ShowTradeNote(string text, bool asks = false)
         {
-            string rich = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
-            AppendLogLine(MushProtocol.EscapeUnityRichText(text));
+            string plain = MushProtocol.EscapeUnityRichText(text);
+            string rich = $"<color=#FFCC66>{plain}</color>";
+            AppendLogLine(asks ? $"<b>{plain}</b>" : plain);
+            if (asks && ActiveChatTab != ChatLogTab.All) SelectChatLogTab(ChatLogTab.All);
+            if (asks) CommsLog.ToEnd();
             AppendModalResponseLine(rich);
             // No echo comes before a note of the client, and below a long answer nobody would see it.
             ShowInAnswerStrip(asks ? $"<size=16>{rich}</size>" : rich, begins: true);
-            if (asks) Room.AsksUntil = Time.unscaledTime + TacSimSecondPress.WindowSeconds;
         }
 
         public bool TriggerExchangeRouteTopUpFuel() =>
