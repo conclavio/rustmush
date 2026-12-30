@@ -436,8 +436,8 @@ public static partial class ShotComparisonEngine
         var modalsAdded = rightModals.Except(leftModals, StringComparer.OrdinalIgnoreCase).OrderBy(s => s).ToList();
         var modalsRemoved = leftModals.Except(rightModals, StringComparer.OrdinalIgnoreCase).OrderBy(s => s).ToList();
 
-        var leftFeeds = ExtractFeedMap(TryParseChunkNode(leftChunks, PngChunkKeywords.Panels));
-        var rightFeeds = ExtractFeedMap(TryParseChunkNode(rightChunks, PngChunkKeywords.Panels));
+        var leftFeeds = ExtractFeedMap(TryParseChunkNode(leftChunks, PngChunkKeywords.Panels), ignoreVolatileTimestamps);
+        var rightFeeds = ExtractFeedMap(TryParseChunkNode(rightChunks, PngChunkKeywords.Panels), ignoreVolatileTimestamps);
 
         var feedsAdded = rightFeeds.Keys.Except(leftFeeds.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(s => s).ToList();
         var feedsRemoved = leftFeeds.Keys.Except(rightFeeds.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(s => s).ToList();
@@ -450,9 +450,10 @@ public static partial class ShotComparisonEngine
     }
 
     /// <summary>
-    /// Classifies a shot as "unity", "web", or "terminal" from its tags, window metadata, and panels chunk.
+    /// Attempts to classify a shot as "unity", "web", or "terminal" from its tags, window metadata,
+    /// and panels chunk; returns <c>null</c> when no explicit client signal is present.
     /// </summary>
-    public static string DetectClientKind(SessionShotEntry entry, IReadOnlyDictionary<string, PngTextChunk>? chunks = null)
+    public static string? TryDetectClientKind(SessionShotEntry entry, IReadOnlyDictionary<string, PngTextChunk>? chunks = null)
     {
         if (entry.Tags.Any(t => t.Equals("catalog-terminal", StringComparison.OrdinalIgnoreCase) ||
                                 t.Equals("w11term", StringComparison.OrdinalIgnoreCase) ||
@@ -468,53 +469,72 @@ public static partial class ShotComparisonEngine
 
         if (chunks != null)
         {
-            if (TryParseChunkNode(chunks, PngChunkKeywords.Meta) is JsonObject metaObj)
+            if (TryParseChunkNode(chunks, PngChunkKeywords.Meta) is JsonObject metaObj &&
+                metaObj["window"] is JsonObject winObj &&
+                winObj["processName"] is JsonValue procVal &&
+                procVal.TryGetValue<string>(out var proc) &&
+                !string.IsNullOrWhiteSpace(proc))
             {
-                string? proc = metaObj["window"]?["processName"]?.GetValue<string>();
-                if (!string.IsNullOrWhiteSpace(proc))
-                {
-                    if (proc.Contains("w11term", StringComparison.OrdinalIgnoreCase) ||
-                        proc.Contains("mush-net-ssh", StringComparison.OrdinalIgnoreCase) ||
-                        proc.Contains("WindowsTerminal", StringComparison.OrdinalIgnoreCase))
-                        return "terminal";
-                    if (proc.Contains("msedge", StringComparison.OrdinalIgnoreCase) ||
-                        proc.Contains("chrome", StringComparison.OrdinalIgnoreCase) ||
-                        proc.Contains("playwright", StringComparison.OrdinalIgnoreCase))
-                        return "web";
-                    if (proc.Contains("TacSim", StringComparison.OrdinalIgnoreCase) ||
-                        proc.Contains("Unity", StringComparison.OrdinalIgnoreCase))
-                        return "unity";
-                }
-            }
-            if (TryParseChunkNode(chunks, PngChunkKeywords.Panels) is JsonObject panelsObj)
-            {
-                string? server = panelsObj["connection"]?["connectedServer"]?.GetValue<string>();
-                if (server != null && server.Contains("ssh", StringComparison.OrdinalIgnoreCase))
+                if (proc.Contains("w11term", StringComparison.OrdinalIgnoreCase) ||
+                    proc.Contains("mush-net-ssh", StringComparison.OrdinalIgnoreCase) ||
+                    proc.Contains("WindowsTerminal", StringComparison.OrdinalIgnoreCase))
                     return "terminal";
+                if (proc.Contains("msedge", StringComparison.OrdinalIgnoreCase) ||
+                    proc.Contains("chrome", StringComparison.OrdinalIgnoreCase) ||
+                    proc.Contains("playwright", StringComparison.OrdinalIgnoreCase))
+                    return "web";
+                if (proc.Contains("TacSim", StringComparison.OrdinalIgnoreCase) ||
+                    proc.Contains("Unity", StringComparison.OrdinalIgnoreCase))
+                    return "unity";
+            }
+            if (TryParseChunkNode(chunks, PngChunkKeywords.Panels) is JsonObject panelsObj &&
+                panelsObj["connection"] is JsonObject connObj &&
+                connObj["connectedServer"] is JsonValue srvVal &&
+                srvVal.TryGetValue<string>(out var server) &&
+                server != null &&
+                server.Contains("ssh", StringComparison.OrdinalIgnoreCase))
+            {
+                return "terminal";
             }
         }
 
-        return "unity";
+        return null;
     }
+
+    /// <summary>
+    /// Classifies a shot as "unity", "web", or "terminal" from its tags, window metadata, and panels chunk.
+    /// </summary>
+    public static string DetectClientKind(SessionShotEntry entry, IReadOnlyDictionary<string, PngTextChunk>? chunks = null) =>
+        TryDetectClientKind(entry, chunks) ?? "unity";
 
     /// <summary>
     /// Builds a 3-client (Unity / Web / Terminal) parity matrix from one or more sessions,
     /// comparing advertised panels, panelFeeds, portFeeds, and top-level data fields per screen.
     /// </summary>
     public static List<ScreenParityRow> BuildParityMatrix(
-        IReadOnlyList<(string SessionName, string SessionDir, IReadOnlyList<SessionShotEntry> Shots)> sources)
+        IReadOnlyList<(string SessionName, string SessionDir, IReadOnlyList<SessionShotEntry> Shots)> sources) =>
+        BuildParityMatrix(sources.Select(s => (s.SessionName, s.SessionDir, s.Shots, (string?)null)).ToList());
+
+    public static List<ScreenParityRow> BuildParityMatrix(
+        IReadOnlyList<(string SessionName, string SessionDir, IReadOnlyList<SessionShotEntry> Shots, string? RoleHint)> sources,
+        int? expectedClientsOverride = null)
     {
         var byScreen = new Dictionary<string, (string Title, ClientShotSlot? Unity, ClientShotSlot? Web, ClientShotSlot? Terminal)>(
             StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (sessionName, sessionDir, shots) in sources)
+        foreach (var (sessionName, sessionDir, shots, roleHint) in sources)
         {
             foreach (var shot in shots)
             {
                 if (shot.IsVideo) continue;
                 string filePath = Path.Combine(sessionDir, shot.FileName);
                 var chunks = ReadChunksSafe(filePath);
-                string client = DetectClientKind(shot, chunks);
+                string? detected = TryDetectClientKind(shot, chunks);
+                // When a session was explicitly chosen for a specific client slot, honor that slot's role;
+                // when mixed or unassigned, auto-detect from tags/metadata.
+                string client = !string.IsNullOrWhiteSpace(roleHint)
+                    ? roleHint
+                    : (detected ?? "unity");
                 string screenId = !string.IsNullOrWhiteSpace(shot.ActiveScreen)
                     ? shot.ActiveScreen.Trim()
                     : NormalizeShotStem(shot);
@@ -541,13 +561,19 @@ public static partial class ShotComparisonEngine
             }
         }
 
+        bool hasAnyUnity = byScreen.Values.Any(v => v.Unity != null);
+        bool hasAnyWeb = byScreen.Values.Any(v => v.Web != null);
+        bool hasAnyTerm = byScreen.Values.Any(v => v.Terminal != null);
+        int matrixClients = Math.Max(1,
+            expectedClientsOverride ?? ((hasAnyUnity ? 1 : 0) + (hasAnyWeb ? 1 : 0) + (hasAnyTerm ? 1 : 0)));
+
         var rows = new List<ScreenParityRow>();
         foreach (var kv in byScreen.OrderByDescending(k =>
             (k.Value.Unity != null ? 1 : 0) + (k.Value.Web != null ? 1 : 0) + (k.Value.Terminal != null ? 1 : 0))
             .ThenBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
         {
             var (title, unity, web, term) = kv.Value;
-            var fields = BuildParityFields(unity, web, term);
+            var fields = BuildParityFields(unity, web, term, matrixClients);
             rows.Add(new ScreenParityRow(kv.Key, title, unity, web, term, fields));
         }
 
@@ -628,7 +654,7 @@ public static partial class ShotComparisonEngine
         return new Bitmap(img);
     }
 
-    private static List<ParityFieldRow> BuildParityFields(ClientShotSlot? u, ClientShotSlot? w, ClientShotSlot? t)
+    private static List<ParityFieldRow> BuildParityFields(ClientShotSlot? u, ClientShotSlot? w, ClientShotSlot? t, int expectedClients)
     {
         var allFeeds = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var allAdvertised = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -644,12 +670,13 @@ public static partial class ShotComparisonEngine
         Collect(t);
 
         int activeClients = (u != null ? 1 : 0) + (w != null ? 1 : 0) + (t != null ? 1 : 0);
+        int targetClients = Math.Max(activeClients, expectedClients);
         var rows = new List<ParityFieldRow>();
 
         ClientParityStatus Classify(bool inU, bool inW, bool inT)
         {
             int count = (inU ? 1 : 0) + (inW ? 1 : 0) + (inT ? 1 : 0);
-            if (activeClients > 1 && count == activeClients) return ClientParityStatus.FullParity;
+            if (targetClients > 1 && count == targetClients) return ClientParityStatus.FullParity;
             if (count <= 1) return ClientParityStatus.SingleClient;
             return ClientParityStatus.Partial;
         }
@@ -661,12 +688,12 @@ public static partial class ShotComparisonEngine
             bool inT = t?.FeedFields.ContainsKey(feed) == true;
             rows.Add(new ParityFieldRow("Feed", feed, inU, inW, inT, Classify(inU, inW, inT)));
 
-            // Top-level field parity within this feed
+            // Top-level field parity within this feed (evaluate all fields so gaps are never silently dropped)
             var subFields = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
             if (u != null && u.FeedFields.TryGetValue(feed, out var uf)) foreach (var k in uf) subFields.Add(k);
             if (w != null && w.FeedFields.TryGetValue(feed, out var wf)) foreach (var k in wf) subFields.Add(k);
             if (t != null && t.FeedFields.TryGetValue(feed, out var tf)) foreach (var k in tf) subFields.Add(k);
-            foreach (string sf in subFields.Take(24))
+            foreach (string sf in subFields)
             {
                 bool su = u != null && u.FeedFields.TryGetValue(feed, out var ufs) && ufs.Contains(sf);
                 bool sw = w != null && w.FeedFields.TryGetValue(feed, out var wfs) && wfs.Contains(sf);
@@ -804,8 +831,8 @@ public static partial class ShotComparisonEngine
             int max = Math.Max(la.Count, ra.Count);
             if (max > 40)
             {
-                string ls = la.ToJsonString();
-                string rs = ra.ToJsonString();
+                string ls = CanonicalJson(la, ignoreVolatile);
+                string rs = CanonicalJson(ra, ignoreVolatile);
                 if (!string.Equals(ls, rs, StringComparison.Ordinal))
                     output.Add(new StateDiffEntry(chunk, path, StateDiffKind.Changed, $"[{la.Count} items]", $"[{ra.Count} items]"));
                 return;
@@ -827,6 +854,36 @@ public static partial class ShotComparisonEngine
         }
     }
 
+    private static string CanonicalJson(JsonNode? node, bool ignoreVolatile)
+    {
+        if (node == null) return "null";
+        if (!ignoreVolatile) return node.ToJsonString();
+        return StripVolatile(node)?.ToJsonString() ?? "null";
+    }
+
+    private static JsonNode? StripVolatile(JsonNode? node)
+    {
+        if (node == null) return null;
+        if (node is JsonObject obj)
+        {
+            var clean = new JsonObject();
+            foreach (var kv in obj)
+            {
+                if (VolatileKeys.Contains(kv.Key)) continue;
+                clean[kv.Key] = StripVolatile(kv.Value);
+            }
+            return clean;
+        }
+        if (node is JsonArray arr)
+        {
+            var clean = new JsonArray();
+            foreach (var item in arr)
+                clean.Add(StripVolatile(item));
+            return clean;
+        }
+        return node.DeepClone();
+    }
+
     private static string SummarizeNode(JsonNode? node)
     {
         if (node == null) return "null";
@@ -841,7 +898,10 @@ public static partial class ShotComparisonEngine
         {
             foreach (var item in arr)
             {
-                if (item is JsonObject m && m["isOpen"]?.GetValue<bool>() == true)
+                if (item is JsonObject m &&
+                    m["isOpen"] is JsonValue openVal &&
+                    openVal.TryGetValue<bool>(out bool isOpen) &&
+                    isOpen)
                 {
                     string? id = m["id"]?.ToString() ?? m["displayName"]?.ToString();
                     if (!string.IsNullOrWhiteSpace(id)) set.Add(id);
@@ -851,13 +911,27 @@ public static partial class ShotComparisonEngine
         return set;
     }
 
-    private static Dictionary<string, string> ExtractFeedMap(JsonNode? panelsNode)
+    private static Dictionary<string, string> ExtractFeedMap(JsonNode? panelsNode, bool ignoreVolatile)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (panelsNode is JsonObject obj && obj["panelFeeds"] is JsonObject pf)
+        if (panelsNode is not JsonObject obj) return map;
+
+        if (obj["panelFeeds"] is JsonObject pf)
         {
             foreach (var kv in pf)
-                map[kv.Key] = kv.Value?.ToJsonString() ?? "null";
+                map[kv.Key] = CanonicalJson(kv.Value, ignoreVolatile);
+        }
+        if (obj["portFeeds"] is JsonArray portArr)
+        {
+            foreach (var item in portArr)
+            {
+                if (item is not JsonObject row) continue;
+                string? feedName = row["feed"]?.ToString();
+                string? section = row["section"]?.ToString();
+                if (string.IsNullOrWhiteSpace(feedName)) continue;
+                string key = string.IsNullOrWhiteSpace(section) ? feedName : $"{feedName}/{section}";
+                map[key] = CanonicalJson(row["data"], ignoreVolatile);
+            }
         }
         return map;
     }

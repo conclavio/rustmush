@@ -609,16 +609,22 @@ public sealed partial class SessionStore
                 new(PngChunkKeywords.Annotations, json, Compressed: false)
             };
 
-            if (existingChunks.TryGetValue(PngChunkKeywords.Schema, out var schemaChunk) &&
-                JsonNode.Parse(schemaChunk.Text) is JsonObject schemaObj &&
-                schemaObj["chunks"] is JsonArray chunksArr)
+            if (existingChunks.TryGetValue(PngChunkKeywords.Schema, out var schemaChunk))
             {
-                bool alreadyListed = chunksArr.Any(n => string.Equals(n?.ToString(), PngChunkKeywords.Annotations, StringComparison.Ordinal));
-                if (!alreadyListed)
+                try
                 {
-                    chunksArr.Add(PngChunkKeywords.Annotations);
-                    toWrite.Add(new PngTextChunk(PngChunkKeywords.Schema, schemaObj.ToJsonString(TacSimJsonOptions.Compact), Compressed: false));
+                    if (JsonNode.Parse(schemaChunk.Text) is JsonObject schemaObj &&
+                        schemaObj["chunks"] is JsonArray chunksArr)
+                    {
+                        bool alreadyListed = chunksArr.Any(n => string.Equals(n?.ToString(), PngChunkKeywords.Annotations, StringComparison.Ordinal));
+                        if (!alreadyListed)
+                        {
+                            chunksArr.Add(PngChunkKeywords.Annotations);
+                            toWrite.Add(new PngTextChunk(PngChunkKeywords.Schema, schemaObj.ToJsonString(TacSimJsonOptions.Compact), Compressed: false));
+                        }
+                    }
                 }
+                catch (JsonException) { }
             }
 
             byte[] updated = PngMetadataCodec.InjectItxtChunks(pngBytes, toWrite);

@@ -25,8 +25,10 @@ public sealed class SessionAuditDialog : Form
     private readonly ListView _lvFindings;
     private readonly ListBox _lstMissingCatalog;
     private readonly Label _lblMissingHeader;
+    private readonly Button _btnRerun;
 
     private SessionAuditReport? _report;
+    private bool _auditing;
 
     public event Action<int>? JumpToShotRequested;
     public SessionAuditReport? LastReport => _report;
@@ -86,13 +88,13 @@ public sealed class SessionAuditDialog : Form
         };
 
         var hdrActions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.LeftToRight };
-        var btnRerun = DarkTheme.MakeButton("↻ Re-run", primary: true);
-        btnRerun.Click += (_, _) => RunAudit();
+        _btnRerun = DarkTheme.MakeButton("↻ Re-run", primary: true);
+        _btnRerun.Click += async (_, _) => await RunAuditAsync();
         var btnCopyMd = DarkTheme.MakeButton("Copy Markdown");
         btnCopyMd.Click += (_, _) => CopyMarkdownSummary();
         var btnExportJson = DarkTheme.MakeButton("Export JSON...");
         btnExportJson.Click += (_, _) => ExportJsonReport();
-        hdrActions.Controls.AddRange([btnRerun, btnCopyMd, btnExportJson]);
+        hdrActions.Controls.AddRange([_btnRerun, btnCopyMd, btnExportJson]);
 
         hdrGrid.Controls.Add(_lblHealthBadge, 0, 0);
         hdrGrid.Controls.Add(_lblCounts, 1, 0);
@@ -217,25 +219,35 @@ public sealed class SessionAuditDialog : Form
         Controls.Add(filterBar);
         Controls.Add(header);
 
-        Load += (_, _) =>
+        Load += async (_, _) =>
         {
             split.SplitterDistance = Math.Max(320, (int)(Height * 0.68));
-            RunAudit();
+            await RunAuditAsync();
         };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
     }
 
-    private void RunAudit()
+    private async Task RunAuditAsync()
     {
+        if (_auditing || IsDisposed) return;
+        _auditing = true;
+        _btnRerun.Enabled = false;
+        _lblCounts.Text = "Running automated QA audit...";
         UseWaitCursor = true;
         try
         {
             var man = _store.Manifest;
-            _report = SessionAuditEngine.AuditSession(
-                man.SessionName,
-                _store.OutputDirectory,
-                man.Shots,
-                new AuditOptions(RepoRootPath: _repoRootPath));
+            var shotsCopy = man.Shots.ToList();
+            string sessionName = man.SessionName;
+            string outDir = _store.OutputDirectory;
+            var report = await Task.Run(() => SessionAuditEngine.AuditSession(
+                sessionName,
+                outDir,
+                shotsCopy,
+                new AuditOptions(RepoRootPath: _repoRootPath)));
+
+            if (IsDisposed) return;
+            _report = report;
 
             _lblHealthBadge.Text = $"HEALTH {_report.HealthScore}/100";
             _lblHealthBadge.ForeColor = _report.HealthScore >= 85 ? DarkTheme.Success
@@ -262,9 +274,23 @@ public sealed class SessionAuditDialog : Form
 
             PopulateFindingsList();
         }
+        catch (Exception ex)
+        {
+            if (!IsDisposed)
+            {
+                _lblHealthBadge.Text = "AUDIT ERROR";
+                _lblHealthBadge.ForeColor = DarkTheme.Danger;
+                _lblCounts.Text = $"QA audit failed: {ex.Message}";
+            }
+        }
         finally
         {
-            UseWaitCursor = false;
+            _auditing = false;
+            if (!IsDisposed)
+            {
+                _btnRerun.Enabled = true;
+                UseWaitCursor = false;
+            }
         }
     }
 

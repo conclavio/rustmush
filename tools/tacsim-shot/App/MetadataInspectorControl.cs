@@ -46,6 +46,11 @@ public sealed class MetadataInspectorControl : UserControl
     private readonly Button _btnClearMarkup;
     private AnnotationsChunk _currentMarkup = new();
     private bool _suppressMarkupEvents;
+    private string? _editingMarkupId;
+    private int _loadedMarkupSeverity = -1;
+    private string _loadedMarkupLabel = string.Empty;
+    private string _loadedMarkupNote = string.Empty;
+    private bool _flushingMarkup;
     private readonly ListBox _lstChunks;
     private readonly RichTextBox _rtbRawChunk;
     private readonly Button _btnExportChunks;
@@ -396,6 +401,16 @@ public sealed class MetadataInspectorControl : UserControl
     private bool HasUnsavedText =>
         _currentEntry != null && (_txtTitle.Text != _loadedTitle || _txtDesignNote.Text != _loadedNote);
 
+    public bool HasUnsavedMarkupEdit =>
+        _editingMarkupId != null &&
+        (_cmbMarkupSeverity.SelectedIndex != _loadedMarkupSeverity ||
+         _txtMarkupLabel.Text != _loadedMarkupLabel ||
+         _txtMarkupNote.Text != _loadedMarkupNote);
+
+    public string? SelectedCanvasAnnotationId => SelectedMarkupItem()?.Id;
+
+    public string? CurrentMediaPath => _currentPngPath;
+
     /// <summary>True when a title or note is typed but not saved, here or for another shot.</summary>
     public bool HasNotSaved => HasUnsavedText || _notSaved.Count > 0;
 
@@ -403,7 +418,35 @@ public sealed class MetadataInspectorControl : UserControl
     /// Saves what is typed and not saved yet. To be called before the shot or its session goes away.
     /// False when that failed; the text is then kept and is in the boxes when the shot is shown again.
     /// </summary>
-    public bool SaveUnsavedText() => !HasUnsavedText || SaveText();
+    public bool SaveUnsavedText()
+    {
+        FlushUnsavedMarkupEdit();
+        return !HasUnsavedText || SaveText();
+    }
+
+    private void FlushUnsavedMarkupEdit()
+    {
+        if (_flushingMarkup || !HasUnsavedMarkupEdit || _editingMarkupId == null) return;
+        var item = _currentMarkup.Items.FirstOrDefault(i => i.Id == _editingMarkupId);
+        if (item == null) return;
+
+        _flushingMarkup = true;
+        try
+        {
+            if (_cmbMarkupSeverity.SelectedIndex >= 0)
+                item.Severity = (AnnotationSeverity)_cmbMarkupSeverity.SelectedIndex;
+            item.Label = _txtMarkupLabel.Text.Trim();
+            item.Note = string.IsNullOrWhiteSpace(_txtMarkupNote.Text) ? null : _txtMarkupNote.Text.Trim();
+            _loadedMarkupSeverity = (int)item.Severity;
+            _loadedMarkupLabel = item.Label;
+            _loadedMarkupNote = item.Note ?? string.Empty;
+            CanvasAnnotationsEdited?.Invoke(_currentMarkup);
+        }
+        finally
+        {
+            _flushingMarkup = false;
+        }
+    }
 
     private bool SaveText()
     {
@@ -530,19 +573,38 @@ public sealed class MetadataInspectorControl : UserControl
         RenderPanelsTab();
         RenderHudTab(hud);
         RenderVisionTab(vision);
-        _currentMarkup = TryDeserialize<AnnotationsChunk>(PngChunkKeywords.Annotations) ?? new AnnotationsChunk();
-        _currentMarkup.Items ??= new();
-        RefreshMarkupList(null);
+        if (!sameShot || !HasUnsavedMarkupEdit)
+        {
+            string? keepId = sameShot ? SelectedCanvasAnnotationId : null;
+            _currentMarkup = TryDeserialize<AnnotationsChunk>(PngChunkKeywords.Annotations) ?? new AnnotationsChunk();
+            _currentMarkup.Items ??= new();
+            RefreshMarkupList(keepId);
+        }
         RenderRawChunksTab();
 
         return vision;
     }
 
+    public void RefreshRawChunksForAnnotations(AnnotationsChunk annotations)
+    {
+        if (_currentEntry == null || _currentEntry.IsVideo) return;
+        _chunks[PngChunkKeywords.Annotations] = new PngTextChunk(
+            PngChunkKeywords.Annotations,
+            JsonSerializer.Serialize(annotations, TacSimJsonOptions.Pretty),
+            Compressed: false);
+        RenderRawChunksTab();
+    }
+
     public void SetCanvasAnnotations(AnnotationsChunk annotations, string? selectedId = null, bool focusMarkupTab = false)
     {
+        if (!_flushingMarkup && HasUnsavedMarkupEdit &&
+            (selectedId == null || !string.Equals(selectedId, _editingMarkupId, StringComparison.Ordinal)))
+        {
+            FlushUnsavedMarkupEdit();
+        }
         _currentMarkup = annotations;
         _currentMarkup.Items ??= new();
-        RefreshMarkupList(selectedId);
+        RefreshMarkupList(selectedId ?? _editingMarkupId);
         if (focusMarkupTab) SelectTab(4);
     }
 
@@ -579,9 +641,21 @@ public sealed class MetadataInspectorControl : UserControl
     private void OnMarkupSelectionChanged()
     {
         if (_suppressMarkupEvents) return;
+        var nextItem = SelectedMarkupItem();
+        if (HasUnsavedMarkupEdit && _editingMarkupId != null &&
+            !string.Equals(nextItem?.Id, _editingMarkupId, StringComparison.Ordinal))
+        {
+            string? targetId = nextItem?.Id;
+            FlushUnsavedMarkupEdit();
+            if (targetId != null)
+            {
+                RefreshMarkupList(targetId);
+                CanvasAnnotationSelected?.Invoke(targetId);
+                return;
+            }
+        }
         PopulateSelectedMarkupEditor();
-        var item = SelectedMarkupItem();
-        CanvasAnnotationSelected?.Invoke(item?.Id);
+        CanvasAnnotationSelected?.Invoke(nextItem?.Id);
     }
 
     private CanvasAnnotation? SelectedMarkupItem() =>
@@ -600,6 +674,10 @@ public sealed class MetadataInspectorControl : UserControl
         _btnDeleteMarkupItem.Enabled = enabled;
         if (item == null)
         {
+            _editingMarkupId = null;
+            _loadedMarkupSeverity = -1;
+            _loadedMarkupLabel = string.Empty;
+            _loadedMarkupNote = string.Empty;
             _txtMarkupLabel.Text = string.Empty;
             _txtMarkupNote.Text = string.Empty;
             return;
@@ -609,6 +687,10 @@ public sealed class MetadataInspectorControl : UserControl
             _cmbMarkupSeverity.SelectedIndex = sevIdx;
         _txtMarkupLabel.Text = item.Label;
         _txtMarkupNote.Text = item.Note ?? string.Empty;
+        _editingMarkupId = item.Id;
+        _loadedMarkupSeverity = _cmbMarkupSeverity.SelectedIndex;
+        _loadedMarkupLabel = _txtMarkupLabel.Text;
+        _loadedMarkupNote = _txtMarkupNote.Text;
     }
 
     private void ApplySelectedMarkupEdit()
@@ -620,6 +702,9 @@ public sealed class MetadataInspectorControl : UserControl
         item.Label = _txtMarkupLabel.Text.Trim();
         item.Note = string.IsNullOrWhiteSpace(_txtMarkupNote.Text) ? null : _txtMarkupNote.Text.Trim();
         string id = item.Id;
+        _loadedMarkupSeverity = (int)item.Severity;
+        _loadedMarkupLabel = item.Label;
+        _loadedMarkupNote = item.Note ?? string.Empty;
         RefreshMarkupList(id);
         CanvasAnnotationsEdited?.Invoke(_currentMarkup);
     }
@@ -628,6 +713,7 @@ public sealed class MetadataInspectorControl : UserControl
     {
         var item = SelectedMarkupItem();
         if (item == null) return;
+        _editingMarkupId = null;
         _currentMarkup.Items.Remove(item);
         _currentMarkup.RenumberPins();
         RefreshMarkupList(null);
@@ -637,6 +723,7 @@ public sealed class MetadataInspectorControl : UserControl
     private void ClearAllMarkupItems()
     {
         if (_currentMarkup.Items.Count == 0) return;
+        _editingMarkupId = null;
         _currentMarkup.Items.Clear();
         RefreshMarkupList(null);
         CanvasAnnotationsEdited?.Invoke(_currentMarkup);
