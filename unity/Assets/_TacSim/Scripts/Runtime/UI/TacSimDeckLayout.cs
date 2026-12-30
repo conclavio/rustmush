@@ -69,6 +69,8 @@ namespace TacSim.UI
         internal const float Gap = 4f;
         /// <summary>"You" and the diamond, with the gaps before them.</summary>
         internal const float BesideName = 38f;
+        /// <summary>A name with a mark under it has this much room over it and under it. Where it has less, the mark goes beside the name.</summary>
+        internal const float Air = 3f;
         /// <summary>How high a room is for a name with "You" beside it, or under it, and for a name of two lines with "You" under it.</summary>
         private const float LowRoom = 26f, Room = 36f, HighRoom = 51f;
 
@@ -218,8 +220,8 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Where the name and the marks stand in the box of a room: in the middle, the marks under the name or beside it. A stair in the
-        /// corner keeps its place, and the words give way to it.
+        /// Where the name and the marks stand in the box of a room: in the middle, the marks under the name, or beside it in a low room.
+        /// A stair in the corner keeps its place, and the words give way to it.
         /// </summary>
         /// <param name="marks">The width of "You" and of the diamond, or 0 for neither.</param>
         /// <param name="lines">How many lines more stand under all that.</param>
@@ -227,16 +229,18 @@ namespace TacSim.UI
         {
             var box = cell.Box;
             float name = cell.NameWidth, names = cell.Lines.Length * LineHeight;
-            if (marks > 0f && cell.MarkBeside)
-            {
-                float left = (box.width - name - Gap - marks) * 0.5f, top = (box.height - names) * 0.5f;
-                return (new Rect(left, top, name, names), new Rect(left + name + Gap, top + (names - MarkHeight) * 0.5f, marks, MarkHeight));
-            }
             float y = (box.height - names - (marks > 0f ? MarkHeight : 0f) - lines * MarkHeight) * 0.5f;
+            var stairs = new Rect(FromWall - cell.Inset, box.height + cell.Inset - FromWall - StairHeight, cell.Stairs * StairStep, StairHeight);
+            if (marks > 0f && (cell.MarkBeside || y < Air))
+            {
+                float left = (box.width - name - Gap - marks) * 0.5f, top = (box.height - names - lines * MarkHeight) * 0.5f;
+                var alone = new Rect(left, top, name, names);
+                bool fits = left >= Air && (cell.Stairs == 0 || !alone.Overlaps(stairs));
+                if (cell.MarkBeside || fits) return (alone, new Rect(left + name + Gap, top + (names - MarkHeight) * 0.5f, marks, MarkHeight));
+            }
             var words = new Rect((box.width - name) * 0.5f, y, name, names);
             var under = new Rect((box.width - marks) * 0.5f, y + names, marks, MarkHeight);
             if (cell.Stairs == 0) return (words, under);
-            var stairs = new Rect(FromWall - cell.Inset, box.height + cell.Inset - FromWall - StairHeight, cell.Stairs * StairStep, StairHeight);
             if (words.Overlaps(stairs)) words.y = Mathf.Max(0f, stairs.yMin - names);
             under.y = words.yMax;
             if (marks > 0f && under.Overlaps(stairs)) under.x = Mathf.Min(stairs.xMax, box.width - marks);
