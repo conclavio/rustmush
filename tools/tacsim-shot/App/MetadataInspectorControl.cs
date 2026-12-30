@@ -86,14 +86,15 @@ public sealed class MetadataInspectorControl : UserControl
         var tabBar = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
+            Height = 42,
             ColumnCount = 6,
             RowCount = 1,
             BackColor = DarkTheme.Bg,
-            Padding = new Padding(6, 6, 6, 6)
+            Padding = new Padding(4, 5, 4, 5)
         };
-        for (int i = 0; i < 6; i++)
-            tabBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 6f));
+        float[] tabWidths = [19f, 16f, 13f, 16f, 18f, 18f];
+        foreach (float w in tabWidths)
+            tabBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, w));
 
         string[] tabLabels = ["Overview", "Panels", "HUD", "Vision", "Markup", "Chunks"];
         for (int i = 0; i < tabLabels.Length; i++)
@@ -105,9 +106,10 @@ public sealed class MetadataInspectorControl : UserControl
                 UseMnemonic = false,
                 Dock = DockStyle.Fill,
                 FlatStyle = FlatStyle.Flat,
-                Font = DarkTheme.SmallBold,
-                Height = 32,
-                Margin = new Padding(2, 0, 2, 0),
+                Font = DarkTheme.SmallFont,
+                Height = 30,
+                Padding = new Padding(0),
+                Margin = new Padding(1, 0, 1, 0),
                 Cursor = Cursors.Hand
             };
             btn.FlatAppearance.BorderSize = 1;

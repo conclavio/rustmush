@@ -49,6 +49,12 @@ internal static class Program
         string? reportOutPath = null;
         bool runAudit = false;
         string? exportPackOut = null;
+        string? exportGifSrc = null;
+        string? exportGifOut = null;
+        double gifStart = 0;
+        double gifEnd = 0;
+        int gifFps = 10;
+        int gifWidth = 960;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -219,6 +225,26 @@ internal static class Program
                 case "--export-pack":
                     if (!TryNextArg(args, ref i, a, out exportPackOut)) return 2;
                     break;
+                case "--export-gif":
+                    if (!TryNextArg(args, ref i, a, out exportGifSrc)) return 2;
+                    if (!TryNextArg(args, ref i, a, out exportGifOut)) return 2;
+                    break;
+                case "--start":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out gifStart);
+                    break;
+                case "--end":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out gifEnd);
+                    break;
+                case "--gif-fps":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    int.TryParse(value, out gifFps);
+                    break;
+                case "--gif-width":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    int.TryParse(value, out gifWidth);
+                    break;
                 default:
                     Console.Error.WriteLine($"Unknown argument: {a}. Use --help for usage.");
                     return 2;
@@ -230,6 +256,13 @@ internal static class Program
 
         if (!string.IsNullOrEmpty(extractPath))
             return RunExtract(extractPath, extractOutDir);
+
+        if (!string.IsNullOrWhiteSpace(exportGifSrc) && !string.IsNullOrWhiteSpace(exportGifOut))
+        {
+            int frames = VideoTrimService.ExportAnimatedGif(exportGifSrc, exportGifOut, gifStart, gifEnd, gifFps, gifWidth);
+            Console.WriteLine($"Exported animated GIF ({frames} frames): {Path.GetFullPath(exportGifOut)}");
+            return 0;
+        }
 
         try
         {
@@ -961,6 +994,7 @@ USAGE:
   tacsim-shot --parity <s1,s2,...>           Build a 3-client (Unity/Web/Terminal) panel parity matrix [--report out.json]
   tacsim-shot --audit [--session <name>]     Run automated QA/UI regression lints on a session [--report out.json]
   tacsim-shot --export-pack <dir-or-zip>     Export a Design Critique Pack (brief, deduplicated schemas, PNGs)
+  tacsim-shot --export-gif <mp4> <out.gif>   Export a looping animated GIF from an MP4 [--start S --end E --gif-fps 10 --gif-width 960]
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files
                                              that manifest.json does not list are added to it
 
