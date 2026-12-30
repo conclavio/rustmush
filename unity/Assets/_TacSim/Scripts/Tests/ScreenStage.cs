@@ -272,7 +272,7 @@ namespace TacSim.Tests
         /// <summary>Uses a thing or a person of the room, as the key E does.</summary>
         public void Use(InteractableKind kind, string name = "")
         {
-            var found = Game.StationWorld.GetActiveRoomTargetables().Find(one => one.kind == kind && one.promptTitle.Contains(name));
+            var found = Game.StationWorld.GetActiveRoomTargetables().Find(one => one.kind == kind && (kind == InteractableKind.NpcActor ? TacSimNearby.NameOf(one) : one.promptTitle).Contains(name));
             if (found == null) throw new InvalidOperationException($"the room has no {kind} \"{name}\"");
             Game.TriggerWorldInteractableForTests(found);
         }

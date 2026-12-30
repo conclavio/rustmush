@@ -206,7 +206,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheWayfinderHasARowOfItsOwn_BesideTheCardOfTheTarget() => With("main-log", (stage, room) =>
+        public void TheWayfinderHasARowOfItsOwn_BesideTheOldCardOfTheTarget() => With("main-log", (stage, room) =>
         {
             var way = room.Named(TacSimWindowRoom.Wayfinder);
             way.gameObject.SetActive(true);
@@ -223,6 +223,36 @@ namespace TacSim.Tests
                         if (Seen(room.Named(name))) Assert.IsFalse(place.Overlaps(room.Place(room.Named(name), screen)), $"{name} at {screen.x}");
                 }
             }
+        });
+
+        [Test]
+        public void TheBannersAndTheNewsStandUnderTheFrameOfTheTarget() => With("main-log", (stage, room) =>
+        {
+            stage.Game.Player.SelectTarget(stage.Game.StationWorld.GetActiveRoomTargetables().First(one => one.kind == InteractableKind.NpcActor));
+            var frame = room.Named(TacSimTargetFrame.ObjectName);
+            var banners = new[] { "RoomQuestActionBanner", TacSimWindowRoom.Wayfinder, "ActiveRpSceneBanner" }.Select(room.Named).ToArray();
+            foreach (var one in banners) one.gameObject.SetActive(true);
+            foreach (var screen in new[] { Small, new Vector2(2133f, 900f) })
+            {
+                room.Arrange(screen, false);
+                Assert.IsTrue(Seen(frame));
+                var place = room.Place(frame, screen);
+                Assert.AreEqual((TacSimFrameLayout.MiddleOf(screen.x), screen.y - 125f), (place.center.x, place.yMax));
+                float foot = place.yMin;
+                foreach (var one in banners)
+                {
+                    var at = room.Place(one, screen);
+                    Assert.Less(at.yMax, foot, one.name);
+                    Assert.Greater(at.yMax, foot - 12f, $"{one.name} is the next row");
+                    foot = at.yMin;
+                }
+                Assert.AreEqual(screen.y - foot, room.MiddleFoot, 0.01f);
+                foreach (string name in new[] { "StatusStrip", TacSimPanelBar.BarName, "PinnedObjectiveTracker", "CommsDrawer", TacSimTalkPrompt.ObjectName, "QuickActionStrip" })
+                    if (Seen(room.Named(name))) Assert.IsFalse(place.Overlaps(room.Place(room.Named(name), screen)), $"{name} at {screen.x}");
+            }
+            stage.Game.Player.ClearSelectedTarget();
+            room.Arrange(Small, false);
+            Assert.AreEqual(114f, 900f - room.Place(banners[0], Small).yMax, 0.01f, "and they go back up");
         });
 
         [TestCase("cockpit-seat")]

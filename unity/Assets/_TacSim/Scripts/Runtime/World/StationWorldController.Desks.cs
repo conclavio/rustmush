@@ -64,6 +64,17 @@ namespace TacSim.World
                 ? actor.GetComponent<WorldInteractable>().Desks.FindAll(desk => desk != null && desk.isActiveAndEnabled)
                 : new List<WorldInteractable>();
 
+        /// <summary>Whether the ◆ of the quest is over this desk.</summary>
+        internal bool IsQuestDesk(WorldInteractable desk)
+        {
+            if (_questDeskMark == null) return false;
+            var here = _desks.FindAll(one => one.Room == _questDeskRoom);
+            int at = here.FindIndex(one => one.Desk == desk);
+            if (at < 0 || here.Count == 1) return at == 0;
+            string shop = _questDeskGood.Length > 0 ? TacSimShops.CounterFor(_questDeskRoom, _questDeskGood) : null;
+            return here[at].Shop == shop && (shop != null || _questDeskGood.Length == 0);
+        }
+
         /// <summary>Where a walk to a room ends: before the desk of the person whom the quest leads to there, and else where one comes in.</summary>
         internal Vector3 GetWalkGoal(string room)
         {

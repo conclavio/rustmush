@@ -6960,13 +6960,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(TacSim.World.TacSimTargetRing3D.ColorForAffinity(TacSim.World.TargetRingAffinity.RemotePilot), coord.TargetRing.RingColor);
 
                 // Target Unit Frame shows Pilot crest + PAGE / LOOK / MAIL action pills!
-                Assert.IsTrue(coord.Hud.UnitFrames.IsTargetVisible);
-                Assert.AreEqual("PAGE", coord.Hud.UnitFrames.TargetAction1Label);
-                Assert.AreEqual("LOOK", coord.Hud.UnitFrames.TargetAction2Label);
-                Assert.AreEqual("MAIL", coord.Hud.UnitFrames.TargetAction3Label);
+                Assert.IsFalse(coord.Hud.UnitFrames.IsTargetVisible, "the old card is not for a walk");
+                CollectionAssert.AreEqual(new[] { "Walk closer", "Page", "Look", "Mail" }, coord.Hud.TargetFrame.ActWords, "a page and a letter reach a pilot at 12 m");
 
                 // Clicking MAIL opens Social & Mail modal addressed to PilotAria
-                coord.Hud.UnitFrames.TriggerTargetAction(2);
+                Assert.IsTrue(coord.Hud.TargetFrame.Press("Mail"));
                 Assert.IsTrue(coord.Hud.SocialModal.IsOpen);
                 Assert.AreEqual(TacSim.UI.SocialModalTab.Mail, coord.Hud.SocialModal.ActiveTab);
                 coord.Hud.SocialModal.SetOpen(false);
@@ -6975,9 +6973,8 @@ namespace TacSim.Tests
                 coord.Player.SelectTarget(npcWi);
                 Assert.AreSame(npcWi.transform, coord.TargetRing.CurrentTargetTransform);
                 Assert.AreEqual(TacSim.World.TacSimTargetRing3D.ColorForAffinity(TacSim.World.TargetRingAffinity.Npc), coord.TargetRing.RingColor);
-                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
-                Assert.AreEqual("LOOK", coord.Hud.UnitFrames.TargetAction2Label);
-                Assert.AreEqual("SAY", coord.Hud.UnitFrames.TargetAction3Label);
+                Assert.AreEqual("Vance", coord.Hud.TargetFrame.Card.Name);
+                CollectionAssert.IsSubsetOf(new[] { "Look", "Say" }, coord.Hud.TargetFrame.ActWords);
 
                 // 4. Double-click within reach triggers interaction directly
                 coord.Player.TeleportTo(npcWi.transform.position + new UnityEngine.Vector3(0f, 0f, -2.5f), 0f);
@@ -7005,7 +7002,7 @@ namespace TacSim.Tests
                 // 6. Clearing target hides both the 3D ground ring and Target Unit Frame
                 coord.Player.ClearSelectedTarget();
                 Assert.IsFalse(coord.TargetRing.IsRingVisible);
-                Assert.IsFalse(coord.Hud.UnitFrames.IsTargetVisible);
+                Assert.IsFalse(coord.Hud.TargetFrame.IsShown);
             }
             finally
             {
@@ -10421,8 +10418,8 @@ namespace TacSim.Tests
                 Assert.IsNotNull(liveMarker);
                 Assert.AreEqual("!", liveMarker.Symbol);
                 var targetables = station.GetActiveRoomTargetables();
-                Assert.IsTrue(targetables.Exists(w => w.actorId == "#42" && w.promptTitle.Contains("[!]")),
-                    "NPC interaction prompt must reflect [!] Quest Available");
+                Assert.IsTrue(targetables.Exists(w => w.actorId == "#42" && w.promptTitle == "Talk to Maren Halvorsen"),
+                    "the mark is not in the title");
 
                 // 2. Hydrate `tacsim.quests` panel with available, active, and completed quests
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
@@ -14660,8 +14657,7 @@ namespace TacSim.Tests
                 var targetables = coord.StationWorld.GetActiveRoomTargetables();
                 var ilseWi = targetables.Find(w => w.actorId == "#50");
                 Assert.IsNotNull(ilseWi);
-                StringAssert.Contains("[?] Ilse Oduya-Brandt", ilseWi.promptTitle);
-                Assert.AreEqual("First Papers at the Registry (+2 more)", ilseWi.promptSubtitle);
+                Assert.AreEqual("Talk to Ilse Oduya-Brandt", ilseWi.promptTitle);
 
                 // NPC Talk modal with BOTH a ready turn-in AND an available offer must prioritize [?] TURN IN QUEST (+1 more)
                 coord.Hud.QuestJournal.ApplyMarks("#15", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
@@ -18167,15 +18163,14 @@ namespace TacSim.Tests
                 station.ApplyQuestMarkers(marks);
                 station.ApplyRoomView(rv, "#1");
 
-                // 1. StationWorldController selects guided Step 1/8 over optional on Maren (#42) and writes [Step 1/8] + (+1 more)
+                // 1. StationWorldController selects guided Step 1/8 over optional on Maren (#42) and keeps the title plain
                 var bestWorld = station.GetNpcQuestMarker("#42");
                 Assert.IsNotNull(bestWorld);
                 Assert.AreEqual("tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", bestWorld.QuestKey);
                 var interactables = new System.Collections.Generic.List<WorldInteractable>(station.GetComponentsInChildren<WorldInteractable>(true));
                 var marenWi = interactables.Find(w => w.actorId == "#42");
                 Assert.IsNotNull(marenWi);
-                StringAssert.Contains("[!] Maren Halvorsen — Quest Available [Step 1/8]", marenWi.promptTitle);
-                StringAssert.Contains("First Papers at the Registry (+1 more)", marenWi.promptSubtitle);
+                Assert.AreEqual("Talk to Maren Halvorsen", marenWi.promptTitle);
 
                 // 2. OpsDirectory Room Presence floats Maren ahead of Dockside Broker at equal urgency, shows [Step 1/8] + (+1 more), and labels button OFFER
                 hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[
@@ -19659,9 +19654,11 @@ namespace TacSim.Tests
                 Assert.IsNotNull(marenWi);
 
                 // 1. Plain NPC without quest marker -> green NPC crest and TALK / LOOK / SAY
+                var frame = coord.Hud.TargetFrame;
+                coord.Player.transform.position = marenWi.transform.position + new UnityEngine.Vector3(0f, 0f, -2f);
                 coord.Player.SelectTarget(marenWi);
-                Assert.AreEqual("NPC", coord.Hud.UnitFrames.TargetCrestText);
-                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
+                Assert.AreEqual(UI.TacSimMark.None, frame.Card.Mark);
+                CollectionAssert.AreEqual(new[] { "Talk", "Look", "Say" }, frame.ActWords);
 
                 // 2. Guided Step 1 offer arrives -> Target Frame updates reactively to [!] Offer [Step 1/8] + QUEST primary button
                 coord.Hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
@@ -19678,11 +19675,9 @@ namespace TacSim.Tests
                     }],
                     ""active"": [], ""completed"": []
                 }")));
-                Assert.AreEqual("[!]", coord.Hud.UnitFrames.TargetCrestText);
-                StringAssert.Contains("Offer: First Papers at the Registry [Step 1/8]", coord.Hud.UnitFrames.TargetSubtitleText);
-                Assert.AreEqual("QUEST", coord.Hud.UnitFrames.TargetAction1Label);
-                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction2Label);
-                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                Assert.AreEqual((UI.TacSimMark.Offer, "Offers a quest: First Papers at the Registry · step 1 of 8"), (frame.Card.Mark, frame.Card.Line));
+                CollectionAssert.AreEqual(new[] { "Quest", "Talk", "Look" }, frame.ActWords);
+                Assert.IsTrue(frame.Press("Quest"));
                 Assert.IsTrue(coord.Hud.QuestJournal.IsQuestDialogOpen);
                 coord.Hud.QuestJournal.CloseQuestDialog();
 
@@ -19702,10 +19697,9 @@ namespace TacSim.Tests
                     }],
                     ""completed"": []
                 }")));
-                Assert.AreEqual("[?]", coord.Hud.UnitFrames.TargetCrestText);
-                StringAssert.Contains("Turn In: First Papers at the Registry [Step 1/8]", coord.Hud.UnitFrames.TargetSubtitleText);
-                Assert.AreEqual("TURN IN", coord.Hud.UnitFrames.TargetAction1Label);
-                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                Assert.AreEqual((UI.TacSimMark.TurnIn, "Ready to turn in: First Papers at the Registry · step 1 of 8"), (frame.Card.Mark, frame.Card.Line));
+                CollectionAssert.AreEqual(new[] { "Turn in", "Talk", "Look" }, frame.ActWords);
+                Assert.IsTrue(frame.Press("Turn in"));
                 Assert.IsTrue(coord.Hud.QuestJournal.IsQuestDialogOpen);
             }
             finally
@@ -20206,78 +20200,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Step6WorldNpcCrestInteractBannerAndCoopDesk_GuardPrematureTurnIn()
+        public void Step6CoopDesk_GuardsPrematureTurnIn()
         {
             var rootGo = new UnityEngine.GameObject("Step6WorldMarkerAndBannerGuardTest");
             try
             {
-                var stGo = new UnityEngine.GameObject("StationWorld");
-                stGo.transform.SetParent(rootGo.transform, false);
-                var station = stGo.AddComponent<TacSim.World.StationWorldController>();
-                station.BuildStation(null, "neighborhood.ceres_freeport");
-
-                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
-                hud.BuildHud();
-
-                var room = new MushRoomView
-                {
-                    Id = "#70",
-                    Name = "Ceres Exchange",
-                    Contents = new System.Collections.Generic.List<MushObjRef>
-                    {
-                        new MushObjRef { Id = "#31", Name = "Rosalind Qureshi-Mbeki" }
-                    },
-                    NpcIds = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { "#31" }
-                };
-                station.ApplyRoomView(room, selfActorId: "#1");
-                station.ApplyQuestMarkers(new List<MushNpcQuestMarker>
-                {
-                    new MushNpcQuestMarker
-                    {
-                        NpcId = "#31",
-                        NpcName = "Rosalind Qureshi-Mbeki",
-                        Marker = "turn_in",
-                        Symbol = "?",
-                        QuestKey = "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                        QuestTitle = "Scan, Sound, and Mine a Landing Site"
-                    }
-                });
-
-                // 1. Guard active (0t ore stowed) -> coral '!' crest + Recover Rig First prompt + coral [E] banner
-                station.RefreshQuestMarkersForRecoveryState(true);
-                Assert.AreEqual("!", station.GetNpcQuestMarkerText("#31"));
-                var blockedCrestCol = station.GetNpcQuestMarkerColor("#31");
-                Assert.Greater(blockedCrestCol.r, 0.9f);
-                Assert.Less(blockedCrestCol.g, 0.6f);
-                StringAssert.Contains("[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 4/8]", station.GetNpcPromptTitle("#31"));
-
-                var rosalindWi = station.GetComponentInChildren<TacSim.World.WorldInteractable>();
-                foreach (var cand in station.GetComponentsInChildren<TacSim.World.WorldInteractable>())
-                {
-                    if (cand.actorId == "#31")
-                    {
-                        rosalindWi = cand;
-                        break;
-                    }
-                }
-                Assert.IsNotNull(rosalindWi);
-                hud.SetFocusedInteractable(rosalindWi);
-                StringAssert.Contains("Recover Rig First [Step 4/8]", hud.InteractBannerTitleText);
-                Assert.Greater(hud.InteractBannerTitleColor.r, 0.9f);
-                Assert.Less(hud.InteractBannerTitleColor.g, 0.6f);
-
-                // 2. Rig recovered (1t ore stowed) -> gold '?' crest + Turn In Quest prompt + emerald [E] banner
-                station.RefreshQuestMarkersForRecoveryState(false);
-                Assert.AreEqual("?", station.GetNpcQuestMarkerText("#31"));
-                var readyCrestCol = station.GetNpcQuestMarkerColor("#31");
-                Assert.Greater(readyCrestCol.r, 0.9f);
-                Assert.Greater(readyCrestCol.g, 0.75f);
-                StringAssert.Contains("[?] Rosalind Qureshi-Mbeki — Turn In Quest [Step 4/8]", station.GetNpcPromptTitle("#31"));
-                hud.SetFocusedInteractable(rosalindWi);
-                StringAssert.Contains("Turn In Quest [Step 4/8]", hud.InteractBannerTitleText);
-                Assert.Greater(hud.InteractBannerTitleColor.g, 0.85f);
-
-                // 3. Co-op Desk banner markup guards Step 3 when needsRigRecovery=true
+                // Co-op Desk banner markup guards Step 3 when needsRigRecovery=true
                 var step6Active = new MushActiveQuest
                 {
                     Key = "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
@@ -21882,13 +21810,15 @@ namespace TacSim.Tests
                 }")));
 
                 // 1. Select Rosalind with 0d provisions -> Target Frame shows [!] + EXCHANGE action + Restock status
+                var frame = coord.Hud.TargetFrame;
+                coord.Player.transform.position = rosalindWi.transform.position + new UnityEngine.Vector3(0f, 0f, -2f);
                 coord.Player.SelectTarget(rosalindWi);
-                Assert.AreEqual("[!]", coord.Hud.UnitFrames.TargetCrestText);
-                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
-                Assert.AreEqual("EXCHANGE", coord.Hud.UnitFrames.TargetAction2Label);
+                Assert.AreEqual(UI.TacSimMark.InHand, frame.Card.Mark);
+                StringAssert.EndsWith(". Buy provisions at Co-op Chandlery.", frame.Card.Line);
+                CollectionAssert.AreEqual(new[] { "Talk", "Restock", "Quest" }, frame.ActWords);
 
                 // 2. Click TALK on Target Frame -> NPC Conversation Modal body surfaces [PROVISIONS SHORT] + Co-op Chandlery
-                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                Assert.IsTrue(frame.Press("Talk"));
                 StringAssert.Contains("[PROVISIONS SHORT]", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("→ Freeport Commons", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Restock provisions at Co-op Chandlery", coord.Hud.DetailModalBodySnapshot);
@@ -21908,9 +21838,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 coord.Player.SelectTarget(rosalindWi);
-                Assert.AreEqual("[?]", coord.Hud.UnitFrames.TargetCrestText);
-                Assert.AreEqual("QUEST", coord.Hud.UnitFrames.TargetAction2Label);
-                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                CollectionAssert.AreEqual(new[] { "Talk", "Quest", "Look" }, frame.ActWords);
+                Assert.IsTrue(frame.Press("Talk"));
                 StringAssert.Contains("[READY TO LEAVE]", coord.Hud.DetailModalBodySnapshot);
             }
             finally
@@ -22387,12 +22316,13 @@ namespace TacSim.Tests
                 }")));
 
                 // 1. Hold still has 2t cargo -> Target Frame shows [!] + EXCHANGE, NPC Modal shows [REFIT CHECK] + Clear Hold
+                var frame = coord.Hud.TargetFrame;
+                coord.Player.transform.position = ilseWi.transform.position + new UnityEngine.Vector3(0f, 0f, -2f);
                 coord.Player.SelectTarget(ilseWi);
-                Assert.AreEqual("[!]", coord.Hud.UnitFrames.TargetCrestText);
-                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
-                Assert.AreEqual("EXCHANGE", coord.Hud.UnitFrames.TargetAction2Label);
+                StringAssert.EndsWith(". Clear the hold first: sell the cargo and the stores.", frame.Card.Line);
+                CollectionAssert.AreEqual(new[] { "Talk", "Exchange", "Quest" }, frame.ActWords);
 
-                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                Assert.IsTrue(frame.Press("Talk"));
                 StringAssert.Contains("[REFIT CHECK]", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Stores 10d OK", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Tank 12t OK", coord.Hud.DetailModalBodySnapshot);
@@ -22412,10 +22342,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                coord.Player.SelectTarget(ilseWi);
-                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
-                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
-                Assert.AreEqual("YARD", coord.Hud.UnitFrames.TargetAction2Label);
+                CollectionAssert.AreEqual(new[] { "Talk", "Refit", "Quest" }, frame.ActWords);
 
                 void ShowsTheYard()
                 {
@@ -22423,11 +22350,11 @@ namespace TacSim.Tests
                     Assert.AreEqual(UI.TacSimEconomyParsers.IndustryCatalogCategory.Drydock, coord.Hud.EconomyPanels.SelectedIndustryCategory);
                     coord.Hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(UI.TacSimEconomyParsers.IndustryCatalogCategory.Refining);
                 }
-                coord.Hud.UnitFrames.TriggerTargetAction(1);
+                Assert.IsTrue(frame.Press("Refit"));
                 ShowsTheYard();
 
                 sent.Clear();
-                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                Assert.IsTrue(frame.Press("Talk"));
                 StringAssert.Contains("[READY]", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Cargo empty", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Stores 10d OK", coord.Hud.DetailModalBodySnapshot);
@@ -22487,10 +22414,11 @@ namespace TacSim.Tests
                     }],
                     ""available"": [], ""completed"": []
                 }")));
+                var frame = coord.Hud.TargetFrame;
+                coord.Player.transform.position = ilseWi.transform.position + new UnityEngine.Vector3(0f, 0f, -2f);
                 coord.Player.SelectTarget(ilseWi);
-                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
-                Assert.AreEqual("CO-OP", coord.Hud.UnitFrames.TargetAction2Label);
-                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                CollectionAssert.AreEqual(new[] { "Talk", "Enroll", "Quest" }, frame.ActWords);
+                Assert.IsTrue(frame.Press("Talk"));
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Open Co-op Desk"));
                 coord.Hud.CloseDetailModal(cancelServerRequest: false);
 
@@ -22530,9 +22458,7 @@ namespace TacSim.Tests
                     }],
                     ""available"": [], ""completed"": []
                 }")));
-                coord.Player.SelectTarget(ilseWi);
-                Assert.AreEqual("[!]", coord.Hud.UnitFrames.TargetCrestText);
-                Assert.AreEqual("EXCHANGE", coord.Hud.UnitFrames.TargetAction2Label);
+                CollectionAssert.AreEqual(new[] { "Talk", "Buy", "Quest" }, frame.ActWords);
 
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
@@ -22547,10 +22473,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 coord.TradeState.SelectedDestinationPort = "ceres";
-                coord.Player.SelectTarget(ilseWi);
-                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
-                Assert.AreEqual("SAIL", coord.Hud.UnitFrames.TargetAction2Label);
-                coord.Hud.UnitFrames.TriggerTargetAction(1);
+                StringAssert.EndsWith(". Sail to Stickney Yards.", frame.Card.Line);
+                Assert.IsTrue(frame.Press("Sail"));
                 Assert.AreEqual("stickney", coord.TradeState.SelectedDestinationPort);
 
                 // 3. Arrived at Stickney Yards talking to Jonas with 5t metals & 0d provisions -> [Q] + SELL, no stale [CARGO MISSING]
@@ -22603,10 +22527,10 @@ namespace TacSim.Tests
                     }],
                     ""available"": [], ""completed"": []
                 }")));
+                coord.Player.transform.position = jonasWi.transform.position + new UnityEngine.Vector3(0f, 0f, -2f);
                 coord.Player.SelectTarget(jonasWi);
-                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
-                Assert.AreEqual("SELL", coord.Hud.UnitFrames.TargetAction2Label);
-                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                CollectionAssert.AreEqual(new[] { "Talk", "Sell", "Quest" }, frame.ActWords);
+                Assert.IsTrue(frame.Press("Talk"));
                 StringAssert.DoesNotContain("SHORT]", coord.Hud.DetailModalBodySnapshot);
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Sell at Exchange"));
             }
@@ -42950,6 +42874,13 @@ namespace TacSim.Tests
                 var space = coord.SpaceStage;
                 var trade = coord.TradeState;
                 var uf = coord.Hud.UnitFrames;
+                var frame = coord.Hud.TargetFrame;
+                bool CanUse(WorldInteractable wi)
+                {
+                    coord.Player.transform.position = wi.transform.position + new UnityEngine.Vector3(0f, 0f, -1f);
+                    coord.SyncTargetFrameForInteractableForTests(wi);
+                    return frame.ActWords[0] == "Use";
+                }
 
                 coord.SyncStageDirectorForTests(isAboardShip: true);
 
@@ -42968,10 +42899,8 @@ namespace TacSim.Tests
                 coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipInteriorWalk);
                 Assert.AreEqual("SHIP", uf.PlayerCrestText);
 
-                coord.SyncTargetFrameForInteractableForTests(airlockWi);
-                Assert.IsTrue(uf.TargetAction1Interactable, "Healthy docked airlock [E] USE should be enabled");
-                coord.SyncTargetFrameForInteractableForTests(simWi);
-                Assert.IsTrue(uf.TargetAction1Interactable, "Healthy ship sim pod [E] USE should be enabled");
+                Assert.IsTrue(CanUse(airlockWi), "Healthy docked airlock [E] USE should be enabled");
+                Assert.IsTrue(CanUse(simWi), "Healthy ship sim pod [E] USE should be enabled");
 
                 // 2. Wrecked hull: WRECK crest, [WRECK] title, HULL WRECKED subtitle, airlock & sim disabled + callout refusal
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 0 }"));
@@ -42980,15 +42909,13 @@ namespace TacSim.Tests
                 StringAssert.Contains("[WRECK]", uf.PlayerTitleText);
                 StringAssert.Contains("HULL WRECKED", uf.PlayerSubtitleText);
 
-                coord.SyncTargetFrameForInteractableForTests(airlockWi);
-                Assert.IsFalse(uf.TargetAction1Interactable, "Wrecked hull must disable airlock [E] USE");
-                StringAssert.Contains("AIRLOCK LOCKED", uf.TargetBarText);
+                Assert.IsFalse(CanUse(airlockWi), "Wrecked hull must disable airlock [E] USE");
+                Assert.AreEqual("The hull is wrecked. The airlock is locked.", frame.ReasonShown);
                 coord.TriggerWorldInteractableForTests(airlockWi);
-                StringAssert.Contains("AIRLOCK LOCKED", coord.Hud.FloatingCallouts.LastShownText);
+                StringAssert.Contains("The airlock is locked.", coord.Hud.FloatingCallouts.LastShownText);
 
-                coord.SyncTargetFrameForInteractableForTests(simWi);
-                Assert.IsFalse(uf.TargetAction1Interactable, "Wrecked hull must disable ship sim bay [E] USE");
-                StringAssert.Contains("SIM BAY OFFLINE", uf.TargetBarText);
+                Assert.IsFalse(CanUse(simWi), "Wrecked hull must disable ship sim bay [E] USE");
+                Assert.AreEqual("The hull is wrecked. The simulator bay is off.", frame.ReasonShown);
 
                 // 3. Active 6-DOF docking: DOCK crest, 6-DOF DOCKING subtitle, airlock & sim disabled
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": false, ""hull_pct"": 90 }"));
@@ -43000,12 +42927,10 @@ namespace TacSim.Tests
                 Assert.AreEqual("DOCK", uf.PlayerCrestText);
                 StringAssert.Contains("6-DOF DOCKING", uf.PlayerSubtitleText);
 
-                coord.SyncTargetFrameForInteractableForTests(airlockWi);
-                Assert.IsFalse(uf.TargetAction1Interactable, "Active docking must disable airlock [E] USE");
-                StringAssert.Contains("6-DOF DOCKING", uf.TargetBarText);
+                Assert.IsFalse(CanUse(airlockWi), "Active docking must disable airlock [E] USE");
+                Assert.AreEqual("The ship is docking. The airlock is locked.", frame.ReasonShown);
 
-                coord.SyncTargetFrameForInteractableForTests(simWi);
-                Assert.IsFalse(uf.TargetAction1Interactable, "Active docking must disable ship sim bay [E] USE");
+                Assert.IsFalse(CanUse(simWi), "Active docking must disable ship sim bay [E] USE");
 
                 // 4. Voyage under way: airlock sealed & disabled, sim bay stays allowed
                 space.StopDockingSession();
@@ -43013,11 +42938,9 @@ namespace TacSim.Tests
                     ""enabled"": true, ""venue"": """", ""listings"": [],
                     ""ship"": { ""hull_id"": ""#99"", ""voyage"": { ""status"": ""under_way"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""eta_real_seconds"": 600 } }
                 }"));
-                coord.SyncTargetFrameForInteractableForTests(airlockWi);
-                Assert.IsFalse(uf.TargetAction1Interactable, "Active voyage must seal airlock [E] USE");
-                StringAssert.Contains("AIRLOCK SEALED", uf.TargetBarText);
-                coord.SyncTargetFrameForInteractableForTests(simWi);
-                Assert.IsTrue(uf.TargetAction1Interactable, "Ship sim bay remains usable while under way");
+                Assert.IsFalse(CanUse(airlockWi), "Active voyage must seal airlock [E] USE");
+                Assert.AreEqual("The ship is under way. The airlock is sealed.", frame.ReasonShown);
+                Assert.IsTrue(CanUse(simWi), "Ship sim bay remains usable while under way");
             }
             finally
             {

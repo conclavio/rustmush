@@ -1,89 +1,115 @@
 using System;
+using System.Collections.Generic;
 using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace TacSim.UI
 {
-    /// <summary>What the keys E and F do with the thing before the player.</summary>
+    /// <summary>What the HUD asks the game of the people and the things around the player.</summary>
+    internal sealed class TacSimAround
+    {
+        public Func<WorldInteractable, TacSimNearby> Of;
+        public Func<Vector3> Feet;
+        public Func<Camera> Camera;
+        /// <summary>What the keys E and F do.</summary>
+        public Action Use, Talk;
+        /// <summary>The player takes the target away.</summary>
+        public Action ClearTarget;
+    }
+
+    /// <summary>Who and what is there while the player walks: the frame of the target, the names over people, and what the keys E and F do.</summary>
     public sealed partial class TacSimHudController
     {
-        // [E] Interaction prompt
+        private const float PromptOverQuickBar = 12f;
+
+        // [E] Interaction prompt. `tools/tacsim-shot` reads these three by their names.
         private GameObject _interactBanner;
         private Text _interactTitleText;
         private Text _interactSubText;
+        private TacSimTalkPrompt _prompt;
+        private WorldInteractable _promptUse;
+        private WorldInteractable _promptTalk;
+
+        internal TacSimAround Around { get; set; }
+        internal TacSimTalkPrompt Prompt => _prompt;
+        internal TacSimTargetFrame TargetFrame { get; private set; }
+        internal TacSimPeopleMarks PeopleMarks { get; private set; }
+
+        partial void BuildBehind(Transform hud) => PeopleMarks = new TacSimPeopleMarks(hud, _uiFont);
+
+        partial void BuildTargetFrame(Transform hud)
+        {
+            TargetFrame = new TacSimTargetFrame(hud, _uiFont, line => OnCommandSubmitted?.Invoke(line), () => WhyNothingGoes);
+            TargetFrame.OnClear += () => Around?.ClearTarget?.Invoke();
+        }
 
         private void BuildPrompt()
         {
-            // 2. Center-Bottom [E] Contextual Interaction Banner (strictly clear of CommsDrawer `x=14..436` and Right Quest Tracker `x=-232..-16`)
-            _interactBanner = CreatePanel(_hudRoot.transform, "InteractBanner", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 100f), new Vector2(-244f, 168f), new Color(0.05f, 0.12f, 0.18f, 0.94f));
-            _interactTitleText = CreateText(_interactBanner.transform, "[E] Inspect", 18, FontStyle.Bold, TextAnchor.UpperCenter, new Color(0.35f, 0.95f, 0.72f));
-            SetRect(_interactTitleText.rectTransform, new Vector2(0f, 0.45f), new Vector2(1f, 1f), new Vector2(12f, -6f), new Vector2(-12f, 0f));
-            _interactSubText = CreateText(_interactBanner.transform, "", 14, FontStyle.Normal, TextAnchor.LowerCenter, new Color(0.78f, 0.88f, 0.95f));
-            SetRect(_interactSubText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(12f, 6f), new Vector2(-12f, 0f));
-            _interactBanner.SetActive(false);
+            _prompt = new TacSimTalkPrompt(_hudRoot.transform, _uiFont, () => Around?.Use?.Invoke(), () => Around?.Talk?.Invoke());
+            _prompt.StandOn(QuickBarTop + PromptOverQuickBar);
+            _interactBanner = _prompt.Root;
+            _interactTitleText = _prompt.Title;
+            _interactSubText = _prompt.Line;
         }
 
         partial void ResetPeople()
         {
-            if (_interactBanner != null) _interactBanner.SetActive(false);
+            _promptUse = _promptTalk = null;
+            _prompt?.Hide();
+            TargetFrame?.Hide();
+            PeopleMarks?.Clear();
         }
 
-        public string InteractBannerTitleText => _interactTitleText != null ? (_interactTitleText.text ?? string.Empty) : string.Empty;
-        public Color InteractBannerTitleColor => _interactTitleText != null ? _interactTitleText.color : Color.clear;
+        partial void HidePeople(bool h)
+        {
+            TargetFrame?.SetHidden(h);
+            if (h) PeopleMarks?.Hide();
+            RefreshPrompt();
+        }
+
+        partial void FollowPeople()
+        {
+            // The stage can change between two looks of the game at who is here.
+            if (!OnFoot) TargetFrame.Hide();
+            _prompt.StandOn(QuickBarTop + PromptOverQuickBar);
+            if (!ShowsPrompt) _prompt.Hide();
+            var size = ((RectTransform)_hudRoot.transform).rect.size;
+            if (OnFoot && !_isCinematicHudActive && Around != null) PeopleMarks.Draw(Around.Camera(), Around.Feet(), size.x > 1f && size.y > 1f ? size : new Vector2(1600f, 900f));
+            else PeopleMarks.Hide();
+        }
 
         /// <param name="talk">Whom [F] talks to while [E] does something else.</param>
         public void SetFocusedInteractable(WorldInteractable wi, WorldInteractable talk = null)
         {
-            if (_interactBanner == null) return;
-            if (wi == null || _lastQuickActionSeated == true)
-            {
-                _interactBanner.SetActive(false);
-                return;
-            }
-            _interactBanner.SetActive(true);
-            string title = wi.promptTitle ?? string.Empty;
-            _interactTitleText.text = TacSimDeskTalk.Prompt(wi, talk);
-            _interactSubText.text = wi.promptSubtitle ?? string.Empty;
+            _promptUse = wi;
+            _promptTalk = talk;
+            RefreshPrompt();
+        }
 
-            var bg = _interactBanner.GetComponent<Image>();
-            if (title.IndexOf("Recover Rig", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                if (bg != null) bg.color = new Color(0.24f, 0.06f, 0.07f, 0.94f);
-                _interactTitleText.color = new Color(1.0f, 0.48f, 0.42f);
-                _interactSubText.color = new Color(1.0f, 0.80f, 0.76f);
-            }
-            else if (title.StartsWith("[?]", StringComparison.Ordinal) &&
-                     title.IndexOf("Turn In", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                if (bg != null) bg.color = new Color(0.05f, 0.16f, 0.12f, 0.94f);
-                _interactTitleText.color = new Color(0.35f, 0.95f, 0.72f);
-                _interactSubText.color = new Color(0.80f, 0.96f, 0.88f);
-            }
-            else if (title.StartsWith("[!]", StringComparison.Ordinal))
-            {
-                if (bg != null) bg.color = new Color(0.16f, 0.12f, 0.04f, 0.94f);
-                _interactTitleText.color = new Color(1.0f, 0.84f, 0.24f);
-                _interactSubText.color = new Color(0.96f, 0.90f, 0.72f);
-            }
-            else if (title.StartsWith("[$]", StringComparison.Ordinal))
-            {
-                if (bg != null) bg.color = new Color(0.04f, 0.17f, 0.11f, 0.94f);
-                _interactTitleText.color = new Color(0.32f, 0.96f, 0.58f);
-                _interactSubText.color = new Color(0.80f, 0.96f, 0.86f);
-            }
-            else if (title.StartsWith("[#]", StringComparison.Ordinal))
-            {
-                if (bg != null) bg.color = new Color(0.05f, 0.14f, 0.20f, 0.94f);
-                _interactTitleText.color = new Color(0.36f, 0.88f, 1.0f);
-                _interactSubText.color = new Color(0.80f, 0.92f, 0.98f);
-            }
-            else
-            {
-                if (bg != null) bg.color = new Color(0.05f, 0.12f, 0.18f, 0.92f);
-                _interactTitleText.color = new Color(0.35f, 0.95f, 0.72f);
-                _interactSubText.color = new Color(0.78f, 0.88f, 0.95f);
-            }
+        private bool ShowsPrompt => OnFoot && _lastQuickActionSeated != true && !_isCinematicHudActive;
+
+        /// <summary>Says again what the keys do. How far it is to a person, and what they want, change while the keys stay the same.</summary>
+        internal void RefreshPrompt()
+        {
+            if (_prompt == null) return;
+            var blocks = !ShowsPrompt ? null : _promptUse != null ? TacSimDeskTalk.Prompt(_promptUse, _promptTalk, About) : ArrivalPrompt();
+            if (blocks == null) _prompt.Hide();
+            else _prompt.Show(blocks[0], blocks.Count > 1 ? blocks[1] : (TacSimPromptBlock?)null);
+        }
+
+        /// <summary>What is known of one who is here. Without a game it is what the thing itself says.</summary>
+        internal TacSimNearby About(WorldInteractable one) => Around?.Of != null ? Around.Of(one) : TacSimNearby.Of(one);
+
+        /// <summary>The ship has just come in, and the player stands aboard with nothing at hand.</summary>
+        private List<TacSimPromptBlock> ArrivalPrompt()
+        {
+            string port = _boundTradeState?.RecentArrivalPort;
+            if (Stage != Core.TacSimActiveStage.ShipInteriorWalk || string.IsNullOrEmpty(port)) return null;
+            string line = _boundTradeState.TryEstimateDestinationCargoPayout(port, out var payout)
+                ? $"Sell {payout.ItemSummary} ashore, about {TacSimKitWords.Credits(payout.EstimatedGrossMinor / 100 * 100)}"
+                : "Step ashore to trade or turn in";
+            return new List<TacSimPromptBlock> { new TacSimPromptBlock(null, $"Arrived at {port}", line) };
         }
     }
 }

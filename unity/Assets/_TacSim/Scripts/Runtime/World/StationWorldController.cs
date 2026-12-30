@@ -61,10 +61,8 @@ namespace TacSim.World
         private readonly Dictionary<string, string> _actorDisplayNames = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, Vector3> _actorTargetPositions = new Dictionary<string, Vector3>(StringComparer.Ordinal);
         private readonly Dictionary<string, WorldBillboard> _actorBillboards = new Dictionary<string, WorldBillboard>(StringComparer.Ordinal);
-        private readonly Dictionary<string, TextMeshPro> _actorQuestMarkers = new Dictionary<string, TextMeshPro>(StringComparer.Ordinal);
         private readonly Dictionary<string, MushNpcQuestMarker> _actorQuestMarkerStates = new Dictionary<string, MushNpcQuestMarker>(StringComparer.Ordinal);
         private IReadOnlyList<MushNpcQuestMarker> _lastQuestMarkers;
-        private bool _step6RigRecoveryBlocked;
         private readonly List<TacSimDockedHullRef> _lastBerthTradeHulls = new List<TacSimDockedHullRef>();
         private bool _hasAuthoritativeBerthHulls;
         /// <summary>The room that each figure stands in, and the door it walks through first when it changed rooms.</summary>
@@ -74,32 +72,12 @@ namespace TacSim.World
         /// <summary>Who is in the rooms beside the player's own. Their figures stand there, and nothing can be done with them.</summary>
         public IReadOnlyList<MushRoomView> NextPeople { get; set; } = Array.Empty<MushRoomView>();
 
-        public int ActiveQuestMarkerCount => _actorQuestMarkers.Count;
+        public int ActiveQuestMarkerCount => _actorQuestMarkerStates.Count;
 
         public MushNpcQuestMarker GetNpcQuestMarker(string npcId)
         {
             if (string.IsNullOrEmpty(npcId)) return null;
             return _actorQuestMarkerStates.TryGetValue(npcId, out var m) ? m : null;
-        }
-
-        public string GetNpcQuestMarkerText(string npcId)
-        {
-            if (string.IsNullOrEmpty(npcId)) return string.Empty;
-            return _actorQuestMarkers.TryGetValue(npcId, out var tmp) && tmp != null ? (tmp.text ?? string.Empty) : string.Empty;
-        }
-
-        public Color GetNpcQuestMarkerColor(string npcId)
-        {
-            if (string.IsNullOrEmpty(npcId)) return Color.clear;
-            return _actorQuestMarkers.TryGetValue(npcId, out var tmp) && tmp != null ? tmp.color : Color.clear;
-        }
-
-        public string GetNpcPromptTitle(string npcId)
-        {
-            if (string.IsNullOrEmpty(npcId)) return string.Empty;
-            if (!_spawnedActors.TryGetValue(npcId, out var go) || go == null) return string.Empty;
-            var wi = go.GetComponent<WorldInteractable>();
-            return wi != null ? (wi.promptTitle ?? string.Empty) : string.Empty;
         }
 
         private sealed class ExteriorPortShuttle
@@ -2148,7 +2126,7 @@ namespace TacSim.World
             if (low.Contains("registry"))
             {
                 title = "Registry & Co-op Desk";
-                subtitle = "Charter terms, prospecting licences (+licence), or hull enrolment";
+                subtitle = "Charter terms, prospecting licenses (+license) or enrollment";
                 cmd = "desk:coop";
             }
             else if (shops.Count == 0 && (low.Contains("exchange") || low.Contains("receiving")))
@@ -2213,7 +2191,7 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Hangs a gold ◆ over the desk of the room that a quest needs, and takes it off any other. It is a plate
+        /// Hangs an amber ◆ over the desk of the room that a quest needs, and takes it off any other. It is a plate
         /// and no letter, because the font of the signs has no such letter. Of a counter with several uses it is over the shop that
         /// trades <paramref name="good"/>, and over the room's own desk when the quest is there for no good.
         /// </summary>
@@ -2239,8 +2217,9 @@ namespace TacSim.World
             }
             _questDeskMark.transform.position = AtlasToUnity(atlasX, desk.TopWorldY + 1.15f, desk.CenterAtlasY);
             _questDeskMark.AddComponent<WorldBillboard>();
-            Material gold = UrpMaterialFactory.GetEmissive("QuestDeskMark", new Color(0.60f, 0.48f, 0.08f), new Color(1.0f, 0.84f, 0.16f) * 1.4f);
-            var plate = CreateBox(_questDeskMark.transform, "Plate", _questDeskMark.transform.position, new Vector3(0.34f, 0.34f, 0.05f), gold, false);
+            Color amber = TacSim.UI.TacSimPalette.Amber;
+            Material lit = UrpMaterialFactory.GetEmissive("QuestDeskMark", TacSim.UI.TacSimPalette.Mix(amber, 0.6f, Color.black), amber * 1.4f);
+            var plate = CreateBox(_questDeskMark.transform, "Plate", _questDeskMark.transform.position, new Vector3(0.34f, 0.34f, 0.05f), lit, false);
             plate.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
         }
 
@@ -2590,20 +2569,6 @@ namespace TacSim.World
                     spawner?.UpdateLocomotion(0f, false, false, dt, 0f, 0f, npcLookYaw, 0f, npcLookPitch);
                 }
             }
-
-            if (_actorQuestMarkers.Count > 0)
-            {
-                int idx = 0;
-                foreach (var kv in _actorQuestMarkers)
-                {
-                    if (kv.Value != null)
-                    {
-                        float bob = Mathf.Sin(Time.time * 3.0f + idx * 0.9f) * 0.08f;
-                        kv.Value.transform.localPosition = new Vector3(0f, 0.78f + bob, 0f);
-                    }
-                    idx++;
-                }
-            }
         }
 
         public static GameObject BuildSculptedDrayExterior(Transform parent, Vector3 pos, Material hullMat, Material trimMat, string name)
@@ -2708,7 +2673,7 @@ namespace TacSim.World
                         : $"{rv.TacSim.OwnHullName} (Not Cradled Here)";
                     _airlockBoardInteractable.promptSubtitle = rv.TacSim.OwnHullDockedHere
                         ? $"Cradled at {rv.TacSim.PortEntry} — Press [E] to cycle airlock (+ship/board)"
-                        : "Enrol or recall your hull at the Co-op Desk";
+                        : "Enroll or recall your ship at the Co-op Desk";
                 }
                 if (_dockedShipVisual != null)
                     _dockedShipVisual.gameObject.SetActive(rv.TacSim.DockedCount > 0 || rv.TacSim.OwnHullDockedHere);
@@ -2724,195 +2689,48 @@ namespace TacSim.World
             SyncRoomOccupants(rv, selfActorId, entry);
             LinkPeopleToDesks();
             // The people are new; the marks over them come in a frame of their own.
-            ApplyQuestMarkers(_lastQuestMarkers, _step6RigRecoveryBlocked);
-        }
-
-        public void RefreshQuestMarkersForRecoveryState(bool step6RigRecoveryBlocked)
-        {
-            if (_step6RigRecoveryBlocked == step6RigRecoveryBlocked) return;
-            _step6RigRecoveryBlocked = step6RigRecoveryBlocked;
-            if (_lastQuestMarkers != null)
-                ApplyQuestMarkers(_lastQuestMarkers, step6RigRecoveryBlocked);
+            ApplyQuestMarkers(_lastQuestMarkers);
         }
 
         /// <summary>
-        /// Renders or clears floating WoW-style 3D overhead quest markers above live NPCs:
-        /// Gold '!' (available), Gold '?' (ready for turn-in), Silver '?' (in progress),
-        /// or Coral '!' (Step 3 rig recovery required before turn-in).
-        /// Prioritizes `turn_in` -> `available` -> `in_progress` (and guided tour steps ahead of optional
-        /// quests at equal urgency) when an NPC has multiple quests.
-        /// Also updates the NPC's `[E]` interaction banner prompt so players immediately see quest actions.
+        /// Takes the marks of the people in the room. One who has several gets the most urgent: a quest to hand in, then one to take,
+        /// then one that is in hand, and of two alike the step of the tour. The HUD draws them over the heads
+        /// (<see cref="TacSim.UI.TacSimPeopleMarks"/>).
         /// </summary>
-        public void ApplyQuestMarkers(IReadOnlyList<MushNpcQuestMarker> markers, bool step6RigRecoveryBlocked = false)
+        public void ApplyQuestMarkers(IReadOnlyList<MushNpcQuestMarker> markers)
         {
             _lastQuestMarkers = markers;
-            _step6RigRecoveryBlocked = step6RigRecoveryBlocked;
             var incoming = new Dictionary<string, MushNpcQuestMarker>(StringComparer.Ordinal);
-            var keysById = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-            var keysByName = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             if (markers != null)
             {
-                for (int i = 0; i < markers.Count; i++)
+                foreach (var m in markers)
                 {
-                    var m = markers[i];
-                    if (m == null) continue;
-                    string qKey = !string.IsNullOrEmpty(m.QuestKey) ? m.QuestKey : $"{m.Marker}:{m.QuestTitle}";
-                    if (!string.IsNullOrEmpty(m.NpcId))
-                    {
-                        if (!incoming.TryGetValue(m.NpcId, out var existing) || TacSim.UI.TacSimQuestJournal.CompareQuestMarkers(m, existing) < 0)
-                            incoming[m.NpcId] = m;
-                        if (!keysById.TryGetValue(m.NpcId, out var idSet))
-                        {
-                            idSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                            keysById[m.NpcId] = idSet;
-                        }
-                        idSet.Add(qKey);
-                    }
-                    if (!string.IsNullOrEmpty(m.NpcName))
-                    {
-                        if (!keysByName.TryGetValue(m.NpcName, out var nameSet))
-                        {
-                            nameSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                            keysByName[m.NpcName] = nameSet;
-                        }
-                        nameSet.Add(qKey);
-                    }
+                    if (m == null || string.IsNullOrEmpty(m.NpcId)) continue;
+                    if (!incoming.TryGetValue(m.NpcId, out var existing) || TacSim.UI.TacSimQuestJournal.CompareQuestMarkers(m, existing) < 0)
+                        incoming[m.NpcId] = m;
                 }
             }
 
-            foreach (var kv in _spawnedActors)
+            foreach (var (actorId, actorGo) in _spawnedActors)
             {
-                string actorId = kv.Key;
-                GameObject actorGo = kv.Value;
                 if (actorGo == null) continue;
-
                 incoming.TryGetValue(actorId, out var marker);
                 string dispName = _actorDisplayNames.TryGetValue(actorId, out string dn) ? dn : string.Empty;
                 if (marker == null && markers != null && !string.IsNullOrEmpty(dispName))
                 {
-                    for (int i = 0; i < markers.Count; i++)
+                    foreach (var candidate in markers)
                     {
-                        var candidate = markers[i];
                         if (candidate != null &&
                             string.Equals(candidate.NpcName, dispName, StringComparison.OrdinalIgnoreCase) &&
                             (marker == null || TacSim.UI.TacSimQuestJournal.CompareQuestMarkers(candidate, marker) < 0))
-                        {
                             marker = candidate;
-                        }
                     }
                 }
-
-                var distinctKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                if (keysById.TryGetValue(actorId, out var idKeys))
-                    distinctKeys.UnionWith(idKeys);
-                if (!string.IsNullOrEmpty(dispName) && keysByName.TryGetValue(dispName, out var nameKeys))
-                    distinctKeys.UnionWith(nameKeys);
-                // The server sends one marker per NPC and carries the total in `quest_count`.
-                int reportedQuests = marker != null ? marker.QuestCount : 0;
-                int extraQuests = Math.Max(0, Math.Max(distinctKeys.Count, reportedQuests) - 1);
-
-                var wi = actorGo.GetComponent<WorldInteractable>();
                 // Somebody in a next room has no mark, whatever the name.
+                var wi = actorGo.GetComponent<WorldInteractable>();
                 if (wi != null && !wi.enabled) marker = null;
-                string rawActorName = dispName;
-                string safeActorName = MushProtocol.EscapeUnityRichText(rawActorName);
-
-                if (marker != null && !string.IsNullOrEmpty(marker.Symbol))
-                {
-                    _actorQuestMarkerStates[actorId] = marker;
-                    bool isRecoverRig = step6RigRecoveryBlocked &&
-                                        string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase) &&
-                                        (string.IsNullOrEmpty(marker.QuestKey) ||
-                                         marker.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0);
-                    if (_actorBillboards.TryGetValue(actorId, out var bb) && bb != null)
-                    {
-                        if (!_actorQuestMarkers.TryGetValue(actorId, out var tmp) || tmp == null)
-                        {
-                            tmp = CreateTmp3D(bb.transform, "QuestMarker", new Vector3(0f, 0.78f, 0f), marker.Symbol, 3.2f, Color.yellow, allowRichText: false);
-                            tmp.fontStyle = FontStyles.Bold;
-                            tmp.rectTransform.sizeDelta = new Vector2(1.4f, 1.4f);
-                            _actorQuestMarkers[actorId] = tmp;
-                        }
-                        if (isRecoverRig)
-                        {
-                            tmp.text = "!";
-                            tmp.color = new Color(1.0f, 0.47f, 0.40f, 1f);
-                        }
-                        else if (string.Equals(marker.Marker, "passenger", StringComparison.OrdinalIgnoreCase))
-                        {
-                            tmp.text = "$";
-                            tmp.color = new Color(0.28f, 0.96f, 0.56f, 1f);
-                        }
-                        else if (string.Equals(marker.Marker, "crew_hire", StringComparison.OrdinalIgnoreCase))
-                        {
-                            tmp.text = "#";
-                            tmp.color = new Color(0.32f, 0.88f, 1.0f, 1f);
-                        }
-                        else
-                        {
-                            bool isGold = string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase) ||
-                                          string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
-                            tmp.text = marker.Symbol;
-                            tmp.color = isGold ? new Color(1.0f, 0.84f, 0.16f, 1f) : new Color(0.74f, 0.82f, 0.90f, 1f);
-                        }
-                        tmp.gameObject.SetActive(true);
-                    }
-
-                    if (wi != null)
-                    {
-                        string stepSuffix = TacSim.UI.TacSimQuestJournal.StepSuffix(TacSim.UI.TacSimQuestJournal.GuidedStepNumber(marker.QuestKey));
-                        string moreSuffix = extraQuests > 0 ? $" (+{extraQuests} more)" : string.Empty;
-                        if (isRecoverRig)
-                        {
-                            wi.promptTitle = $"[!] {safeActorName} — Recover Rig First{stepSuffix}";
-                            wi.promptSubtitle = $"Stow mined ore ({TacSimRecoverRig.Command}) before turning in{moreSuffix}";
-                        }
-                        else if (string.Equals(marker.Marker, "passenger", StringComparison.OrdinalIgnoreCase))
-                        {
-                            wi.promptTitle = $"[$] {safeActorName} — Seeking Passage";
-                            wi.promptSubtitle = !string.IsNullOrEmpty(marker.QuestTitle)
-                                ? MushProtocol.EscapeUnityRichText(marker.QuestTitle)
-                                : "Wants to pay for passage — talk to negotiate";
-                        }
-                        else if (string.Equals(marker.Marker, "crew_hire", StringComparison.OrdinalIgnoreCase))
-                        {
-                            wi.promptTitle = $"[#] {safeActorName} — Crew for Hire";
-                            wi.promptSubtitle = !string.IsNullOrEmpty(marker.QuestTitle)
-                                ? MushProtocol.EscapeUnityRichText(marker.QuestTitle)
-                                : "Available for crew hire (+sortie/crew)";
-                        }
-                        else
-                        {
-                            string roleTag = string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase)
-                                ? "Turn In Quest"
-                                : string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase)
-                                    ? "Quest Available"
-                                    : "Quest In Progress";
-                            wi.promptTitle = $"[{marker.Symbol}] {safeActorName} — {roleTag}{stepSuffix}";
-                            if (!string.IsNullOrEmpty(marker.QuestTitle))
-                                wi.promptSubtitle = $"{MushProtocol.EscapeUnityRichText(marker.QuestTitle)}{moreSuffix}";
-                            else if (extraQuests > 0)
-                                wi.promptSubtitle = $"{roleTag}{moreSuffix}";
-                        }
-                    }
-                }
-                else
-                {
-                    bool hadMarker = _actorQuestMarkerStates.Remove(actorId);
-                    if (_actorQuestMarkers.TryGetValue(actorId, out var oldTmp))
-                    {
-                        if (oldTmp != null)
-                        {
-                            if (Application.isPlaying) Destroy(oldTmp.gameObject);
-                            else DestroyImmediate(oldTmp.gameObject);
-                        }
-                        _actorQuestMarkers.Remove(actorId);
-                    }
-                    if (hadMarker && wi != null && !string.IsNullOrEmpty(safeActorName))
-                    {
-                        wi.promptTitle = $"Talk to {safeActorName}";
-                    }
-                }
+                if (marker != null && !string.IsNullOrEmpty(marker.Symbol)) _actorQuestMarkerStates[actorId] = marker;
+                else _actorQuestMarkerStates.Remove(actorId);
             }
         }
 
@@ -2921,7 +2739,6 @@ namespace TacSim.World
             ClearAllSpawnedActors();
             ClearRemoteAvatars();
             _lastQuestMarkers = null;
-            _step6RigRecoveryBlocked = false;
             NextPeople = Array.Empty<MushRoomView>();
             _lastBerthTradeHulls.Clear();
             _hasAuthoritativeBerthHulls = false;
@@ -3235,7 +3052,6 @@ namespace TacSim.World
             _actorRooms.Clear();
             _actorVia.Clear();
             _actorBillboards.Clear();
-            _actorQuestMarkers.Clear();
             _actorQuestMarkerStates.Clear();
         }
 
@@ -3453,12 +3269,8 @@ namespace TacSim.World
                     bb.AnchorLocalY = 2.08f;
                     bb.SetRoomSafeBounds(roomMinW.x, roomMaxW.x, roomMinW.z, roomMaxW.z, wallMarginM: 1.50f);
 
-                    string safeActorName = MushProtocol.EscapeUnityRichText(item.Name);
-                    bb.NameplateText = CreateTmp3D(bbGo.transform, "Nameplate", Vector3.zero, isNpc ? $"{safeActorName}\n<size=68%><color=#88CCFF>[NPC]</color></size>" : safeActorName, 1.32f, Color.white, allowRichText: isNpc);
-                    bb.NameplateText.rectTransform.sizeDelta = new Vector2(2.60f, 0.58f);
-
-                    // Bottom-anchored compact speech bubble so multi-line dialogue grows UPWARD above the nameplate without clipping into walls!
-                    bb.SpeechBubbleText = CreateTmp3D(bbGo.transform, "SpeechBubble", new Vector3(0f, 0.34f, 0f), "", 1.05f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
+                    // It grows upward from above the name, which the HUD draws (TacSimPeopleMarks).
+                    bb.SpeechBubbleText = CreateTmp3D(bbGo.transform, "SpeechBubble", new Vector3(0f, SpeechOverHeadM, 0f), "", 1.05f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
                     bb.SpeechBubbleText.rectTransform.pivot = new Vector2(0.5f, 0.0f);
                     bb.SpeechBubbleText.rectTransform.sizeDelta = new Vector2(2.50f, 2.20f);
                     bb.SpeechBubbleText.alignment = TextAlignmentOptions.Bottom;
@@ -3519,7 +3331,6 @@ namespace TacSim.World
                     _actorRooms.Remove(depId);
                     _actorVia.Remove(depId);
                     _actorBillboards.Remove(depId);
-                    _actorQuestMarkers.Remove(depId);
                     _actorQuestMarkerStates.Remove(depId);
                 }
             }
@@ -3529,6 +3340,16 @@ namespace TacSim.World
             {
                 ApplyCradleLabels(mooredLabelsForCradles);
             }
+        }
+
+        /// <summary>How far over the head the words of a person begin, so that their name has its place under them.</summary>
+        internal const float SpeechOverHeadM = 0.95f;
+
+        /// <summary>Adds the people of the player's own room.</summary>
+        internal void AddPeople(List<WorldInteractable> to)
+        {
+            foreach (var actor in _spawnedActors.Values)
+                if (actor != null && actor.activeInHierarchy && actor.GetComponent<WorldInteractable>() is { isActiveAndEnabled: true } who) to.Add(who);
         }
 
         /// <summary>

@@ -255,7 +255,15 @@ namespace TacSim.Tests
             var menu = stage.Hud.GetComponentsInChildren<Canvas>(true).Single(one => one.name == TacSimEscMenu.MenuName);
             Assert.IsTrue(menu.overrideSorting);
             Assert.IsNotNull(menu.GetComponent<GraphicRaycaster>(), "or its rows get no press");
-            var orders = new Component[] { stage.Hud, stage.Minds, stage.Studio }.SelectMany(root => root.GetComponentsInChildren<Canvas>(true)).ToDictionary(one => one.name, one => one.sortingOrder);
+            // One inside another that does not sort for itself is drawn with it, and has no order of its own.
+            bool IsInAnother(Canvas one)
+            {
+                for (var above = one.transform.parent; above != null; above = above.parent)
+                    if (above.GetComponent<Canvas>() != null) return true;
+                return false;
+            }
+            var orders = new Component[] { stage.Hud, stage.Minds, stage.Studio }.SelectMany(root => root.GetComponentsInChildren<Canvas>(true))
+                .Where(one => one.overrideSorting || !IsInAnother(one)).ToDictionary(one => one.name, one => one.sortingOrder);
             CollectionAssert.AreEqual(
                 new[] { "TacSimCanvas", "PanelBarLayer", "MindTerminalCanvas", stage.Studio.GetComponentInChildren<Canvas>(true).name, TacSimEscMenu.MenuName },
                 orders.OrderBy(one => one.Value).Select(one => one.Key));
