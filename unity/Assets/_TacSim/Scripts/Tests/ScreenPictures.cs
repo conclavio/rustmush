@@ -11,7 +11,7 @@ namespace TacSim.Tests
     /// Every picture of the Unity client. <see cref="ScreenTests"/> holds their ids to `docs/interface/screens.json`.
     /// The player presses the buttons of the client where there are some, and a key's own call stands in for the key.
     /// </summary>
-    internal static class ScreenPictures
+    internal static partial class ScreenPictures
     {
         private static Action<ScreenStage>[] Ways(params Action<ScreenStage>[] ways) => ways;
         private static Action<ScreenStage> Press(string label) => stage => stage.Press(label);
@@ -435,6 +435,7 @@ namespace TacSim.Tests
             Studio("studio-workspace", ContentStudioTab.Workspace, "Workspace", "Source Tree Workspace & Audit"),
         };
 
-        public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(Desks).Concat(StudioWindow).ToArray();
+        public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(Desks).Concat(StudioWindow)
+            .Concat(LogPictures()).Concat(PlacePictures()).Concat(OfferPictures()).Concat(PeoplePictures()).Concat(ActPictures()).Concat(KitPictures()).ToArray();
     }
 }

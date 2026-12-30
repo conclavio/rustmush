@@ -20,7 +20,6 @@
 "crates/tacsim/tests/harness.rs" = 13800
 "unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs" = 13700
 "unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyParsers.cs" = 25600
-"unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimHudController.cs" = 12000
 "unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMissionOverlays.cs" = 11600
 "unity/Assets/_TacSim/Scripts/Tests/TacSimEditModeTests.cs" = 47200
 "unity/Assets/_TacSim/Scripts/Tests/TacSimTwinParityGoldenTests.cs" = 12000

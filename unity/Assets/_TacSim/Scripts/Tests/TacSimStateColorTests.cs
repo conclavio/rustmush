@@ -80,7 +80,7 @@ namespace TacSim.Tests
                 root.AddComponent<TacSimHudController>().BuildHud();
                 var choices = Choices(new Reached(root));
                 Assert.Greater(choices.Count, 200, "the choices were not found");
-                foreach (string place in new[] { "TacSimMissionOverlays.cs _mobFlkLBg", "TacSimSceneAndIntelModal.cs slot.Background", "TacSimStudioScrollList.cs row.Back", "TacSimHudController.cs _chatTabImages[i]" })
+                foreach (string place in new[] { "TacSimMissionOverlays.cs _mobFlkLBg", "TacSimSceneAndIntelModal.cs slot.Background", "TacSimStudioScrollList.cs row.Back", "TacSimHudController.Log.cs _chatTabImages[i]" })
                     Assert.IsTrue(choices.Any(one => one.Place == place), place);
 
                 var same = new List<string>();
