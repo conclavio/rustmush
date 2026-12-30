@@ -23,6 +23,8 @@ internal static class Program
         bool runOnce = false;
         bool runHeadless = false;
         bool rebuildIndex = false;
+        double? recordSeconds = null;
+        string? regionSpec = null;
         string? inspectPath = null;
         string? inspectChunk = null;
         string? extractPath = null;
@@ -59,6 +61,9 @@ internal static class Program
                 case "--silent":
                     overrides.PlaySound = false;
                     break;
+                case "--auto-copy":
+                    overrides.AutoCopyToClipboard = true;
+                    break;
                 case "--out":
                     if (!TryNextArg(args, ref i, a, out outDir)) return 2;
                     break;
@@ -68,6 +73,31 @@ internal static class Program
                 case "--hotkey":
                     if (!TryNextArg(args, ref i, a, out value)) return 2;
                     overrides.CaptureHotkey = value;
+                    break;
+                case "--record-hotkey":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    overrides.RecordHotkey = value;
+                    break;
+                case "--fps":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!int.TryParse(value, out int fpsVal) || fpsVal < 5 || fpsVal > 60)
+                    {
+                        Console.Error.WriteLine($"Invalid --fps '{value}': expected integer 5..60.");
+                        return 2;
+                    }
+                    overrides.VideoFps = fpsVal;
+                    break;
+                case "--region":
+                    if (!TryNextArg(args, ref i, a, out regionSpec)) return 2;
+                    break;
+                case "--record-seconds":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out double recSec) || recSec <= 0 || recSec > 3600)
+                    {
+                        Console.Error.WriteLine($"Invalid --record-seconds '{value}': expected positive number of seconds.");
+                        return 2;
+                    }
+                    recordSeconds = recSec;
                     break;
                 case "--undo-hotkey":
                     if (!TryNextArg(args, ref i, a, out value)) return 2;
@@ -106,7 +136,7 @@ internal static class Program
 
         try
         {
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, recordSeconds, regionSpec);
         }
         catch (Exception ex)
         {
@@ -115,7 +145,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, double? recordSeconds, string? regionSpec)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -128,11 +158,38 @@ internal static class Program
         var saved = AppSettings.Load(rootDir);
         var settings = overrides.ApplyTo(saved);
 
+        CaptureRegion? cliRegion = null;
+        if (!string.IsNullOrWhiteSpace(regionSpec))
+        {
+            if (!TryParseCliRegion(regionSpec, settings.ProcessName, settings.WindowTitleFilter, out cliRegion, out string? regErr))
+            {
+                Console.Error.WriteLine($"Invalid --region: {regErr}");
+                return 2;
+            }
+        }
+
         var captureOpts = new CaptureOptions(
             ProcessName: settings.ProcessName,
             WindowTitleFilter: settings.WindowTitleFilter,
             EnableMemory: settings.EnableMemory,
-            EnableOcr: settings.EnableOcr);
+            EnableOcr: settings.EnableOcr,
+            Region: cliRegion);
+
+        if (recordSeconds.HasValue)
+        {
+            var mgr = new SessionManager(rootDir);
+            SessionStore store = !string.IsNullOrWhiteSpace(sessionName)
+                ? mgr.OpenSession(sessionName)
+                : new SessionStore(rootDir, Path.GetFileName(rootDir));
+            var recOpts = new VideoRecordOptions(
+                ProcessName: settings.ProcessName,
+                WindowTitleFilter: settings.WindowTitleFilter,
+                EnableMemory: settings.EnableMemory,
+                EnableOcr: settings.EnableOcr,
+                Region: cliRegion,
+                TargetFps: settings.VideoFps);
+            return RunRecordSeconds(store, recOpts, recordSeconds.Value);
+        }
 
         if (runOnce)
         {
@@ -248,6 +305,61 @@ internal static class Program
             Console.WriteLine($"Rebuilt {store.IndexHtmlPath} ({store.Manifest.Shots.Count} shots).");
         }
         return exitCode;
+    }
+
+    private static bool TryParseCliRegion(string spec, string processName, string titleFilter, out CaptureRegion? region, out string? error)
+    {
+        region = null;
+        error = null;
+        string[] parts = spec.Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length != 4 ||
+            !int.TryParse(parts[0], out int x) ||
+            !int.TryParse(parts[1], out int y) ||
+            !int.TryParse(parts[2], out int w) ||
+            !int.TryParse(parts[3], out int h) ||
+            w < 16 || h < 16)
+        {
+            error = "Expected 'x,y,width,height' with width,height >= 16.";
+            return false;
+        }
+        var win = WindowCapture.FindTacSimWindow(processName, titleFilter);
+        int cw = x + w, ch = y + h;
+        if (win != null)
+        {
+            try
+            {
+                var geom = WindowCapture.GetClientGeometry(win);
+                cw = geom.ClientWidth;
+                ch = geom.ClientHeight;
+            }
+            catch { }
+        }
+        region = CaptureRegion.FromClientRect(x, y, w, h, cw, ch);
+        return true;
+    }
+
+    private static int RunRecordSeconds(SessionStore store, VideoRecordOptions opts, double seconds)
+    {
+        try
+        {
+            using var recorder = VideoRecorder.Start(store, opts);
+            Console.WriteLine($"Recording {recorder.Width}x{recorder.Height} @ {opts.TargetFps} fps for {seconds:0.0}s...");
+            Thread.Sleep(TimeSpan.FromSeconds(seconds));
+            var completed = recorder.StopAndSaveAsync().GetAwaiter().GetResult();
+            var m = completed.Meta;
+            Console.WriteLine($"Saved video #{m.Sequence:D3}: {completed.FilePath}");
+            Console.WriteLine($"  Title    : {m.InferredTitle}");
+            Console.WriteLine($"  Video    : {m.Window.Width}x{m.Window.Height}, {m.Video?.DurationSeconds:0.00}s, {m.Video?.FrameCount} frames ({m.Video?.AverageFps:0.0} fps)");
+            Console.WriteLine($"  Size     : {completed.Entry.FileSizeBytes / 1024} KB");
+            Console.WriteLine($"  Sidecar  : {completed.Entry.MetadataSidecarFileName}");
+            Console.WriteLine($"  Poster   : {completed.Entry.PosterFileName}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Video recording failed: {ex.Message}");
+            return 1;
+        }
     }
 
     private static int RunOnce(SessionStore store, CaptureOptions opts)
@@ -394,6 +506,9 @@ USAGE:
 OPTIONS:
   --hotkey <chord>       Global capture hotkey (default: F4; persisted in tacsim-shot.config.json)
                          Hotkeys work only while the game or the studio is in front
+  --record-hotkey <ch>   Global start/stop MP4 video recording hotkey (default: Ctrl+Shift+F4, or 'none')
+  --fps <5..60>          Target H.264 MP4 video frame rate (default: 24)
+  --auto-copy            Automatically copy each captured screenshot image to the Windows clipboard
   --undo-hotkey <chord>  Global undo-last-shot hotkey (default: Ctrl+Shift+Back, or 'none')
   --out <dir>            Root sessions directory for this run (default: the folder chosen in the options,
                          else %USERPROFILE%\Pictures\tacsim_shots)

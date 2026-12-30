@@ -17,11 +17,15 @@ public sealed partial class SessionStore
     /// <summary>Folder of a session (or of the root) that keeps what undo and delete took away.</summary>
     public const string UndoneFolderName = "undone";
 
+    /// <summary>Hidden folder storing poster frames for recorded video clips.</summary>
+    public const string PostersFolderName = ".posters";
+
     private readonly object _gate = new();
     public string OutputDirectory { get; }
     public string ManifestPath => Path.Combine(OutputDirectory, "manifest.json");
     public string IndexHtmlPath => Path.Combine(OutputDirectory, "index.html");
     public string UndoneDirectory => Path.Combine(OutputDirectory, UndoneFolderName);
+    public string PostersDirectory => Path.Combine(OutputDirectory, PostersFolderName);
     public SessionManifest Manifest { get; private set; }
 
     /// <summary>What was repaired when the session was opened, or null.</summary>
@@ -30,7 +34,7 @@ public sealed partial class SessionStore
     /// <summary>What the last write could not do although the shot itself is safe, or null.</summary>
     public string? LastWarning { get; private set; }
 
-    [GeneratedRegex(@"^(\d{3,})_(.*)\.png$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(\d{3,})_(.*)\.(png|mp4)$", RegexOptions.IgnoreCase)]
     private static partial Regex SeqFileRegex();
 
     public SessionStore(string outputDirectory, string? sessionName = null, string? description = null)
@@ -95,7 +99,9 @@ public sealed partial class SessionStore
         int maxSeq = manifest.Shots.Count > 0 ? manifest.Shots.Max(s => s.Sequence) : 0;
         int damaged = 0;
 
-        foreach (string file in Directory.EnumerateFiles(OutputDirectory, "*.png").Order(StringComparer.OrdinalIgnoreCase))
+        foreach (string file in Directory.EnumerateFiles(OutputDirectory, "*.*")
+            .Where(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.OrdinalIgnoreCase))
         {
             string name = Path.GetFileName(file);
             var m = SeqFileRegex().Match(name);
@@ -104,7 +110,10 @@ public sealed partial class SessionStore
             if (listed.Contains(name)) continue;
             try
             {
-                found.Add(ReadEntryFromPng(file, n, m.Groups[2].Value));
+                if (m.Groups[3].Value.Equals("mp4", StringComparison.OrdinalIgnoreCase))
+                    found.Add(ReadEntryFromVideo(file, n, m.Groups[2].Value));
+                else
+                    found.Add(ReadEntryFromPng(file, n, m.Groups[2].Value));
             }
             catch (InvalidDataException)
             {
@@ -150,6 +159,7 @@ public sealed partial class SessionStore
         {
             Sequence = sequence,
             FileName = Path.GetFileName(path),
+            MediaKind = "image",
             CapturedAtUtc = meta?.CapturedAtUtc ?? File.GetLastWriteTimeUtc(path).ToString("O"),
             InferredTitle = string.IsNullOrWhiteSpace(meta?.InferredTitle) ? slug : meta.InferredTitle,
             DesignNote = meta?.DesignNote,
@@ -166,7 +176,62 @@ public sealed partial class SessionStore
             MemoryAttached = meta?.Diagnostics?.MemoryAttached ?? false,
             WarningCount = meta?.Diagnostics?.Warnings?.Count ?? 0,
             PanelFeedKeys = meta?.PanelFeedKeys ?? new(),
-            ChunksPresent = chunks.Keys.ToList()
+            ChunksPresent = chunks.Keys.ToList(),
+            CaptureRegion = meta?.CaptureRegion
+        };
+    }
+
+    private SessionShotEntry ReadEntryFromVideo(string path, int sequence, string slug)
+    {
+        var fi = new FileInfo(path);
+        if (fi.Length < 32)
+            throw new InvalidDataException("The MP4 file is empty or cut off.");
+
+        string stem = Path.GetFileNameWithoutExtension(path);
+        string sidecarName = $"{stem}.tacsim.json";
+        string sidecarPath = Path.Combine(OutputDirectory, sidecarName);
+        string posterRel = $"{PostersFolderName}/{stem}.png";
+        string posterPath = Path.Combine(PostersDirectory, $"{stem}.png");
+
+        MetaChunk? meta = null;
+        if (File.Exists(sidecarPath))
+        {
+            try
+            {
+                var sidecar = JsonSerializer.Deserialize<VideoMetadataSidecar>(File.ReadAllText(sidecarPath), TacSimJsonOptions.Pretty);
+                meta = sidecar?.Meta;
+            }
+            catch (JsonException) { }
+        }
+
+        return new SessionShotEntry
+        {
+            Sequence = sequence,
+            FileName = Path.GetFileName(path),
+            MediaKind = "video",
+            CapturedAtUtc = meta?.CapturedAtUtc ?? fi.LastWriteTimeUtc.ToString("O"),
+            InferredTitle = string.IsNullOrWhiteSpace(meta?.InferredTitle) ? $"{slug} [Video]" : meta.InferredTitle,
+            DesignNote = meta?.DesignNote,
+            Location = meta?.Location ?? string.Empty,
+            RoomId = meta?.RoomId,
+            Stage = meta?.Stage,
+            ActiveScreen = meta?.ActiveScreen,
+            OpenModals = meta?.OpenModals ?? new(),
+            ActiveTabs = meta?.ActiveTabs ?? new(),
+            Tags = meta?.Tags ?? new() { "video" },
+            Width = meta?.Window?.Width ?? 0,
+            Height = meta?.Window?.Height ?? 0,
+            FileSizeBytes = fi.Length,
+            MemoryAttached = meta?.Diagnostics?.MemoryAttached ?? false,
+            WarningCount = meta?.Diagnostics?.Warnings?.Count ?? 0,
+            PanelFeedKeys = meta?.PanelFeedKeys ?? new(),
+            ChunksPresent = new(),
+            CaptureRegion = meta?.CaptureRegion,
+            DurationSeconds = meta?.Video?.DurationSeconds,
+            FrameCount = meta?.Video?.FrameCount,
+            AverageFps = meta?.Video?.AverageFps,
+            PosterFileName = File.Exists(posterPath) ? posterRel : null,
+            MetadataSidecarFileName = File.Exists(sidecarPath) ? sidecarName : null
         };
     }
 
@@ -211,8 +276,9 @@ public sealed partial class SessionStore
             int Reserve(SessionManifest manifest)
             {
                 int seq = manifest.NextSequence;
-                // Ensure no existing file starts with this sequence prefix
-                while (Directory.EnumerateFiles(OutputDirectory, $"{seq:D3}_*.png").Any())
+                // Ensure no existing PNG or MP4 starts with this sequence prefix
+                while (Directory.EnumerateFiles(OutputDirectory, $"{seq:D3}_*.png").Any() ||
+                       Directory.EnumerateFiles(OutputDirectory, $"{seq:D3}_*.mp4").Any())
                     seq++;
                 manifest.NextSequence = seq + 1;
                 return seq;
@@ -251,6 +317,48 @@ public sealed partial class SessionStore
             }
         }
         return path;
+    }
+
+    /// <summary>
+    /// Moves a completed MP4 recording into the session, writes its poster frame and JSON sidecar,
+    /// and records it in manifest.json + index.html.
+    /// </summary>
+    public string SaveVideo(SessionShotEntry entry, string tempMp4Path, byte[]? posterPngBytes, VideoMetadataSidecar sidecar)
+    {
+        string stem = Path.GetFileNameWithoutExtension(entry.FileName);
+        string videoPath = Path.Combine(OutputDirectory, entry.FileName);
+        string sidecarName = $"{stem}.tacsim.json";
+        string sidecarPath = Path.Combine(OutputDirectory, sidecarName);
+
+        AtomicFile.Retry(() => File.Move(tempMp4Path, videoPath, overwrite: true));
+        entry.FileSizeBytes = new FileInfo(videoPath).Length;
+
+        if (posterPngBytes is { Length: > 0 })
+        {
+            Directory.CreateDirectory(PostersDirectory);
+            string posterFile = Path.Combine(PostersDirectory, $"{stem}.png");
+            AtomicFile.Write(posterFile, posterPngBytes);
+            entry.PosterFileName = $"{PostersFolderName}/{stem}.png";
+            if (sidecar.Meta.Video != null) sidecar.Meta.Video.PosterFileName = entry.PosterFileName;
+        }
+
+        entry.MetadataSidecarFileName = sidecarName;
+        if (sidecar.Meta.Video != null) sidecar.Meta.Video.MetadataSidecarFileName = sidecarName;
+        AtomicFile.Write(sidecarPath, JsonSerializer.Serialize(sidecar, TacSimJsonOptions.Compact));
+
+        try
+        {
+            RecordShot(entry);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            lock (_gate)
+            {
+                AddEntry(Manifest, entry);
+                LastWarning = $"The video is saved, but manifest.json could not be written: {ex.Message}";
+            }
+        }
+        return videoPath;
     }
 
     public void RecordShot(SessionShotEntry entry) => Change(manifest =>
@@ -310,21 +418,41 @@ public sealed partial class SessionStore
     private Action MoveToUndone(SessionShotEntry entry)
     {
         Directory.CreateDirectory(UndoneDirectory);
+        string ext = Path.GetExtension(entry.FileName);
+        if (string.IsNullOrEmpty(ext)) ext = ".png";
         string stem = Path.GetFileNameWithoutExtension(entry.FileName);
         string name = stem;
-        for (int i = 2; File.Exists(Path.Combine(UndoneDirectory, name + ".png")) || File.Exists(Path.Combine(UndoneDirectory, name + ".json")); i++)
+        for (int i = 2; File.Exists(Path.Combine(UndoneDirectory, name + ext)) || File.Exists(Path.Combine(UndoneDirectory, name + ".json")); i++)
             name = $"{stem}-{i}";
 
         string from = Path.Combine(OutputDirectory, entry.FileName);
-        string png = Path.Combine(UndoneDirectory, name + ".png");
+        string destMedia = Path.Combine(UndoneDirectory, name + ext);
         string json = Path.Combine(UndoneDirectory, name + ".json");
-        bool hasPng = File.Exists(from);
+        bool hasMedia = File.Exists(from);
+
+        string? fromSidecar = !string.IsNullOrEmpty(entry.MetadataSidecarFileName)
+            ? Path.Combine(OutputDirectory, entry.MetadataSidecarFileName)
+            : null;
+        string? destSidecar = fromSidecar != null && File.Exists(fromSidecar)
+            ? Path.Combine(UndoneDirectory, name + ".tacsim.json")
+            : null;
+
+        string? fromPoster = !string.IsNullOrEmpty(entry.PosterFileName)
+            ? Path.Combine(OutputDirectory, entry.PosterFileName.Replace('/', Path.DirectorySeparatorChar))
+            : null;
+        string? destPoster = fromPoster != null && File.Exists(fromPoster)
+            ? Path.Combine(UndoneDirectory, name + ".poster.png")
+            : null;
 
         void PutBack()
         {
             try
             {
-                if (hasPng && File.Exists(png) && !File.Exists(from)) File.Move(png, from);
+                if (hasMedia && File.Exists(destMedia) && !File.Exists(from)) File.Move(destMedia, from);
+                if (destSidecar != null && fromSidecar != null && File.Exists(destSidecar) && !File.Exists(fromSidecar))
+                    File.Move(destSidecar, fromSidecar);
+                if (destPoster != null && fromPoster != null && File.Exists(destPoster) && !File.Exists(fromPoster))
+                    File.Move(destPoster, fromPoster);
                 File.Delete(json);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -333,7 +461,9 @@ public sealed partial class SessionStore
         AtomicFile.Write(json, JsonSerializer.Serialize(entry, TacSimJsonOptions.Pretty));
         try
         {
-            if (hasPng) AtomicFile.Retry(() => File.Move(from, png));
+            if (hasMedia) AtomicFile.Retry(() => File.Move(from, destMedia));
+            if (destSidecar != null && fromSidecar != null) AtomicFile.Retry(() => File.Move(fromSidecar, destSidecar));
+            if (destPoster != null && fromPoster != null) AtomicFile.Retry(() => File.Move(fromPoster, destPoster));
         }
         catch
         {
@@ -371,24 +501,43 @@ public sealed partial class SessionStore
             string title = string.IsNullOrWhiteSpace(newTitle) ? entry.InferredTitle : newTitle.Trim();
             string? note = string.IsNullOrWhiteSpace(designNote) ? null : designNote.Trim();
 
-            string pngPath = Path.Combine(OutputDirectory, entry.FileName);
-            if (File.Exists(pngPath))
+            if (entry.IsVideo)
             {
-                byte[] pngBytes = AtomicFile.Retry(() => File.ReadAllBytes(pngPath));
-                var chunks = PngMetadataCodec.ReadTextChunks(pngBytes);
-                if (chunks.TryGetValue(PngChunkKeywords.Meta, out var metaChunk) &&
-                    JsonNode.Parse(metaChunk.Text) is JsonObject meta)
+                string? sidecarPath = !string.IsNullOrEmpty(entry.MetadataSidecarFileName)
+                    ? Path.Combine(OutputDirectory, entry.MetadataSidecarFileName)
+                    : Path.Combine(OutputDirectory, $"{Path.GetFileNameWithoutExtension(entry.FileName)}.tacsim.json");
+                if (File.Exists(sidecarPath) &&
+                    JsonNode.Parse(AtomicFile.Retry(() => File.ReadAllText(sidecarPath))) is JsonObject sidecarObj &&
+                    sidecarObj["meta"] is JsonObject metaObj)
                 {
-                    // Only these two are changed, so that fields of a newer version stay
-                    meta["inferredTitle"] = title;
-                    if (note == null) meta.Remove("designNote");
-                    else meta["designNote"] = note;
-                    byte[] updatedPng = PngMetadataCodec.InjectItxtChunks(
-                        pngBytes,
-                        [new PngTextChunk(PngChunkKeywords.Meta, meta.ToJsonString(TacSimJsonOptions.Pretty), Compressed: false)]);
-                    AtomicFile.Write(pngPath, updatedPng);
-                    entry.FileSizeBytes = updatedPng.LongLength;
+                    metaObj["inferredTitle"] = title;
+                    if (note == null) metaObj.Remove("designNote");
+                    else metaObj["designNote"] = note;
+                    AtomicFile.Write(sidecarPath, sidecarObj.ToJsonString(TacSimJsonOptions.Compact));
                     inPng = true;
+                }
+            }
+            else
+            {
+                string pngPath = Path.Combine(OutputDirectory, entry.FileName);
+                if (File.Exists(pngPath))
+                {
+                    byte[] pngBytes = AtomicFile.Retry(() => File.ReadAllBytes(pngPath));
+                    var chunks = PngMetadataCodec.ReadTextChunks(pngBytes);
+                    if (chunks.TryGetValue(PngChunkKeywords.Meta, out var metaChunk) &&
+                        JsonNode.Parse(metaChunk.Text) is JsonObject meta)
+                    {
+                        // Only these two are changed, so that fields of a newer version stay
+                        meta["inferredTitle"] = title;
+                        if (note == null) meta.Remove("designNote");
+                        else meta["designNote"] = note;
+                        byte[] updatedPng = PngMetadataCodec.InjectItxtChunks(
+                            pngBytes,
+                            [new PngTextChunk(PngChunkKeywords.Meta, meta.ToJsonString(TacSimJsonOptions.Pretty), Compressed: false)]);
+                        AtomicFile.Write(pngPath, updatedPng);
+                        entry.FileSizeBytes = updatedPng.LongLength;
+                        inPng = true;
+                    }
                 }
             }
 
@@ -469,7 +618,8 @@ public sealed partial class SessionStore
   .modal-bg.open { display:flex; gap:18px; }
   .modal-img-pane { flex:1; display:flex; flex-direction:column; gap:10px; min-width:0; }
   .modal-img-wrap { flex:1; display:flex; align-items:center; justify-content:center; background:#05080f; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
-  .modal-img-wrap img { max-width:100%; max-height:100%; object-fit:contain; }
+  .modal-img-wrap img, .modal-img-wrap video { max-width:100%; max-height:100%; object-fit:contain; }
+  .vid-badge { position:absolute; bottom:8px; left:8px; background:rgba(218,54,68,.92); color:#fff; font-weight:700; font-size:11px; padding:2px 7px; border-radius:5px; }
   .modal-side { width:460px; max-width:42vw; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px; display:flex; flex-direction:column; gap:10px; overflow:auto; }
   pre { margin:0; background:#080d16; border:1px solid var(--border); border-radius:6px; padding:10px; font-size:11.5px; line-height:1.45; overflow:auto; max-height:52vh; color:#cfe3ff; }
   .dropzone { border:1px dashed var(--border); border-radius:8px; padding:10px; font-size:12px; color:var(--muted); text-align:center; }
@@ -503,7 +653,10 @@ public sealed partial class SessionStore
         <button class="btn" id="closeBtn">Close [Esc]</button>
       </div>
     </div>
-    <div class="modal-img-wrap"><img id="modalImg" alt="" /></div>
+    <div class="modal-img-wrap">
+      <img id="modalImg" alt="" />
+      <video id="modalVideo" controls playsinline style="display:none"></video>
+    </div>
   </div>
   <div class="modal-side">
     <div id="modalMeta" class="meta"></div>
@@ -538,10 +691,14 @@ function renderGrid() {
     card.onclick = () => openShot(idx);
     const pillCls = s.memoryAttached ? 'ok' : 'ocr';
     const pillTxt = s.memoryAttached ? `${(s.panelFeedKeys||[]).length} panels` : 'OCR only';
+    const isVideo = s.mediaKind === 'video' || (s.fileName && s.fileName.toLowerCase().endsWith('.mp4'));
+    const thumbSrc = isVideo ? (s.posterFileName || '') : s.fileName;
+    const durTxt = s.durationSeconds != null ? ` ${s.durationSeconds.toFixed(1)}s` : '';
     card.innerHTML = `
       <div class="thumb-wrap">
-        <img loading="lazy" src="${encodeURI(s.fileName)}" alt="${escapeHtml(s.inferredTitle)}" />
+        ${thumbSrc ? `<img loading="lazy" src="${encodeURI(thumbSrc)}" alt="${escapeHtml(s.inferredTitle)}" />` : ''}
         <div class="seq">#${String(s.sequence).padStart(3,'0')}</div>
+        ${isVideo ? `<div class="vid-badge">▶ VIDEO${durTxt}</div>` : ''}
         <div class="mem-pill ${pillCls}">${pillTxt}</div>
       </div>
       <div class="body">
@@ -563,7 +720,21 @@ function openShot(idx) {
   loadedChunks = null;
   const s = filtered[idx];
   document.getElementById('modalTitle').textContent = `#${String(s.sequence).padStart(3,'0')} — ${s.inferredTitle}`;
-  document.getElementById('modalImg').src = encodeURI(s.fileName);
+  const isVideo = s.mediaKind === 'video' || (s.fileName && s.fileName.toLowerCase().endsWith('.mp4'));
+  const imgEl = document.getElementById('modalImg');
+  const vidEl = document.getElementById('modalVideo');
+  if (isVideo) {
+    imgEl.style.display = 'none';
+    vidEl.style.display = 'block';
+    vidEl.src = encodeURI(s.fileName);
+    if (s.posterFileName) vidEl.poster = encodeURI(s.posterFileName);
+  } else {
+    vidEl.pause();
+    vidEl.removeAttribute('src');
+    vidEl.style.display = 'none';
+    imgEl.style.display = 'block';
+    imgEl.src = encodeURI(s.fileName);
+  }
   document.getElementById('modalMeta').innerHTML =
     `<span><b>File:</b> ${escapeHtml(s.fileName)}</span>` +
     `<span><b>Location:</b> ${escapeHtml(s.location)}</span>` +
@@ -649,8 +820,14 @@ function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
+function closeModal() {
+  const vidEl = document.getElementById('modalVideo');
+  vidEl.pause();
+  vidEl.removeAttribute('src');
+  document.getElementById('modalBg').classList.remove('open');
+}
 document.getElementById('filterInput').oninput = renderGrid;
-document.getElementById('closeBtn').onclick = () => document.getElementById('modalBg').classList.remove('open');
+document.getElementById('closeBtn').onclick = closeModal;
 document.getElementById('prevBtn').onclick = () => openShot(activeIdx - 1);
 document.getElementById('nextBtn').onclick = () => openShot(activeIdx + 1);
 document.getElementById('pngPicker').onchange = e => { if (e.target.files[0]) showChunksFromFile(e.target.files[0]); };
@@ -660,7 +837,7 @@ dz.ondragleave = () => dz.classList.remove('over');
 dz.ondrop = e => { e.preventDefault(); dz.classList.remove('over'); if (e.dataTransfer.files[0]) showChunksFromFile(e.dataTransfer.files[0]); };
 window.addEventListener('keydown', e => {
   if (!document.getElementById('modalBg').classList.contains('open')) return;
-  if (e.key === 'Escape') document.getElementById('modalBg').classList.remove('open');
+  if (e.key === 'Escape') closeModal();
   if (e.key === 'ArrowLeft') openShot(activeIdx - 1);
   if (e.key === 'ArrowRight') openShot(activeIdx + 1);
 });

@@ -16,8 +16,24 @@ public sealed class WindowCaptureResult : IDisposable
     /// <summary>What is not as usual about the picture, or null.</summary>
     public string? Warning { get; init; }
 
+    /// <summary>Resolved client-space region if a subsection crop was applied; null for full client area.</summary>
+    public CaptureRegion? AppliedRegion { get; init; }
+
     public void Dispose() => Bitmap.Dispose();
 }
+
+public sealed record WindowClientGeometry(
+    int ScreenX,
+    int ScreenY,
+    int ClientWidth,
+    int ClientHeight,
+    int WindowLeft,
+    int WindowTop,
+    int WindowWidth,
+    int WindowHeight,
+    int ClientOffsetX,
+    int ClientOffsetY,
+    uint Dpi);
 
 public static class WindowCapture
 {
@@ -176,10 +192,9 @@ public static class WindowCapture
             .win;
     }
 
-    public static WindowCaptureResult CaptureClientArea(FoundTacSimWindow target)
+    public static WindowClientGeometry GetClientGeometry(FoundTacSimWindow target)
     {
         EnsurePerMonitorDpiAwareness();
-        var sw = Stopwatch.StartNew();
 
         if (!IsWindow(target.Handle))
             throw new InvalidOperationException("TacSim window handle is no longer valid.");
@@ -209,16 +224,52 @@ public static class WindowCapture
         uint dpi = 96;
         try { dpi = GetDpiForWindow(target.Handle); } catch { }
 
+        return new WindowClientGeometry(
+            ScreenX: clientOrigin.X,
+            ScreenY: clientOrigin.Y,
+            ClientWidth: cropW,
+            ClientHeight: cropH,
+            WindowLeft: wr.Left,
+            WindowTop: wr.Top,
+            WindowWidth: ww,
+            WindowHeight: wh,
+            ClientOffsetX: ox,
+            ClientOffsetY: oy,
+            Dpi: dpi);
+    }
+
+    public static WindowCaptureResult CaptureClientArea(FoundTacSimWindow target, CaptureRegion? region = null)
+    {
+        EnsurePerMonitorDpiAwareness();
+        var sw = Stopwatch.StartNew();
+        var geom = GetClientGeometry(target);
+
         string method = "PrintWindow";
         string? warning = null;
-        Bitmap? clientBmp = TryCaptureWithPrintWindow(target.Handle, ww, wh, ox, oy, cropW, cropH);
+        Bitmap? clientBmp = TryCaptureWithPrintWindow(
+            target.Handle, geom.WindowWidth, geom.WindowHeight,
+            geom.ClientOffsetX, geom.ClientOffsetY, geom.ClientWidth, geom.ClientHeight);
 
         if (clientBmp == null || IsNearlyAllBlack(clientBmp))
         {
             (clientBmp, method, warning) = ChooseFallback(
                 clientBmp,
                 gameInFront: GetForegroundWindow() == target.Handle,
-                () => CaptureFromScreenDc(clientOrigin.X, clientOrigin.Y, cw, ch));
+                () => CaptureFromScreenDc(geom.ScreenX, geom.ScreenY, geom.ClientWidth, geom.ClientHeight));
+        }
+
+        CaptureRegion? appliedRegion = null;
+        if (region != null)
+        {
+            var r = region.ResolveForClient(clientBmp.Width, clientBmp.Height, evenAlign: false);
+            var cropped = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(cropped))
+            {
+                g.DrawImage(clientBmp, new Rectangle(0, 0, r.Width, r.Height), new Rectangle(r.X, r.Y, r.Width, r.Height), GraphicsUnit.Pixel);
+            }
+            appliedRegion = CaptureRegion.FromClientRect(r.X, r.Y, r.Width, r.Height, clientBmp.Width, clientBmp.Height);
+            clientBmp.Dispose();
+            clientBmp = cropped;
         }
 
         sw.Stop();
@@ -227,6 +278,7 @@ public static class WindowCapture
             Bitmap = clientBmp,
             ElapsedMs = sw.ElapsedMilliseconds,
             Warning = warning,
+            AppliedRegion = appliedRegion,
             Info = new WindowCaptureInfo
             {
                 ProcessId = target.ProcessId,
@@ -235,11 +287,118 @@ public static class WindowCapture
                 WindowClass = target.WindowClass,
                 Width = clientBmp.Width,
                 Height = clientBmp.Height,
-                Dpi = dpi,
+                Dpi = geom.Dpi,
                 CaptureMethod = method,
                 ExecutablePath = target.ExecutablePath
             }
         };
+    }
+
+    /// <summary>
+    /// Fast reusable-buffer frame capture into a top-down BGRA32 byte array for live video encoding.
+    /// Automatically crops to <paramref name="region"/> when set and handles window resizes safely.
+    /// </summary>
+    public static bool TryCaptureFrameBgra(
+        FoundTacSimWindow target,
+        CaptureRegion? region,
+        int targetWidth,
+        int targetHeight,
+        byte[] destinationBgra,
+        ref Bitmap? scratchWindowBmp,
+        ref Bitmap? scratchFrameBmp,
+        out bool usedScreenFallback)
+    {
+        usedScreenFallback = false;
+        if (!IsWindow(target.Handle) || IsIconic(target.Handle))
+            return false;
+
+        WindowClientGeometry geom;
+        try { geom = GetClientGeometry(target); }
+        catch { return false; }
+
+        if (scratchWindowBmp == null || scratchWindowBmp.Width != geom.WindowWidth || scratchWindowBmp.Height != geom.WindowHeight)
+        {
+            scratchWindowBmp?.Dispose();
+            scratchWindowBmp = new Bitmap(geom.WindowWidth, geom.WindowHeight, PixelFormat.Format32bppArgb);
+        }
+
+        bool printed;
+        using (var g = Graphics.FromImage(scratchWindowBmp))
+        {
+            IntPtr hdc = g.GetHdc();
+            try { printed = PrintWindow(target.Handle, hdc, PW_RENDERFULLCONTENT); }
+            finally { g.ReleaseHdc(hdc); }
+        }
+
+        PixelRect crop = region != null
+            ? region.ResolveForClient(geom.ClientWidth, geom.ClientHeight, evenAlign: false)
+            : new PixelRect { X = 0, Y = 0, Width = geom.ClientWidth, Height = geom.ClientHeight };
+
+        if (scratchFrameBmp == null || scratchFrameBmp.Width != targetWidth || scratchFrameBmp.Height != targetHeight)
+        {
+            scratchFrameBmp?.Dispose();
+            scratchFrameBmp = new Bitmap(targetWidth, targetHeight, PixelFormat.Format32bppArgb);
+        }
+
+        if (printed)
+        {
+            using var g = Graphics.FromImage(scratchFrameBmp);
+            g.InterpolationMode = (crop.Width == targetWidth && crop.Height == targetHeight)
+                ? System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor
+                : System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+            g.DrawImage(
+                scratchWindowBmp,
+                new Rectangle(0, 0, targetWidth, targetHeight),
+                new Rectangle(geom.ClientOffsetX + crop.X, geom.ClientOffsetY + crop.Y, crop.Width, crop.Height),
+                GraphicsUnit.Pixel);
+        }
+        else if (GetForegroundWindow() == target.Handle)
+        {
+            using var g = Graphics.FromImage(scratchFrameBmp);
+            IntPtr dstHdc = g.GetHdc();
+            IntPtr srcHdc = GetDC(IntPtr.Zero);
+            try
+            {
+                if (!BitBlt(dstHdc, 0, 0, targetWidth, targetHeight, srcHdc, geom.ScreenX + crop.X, geom.ScreenY + crop.Y, SRCCOPY | CAPTUREBLT))
+                    return false;
+            }
+            finally
+            {
+                ReleaseDC(IntPtr.Zero, srcHdc);
+                g.ReleaseHdc(dstHdc);
+            }
+            usedScreenFallback = true;
+        }
+        else
+        {
+            return false;
+        }
+
+        CopyBitmapToBgraBytes(scratchFrameBmp, destinationBgra);
+        return true;
+    }
+
+    public static void CopyBitmapToBgraBytes(Bitmap bmp, byte[] destinationBgra)
+    {
+        var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+        var data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            int rowBytes = bmp.Width * 4;
+            if (data.Stride == rowBytes)
+            {
+                Marshal.Copy(data.Scan0, destinationBgra, 0, rowBytes * bmp.Height);
+            }
+            else
+            {
+                for (int y = 0; y < bmp.Height; y++)
+                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), destinationBgra, y * rowBytes, rowBytes);
+            }
+        }
+        finally
+        {
+            bmp.UnlockBits(data);
+        }
     }
 
     /// <summary>
