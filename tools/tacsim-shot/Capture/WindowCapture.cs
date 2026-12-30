@@ -7,6 +7,23 @@ using TacSimShot.Models;
 
 namespace TacSimShot.Capture;
 
+public enum ManualCaptureSource
+{
+    Unity,
+    W11Term,
+    Edge,
+    Auto
+}
+
+public sealed record EdgeViewportHint(
+    double ScreenX,
+    double ScreenY,
+    double InnerWidth,
+    double InnerHeight,
+    double OuterWidth,
+    double OuterHeight,
+    double DevicePixelRatio);
+
 public sealed class WindowCaptureResult : IDisposable
 {
     public required Bitmap Bitmap { get; init; }
@@ -69,6 +86,17 @@ public static class WindowCapture
 
     private const string ToolProcessName = "tacsim-shot";
     private const string UnityWindowClass = "UnityWndClass";
+    private const string W11TermProcessName = "w11term";
+    private const string EdgeProcessName = "msedge";
+
+    public static ManualCaptureSource ParseManualCaptureSource(string? value) =>
+        (value ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "w11term" or "terminal" => ManualCaptureSource.W11Term,
+            "edge" or "web" => ManualCaptureSource.Edge,
+            "auto" => ManualCaptureSource.Auto,
+            _ => ManualCaptureSource.Unity
+        };
 
     /// <summary>
     /// The game is the process with the configured name, or a Unity window with the configured title
@@ -94,7 +122,14 @@ public static class WindowCapture
     }
 
     /// <summary>True while the game or a window of this process is in front.</summary>
-    public static bool IsGameOrThisToolInFront(string processNameFilter, string titleFilter)
+    public static bool IsGameOrThisToolInFront(string processNameFilter, string titleFilter) =>
+        IsTargetOrThisToolInFront(ManualCaptureSource.Unity, processNameFilter, titleFilter);
+
+    /// <summary>
+    /// True while the configured manual capture target (Unity, w11term, Microsoft Edge, or any of them in Auto mode)
+    /// or this Studio process is in front.
+    /// </summary>
+    public static bool IsTargetOrThisToolInFront(ManualCaptureSource source, string processNameFilter, string titleFilter)
     {
         IntPtr hwnd = GetForegroundWindow();
         if (hwnd == IntPtr.Zero) return false;
@@ -103,11 +138,233 @@ public static class WindowCapture
         try
         {
             using var p = Process.GetProcessById((int)pid);
-            return IsGame((int)pid, p.ProcessName, GetWindowTextString(hwnd), GetClassNameString(hwnd), processNameFilter, titleFilter);
+            string pname = p.ProcessName;
+            if (IsThisTool((int)pid, pname)) return true;
+
+            bool isUnity = IsGame((int)pid, pname, GetWindowTextString(hwnd), GetClassNameString(hwnd), processNameFilter, titleFilter);
+            bool isTerm = pname.Equals(W11TermProcessName, StringComparison.OrdinalIgnoreCase);
+            bool isEdge = pname.Equals(EdgeProcessName, StringComparison.OrdinalIgnoreCase);
+
+            return source switch
+            {
+                ManualCaptureSource.Unity => isUnity,
+                ManualCaptureSource.W11Term => isTerm,
+                ManualCaptureSource.Edge => isEdge,
+                ManualCaptureSource.Auto => isUnity || isTerm || isEdge,
+                _ => isUnity
+            };
         }
         catch
         {
             return false; // The process ended meanwhile
+        }
+    }
+
+    /// <summary>Returns which capture target is currently in the foreground, or null if another app (or Studio itself) is focused.</summary>
+    public static ManualCaptureSource? DetectForegroundSource(string processNameFilter, string titleFilter)
+    {
+        IntPtr hwnd = GetForegroundWindow();
+        if (hwnd == IntPtr.Zero) return null;
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        if (pid == Environment.ProcessId) return null;
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            string pname = p.ProcessName;
+            if (IsThisTool((int)pid, pname)) return null;
+            if (pname.Equals(W11TermProcessName, StringComparison.OrdinalIgnoreCase)) return ManualCaptureSource.W11Term;
+            if (pname.Equals(EdgeProcessName, StringComparison.OrdinalIgnoreCase)) return ManualCaptureSource.Edge;
+            if (IsGame((int)pid, pname, GetWindowTextString(hwnd), GetClassNameString(hwnd), processNameFilter, titleFilter))
+                return ManualCaptureSource.Unity;
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static FoundTacSimWindow? FindEdgeWindow(string? titleHint = null) =>
+        FindWindowByProcessName(EdgeProcessName, preferredClass: "Chrome_WidgetWin_1", titleHint: titleHint);
+
+    public static FoundTacSimWindow? FindW11TermWindow() =>
+        FindWindowByProcessName(W11TermProcessName, preferredClass: null, titleHint: null);
+
+    public static FoundTacSimWindow? FindTargetWindow(ManualCaptureSource source, string processNameFilter, string titleFilter, string? edgeTitleHint = null) =>
+        source switch
+        {
+            ManualCaptureSource.W11Term => FindW11TermWindow(),
+            ManualCaptureSource.Edge => FindEdgeWindow(edgeTitleHint),
+            ManualCaptureSource.Auto =>
+                DetectForegroundSource(processNameFilter, titleFilter) switch
+                {
+                    ManualCaptureSource.W11Term => FindW11TermWindow(),
+                    ManualCaptureSource.Edge => FindEdgeWindow(edgeTitleHint),
+                    ManualCaptureSource.Unity => FindTacSimWindow(processNameFilter, titleFilter),
+                    _ => FindTacSimWindow(processNameFilter, titleFilter)
+                        ?? FindW11TermWindow()
+                        ?? FindEdgeWindow(edgeTitleHint)
+                },
+            _ => FindTacSimWindow(processNameFilter, titleFilter)
+        };
+
+    private static FoundTacSimWindow? FindWindowByProcessName(string targetProcessName, string? preferredClass, string? titleHint)
+    {
+        EnsurePerMonitorDpiAwareness();
+        IntPtr fgHwnd = GetForegroundWindow();
+        var matchingPids = new HashSet<int>();
+
+        foreach (var proc in Process.GetProcessesByName(targetProcessName))
+        {
+            try
+            {
+                if (!IsThisTool(proc.Id, proc.ProcessName))
+                    matchingPids.Add(proc.Id);
+            }
+            catch { }
+            finally { proc.Dispose(); }
+        }
+
+        if (matchingPids.Count == 0)
+            return null;
+
+        var candidates = new List<(FoundTacSimWindow win, int score, long area)>();
+        EnumWindows((hwnd, _) =>
+        {
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd))
+                return true;
+
+            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (!matchingPids.Contains((int)pid))
+                return true;
+
+            if (!GetClientRect(hwnd, out RECT cr))
+                return true;
+
+            int cw = cr.Right - cr.Left;
+            int ch = cr.Bottom - cr.Top;
+            if (cw < 120 || ch < 80)
+                return true;
+
+            string title = GetWindowTextString(hwnd);
+            string cls = GetClassNameString(hwnd);
+            long area = (long)cw * ch;
+
+            int score = 100;
+            if (!string.IsNullOrEmpty(preferredClass) && cls.Equals(preferredClass, StringComparison.OrdinalIgnoreCase))
+                score += 40;
+            if (!string.IsNullOrWhiteSpace(titleHint) && title.Contains(titleHint, StringComparison.OrdinalIgnoreCase))
+                score += 80;
+            if (hwnd == fgHwnd)
+                score += 30;
+            if (!string.IsNullOrWhiteSpace(title))
+                score += 10;
+
+            string? exePath = null;
+            try
+            {
+                using var p = Process.GetProcessById((int)pid);
+                try { exePath = p.MainModule?.FileName; } catch { }
+            }
+            catch { }
+
+            candidates.Add((new FoundTacSimWindow(hwnd, (int)pid, targetProcessName, title, cls, exePath), score, area));
+            return true;
+        }, IntPtr.Zero);
+
+        return candidates
+            .OrderByDescending(c => c.score)
+            .ThenByDescending(c => c.area)
+            .Select(c => c.win)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Captures a Microsoft Edge window at native DPI. When <paramref name="viewport"/> is provided
+    /// by the bookmarklet, strips the top browser chrome (tabs / address / favorites bar) so the
+    /// output contains only the clean web viewport, then optionally crops to <paramref name="region"/>.
+    /// </summary>
+    public static WindowCaptureResult CaptureEdgeWindow(
+        FoundTacSimWindow edgeTarget,
+        CaptureRegion? region = null,
+        EdgeViewportHint? viewport = null)
+    {
+        var baseCap = CaptureClientArea(edgeTarget, region: null);
+        Bitmap working = baseCap.Bitmap;
+        bool strippedChrome = false;
+
+        try
+        {
+            if (viewport != null &&
+                viewport.InnerWidth >= 64 &&
+                viewport.InnerHeight >= 64 &&
+                viewport.DevicePixelRatio > 0.25 &&
+                viewport.DevicePixelRatio <= 4.0)
+            {
+                int vpW = (int)Math.Round(viewport.InnerWidth * viewport.DevicePixelRatio);
+                int vpH = (int)Math.Round(viewport.InnerHeight * viewport.DevicePixelRatio);
+                int topChrome = working.Height - vpH;
+
+                if (vpW <= working.Width + 8 &&
+                    vpH <= working.Height + 8 &&
+                    topChrome >= 0 &&
+                    topChrome < working.Height / 2)
+                {
+                    int cropW = Math.Clamp(vpW, 64, working.Width);
+                    int cropH = Math.Clamp(vpH, 64, working.Height - topChrome);
+                    var vpBmp = new Bitmap(cropW, cropH, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(vpBmp))
+                    {
+                        g.DrawImage(
+                            working,
+                            new Rectangle(0, 0, cropW, cropH),
+                            new Rectangle(0, topChrome, cropW, cropH),
+                            GraphicsUnit.Pixel);
+                    }
+                    working.Dispose();
+                    working = vpBmp;
+                    strippedChrome = true;
+                }
+            }
+
+            CaptureRegion? appliedRegion = null;
+            if (region != null)
+            {
+                var r = region.ResolveForClient(working.Width, working.Height, evenAlign: false);
+                var cropped = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(cropped))
+                    g.DrawImage(working, new Rectangle(0, 0, r.Width, r.Height), new Rectangle(r.X, r.Y, r.Width, r.Height), GraphicsUnit.Pixel);
+                appliedRegion = CaptureRegion.FromClientRect(r.X, r.Y, r.Width, r.Height, working.Width, working.Height);
+                working.Dispose();
+                working = cropped;
+            }
+
+            return new WindowCaptureResult
+            {
+                Bitmap = working,
+                ElapsedMs = baseCap.ElapsedMs,
+                Warning = baseCap.Warning,
+                AppliedRegion = appliedRegion,
+                Info = new WindowCaptureInfo
+                {
+                    ProcessId = baseCap.Info.ProcessId,
+                    ProcessName = baseCap.Info.ProcessName,
+                    WindowTitle = baseCap.Info.WindowTitle,
+                    WindowClass = baseCap.Info.WindowClass,
+                    Width = working.Width,
+                    Height = working.Height,
+                    Dpi = baseCap.Info.Dpi,
+                    CaptureMethod = strippedChrome
+                        ? $"{baseCap.Info.CaptureMethod} (Edge Viewport)"
+                        : $"{baseCap.Info.CaptureMethod} (Edge Client)",
+                    ExecutablePath = baseCap.Info.ExecutablePath
+                }
+            };
+        }
+        catch
+        {
+            working.Dispose();
+            throw;
         }
     }
 

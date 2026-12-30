@@ -251,6 +251,11 @@ impl PanelStore {
         self.feeds.get(feed).map(|p| &p.data)
     }
 
+    /// Read-only iterator over every held panel feed name and its latest JSON value.
+    pub(crate) fn iter_feeds(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.feeds.iter().map(|(k, v)| (k.as_str(), &v.data))
+    }
+
     /// The latest state of `feed`.
     #[must_use]
     pub fn state(&self, feed: &str) -> Option<&PanelState> {

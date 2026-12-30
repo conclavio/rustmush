@@ -74,10 +74,12 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnOpenFolder;
     private readonly Button _btnOpenGallery;
     private readonly Label _lblGameStatus;
+    private readonly Button _btnEdgeBridge;
     private readonly Button _btnBuildTools;
     private readonly Button _btnSettings;
 
-    // UI Controls — Strip 2 (Capture, Region, Video & Auto-Copy)
+    // UI Controls — Strip 2 (Capture Target, Region, Video & Auto-Copy)
+    private readonly ComboBox _cmbCaptureTarget;
     private readonly Button _btnCapture;
     private readonly Button _btnSelectRegion;
     private readonly Label _lblRegionBadge;
@@ -86,6 +88,8 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnUndo;
     private readonly Button _btnCatalog;
     private readonly CheckBox _chkAutoCopy;
+    private readonly WebBridgeServer _webBridge;
+    private bool _suppressTargetComboEvent;
 
     // UI Controls — Left Filmstrip
     private readonly TextBox _txtFilter;
@@ -130,7 +134,7 @@ public sealed class MainStudioForm : Form
         _rootSettingsPath = start.RootSettingsPath;
         _hotkeys = HotkeyGate.ForWindow(
             () => Handle,
-            () => WindowCapture.IsGameOrThisToolInFront(_settings.ProcessName, _settings.WindowTitleFilter));
+            () => WindowCapture.IsTargetOrThisToolInFront(ActiveManualSource, _settings.ProcessName, _settings.WindowTitleFilter));
         string? initialSessionArg = start.Session;
         _sessionManager = new SessionManager(_rootDirectory);
 
@@ -140,6 +144,11 @@ public sealed class MainStudioForm : Form
         _store = !string.IsNullOrWhiteSpace(initialSessionArg)
             ? _sessionManager.OpenSession(initialSessionArg)
             : _sessionManager.OpenInitialSession(initialFolder);
+
+        _webBridge = new WebBridgeServer(
+            _settings.WebBridgePort,
+            () => _store.Manifest.SessionName,
+            HandleWebBridgeCaptureAsync);
 
         Text = "TacSim Shot Studio — UI Design Screenshot & Video Collector";
         BackColor = DarkTheme.Bg;
@@ -208,12 +217,12 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.UiFontBold,
-            Width = 240,
+            Width = 215,
             Margin = new Padding(0, 3, 6, 0)
         };
         _cmbSessions.SelectedIndexChanged += (_, _) => OnSessionComboChanged();
 
-        _btnNewSession = DarkTheme.MakeButton("+ New Session");
+        _btnNewSession = DarkTheme.MakeButton("+ New");
         _btnNewSession.Click += (_, _) => CreateNewSessionFlow();
 
         _btnEditSession = DarkTheme.MakeButton("Edit");
@@ -248,11 +257,15 @@ public sealed class MainStudioForm : Form
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
+        _btnEdgeBridge = DarkTheme.MakeButton("🔗 Edge Bridge");
+        _btnEdgeBridge.Click += (_, _) => OpenWebBookmarkletDialog();
+
         _btnBuildTools = DarkTheme.MakeButton("⚙ Assets & Build");
         _btnBuildTools.Click += (_, _) => OpenBuildToolsDialog();
 
         _btnSettings = DarkTheme.MakeButton("Options & Hotkeys");
         _btnSettings.Click += (_, _) => OpenSettingsDialog();
+        s1Right.Controls.Add(_btnEdgeBridge);
         s1Right.Controls.Add(_btnBuildTools);
         s1Right.Controls.Add(_btnSettings);
 
@@ -287,10 +300,29 @@ public sealed class MainStudioForm : Form
             Padding = new Padding(0)
         };
 
+        _cmbCaptureTarget = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Accent,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.SmallBold,
+            Width = 178,
+            Margin = new Padding(0, 4, 6, 0)
+        };
+        _cmbCaptureTarget.Items.AddRange([
+            new CaptureTargetItem(ManualCaptureSource.Unity, "Unity (TacSim 3D)"),
+            new CaptureTargetItem(ManualCaptureSource.W11Term, "w11term (Terminal)"),
+            new CaptureTargetItem(ManualCaptureSource.Edge, "Edge (Web)"),
+            new CaptureTargetItem(ManualCaptureSource.Auto, "Auto (Active App)")
+        ]);
+        SelectCaptureTargetInCombo(WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource));
+        _cmbCaptureTarget.SelectedIndexChanged += (_, _) => OnCaptureTargetChanged();
+
         _btnCapture = DarkTheme.MakeButton($"Capture [{_settings.CaptureHotkey}]", primary: true);
         _btnCapture.Click += (_, _) => TriggerCapture();
 
-        _btnSelectRegion = DarkTheme.MakeButton("▭ Select Region");
+        _btnSelectRegion = DarkTheme.MakeButton("▭ Region");
         _btnSelectRegion.Click += (_, _) => OpenRegionSelector();
 
         _lblRegionBadge = new Label
@@ -312,10 +344,10 @@ public sealed class MainStudioForm : Form
             Width = 1,
             Height = 24,
             BackColor = DarkTheme.Border,
-            Margin = new Padding(10, 5, 10, 0)
+            Margin = new Padding(8, 5, 8, 0)
         };
 
-        _btnRecord = DarkTheme.MakeButton("● Record Video", danger: true);
+        _btnRecord = DarkTheme.MakeButton("● Record", danger: true);
         _btnRecord.Click += (_, _) => ToggleVideoRecording();
 
         _btnUndo = DarkTheme.MakeButton("Undo");
@@ -326,13 +358,13 @@ public sealed class MainStudioForm : Form
             Width = 1,
             Height = 24,
             BackColor = DarkTheme.Border,
-            Margin = new Padding(10, 5, 10, 0)
+            Margin = new Padding(8, 5, 8, 0)
         };
 
-        _btnCatalog = DarkTheme.MakeButton("▤ Screen Catalog...");
+        _btnCatalog = DarkTheme.MakeButton("▤ Catalog...");
         _btnCatalog.Click += (_, _) => OpenCatalogCaptureDialog();
 
-        captureBar.Controls.AddRange([_btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo, sepCatalog, _btnCatalog]);
+        captureBar.Controls.AddRange([_cmbCaptureTarget, _btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo, sepCatalog, _btnCatalog]);
 
         var clipPanel = new FlowLayoutPanel
         {
@@ -612,6 +644,7 @@ public sealed class MainStudioForm : Form
         trayMenu.Items.Add("Capture Now", null, (_, _) => TriggerCapture());
         trayMenu.Items.Add("Select Region...", null, (_, _) => OpenRegionSelector());
         trayMenu.Items.Add("Capture Screen Catalog...", null, (_, _) => OpenCatalogCaptureDialog());
+        trayMenu.Items.Add("Microsoft Edge Web Bookmarklet...", null, (_, _) => OpenWebBookmarkletDialog());
         trayMenu.Items.Add("Worktree Assets & Build Tools...", null, (_, _) => OpenBuildToolsDialog());
         trayMenu.Items.Add("Record / Stop Video", null, (_, _) => ToggleVideoRecording());
         trayMenu.Items.Add("Undo Last Capture", null, (_, _) => TriggerUndo());
@@ -686,6 +719,7 @@ public sealed class MainStudioForm : Form
     {
         if (disposing)
         {
+            _webBridge.Dispose();
             _instance.Dispose();
             _foregroundWatcher.Dispose();
             UnregisterAllHotkeys();
@@ -834,6 +868,111 @@ public sealed class MainStudioForm : Form
         }
     }
 
+    private ManualCaptureSource ActiveManualSource =>
+        (_cmbCaptureTarget?.SelectedItem as CaptureTargetItem)?.Source
+        ?? WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource);
+
+    private void SelectCaptureTargetInCombo(ManualCaptureSource source)
+    {
+        _suppressTargetComboEvent = true;
+        try
+        {
+            for (int i = 0; i < _cmbCaptureTarget.Items.Count; i++)
+            {
+                if (_cmbCaptureTarget.Items[i] is CaptureTargetItem item && item.Source == source)
+                {
+                    _cmbCaptureTarget.SelectedIndex = i;
+                    return;
+                }
+            }
+            if (_cmbCaptureTarget.Items.Count > 0)
+                _cmbCaptureTarget.SelectedIndex = 0;
+        }
+        finally
+        {
+            _suppressTargetComboEvent = false;
+        }
+    }
+
+    private void OnCaptureTargetChanged()
+    {
+        if (_suppressTargetComboEvent) return;
+        var src = ActiveManualSource;
+        _settings.ManualCaptureSource = _saved.ManualCaptureSource = src.ToString();
+        SaveSettings();
+        _hotkeys.Update();
+        UpdateCaptureModeButtons();
+        _ = PollTacSimStatusAsync();
+        SetStatus($"Manual capture target set to {src}.");
+    }
+
+    private void OpenWebBookmarkletDialog()
+    {
+        using var dlg = new WebBookmarkletDialog(_webBridge, () => TriggerCaptureForSource(ManualCaptureSource.Edge));
+        dlg.ShowDialog(this);
+    }
+
+    private Task<WebBridgeCaptureResult> HandleWebBridgeCaptureAsync(WebBridgeCapturePayload payload, CancellationToken ct)
+    {
+        var tcs = new TaskCompletionSource<WebBridgeCaptureResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        if (IsDisposed)
+        {
+            tcs.TrySetResult(new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, "Studio window is closing."));
+            return tcs.Task;
+        }
+
+        BeginInvoke(async () =>
+        {
+            var store = _store;
+            try
+            {
+                _toast.HideImmediately();
+                var shot = await WebBridgeServer.CaptureEdgeToStoreAsync(store, payload, _activeRegion, _settings.EnableOcr);
+                var m = shot.Meta;
+
+                bool copied = false;
+                string? clipWarning = null;
+                if (_settings.AutoCopyToClipboard)
+                {
+                    copied = ClipboardHelper.TryCopyImageFile(shot.FilePath, out string? clipErr);
+                    if (!copied) clipWarning = $"Clipboard copy failed: {clipErr}";
+                }
+
+                if (_settings.PlaySound) SystemSounds.Asterisk.Play();
+                string stateInfo = m.Diagnostics.MemoryAttached
+                    ? $"Svelte: {m.PanelFeedKeys.Count} panels"
+                    : "DOM summary";
+                string clipInfo = copied ? " · Copied" : string.Empty;
+
+                if (_settings.ShowToast)
+                {
+                    _toast.ShowToast(
+                        $"#{m.Sequence:D3} {m.InferredTitle}",
+                        $"{m.FileName} · {stateInfo}{clipInfo} · {shot.TotalMs} ms");
+                }
+
+                RefreshSessionDropdown();
+                if (store == _store)
+                    RebuildFilmstrip(preserveSelection: !_settings.FollowLatestShot, selectSequence: _settings.FollowLatestShot ? m.Sequence : null);
+
+                SetStatus(
+                    $"Edge Bookmarklet #{m.Sequence:D3} {m.FileName} ({m.Window.Width}×{m.Window.Height}, {stateInfo}{clipInfo}, {shot.TotalMs} ms) {clipWarning}".TrimEnd(),
+                    isError: clipWarning != null);
+
+                tcs.TrySetResult(new WebBridgeCaptureResult(true, m.Sequence, m.FileName, m.InferredTitle));
+            }
+            catch (Exception ex)
+            {
+                if (_settings.PlaySound) SystemSounds.Hand.Play();
+                SetStatus($"Edge bookmarklet capture failed: {ex.Message}", isError: true);
+                tcs.TrySetResult(new WebBridgeCaptureResult(false, 0, string.Empty, string.Empty, ex.Message));
+            }
+        });
+
+        return tcs.Task;
+    }
+
     private void OpenCatalogCaptureDialog()
     {
         if (_activeRecorder != null || _startingVideo || _stoppingVideo)
@@ -847,7 +986,9 @@ public sealed class MainStudioForm : Form
         IReadOnlyList<IScreenCatalogRunner> runners =
         [
             new UnityStandaloneCatalogRunner(_settings.CatalogPlayerPath),
-            new UnityEditorCatalogRunner()
+            new UnityEditorCatalogRunner(),
+            new WebCatalogRunner(),
+            new TerminalCatalogRunner()
         ];
         using var dlg = new CatalogCaptureDialog(
             sessionManager: _sessionManager,
@@ -942,10 +1083,11 @@ public sealed class MainStudioForm : Form
             return;
         }
 
-        var win = WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter);
+        var source = ActiveManualSource;
+        var win = WindowCapture.FindTargetWindow(source, _settings.ProcessName, _settings.WindowTitleFilter);
         if (win == null)
         {
-            SetStatus($"Could not find a visible '{_settings.WindowTitleFilter}' ({_settings.ProcessName}) window.", isError: true);
+            SetStatus($"Could not find a visible window for target '{source}'.", isError: true);
             return;
         }
 
@@ -1008,18 +1150,49 @@ public sealed class MainStudioForm : Form
         if (Interlocked.Exchange(ref _gamePollBusy, 1) != 0) return;
         try
         {
-            var win = await Task.Run(() => WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter));
+            var source = ActiveManualSource;
+            var (text, color) = await Task.Run(async () =>
+            {
+                switch (source)
+                {
+                    case ManualCaptureSource.W11Term:
+                    {
+                        var sessions = await W11TermClient.ListAllSessionsAsync();
+                        if (sessions.Count > 0)
+                            return ($"● w11term Ready ({sessions.Count} {(sessions.Count == 1 ? "pane" : "panes")})", DarkTheme.Success);
+                        return ("○ Waiting for w11term", DarkTheme.Warning);
+                    }
+                    case ManualCaptureSource.Edge:
+                    {
+                        var edge = WindowCapture.FindEdgeWindow();
+                        string bridgeTxt = _webBridge.IsListening ? $"Bridge :{_webBridge.Port}" : "Bridge off";
+                        if (edge != null)
+                            return ($"● Edge Ready · {bridgeTxt}", DarkTheme.Success);
+                        return ($"○ Waiting for Edge · {bridgeTxt}", DarkTheme.Warning);
+                    }
+                    case ManualCaptureSource.Auto:
+                    {
+                        var found = new List<string>();
+                        if (WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter) != null) found.Add("Unity");
+                        if (W11TermClient.DiscoverInstances().Count > 0) found.Add("w11term");
+                        if (WindowCapture.FindEdgeWindow() != null) found.Add("Edge");
+                        if (found.Count > 0)
+                            return ($"● Ready: {string.Join(" · ", found)}", DarkTheme.Success);
+                        return ("○ Waiting for Unity / w11term / Edge", DarkTheme.Warning);
+                    }
+                    default:
+                    {
+                        var win = WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter);
+                        if (win != null)
+                            return ($"● {win.WindowTitle} Ready", DarkTheme.Success);
+                        return ($"○ Waiting for {_settings.WindowTitleFilter}", DarkTheme.Warning);
+                    }
+                }
+            });
+
             if (IsDisposed) return;
-            if (win != null)
-            {
-                _lblGameStatus.Text = $"● {win.WindowTitle} Ready";
-                _lblGameStatus.ForeColor = DarkTheme.Success;
-            }
-            else
-            {
-                _lblGameStatus.Text = $"○ Waiting for {_settings.WindowTitleFilter}";
-                _lblGameStatus.ForeColor = DarkTheme.Warning;
-            }
+            _lblGameStatus.Text = text;
+            _lblGameStatus.ForeColor = color;
         }
         catch
         {
@@ -1031,7 +1204,9 @@ public sealed class MainStudioForm : Form
         }
     }
 
-    private async void TriggerCapture()
+    private void TriggerCapture() => TriggerCaptureForSource(ActiveManualSource);
+
+    private async void TriggerCaptureForSource(ManualCaptureSource requestedSource)
     {
         switch (_presses.Press())
         {
@@ -1051,17 +1226,56 @@ public sealed class MainStudioForm : Form
         {
             _toast.HideImmediately();
 
-            var win = WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter);
-            IntPtr? anchorHwnd = win?.Handle;
+            ManualCaptureSource resolved = requestedSource;
+            if (resolved == ManualCaptureSource.Auto)
+            {
+                resolved = WindowCapture.DetectForegroundSource(_settings.ProcessName, _settings.WindowTitleFilter)
+                    ?? (WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter) != null
+                        ? ManualCaptureSource.Unity
+                        : (W11TermClient.DiscoverInstances().Count > 0
+                            ? ManualCaptureSource.W11Term
+                            : (WindowCapture.FindEdgeWindow() != null ? ManualCaptureSource.Edge : ManualCaptureSource.Unity)));
+            }
 
-            var opts = new CaptureOptions(
-                ProcessName: _settings.ProcessName,
-                WindowTitleFilter: _settings.WindowTitleFilter,
-                EnableMemory: _settings.EnableMemory,
-                EnableOcr: _settings.EnableOcr,
-                Region: regionSnapshot);
+            IntPtr? anchorHwnd = null;
+            CompletedShot shot;
 
-            var shot = await CaptureOrchestrator.CaptureOnceAsync(store, opts);
+            switch (resolved)
+            {
+                case ManualCaptureSource.W11Term:
+                    anchorHwnd = WindowCapture.FindW11TermWindow()?.Handle;
+                    shot = await W11TermClient.CapturePaneAsync(
+                        store,
+                        region: regionSnapshot,
+                        enableOcr: _settings.EnableOcr);
+                    break;
+
+                case ManualCaptureSource.Edge:
+                    anchorHwnd = WindowCapture.FindEdgeWindow()?.Handle;
+                    shot = await WebBridgeServer.CaptureEdgeToStoreAsync(
+                        store,
+                        payload: null,
+                        region: regionSnapshot,
+                        enableOcr: _settings.EnableOcr);
+                    break;
+
+                default:
+                {
+                    var win = WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter);
+                    anchorHwnd = win?.Handle;
+
+                    var opts = new CaptureOptions(
+                        ProcessName: _settings.ProcessName,
+                        WindowTitleFilter: _settings.WindowTitleFilter,
+                        EnableMemory: _settings.EnableMemory,
+                        EnableOcr: _settings.EnableOcr,
+                        Region: regionSnapshot);
+
+                    shot = await CaptureOrchestrator.CaptureOnceAsync(store, opts);
+                    break;
+                }
+            }
+
             var m = shot.Meta;
 
             string? clipWarning = null;
@@ -1075,9 +1289,12 @@ public sealed class MainStudioForm : Form
             if (_settings.PlaySound)
                 SystemSounds.Asterisk.Play();
 
-            string memInfo = m.Diagnostics.MemoryAttached
-                ? $"Mem: {m.PanelFeedKeys.Count} panels"
-                : "OCR fallback";
+            string memInfo = resolved switch
+            {
+                ManualCaptureSource.W11Term => "w11term pipe",
+                ManualCaptureSource.Edge => m.Diagnostics.MemoryAttached ? $"Svelte: {m.PanelFeedKeys.Count} panels" : "Edge window",
+                _ => m.Diagnostics.MemoryAttached ? $"Mem: {m.PanelFeedKeys.Count} panels" : "OCR fallback"
+            };
             string clipInfo = copied ? " · Copied" : string.Empty;
             string warning = string.Join(" ", new[] { shot.PictureWarning, store.LastWarning, clipWarning }.Where(w => w != null));
 
@@ -1142,7 +1359,8 @@ public sealed class MainStudioForm : Form
                 EnableMemory: _settings.EnableMemory,
                 EnableOcr: _settings.EnableOcr,
                 Region: _activeRegion,
-                TargetFps: _settings.VideoFps);
+                TargetFps: _settings.VideoFps,
+                Source: ActiveManualSource);
 
             var store = _store;
             var recorder = await Task.Run(() => VideoRecorder.Start(store, opts));
@@ -1960,6 +2178,12 @@ public sealed class MainStudioForm : Form
         {
             DestroyIcon(hIcon);
         }
+    }
+
+    private sealed class CaptureTargetItem(ManualCaptureSource source, string label)
+    {
+        public ManualCaptureSource Source { get; } = source;
+        public override string ToString() => label;
     }
 
     private sealed class SessionComboItem(SessionSummary summary)

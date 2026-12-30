@@ -314,7 +314,11 @@ public sealed class SettingsDialog : Form
             ProcessName = string.IsNullOrWhiteSpace(_txtProcess.Text) ? "RustMUSH_TacSim" : _txtProcess.Text.Trim(),
             WindowTitleFilter = string.IsNullOrWhiteSpace(_txtTitle.Text) ? "TacSim 3D" : _txtTitle.Text.Trim(),
             LastSessionFolder = ResultSettings.LastSessionFolder,
-            RepoRootPath = string.IsNullOrWhiteSpace(_txtRepoRoot.Text) ? null : _txtRepoRoot.Text.Trim()
+            RepoRootPath = string.IsNullOrWhiteSpace(_txtRepoRoot.Text) ? null : _txtRepoRoot.Text.Trim(),
+            CatalogPlayerPath = ResultSettings.CatalogPlayerPath,
+            AssetVaultPath = ResultSettings.AssetVaultPath,
+            ManualCaptureSource = ResultSettings.ManualCaptureSource,
+            WebBridgePort = ResultSettings.WebBridgePort
         };
         ResultRootDirectory = Path.GetFullPath(rootDir);
 

@@ -8,8 +8,10 @@ public readonly record struct CatalogResolution(int Width, int Height)
     public static readonly CatalogResolution Qhd1440 = new(2560, 1440);
     public static readonly CatalogResolution Hd720 = new(1280, 720);
 
-    public static List<CatalogResolution> ParseList(string? raw)
+    public static List<CatalogResolution> ParseList(string? raw, bool allowTerminalGrid = false, CatalogResolution? fallback = null)
     {
+        int minW = allowTerminalGrid ? 40 : 320;
+        int minH = allowTerminalGrid ? 12 : 240;
         var list = new List<CatalogResolution>();
         if (!string.IsNullOrWhiteSpace(raw))
         {
@@ -19,7 +21,7 @@ public readonly record struct CatalogResolution(int Width, int Height)
                 if (parts.Length == 2
                     && int.TryParse(parts[0], out int w)
                     && int.TryParse(parts[1], out int h)
-                    && w >= 320 && h >= 240 && w <= 7680 && h <= 4320)
+                    && w >= minW && h >= minH && w <= 7680 && h <= 4320)
                 {
                     var res = new CatalogResolution(w, h);
                     if (!list.Contains(res)) list.Add(res);
@@ -27,7 +29,7 @@ public readonly record struct CatalogResolution(int Width, int Height)
             }
         }
         if (list.Count == 0)
-            list.Add(Hd1080);
+            list.Add(fallback ?? Hd1080);
         return list;
     }
 }

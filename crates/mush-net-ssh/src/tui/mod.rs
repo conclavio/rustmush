@@ -72,6 +72,7 @@ pub use app::{
     InputResult, MAX_TUI_BURST_OPS, MAX_TUI_BURST_SUBMIT_BYTES, Mode, StickyMode, TuiApp,
     TuiManifest, exit_command,
 };
+pub(crate) use app::snapshot::export_line_snapshot;
 use backend::{ENTER_ALT_SCREEN, LEAVE_ALT_SCREEN, SshBackend};
 pub(crate) use exchange_desk::offers::OFFERS_FEED;
 
@@ -182,6 +183,13 @@ impl TuiSession {
     #[cfg(test)]
     pub fn offer_count(&self) -> usize {
         self.app.offer_buttons().len()
+    }
+
+    /// Read-only snapshot of live HUD, modals, panel feeds, port-feed sections, room, quests,
+    /// and social state for side-channel inspection (`exec "tui snapshot"`).
+    #[must_use]
+    pub fn export_studio_snapshot(&self) -> serde_json::Value {
+        self.app.export_studio_snapshot()
     }
 
     /// Feed a burst of raw input bytes; see [`InputResult`].

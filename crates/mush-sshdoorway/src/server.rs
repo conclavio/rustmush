@@ -72,8 +72,10 @@ pub const UP_QUEUE: usize = 32;
 pub const MAX_CHANNELS: usize = 2;
 
 /// At most this many session-channel opens over a connection's life, so an
-/// open/close loop cannot spin upstream work without end.
-pub const MAX_CHANNEL_OPENS: usize = 8;
+/// open/close loop cannot spin upstream work without end while still allowing
+/// repeated read-only side-channel inspection (e.g. `tui snapshot`) during a
+/// long interactive session.
+pub const MAX_CHANNEL_OPENS: usize = 256;
 
 /// At most this many upstream service dials over one connection's life (F-4).
 pub const MAX_DIALS: usize = 4;
