@@ -291,6 +291,7 @@ namespace TacSim.Tests
             stage.PressNamed("UpdateAgain");
             stage.PressNamed("UpdateAgain");
             CollectionAssert.AreEqual(new[] { "99aa11bb2", "77cc33dd4" }, loaded);
+            Seconds(TacSimKitDesk.HoldSeconds);
             there = new ClientUpdateCheckResult { CheckedOk = false, ErrorMessage = "Update check failed (503)." };
             stage.PressNamed("UpdateAgain");
             stage.PressNamed("UpdateAgain");
@@ -301,6 +302,32 @@ namespace TacSim.Tests
             stage.PressNamed("UpdateAgain");
             Assert.AreEqual(2, loaded.Count);
             Assert.IsFalse(chip.IsOn, "the server has none now");
+            // Later it has one, and the player is on the sign-in.
+            stage.Hud.ShowClientUpdateAvailable(ScreenPictures.NewerClient("55ee66ff7"));
+            Assert.IsTrue(stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "LoginUpdateNowButton").interactable);
+        });
+
+        /// <summary>The server is asked while the chip works already, and it can have another client by then.</summary>
+        [Test]
+        public void ASecondTryThatLoadsANewerClient_SpeaksOfThatOne() => With("main-log", (stage, chip) =>
+        {
+            var there = ScreenPictures.NewerClient();
+            stage.Game.CheckForUpdate = _ => Task.FromResult(there);
+            stage.Game.LoadUpdate = (entry, _, __) =>
+                Task.FromResult<(ClientUpdateEnd, string, Action)>((ClientUpdateEnd.Failed, $"{entry.Commit} is gone", null));
+            Asks(stage);
+            stage.PressNamed("UpdateFace");
+            stage.PressNamed("UpdateNow");
+            there = ScreenPictures.NewerClient("77cc33dd4", bytes: 188_000_000L);
+            stage.PressNamed("UpdateAgain");
+            stage.PressNamed("UpdateAgain");
+            StringAssert.Contains("77cc33dd4 is gone", chip.Words);
+            // The next greeting of the server.
+            stage.Hud.ShowClientUpdateAvailable(there);
+            StringAssert.Contains("77cc33dd4 is gone", chip.Words, "nobody tried again");
+            Seconds(TacSimKitDesk.HoldSeconds);
+            stage.PressNamed("UpdateAgain");
+            StringAssert.Contains("downloads 179 MB", chip.Words);
         });
 
         [Test]

@@ -130,9 +130,10 @@ namespace TacSim.UI
         internal void ShowAvailable(ClientReleaseEntry entry)
         {
             // The reason of a failure stays until the player tries again, or until another client is there.
-            if (_phase == Phase.Works || _phase == Phase.Failed && _entry != null && _entry.Commit == entry.Commit) return;
+            if (_phase == Phase.Failed && _entry != null && _entry.Commit == entry.Commit) return;
             _entry = entry;
-            Turn(Phase.Offered);
+            // A second try asks the server first, and loads down what it has now.
+            if (_phase != Phase.Works) Turn(Phase.Offered);
         }
 
         /// <summary>The server has none. The caller does not ask while one is loaded down.</summary>
