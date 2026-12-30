@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using TacSim.Character;
 using TacSim.Net;
+using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
 
@@ -127,14 +128,14 @@ namespace TacSim.Core
         {
             StopFootWalk();
             if (end == FootWalkEnd.Stuck)
-                Hud?.AppendLogLine("<color=#FFAA55>[WALK]</color> Something is in the way. Walk around it, or press WALK again.");
+                Hud?.AppendLogLine(TacSimLogLine.OnTheWay("Something is in the way. Walk around it, or press WALK again."));
             if (end != FootWalkEnd.Refused) return;
             if (_footWalk.StepBackTo.HasValue)
             {
                 _navWalker.Cancel();
                 Player.TeleportTo(_footWalk.StepBackTo.Value, Player.CurrentYawDeg);
             }
-            Hud?.AppendLogLine($"<color=#FFAA55>[WALK]</color> The way to <b>{MushProtocol.EscapeUnityRichText(RoomName(_footWalk.ShutRoom))}</b> is shut to you.");
+            Hud?.AppendLogLine(TacSimLogLine.OnTheWay($"The way to <b>{MushProtocol.EscapeUnityRichText(RoomName(_footWalk.ShutRoom))}</b> is shut to you."));
         }
 
         /// <summary>The character stands still. The trail stays, and the way ashore that waited for the walk is forgotten.</summary>
@@ -159,6 +160,6 @@ namespace TacSim.Core
         }
 
         private void SayNoWayOnFoot(string room) =>
-            Hud?.AppendLogLine($"<color=#FFAA55>[WAYFINDER]</color> There is no way on foot to <b>{MushProtocol.EscapeUnityRichText(RoomName(room))}</b>.");
+            Hud?.AppendLogLine(TacSimLogLine.OnTheWay($"There is no way on foot to <b>{MushProtocol.EscapeUnityRichText(RoomName(room))}</b>."));
     }
 }

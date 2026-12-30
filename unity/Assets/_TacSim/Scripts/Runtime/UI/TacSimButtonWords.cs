@@ -41,9 +41,12 @@ namespace TacSim.UI
             _words = _label.text;
             _room = room;
             if (room.x < 1f || room.y < 1f) return;
-            _given = SizeFor(_label.supportRichText ? Tags.Replace(_words, string.Empty) : _words, _asked, room, Measure);
+            _given = SizeFor(_label.supportRichText ? Plain(_words) : _words, _asked, room, Measure);
             _label.fontSize = _given;
         }
+
+        /// <summary>The words without their markup.</summary>
+        internal static string Plain(string words) => Tags.Replace(words ?? string.Empty, string.Empty);
 
         /// <summary>The largest size up to the one asked for at which each word fits the width and all lines fit the height.</summary>
         internal static int SizeFor(string words, int asked, Vector2 room, Func<string, int, float, Vector2> measure)
@@ -57,6 +60,7 @@ namespace TacSim.UI
         /// <summary>How wide the words are on one line, and how high they are on lines of this width.</summary>
         private Vector2 Measure(string words, int size, float width)
         {
+            if (_label is TacSimText ours) return ours.Measure(words, size, width);
             var settings = _label.GetGenerationSettings(new Vector2(width, 0f));
             settings.fontSize = size;
             settings.resizeTextForBestFit = false;

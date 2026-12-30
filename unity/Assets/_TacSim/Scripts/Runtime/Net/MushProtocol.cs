@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using TacSim.Core;
 
@@ -500,6 +501,9 @@ namespace TacSim.Net
         /// </summary>
         public const string PlayerTextTag = "player_text";
 
+        /// <summary>The tag on a command that the game offers inside a line (`mush_proto::OFFER_TAG`).</summary>
+        private const string OfferTag = "offer";
+
         /// <summary>Whether another person wrote a part of this line. Their words are shown, and nothing is read from them.</summary>
         public static bool HasPlayerText(JsonNode richText) => HasTag(richText, PlayerTextTag);
 
@@ -509,10 +513,25 @@ namespace TacSim.Net
         /// </summary>
         public const string ArenaNoticeTag = "arena-notice";
 
-        /// <summary>What such a line begins with in the log, by which it is found for the combat tab.</summary>
-        public const string ArenaNoticeMark = "[COCKPIT]";
-
         public static bool IsArenaNotice(JsonNode richText) => HasTag(richText, ArenaNoticeTag);
+
+        /// <summary>The tag of a system line: that of its first part which the game wrote. Every command and every feed of the server has its own.</summary>
+        public static string SystemTag(JsonNode richText) =>
+            richText?.AsArray()?.Where(span => span.IsObject).Select(span => span.Str("tag", string.Empty))
+                .FirstOrDefault(tag => tag.Length > 0 && tag != PlayerTextTag && tag != OfferTag) ?? string.Empty;
+
+        /// <summary>
+        /// The reader's own words, when the line has them between two parts of the game, and else null. So the server repeats a page
+        /// and a whisper to the one who sent it (`mush-core::commands::speech::echo`).
+        /// </summary>
+        public static string RepeatedOwnWords(JsonNode richText, string selfId)
+        {
+            var spans = richText?.AsArray();
+            return spans != null && spans.Count == 3 && !string.IsNullOrEmpty(selfId) &&
+                spans[0].Str("tag", string.Empty) == "system" && spans[2].Str("tag", string.Empty) == "system" &&
+                spans[1].Str("tag", string.Empty) == PlayerTextTag && spans[1]["author"].Str("id", string.Empty) == selfId
+                ? spans[1].Str("text", null) : null;
+        }
 
         private static bool HasTag(JsonNode richText, string tag)
         {
@@ -617,9 +636,6 @@ namespace TacSim.Net
                     case "muted":
                     case "dim":
                         return "#8899AA";
-                    case "system":
-                    case "info":
-                        return "#99CCEE";
                 }
             }
             return null;

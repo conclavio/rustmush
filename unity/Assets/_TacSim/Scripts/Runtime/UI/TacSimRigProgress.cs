@@ -82,13 +82,7 @@ namespace TacSim.UI
                 fill.anchorMin = Vector2.zero;
                 Text Say(TextAnchor side)
                 {
-                    var words = new GameObject("Text", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
-                    words.transform.SetParent(row, false);
-                    words.font = font;
-                    words.fontSize = 12;
-                    words.fontStyle = FontStyle.Bold;
-                    words.alignment = side;
-                    words.color = new Color(0.92f, 0.98f, 1f);
+                    var words = TacSimFonts.CreateText(row, "Text", font, string.Empty, 12, FontStyle.Bold, side, new Color(0.92f, 0.98f, 1f));
                     words.supportRichText = false;
                     words.raycastTarget = false;
                     words.rectTransform.anchorMin = Vector2.zero;

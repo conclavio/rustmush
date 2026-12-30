@@ -79,6 +79,8 @@ namespace TacSim.UI
 
         public bool IsOpen => _modalOverlay != null && _modalOverlay.activeSelf;
         internal RectTransform Card { get; private set; }
+        /// <summary>The dimmed screen with the card on it.</summary>
+        internal RectTransform Overlay => _modalOverlay != null ? (RectTransform)_modalOverlay.transform : null;
         /// <summary>The scale on the screen. It is under the player's choice while the window is too small for that.</summary>
         public int SelectedUiScalePct => TacSimScreenFit.PctFor(_chosenUiScalePct, Screen.width, Screen.height);
         /// <summary>0 while the scale follows the window.</summary>
@@ -302,7 +304,7 @@ namespace TacSim.UI
 
             Card = card.GetComponent<RectTransform>();
             var optHdrBar = CreatePanel(card.transform, "OptionsHeaderChrome", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -48f), new Vector2(-8f, -4f), new Color(0.07f, 0.13f, 0.22f, 0.96f));
-            TacSimUiTheme.ApplyHeaderChrome(optHdrBar.GetComponent<Image>(), new Color(0.07f, 0.13f, 0.22f, 0.96f), new Color(0.32f, 0.88f, 1f));
+            TacSimUiTheme.ApplyHeaderChrome(optHdrBar.GetComponent<Image>(), new Color(0.07f, 0.13f, 0.22f, 0.96f));
             CreatePanel(card.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.32f, 0.88f, 1f, 0.95f));
 
             var title = CreateText(card.transform, "SETTINGS — DISPLAY, AUDIO & CAMERA", 19, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.90f, 1f));
@@ -1258,15 +1260,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _uiFont;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _uiFont, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

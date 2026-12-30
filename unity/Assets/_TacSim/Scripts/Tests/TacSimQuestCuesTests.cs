@@ -51,14 +51,14 @@ namespace TacSim.Tests
                 _coord.ExecutePlayerCommand("ui:open_coop_enrol");
                 Follow();
                 return _coord.Hud.GetComponentsInChildren<Button>(true)
-                    .Single(b => b.transform.parent.name == "ModalActionButtons" && Label(b) == TacSimCoopOffer.SignOn).colors.normalColor;
+                    .Single(b => b.transform.parent.name == "ModalActionButtons" && Label(b) == TacSimCoopOffer.SignOn).targetGraphic.color;
             }
             Color plain = SignOn();
             HasQuests(QuestOf(Papers, @"{""id"":""enroll_coop"",""title"":""Enroll"",""instructions"":""+coop/enroll <ship name>"",""checked"":false,""live_ready"":false}"));
             Color quest = SignOn();
             Assert.AreNotEqual(plain, quest);
             _coord.Hud.ShowDetailModal("A DESK", "Yes?", new List<(string, System.Action)> { ("[Q] Refit", () => { }) });
-            Assert.AreEqual(_coord.Hud.DetailModalButton("[Q] Refit").colors.normalColor, quest);
+            Assert.AreEqual(_coord.Hud.DetailModalButton("[Q] Refit").targetGraphic.color, quest);
         }
 
         [Test]

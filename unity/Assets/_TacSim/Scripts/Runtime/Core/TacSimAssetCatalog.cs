@@ -162,17 +162,6 @@ namespace TacSim.Core
         public Texture ltMedRedAlbedo;
         public Texture ltMedBlueAlbedo;
 
-        [Header("Sci-Fi UI Chrome Sprites (Space Gui Pack / Space Steel GUI)")]
-        public Sprite uiPanelSprite;
-        public Sprite uiCardSprite;
-        public Sprite uiButtonSprite;
-        public Sprite uiButtonAccentSprite;
-        public Sprite uiSlotSprite;
-        public Sprite uiInputSprite;
-        public Sprite uiBarFillSprite;
-        public Sprite uiItemFrameSprite;
-        public Sprite uiIconHolderSprite;
-
         [Header("Commodity & Inventory Icons (Kalamona Sci-Fi Icons)")]
         public Sprite iconMetals;
         public Sprite iconVolatiles;
@@ -434,35 +423,6 @@ namespace TacSim.Core
                 marsSurfaceTex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Solar System Planets/Texturemap/Solar System/Mars_Tex.png");
             if (moonSurfaceTex == null)
                 moonSurfaceTex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Solar System Planets/Texturemap/Solar System/Moon_Tex.png");
-
-            // Wave 192 / 195: Edge-to-edge 9-slice Sci-Fi UI sprites (zero transparent outer padding or protruding icons)
-            uiPanelSprite = LoadPreferredSprite(uiPanelSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Slot 1.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png");
-            uiCardSprite = LoadPreferredSprite(uiCardSprite,
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Slot 1.png");
-            uiButtonSprite = LoadPreferredSprite(uiButtonSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Button 3.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Frame 1.png");
-            uiButtonAccentSprite = LoadPreferredSprite(uiButtonAccentSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Button 3.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Frame 1.png");
-            uiSlotSprite = LoadPreferredSprite(uiSlotSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Frame 1.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Slot 1.png");
-            uiInputSprite = LoadPreferredSprite(uiInputSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Input 2.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Panel_bg_noBlack.png");
-            uiBarFillSprite = LoadPreferredSprite(uiBarFillSprite,
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/energy_bar.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Bar Green.png");
-            uiItemFrameSprite = LoadPreferredSprite(uiItemFrameSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Item Frame.png",
-                "Assets/Space Gui Pack/Space UI Sliced/Slot 2.png");
-            uiIconHolderSprite = LoadPreferredSprite(uiIconHolderSprite,
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/Misc/iconHolder.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/Misc/IconHolder_big.png");
 
             iconMetals = LoadPreferredSprite(iconMetals,
                 "Assets/SF_Icons/SFI_64/crate02_64.png",
