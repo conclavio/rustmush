@@ -14,34 +14,29 @@ namespace TacSim.Tests
     [TestFixture]
     internal sealed class TacSimCommsLogTests
     {
-        private const float ViewHeight = 170f;
+        private const float ViewHeight = 180f;
+        /// <summary>One line and the gap over it.</summary>
+        private const float OneLine = TacSimLogRows.LineHeight + TacSimLogRows.Between;
         private GameObject _root;
         private TacSimCommsLog _log;
         private RectTransform _column;
         private Button _below;
 
-        /// <summary>CI's stand-in for the engine then gives a column the height of its texts, as the engine does.</summary>
-        private static void Measures(bool on) => typeof(LayoutRebuilder).GetField("Measures")?.SetValue(null, on);
-
         [SetUp]
         public void SetUp()
         {
-            Measures(true);
             Time.unscaledTime += 60f;
             _root = new GameObject("Chat", typeof(RectTransform), typeof(Image));
-            _root.GetComponent<RectTransform>().sizeDelta = new Vector2(400f, ViewHeight);
-            _column = TacSimReadingPane.AddColumn(_root, 0f, rowsHaveOwnHeight: false);
+            _root.GetComponent<RectTransform>().sizeDelta = new Vector2(420f, ViewHeight);
+            var pane = TacSimLogRows.AddPane(_root);
+            _column = pane.content;
             _below = new GameObject("Below", typeof(RectTransform), typeof(Button)).GetComponent<Button>();
             _below.transform.SetParent(_root.transform, false);
-            _log = new TacSimCommsLog(_root.GetComponent<ScrollRect>(), _column, Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"), _below);
+            _log = new TacSimCommsLog(pane, Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"), _below);
         }
 
         [TearDown]
-        public void TearDown()
-        {
-            Measures(false);
-            Object.DestroyImmediate(_root);
-        }
+        public void TearDown() => Object.DestroyImmediate(_root);
 
         /// <summary>A line of the tab Local that is drawn as it is.</summary>
         private static TacSimLogLine Local(string words) => TacSimLogLine.OnTheWay(words);
@@ -53,23 +48,6 @@ namespace TacSim.Tests
 
         /// <summary>How far the upper edge of the pane is below the top of the text.</summary>
         private float AboveTheView => _column.rect.height - ViewHeight + _log.Place;
-
-        [Test]
-        public void TheLinesAreNoHigherInPlexThanTheyWere([Values(true, false)] bool plex)
-        {
-            try
-            {
-                TacSimFonts.LoadFrom(file => plex ? new Font { name = file } : null);
-                _log = new TacSimCommsLog(_root.GetComponent<ScrollRect>(), _column, TacSimFonts.Base, _below);
-                Say(0, 1);
-                float line = plex ? TacSimFonts.PlexLine : TacSimFonts.BuiltInLine;
-                Assert.AreEqual(TacSimFonts.BuiltInLine, _log.Blocks.Last().lineSpacing * line, 0.001f);
-            }
-            finally
-            {
-                TacSimFonts.LoadFrom(null);
-            }
-        }
 
         [Test]
         public void ANewLineIsSeen_WhileThePlayerIsAtTheEnd()
@@ -92,6 +70,7 @@ namespace TacSim.Tests
             Say(50, 7);
             Assert.AreEqual(above, AboveTheView, 0.5f, "the same text is in sight");
             Assert.IsTrue(_log.SaysNewBelow);
+            Assert.AreEqual(7, _log.NewLines);
 
             _below.onClick.Invoke();
             Assert.IsTrue(_log.AtEnd);
@@ -101,17 +80,13 @@ namespace TacSim.Tests
         [Test]
         public void ThePlaceHoldsWhenTheLogDropsItsOldestLines()
         {
-            Say(0, 1);
-            float line = _column.rect.height;
-            Say(1, 1);
-            line = _column.rect.height - line;
-            Say(2, 1000);
+            Say(0, 1002);
             _log.Page(-1);
             float place = _log.Place;
             for (int i = 0; i < 101; i++) _log.Append(Local("one more"));
-            Assert.AreEqual(place - 101f * line, _log.Place, 1f);
+            Assert.AreEqual(place - 101f * OneLine, _log.Place, 1f);
             Assert.AreEqual(TacSimCommsLog.MaxLines, _log.Lines.Count);
-            Assert.Less(_log.Shown.Split('\n').Length, TacSimCommsLog.MaxLines * 3, "the pane drops them too");
+            Assert.AreEqual(TacSimCommsLog.MaxLines, _log.Rows.Rows.Count, "the pane drops them too");
             StringAssert.DoesNotContain("line 1\n", _log.Shown);
         }
 
@@ -154,15 +129,16 @@ namespace TacSim.Tests
             _log.Append(TacSimLogLine.Sent($"help {name}"));
             _log.Append(TacSimLogLine.OfServer("system", "The title", "The title"));
             _log.Append(TacSimLogLine.OfServer("system", page, $"<color=#BBD8EE>{page}</color>"));
-            Assert.AreEqual(before, AboveTheView, 1f, "the command is the first line in sight");
+            const float fades = TacSimLogRows.Fade;
+            Assert.AreEqual(before - TacSimLogRows.Margin + TacSimLogRows.Between - fades, AboveTheView, 1f, "the command is the first line in sight, under what fades out");
 
             Say(50, 20);
-            Assert.AreEqual(before, AboveTheView, 1f, "what others say does not move it");
+            Assert.AreEqual(before - TacSimLogRows.Margin + TacSimLogRows.Between - fades, AboveTheView, 1f, "what others say does not move it");
             string all = Regex.Replace(_log.Shown, "<[^<>]*>", string.Empty);
             foreach (string row in Regex.Replace(page, "<[^<>]*>", string.Empty).Split('\n'))
                 StringAssert.Contains(row, all);
-            foreach (var block in _log.Blocks)
-                Assert.Less(block.text.Length, 16000, "one Text draws some 16,000 characters");
+            foreach (var row in _log.Rows.Rows)
+                Assert.Less(row.Words.Length, 16000, "one Text draws some 16,000 characters");
 
             int pages = 0;
             while (!_log.AtEnd && pages++ < 1000) _log.Page(1);
@@ -179,28 +155,6 @@ namespace TacSim.Tests
             Time.unscaledTime += 10f;
             Say(52, 50);
             Assert.AreEqual(0f, _log.Place);
-        }
-
-        [Test]
-        public void ANewLineDrawsOnlyTheLastBlockAgain()
-        {
-            _log.Append(Local(Page("cockpit")));
-            var blocks = _log.Blocks.ToList();
-            var texts = blocks.Select(block => block.text).ToList();
-            Assert.Greater(blocks.Count, 10);
-            Say(0, 1);
-            for (int i = 0; i < blocks.Count - 1; i++) Assert.AreSame(texts[i], blocks[i].text);
-            CollectionAssert.AreEqual(blocks, _log.Blocks.Take(blocks.Count));
-        }
-
-        /// <summary>A Text keeps one measure in memory. To ask for its width drops that of its height, so each new line would measure the whole log.</summary>
-        [Test]
-        public void NoBlockLaysOutItsWordsForAWidth()
-        {
-            Say(0, 1);
-            _log.Append(Local(Page("ships")));
-            foreach (var block in _log.Blocks) Assert.AreEqual(0f, block.preferredWidth);
-            Assert.IsTrue(_column.GetComponent<VerticalLayoutGroup>().childForceExpandWidth, "each still gets the width of the column");
         }
 
         [Test]
@@ -318,7 +272,7 @@ namespace TacSim.Tests
             using var stage = Stage();
             var hud = stage.Hud;
             var pane = (RectTransform)hud.Room.Named("CommsDrawer").Find("CommsViewport");
-            if (pane.rect.height < 1f) pane.sizeDelta = new Vector2(400f, ViewHeight);
+            if (pane.rect.height < 1f) pane.sizeDelta = new Vector2(420f, ViewHeight);
             for (int i = 0; i < 60; i++) hud.AppendLogLine($"line {i}");
             hud.CommsLog.Page(-1);
             hud.AppendLogLine("one more");

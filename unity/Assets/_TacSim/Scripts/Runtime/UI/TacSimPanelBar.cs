@@ -50,7 +50,6 @@ namespace TacSim.UI
         private readonly List<Text> _figures = new List<Text>();
         private readonly Image _mark;
         private readonly Text _state;
-        private readonly Text _next;
         private bool _hidden;
         private bool _laidOut;
 
@@ -80,7 +79,6 @@ namespace TacSim.UI
             _mark = TacSimBarParts.Box(_bar, "ConnectionMark").gameObject.AddComponent<Image>();
             _mark.raycastTarget = false;
             _state = TacSimBarParts.Word(_bar, font, string.Empty, 13, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimBarParts.Muted);
-            _next = TacSimBarParts.Word(_bar, font, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimBarParts.Muted);
 
             Add("Nav_Cargo", KeyCode.I, "I", "Cargo", "InventoryManifestModal", () => _hud.InventoryModal.ToggleOpen());
             Add("Nav_Journal", KeyCode.J, "J", "Journal", "QuestAndOpsJournalModal", () => _hud.QuestJournal.ToggleOpen());
@@ -278,7 +276,7 @@ namespace TacSim.UI
             if (_strip.gameObject.activeSelf != shown) _strip.gameObject.SetActive(shown);
         }
 
-        /// <summary>Follows what no event tells: the screen where the player is, the open windows, and the next try of a lost connection.</summary>
+        /// <summary>Follows what no event tells: the screen where the player is, and the open windows.</summary>
         public void Refresh()
         {
             StandAbove();
@@ -289,8 +287,6 @@ namespace TacSim.UI
                 entry.Cap.gameObject.SetActive(live);
                 _laidOut = false;
             }
-            double wait = _hud.BoundWsClient?.SecondsToNextTry ?? -1.0;
-            Write(_next, wait > 0.0 ? $"next try in {Math.Ceiling(wait):0} s" : string.Empty);
             LayOut();
             SyncStrip();
             Menu?.Refresh();
@@ -318,11 +314,6 @@ namespace TacSim.UI
             float x = 14f;
             Stand(_mark.rectTransform, ref x, 11f, 11f, 7f);
             Stand(_state.rectTransform, ref x, _state.preferredWidth, 0f, 0f);
-            if (_next.text.Length > 0)
-            {
-                x += 8f;
-                Stand(_next.rectTransform, ref x, _next.preferredWidth, 0f, 0f);
-            }
             x += 8f;
             foreach (var entry in _entries)
             {

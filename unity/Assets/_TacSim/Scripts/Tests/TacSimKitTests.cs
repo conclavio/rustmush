@@ -573,9 +573,10 @@ namespace TacSim.Tests
             Assert.AreEqual("CommsDrawer", slot.parent.name);
             Assert.Greater(slot.GetSiblingIndex(), lines.GetSiblingIndex());
             stage.Hud.SetOfferHeight(80f);
-            Assert.AreEqual((62f, 142f, 144f), (slot.offsetMin.y, slot.offsetMax.y, lines.offsetMin.y));
+            Assert.AreEqual((79f, 159f, 159f), (slot.offsetMin.y, slot.offsetMax.y, lines.offsetMin.y));
             stage.Hud.SetOfferHeight(0f);
-            Assert.AreEqual((62f, 62f, 64f), (slot.offsetMin.y, slot.offsetMax.y, lines.offsetMin.y));
+            Assert.AreEqual((79f, 79f, 79f), (slot.offsetMin.y, slot.offsetMax.y, lines.offsetMin.y));
+            stage.Hud.ToggleCommsExpanded();
             float low = stage.Hud.OfferRoom;
             Assert.IsFalse(stage.Hud.IsLogOpen);
             stage.Hud.ShowLog();

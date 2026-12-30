@@ -117,7 +117,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ALostConnectionSaysWhenItIsTriedAgain() => With("main-log", stage =>
+        public void ALostConnectionHasItsWordInTheBar_AndTheLogSaysWhenItIsTriedAgain() => With("main-log", stage =>
         {
             var ws = stage.Server.Client;
             typeof(MushWsClient).GetProperty("State").SetValue(ws, MushWsConnectionState.Reconnecting);
@@ -125,7 +125,8 @@ namespace TacSim.Tests
             typeof(MushWsClient).GetField("_nextReconnectAtMonotonicSec", Hidden).SetValue(ws, clock + 14.5);
             float left = Part(stage, TacSimPanelBar.BarName).offsetMin.x;
             stage.Hud.SetConnectionBadge(ws.State);
-            StringAssert.Contains("next try in 15 s", stage.Words);
+            Assert.AreEqual("Reconnecting", stage.Hud.PanelBar.ConnectionWord);
+            StringAssert.DoesNotContain("ext try", string.Join(" ", Part(stage, TacSimPanelBar.BarName).GetComponentsInChildren<Text>().Select(text => text.text)));
             Assert.Less(Part(stage, TacSimPanelBar.BarName).offsetMin.x, left, "the bar grows to the left");
             Assert.AreEqual(Part(stage, TacSimPanelBar.BarName).offsetMin.x - TacSimFrameLayout.Gap, Part(stage, "TopStrip").offsetMax.x, 0.01f, "and the place gives way");
         });

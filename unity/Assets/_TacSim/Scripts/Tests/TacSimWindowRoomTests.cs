@@ -235,7 +235,7 @@ namespace TacSim.Tests
             foreach (var screen in new[] { Large, Small })
             {
                 room.Arrange(screen, false);
-                if (room.Named("CommsDrawer") is { } chat) chat.offsetMax = new Vector2(436f, room.ChatTop(screen.y));
+                if (room.Named("CommsDrawer") is { } chat) chat.offsetMax = new Vector2(TacSimFrameLayout.ColumnRight, room.ChatTop(screen.y));
                 string[] names = TacSimWindowRoom.MiddleNames.Concat(TacSimWindowRoom.RightCards).Concat(new[]
                 {
                     "PlayerUnitFrame", "TargetUnitFrame", "StatusStrip", "RoomQuestActionBanner", "ActiveRpSceneBanner", "CommsDrawer",

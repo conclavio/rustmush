@@ -29,8 +29,8 @@ namespace TacSim.UI
         private const float BelowScene = 208f;
         /// <summary>The right end of the banners is this far from the edge of the screen, beside the map.</summary>
         private const float BesideClock = 244f;
-        /// <summary>How high the chat reaches when the player has not made it higher.</summary>
-        internal const float ChatHeight = 282f;
+        /// <summary>How high the log is when the player has not made it higher.</summary>
+        internal const float ChatHeight = TacSimFrameLayout.LogCollapsed;
 
         /// <summary>The windows of the right area.</summary>
         private static readonly string[] WindowNames =
@@ -145,7 +145,7 @@ namespace TacSim.UI
         private bool Shown(string name) => Named(name) is { } one && one.gameObject.activeInHierarchy;
 
         /// <summary>
-        /// Whether the player writes in the chat. A press on SEND takes the focus from the line, and the button must stay there
+        /// Whether the player writes in the log. A press on Enter beside the line takes the focus from the line, and the button must stay there
         /// until the mouse is let go.
         /// </summary>
         public bool Writes(bool focused, bool pressed) => _writes = focused || _writes && pressed;
@@ -251,11 +251,12 @@ namespace TacSim.UI
             contacts.offsetMin = new Vector2(contacts.offsetMin.x, bottom);
         }
 
-        /// <summary>How high the chat may reach, so that the log of the fight has its place above it.</summary>
+        /// <summary>How far up the low log may reach, so that the log of the fight has its place above it.</summary>
         public float ChatTop(float screenHeight)
         {
-            if (screenHeight < 1f || !Shown("ArenaCombatFeedPanel")) return ChatHeight;
-            return Mathf.Min(ChatHeight, screenHeight + Made(Named("ArenaCombatFeedPanel")).yMin - 4f);
+            const float top = TacSimFrameLayout.BottomMargin + ChatHeight;
+            if (screenHeight < 1f || !Shown("ArenaCombatFeedPanel")) return top;
+            return Mathf.Min(top, screenHeight + Made(Named("ArenaCombatFeedPanel")).yMin - 4f);
         }
 
         /// <summary>Takes a part off the screen, or puts it back, without a change to whether it is on.</summary>

@@ -473,7 +473,7 @@ namespace TacSim.UI
         public bool HasHelmTransitFlipMarker => _helmTransitFlipMarkerImg != null;
         public bool IsHelmPreflightLowFuelWarning { get; private set; }
 
-        public string CurrentChatInputTextForTests => _chatInput != null ? _chatInput.text : string.Empty;
+        public string CurrentChatInputTextForTests => LineInTheField;
 
         // Slice 1C: Visual Commodity Exchange, Dual Hold Bars & Sailing Plan Terminal
         private GameObject _tradePanel;
@@ -2779,7 +2779,7 @@ namespace TacSim.UI
             EconomyPanels.FillInputLine = line =>
             {
                 _tradePanel.SetActive(false);
-                FillChatInput(line);
+                PrefillChatInput(line);
             };
             EconomyPanels.BuildSubPanels(_tradePanel.transform);
             EconomyPanels.OnIndustryQuestTurnInDispatched += () =>

@@ -58,11 +58,11 @@ namespace TacSim.Tests
                 Id = "main-input", At = "StationWalk", Words = "say The berth is paid until Friday.",
                 Go = Ways(stage => stage.Hud.ChatInputForTests.text = "say The berth is paid until Friday. Load the ore first, and then the crates."),
             },
-            new ScreenPicture { Id = "main-palette", At = "palette", Words = "QUICK COMMAND & FAST-TRAVEL PALETTE", Go = Ways(Press("CTRL+K")) },
+            new ScreenPicture { Id = "main-palette", At = "palette", Words = "QUICK COMMAND & FAST-TRAVEL PALETTE", Go = Ways(Named("LogPalette")) },
             new ScreenPicture
             {
-                Id = "main-palette-search", At = "palette", Words = "+market",
-                Go = Ways(Press("CTRL+K"), stage => stage.Type("Type room, port", "market")),
+                Id = "main-palette-search", At = "palette", Words = "Send as typed: market",
+                Go = Ways(Named("LogPalette"), stage => stage.Type("Type room, port", "market")),
             },
             new ScreenPicture { Id = "main-key-help", At = "keys", Words = "CONTROLS, KEYBINDS & CUSTOM MACROS", Go = Ways(Named("Nav_Help")) },
             new ScreenPicture
