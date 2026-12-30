@@ -26,9 +26,11 @@ public sealed record StudioStart(
     bool NoticeIsError);
 
 /// <summary>
-/// Full dark-mode Windows Studio UI for TacSim 3D design screenshot collection:
+/// Full dark-mode Windows Studio UI for TacSim 3D design screenshot &amp; video collection:
 /// live filmstrip as captures arrive, high-res preview with OCR/CV overlays,
-/// tabbed embedded PNG metadata & client panel inspector, session switcher/creator,
+/// interactive rectangle region selector, automatic &amp; right-click clipboard copy,
+/// native Media Foundation H.264 MP4 recording (full window &amp; region),
+/// tabbed embedded metadata &amp; client panel inspector, session switcher/creator,
 /// and live-reconfigurable global hotkeys.
 /// </summary>
 public sealed class MainStudioForm : Form
@@ -36,6 +38,7 @@ public sealed class MainStudioForm : Form
     private const int WM_HOTKEY = 0x0312;
     private const int HOTKEY_ID_CAPTURE = 101;
     private const int HOTKEY_ID_UNDO = 102;
+    private const int HOTKEY_ID_RECORD = 103;
 
     private string _rootDirectory;
     private AppSettings _settings; // For this run, with the switches of the command line
@@ -46,6 +49,7 @@ public sealed class MainStudioForm : Form
     private SessionStore _store;
 
     private HotkeyBinding? _activeCaptureHotkey;
+    private HotkeyBinding? _activeRecordHotkey;
     private HotkeyBinding? _activeUndoHotkey;
     private readonly HotkeyGate _hotkeys;
     private readonly ForegroundWatcher _foregroundWatcher;
@@ -54,22 +58,41 @@ public sealed class MainStudioForm : Form
     private bool _suppressSessionComboEvent;
     private bool _forceExit;
 
-    // UI Controls — Top Toolbar
+    // Active selected subsection region (null = Full Window) & live video recorder
+    private CaptureRegion? _activeRegion;
+    private VideoRecorder? _activeRecorder;
+    private bool _startingVideo;
+    private bool _stoppingVideo;
+    private readonly RecordingBorderForm _recordingBorder;
+    private readonly System.Windows.Forms.Timer _recordingTimer;
+
+    // UI Controls — Strip 1 (Session & Status)
     private readonly ComboBox _cmbSessions;
     private readonly Button _btnNewSession;
     private readonly Button _btnEditSession;
     private readonly Button _btnOpenFolder;
     private readonly Button _btnOpenGallery;
     private readonly Label _lblGameStatus;
-    private readonly Button _btnCapture;
-    private readonly Button _btnUndo;
     private readonly Button _btnSettings;
+
+    // UI Controls — Strip 2 (Capture, Region, Video & Auto-Copy)
+    private readonly Button _btnCapture;
+    private readonly Button _btnSelectRegion;
+    private readonly Label _lblRegionBadge;
+    private readonly Button _btnClearRegion;
+    private readonly Button _btnRecord;
+    private readonly Button _btnUndo;
+    private readonly CheckBox _chkAutoCopy;
 
     // UI Controls — Left Filmstrip
     private readonly TextBox _txtFilter;
     private readonly CheckBox _chkFollowLatest;
     private readonly Label _lblShotCount;
     private readonly FilmstripListBox _filmstrip;
+    private readonly ToolStripMenuItem _menuCopyClipboard;
+    private readonly ToolStripMenuItem _menuCopyPosterClipboard;
+    private readonly ToolStripMenuItem _menuOpenViewer;
+    private readonly ToolStripMenuItem _menuExportMeta;
     private readonly List<SessionShotEntry> _filteredShots = new();
     private readonly Dictionary<string, Bitmap> _thumbCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -115,38 +138,47 @@ public sealed class MainStudioForm : Form
             ? _sessionManager.OpenSession(initialSessionArg)
             : _sessionManager.OpenInitialSession(initialFolder);
 
-        Text = "TacSim Shot Studio — UI Design Screenshot Collector";
+        Text = "TacSim Shot Studio — UI Design Screenshot & Video Collector";
         BackColor = DarkTheme.Bg;
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(1180, 720);
-        Size = new Size(1660, 960);
+        MinimumSize = new Size(1180, 740);
+        Size = new Size(1680, 980);
         KeyPreview = true;
 
         _trayIconHandle = BuildAppIcon();
         Icon = _trayIconHandle;
         _toast = new ToastOverlayForm();
+        _recordingBorder = new RecordingBorderForm();
 
-        // ── 1. TOP TOOLBAR ───────────────────────────────────────────
-        var topBar = new Panel
+        // ── 1. TOP HEADER (2 CRISP STRIPS) ───────────────────────────
+        var headerHost = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 62,
-            BackColor = DarkTheme.Surface,
-            Padding = new Padding(12, 12, 12, 10)
-        };
-        topBar.Paint += (_, e) =>
-        {
-            using var pen = new Pen(DarkTheme.Border);
-            e.Graphics.DrawLine(pen, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
+            Height = 108,
+            BackColor = DarkTheme.Surface
         };
 
-        var topGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
-        topGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        topGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        topGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        // Strip 1: Session Management + Live Game Status + Options
+        var strip1 = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 54,
+            BackColor = DarkTheme.Surface,
+            Padding = new Padding(12, 10, 12, 8)
+        };
+        strip1.Paint += (_, e) =>
+        {
+            using var pen = new Pen(DarkTheme.Border);
+            e.Graphics.DrawLine(pen, 0, strip1.Height - 1, strip1.Width, strip1.Height - 1);
+        };
+
+        var s1Grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
+        s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         var leftTools = new FlowLayoutPanel
         {
@@ -205,9 +237,43 @@ public sealed class MainStudioForm : Form
             TextAlign = ContentAlignment.MiddleCenter
         };
 
-        var rightTools = new FlowLayoutPanel
+        var s1Right = new FlowLayoutPanel
         {
             AutoSize = true,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        _btnSettings = DarkTheme.MakeButton("Options & Hotkeys");
+        _btnSettings.Click += (_, _) => OpenSettingsDialog();
+        s1Right.Controls.Add(_btnSettings);
+
+        s1Grid.Controls.Add(leftTools, 0, 0);
+        s1Grid.Controls.Add(_lblGameStatus, 1, 0);
+        s1Grid.Controls.Add(s1Right, 2, 0);
+        strip1.Controls.Add(s1Grid);
+
+        // Strip 2: Capture, Rectangle Region Selector, Video Recording, Undo & Auto-Copy Clipboard Toggle
+        var strip2 = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(14, 21, 33),
+            Padding = new Padding(12, 9, 12, 9)
+        };
+        strip2.Paint += (_, e) =>
+        {
+            using var pen = new Pen(DarkTheme.Border);
+            e.Graphics.DrawLine(pen, 0, strip2.Height - 1, strip2.Width, strip2.Height - 1);
+        };
+
+        var s2Grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        s2Grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        s2Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+        var captureBar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
             WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight,
             Margin = new Padding(0),
@@ -217,18 +283,71 @@ public sealed class MainStudioForm : Form
         _btnCapture = DarkTheme.MakeButton($"Capture [{_settings.CaptureHotkey}]", primary: true);
         _btnCapture.Click += (_, _) => TriggerCapture();
 
+        _btnSelectRegion = DarkTheme.MakeButton("▭ Select Region");
+        _btnSelectRegion.Click += (_, _) => OpenRegionSelector();
+
+        _lblRegionBadge = new Label
+        {
+            Text = "Full Window",
+            ForeColor = DarkTheme.Muted,
+            Font = DarkTheme.SmallBold,
+            AutoSize = true,
+            Margin = new Padding(6, 9, 4, 0)
+        };
+
+        _btnClearRegion = DarkTheme.MakeButton("✕ Full");
+        _btnClearRegion.Visible = false;
+        _btnClearRegion.Padding = new Padding(7, 2, 7, 2);
+        _btnClearRegion.Click += (_, _) => ClearActiveRegion();
+
+        var sep = new Panel
+        {
+            Width = 1,
+            Height = 24,
+            BackColor = DarkTheme.Border,
+            Margin = new Padding(10, 5, 10, 0)
+        };
+
+        _btnRecord = DarkTheme.MakeButton("● Record Video", danger: true);
+        _btnRecord.Click += (_, _) => ToggleVideoRecording();
+
         _btnUndo = DarkTheme.MakeButton("Undo");
         _btnUndo.Click += (_, _) => TriggerUndo();
 
-        _btnSettings = DarkTheme.MakeButton("Options & Hotkeys");
-        _btnSettings.Click += (_, _) => OpenSettingsDialog();
+        captureBar.Controls.AddRange([_btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo]);
 
-        rightTools.Controls.AddRange([_btnCapture, _btnUndo, _btnSettings]);
+        var clipPanel = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            WrapContents = false,
+            FlowDirection = FlowDirection.RightToLeft,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        _chkAutoCopy = new CheckBox
+        {
+            Text = "Auto-copy last image to clipboard",
+            Checked = _settings.AutoCopyToClipboard,
+            ForeColor = DarkTheme.Text,
+            Font = DarkTheme.SmallBold,
+            AutoSize = true,
+            Margin = new Padding(12, 8, 2, 0),
+            Cursor = Cursors.Hand
+        };
+        _chkAutoCopy.CheckedChanged += (_, _) =>
+        {
+            _settings.AutoCopyToClipboard = _saved.AutoCopyToClipboard = _chkAutoCopy.Checked;
+            SaveSettings();
+        };
+        clipPanel.Controls.Add(_chkAutoCopy);
 
-        topGrid.Controls.Add(leftTools, 0, 0);
-        topGrid.Controls.Add(_lblGameStatus, 1, 0);
-        topGrid.Controls.Add(rightTools, 2, 0);
-        topBar.Controls.Add(topGrid);
+        s2Grid.Controls.Add(captureBar, 0, 0);
+        s2Grid.Controls.Add(clipPanel, 1, 0);
+        strip2.Controls.Add(s2Grid);
+
+        // Add strip2 first (Dock.Fill) then strip1 (Dock.Top)
+        headerHost.Controls.Add(strip2);
+        headerHost.Controls.Add(strip1);
 
         // ── 2. BOTTOM STATUS BAR ─────────────────────────────────────
         var bottomBar = new Panel
@@ -244,8 +363,8 @@ public sealed class MainStudioForm : Form
             e.Graphics.DrawLine(pen, 0, 0, bottomBar.Width, 0);
         };
         var botGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-        botGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
-        botGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
+        botGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
+        botGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
         _lblStatusLeft = new Label { Dock = DockStyle.Fill, ForeColor = DarkTheme.Muted, Font = DarkTheme.SmallFont, TextAlign = ContentAlignment.MiddleLeft };
         _lblStatusRight = new Label { Dock = DockStyle.Fill, ForeColor = DarkTheme.Muted, Font = DarkTheme.SmallFont, TextAlign = ContentAlignment.MiddleRight };
         botGrid.Controls.Add(_lblStatusLeft, 0, 0);
@@ -279,7 +398,7 @@ public sealed class MainStudioForm : Form
         leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        _txtFilter = DarkTheme.MakeTextBox("Filter shots (location, modal, tag)...");
+        _txtFilter = DarkTheme.MakeTextBox("Filter shots, videos, modals, tags...");
         _txtFilter.Dock = DockStyle.Fill;
         _txtFilter.Margin = new Padding(0, 0, 0, 6);
         _txtFilter.TextChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
@@ -304,7 +423,7 @@ public sealed class MainStudioForm : Form
 
         _lblShotCount = new Label
         {
-            Text = "0 shots",
+            Text = "0 items",
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
@@ -322,6 +441,7 @@ public sealed class MainStudioForm : Form
         };
         _filmstrip.SelectedIndexChanged += (_, _) => OnFilmstripSelectionChanged();
         _filmstrip.MouseDown += OnFilmstripMouseDown;
+        _filmstrip.DoubleClick += (_, _) => OpenSelectedMedia();
         _filmstrip.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Delete && _filmstrip.SelectedItem is SessionShotEntry s)
@@ -329,17 +449,25 @@ public sealed class MainStudioForm : Form
                 e.Handled = true;
                 DeleteSelectedShot(s);
             }
+            else if (e.Control && e.KeyCode == Keys.C && _filmstrip.SelectedItem is SessionShotEntry)
+            {
+                e.Handled = true;
+                CopySelectedToClipboard();
+            }
         };
 
         var shotMenu = new ContextMenuStrip { Renderer = DarkTheme.CreateMenuRenderer(), BackColor = DarkTheme.Surface, ForeColor = DarkTheme.Text };
-        shotMenu.Items.Add("Open PNG in Default Viewer", null, (_, _) => OpenSelectedPng());
-        shotMenu.Items.Add("Reveal in File Explorer", null, (_, _) => RevealSelectedPng());
-        shotMenu.Items.Add("Export PNG Chunks to JSON...", null, (_, _) => ExportSelectedChunks());
-        shotMenu.Items.Add(new ToolStripSeparator());
-        shotMenu.Items.Add("Delete Shot", null, (_, _) =>
+        _menuOpenViewer = new ToolStripMenuItem("Open PNG in Default Viewer", null, (_, _) => OpenSelectedMedia());
+        _menuCopyClipboard = new ToolStripMenuItem("Copy to Clipboard (Ctrl+C)", null, (_, _) => CopySelectedToClipboard());
+        _menuCopyPosterClipboard = new ToolStripMenuItem("Copy Poster Image to Clipboard", null, (_, _) => CopySelectedPosterToClipboard()) { Visible = false };
+        var menuReveal = new ToolStripMenuItem("Reveal in File Explorer", null, (_, _) => RevealSelectedMedia());
+        _menuExportMeta = new ToolStripMenuItem("Export PNG Chunks to JSON...", null, (_, _) => ExportSelectedChunks());
+        var menuDelete = new ToolStripMenuItem("Delete Item", null, (_, _) =>
         {
             if (_filmstrip.SelectedItem is SessionShotEntry s) DeleteSelectedShot(s);
         });
+        shotMenu.Items.AddRange([_menuOpenViewer, _menuCopyClipboard, _menuCopyPosterClipboard, menuReveal, _menuExportMeta, new ToolStripSeparator(), menuDelete]);
+        shotMenu.Opening += (_, _) => UpdateShotContextMenuLabels();
         _filmstrip.ContextMenuStrip = shotMenu;
 
         leftLayout.Controls.Add(_txtFilter, 0, 0);
@@ -353,6 +481,7 @@ public sealed class MainStudioForm : Form
         centerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _preview = new PreviewCanvasPanel { Dock = DockStyle.Fill };
+        _preview.PlayVideoRequested += (_, _) => OpenSelectedMedia();
 
         var previewBar = new Panel
         {
@@ -380,19 +509,19 @@ public sealed class MainStudioForm : Form
             AutoEllipsis = true,
             Height = 20,
             Margin = new Padding(2, 0, 2, 4),
-            Text = "No screenshots yet"
+            Text = "No captures yet"
         };
 
         var navRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         navRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         navRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        var navLeft = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        var navLeft = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 12, 0) };
         _btnPrev = DarkTheme.MakeButton("← Prev");
-        _btnPrev.Padding = new Padding(8, 2, 8, 2);
+        _btnPrev.Padding = new Padding(7, 2, 7, 2);
         _btnPrev.Click += (_, _) => StepSelection(-1);
         _btnNext = DarkTheme.MakeButton("Next →");
-        _btnNext.Padding = new Padding(8, 2, 8, 2);
+        _btnNext.Padding = new Padding(7, 2, 7, 2);
         _btnNext.Click += (_, _) => StepSelection(+1);
         navLeft.Controls.AddRange([_btnPrev, _btnNext]);
 
@@ -405,7 +534,7 @@ public sealed class MainStudioForm : Form
         };
         _btnOpenExternal = DarkTheme.MakeButton("Open PNG");
         _btnOpenExternal.Padding = new Padding(8, 2, 8, 2);
-        _btnOpenExternal.Click += (_, _) => OpenSelectedPng();
+        _btnOpenExternal.Click += (_, _) => OpenSelectedMedia();
         _chkCvRegions = MakeToggleCheck("CV Panels");
         _chkCvRegions.CheckedChanged += (_, _) => _preview.ShowCvOverlay = _chkCvRegions.Checked;
         _chkOcrBoxes = MakeToggleCheck("OCR Boxes");
@@ -435,7 +564,7 @@ public sealed class MainStudioForm : Form
         outerSplit.Panel2.Controls.Add(innerSplit);
 
         Controls.Add(outerSplit);
-        Controls.Add(topBar);
+        Controls.Add(headerHost);
         Controls.Add(bottomBar);
 
         // Set safe min sizes and balanced splitter distances once actual DPI-scaled layout completes
@@ -463,7 +592,9 @@ public sealed class MainStudioForm : Form
         var trayMenu = new ContextMenuStrip { Renderer = DarkTheme.CreateMenuRenderer(), BackColor = DarkTheme.Surface, ForeColor = DarkTheme.Text };
         trayMenu.Items.Add("Show Studio Window", null, (_, _) => RestoreWindow());
         trayMenu.Items.Add("Capture Now", null, (_, _) => TriggerCapture());
-        trayMenu.Items.Add("Undo Last Shot", null, (_, _) => TriggerUndo());
+        trayMenu.Items.Add("Select Region...", null, (_, _) => OpenRegionSelector());
+        trayMenu.Items.Add("Record / Stop Video", null, (_, _) => ToggleVideoRecording());
+        trayMenu.Items.Add("Undo Last Capture", null, (_, _) => TriggerUndo());
         trayMenu.Items.Add(new ToolStripSeparator());
         trayMenu.Items.Add("Open Session Folder", null, (_, _) => OpenPath(_store.OutputDirectory));
         trayMenu.Items.Add("Exit", null, (_, _) => { _forceExit = true; Close(); });
@@ -477,13 +608,18 @@ public sealed class MainStudioForm : Form
         };
         _trayIcon.DoubleClick += (_, _) => RestoreWindow();
 
-        // ── 5. GAME POLLING TIMER ────────────────────────────────────
+        // ── 5. TIMERS ────────────────────────────────────────────────
         _gamePollTimer = new System.Windows.Forms.Timer { Interval = 2200 };
         _gamePollTimer.Tick += async (_, _) => await PollTacSimStatusAsync();
         _gamePollTimer.Start();
+
+        _recordingTimer = new System.Windows.Forms.Timer { Interval = 250 };
+        _recordingTimer.Tick += (_, _) => OnRecordingTimerTick();
+
         _foregroundWatcher = new ForegroundWatcher(_hotkeys.Update);
 
         RefreshSessionDropdown();
+        UpdateCaptureModeButtons();
         RebuildFilmstrip(preserveSelection: false, selectLast: true);
         UpdateStatusBar();
         _ = PollTacSimStatusAsync();
@@ -506,6 +642,15 @@ public sealed class MainStudioForm : Form
             _toast.ShowToast("TacSim Shot Running in Tray", $"Global hotkey {_settings.CaptureHotkey} stays active. Double-click tray icon to reopen.");
             return;
         }
+        if (_activeRecorder != null && !_stoppingVideo)
+        {
+            try { _activeRecorder.StopAndSaveAsync().GetAwaiter().GetResult(); }
+            catch { _activeRecorder.CancelAndDiscard(); }
+            _activeRecorder.Dispose();
+            _activeRecorder = null;
+            _recordingTimer.Stop();
+            _recordingBorder.Hide();
+        }
         if (_inspector.HasNotSaved && e.CloseReason != CloseReason.WindowsShutDown &&
             MessageBox.Show(this, "A title or design note could not be saved and will be lost. Close anyway?",
                 "Note Not Saved", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -524,6 +669,10 @@ public sealed class MainStudioForm : Form
             _instance.Dispose();
             _foregroundWatcher.Dispose();
             UnregisterAllHotkeys();
+            _recordingTimer.Stop();
+            _recordingTimer.Dispose();
+            _activeRecorder?.Dispose();
+            _recordingBorder.Dispose();
             _gamePollTimer.Stop();
             _gamePollTimer.Dispose();
             _trayIcon.Visible = false;
@@ -542,7 +691,9 @@ public sealed class MainStudioForm : Form
             int id = m.WParam.ToInt32();
             if (id == HOTKEY_ID_CAPTURE)
                 TriggerCapture();
-            else if (id == HOTKEY_ID_UNDO && _hotkeys.IsInFront) // The press can be older than the last change of windows
+            else if (id == HOTKEY_ID_RECORD)
+                ToggleVideoRecording();
+            else if (id == HOTKEY_ID_UNDO && _hotkeys.IsInFront)
                 TriggerUndo();
             return;
         }
@@ -551,11 +702,15 @@ public sealed class MainStudioForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        // Allow quick Left/Right browsing when not typing in a text box
         if (!IsTyping(this))
         {
             if (keyData == Keys.Left) { StepSelection(-1); return true; }
             if (keyData == Keys.Right) { StepSelection(+1); return true; }
+            if (keyData == (Keys.Control | Keys.C) && _filmstrip.SelectedItem is SessionShotEntry)
+            {
+                CopySelectedToClipboard();
+                return true;
+            }
         }
         return base.ProcessCmdKey(ref msg, keyData);
     }
@@ -579,17 +734,23 @@ public sealed class MainStudioForm : Form
         if (HotkeyParser.TryParse(_settings.CaptureHotkey, out var cap, out string? capErr) && cap != null)
         {
             if (_hotkeys.Set(HOTKEY_ID_CAPTURE, cap))
-            {
                 _activeCaptureHotkey = cap;
-            }
             else
-            {
                 warnings.Add($"Capture hotkey '{cap.CanonicalName}' is already in use by another app.");
-            }
         }
         else
         {
             warnings.Add($"Invalid capture hotkey: {capErr}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(_settings.RecordHotkey) &&
+            !_settings.RecordHotkey.Equals("none", StringComparison.OrdinalIgnoreCase) &&
+            HotkeyParser.TryParse(_settings.RecordHotkey, out var rec, out _) && rec != null)
+        {
+            if (_hotkeys.Set(HOTKEY_ID_RECORD, rec))
+                _activeRecordHotkey = rec;
+            else
+                warnings.Add($"Record hotkey '{rec.CanonicalName}' is already in use.");
         }
 
         if (!string.IsNullOrWhiteSpace(_settings.UndoHotkey) &&
@@ -602,8 +763,8 @@ public sealed class MainStudioForm : Form
                 warnings.Add($"Undo hotkey '{undo.CanonicalName}' is already in use.");
         }
 
+        UpdateCaptureModeButtons();
         string capLabel = _activeCaptureHotkey?.CanonicalName ?? _settings.CaptureHotkey;
-        _btnCapture.Text = $"Capture [{capLabel}]";
         _preview.EmptyPrompt = $"Press [{capLabel}] while playing TacSim 3D to capture screenshots into '{_store.Manifest.SessionName}'.";
         _trayIcon.Text = $"TacSim Shot Studio ({capLabel})";
 
@@ -618,7 +779,116 @@ public sealed class MainStudioForm : Form
     {
         if (IsHandleCreated) _hotkeys.Clear();
         _activeCaptureHotkey = null;
+        _activeRecordHotkey = null;
         _activeUndoHotkey = null;
+    }
+
+    private void UpdateCaptureModeButtons()
+    {
+        string capLabel = _activeCaptureHotkey?.CanonicalName ?? _settings.CaptureHotkey;
+        string recLabel = _activeRecordHotkey?.CanonicalName ?? _settings.RecordHotkey;
+        bool hasRecKey = !string.IsNullOrWhiteSpace(recLabel) && !recLabel.Equals("none", StringComparison.OrdinalIgnoreCase);
+
+        if (_activeRegion != null)
+        {
+            _btnCapture.Text = $"Capture Region [{capLabel}]";
+            _lblRegionBadge.Text = $"Region: {_activeRegion.FormatBadge()}";
+            _lblRegionBadge.ForeColor = DarkTheme.Accent;
+            _btnClearRegion.Visible = true;
+        }
+        else
+        {
+            _btnCapture.Text = $"Capture [{capLabel}]";
+            _lblRegionBadge.Text = "Full Window";
+            _lblRegionBadge.ForeColor = DarkTheme.Muted;
+            _btnClearRegion.Visible = false;
+        }
+
+        if (_activeRecorder == null)
+        {
+            string recPrefix = _activeRegion != null ? "● Record Region" : "● Record";
+            _btnRecord.Text = hasRecKey ? $"{recPrefix} [{recLabel}]" : recPrefix;
+            _btnRecord.BackColor = DarkTheme.SurfaceElevated;
+            _btnRecord.ForeColor = DarkTheme.Danger;
+            _btnRecord.FlatAppearance.BorderColor = Color.FromArgb(120, 48, 54);
+        }
+    }
+
+    private void ClearActiveRegion()
+    {
+        if (_activeRecorder != null) return;
+        _activeRegion = null;
+        UpdateCaptureModeButtons();
+        SetStatus("Switched capture mode back to Full Window.");
+    }
+
+    private void OpenRegionSelector()
+    {
+        if (_activeRecorder != null)
+        {
+            SetStatus("Stop video recording before changing the capture region.", isError: true);
+            return;
+        }
+
+        var win = WindowCapture.FindTacSimWindow(_settings.ProcessName, _settings.WindowTitleFilter);
+        if (win == null)
+        {
+            SetStatus($"Could not find a visible '{_settings.WindowTitleFilter}' ({_settings.ProcessName}) window.", isError: true);
+            return;
+        }
+
+        WindowClientGeometry geom;
+        WindowCaptureResult snap;
+        try
+        {
+            geom = WindowCapture.GetClientGeometry(win);
+            snap = WindowCapture.CaptureClientArea(win);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Cannot open region selector: {ex.Message}", isError: true);
+            return;
+        }
+
+        RegionSelectionAction action = RegionSelectionAction.Cancel;
+        CaptureRegion? selected = null;
+
+        UnregisterAllHotkeys();
+        try
+        {
+            using (snap)
+            using (var selector = new RegionSelectorForm(snap.Bitmap, geom, _activeRegion))
+            {
+                if (selector.ShowDialog(this) == DialogResult.OK && selector.SelectedRegion != null)
+                {
+                    action = selector.ChosenAction;
+                    selected = selector.SelectedRegion;
+                }
+            }
+        }
+        finally
+        {
+            RegisterConfiguredHotkeys();
+        }
+
+        if (selected == null || action == RegionSelectionAction.Cancel)
+            return;
+
+        _activeRegion = selected;
+        UpdateCaptureModeButtons();
+
+        switch (action)
+        {
+            case RegionSelectionAction.CaptureShot:
+                TriggerCapture();
+                break;
+            case RegionSelectionAction.RecordVideo:
+                ToggleVideoRecording();
+                break;
+            case RegionSelectionAction.SetRegionOnly:
+                SetStatus($"Active capture region set to {selected.FormatBadge()} @ ({selected.ClientPixels.X}, {selected.ClientPixels.Y}). Press Capture or Record to use it.");
+                break;
+        }
     }
 
     private async Task PollTacSimStatusAsync()
@@ -663,6 +933,7 @@ public sealed class MainStudioForm : Form
         }
         _btnCapture.Enabled = false;
         var store = _store; // The session can be switched while the shot is saved
+        CaptureRegion? regionSnapshot = _activeRegion;
 
         try
         {
@@ -675,10 +946,19 @@ public sealed class MainStudioForm : Form
                 ProcessName: _settings.ProcessName,
                 WindowTitleFilter: _settings.WindowTitleFilter,
                 EnableMemory: _settings.EnableMemory,
-                EnableOcr: _settings.EnableOcr);
+                EnableOcr: _settings.EnableOcr,
+                Region: regionSnapshot);
 
             var shot = await CaptureOrchestrator.CaptureOnceAsync(store, opts);
             var m = shot.Meta;
+
+            string? clipWarning = null;
+            bool copied = false;
+            if (_settings.AutoCopyToClipboard)
+            {
+                copied = ClipboardHelper.TryCopyImageFile(shot.FilePath, out string? clipErr);
+                if (!copied) clipWarning = $"Clipboard copy failed: {clipErr}";
+            }
 
             if (_settings.PlaySound)
                 SystemSounds.Asterisk.Play();
@@ -686,13 +966,14 @@ public sealed class MainStudioForm : Form
             string memInfo = m.Diagnostics.MemoryAttached
                 ? $"Mem: {m.PanelFeedKeys.Count} panels"
                 : "OCR fallback";
-            string warning = string.Join(" ", new[] { shot.PictureWarning, store.LastWarning }.Where(w => w != null));
+            string clipInfo = copied ? " · Copied" : string.Empty;
+            string warning = string.Join(" ", new[] { shot.PictureWarning, store.LastWarning, clipWarning }.Where(w => w != null));
 
             if (_settings.ShowToast)
             {
                 _toast.ShowToast(
                     $"#{m.Sequence:D3} {m.InferredTitle}",
-                    warning.Length > 0 ? warning : $"{m.FileName} · {memInfo} · {shot.TotalMs} ms",
+                    warning.Length > 0 ? warning : $"{m.FileName} · {memInfo}{clipInfo} · {shot.TotalMs} ms",
                     isError: warning.Length > 0,
                     anchorWindowHandle: anchorHwnd);
             }
@@ -701,7 +982,7 @@ public sealed class MainStudioForm : Form
             if (store == _store)
                 RebuildFilmstrip(preserveSelection: !_settings.FollowLatestShot, selectSequence: _settings.FollowLatestShot ? m.Sequence : null);
             SetStatus(
-                $"Captured #{m.Sequence:D3} {m.FileName} ({m.Window.Width}×{m.Window.Height}, {memInfo}, {shot.TotalMs} ms) {warning}".TrimEnd(),
+                $"Captured #{m.Sequence:D3} {m.FileName} ({m.Window.Width}×{m.Window.Height}, {memInfo}{clipInfo}, {shot.TotalMs} ms) {warning}".TrimEnd(),
                 isError: warning.Length > 0);
         }
         catch (Exception ex)
@@ -717,8 +998,181 @@ public sealed class MainStudioForm : Form
         }
     }
 
+    private async void ToggleVideoRecording()
+    {
+        if (_startingVideo || _stoppingVideo) return;
+
+        if (_activeRecorder == null)
+            await StartVideoRecordingAsync();
+        else
+            await StopVideoRecordingAsync();
+    }
+
+    private async Task StartVideoRecordingAsync()
+    {
+        _startingVideo = true;
+        _btnRecord.Enabled = false;
+        _btnRecord.Text = "Starting...";
+        _btnSelectRegion.Enabled = false;
+        _btnClearRegion.Enabled = false;
+        _btnUndo.Enabled = false;
+        _cmbSessions.Enabled = false;
+        _btnNewSession.Enabled = false;
+
+        try
+        {
+            _toast.HideImmediately();
+
+            var opts = new VideoRecordOptions(
+                ProcessName: _settings.ProcessName,
+                WindowTitleFilter: _settings.WindowTitleFilter,
+                EnableMemory: _settings.EnableMemory,
+                EnableOcr: _settings.EnableOcr,
+                Region: _activeRegion,
+                TargetFps: _settings.VideoFps);
+
+            var store = _store;
+            var recorder = await Task.Run(() => VideoRecorder.Start(store, opts));
+            if (IsDisposed)
+            {
+                recorder.Dispose();
+                return;
+            }
+
+            _activeRecorder = recorder;
+            UpdateRecordingBorderPosition();
+
+            _btnRecord.Enabled = true;
+            _btnRecord.BackColor = Color.FromArgb(185, 38, 48);
+            _btnRecord.ForeColor = Color.White;
+            _btnRecord.FlatAppearance.BorderColor = Color.FromArgb(242, 100, 100);
+            _btnRecord.Text = "■ Stop  00:00";
+
+            _recordingTimer.Start();
+
+            if (_settings.PlaySound) SystemSounds.Asterisk.Play();
+            string modeTxt = _activeRegion != null ? $"Region {_activeRecorder.Width}×{_activeRecorder.Height}" : $"Full Window {_activeRecorder.Width}×{_activeRecorder.Height}";
+            SetStatus($"Recording MP4 ({modeTxt} @ {_settings.VideoFps} fps)...");
+            if (_settings.ShowToast)
+                _toast.ShowToast("● Recording Started", $"{modeTxt} · Press {_settings.RecordHotkey} or Stop to finish.", anchorWindowHandle: _activeRecorder.TargetWindow.Handle);
+        }
+        catch (Exception ex)
+        {
+            _activeRecorder?.Dispose();
+            _activeRecorder = null;
+            _recordingBorder.Hide();
+            if (!IsDisposed)
+            {
+                _btnRecord.Enabled = true;
+                _btnSelectRegion.Enabled = true;
+                _btnClearRegion.Enabled = true;
+                _btnUndo.Enabled = true;
+                _cmbSessions.Enabled = true;
+                _btnNewSession.Enabled = true;
+                UpdateCaptureModeButtons();
+                if (_settings.PlaySound) SystemSounds.Hand.Play();
+                SetStatus($"Video recording failed to start: {ex.Message}", isError: true);
+                if (_settings.ShowToast) _toast.ShowToast("Video Record Failed", ex.Message, isError: true);
+            }
+        }
+        finally
+        {
+            _startingVideo = false;
+        }
+    }
+
+    private async Task StopVideoRecordingAsync()
+    {
+        if (_activeRecorder == null || _stoppingVideo) return;
+        _stoppingVideo = true;
+        _recordingTimer.Stop();
+        _recordingBorder.Hide();
+        _btnRecord.Enabled = false;
+        _btnRecord.Text = "Saving MP4...";
+
+        var recorder = _activeRecorder;
+        _activeRecorder = null;
+        var store = _store;
+
+        try
+        {
+            var completed = await recorder.StopAndSaveAsync();
+            var m = completed.Meta;
+            double dur = m.Video?.DurationSeconds ?? 0;
+            double fps = m.Video?.AverageFps ?? 0;
+
+            if (_settings.PlaySound) SystemSounds.Asterisk.Play();
+            if (_settings.ShowToast)
+            {
+                _toast.ShowToast(
+                    $"#{m.Sequence:D3} Video Saved ({dur:0.0}s)",
+                    $"{m.FileName} · {m.Window.Width}×{m.Window.Height} · {fps:0.0} fps",
+                    anchorWindowHandle: recorder.TargetWindow.Handle);
+            }
+
+            RefreshSessionDropdown();
+            if (store == _store)
+                RebuildFilmstrip(preserveSelection: !_settings.FollowLatestShot, selectSequence: _settings.FollowLatestShot ? m.Sequence : null);
+
+            SetStatus($"Saved video #{m.Sequence:D3} {m.FileName} ({dur:0.0}s, {m.Window.Width}×{m.Window.Height}, {fps:0.0} fps, {completed.Entry.FileSizeBytes / 1024} KB).");
+        }
+        catch (Exception ex)
+        {
+            if (_settings.PlaySound) SystemSounds.Hand.Play();
+            if (_settings.ShowToast) _toast.ShowToast("Video Save Failed", ex.Message, isError: true);
+            SetStatus($"Failed saving video: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            recorder.Dispose();
+            _stoppingVideo = false;
+            _btnRecord.Enabled = true;
+            _btnSelectRegion.Enabled = true;
+            _btnClearRegion.Enabled = true;
+            _btnUndo.Enabled = true;
+            _cmbSessions.Enabled = true;
+            _btnNewSession.Enabled = true;
+            UpdateCaptureModeButtons();
+        }
+    }
+
+    private void OnRecordingTimerTick()
+    {
+        if (_activeRecorder == null || !_activeRecorder.IsRecording) return;
+        var stats = _activeRecorder.GetLiveStats();
+        _btnRecord.Text = $"■ Stop  {stats.Elapsed:mm\\:ss} ({stats.CurrentFps:0} fps)";
+        UpdateRecordingBorderPosition();
+    }
+
+    private void UpdateRecordingBorderPosition()
+    {
+        if (_activeRecorder == null) return;
+        try
+        {
+            var geom = WindowCapture.GetClientGeometry(_activeRecorder.TargetWindow);
+            if (_activeRecorder.AppliedRegion != null)
+            {
+                var r = _activeRecorder.AppliedRegion.ResolveForClient(geom.ClientWidth, geom.ClientHeight, evenAlign: true);
+                _recordingBorder.ShowAroundScreenRect(geom.ScreenX + r.X, geom.ScreenY + r.Y, r.Width, r.Height);
+            }
+            else
+            {
+                _recordingBorder.ShowAroundScreenRect(geom.ScreenX, geom.ScreenY, geom.ClientWidth, geom.ClientHeight);
+            }
+        }
+        catch
+        {
+            _recordingBorder.Hide();
+        }
+    }
+
     private void TriggerUndo()
     {
+        if (_activeRecorder != null)
+        {
+            SetStatus("Stop video recording before undoing.", isError: true);
+            return;
+        }
         if (_presses.Busy)
         {
             if (_settings.PlaySound) SystemSounds.Hand.Play();
@@ -726,12 +1180,11 @@ public sealed class MainStudioForm : Form
             return;
         }
 
-        // A note that is typed for the shot goes with it
         SessionShotEntry? removed = null;
         if (!_inspector.SaveUnsavedText() || !TryFiles("Undo", () => removed = _store.UndoLastShot())) return;
         if (removed == null)
         {
-            SetStatus("No screenshots in current session to undo.", isError: true);
+            SetStatus("No captures in current session to undo.", isError: true);
             return;
         }
 
@@ -750,7 +1203,7 @@ public sealed class MainStudioForm : Form
         var confirm = MessageBox.Show(
             this,
             $"Take #{shot.Sequence:D3} ({shot.FileName}) out of the session? The file moves to the folder '{SessionStore.UndoneFolderName}'.",
-            "Delete Screenshot",
+            "Delete Capture",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Warning);
 
@@ -767,18 +1220,17 @@ public sealed class MainStudioForm : Form
         SetStatus($"Deleted #{shot.Sequence:D3}: {shot.FileName} is now in '{_store.UndoneDirectory}'.");
     }
 
-    private bool SaveAnnotation(string pngPath, int sequence, string newTitle, string? designNote)
+    private bool SaveAnnotation(string mediaPath, int sequence, string newTitle, string? designNote)
     {
         try
         {
-            if (!_store.UpdateShotAnnotation(pngPath, newTitle, designNote, out bool savedInPng))
+            if (!_store.UpdateShotAnnotation(mediaPath, newTitle, designNote, out bool savedInFile))
             {
                 SetStatus($"Note not saved: #{sequence:D3} is not in the open session.", isError: true);
                 return false;
             }
 
-            // The filmstrip still holds the entry from before the save
-            string fileName = Path.GetFileName(pngPath);
+            string fileName = Path.GetFileName(mediaPath);
             var saved = _store.Manifest.Shots.First(s => s.FileName.Equals(fileName, StringComparison.OrdinalIgnoreCase));
             foreach (var shown in _filteredShots.Where(s => s.FileName.Equals(fileName, StringComparison.OrdinalIgnoreCase)))
             {
@@ -788,10 +1240,10 @@ public sealed class MainStudioForm : Form
             }
             _filmstrip.Invalidate();
 
-            if (savedInPng)
-                SetStatus($"Saved title & design note into PNG tacsim.meta chunk for #{sequence:D3}.");
+            if (savedInFile)
+                SetStatus($"Saved title & design note for #{sequence:D3}.");
             else
-                SetStatus($"Saved title & design note for #{sequence:D3} in manifest.json only: the PNG is missing or has no tacsim.meta chunk.", isError: true);
+                SetStatus($"Saved title & design note for #{sequence:D3} in manifest.json only: metadata file missing.", isError: true);
             return true;
         }
         catch (Exception ex)
@@ -801,7 +1253,6 @@ public sealed class MainStudioForm : Form
         }
     }
 
-    /// <summary>Runs a change of files. A failure goes to the status bar, and the answer is false.</summary>
     private bool TryFiles(string what, Action action)
     {
         try
@@ -821,12 +1272,17 @@ public sealed class MainStudioForm : Form
     private void OnSecondStart()
     {
         try { BeginInvoke(RestoreWindow); }
-        catch (InvalidOperationException) { } // The window is closing
+        catch (InvalidOperationException) { }
     }
 
     private void OpenSettingsDialog()
     {
-        // Unregister global hotkeys while recording new ones so pressing F4 records into the dialog
+        if (_activeRecorder != null)
+        {
+            SetStatus("Stop video recording before changing options.", isError: true);
+            return;
+        }
+
         UnregisterAllHotkeys();
         try
         {
@@ -837,6 +1293,7 @@ public sealed class MainStudioForm : Form
                 _saved = AppSettings.WithDialogChanges(_saved, _settings, dlg.ResultSettings);
                 _settings = dlg.ResultSettings;
                 _chkFollowLatest.Checked = _settings.FollowLatestShot;
+                _chkAutoCopy.Checked = _settings.AutoCopyToClipboard;
 
                 bool rootIsRight = !rootChanged || ChangeRoot(dlg.ResultRootDirectory);
                 _settings.LastSessionFolder = _saved.LastSessionFolder = CurrentSessionFolderName();
@@ -850,7 +1307,6 @@ public sealed class MainStudioForm : Form
         }
     }
 
-    /// <summary>Goes to another root folder and remembers it for the next start.</summary>
     private bool ChangeRoot(string newRoot)
     {
         var instance = RootInstance.TryTake(newRoot);
@@ -873,7 +1329,7 @@ public sealed class MainStudioForm : Form
             return false;
         }
 
-        _inspector.SaveUnsavedText(); // Belongs to the old session
+        _inspector.SaveUnsavedText();
         _instance.Dispose();
         _instance = instance;
         _instance.OnSecondStart(OnSecondStart);
@@ -922,12 +1378,12 @@ public sealed class MainStudioForm : Form
             return;
         }
         SwitchToStore(store!);
-        SetStatus($"Switched to session '{_store.Manifest.SessionName}' ({_store.Manifest.Shots.Count} shots). {_store.Notice}".TrimEnd());
+        SetStatus($"Switched to session '{_store.Manifest.SessionName}' ({_store.Manifest.Shots.Count} items). {_store.Notice}".TrimEnd());
     }
 
     private void SwitchToStore(SessionStore newStore)
     {
-        _inspector.SaveUnsavedText(); // Before the change: the text belongs to the old session
+        _inspector.SaveUnsavedText();
         _store = newStore;
         ClearThumbnailCache();
         _preview.SetScreenshot(null, null);
@@ -1009,9 +1465,10 @@ public sealed class MainStudioForm : Form
             _filmstrip.Items.Add(s);
         _filmstrip.EndUpdate();
 
-        _lblShotCount.Text = _filteredShots.Count == _store.Manifest.Shots.Count
-            ? $"{_store.Manifest.Shots.Count} {(_store.Manifest.Shots.Count == 1 ? "shot" : "shots")}"
-            : $"{_filteredShots.Count} / {_store.Manifest.Shots.Count} shots";
+        int totalCount = _store.Manifest.Shots.Count;
+        _lblShotCount.Text = _filteredShots.Count == totalCount
+            ? $"{totalCount} {(totalCount == 1 ? "item" : "items")}"
+            : $"{_filteredShots.Count} / {totalCount}";
 
         if (_filmstrip.Items.Count == 0)
         {
@@ -1039,6 +1496,7 @@ public sealed class MainStudioForm : Form
         return s.FileName.Contains(query, StringComparison.OrdinalIgnoreCase)
             || s.InferredTitle.Contains(query, StringComparison.OrdinalIgnoreCase)
             || s.Location.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || s.MediaKind.Contains(query, StringComparison.OrdinalIgnoreCase)
             || (s.RoomId?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
             || (s.Stage?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
             || (s.DesignNote?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
@@ -1056,11 +1514,32 @@ public sealed class MainStudioForm : Form
             return;
         }
 
-        string pngPath = Path.Combine(_store.OutputDirectory, shot.FileName);
-        var vision = _inspector.LoadScreenshot(pngPath, shot);
-        Image? img = LoadBitmapUnlocked(pngPath);
-        _preview.SetScreenshot(img, vision);
+        string mediaPath = Path.Combine(_store.OutputDirectory, shot.FileName);
+        var vision = _inspector.LoadScreenshot(mediaPath, shot);
+
+        if (shot.IsVideo)
+        {
+            string? posterPath = ResolvePosterPath(shot);
+            Image? poster = posterPath != null ? LoadBitmapUnlocked(posterPath) : null;
+            _preview.SetVideoPreview(poster, shot.DurationSeconds, shot.FrameCount, shot.AverageFps, vision);
+        }
+        else
+        {
+            Image? img = LoadBitmapUnlocked(mediaPath);
+            _preview.SetScreenshot(img, vision);
+        }
         UpdateNavControls();
+    }
+
+    private string? ResolvePosterPath(SessionShotEntry shot)
+    {
+        if (!string.IsNullOrEmpty(shot.PosterFileName))
+        {
+            string p = Path.Combine(_store.OutputDirectory, shot.PosterFileName.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(p)) return p;
+        }
+        string fallback = Path.Combine(_store.PostersDirectory, Path.GetFileNameWithoutExtension(shot.FileName) + ".png");
+        return File.Exists(fallback) ? fallback : null;
     }
 
     private void StepSelection(int delta)
@@ -1080,11 +1559,16 @@ public sealed class MainStudioForm : Form
 
         if (idx >= 0 && _filmstrip.SelectedItem is SessionShotEntry s)
         {
-            _lblNavStatus.Text = $"Shot {idx + 1} of {total}  ·  #{s.Sequence:D3} {s.InferredTitle}  ({s.Width}×{s.Height}, {s.FileSizeBytes / 1024} KB)";
+            _btnOpenExternal.Text = s.IsVideo ? "▶ Play Video" : "Open PNG";
+            string extra = s.IsVideo && s.DurationSeconds.HasValue
+                ? $"Video {s.DurationSeconds.Value:0.0}s, {s.Width}×{s.Height}, {s.FileSizeBytes / 1024} KB"
+                : $"{s.Width}×{s.Height}, {s.FileSizeBytes / 1024} KB";
+            _lblNavStatus.Text = $"Item {idx + 1} of {total}  ·  #{s.Sequence:D3} {s.InferredTitle}  ({extra})";
         }
         else
         {
-            _lblNavStatus.Text = "No screenshots in session";
+            _btnOpenExternal.Text = "Open PNG";
+            _lblNavStatus.Text = "No captures in session";
         }
     }
 
@@ -1098,17 +1582,73 @@ public sealed class MainStudioForm : Form
         }
     }
 
+    private void UpdateShotContextMenuLabels()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry s) return;
+        if (s.IsVideo)
+        {
+            _menuOpenViewer.Text = "Play Video in Default Player";
+            _menuCopyClipboard.Text = "Copy Video File to Clipboard (Ctrl+C)";
+            _menuCopyPosterClipboard.Visible = ResolvePosterPath(s) != null;
+            _menuExportMeta.Text = "Export Video Metadata JSON...";
+        }
+        else
+        {
+            _menuOpenViewer.Text = "Open PNG in Default Viewer";
+            _menuCopyClipboard.Text = "Copy Image to Clipboard (Ctrl+C)";
+            _menuCopyPosterClipboard.Visible = false;
+            _menuExportMeta.Text = "Export PNG Chunks to JSON...";
+        }
+    }
+
+    private void CopySelectedToClipboard()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry s) return;
+        string path = Path.Combine(_store.OutputDirectory, s.FileName);
+
+        if (s.IsVideo)
+        {
+            if (ClipboardHelper.TryCopyFileDrop(path, out string? err))
+                SetStatus($"Copied video file #{s.Sequence:D3} ({s.FileName}) to clipboard.");
+            else
+                SetStatus($"Clipboard copy failed: {err}", isError: true);
+        }
+        else
+        {
+            if (ClipboardHelper.TryCopyImageFile(path, out string? err))
+                SetStatus($"Copied #{s.Sequence:D3} ({s.Width}×{s.Height}) to clipboard.");
+            else
+                SetStatus($"Clipboard copy failed: {err}", isError: true);
+        }
+    }
+
+    private void CopySelectedPosterToClipboard()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry s) return;
+        string? posterPath = ResolvePosterPath(s);
+        if (posterPath == null) return;
+
+        if (ClipboardHelper.TryCopyImageFile(posterPath, out string? err))
+            SetStatus($"Copied poster frame of #{s.Sequence:D3} to clipboard.");
+        else
+            SetStatus($"Clipboard copy failed: {err}", isError: true);
+    }
+
     private Bitmap? GetOrLoadThumbnail(SessionShotEntry shot)
     {
-        string path = Path.Combine(_store.OutputDirectory, shot.FileName);
-        string cacheKey = $"{path}|{shot.FileSizeBytes}";
+        string? imgPath = shot.IsVideo
+            ? ResolvePosterPath(shot)
+            : Path.Combine(_store.OutputDirectory, shot.FileName);
+        if (imgPath == null) return null;
+
+        string cacheKey = $"{imgPath}|{shot.FileSizeBytes}";
         if (_thumbCache.TryGetValue(cacheKey, out var cached))
             return cached;
 
-        if (!File.Exists(path)) return null;
+        if (!File.Exists(imgPath)) return null;
         try
         {
-            using var full = LoadBitmapUnlocked(path);
+            using var full = LoadBitmapUnlocked(imgPath);
             if (full == null) return null;
             var thumb = new Bitmap(116, 65);
             using (var g = Graphics.FromImage(thumb))
@@ -1127,8 +1667,12 @@ public sealed class MainStudioForm : Form
 
     private void EvictThumbnail(SessionShotEntry shot)
     {
-        string prefix = Path.Combine(_store.OutputDirectory, shot.FileName) + "|";
-        foreach (string k in _thumbCache.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
+        string prefix1 = Path.Combine(_store.OutputDirectory, shot.FileName) + "|";
+        string? poster = ResolvePosterPath(shot);
+        string? prefix2 = poster != null ? poster + "|" : null;
+        foreach (string k in _thumbCache.Keys.Where(k =>
+            k.StartsWith(prefix1, StringComparison.OrdinalIgnoreCase) ||
+            (prefix2 != null && k.StartsWith(prefix2, StringComparison.OrdinalIgnoreCase))).ToList())
         {
             _thumbCache[k].Dispose();
             _thumbCache.Remove(k);
@@ -1158,13 +1702,13 @@ public sealed class MainStudioForm : Form
         }
     }
 
-    private void OpenSelectedPng()
+    private void OpenSelectedMedia()
     {
         if (_filmstrip.SelectedItem is not SessionShotEntry s) return;
         OpenPath(Path.Combine(_store.OutputDirectory, s.FileName));
     }
 
-    private void RevealSelectedPng()
+    private void RevealSelectedMedia()
     {
         if (_filmstrip.SelectedItem is not SessionShotEntry s) return;
         string path = Path.Combine(_store.OutputDirectory, s.FileName);
@@ -1178,34 +1722,49 @@ public sealed class MainStudioForm : Form
         ExportChunksFromPath(Path.Combine(_store.OutputDirectory, s.FileName));
     }
 
-    private void ExportChunksFromPath(string pngPath)
+    private void ExportChunksFromPath(string mediaPath)
     {
-        if (!File.Exists(pngPath)) return;
+        if (!File.Exists(mediaPath)) return;
         using var dlg = new FolderBrowserDialog
         {
-            Description = "Select folder to export embedded tacsim.* PNG chunks as .json files",
-            SelectedPath = Path.GetDirectoryName(pngPath)!,
+            Description = "Select folder to export embedded tacsim.* metadata as .json files",
+            SelectedPath = Path.GetDirectoryName(mediaPath)!,
             UseDescriptionForTitle = true
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
 
-        string stem = Path.GetFileNameWithoutExtension(pngPath);
-        var chunks = PngMetadataCodec.ReadTextChunksFromFile(pngPath);
+        string stem = Path.GetFileNameWithoutExtension(mediaPath);
         int written = 0;
-        foreach (var kv in chunks)
+
+        if (mediaPath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
         {
-            string outFile = Path.Combine(dlg.SelectedPath, $"{stem}.{kv.Key}.json");
-            string content = kv.Value.Text;
-            try
+            string sidecar = Path.Combine(Path.GetDirectoryName(mediaPath)!, $"{stem}.tacsim.json");
+            if (File.Exists(sidecar))
             {
-                using var doc = JsonDocument.Parse(content);
-                content = JsonSerializer.Serialize(doc.RootElement, TacSimJsonOptions.Pretty);
+                string outFile = Path.Combine(dlg.SelectedPath, $"{stem}.tacsim.pretty.json");
+                using var doc = JsonDocument.Parse(File.ReadAllText(sidecar));
+                File.WriteAllText(outFile, JsonSerializer.Serialize(doc.RootElement, TacSimJsonOptions.Pretty), new UTF8Encoding(false));
+                written = 1;
             }
-            catch { }
-            File.WriteAllText(outFile, content, new UTF8Encoding(false));
-            written++;
         }
-        SetStatus($"Exported {written} PNG metadata chunks to {dlg.SelectedPath}");
+        else
+        {
+            var chunks = PngMetadataCodec.ReadTextChunksFromFile(mediaPath);
+            foreach (var kv in chunks)
+            {
+                string outFile = Path.Combine(dlg.SelectedPath, $"{stem}.{kv.Key}.json");
+                string content = kv.Value.Text;
+                try
+                {
+                    using var doc = JsonDocument.Parse(content);
+                    content = JsonSerializer.Serialize(doc.RootElement, TacSimJsonOptions.Pretty);
+                }
+                catch { }
+                File.WriteAllText(outFile, content, new UTF8Encoding(false));
+                written++;
+            }
+        }
+        SetStatus($"Exported {written} metadata file(s) to {dlg.SelectedPath}");
     }
 
     private void RestoreWindow()
@@ -1229,8 +1788,9 @@ public sealed class MainStudioForm : Form
     private void UpdateHotkeyStatus()
     {
         string cap = _activeCaptureHotkey?.CanonicalName ?? _settings.CaptureHotkey;
+        string rec = _activeRecordHotkey != null ? $" | Rec: {_activeRecordHotkey.CanonicalName}" : string.Empty;
         string undo = _activeUndoHotkey != null ? $" | Undo: {_activeUndoHotkey.CanonicalName}" : string.Empty;
-        _lblStatusRight.Text = $"Capture: {cap}{undo} | Next: #{_store.Manifest.NextSequence:D3}";
+        _lblStatusRight.Text = $"Shot: {cap}{rec}{undo} | Next: #{_store.Manifest.NextSequence:D3}";
     }
 
     private void SetStatus(string message, bool isError = false)
@@ -1295,7 +1855,7 @@ public sealed class MainStudioForm : Form
 
     /// <summary>
     /// Double-buffered owner-drawn dark filmstrip ListBox rendering 16:9 thumbnails,
-    /// sequence badges, inferred titles, locations, modal/panel badges, and note indicators.
+    /// sequence badges, video duration badges, inferred titles, locations, modal/panel badges, and note indicators.
     /// </summary>
     private sealed class FilmstripListBox : ListBox
     {
@@ -1355,7 +1915,7 @@ public sealed class MainStudioForm : Form
             using (var tPen = new Pen(DarkTheme.Border))
                 g.DrawRectangle(tPen, thumbRect);
 
-            // Auto-sized sequence pill on top-left of thumbnail (never clips at 144+ DPI)
+            // Auto-sized sequence pill on top-left of thumbnail
             string seqText = $"#{shot.Sequence:D3}";
             SizeF seqSz = g.MeasureString(seqText, DarkTheme.SmallBold);
             var seqRect = new Rectangle(thumbRect.X + 4, thumbRect.Y + 4, (int)Math.Ceiling(seqSz.Width) + 8, (int)Math.Ceiling(seqSz.Height) + 2);
@@ -1365,6 +1925,21 @@ public sealed class MainStudioForm : Form
             {
                 g.FillRectangle(seqBg, seqRect);
                 g.DrawString(seqText, DarkTheme.SmallBold, seqFg, seqRect, sfCenter);
+            }
+
+            // Video duration badge at bottom-left of thumbnail
+            if (shot.IsVideo)
+            {
+                string vidTxt = shot.DurationSeconds.HasValue ? $"▶ {shot.DurationSeconds.Value:0.0}s" : "▶ MP4";
+                SizeF vidSz = g.MeasureString(vidTxt, DarkTheme.SmallBold);
+                int vw = (int)Math.Ceiling(vidSz.Width) + 8;
+                int vh = (int)Math.Ceiling(vidSz.Height) + 2;
+                var vidRect = new Rectangle(thumbRect.X + 4, thumbRect.Bottom - vh - 4, vw, vh);
+                using var vBg = new SolidBrush(Color.FromArgb(230, 196, 42, 54));
+                using var vFg = new SolidBrush(Color.White);
+                using var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                g.FillRectangle(vBg, vidRect);
+                g.DrawString(vidTxt, DarkTheme.SmallBold, vFg, vidRect, sfCenter);
             }
 
             // Text area to the right of thumbnail
@@ -1383,6 +1958,8 @@ public sealed class MainStudioForm : Form
             string badge = shot.MemoryAttached
                 ? $"{shot.PanelFeedKeys.Count} panels"
                 : "OCR only";
+            if (shot.CaptureRegion != null)
+                badge += " · Region";
             if (shot.OpenModals.Count > 0)
                 badge += $" · {string.Join(",", shot.OpenModals)}";
             if (!string.IsNullOrWhiteSpace(shot.DesignNote))

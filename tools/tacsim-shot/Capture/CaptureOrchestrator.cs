@@ -13,7 +13,8 @@ public sealed record CaptureOptions(
     string ProcessName = "RustMUSH_TacSim",
     string WindowTitleFilter = "TacSim 3D",
     bool EnableMemory = true,
-    bool EnableOcr = true);
+    bool EnableOcr = true,
+    CaptureRegion? Region = null);
 
 public sealed record CompletedShot(
     string FilePath,
@@ -40,7 +41,7 @@ public static class CaptureOrchestrator
             ?? throw new InvalidOperationException(
                 $"Could not find a visible '{options.WindowTitleFilter}' ({options.ProcessName}) window. Is TacSim 3D running?");
 
-        using var capture = WindowCapture.CaptureClientArea(win);
+        using var capture = WindowCapture.CaptureClientArea(win, options.Region);
         string capturedAtUtc = DateTime.UtcNow.ToString("O");
 
         // Run read-only memory extraction and local CV/OCR in parallel!
@@ -56,7 +57,7 @@ public static class CaptureOrchestrator
         if (capture.Warning != null) mem.Warnings.Add(capture.Warning);
 
         int seq = store.ReserveNextSequence();
-        var naming = ScreenshotNamer.Infer(seq, mem.Hud, vis.Vision);
+        var naming = ScreenshotNamer.Infer(seq, mem.Hud, vis.Vision, capture.AppliedRegion, isVideo: false);
 
         var chunksToWrite = new List<PngTextChunk>();
         var chunkNames = new List<string> { PngChunkKeywords.Schema, PngChunkKeywords.Meta };
@@ -88,6 +89,8 @@ public static class CaptureOrchestrator
             ActiveTabs = naming.ActiveTabs,
             Tags = naming.Tags,
             NamingSource = naming.NamingSource,
+            MediaKind = "image",
+            CaptureRegion = capture.AppliedRegion,
             Window = capture.Info,
             Build = mem.Build,
             PanelFeedKeys = panelFeedKeys,
@@ -148,6 +151,7 @@ public static class CaptureOrchestrator
         {
             Sequence = seq,
             FileName = naming.FileName,
+            MediaKind = "image",
             CapturedAtUtc = capturedAtUtc,
             InferredTitle = naming.HumanTitle,
             Location = naming.Location,
@@ -163,7 +167,8 @@ public static class CaptureOrchestrator
             MemoryAttached = mem.Attached,
             WarningCount = mem.Warnings.Count,
             PanelFeedKeys = panelFeedKeys,
-            ChunksPresent = chunkNames
+            ChunksPresent = chunkNames,
+            CaptureRegion = capture.AppliedRegion
         };
 
         string outPath = store.SaveShot(entry, annotatedPng);

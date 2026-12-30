@@ -22,6 +22,7 @@ public sealed class MetadataInspectorControl : UserControl
 
     // Overview controls
     private readonly TextBox _txtTitle;
+    private readonly Label _lblNoteHdr;
     private readonly TextBox _txtDesignNote;
     private readonly Button _btnSaveNote;
     private readonly Label _lblSaveStatus;
@@ -122,9 +123,9 @@ public sealed class MetadataInspectorControl : UserControl
         var noteHeaderRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 4) };
         noteHeaderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         noteHeaderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var lblNoteHdr = new Label { Text = "DESIGN NOTE (saved in PNG tacsim.meta)", ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Anchor = AnchorStyles.Left };
+        _lblNoteHdr = new Label { Text = "DESIGN NOTE (saved in PNG tacsim.meta)", ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Anchor = AnchorStyles.Left };
         _lblSaveStatus = new Label { Text = string.Empty, ForeColor = DarkTheme.Success, Font = DarkTheme.SmallBold, AutoSize = true, Anchor = AnchorStyles.Right };
-        noteHeaderRow.Controls.Add(lblNoteHdr, 0, 0);
+        noteHeaderRow.Controls.Add(_lblNoteHdr, 0, 0);
         noteHeaderRow.Controls.Add(_lblSaveStatus, 1, 0);
 
         var noteBoxRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Margin = new Padding(0, 0, 0, 10) };
@@ -388,10 +389,47 @@ public sealed class MetadataInspectorControl : UserControl
         }
         _currentEntry = entry;
         _btnSaveNote.Enabled = true;
+        _lblNoteHdr.Text = entry.IsVideo ? "DESIGN NOTE (saved in video sidecar)" : "DESIGN NOTE (saved in PNG tacsim.meta)";
+        _btnSaveNote.Text = entry.IsVideo ? "Save Title & Note" : "Save Title & Note to PNG";
         _btnExportChunks.Enabled = File.Exists(pngPath);
 
         _chunks = new Dictionary<string, PngTextChunk>();
-        if (File.Exists(pngPath))
+        MetaChunk? meta = null;
+        HudChunk? hud = null;
+        VisionChunk? vision = null;
+
+        if (entry.IsVideo)
+        {
+            string sidecarPath = !string.IsNullOrEmpty(entry.MetadataSidecarFileName)
+                ? Path.Combine(Path.GetDirectoryName(pngPath)!, entry.MetadataSidecarFileName)
+                : Path.Combine(Path.GetDirectoryName(pngPath)!, $"{Path.GetFileNameWithoutExtension(pngPath)}.tacsim.json");
+
+            if (File.Exists(sidecarPath))
+            {
+                try
+                {
+                    var sidecar = JsonSerializer.Deserialize<VideoMetadataSidecar>(File.ReadAllText(sidecarPath), TacSimJsonOptions.Pretty);
+                    if (sidecar != null)
+                    {
+                        meta = sidecar.Meta;
+                        hud = sidecar.Hud;
+                        vision = sidecar.Vision;
+                        _chunks[PngChunkKeywords.Meta] = new PngTextChunk(PngChunkKeywords.Meta, JsonSerializer.Serialize(sidecar.Meta, TacSimJsonOptions.Pretty), false);
+                        if (sidecar.Hud != null)
+                            _chunks[PngChunkKeywords.Hud] = new PngTextChunk(PngChunkKeywords.Hud, JsonSerializer.Serialize(sidecar.Hud, TacSimJsonOptions.Compact), false);
+                        if (sidecar.Panels != null)
+                            _chunks[PngChunkKeywords.Panels] = new PngTextChunk(PngChunkKeywords.Panels, JsonSerializer.Serialize(sidecar.Panels, TacSimJsonOptions.Compact), false);
+                        if (sidecar.Vision != null)
+                            _chunks[PngChunkKeywords.Vision] = new PngTextChunk(PngChunkKeywords.Vision, JsonSerializer.Serialize(sidecar.Vision, TacSimJsonOptions.Compact), false);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _rtbOverview.Text = $"Failed to read video metadata sidecar: {ex.Message}";
+                }
+            }
+        }
+        else if (File.Exists(pngPath))
         {
             try
             {
@@ -401,11 +439,11 @@ public sealed class MetadataInspectorControl : UserControl
             {
                 _rtbOverview.Text = $"Failed to read PNG chunks: {ex.Message}";
             }
-        }
 
-        MetaChunk? meta = TryDeserialize<MetaChunk>(PngChunkKeywords.Meta);
-        HudChunk? hud = TryDeserialize<HudChunk>(PngChunkKeywords.Hud);
-        VisionChunk? vision = TryDeserialize<VisionChunk>(PngChunkKeywords.Vision);
+            meta = TryDeserialize<MetaChunk>(PngChunkKeywords.Meta);
+            hud = TryDeserialize<HudChunk>(PngChunkKeywords.Hud);
+            vision = TryDeserialize<VisionChunk>(PngChunkKeywords.Vision);
+        }
 
         RenderOverview(entry, meta, hud, vision);
         RenderPanelsTab();
@@ -430,7 +468,20 @@ public sealed class MetadataInspectorControl : UserControl
         if (!string.IsNullOrEmpty(entry.Stage)) sb.AppendLine($"Stage      : {entry.Stage}");
         if (!string.IsNullOrEmpty(entry.ActiveScreen)) sb.AppendLine($"Screen     : {entry.ActiveScreen}");
         sb.AppendLine($"Resolution : {entry.Width} × {entry.Height}" + (meta != null ? $" @ {meta.Window.Dpi} DPI ({meta.Window.CaptureMethod})" : ""));
-        sb.AppendLine($"File Size  : {entry.FileSizeBytes / 1024.0:N1} KB ({entry.ChunksPresent.Count} embedded iTXt chunks)");
+        if (entry.IsVideo)
+        {
+            double dur = entry.DurationSeconds ?? meta?.Video?.DurationSeconds ?? 0;
+            int frames = entry.FrameCount ?? meta?.Video?.FrameCount ?? 0;
+            double fps = entry.AverageFps ?? meta?.Video?.AverageFps ?? 0;
+            sb.AppendLine($"Video      : H.264/MP4 · {dur:0.0}s · {frames} frames · {fps:0.0} fps");
+        }
+        var region = entry.CaptureRegion ?? meta?.CaptureRegion;
+        if (region != null)
+        {
+            sb.AppendLine($"Region     : {region.ClientPixels.Width} × {region.ClientPixels.Height} @ ({region.ClientPixels.X}, {region.ClientPixels.Y}) of {region.SourceClientWidth} × {region.SourceClientHeight}");
+        }
+        string storageLabel = entry.IsVideo ? "MP4 + JSON sidecar" : $"{entry.ChunksPresent.Count} embedded iTXt chunks";
+        sb.AppendLine($"File Size  : {entry.FileSizeBytes / 1024.0:N1} KB ({storageLabel})");
         sb.AppendLine();
 
         if (meta?.Diagnostics.Warnings is { Count: > 0 } warnings)
