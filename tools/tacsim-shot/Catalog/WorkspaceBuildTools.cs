@@ -139,6 +139,40 @@ public static class WorkspaceBuildTools
     public static string GetUnityClientExePath(string repoRoot) =>
         Path.Combine(Path.GetFullPath(repoRoot), "unity", "Builds", "Windows64", "RustMUSH_TacSim.exe");
 
+    /// <summary>
+    /// Returns the actual build timestamp of a Unity Windows standalone player.
+    /// Unity copies the prebuilt engine stub (<c>UnityPlayer.exe</c>) when writing the player
+    /// <c>.exe</c> (preserving the Unity install date), whereas compiled game assemblies and data
+    /// files under <c>&lt;Name&gt;_Data</c> carry the real build timestamp.
+    /// </summary>
+    public static DateTime GetUnityClientBuiltUtc(string exePath)
+    {
+        DateTime newest = File.GetLastWriteTimeUtc(exePath);
+        string? dir = Path.GetDirectoryName(exePath);
+        if (string.IsNullOrEmpty(dir)) return newest;
+
+        string dataDir = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(exePath)}_Data");
+        if (!Directory.Exists(dataDir)) return newest;
+
+        string[] buildArtifacts =
+        [
+            Path.Combine(dataDir, "Managed", "Assembly-CSharp.dll"),
+            Path.Combine(dataDir, "globalgamemanagers"),
+            Path.Combine(dataDir, "sharedassets0.assets"),
+            Path.Combine(dataDir, "resources.assets"),
+            Path.Combine(dataDir, "boot.config")
+        ];
+        foreach (string artifact in buildArtifacts)
+        {
+            if (File.Exists(artifact))
+            {
+                DateTime ts = File.GetLastWriteTimeUtc(artifact);
+                if (ts > newest) newest = ts;
+            }
+        }
+        return newest;
+    }
+
     public static WorkspaceBuildStatus InspectStatus(string repoRoot, string? customCatalogPlayerPath = null)
     {
         if (!ScreenCatalog.IsValidRepoRoot(repoRoot))
@@ -166,7 +200,7 @@ public static class WorkspaceBuildTools
 
         string clientCandidate = GetUnityClientExePath(repoRoot);
         string? clientPath = File.Exists(clientCandidate) ? clientCandidate : null;
-        DateTime? clientBuilt = clientPath != null ? File.GetLastWriteTimeUtc(clientPath) : null;
+        DateTime? clientBuilt = clientPath != null ? GetUnityClientBuiltUtc(clientPath) : null;
 
         var standaloneRunner = new UnityStandaloneCatalogRunner(customCatalogPlayerPath);
         string? catPath = standaloneRunner.ResolvePlayerExePath(repoRoot);

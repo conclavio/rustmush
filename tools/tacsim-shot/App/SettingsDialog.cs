@@ -9,6 +9,7 @@ namespace TacSimShot.App;
 /// </summary>
 public sealed class SettingsDialog : Form
 {
+    private readonly TableLayoutPanel _root;
     private readonly HotkeyRecorderBox _captureHotkeyBox;
     private readonly HotkeyRecorderBox _recordHotkeyBox;
     private readonly HotkeyRecorderBox _replayHotkeyBox;
@@ -31,13 +32,15 @@ public sealed class SettingsDialog : Form
     public AppSettings ResultSettings { get; private set; }
     public string ResultRootDirectory { get; private set; }
 
+    private int S(int px) => DarkTheme.S(this, px);
+
     public SettingsDialog(AppSettings currentSettings, string currentRootDir)
     {
         ResultSettings = currentSettings.Clone();
         ResultRootDirectory = currentRootDir;
 
         Text = "TacSim Shot — Options & Hotkeys";
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        FormBorderStyle = FormBorderStyle.Sizable;
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -45,44 +48,46 @@ public sealed class SettingsDialog : Form
         BackColor = DarkTheme.Bg;
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(585, 740);
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(S(760), S(740));
 
-        var root = new TableLayoutPanel
+        _root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(18),
+            AutoScroll = true,
+            Padding = new Padding(S(16)),
             ColumnCount = 1,
             RowCount = 5
         };
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         // 1. Hotkeys Section
         var hkGroup = CreateSectionPanel("GLOBAL HOTKEYS", out var hkBody);
         var hkGrid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3 };
-        hkGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
+        hkGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         hkGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         hkGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-        _captureHotkeyBox = new HotkeyRecorderBox(currentSettings.CaptureHotkey, allowNone: false) { Dock = DockStyle.Fill, Margin = new Padding(4) };
-        _recordHotkeyBox = new HotkeyRecorderBox(currentSettings.RecordHotkey, allowNone: true) { Dock = DockStyle.Fill, Margin = new Padding(4) };
-        _replayHotkeyBox = new HotkeyRecorderBox(currentSettings.ReplayHotkey, allowNone: true) { Dock = DockStyle.Fill, Margin = new Padding(4) };
-        _undoHotkeyBox = new HotkeyRecorderBox(currentSettings.UndoHotkey, allowNone: true) { Dock = DockStyle.Fill, Margin = new Padding(4) };
+        _captureHotkeyBox = new HotkeyRecorderBox(currentSettings.CaptureHotkey, allowNone: false) { Dock = DockStyle.Fill, Margin = new Padding(S(4)) };
+        _recordHotkeyBox = new HotkeyRecorderBox(currentSettings.RecordHotkey, allowNone: true) { Dock = DockStyle.Fill, Margin = new Padding(S(4)) };
+        _replayHotkeyBox = new HotkeyRecorderBox(currentSettings.ReplayHotkey, allowNone: true) { Dock = DockStyle.Fill, Margin = new Padding(S(4)) };
+        _undoHotkeyBox = new HotkeyRecorderBox(currentSettings.UndoHotkey, allowNone: true) { Dock = DockStyle.Fill, Margin = new Padding(S(4)) };
 
-        var btnResetCap = DarkTheme.MakeButton("Default (F4)", width: 112);
+        var btnResetCap = DarkTheme.MakeScaledButton(this, "Default (F4)", minLogicalWidth: 112);
         btnResetCap.Click += (_, _) => _captureHotkeyBox.HotkeySpec = "F4";
 
-        var btnClearRec = DarkTheme.MakeButton("Disable", width: 112);
+        var btnClearRec = DarkTheme.MakeScaledButton(this, "Disable", minLogicalWidth: 112);
         btnClearRec.Click += (_, _) => _recordHotkeyBox.ClearHotkey();
 
-        var btnClearReplay = DarkTheme.MakeButton("Disable", width: 112);
+        var btnClearReplay = DarkTheme.MakeScaledButton(this, "Disable", minLogicalWidth: 112);
         btnClearReplay.Click += (_, _) => _replayHotkeyBox.ClearHotkey();
 
-        var btnClearUndo = DarkTheme.MakeButton("Disable", width: 112);
+        var btnClearUndo = DarkTheme.MakeScaledButton(this, "Disable", minLogicalWidth: 112);
         btnClearUndo.Click += (_, _) => _undoHotkeyBox.ClearHotkey();
 
         hkGrid.Controls.Add(MakeFieldLabel("Capture Screenshot:"), 0, 0);
@@ -104,10 +109,12 @@ public sealed class SettingsDialog : Form
         var hkHint = new Label
         {
             Text = "Click a box and press your key chord. TacSim binds F1–F3 and F5–F12; F4, Ctrl+Shift+F4 & Ctrl+Alt+F4 are free.",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallFont,
             AutoSize = true,
-            Margin = new Padding(4, 6, 4, 2)
+            MaximumSize = new Size(S(680), 0),
+            Margin = new Padding(S(4), S(6), S(4), S(2))
         };
         hkGrid.Controls.Add(hkHint, 0, 4);
         hkGrid.SetColumnSpan(hkHint, 3);
@@ -127,14 +134,15 @@ public sealed class SettingsDialog : Form
         _chkAutoCopy = MakeCheck("Auto-copy last image to clipboard", currentSettings.AutoCopyToClipboard);
         _chkMinToTray = MakeCheck("Minimize to tray when closing", currentSettings.MinimizeToTrayOnClose);
 
-        var fpsRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(4, 4, 4, 2) };
+        var fpsRow = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(S(4), S(4), S(4), S(2)) };
         fpsRow.Controls.Add(new Label
         {
             Text = "Video FPS:",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Text,
             Font = DarkTheme.UiFont,
             AutoSize = true,
-            Margin = new Padding(0, 5, 8, 0)
+            Margin = new Padding(0, S(5), S(6), 0)
         });
         _cmbVideoFps = new ComboBox
         {
@@ -143,7 +151,7 @@ public sealed class SettingsDialog : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.UiFont,
-            Width = 86
+            Width = S(76)
         };
         _cmbVideoFps.Items.AddRange(["15", "24", "30", "60"]);
         string curFps = currentSettings.VideoFps.ToString();
@@ -153,10 +161,11 @@ public sealed class SettingsDialog : Form
         fpsRow.Controls.Add(new Label
         {
             Text = "Replay (s):",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Text,
             Font = DarkTheme.UiFont,
             AutoSize = true,
-            Margin = new Padding(10, 5, 6, 0)
+            Margin = new Padding(S(10), S(5), S(6), 0)
         });
         _cmbReplaySeconds = new ComboBox
         {
@@ -165,7 +174,7 @@ public sealed class SettingsDialog : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.UiFont,
-            Width = 66
+            Width = S(72)
         };
         _cmbReplaySeconds.Items.AddRange(["10", "15", "20", "30"]);
         string curRep = currentSettings.ReplayBufferSeconds.ToString();
@@ -185,16 +194,17 @@ public sealed class SettingsDialog : Form
         // 3. Storage & Target Section
         var tgtGroup = CreateSectionPanel("STORAGE & TARGET WINDOW", out var tgtBody);
         var tgtGrid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3 };
-        tgtGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+        tgtGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         tgtGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         tgtGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         _txtRootDir = DarkTheme.MakeTextBox();
         _txtRootDir.Text = currentRootDir;
         _txtRootDir.Dock = DockStyle.Fill;
-        _txtRootDir.Margin = new Padding(4);
+        _txtRootDir.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _txtRootDir.Margin = new Padding(S(4));
 
-        var btnBrowse = DarkTheme.MakeButton("Browse...", width: 92);
+        var btnBrowse = DarkTheme.MakeScaledButton(this, "Browse...", minLogicalWidth: 96);
         btnBrowse.Click += (_, _) =>
         {
             using var dlg = new FolderBrowserDialog
@@ -210,9 +220,10 @@ public sealed class SettingsDialog : Form
         _txtRepoRoot = DarkTheme.MakeTextBox("(auto-detect rustmush checkout)");
         _txtRepoRoot.Text = currentSettings.RepoRootPath ?? string.Empty;
         _txtRepoRoot.Dock = DockStyle.Fill;
-        _txtRepoRoot.Margin = new Padding(4);
+        _txtRepoRoot.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _txtRepoRoot.Margin = new Padding(S(4));
 
-        var btnBrowseRepo = DarkTheme.MakeButton("Browse...", width: 92);
+        var btnBrowseRepo = DarkTheme.MakeScaledButton(this, "Browse...", minLogicalWidth: 96);
         btnBrowseRepo.Click += (_, _) =>
         {
             using var dlg = new FolderBrowserDialog
@@ -228,12 +239,12 @@ public sealed class SettingsDialog : Form
         _txtProcess = DarkTheme.MakeTextBox("RustMUSH_TacSim");
         _txtProcess.Text = currentSettings.ProcessName;
         _txtProcess.Dock = DockStyle.Fill;
-        _txtProcess.Margin = new Padding(4);
+        _txtProcess.Margin = new Padding(S(4));
 
         _txtTitle = DarkTheme.MakeTextBox("TacSim 3D");
         _txtTitle.Text = currentSettings.WindowTitleFilter;
         _txtTitle.Dock = DockStyle.Fill;
-        _txtTitle.Margin = new Padding(4);
+        _txtTitle.Margin = new Padding(S(4));
 
         tgtGrid.Controls.Add(MakeFieldLabel("Sessions Root Folder:"), 0, 0);
         tgtGrid.Controls.Add(_txtRootDir, 1, 0);
@@ -255,9 +266,11 @@ public sealed class SettingsDialog : Form
         // 4. Error Banner
         _lblError = new Label
         {
+            UseMnemonic = false,
             ForeColor = DarkTheme.Danger,
             Font = DarkTheme.SmallBold,
             Dock = DockStyle.Fill,
+            MinimumSize = new Size(0, S(20)),
             TextAlign = ContentAlignment.BottomLeft
         };
 
@@ -267,23 +280,23 @@ public sealed class SettingsDialog : Form
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.RightToLeft,
             AutoSize = true,
-            Padding = new Padding(0, 8, 0, 0)
+            Padding = new Padding(0, S(8), 0, 0)
         };
-        var btnSave = DarkTheme.MakeButton("Save & Apply", primary: true, width: 130);
-        var btnCancel = DarkTheme.MakeButton("Cancel", width: 96);
+        var btnSave = DarkTheme.MakeScaledButton(this, "Save & Apply", primary: true, minLogicalWidth: 130);
+        var btnCancel = DarkTheme.MakeScaledButton(this, "Cancel", minLogicalWidth: 96);
         btnSave.Click += (_, _) => OnSaveClicked();
         btnCancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
 
         btnBar.Controls.Add(btnSave);
         btnBar.Controls.Add(btnCancel);
 
-        root.Controls.Add(hkGroup, 0, 0);
-        root.Controls.Add(capGroup, 0, 1);
-        root.Controls.Add(tgtGroup, 0, 2);
-        root.Controls.Add(_lblError, 0, 3);
-        root.Controls.Add(btnBar, 0, 4);
+        _root.Controls.Add(hkGroup, 0, 0);
+        _root.Controls.Add(capGroup, 0, 1);
+        _root.Controls.Add(tgtGroup, 0, 2);
+        _root.Controls.Add(_lblError, 0, 3);
+        _root.Controls.Add(btnBar, 0, 4);
 
-        Controls.Add(root);
+        Controls.Add(_root);
         CancelButton = btnCancel;
     }
 
@@ -291,6 +304,19 @@ public sealed class SettingsDialog : Form
     {
         base.OnHandleCreated(e);
         DarkTheme.EnableDarkTitleBar(this);
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        DarkTheme.FitAndCenterDialog(
+            this,
+            logicalWidth: 760,
+            logicalHeight: 740,
+            minLogicalWidth: 660,
+            minLogicalHeight: 600,
+            measureRoot: _root,
+            extraLogicalHeight: 20);
     }
 
     private void OnSaveClicked()
@@ -385,15 +411,15 @@ public sealed class SettingsDialog : Form
         return binding.CanonicalName;
     }
 
-    private static Panel CreateSectionPanel(string title, out Panel bodyPanel)
+    private Panel CreateSectionPanel(string title, out Panel bodyPanel)
     {
         var outer = new Panel
         {
             Dock = DockStyle.Top,
             AutoSize = true,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(12, 10, 12, 10),
-            Margin = new Padding(0, 0, 0, 12)
+            Padding = new Padding(S(12), S(10), S(12), S(10)),
+            Margin = new Padding(0, 0, 0, S(12))
         };
         outer.Paint += (s, e) =>
         {
@@ -402,13 +428,15 @@ public sealed class SettingsDialog : Form
         };
 
         var stack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1 };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var lbl = new Label
         {
             Text = title,
+            UseMnemonic = false,
             ForeColor = DarkTheme.Accent,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(2, 0, 0, 6)
+            Margin = new Padding(S(2), 0, 0, S(6))
         };
         bodyPanel = new Panel { Dock = DockStyle.Fill, AutoSize = true };
         stack.Controls.Add(lbl, 0, 0);
@@ -417,23 +445,21 @@ public sealed class SettingsDialog : Form
         return outer;
     }
 
-    private static Label MakeFieldLabel(string text) => new()
+    private Label MakeFieldLabel(string text) => new()
     {
         Text = text,
+        UseMnemonic = false,
         ForeColor = DarkTheme.Text,
         Font = DarkTheme.UiFont,
         AutoSize = true,
         Anchor = AnchorStyles.Left,
-        Margin = new Padding(2, 6, 8, 6)
+        Margin = new Padding(S(2), S(6), S(10), S(6))
     };
 
-    private static CheckBox MakeCheck(string text, bool isChecked) => new()
+    private CheckBox MakeCheck(string text, bool isChecked)
     {
-        Text = text,
-        Checked = isChecked,
-        ForeColor = DarkTheme.Text,
-        Font = DarkTheme.UiFont,
-        AutoSize = true,
-        Margin = new Padding(4, 5, 8, 5)
-    };
+        var cb = DarkTheme.MakeCheckBox(text, isChecked, DarkTheme.UiFont);
+        cb.Margin = new Padding(S(4), S(5), S(8), S(5));
+        return cb;
+    }
 }

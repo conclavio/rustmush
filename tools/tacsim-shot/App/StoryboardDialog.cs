@@ -36,8 +36,9 @@ public sealed class StoryboardDialog : Form
         _workingOrder = store.Manifest.Shots.OrderBy(s => s.Sequence).ToList();
 
         Text = $"Storyboard & Flow Map — {store.Manifest.SessionName}";
-        Size = new Size(1340, 840);
-        MinimumSize = new Size(980, 620);
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(DarkTheme.S(this, 1340), DarkTheme.S(this, 840));
+        MinimumSize = new Size(DarkTheme.S(this, 920), DarkTheme.S(this, 600));
         StartPosition = FormStartPosition.CenterParent;
         BackColor = DarkTheme.Bg;
         ForeColor = DarkTheme.Text;
@@ -48,9 +49,10 @@ public sealed class StoryboardDialog : Form
         var topBar = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 52,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(12, 8, 12, 8)
+            Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 8), DarkTheme.S(this, 12), DarkTheme.S(this, 8))
         };
         topBar.Paint += (_, e) =>
         {
@@ -58,8 +60,8 @@ public sealed class StoryboardDialog : Form
             e.Graphics.DrawLine(p, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
         };
 
-        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, FlowDirection = FlowDirection.LeftToRight };
-        var lblGrp = new Label { Text = "Group By:", ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, 8, 6, 0) };
+        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, FlowDirection = FlowDirection.LeftToRight };
+        var lblGrp = new Label { Text = "Group By:", UseMnemonic = false, ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, DarkTheme.S(this, 8), DarkTheme.S(this, 6), 0) };
         _cmbGroupBy = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
@@ -67,27 +69,28 @@ public sealed class StoryboardDialog : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.SmallBold,
-            Width = 190,
-            Margin = new Padding(0, 4, 12, 0)
+            Width = DarkTheme.S(this, 210),
+            Margin = new Padding(0, DarkTheme.S(this, 4), DarkTheme.S(this, 12), 0)
         };
         _cmbGroupBy.Items.AddRange(["Sequence Flow (Flat)", "Location / Room", "Stage / Phase", "Triage Status"]);
         _cmbGroupBy.SelectedIndex = 0;
         _cmbGroupBy.SelectedIndexChanged += (_, _) => RenderBoard();
 
-        _btnMoveLeft = DarkTheme.MakeButton("← Move Earlier");
+        _btnMoveLeft = DarkTheme.MakeScaledButton(this, "← Move Earlier");
         _btnMoveLeft.Click += (_, _) => ShiftSelected(-1);
-        _btnMoveRight = DarkTheme.MakeButton("Move Later →");
+        _btnMoveRight = DarkTheme.MakeScaledButton(this, "Move Later →");
         _btnMoveRight.Click += (_, _) => ShiftSelected(+1);
-        _btnApplyOrder = DarkTheme.MakeButton("Apply Reorder & Renumber", primary: true);
+        _btnApplyOrder = DarkTheme.MakeScaledButton(this, "Apply Reorder & Renumber", primary: true);
         _btnApplyOrder.Enabled = false;
         _btnApplyOrder.Click += (_, _) => ApplyReorder();
 
         _lblOrderStatus = new Label
         {
             AutoSize = true,
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallFont,
-            Margin = new Padding(12, 8, 0, 0),
+            Margin = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 8), 0, 0),
             Text = "Click a card to select · Use arrows to reorder · Double-click to open in Studio"
         };
 
@@ -99,13 +102,17 @@ public sealed class StoryboardDialog : Form
             Dock = DockStyle.Fill,
             AutoScroll = true,
             BackColor = DarkTheme.Bg,
-            Padding = new Padding(14)
+            Padding = new Padding(DarkTheme.S(this, 14))
         };
 
         Controls.Add(_boardFlow);
         Controls.Add(topBar);
 
-        Load += (_, _) => RenderBoard();
+        Load += (_, _) =>
+        {
+            DarkTheme.FitAndCenterDialog(this, logicalWidth: 1340, logicalHeight: 840, minLogicalWidth: 920, minLogicalHeight: 600);
+            RenderBoard();
+        };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
     }
 

@@ -325,34 +325,14 @@ public sealed class BuildToolsDialog : Form
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        ApplyDpiFitSize();
-    }
-
-    private void ApplyDpiFitSize()
-    {
-        Rectangle area = (Owner != null ? Screen.FromControl(Owner) : Screen.FromControl(this)).WorkingArea;
-        int maxW = Math.Max(S(640), area.Width - S(40));
-        int maxH = Math.Max(S(500), area.Height - S(40));
-
-        _root.PerformLayout();
-        int desiredW = Math.Min(maxW, Math.Max(S(960), _root.GetPreferredSize(new Size(maxW, 0)).Width + S(24)));
-        int prefH = _root.GetPreferredSize(new Size(desiredW, 0)).Height;
-        int desiredH = Math.Min(maxH, Math.Max(S(740), prefH + S(120)));
-
-        MinimumSize = new Size(Math.Min(S(820), maxW), Math.Min(S(560), maxH));
-        ClientSize = new Size(desiredW, desiredH);
-
-        // Center within Owner or working area and clamp so bottom/right edges are never off-screen
-        int left = Owner != null
-            ? Owner.Left + (Owner.Width - Width) / 2
-            : area.Left + (area.Width - Width) / 2;
-        int top = Owner != null
-            ? Owner.Top + (Owner.Height - Height) / 2
-            : area.Top + (area.Height - Height) / 2;
-
-        Location = new Point(
-            Math.Clamp(left, area.Left, Math.Max(area.Left, area.Right - Width)),
-            Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+        DarkTheme.FitAndCenterDialog(
+            this,
+            logicalWidth: 980,
+            logicalHeight: 740,
+            minLogicalWidth: 780,
+            minLogicalHeight: 560,
+            measureRoot: _root,
+            extraLogicalHeight: 110);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)

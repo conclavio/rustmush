@@ -343,4 +343,80 @@ public sealed class CatalogCaptureTests
                 Directory.Delete(tmpDir, recursive: true);
         }
     }
+
+    [Test]
+    public void WorkspaceBuildTools_GetUnityClientBuiltUtc_UsesNewestDataArtifactTimestamp()
+    {
+        string tmpDir = Path.Combine(Path.GetTempPath(), "tacsim_unity_ts_" + Guid.NewGuid().ToString("N"));
+        string managedDir = Path.Combine(tmpDir, "RustMUSH_TacSim_Data", "Managed");
+        Directory.CreateDirectory(managedDir);
+        try
+        {
+            string exePath = Path.Combine(tmpDir, "RustMUSH_TacSim.exe");
+            string dllPath = Path.Combine(managedDir, "Assembly-CSharp.dll");
+            File.WriteAllBytes(exePath, [0x4D, 0x5A]);
+            File.WriteAllBytes(dllPath, [0x4D, 0x5A]);
+
+            var oldStubTime = new DateTime(2026, 11, 25, 17, 16, 0, DateTimeKind.Utc);
+            var freshBuildTime = new DateTime(2026, 12, 30, 23, 40, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(exePath, oldStubTime);
+            File.SetLastWriteTimeUtc(dllPath, freshBuildTime);
+
+            DateTime resolved = WorkspaceBuildTools.GetUnityClientBuiltUtc(exePath);
+            Assert.That(resolved, Is.EqualTo(freshBuildTime).Within(TimeSpan.FromSeconds(2)));
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir))
+                Directory.Delete(tmpDir, recursive: true);
+        }
+    }
+
+    [Test]
+    public void WindowStateStore_RoundTripsAndClampsOffscreenOrUltrawideBounds()
+    {
+        string tmpDir = Path.Combine(Path.GetTempPath(), "tacsim_winstate_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            string statePath = Path.Combine(tmpDir, "window-state.json");
+            var saved = new MainWindowState
+            {
+                X = 400,
+                Y = 120,
+                Width = 2100,
+                Height = 1280,
+                Maximized = false,
+                OuterSplitterDistance = 480,
+                InnerSplitterDistance = 950
+            };
+            Assert.That(WindowStateStore.Save(saved, statePath), Is.True);
+
+            var loaded = WindowStateStore.Load(statePath);
+            Assert.That(loaded, Is.Not.Null);
+            Assert.That(loaded!.Width, Is.EqualTo(2100));
+            Assert.That(loaded.OuterSplitterDistance, Is.EqualTo(480));
+
+            // Valid on 7680x2160 super-ultrawide
+            var ultrawide = new[] { new System.Drawing.Rectangle(0, 0, 7680, 2100) };
+            Assert.That(WindowStateStore.TryResolveRestoredBounds(
+                loaded, ultrawide, new System.Drawing.Size(1120, 680), out var resolved, out bool isMax), Is.True);
+            Assert.That(resolved, Is.EqualTo(new System.Drawing.Rectangle(400, 120, 2100, 1280)));
+            Assert.That(isMax, Is.False);
+
+            // Saved on disconnected monitor -> recovers centered on primary monitor
+            var disconnected = new MainWindowState { X = 9000, Y = 500, Width = 1600, Height = 900, Maximized = true };
+            var laptop = new[] { new System.Drawing.Rectangle(0, 0, 1920, 1040) };
+            Assert.That(WindowStateStore.TryResolveRestoredBounds(
+                disconnected, laptop, new System.Drawing.Size(1120, 680), out var recovered, out bool recMax), Is.True);
+            Assert.That(recovered.Left, Is.GreaterThanOrEqualTo(0));
+            Assert.That(recovered.Right, Is.LessThanOrEqualTo(1920));
+            Assert.That(recMax, Is.True);
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir))
+                Directory.Delete(tmpDir, recursive: true);
+        }
+    }
 }

@@ -91,11 +91,11 @@ public sealed class MetadataInspectorControl : UserControl
         var tabBar = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Height = 42,
+            Height = DarkTheme.S(this, 42),
             ColumnCount = 6,
             RowCount = 1,
             BackColor = DarkTheme.Bg,
-            Padding = new Padding(4, 5, 4, 5)
+            Padding = new Padding(DarkTheme.S(this, 4), DarkTheme.S(this, 5), DarkTheme.S(this, 4), DarkTheme.S(this, 5))
         };
         float[] tabWidths = [19f, 16f, 13f, 16f, 18f, 18f];
         foreach (float w in tabWidths)
@@ -150,12 +150,12 @@ public sealed class MetadataInspectorControl : UserControl
         var noteBoxRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Margin = new Padding(0, 0, 0, 10) };
         _txtDesignNote = DarkTheme.MakeTextBox("Jot design critique, clutter notes, or redesign goals...");
         _txtDesignNote.Multiline = true;
-        _txtDesignNote.Height = 76;
+        _txtDesignNote.Height = DarkTheme.S(this, 78);
         _txtDesignNote.Dock = DockStyle.Fill;
         _txtDesignNote.ScrollBars = ScrollBars.Vertical;
 
-        var saveBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
-        _btnSaveNote = DarkTheme.MakeButton("Save Title & Note to PNG", primary: true);
+        var saveBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Padding = new Padding(0, DarkTheme.S(this, 6), 0, 0) };
+        _btnSaveNote = DarkTheme.MakeScaledButton(this, "Save Title & Note to PNG", primary: true, minLogicalHeight: 32);
         _btnSaveNote.Enabled = false;
         _btnSaveNote.Click += (_, _) =>
         {

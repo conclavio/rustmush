@@ -14,6 +14,7 @@ public sealed class ExportDesignPackDialog : Form
     private readonly SessionStore _store;
     private readonly string? _repoRootPath;
 
+    private readonly TableLayoutPanel _root;
     private readonly TextBox _txtOutPath;
     private readonly CheckBox _chkRaw;
     private readonly CheckBox _chkAnnotated;
@@ -23,14 +24,17 @@ public sealed class ExportDesignPackDialog : Form
     private readonly ComboBox _cmbTriageFilter;
     private readonly Label _lblStatus;
 
+    private int S(int px) => DarkTheme.S(this, px);
+
     public ExportDesignPackDialog(SessionStore store, string? repoRootPath)
     {
         _store = store;
         _repoRootPath = repoRootPath;
 
         Text = $"Export Design Critique Pack — {store.Manifest.SessionName}";
-        Size = new Size(640, 420);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(S(700), S(450));
+        FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
@@ -39,26 +43,28 @@ public sealed class ExportDesignPackDialog : Form
         Font = DarkTheme.UiFont;
         HandleCreated += (_, _) => DarkTheme.EnableDarkTitleBar(this);
 
-        var root = new TableLayoutPanel
+        _root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 6,
-            Padding = new Padding(16)
+            Padding = new Padding(S(16))
         };
+        _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (int i = 0; i < 6; i++)
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var lblIntro = new Label
         {
             Text = "Bundle ordered screenshots, redline markup callouts, QA findings, and a deduplicated client data schema reference for designers or AI design-review sessions.",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             AutoSize = true,
-            MaximumSize = new Size(580, 0),
-            Margin = new Padding(0, 0, 0, 12)
+            MaximumSize = new Size(S(640), 0),
+            Margin = new Padding(0, 0, 0, S(12))
         };
 
-        var pathRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 10) };
+        var pathRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, S(10)) };
         pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         // Place default pack output under the reserved "extracted" folder so unchecking ZIP
@@ -70,12 +76,13 @@ public sealed class ExportDesignPackDialog : Form
         _txtOutPath = DarkTheme.MakeTextBox();
         _txtOutPath.Text = defaultOut;
         _txtOutPath.Dock = DockStyle.Fill;
-        var btnBrowse = DarkTheme.MakeButton("Browse...");
+        _txtOutPath.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        var btnBrowse = DarkTheme.MakeScaledButton(this, "Browse...", minLogicalWidth: 96);
         btnBrowse.Click += (_, _) => BrowseDestination();
         pathRow.Controls.Add(_txtOutPath, 0, 0);
         pathRow.Controls.Add(btnBrowse, 1, 0);
 
-        var optsPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 4, 0, 8) };
+        var optsPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, S(4), 0, S(8)) };
         _chkZip = MakeCheck("Export as single .zip archive (uncheck for plain folder)", true);
         _chkZip.CheckedChanged += (_, _) => ToggleZipExtension();
         _chkRaw = MakeCheck("Include raw clean PNG screenshots (images/)", true);
@@ -84,8 +91,8 @@ public sealed class ExportDesignPackDialog : Form
         _chkAudit = MakeCheck("Run & include automated QA Audit report (audit-report.json)", true);
         optsPanel.Controls.AddRange([_chkZip, _chkRaw, _chkAnnotated, _chkSchemas, _chkAudit]);
 
-        var filterRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(0, 4, 0, 10) };
-        var lblF = new Label { Text = "Triage Filter:", ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, 6, 8, 0) };
+        var filterRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(0, S(4), 0, S(10)) };
+        var lblF = new Label { Text = "Triage Filter:", UseMnemonic = false, ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, S(6), S(8), 0) };
         _cmbTriageFilter = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
@@ -93,7 +100,7 @@ public sealed class ExportDesignPackDialog : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.SmallBold,
-            Width = 180
+            Width = S(190)
         };
         _cmbTriageFilter.Items.AddRange(["All Shots", "NeedsRedesign", "Bug", "InProgress", "Approved"]);
         _cmbTriageFilter.SelectedIndex = 0;
@@ -102,26 +109,40 @@ public sealed class ExportDesignPackDialog : Form
         _lblStatus = new Label
         {
             AutoSize = true,
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
-            MaximumSize = new Size(580, 0),
-            Margin = new Padding(0, 4, 0, 10)
+            MaximumSize = new Size(S(640), 0),
+            Margin = new Padding(0, S(4), 0, S(10))
         };
 
         var btnRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
-        var btnExport = DarkTheme.MakeButton("Export Design Pack", primary: true);
+        var btnExport = DarkTheme.MakeScaledButton(this, "Export Design Pack", primary: true);
         btnExport.Click += (_, _) => RunExport();
-        var btnClose = DarkTheme.MakeButton("Close");
+        var btnClose = DarkTheme.MakeScaledButton(this, "Close", minLogicalWidth: 92);
         btnClose.Click += (_, _) => Close();
         btnRow.Controls.AddRange([btnExport, btnClose]);
 
-        root.Controls.Add(lblIntro, 0, 0);
-        root.Controls.Add(pathRow, 0, 1);
-        root.Controls.Add(optsPanel, 0, 2);
-        root.Controls.Add(filterRow, 0, 3);
-        root.Controls.Add(_lblStatus, 0, 4);
-        root.Controls.Add(btnRow, 0, 5);
-        Controls.Add(root);
+        _root.Controls.Add(lblIntro, 0, 0);
+        _root.Controls.Add(pathRow, 0, 1);
+        _root.Controls.Add(optsPanel, 0, 2);
+        _root.Controls.Add(filterRow, 0, 3);
+        _root.Controls.Add(_lblStatus, 0, 4);
+        _root.Controls.Add(btnRow, 0, 5);
+        Controls.Add(_root);
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        DarkTheme.FitAndCenterDialog(
+            this,
+            logicalWidth: 700,
+            logicalHeight: 450,
+            minLogicalWidth: 620,
+            minLogicalHeight: 380,
+            measureRoot: _root,
+            extraLogicalHeight: 24);
     }
 
     private void ToggleZipExtension()
@@ -184,14 +205,10 @@ public sealed class ExportDesignPackDialog : Form
         }
     }
 
-    private static CheckBox MakeCheck(string text, bool isChecked) => new()
+    private CheckBox MakeCheck(string text, bool isChecked)
     {
-        Text = text,
-        Checked = isChecked,
-        ForeColor = DarkTheme.Text,
-        Font = DarkTheme.UiFont,
-        AutoSize = true,
-        Margin = new Padding(0, 3, 0, 3),
-        Cursor = Cursors.Hand
-    };
+        var cb = DarkTheme.MakeCheckBox(text, isChecked, DarkTheme.UiFont);
+        cb.Margin = new Padding(0, S(3), 0, S(3));
+        return cb;
+    }
 }
