@@ -42,6 +42,7 @@ public sealed class MainStudioForm : Form
     private const int HOTKEY_ID_CAPTURE = 101;
     private const int HOTKEY_ID_UNDO = 102;
     private const int HOTKEY_ID_RECORD = 103;
+    private const int HOTKEY_ID_REPLAY = 104;
 
     private string _rootDirectory;
     private AppSettings _settings; // For this run, with the switches of the command line
@@ -53,7 +54,12 @@ public sealed class MainStudioForm : Form
 
     private HotkeyBinding? _activeCaptureHotkey;
     private HotkeyBinding? _activeRecordHotkey;
+    private HotkeyBinding? _activeReplayHotkey;
     private HotkeyBinding? _activeUndoHotkey;
+    private StateTransitionWatcher? _autoSnapWatcher;
+    private InstantReplayRecorder? _replayRecorder;
+    private bool _savingReplay;
+    private Task? _savingReplayTask;
     private readonly HotkeyGate _hotkeys;
     private readonly ForegroundWatcher _foregroundWatcher;
     private readonly CapturePresses _presses = new();
@@ -93,6 +99,9 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnRecord;
     private readonly Button _btnUndo;
     private readonly Button _btnCatalog;
+    private readonly Button _btnAutoSnap;
+    private readonly Button _btnReplayToggle;
+    private readonly Button _btnSaveReplay;
     private readonly CheckBox _chkAutoCopy;
     private readonly WebBridgeServer _webBridge;
     private bool _suppressTargetComboEvent;
@@ -399,7 +408,17 @@ public sealed class MainStudioForm : Form
         _btnCatalog = DarkTheme.MakeButton("▤ Catalog...");
         _btnCatalog.Click += (_, _) => OpenCatalogCaptureDialog();
 
-        captureBar.Controls.AddRange([_cmbCaptureTarget, _btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo, sepCatalog, _btnCatalog]);
+        _btnAutoSnap = DarkTheme.MakeButton("⚡ Auto-Snap");
+        _btnAutoSnap.Click += (_, _) => ToggleAutoSnap();
+
+        _btnReplayToggle = DarkTheme.MakeButton("↺ Replay");
+        _btnReplayToggle.Click += (_, _) => ToggleReplayBuffer();
+
+        _btnSaveReplay = DarkTheme.MakeButton($"💾 Save {_settings.ReplayBufferSeconds}s", primary: true);
+        _btnSaveReplay.Visible = false;
+        _btnSaveReplay.Click += (_, _) => TriggerSaveInstantReplay();
+
+        captureBar.Controls.AddRange([_cmbCaptureTarget, _btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo, sepCatalog, _btnCatalog, _btnAutoSnap, _btnReplayToggle, _btnSaveReplay]);
 
         var clipPanel = new FlowLayoutPanel
         {
@@ -922,6 +941,10 @@ public sealed class MainStudioForm : Form
             _recordingTimer.Stop();
             _recordingBorder.Hide();
         }
+        if (_savingReplayTask is { IsCompleted: false } pendingReplay)
+        {
+            try { pendingReplay.Wait(TimeSpan.FromSeconds(10)); } catch { }
+        }
         if (_inspector.HasNotSaved && e.CloseReason != CloseReason.WindowsShutDown &&
             MessageBox.Show(this, "A title or design note could not be saved and will be lost. Close anyway?",
                 "Note Not Saved", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -944,6 +967,8 @@ public sealed class MainStudioForm : Form
             _recordingTimer.Stop();
             _recordingTimer.Dispose();
             _activeRecorder?.Dispose();
+            _autoSnapWatcher?.Dispose();
+            _replayRecorder?.Dispose();
             _recordingBorder.Dispose();
             _gamePollTimer.Stop();
             _gamePollTimer.Dispose();
@@ -965,6 +990,8 @@ public sealed class MainStudioForm : Form
                 TriggerCapture();
             else if (id == HOTKEY_ID_RECORD)
                 ToggleVideoRecording();
+            else if (id == HOTKEY_ID_REPLAY)
+                TriggerSaveInstantReplay();
             else if (id == HOTKEY_ID_UNDO && _hotkeys.IsInFront)
                 TriggerUndo();
             return;
@@ -1025,6 +1052,16 @@ public sealed class MainStudioForm : Form
                 warnings.Add($"Record hotkey '{rec.CanonicalName}' is already in use.");
         }
 
+        if (!string.IsNullOrWhiteSpace(_settings.ReplayHotkey) &&
+            !_settings.ReplayHotkey.Equals("none", StringComparison.OrdinalIgnoreCase) &&
+            HotkeyParser.TryParse(_settings.ReplayHotkey, out var rep, out _) && rep != null)
+        {
+            if (_hotkeys.Set(HOTKEY_ID_REPLAY, rep))
+                _activeReplayHotkey = rep;
+            else
+                warnings.Add($"Replay hotkey '{rep.CanonicalName}' is already in use.");
+        }
+
         if (!string.IsNullOrWhiteSpace(_settings.UndoHotkey) &&
             !_settings.UndoHotkey.Equals("none", StringComparison.OrdinalIgnoreCase) &&
             HotkeyParser.TryParse(_settings.UndoHotkey, out var undo, out _) && undo != null)
@@ -1052,6 +1089,7 @@ public sealed class MainStudioForm : Form
         if (IsHandleCreated) _hotkeys.Clear();
         _activeCaptureHotkey = null;
         _activeRecordHotkey = null;
+        _activeReplayHotkey = null;
         _activeUndoHotkey = null;
     }
 
@@ -1120,6 +1158,7 @@ public sealed class MainStudioForm : Form
         SaveSettings();
         _hotkeys.Update();
         UpdateCaptureModeButtons();
+        RefreshArmedWatchers(restartAutoSnap: true, restartReplay: true);
         _ = PollTacSimStatusAsync();
         SetStatus($"Manual capture target set to {src}.");
     }
@@ -1310,6 +1349,7 @@ public sealed class MainStudioForm : Form
         if (_activeRecorder != null) return;
         _activeRegion = null;
         UpdateCaptureModeButtons();
+        RefreshArmedWatchers(restartAutoSnap: false, restartReplay: true);
         SetStatus("Switched capture mode back to Full Window.");
     }
 
@@ -1368,6 +1408,7 @@ public sealed class MainStudioForm : Form
 
         _activeRegion = selected;
         UpdateCaptureModeButtons();
+        RefreshArmedWatchers(restartAutoSnap: false, restartReplay: true);
 
         switch (action)
         {
@@ -1868,6 +1909,7 @@ public sealed class MainStudioForm : Form
 
                 bool rootIsRight = !rootChanged || ChangeRoot(dlg.ResultRootDirectory);
                 _settings.LastSessionFolder = _saved.LastSessionFolder = CurrentSessionFolderName();
+                RefreshArmedWatchers(restartAutoSnap: true, restartReplay: true);
                 if (SaveSettings() && rootIsRight)
                     SetStatus("Options & hotkeys saved and applied.");
             }
@@ -2448,6 +2490,160 @@ public sealed class MainStudioForm : Form
         string md = DesignPackExporter.FormatGitHubIssueMarkdown(shot, path);
         Clipboard.SetText(md);
         SetStatus($"Copied GitHub Issue / PR Markdown block for #{shot.Sequence:D3} to clipboard.");
+    }
+
+    private void RefreshArmedWatchers(bool restartAutoSnap, bool restartReplay)
+    {
+        if (restartAutoSnap && _autoSnapWatcher != null)
+        {
+            _autoSnapWatcher.Dispose();
+            _autoSnapWatcher = null;
+            ArmAutoSnapWatcher();
+        }
+
+        if (restartReplay)
+        {
+            _btnSaveReplay.Text = $"💾 Save {_settings.ReplayBufferSeconds}s";
+            if (_replayRecorder != null)
+            {
+                _replayRecorder.Dispose();
+                _replayRecorder = null;
+                ArmReplayRecorder();
+            }
+        }
+    }
+
+    private void ArmAutoSnapWatcher()
+    {
+        var policy = new StateTransitionPolicy(DebounceMs: Math.Clamp(_settings.AutoSnapDebounceMs, 200, 3000));
+        _autoSnapWatcher = new StateTransitionWatcher(
+            () => WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource),
+            _settings.ProcessName,
+            _settings.WindowTitleFilter,
+            policy);
+        _autoSnapWatcher.TransitionDetected += reason =>
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(() =>
+                {
+                    if (IsDisposed || _autoSnapWatcher == null) return;
+                    _btnAutoSnap.Text = $"⚡ Auto ({_autoSnapWatcher.AutoCapturedCount})";
+                    SetStatus($"Auto-Snap triggered: {reason}");
+                    TriggerCapture();
+                });
+            }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        };
+
+        _btnAutoSnap.Text = "⚡ Auto (ON)";
+        _btnAutoSnap.BackColor = Color.FromArgb(24, 72, 56);
+        _btnAutoSnap.ForeColor = DarkTheme.Success;
+        _btnAutoSnap.FlatAppearance.BorderColor = DarkTheme.Success;
+    }
+
+    private void ArmReplayRecorder()
+    {
+        var opts = new VideoRecordOptions(
+            ProcessName: _settings.ProcessName,
+            WindowTitleFilter: _settings.WindowTitleFilter,
+            EnableMemory: _settings.EnableMemory,
+            EnableOcr: _settings.EnableOcr,
+            Region: _activeRegion,
+            TargetFps: 15,
+            Source: WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource));
+
+        _replayRecorder = new InstantReplayRecorder(opts, _settings.ReplayBufferSeconds, replayFps: 15);
+        _btnReplayToggle.Text = $"↺ Replay ({_settings.ReplayBufferSeconds}s)";
+        _btnReplayToggle.BackColor = Color.FromArgb(30, 56, 86);
+        _btnReplayToggle.ForeColor = DarkTheme.Accent;
+        _btnReplayToggle.FlatAppearance.BorderColor = DarkTheme.Accent;
+        _btnSaveReplay.Text = $"💾 Save {_settings.ReplayBufferSeconds}s";
+        _btnSaveReplay.Visible = true;
+    }
+
+    private void ToggleAutoSnap()
+    {
+        if (_autoSnapWatcher != null)
+        {
+            _autoSnapWatcher.Dispose();
+            _autoSnapWatcher = null;
+            _btnAutoSnap.Text = "⚡ Auto-Snap";
+            _btnAutoSnap.BackColor = DarkTheme.SurfaceElevated;
+            _btnAutoSnap.ForeColor = DarkTheme.Text;
+            _btnAutoSnap.FlatAppearance.BorderColor = DarkTheme.Border;
+            SetStatus("Hands-free Auto-Snap paused.");
+            return;
+        }
+
+        ArmAutoSnapWatcher();
+        SetStatus("Hands-free Auto-Snap armed — captures automatically on room, modal, or tab transitions.");
+    }
+
+    private void ToggleReplayBuffer()
+    {
+        if (_replayRecorder != null)
+        {
+            _replayRecorder.Dispose();
+            _replayRecorder = null;
+            _btnReplayToggle.Text = "↺ Replay";
+            _btnReplayToggle.BackColor = DarkTheme.SurfaceElevated;
+            _btnReplayToggle.ForeColor = DarkTheme.Text;
+            _btnReplayToggle.FlatAppearance.BorderColor = DarkTheme.Border;
+            _btnSaveReplay.Visible = false;
+            SetStatus("Rolling Instant-Replay buffer stopped.");
+            return;
+        }
+
+        ArmReplayRecorder();
+        string hk = _activeReplayHotkey?.CanonicalName ?? _settings.ReplayHotkey;
+        SetStatus($"Rolling {_settings.ReplayBufferSeconds}s Instant-Replay buffer armed. Press [{hk}] or click Save to dump last {_settings.ReplayBufferSeconds}s.");
+    }
+
+    private async void TriggerSaveInstantReplay()
+    {
+        if (_replayRecorder == null)
+        {
+            SetStatus("Arm '↺ Replay' first to buffer rolling video frames.", isError: true);
+            return;
+        }
+        if (_savingReplay) return;
+        _savingReplay = true;
+        _btnSaveReplay.Enabled = false;
+        SetStatus($"Encoding last {_settings.ReplayBufferSeconds}s Instant Replay to MP4...");
+
+        try
+        {
+            var recorder = _replayRecorder;
+            var store = _store;
+            var task = Task.Run(() => recorder.SaveReplayToSession(store));
+            _savingReplayTask = task;
+            var completed = await task;
+            if (IsDisposed) return;
+
+            RefreshSessionDropdown();
+            if (store == _store)
+            {
+                RebuildFilmstrip(
+                    preserveSelection: !_settings.FollowLatestShot,
+                    selectSequence: _settings.FollowLatestShot ? completed.Entry.Sequence : null);
+            }
+            SetStatus($"Saved Instant Replay #{completed.Entry.Sequence:D3} ({completed.Entry.DurationSeconds:0.0}s, {completed.Entry.FrameCount} frames) in {completed.FinalizeMs}ms.");
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed)
+                SetStatus($"Instant Replay save failed: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            _savingReplayTask = null;
+            _savingReplay = false;
+            if (!IsDisposed)
+                _btnSaveReplay.Enabled = true;
+        }
     }
 
     private void OpenStoryboardDialog()

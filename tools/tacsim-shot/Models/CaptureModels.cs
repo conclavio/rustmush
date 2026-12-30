@@ -362,6 +362,22 @@ public sealed class VideoCaptureInfo
 }
 
 /// <summary>
+/// Periodic state snapshot captured along a video or instant-replay timeline so frame-to-shot
+/// extraction carries the live HUD/panel state closest to the playhead.
+/// </summary>
+public sealed class VideoStateTimelineSample
+{
+    public double OffsetSeconds { get; set; }
+    public string? Location { get; set; }
+    public string? RoomId { get; set; }
+    public string? StageLabel { get; set; }
+    public List<string> OpenModals { get; set; } = new();
+    public Dictionary<string, string> ActiveTabs { get; set; } = new();
+    public HudChunk? Hud { get; set; }
+    public PanelsChunk? Panels { get; set; }
+}
+
+/// <summary>
 /// Full metadata bundle saved beside an MP4 video clip (mirroring the PNG iTXt chunks).
 /// </summary>
 public sealed class VideoMetadataSidecar
@@ -371,6 +387,7 @@ public sealed class VideoMetadataSidecar
     public HudChunk? Hud { get; set; }
     public PanelsChunk? Panels { get; set; }
     public VisionChunk? Vision { get; set; }
+    public List<VideoStateTimelineSample>? StateTimeline { get; set; }
 }
 
 public sealed class SessionManifest

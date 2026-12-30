@@ -12,6 +12,9 @@ public sealed class AppSettings
     public string CaptureHotkey { get; set; } = "F4";
     public string UndoHotkey { get; set; } = "Ctrl+Shift+Back";
     public string RecordHotkey { get; set; } = "Ctrl+Shift+F4";
+    public string ReplayHotkey { get; set; } = "Ctrl+Alt+F4";
+    public int ReplayBufferSeconds { get; set; } = 15;
+    public int AutoSnapDebounceMs { get; set; } = 650;
     public int VideoFps { get; set; } = 24;
     public string ProcessName { get; set; } = "RustMUSH_TacSim";
     public string WindowTitleFilter { get; set; } = "TacSim 3D";
@@ -35,6 +38,9 @@ public sealed class AppSettings
         CaptureHotkey = CaptureHotkey,
         UndoHotkey = UndoHotkey,
         RecordHotkey = RecordHotkey,
+        ReplayHotkey = ReplayHotkey,
+        ReplayBufferSeconds = ReplayBufferSeconds,
+        AutoSnapDebounceMs = AutoSnapDebounceMs,
         VideoFps = VideoFps,
         ProcessName = ProcessName,
         WindowTitleFilter = WindowTitleFilter,
@@ -68,6 +74,9 @@ public sealed class AppSettings
             CaptureHotkey = Pick(saved.CaptureHotkey, shown.CaptureHotkey, result.CaptureHotkey),
             UndoHotkey = Pick(saved.UndoHotkey, shown.UndoHotkey, result.UndoHotkey),
             RecordHotkey = Pick(saved.RecordHotkey, shown.RecordHotkey, result.RecordHotkey),
+            ReplayHotkey = Pick(saved.ReplayHotkey, shown.ReplayHotkey, result.ReplayHotkey),
+            ReplayBufferSeconds = Pick(saved.ReplayBufferSeconds, shown.ReplayBufferSeconds, result.ReplayBufferSeconds),
+            AutoSnapDebounceMs = Pick(saved.AutoSnapDebounceMs, shown.AutoSnapDebounceMs, result.AutoSnapDebounceMs),
             VideoFps = Pick(saved.VideoFps, shown.VideoFps, result.VideoFps),
             ProcessName = Pick(saved.ProcessName, shown.ProcessName, result.ProcessName),
             WindowTitleFilter = Pick(saved.WindowTitleFilter, shown.WindowTitleFilter, result.WindowTitleFilter),
