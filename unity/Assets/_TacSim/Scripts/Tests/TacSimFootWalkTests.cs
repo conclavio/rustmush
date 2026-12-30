@@ -776,7 +776,7 @@ namespace TacSim.Tests
             _coord.ExecutePlayerCommand("ui:walk_to room.c07_exchange");
             Run(0.1f);
             Assert.IsFalse(Walks);
-            StringAssert.Contains("Disconnected", Log);
+            StringAssert.Contains("no connection to the server", Log);
         }
 
         [Test]
@@ -836,7 +836,7 @@ namespace TacSim.Tests
             Run(1f);
             string Banner() => _coord.Hud.GetComponentsInChildren<UnityEngine.UI.Text>(true).Any(text => text.text == "STOP") ? "STOP" : "WALK";
             Assert.AreEqual("STOP", Banner());
-            ((Action)typeof(TacSim.UI.TacSimHudController).GetField("OnEscapePressedWithNoModal", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(_coord.Hud))();
+            ((Func<bool>)typeof(TacSim.UI.TacSimHudController).GetField("OnEscapePressedWithNoModal", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(_coord.Hud))();
             Run(1f);
             Assert.IsFalse(Walks);
             Assert.IsTrue(_coord.Wayfinder.HasActiveRoute);

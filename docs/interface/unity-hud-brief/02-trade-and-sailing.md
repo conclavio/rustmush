@@ -162,7 +162,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 
 - "At an hour": a box, "07:10, your time".
 - What waiting saves: "About three hours more saves 24 t of fuel."
-- The route, only where there is a choice: The fastest, or Kirkwood Depot. `via_options`. **Show the risk beside it:** the Kirkwood lane has customs and other pickets, and a transit duty of 2%, at least 50 cr. The direct lane has neither.
+- The route, only where there is a choice: The fastest, or Kirkwood Depot. `via_options`. **Show the risk beside it:** the Kirkwood lane has customs and other pickets, and a transit duty while the Republic holds it (`duty_estimate_text`; none while the Co-op holds it, and none on an empty hold). The direct lane has neither.
 - Fuel and provisions: "Fuel 5/9 t (4 t short), Provisions 60/8 d". `tank_t`, `tank_needed_t`, `tank_short_t` and the three `stores_` fields.
 - Why she cannot leave: "To be at Stickney Yards by 18:29 UTC today takes 9 t; the tank holds 5 t. Buy 4 t of reaction mass." `depart_blocked_text`, with the hour of the table filled in. A second line can follow: "Arrival: fuel=5 fits what is aboard: ...".
 - Duty, when there is one. `duty_estimate_text`. It is null in every frame opened.
@@ -402,7 +402,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 - Zone filter: All, Core, Frontier.
 - Pick a belt -> marks its body on the chart and opens its card.
 - "Autopilot to Ceres Halo" -> **second press**, in free flight. Off with a word: UNDER WAY, DOCKING, HULL WRECKED.
-- "Undock for Ceres Halo", from a berth -> **second press**. The server takes it (`+ship/undock <belt>`), and today's client only says UNDOCK FIRST. Warn that time and fuel are not known beforehand and that nothing is held back for the way home.
+- "Undock for Ceres Halo", from a berth -> **second press**. The server takes it (`+ship/undock <belt>`), and today's client only says UNDOCK FIRST. Show the time and the fuel: `port.passage` answers for a belt too. Warn that nothing is held back for the way home, with the fuel left on arrival.
 - "Buy license" or "Extend license" -> **second press**, 2500.00cr. "Buy" shows only while no license is in force.
 - "Go to the port near it" -> plots that port, not the belt.
 

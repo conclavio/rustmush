@@ -264,6 +264,8 @@ namespace TacSim.UI
         public int OnlinePilotCount => _whoEntries.Count;
         public int MailEntryCount => _mailEntries.Count;
         public int ChannelCount => _channels.Count;
+        /// <summary>The words with which this player speaks on a channel.</summary>
+        internal IEnumerable<string> ChannelWords => _channels.Select(channel => channel.Alias);
         public string ActiveMailFolder => _activeMailFolder;
         public string LetterSnapshot => _mailReaderPane.Shown;
         public string SelectedChannelName => _selectedChannelName;
@@ -493,7 +495,7 @@ namespace TacSim.UI
 
         public void BuildModal(Transform parent, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
             _tabImages.Clear();
             _whoPool.Clear();
             _mailPool.Clear();
@@ -2176,15 +2178,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var t = go.GetComponent<Text>();
-            t.font = _font;
-            t.text = content;
-            t.fontSize = size;
-            t.fontStyle = style;
-            t.alignment = align;
-            t.color = color;
+            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             t.supportRichText = false;
             t.raycastTarget = false;
             return t;

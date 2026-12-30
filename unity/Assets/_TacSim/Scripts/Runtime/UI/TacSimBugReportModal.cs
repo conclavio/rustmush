@@ -131,7 +131,7 @@ namespace TacSim.UI
 
         public void BuildModal(Transform parent, Font sharedFont)
         {
-            _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
 
             _modalRoot = CreatePanel(
                 parent,
@@ -143,7 +143,7 @@ namespace TacSim.UI
                 new Color(0.03f, 0.06f, 0.11f, 0.99f));
 
             var bugHdrBar = CreatePanel(_modalRoot.transform, "BugHeaderChrome", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -46f), new Vector2(-8f, -4f), new Color(0.10f, 0.08f, 0.14f, 0.96f));
-            TacSimUiTheme.ApplyHeaderChrome(bugHdrBar.GetComponent<Image>(), new Color(0.10f, 0.08f, 0.14f, 0.96f), new Color(0.95f, 0.44f, 0.28f));
+            TacSimUiTheme.ApplyHeaderChrome(bugHdrBar.GetComponent<Image>(), new Color(0.10f, 0.08f, 0.14f, 0.96f));
             CreatePanel(_modalRoot.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.95f, 0.44f, 0.28f, 0.95f));
 
             var hdr = CreateText(_modalRoot.transform, "REPORT A BUG — CAPTURED SCREENSHOT & LOGS [F12]", 17, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.72f, 0.56f));
@@ -704,15 +704,7 @@ namespace TacSim.UI
 
         private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
-            go.transform.SetParent(parent, false);
-            var txt = go.GetComponent<Text>();
-            txt.font = _font;
-            txt.text = content;
-            txt.fontSize = size;
-            txt.fontStyle = style;
-            txt.alignment = align;
-            txt.color = color;
+            var txt = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
             txt.supportRichText = true;
             txt.raycastTarget = false;
             return txt;

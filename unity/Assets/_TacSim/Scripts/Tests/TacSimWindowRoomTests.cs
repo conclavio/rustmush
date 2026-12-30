@@ -12,11 +12,11 @@ using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
-    /// <summary>Where the windows and the parts around them stand, on a screen with the letters at 150 percent and at 100.</summary>
+    /// <summary>Where the windows and the parts around them stand, on the smallest board and on a large one. For the windows beside the log see <see cref="TacSimWindowDockTests"/>.</summary>
     [TestFixture]
     internal sealed class TacSimWindowRoomTests
     {
-        private static readonly Vector2 Small = new Vector2(1280f, 720f);
+        private static readonly Vector2 Small = new Vector2(1600f, 900f);
         private static readonly Vector2 Large = new Vector2(1920f, 1080f);
 
         private static void With(string id, Action<ScreenStage, TacSimWindowRoom> check)
@@ -72,85 +72,52 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheChatStepsBackUnderAWindow_ButNotFromOneWhoWrites() => With("trade-exchange", (_, room) =>
+        public void TheChatStepsBackUnderTheBugReport_ButNotFromOneWhoWrites() => With("bug-report", (stage, room) =>
         {
             var chat = room.Named("CommsDrawer");
-            bool Below() => room.Windows.All(window => window.GetSiblingIndex() > chat.GetSiblingIndex());
-            room.Arrange(Small, false);
+            var report = stage.Hud.BugReportModal.Window;
+            room.Arrange(Small, false, null, report);
             Assert.IsFalse(Seen(chat));
-            Assert.IsTrue(Below());
-            room.Arrange(Small, true);
+            room.Arrange(Small, true, null, report);
             Assert.IsTrue(Seen(chat));
-            Assert.AreEqual(chat.parent.childCount - 1, chat.GetSiblingIndex(), "the player sees the whole line, and SEND");
-            room.Arrange(Small, false);
-            Assert.IsTrue(Below());
+            room.Arrange(Small, false, null, report);
+            Assert.IsFalse(Seen(chat));
         });
 
         [Test]
-        public void APressOnSendTakesTheFocus_ButTheChatStaysUntilTheMouseIsLetGo() => With("trade-exchange", (_, room) =>
+        public void APressOnSendTakesTheFocus_ButTheChatStaysUntilTheMouseIsLetGo() => With("bug-report", (stage, room) =>
         {
             var chat = room.Named("CommsDrawer");
-            room.Arrange(Small, room.Writes(focused: false, pressed: true));
+            void Arrange(bool focused, bool pressed) => room.Arrange(Small, room.Writes(focused, pressed), null, stage.Hud.BugReportModal.Window);
+            Arrange(focused: false, pressed: true);
             Assert.IsFalse(Seen(chat), "a press in the window is no writing");
-            room.Arrange(Small, room.Writes(focused: true, pressed: false));
-            room.Arrange(Small, room.Writes(focused: false, pressed: true));
+            Arrange(focused: true, pressed: false);
+            Arrange(focused: false, pressed: true);
             Assert.IsTrue(Seen(chat));
             Assert.IsTrue(chat.GetComponent<CanvasGroup>().blocksRaycasts, "the button gets the press");
-            room.Arrange(Small, room.Writes(focused: false, pressed: false));
+            Arrange(focused: false, pressed: false);
             Assert.IsFalse(Seen(chat));
         });
 
-        [TestCase("sheet-ship", "SHIP STATUS (+ship)", "> +ship")]
-        [TestCase("directory-operations", "JOBS (+jobs)", "> +jobs")]
-        [TestCase("main-key-help", "RUN", "> +ship")]
-        [TestCase("simulator-lobby", null, "The server's answer")]
-        [TestCase("chart-sky", null, "The server's answer")]
-        public void AWindowThatCoversTheChatHasAStripWithTheAnswer(string id, string button, string says) => With(id, (stage, room) =>
+        [Test]
+        public void TheBugReportCoversTheChat_AndLeavesAStripForTheAnswer() => With("bug-report", (stage, room) =>
         {
-            stage.Hud.Room.Answered = false;
-            room.Arrange(Small, false);
+            var report = stage.Hud.BugReportModal.Window;
             var strip = room.Named(TacSimWindowRoom.AnswerStrip);
+            room.Arrange(Small, false, null, report);
+            Assert.AreEqual(Small * 0.5f, Shown(report, room.MadeSize(report), Small).center, "it keeps its place in the middle");
             Assert.IsFalse(Seen(strip), "nothing was asked");
-            if (button != null) stage.Press(button);
             stage.Hud.AppendModalResponseLine("The server's answer");
-            room.Arrange(Small, false);
-            Assert.IsTrue(Seen(strip), id);
-            Assert.AreEqual(strip.parent.childCount - 1, strip.GetSiblingIndex(), "no chart dims it");
-            StringAssert.Contains(says, stage.Words);
+            room.Arrange(Small, false, null, report);
+            Assert.IsTrue(Seen(strip));
+            Assert.AreEqual(strip.parent.childCount - 1, strip.GetSiblingIndex());
             StringAssert.Contains("The server's answer", strip.GetComponentInChildren<Text>().text);
             var place = room.Place(strip, Small);
-            foreach (var window in room.Windows.Where(one => one.gameObject.activeSelf && one.anchorMin == one.anchorMax))
-                Assert.IsFalse(Shown(window, room.MadeSize(window), Small).Overlaps(place), "the strip covers no button");
+            Assert.IsFalse(Shown(report, room.MadeSize(report), Small).Overlaps(place), "the strip covers no button");
             foreach (string name in TacSimWindowRoom.PartNames.Where(name => Seen(room.Named(name))))
                 Assert.IsFalse(place.Overlaps(room.Place(room.Named(name), Small)), name);
-            if (button == null) return;
-            room.Arrange(Large, false);
-            Assert.AreEqual(!Seen(room.Named("CommsDrawer")), Seen(strip), "the chat says it where it can be seen");
-        });
-
-        [Test]
-        public void AQuestionBeforeASecondPressIsSeenOverTheTradeWindowToo() => With("sailing-route", (stage, room) =>
-        {
-            var strip = room.Named(TacSimWindowRoom.AnswerStrip);
-            stage.Hud.AppendModalResponseLine("The server's answer");
             room.Arrange(Small, false);
-            Assert.IsFalse(Seen(strip), "the trade window shows an answer itself");
-            stage.Game.ExecutePlayerCommand("+ship/undock ceres");
-            room.Arrange(Small, false);
-            Assert.IsTrue(Seen(strip));
-            StringAssert.Contains("Press again to send", strip.GetComponentInChildren<Text>().text);
-            string Button()
-            {
-                typeof(TacSimHudController).GetMethod("LateUpdate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(stage.Hud, null);
-                return stage.Hud.SailingUndockLabelSnapshot;
-            }
-            Assert.AreEqual("Press Again to Leave", Button());
-            TacSimSecondPress.DropWaiting();
-            Assert.AreEqual("Clear & Undock", Button());
-            Assert.AreEqual(strip.parent.childCount - 1, strip.GetSiblingIndex(), "over the window");
-            room.AsksUntil = 0f;
-            room.Arrange(Small, false);
-            Assert.IsFalse(Seen(strip), "the time for the second press is over");
+            Assert.IsFalse(Seen(strip), "the chat says it where it can be seen");
         });
 
         [Test]
@@ -158,64 +125,27 @@ namespace TacSim.Tests
         {
             stage.Press("RUN");
             for (int line = 0; line < 70; line++) stage.Hud.AppendModalResponseLine($"Line {line} of the answer");
-            room.Arrange(Small, false);
+            var report = stage.Hud.BugReportModal.Window;
+            report.gameObject.SetActive(true);
+            room.Arrange(Small, false, null, report);
             var answer = room.Named(TacSimWindowRoom.AnswerStrip).GetComponentInChildren<Text>();
             StringAssert.Contains("Line 69 of the answer", answer.text, "the newest line is kept");
             answer.rectTransform.anchoredPosition = new Vector2(0f, 200f);
 
             stage.Hud.KeybindHelp.SetMacroSlot(0, "Scrap", "+bay/scrap 3", persist: false);
             Assert.IsTrue(stage.Hud.KeybindHelp.TriggerMacroSlot(0));
-            room.Arrange(Small, false);
+            room.Arrange(Small, false, null, report);
             Assert.IsTrue(Seen(room.Named(TacSimWindowRoom.AnswerStrip)));
             StringAssert.Contains("Press again to send", answer.text.Split('\n')[0]);
             Assert.AreEqual(Vector2.zero, answer.rectTransform.anchoredPosition, "scrolled back to the top");
-        });
-
-        [TestCase("chart-sky")]
-        [TestCase("quarry-ground")]
-        [TestCase("options-display")]
-        public void ABugCanBeReportedWhileTheScreenIsDimmed(string id) => With(id, (stage, room) =>
-        {
-            var chip = stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "BugReportChip");
-            var place = (RectTransform)chip.transform;
-            RectTransform Card(string name) => stage.Hud.GetComponentsInChildren<RectTransform>(true).Single(one => one.name == name);
-            foreach (var screen in new[] { Large, Small })
-            {
-                room.Arrange(screen, false);
-                stage.Hud.SyncBugReportChip();
-                Assert.IsTrue(chip.gameObject.activeInHierarchy);
-                Assert.AreEqual(place.parent.childCount - 1, place.GetSiblingIndex(), "nothing dims it");
-                Assert.AreEqual(Vector2.right, place.anchorMin, "in the corner at the bottom right");
-                Assert.AreEqual(Vector2.right, place.anchorMax);
-                var at = Rect.MinMaxRect(screen.x + place.offsetMin.x, place.offsetMin.y, screen.x + place.offsetMax.x, place.offsetMax.y);
-                var window = id == "chart-sky" ? Shown(Card("SolarSystemMapCard"), room.MadeSize(Card("SolarSystemMapCard")), screen)
-                    : id == "quarry-ground" ? room.Place(Card("GroundChartCard"), screen)
-                    : TacSimWindowRoom.Fit(new Rect(-372f, -346f, 744f, 692f), screen, 8f, 8f, out _);
-                Assert.IsFalse(at.Overlaps(window), $"on no window at {screen.x}");
-                Assert.IsFalse(at.Overlaps(room.Place(room.Named(TacSimWindowRoom.AnswerStrip), screen)), "beside the answer");
-            }
-
-            int asked = 0;
-            stage.Hud.OnBugReportRequested += () => asked++;
-            chip.onClick.Invoke();
-            Assert.AreEqual(1, asked);
-            stage.Hud.DisplayOptions.SetHudDensityPreset(TacSimHudDensityPreset.Cinematic, save: false);
-            stage.Hud.SyncBugReportChip();
-            Assert.IsFalse(chip.gameObject.activeSelf, "the clean view has no buttons");
-            stage.Hud.DisplayOptions.SetHudDensityPreset(TacSimHudDensityPreset.Standard, save: false);
         });
 
         private static void LateUpdate(ScreenStage stage) =>
             typeof(TacSimHudController).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(stage.Hud, null);
 
         [Test]
-        public void EachFrameSetsTheSecondBugButton_AndTheHeightOfTheContacts()
+        public void EachFrameSetsTheHeightOfTheContacts()
         {
-            With("options-display", (stage, _) =>
-            {
-                LateUpdate(stage);
-                Assert.IsTrue(stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "BugReportChip").gameObject.activeSelf);
-            });
             With("cockpit-seat", (stage, room) =>
             {
                 Assert.Greater(stage.Hud.Overlays.ShownContactRows, 0);
@@ -224,14 +154,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(room.NoContacts);
             });
         }
-
-        [Test]
-        public void TheButtonAtTheTopIsEnoughBelowAWindow() => With("sheet-pilot", (stage, room) =>
-        {
-            room.Arrange(Small, false);
-            stage.Hud.SyncBugReportChip();
-            Assert.IsFalse(stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "BugReportChip").gameObject.activeSelf);
-        });
 
         [Test]
         public void ContactsWithoutARowAreOnlyAHeader_AndTheGroundShowsThrough() => With("cockpit-seat", (stage, room) =>
@@ -296,8 +218,8 @@ namespace TacSim.Tests
                     room.Named("RoomQuestActionBanner").gameObject.SetActive(offer);
                     room.Arrange(screen, false);
                     var place = room.Place(way, screen);
-                    Assert.AreEqual(offer ? 110f : 70f, screen.y - place.yMax, 0.01f);
-                    foreach (string name in new[] { "RoomQuestActionBanner", "ActiveRpSceneBanner", "TargetUnitFrame", "PlayerUnitFrame", "TopRightClockPill", "TopStrip" })
+                    Assert.AreEqual(offer ? 154f : 114f, screen.y - place.yMax, 0.01f);
+                    foreach (string name in new[] { "RoomQuestActionBanner", "ActiveRpSceneBanner", "TargetUnitFrame", "PlayerUnitFrame", "StatusStrip", "TopStrip" })
                         if (Seen(room.Named(name))) Assert.IsFalse(place.Overlaps(room.Place(room.Named(name), screen)), $"{name} at {screen.x}");
                 }
             }
@@ -316,7 +238,7 @@ namespace TacSim.Tests
                 if (room.Named("CommsDrawer") is { } chat) chat.offsetMax = new Vector2(436f, room.ChatTop(screen.y));
                 string[] names = TacSimWindowRoom.MiddleNames.Concat(TacSimWindowRoom.RightCards).Concat(new[]
                 {
-                    "PlayerUnitFrame", "TargetUnitFrame", "TopRightClockPill", "RoomQuestActionBanner", "ActiveRpSceneBanner", "CommsDrawer",
+                    "PlayerUnitFrame", "TargetUnitFrame", "StatusStrip", "RoomQuestActionBanner", "ActiveRpSceneBanner", "CommsDrawer",
                     "ArenaCombatFeedPanel", "OwnPlatformCard", "ArenaTargetInspectCard", "ArenaArmorSchematic", "ArenaSquadOrderBar",
                 }).Distinct().Where(name => Seen(room.Named(name))).ToArray();
                 Assert.Greater(names.Length, 2);

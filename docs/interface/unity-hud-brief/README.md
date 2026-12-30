@@ -48,12 +48,20 @@ Small, and best done in the same session as the batch that touches the board.
 | Rig | Build from the copy in `project/`. No Prospect / Tactical switch, and no Stop beside Drive |
 | Combat | Guns on 1 to 3, throttle on W and S, no Prospect / Tactical switch, and no caps on Tab for it |
 | Simulator | Aboard a ship: no AI class, no minds, and only the sizes that her bay allows |
-| Dossier | "Reset" means two things: undo my edits, and remove my saved look. Give each its own control |
+| Dossier | "Reset" means two things: undo my edits, and remove my saved look. Give each its own control. The license runs 7 real days (168 game days), and Extend takes a second press |
+| Dossier, Combat, Simulator | Amber on "Unsaved", "Simulator pod", "1 rig" and the suggested drill. None of them is a quest |
 
 ## The boards to draw
 
-**The batches are in the order in which the build needs them.** Work on the scale, colors, fonts and frame can start before any
-of them is done.
+**Batches 1 and 2 are drawn** (2026-12-29). [12](../12-unity-hud-second-round.md) says what the build changes in them. Next, in this order:
+
+1. **Three additions to batch 2**, each one more state of a board that exists: the filed plan with a draft under it and the forms Sell, Wait for
+   rigs and Depart; the open list "To", a landing site and the card under way on Sailing; the crowded chart with one card for
+   ports and sites. The details are in §3 and §4 of that page.
+2. **Batches 3, 4 and 5.** Works, Helm, Rig, Combat, Simulator and Dossier have the new frame but still show what the table above
+   corrects.
+
+The batches are in the order in which the build needs them.
 
 ### Batch 1: the frame and the small windows
 

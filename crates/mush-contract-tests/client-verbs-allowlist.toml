@@ -10,6 +10,10 @@ reason = "answered by the gateway's bridge (mush-gateway/src/bridge_common.rs, t
 head = "+actions"
 reason = "answered by the gateway's bridge (mush-gateway/src/bridge_common.rs), before the server's registry"
 
+[[allow]]
+head = "QUIT"
+reason = "answered by the gateway's bridge (mush-gateway/src/bridge_common.rs, `quit`), before the server's registry: Unity's menu sends it to leave"
+
 
 [[allow]]
 head = "ARMOR"

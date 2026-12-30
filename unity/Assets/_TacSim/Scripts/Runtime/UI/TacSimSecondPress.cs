@@ -39,6 +39,9 @@ namespace TacSim.UI
         /// <summary>True while a press of any kind waits here.</summary>
         public bool Waits => _waiting == this && Time.unscaledTime <= _until && (!_wasOpen || _isOpen());
 
+        /// <summary>How much of the time for the second press is left, from 1 down to 0.</summary>
+        public float TimeLeft => Waits ? Mathf.Clamp01((_until - Time.unscaledTime) / WindowSeconds) : 0f;
+
         public bool IsArmed(string sends, string names = "")
         {
             return Waits && !string.IsNullOrEmpty(sends) &&

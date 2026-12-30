@@ -4955,12 +4955,7 @@ namespace TacSim.Tests
             Assert.IsFalse(choices.Exists(c => c.Width > 2560 || c.Height > 1440));
             Assert.AreEqual(1, choices.FindAll(c => c.Width == 2560 && c.Height == 1440).Count);
 
-            // 4. UI Scale updates scaled reference resolution cleanly
-            UnityEngine.Vector2 ref150 = TacSim.UI.TacSimDisplayOptions.ComputeScaledReferenceResolution(1.5f);
-            Assert.AreEqual(1280f, ref150.x, 0.5f);
-            Assert.AreEqual(720f, ref150.y, 0.5f);
-
-            // 5. Hud wires DisplayOptions modal and ESC closes it before lower layers
+            // 4. Hud wires DisplayOptions modal and ESC closes it before lower layers
             var go = new UnityEngine.GameObject("HudDisplayOptionsTest");
             try
             {
@@ -5093,12 +5088,7 @@ namespace TacSim.Tests
         [Test]
         public void MmorpgHud_UnitFramesMinimapTabbedChatHistoryAndNumberedHotbar()
         {
-            // 1. Tabbed chat classification routes Combat / System / Comms / Local cleanly
-            Assert.AreEqual(TacSim.UI.ChatLogTab.Combat, TacSim.UI.TacSimHudController.ClassifyLogCategory("<color=#FFBB55>[TAC]</color> Lock acquired on R2."));
-            Assert.AreEqual(TacSim.UI.ChatLogTab.System, TacSim.UI.TacSimHudController.ClassifyLogCategory("<color=#88CCFF>[NET]</color> Connected."));
-            Assert.AreEqual(TacSim.UI.ChatLogTab.Comms, TacSim.UI.TacSimHudController.ClassifyLogCategory("<color=#66BBFF>[COMMS]</color> Welcome to Ceres Freeport."));
-            Assert.AreEqual(TacSim.UI.ChatLogTab.Local, TacSim.UI.TacSimHudController.ClassifyLogCategory("Dockmaster nods toward Berth 3."));
-
+            // 1. The tabs of the chat have tests of their own (TacSimLogLineTests).
             var rootGo = new UnityEngine.GameObject("MmorpgHudCoreTest");
             try
             {
@@ -5962,7 +5952,7 @@ namespace TacSim.Tests
                     if (allTr[i].name == "QuickCommsPrefixBar") { prefixBar = allTr[i]; break; }
                 }
                 Assert.IsNotNull(prefixBar, "CommsDrawer must build QuickCommsPrefixBar");
-                Assert.AreEqual(5, prefixBar.childCount, "Expected SAY / POSE / PAGE / WHO / CTRL+K prefix pills");
+                Assert.AreEqual(4, prefixBar.childCount, "Expected SAY / POSE / PAGE / CTRL+K prefix pills");
             }
             finally
             {
@@ -13614,10 +13604,10 @@ namespace TacSim.Tests
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
 
-                Assert.AreEqual("[J] LOG", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsFalse(hud.IsRoomQuestBannerVisible);
 
-                // 1. Enter room with an available quest offer -> [J] ! and clickable gold room banner
+                // 1. Enter room with an available quest offer -> Journal ! and clickable gold room banner
                 hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
                         ""npc_id"": ""#11"",
                         ""npc_name"": ""Maren Halvorsen"",
@@ -13635,7 +13625,7 @@ namespace TacSim.Tests
                         ""accept_cmd"": ""+quest/accept #11 tok1""
                     }]
                 }")));
-                Assert.AreEqual("[J] !", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("!", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
                 StringAssert.Contains("[!] Maren Halvorsen", hud.RoomQuestBannerLabelForTests);
                 StringAssert.Contains("First Papers", hud.RoomQuestBannerLabelForTests);
@@ -13680,7 +13670,7 @@ namespace TacSim.Tests
                         ""accept_cmd"": ""+quest/accept #11 tok3""
                     }]
                 }")));
-                Assert.AreEqual("[J] ?", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("?", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
                 StringAssert.Contains("[?] Ilse Oduya-Brandt", hud.RoomQuestBannerLabelForTests);
                 StringAssert.Contains("TURN IN", hud.RoomQuestBannerLabelForTests);
@@ -13690,7 +13680,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("#18", hud.QuestJournal.DialogNpcId);
                 hud.QuestJournal.CloseQuestDialog();
 
-                // 3. Leave room while an active quest remains -> [J] Q(1) and room banner hides
+                // 3. Leave room while an active quest remains -> Journal 1 and room banner hides
                 hud.QuestJournal.ObserveRoom("#20");
                 Assert.AreEqual(0, hud.QuestJournal.RoomMarkers.Count, "the marks of one room never go with another");
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -13702,7 +13692,7 @@ namespace TacSim.Tests
                     }],
                     ""available"": []
                 }")));
-                Assert.AreEqual("[J] Q(1)", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("1", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsFalse(hud.IsRoomQuestBannerVisible);
             }
             finally
@@ -13811,7 +13801,7 @@ namespace TacSim.Tests
                     ""available"": [{ ""key"": """ + keys[0] + @""", ""title"": ""First Papers"", ""giver_id"": ""#11"", ""giver_name"": ""Maren Halvorsen"", ""accept_cmd"": ""+quest/accept #11 tok1"" }],
                     ""active"": [], ""completed"": []
                 }")));
-                Assert.AreEqual("[J] !", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("!", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
 
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -19599,7 +19589,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
                 StringAssert.Contains("[Step 1/8]", hud.RoomQuestBannerLabelForTests);
 
-                // 2. Between guided steps (Step 1 done, walking in Concourse with no room markers) -> Next Step 2/8 banner + [J] ! 2/8 button
+                // 2. Between guided steps (Step 1 done, walking in Concourse with no room markers) -> Next Step 2/8 banner + Journal !
                 hud.QuestJournal.ObserveRoom("#20");
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
@@ -19609,7 +19599,7 @@ namespace TacSim.Tests
                         ""title"": ""First Papers at the Registry""
                     }]
                 }")));
-                Assert.AreEqual("[J] ! 2/8", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("!", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
                 StringAssert.Contains("[!] NEXT STEP 2/8:", hud.RoomQuestBannerLabelForTests);
                 StringAssert.Contains("Registry & Co-op Desk", hud.RoomQuestBannerLabelForTests);
@@ -19618,7 +19608,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("completed", hud.QuestJournal.ActiveQuestSubTab);
                 hud.QuestJournal.SetOpen(false);
 
-                // 3. All 8 guided steps completed -> [J] ★ 8/8 top button, room banner stays unobstructed
+                // 3. All 8 guided steps completed -> Journal asks for nothing, room banner stays unobstructed
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""available"": [], ""active"": [],
@@ -19632,7 +19622,7 @@ namespace TacSim.Tests
                         { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"", ""title"": ""7"" }
                     ]
                 }")));
-                Assert.AreEqual("[J] ★ 8/8", hud.QuestTopButtonLabelForTests);
+                Assert.AreEqual("", hud.PanelBar.BadgeOf("Nav_Journal"));
                 Assert.IsFalse(hud.IsRoomQuestBannerVisible);
             }
             finally
@@ -20912,8 +20902,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string blockedRoom, out bool blockedTurnIn, out _));
                 Assert.AreEqual("room.c07_exchange", blockedRoom);
                 Assert.IsFalse(blockedTurnIn);
-                Assert.AreEqual("[J] ! 4/8", hud.QuestTopButtonLabelForTests);
-                Assert.Greater(hud.QuestTopButtonColorForTests.r, hud.QuestTopButtonColorForTests.g);
+                Assert.AreEqual("!", hud.PanelBar.BadgeOf("Nav_Journal"));
+                Assert.IsTrue(hud.PanelBar.JournalAsks);
                 Assert.IsTrue(hud.IsRoomQuestBannerVisible);
                 StringAssert.Contains("[!] RECOVER RIG FIRST", hud.RoomQuestBannerLabelForTests);
                 StringAssert.Contains("+tv/1 recover go", hud.RoomQuestBannerLabelForTests);
@@ -20945,8 +20935,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string readyRoom, out bool readyTurnIn, out _));
                 Assert.AreEqual("room.c07_exchange", readyRoom);
                 Assert.IsTrue(readyTurnIn);
-                Assert.AreEqual("[J] ?", hud.QuestTopButtonLabelForTests);
-                Assert.Greater(hud.QuestTopButtonColorForTests.g, hud.QuestTopButtonColorForTests.r);
+                Assert.AreEqual("?", hud.PanelBar.BadgeOf("Nav_Journal"));
+                Assert.IsTrue(hud.PanelBar.JournalAsks);
                 StringAssert.Contains("TURN IN", hud.RoomQuestBannerLabelForTests);
                 StringAssert.Contains("Rosalind Qureshi-Mbeki", hud.RoomQuestBannerLabelForTests);
             }
@@ -24929,7 +24919,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("Fuel 50/80t · Stores 10d · Hold 20/100t", coord.Hud.TopBarShipAndClockSnapshot);
+                StringAssert.Contains("Hold 20/100 t Tank 50/80 t Stores 10 d", coord.Hud.PanelBar.ShipLine);
 
                 // 2. Unfunded bid card includes (unfunded) description cue
                 coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
@@ -26119,29 +26109,14 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Wave192_SciFiUiThemeApplies9SliceChromeAndPrefersImportedCatalogSprites()
+        public void Wave192_EveryButtonAndPanelOfTheHudHasTheFlatChrome()
         {
             var rootGo = new UnityEngine.GameObject("Wave192SciFiUiSkinningTestRoot");
             try
             {
                 TacSim.UI.TacSimUiTheme.ResetForTests();
 
-                // 1. Procedural chamfered 9-slice fallback sprites synthesize cleanly with 45-degree corner cuts
-                var panelSprite = TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Panel);
-                var btnSprite = TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Button);
-                var slotSprite = TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Slot);
-                var inputSprite = TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Input);
-                Assert.IsNotNull(panelSprite);
-                Assert.IsNotNull(btnSprite);
-                Assert.IsNotNull(slotSprite);
-                Assert.IsNotNull(inputSprite);
-                Assert.GreaterOrEqual(panelSprite.border.x, 12f, "Panel sprite must have 9-slice borders");
-                Assert.GreaterOrEqual(btnSprite.border.x, 12f, "Button sprite must have 9-slice borders");
-                var btnPixels = btnSprite.texture.GetPixels32();
-                Assert.AreEqual(0, btnPixels[0].a, "Chamfered button corner pixel (0,0) must be transparent");
-                Assert.Greater(btnPixels[32 * 64 + 32].a, 200, "Button interior center pixel must be opaque");
-
-                // 2. Built HUD panels & buttons automatically receive 9-sliced sci-fi sprites & luminous rims
+                // Built HUD panels & buttons get the flat box without a call of their own
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
                 var allImages = hud.GetComponentsInChildren<UnityEngine.UI.Image>(true);
@@ -26155,7 +26130,7 @@ namespace TacSim.Tests
                     }
                 }
                 Assert.IsNotNull(barImg, "QuickActionStrip panel must exist");
-                Assert.IsNotNull(barImg.sprite, "QuickActionStrip must have 9-sliced sci-fi sprite");
+                Assert.IsNotNull(barImg.sprite, "QuickActionStrip must have the box of the theme");
                 Assert.AreEqual(UnityEngine.UI.Image.Type.Sliced, barImg.type);
 
                 var buttons = hud.GetComponentsInChildren<UnityEngine.UI.Button>(true);
@@ -26164,25 +26139,12 @@ namespace TacSim.Tests
                 {
                     if (!buttons[i].gameObject.name.StartsWith("Btn_")) continue;
                     var img = buttons[i].GetComponent<UnityEngine.UI.Image>();
-                    Assert.IsNotNull(img.sprite, $"Button {buttons[i].gameObject.name} must use a 9-sliced sci-fi sprite");
+                    Assert.IsNotNull(img.sprite, $"Button {buttons[i].gameObject.name} must have the box of the theme");
                     Assert.AreEqual(UnityEngine.UI.Image.Type.Sliced, img.type);
-                    Assert.IsNotNull(buttons[i].GetComponent<UnityEngine.UI.Outline>(), $"Button {buttons[i].gameObject.name} must have luminous rim outline");
+                    Assert.IsNotNull(buttons[i].GetComponent<TacSim.UI.TacSimChrome>(), $"Button {buttons[i].gameObject.name} must have its line");
                     skinnedCount++;
                 }
-                Assert.Greater(skinnedCount, 20, "HUD and modals must skin all Btn_* buttons with 9-sliced sci-fi chrome");
-
-                // 3. Imported 3d_assets Space Gui Pack / Space Steel GUI sprites override procedural fallbacks via TacSimAssetCatalog
-                var cat = UnityEngine.ScriptableObject.CreateInstance<TacSimAssetCatalog>();
-                var customTex = new UnityEngine.Texture2D(32, 32, UnityEngine.TextureFormat.RGBA32, false);
-                var customPanel = UnityEngine.Sprite.Create(customTex, new UnityEngine.Rect(0, 0, 32, 32), new UnityEngine.Vector2(0.5f, 0.5f), 100f, 0u, UnityEngine.SpriteMeshType.FullRect, new UnityEngine.Vector4(8, 8, 8, 8));
-                var customBtn = UnityEngine.Sprite.Create(customTex, new UnityEngine.Rect(0, 0, 32, 32), new UnityEngine.Vector2(0.5f, 0.5f), 100f, 0u, UnityEngine.SpriteMeshType.FullRect, new UnityEngine.Vector4(8, 8, 8, 8));
-                cat.uiPanelSprite = customPanel;
-                cat.uiButtonSprite = customBtn;
-
-                TacSim.UI.TacSimUiTheme.BindCatalog(cat);
-                Assert.IsTrue(TacSim.UI.TacSimUiTheme.IsUsingImportedAssetSprites);
-                Assert.AreSame(customPanel, TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Panel));
-                Assert.AreSame(customBtn, TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Button));
+                Assert.Greater(skinnedCount, 20, "HUD and modals must skin all Btn_* buttons");
             }
             finally
             {
@@ -26334,16 +26296,16 @@ namespace TacSim.Tests
                 Assert.AreEqual(4, chatInput.selectionAnchorPosition);
                 Assert.AreEqual(4, chatInput.selectionFocusPosition);
 
-                // 3. Display Options supports ultrawide windowed presets (3200x2000, 3840x2000), custom WxH, and 135% live slider scale
+                // 3. Display Options supports ultrawide windowed presets (3200x2000, 3840x2000), custom WxH, and a live slider scale
                 var ultraChoices = TacSim.UI.TacSimDisplayOptions.BuildResolutionChoices(null, 7680, 2160);
                 Assert.IsTrue(ultraChoices.Exists(c => c.Width == 3200 && c.Height == 2000), "Expected 3200x2000 windowed preset on ultrawide monitor");
                 Assert.IsTrue(ultraChoices.Exists(c => c.Width == 3840 && c.Height == 2000), "Expected 3840x2000 windowed preset on ultrawide monitor");
                 Assert.IsTrue(hud.DisplayOptions.TryApplyCustomResolution("3600", "1950", applyNow: false));
                 Assert.AreEqual(3600, hud.DisplayOptions.SelectedResolutionForTests.Width);
                 Assert.AreEqual(1950, hud.DisplayOptions.SelectedResolutionForTests.Height);
-                hud.DisplayOptions.SetUiScalePct(135);
-                Assert.AreEqual(135, hud.DisplayOptions.SelectedUiScalePct);
-                Assert.AreEqual(1.35f, TacSim.UI.TacSimDisplayOptions.CurrentUiScale, 0.001f);
+                hud.DisplayOptions.SetUiScalePct(115);
+                Assert.AreEqual(115, hud.DisplayOptions.SelectedUiScalePct);
+                Assert.AreEqual(1.15f, TacSim.UI.TacSimDisplayOptions.CurrentUiScale, 0.001f);
 
                 // 4. Minimap room short code distinguishes Co-op Chandlery as CHND (not duplicate CO-OP)
                 var chandleryRoom = new TacSim.World.AtlasRoomDef { EntryId = "room.c08_chandlery", Name = "Co-op Chandlery" };
@@ -26398,17 +26360,17 @@ namespace TacSim.Tests
                 hud.BugReportModal.HandleSubmitClicked();
                 Assert.IsFalse(hud.BugReportModal.IsOpen, "BugReportModal must auto-close once submission succeeds");
 
-                // 8. TopRightClockPill exists, HelmFlightDeckBar sits cleanly above ContextFocusStrip (no ACCEL BURN overlap)
+                // 8. StatusStrip exists, HelmFlightDeckBar sits cleanly above ContextFocusStrip (no ACCEL BURN overlap)
                 UnityEngine.RectTransform clockPillRt = null;
                 UnityEngine.RectTransform focusStripRt = null;
                 UnityEngine.RectTransform helmBarRt = null;
                 foreach (var tr in rootGo.GetComponentsInChildren<UnityEngine.RectTransform>(true))
                 {
-                    if (tr.name == "TopRightClockPill") clockPillRt = tr;
+                    if (tr.name == "StatusStrip") clockPillRt = tr;
                     else if (tr.name == "ContextFocusStrip") focusStripRt = tr;
                     else if (tr.name == "HelmFlightDeckBar") helmBarRt = tr;
                 }
-                Assert.IsNotNull(clockPillRt, "TopRightClockPill must be present in top-right HUD");
+                Assert.IsNotNull(clockPillRt, "StatusStrip must be present in top-right HUD");
                 Assert.IsNotNull(focusStripRt);
                 Assert.IsNotNull(helmBarRt);
                 Assert.GreaterOrEqual(helmBarRt.offsetMin.y, focusStripRt.offsetMax.y + 2f,
@@ -26679,22 +26641,22 @@ namespace TacSim.Tests
                     spawner.UpdateLocomotion(0f, false, true, 0.05f);
                 Assert.Greater(spawner.CurrentSeatedConsolePhase, beforeSeatPhase + 0.5f, "Seated helm posture must animate console hand/head telemetry phase");
 
-                // 3. Sci-Fi UI Skinning Pass #2: ApplyHeaderChrome & ApplyBarFillChrome apply 9-sliced sprites + rim
+                // 3. ApplyHeaderChrome & ApplyBarFillChrome
                 var canvasGo = new UnityEngine.GameObject("CanvasWave198", typeof(UnityEngine.Canvas));
                 canvasGo.transform.SetParent(rootGo.transform, false);
                 var hdrGo = new UnityEngine.GameObject("TestHeader", typeof(UnityEngine.RectTransform), typeof(UnityEngine.UI.Image));
                 hdrGo.transform.SetParent(canvasGo.transform, false);
                 var hdrImg = hdrGo.GetComponent<UnityEngine.UI.Image>();
-                TacSim.UI.TacSimUiTheme.ApplyHeaderChrome(hdrImg, new UnityEngine.Color(0.06f, 0.12f, 0.20f, 0.96f), new UnityEngine.Color(0.32f, 0.88f, 1f));
-                Assert.IsNotNull(hdrImg.sprite, "ApplyHeaderChrome must bind 9-slice sci-fi sprite");
+                TacSim.UI.TacSimUiTheme.ApplyHeaderChrome(hdrImg, new UnityEngine.Color(0.06f, 0.12f, 0.20f, 0.96f));
+                Assert.IsNotNull(hdrImg.sprite, "ApplyHeaderChrome must give the box of the theme");
                 Assert.AreEqual(UnityEngine.UI.Image.Type.Sliced, hdrImg.type);
-                Assert.IsNotNull(hdrGo.GetComponent<UnityEngine.UI.Outline>(), "ApplyHeaderChrome must add luminous rim outline");
+                Assert.IsNotNull(hdrGo.GetComponent<TacSim.UI.TacSimChrome>(), "ApplyHeaderChrome must add the line");
 
                 var fillGo = new UnityEngine.GameObject("TestBarFill", typeof(UnityEngine.RectTransform), typeof(UnityEngine.UI.Image));
                 fillGo.transform.SetParent(canvasGo.transform, false);
                 var fillImg = fillGo.GetComponent<UnityEngine.UI.Image>();
                 TacSim.UI.TacSimUiTheme.ApplyBarFillChrome(fillImg, new UnityEngine.Color(0.24f, 0.84f, 0.98f, 1f));
-                Assert.IsNotNull(fillImg.sprite, "ApplyBarFillChrome must bind 9-slice metallic BarFill sprite");
+                Assert.IsNotNull(fillImg.sprite, "ApplyBarFillChrome must give the box of the theme");
                 Assert.AreEqual(UnityEngine.UI.Image.Type.Sliced, fillImg.type);
                 Assert.IsFalse(fillImg.raycastTarget);
             }
@@ -27596,25 +27558,11 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Wave213_RoomNpcQuickAddressChips_ResolveShortNamesSwapPrefixAndShowThinking()
+        public void Wave213_AddressingAPersonSwapsThePrefixAndKeepsTheWords()
         {
             var rootGo = new UnityEngine.GameObject("Wave213_NpcQuickAddressTest");
             try
             {
-                var roomCast = new List<string>
-                {
-                    "Rosalind Qureshi-Mbeki",
-                    "Margit Søndergaard-Achebe",
-                    "Yusra \"Ma\" Petrossian"
-                };
-                Assert.AreEqual("Rosalind", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Rosalind Qureshi-Mbeki", roomCast));
-                Assert.AreEqual("Margit", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Margit Søndergaard-Achebe", roomCast));
-                Assert.AreEqual("Ma", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Yusra \"Ma\" Petrossian", roomCast));
-
-                // Ambiguous first name falls back to full name
-                var collided = new List<string> { "Alex Smith", "Alex Jones" };
-                Assert.AreEqual("Alex Smith", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Alex Smith", collided));
-
                 // Smart prefix swap preserves already-typed question
                 Assert.AreEqual(
                     "say Margit Søndergaard-Achebe, how do I sell ore?",
@@ -27628,35 +27576,12 @@ namespace TacSim.Tests
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                Assert.IsFalse(hud.IsRoomNpcAddressBarVisible);
-
-                hud.SetRoomNpcAddressTargets(roomCast, roomCast);
-                Assert.IsTrue(hud.IsRoomNpcAddressBarVisible);
-                var chips = hud.VisibleRoomNpcChipLabelsForTests;
-                Assert.AreEqual(3, chips.Count);
-                Assert.AreEqual("Rosalind", chips[0]);
-                Assert.AreEqual("Margit", chips[1]);
-                Assert.AreEqual("Ma", chips[2]);
-
-                // Clicking chip 0 prefills, typing body, then clicking chip 1 swaps addressee cleanly
-                Assert.IsTrue(hud.ClickRoomNpcAddressChipForTests(0));
+                // The target frame and the list of who is here address a person; a second one takes the words over.
+                hud.PrefillAddressToNpc("Rosalind Qureshi-Mbeki");
                 Assert.AreEqual("say Rosalind Qureshi-Mbeki, ", hud.CurrentChatInputTextForTests);
                 hud.PrefillChatInput("say Rosalind, check the board?");
-                Assert.IsTrue(hud.ClickRoomNpcAddressChipForTests(1));
+                hud.PrefillAddressToNpc("Margit Søndergaard-Achebe");
                 Assert.AreEqual("say Margit Søndergaard-Achebe, check the board?", hud.CurrentChatInputTextForTests);
-
-                // Live thinking pulse adds ellipsis to the thinking NPC chip only
-                hud.SetRoomNpcThinking("Margit Søndergaard-Achebe", true);
-                chips = hud.VisibleRoomNpcChipLabelsForTests;
-                Assert.AreEqual("Rosalind", chips[0]);
-                Assert.AreEqual("Margit…", chips[1]);
-
-                hud.SetRoomNpcThinking("Margit Søndergaard-Achebe", false);
-                Assert.AreEqual("Margit", hud.VisibleRoomNpcChipLabelsForTests[1]);
-
-                // Leaving to an empty room hides the chip bar cleanly
-                hud.SetRoomNpcAddressTargets(new List<string>());
-                Assert.IsFalse(hud.IsRoomNpcAddressBarVisible);
             }
             finally
             {

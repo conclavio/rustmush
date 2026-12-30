@@ -2,15 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.UI
 {
     /// <summary>
-    /// Keeps the windows and the parts around them out of each other's way, at every size of the screen. A window stands
-    /// above all other parts, below the strip at the top, and is made smaller when the screen is too low for it. A part that
-    /// a window would cover steps back whole, and so does one that lies behind a card of a fight. The answers of the game then
-    /// have a strip at the bottom, below a window that has no place of its own for them. What stands in the middle at the top
-    /// of a fight keeps to the room between the cards.
+    /// Keeps the windows and the parts around them out of each other's way, at every size of the screen. A window stands in
+    /// the right area of <see cref="TacSimFrameLayout"/>, so that the log at the left can be read and written in beside it, and
+    /// is made smaller when the area is too low for it. A part that a window would cover steps back whole, and so does one that
+    /// lies behind a card of a fight. The map goes to the left column instead. Only the bug report and the studio still cover
+    /// the log, and the answers of the game then have a strip at the bottom. What stands in the middle at the top of a fight
+    /// keeps to the room between the cards.
     /// </summary>
     internal sealed class TacSimWindowRoom
     {
@@ -24,12 +26,13 @@ namespace TacSim.UI
         /// <summary>How far down the lines in the middle at the top of a fight reach, and half a line more.</summary>
         private const float BelowMiddle = 226f;
         /// <summary>The same for two rows of banners, such as the scene under the quest offer.</summary>
-        private const float BelowScene = 164f;
-        /// <summary>The right end of the banners is this far from the edge of the screen, beside the clock.</summary>
+        private const float BelowScene = 208f;
+        /// <summary>The right end of the banners is this far from the edge of the screen, beside the map.</summary>
         private const float BesideClock = 244f;
         /// <summary>How high the chat reaches when the player has not made it higher.</summary>
         internal const float ChatHeight = 282f;
 
+        /// <summary>The windows of the right area.</summary>
         private static readonly string[] WindowNames =
         {
             "SolarSystemMapOverlay", "PlanetaryGroundChartModal", "OocArenaLobbyModal", "CharacterShipSheetModal", "InventoryManifestModal",
@@ -37,22 +40,32 @@ namespace TacSim.UI
             "KeybindsAndMacrosModal", "CommandPaletteModal", "ModalInspector", "TradeAndSailingTerminal",
         };
 
-        /// <summary>The windows that show what the game answers by themselves.</summary>
-        private static readonly string[] AnswerThemselves = { "SceneAndSignalIntelModal", "SocialMailCommsModal", "ModalInspector", "TradeAndSailingTerminal" };
+        /// <summary>The two charts are a card on a layer of their own, which is as large as the screen and has nothing to see.</summary>
+        internal static readonly Dictionary<string, string> CardOf = new Dictionary<string, string>
+        {
+            ["SolarSystemMapOverlay"] = "SolarSystemMapCard", ["PlanetaryGroundChartModal"] = "GroundChartCard",
+        };
+
+        /// <summary>
+        /// Takes the mouse behind an open window, so that a press beside it moves nothing in the world. The keys are held back
+        /// in the same way (<see cref="TacSimHudController.IsModalOpen"/>). It lies under all parts of the HUD.
+        /// </summary>
+        internal const string Shield = "BehindWindow";
+
+        private const string Map = "TacticalMinimap";
+        /// <summary>It names a key that does nothing while a window is open.</summary>
+        private const string KeyPrompt = "InteractBanner";
 
         internal const string AnswerStrip = "WindowAnswer";
         /// <summary>How far up the strip with the answer reaches.</summary>
         internal const float AnswerTop = 64f;
 
-        /// <summary>The card of a window that dims the whole screen behind it.</summary>
-        private const string ChartCard = "SolarSystemMapCard";
-
         /// <summary>What steps back when a window would cover a piece of it.</summary>
         internal static readonly string[] PartNames =
         {
-            "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", "InteractBanner", "ArrivalWelcomeCard", "TopRightClockPill",
-            "ActiveRpSceneBanner", "RoomQuestActionBanner", Wayfinder, "PinnedObjectiveTracker", "TacticalMinimap", "PlayerUnitFrame", "TargetUnitFrame",
-            "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName,
+            "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", KeyPrompt, "ArrivalWelcomeCard", "StatusStrip",
+            "ActiveRpSceneBanner", "RoomQuestActionBanner", Wayfinder, "PinnedObjectiveTracker", Map, "PlayerUnitFrame", "TargetUnitFrame",
+            "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
         };
 
         /// <summary>
@@ -61,7 +74,7 @@ namespace TacSim.UI
         /// </summary>
         private static readonly string[] BehindCards =
         {
-            "TopRightClockPill", "ActiveRpSceneBanner", "RoomQuestActionBanner", "ArenaArmorSchematic", "ArenaTargetInspectCard",
+            "StatusStrip", "ActiveRpSceneBanner", "RoomQuestActionBanner", "ArenaArmorSchematic", "ArenaTargetInspectCard",
             "ArenaCombatFeedPanel", "ArenaCompassTape", "DockStatusLine", "DockDampButton", "DockAssistButton", "DockAbortButton", "DockBrakeButton",
         };
 
@@ -87,35 +100,36 @@ namespace TacSim.UI
 
         private readonly RectTransform _hud;
         private readonly TacSimFloatingCallouts _callouts;
+        private readonly TacSimTacticalMinimap _map;
+        private readonly GameObject _shield;
         private readonly Dictionary<string, RectTransform> _named = new Dictionary<string, RectTransform>();
         private readonly Dictionary<RectTransform, Rect> _made = new Dictionary<RectTransform, Rect>();
-        private readonly int _chatPlace;
         private bool _writes;
 
         /// <summary>Whether the game answered while the window is open that is open now.</summary>
         public bool Answered { get; set; }
 
-        /// <summary>
-        /// Until when a press waits for its second one. Its question stands in the strip then also over a window that shows
-        /// answers itself: there it would be at the end of a long text.
-        /// </summary>
-        public float AsksUntil { get; set; }
-
         /// <summary>Whether the contacts of a fight have no row to show.</summary>
         public bool NoContacts { get; set; }
 
-        /// <summary>Whether a chart covers and dims the whole screen.</summary>
-        public bool Dimmed { get; private set; }
-
-        public TacSimWindowRoom(Transform hud, TacSimFloatingCallouts callouts)
+        public TacSimWindowRoom(Transform hud, TacSimFloatingCallouts callouts, TacSimTacticalMinimap map = null)
         {
             _hud = (RectTransform)hud;
             _callouts = callouts;
-            var wanted = new HashSet<string>(WindowNames.Concat(PartNames).Concat(BehindCards).Concat(CardNames).Concat(MiddleNames).Append(ChartCard).Append(AnswerStrip));
+            _map = map;
+            _shield = new GameObject(Shield, typeof(RectTransform), typeof(Image));
+            _shield.transform.SetParent(hud, false);
+            _shield.transform.SetAsFirstSibling();
+            var whole = (RectTransform)_shield.transform;
+            whole.anchorMin = Vector2.zero;
+            whole.anchorMax = Vector2.one;
+            whole.offsetMin = whole.offsetMax = Vector2.zero;
+            _shield.GetComponent<Image>().color = Color.clear;
+            _shield.SetActive(false);
+            var wanted = new HashSet<string>(WindowNames.Concat(CardOf.Values).Concat(PartNames).Concat(BehindCards).Concat(CardNames).Concat(MiddleNames).Append(AnswerStrip));
             foreach (var one in hud.GetComponentsInChildren<RectTransform>(true))
                 if (wanted.Contains(one.name) && !_named.ContainsKey(one.name)) _named.Add(one.name, one);
             foreach (string name in WindowNames) Named(name)?.SetAsLastSibling();
-            _chatPlace = Named(Chat)?.GetSiblingIndex() ?? 0;
         }
 
         internal IEnumerable<RectTransform> Windows => WindowNames.Select(Named).Where(one => one != null);
@@ -131,27 +145,31 @@ namespace TacSim.UI
         public bool Writes(bool focused, bool pressed) => _writes = focused || _writes && pressed;
 
         /// <summary>
-        /// Puts all of it in its place, in each frame. <paramref name="writes"/> is whether the player writes in the chat, and
-        /// <paramref name="others"/> are the windows that have a canvas of their own.
+        /// Puts all of it in its place, in each frame. <paramref name="writes"/> is whether the player writes in the chat,
+        /// <paramref name="minds"/> is the window of the minds, which has a canvas of its own and stands with the others, and
+        /// <paramref name="others"/> are the bug report and the studio, which keep the middle or the whole of the screen.
         /// </summary>
-        public void Arrange(bool writes, params RectTransform[] others) => Arrange(_hud.rect.size, writes, others);
+        public void Arrange(bool writes, RectTransform minds, params RectTransform[] others) => Arrange(_hud.rect.size, writes, minds, others);
 
-        internal void Arrange(Vector2 screen, bool writes, params RectTransform[] others)
+        internal void Arrange(Vector2 screen, bool writes, RectTransform minds = null, params RectTransform[] others)
         {
             if (screen.x < 1f || screen.y < 1f) return;
             var open = new List<Rect>();
-            Dimmed = false;
-            foreach (var window in Windows.Concat(others))
+            foreach (var window in Windows.Append(minds))
             {
                 if (window == null || !window.gameObject.activeInHierarchy) continue;
-                bool leavesFoot = !AnswerThemselves.Contains(window.name);
-                if (window.anchorMin == window.anchorMax) open.Add(Stand(window, screen, BelowTopStrip, leavesFoot ? AnswerTop + Edge : Edge));
-                // A chart covers the whole screen, and dims what is behind it. The studio has no such dimming.
-                else if (window.parent != _hud) open.Add(new Rect(Vector2.zero, screen));
-                else Dimmed = true;
+                var card = CardOf.TryGetValue(window.name, out string name) ? Named(name) : window;
+                open.Add(card.anchorMin == card.anchorMax ? Dock(card, screen) : Place(card, screen));
             }
-            // The banners have a row each: the offer of a quest, the way that is shown, and the scene.
-            float top = Shown("RoomQuestActionBanner") ? -110f : -70f;
+            foreach (var window in others)
+            {
+                if (window == null || !window.gameObject.activeInHierarchy) continue;
+                open.Add(window.anchorMin == window.anchorMax ? Stand(window, screen, BelowTopStrip, AnswerTop + Edge) : new Rect(Vector2.zero, screen));
+            }
+            bool isOpen = open.Count > 0;
+            if (_shield.activeSelf != isOpen) _shield.SetActive(isOpen);
+            // The banners have a row each, under the figures of the ship: the offer of a quest, the way that is shown, and the scene.
+            float top = Shown("RoomQuestActionBanner") ? -154f : -114f;
             if (Named(Wayfinder) is { } way && Shown(Wayfinder))
             {
                 var (from, to) = Between(Made(way).width, BesideFrames, screen.x - BesideClock, screen.x);
@@ -165,22 +183,25 @@ namespace TacSim.UI
                 scene.offsetMax = new Vector2(scene.offsetMax.x, top);
             }
 
-            if (Shown(ChartCard)) Stand(Named(ChartCard), screen, Edge, AnswerTop + Edge);
             FitMiddle(screen, Shown("ActiveRpSceneBanner") ? 54f - top : 0f);
-            _callouts?.StepBack(open.Count > 0);
+            _callouts?.StepBack(isOpen);
             FitTarget(screen);
 
-            bool chatCovered = Shown(Chat) && (Dimmed || open.Any(window => window.Overlaps(Place(Named(Chat), screen))));
-            // The player can write a line with a window open, and sees all of the chat then.
-            SetChatPlace(above: chatCovered && writes);
-            if (open.Count == 0 && !Dimmed) Answered = false;
+            bool chatCovered = Shown(Chat) && open.Any(window => window.Overlaps(Place(Named(Chat), screen)));
+            if (_map != null)
+            {
+                var column = _map.ColumnPlace(screen);
+                bool hasRoom = !open.Any(window => window.Overlaps(column)) && !(Shown(Chat) && column.Overlaps(Place(Named(Chat), screen)));
+                _map.SetBesideWindow(hasRoom && open.Any(window => window.Overlaps(_map.CornerPlace(screen))));
+            }
+            if (!isOpen) Answered = false;
             if (Named(AnswerStrip) is { } answer)
             {
-                bool shown = Answered && chatCovered && !writes && (Time.unscaledTime < AsksUntil || !AnswerThemselves.Any(Shown));
+                bool shown = Answered && chatCovered && !writes;
                 if (answer.gameObject.activeSelf != shown) answer.gameObject.SetActive(shown);
                 if (shown)
                 {
-                    // A chart puts itself above all others when it opens, and would dim it.
+                    // A window puts itself above all others when it opens.
                     if (answer.GetSiblingIndex() != answer.parent.childCount - 1) answer.SetAsLastSibling();
                     open.Add(Place(answer, screen));
                 }
@@ -191,17 +212,11 @@ namespace TacSim.UI
             {
                 if (!Shown(name)) continue;
                 var place = Place(Named(name), screen);
-                bool covered = PartNames.Contains(name) && !(name == Chat && writes) && open.Any(window => window.Overlaps(place)) ||
+                bool covered = name == KeyPrompt && isOpen ||
+                               PartNames.Contains(name) && !(name == Chat && writes) && open.Any(window => window.Overlaps(place)) ||
                                BehindCards.Contains(name) && cards.Any(card => card.name != name && card.place.Overlaps(place));
                 StepBack(Named(name).gameObject, covered);
             }
-        }
-
-        private void SetChatPlace(bool above)
-        {
-            if (Named(Chat) is not { } chat || chat.parent == null) return;
-            int place = above ? chat.parent.childCount - 1 : _chatPlace;
-            if (chat.GetSiblingIndex() != place) chat.SetSiblingIndex(place);
         }
 
         /// <summary>
@@ -258,19 +273,37 @@ namespace TacSim.UI
 
         internal Vector2 MadeSize(RectTransform window) => Made(window).size;
 
-        private Rect Stand(RectTransform window, Vector2 screen, float above, float below)
+        private Rect Dock(RectTransform window, Vector2 screen) => PutAt(window, screen, Docked(Made(window).size, screen, out float scale), scale);
+
+        private Rect Stand(RectTransform window, Vector2 screen, float above, float below) => PutAt(window, screen, Fit(Made(window), screen, above, below, out float scale), scale);
+
+        private static Rect PutAt(RectTransform window, Vector2 screen, Rect place, float scale)
         {
-            var place = Fit(Made(window), screen, above, below, out float scale);
             window.localScale = new Vector3(scale, scale, 1f);
             window.anchoredPosition = place.center - screen * 0.5f;
             return place;
         }
 
+        /// <summary>
+        /// Where a window of this size stands: in the corner of the right area next to the column and the panel bar. The title is
+        /// then in the same place in each of them, and on a wide screen the room that is left over is in one piece.
+        /// </summary>
+        internal static Rect Docked(Vector2 size, Vector2 screen, out float scale)
+        {
+            var area = RightArea(screen);
+            scale = Mathf.Min(1f, Mathf.Min(area.width / size.x, area.height / size.y));
+            size *= scale;
+            return new Rect(area.xMin, area.yMax - size.y, size.x, size.y);
+        }
+
+        internal static Rect RightArea(Vector2 screen) => Rect.MinMaxRect(
+            TacSimFrameLayout.RightAreaLeft, TacSimFrameLayout.BottomMargin, screen.x - TacSimFrameLayout.SideMargin, screen.y - TacSimFrameLayout.RightAreaTop);
+
         /// <summary>Makes a window fit whose card stands in the middle of a dimmed screen.</summary>
         internal void FitCard(RectTransform card)
         {
             var screen = _hud.rect.size;
-            if (card != null && screen.x >= 1f && screen.y >= 1f) Stand(card, screen, Edge, Edge);
+            if (card != null && screen.x >= 1f && screen.y >= 1f) Stand(card, screen, BelowTopStrip, Edge);
         }
 
         /// <summary>
