@@ -33,6 +33,28 @@ namespace TacSim.UI
             set => Set(ref _lineSlack, value);
         }
 
+        /// <summary>The style that the client asked for, when the face goes by the words. A caption can become a sentence, and the other way around.</summary>
+        internal FontStyle? Asked { get; set; }
+
+        internal TacSimFace Face { get; set; }
+
+        public override string text
+        {
+            get => base.text;
+            set
+            {
+                base.text = value;
+                if (Asked is { } style && TacSimFonts.FaceOf(this, style) != Face) TacSimFonts.Dress(this, style);
+            }
+        }
+
+        /// <summary>
+        /// The words as the engine gets them. In a face that is bold already, it would draw what is marked as bold with
+        /// thicker lines once more, and that looks smeared.
+        /// </summary>
+        internal string Drawn =>
+            supportRichText && TacSimFonts.IsBold(Face) && text != null && text.Contains("<b>") ? text.Replace("<b>", string.Empty).Replace("</b>", string.Empty) : text;
+
         private void Set(ref float field, float value)
         {
             if (field == value) return;
@@ -50,13 +72,16 @@ namespace TacSim.UI
         {
             get
             {
-                float width = base.preferredWidth;
-                return _tracking <= 0f ? width : width + AirOf(supportRichText ? TacSimButtonWords.Plain(text) : text, fontSize);
+                string words = Drawn;
+                float width = ReferenceEquals(words, text)
+                    ? base.preferredWidth
+                    : cachedTextGeneratorForLayout.GetPreferredWidth(words, GetGenerationSettings(Vector2.zero)) / pixelsPerUnit;
+                return _tracking <= 0f ? width : width + AirOf(supportRichText ? TacSimButtonWords.Plain(words) : words, fontSize);
             }
         }
 
         public override float preferredHeight =>
-            IsPlain ? base.preferredHeight : HeightOf(GetGenerationSettings(Vector2.zero), text, GetPixelAdjustedRect().size.x);
+            IsPlain ? base.preferredHeight : HeightOf(GetGenerationSettings(Vector2.zero), Drawn, GetPixelAdjustedRect().size.x);
 
         /// <summary>How wide the words are on one line, and how high they are on lines of this width.</summary>
         internal Vector2 Measure(string words, int size, float width)
@@ -100,18 +125,19 @@ namespace TacSim.UI
             }
             // As in the engine's own: the letters that this puts into the font's texture must not start it again.
             m_DisableFontTextureRebuiltCallback = true;
+            string words = Drawn;
             var room = rectTransform.rect.size;
             var given = new Vector2(room.x, room.y + _lineSlack * fontSize);
             var made = cachedTextGenerator;
             float scale = pixelsPerUnit;
-            made.PopulateWithErrors(text, GetGenerationSettings(given), gameObject);
+            made.PopulateWithErrors(words, GetGenerationSettings(given), gameObject);
             float air = AirIn(made, scale);
             for (int i = 1; i < Tries && air > 0f && horizontalOverflow == HorizontalWrapMode.Wrap; i++)
             {
-                float widest = WidestWithSpaces(text, made.characters, made.lines, air);
+                float widest = WidestWithSpaces(words, made.characters, made.lines, air);
                 if (widest <= room.x * scale) break;
                 given.x *= room.x * scale / widest;
-                made.PopulateWithErrors(text, GetGenerationSettings(given), gameObject);
+                made.PopulateWithErrors(words, GetGenerationSettings(given), gameObject);
                 air = AirIn(made, scale);
             }
 
@@ -123,8 +149,8 @@ namespace TacSim.UI
                 var pivot = rectTransform.pivot;
                 float anchor = GetTextAnchorPivot(alignment).x;
                 var moved = new Vector2((room.x - given.x) * (anchor - pivot.x), (given.y - room.y) * (pivot.y - 0.5f));
-                float[] shifts = air > 0f ? Shifts(text, made.characters, made.lines, air, anchor) : null;
-                int[] letters = air > 0f ? LetterOfQuad(text, made.characters, verts.Count / 4) : null;
+                float[] shifts = air > 0f ? Shifts(words, made.characters, made.lines, air, anchor) : null;
+                int[] letters = air > 0f ? LetterOfQuad(words, made.characters, verts.Count / 4) : null;
                 var first = new Vector2(verts[0].position.x, verts[0].position.y) / scale + moved;
                 moved += PixelAdjustPoint(first) - first;
                 for (int quad = 0; quad < verts.Count / 4; quad++)

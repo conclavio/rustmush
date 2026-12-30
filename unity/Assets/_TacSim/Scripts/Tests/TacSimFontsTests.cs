@@ -58,6 +58,29 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ACaptionThatBecomesASentenceLosesItsAir()
+        {
+            var text = (TacSimText)Make("CARGO PORTFOLIO", 11, FontStyle.Bold);
+            text.text = "PORTFOLIO: Paid 600.00cr. Press one to plot the course:";
+            Assert.AreEqual(("IBMPlexSans-SemiBold", 0f), (text.font.name, text.Tracking));
+            text.text = "HOLD";
+            Assert.AreEqual(("IBMPlexSansCondensed-SemiBold", TacSimFonts.CaptionTracking), (text.font.name, text.Tracking));
+            TacSimFonts.Wear(text, TacSimFace.Readout);
+            text.text = "12 t";
+            Assert.AreEqual("IBMPlexMono-SemiBold", text.font.name, "a face that was asked for by its name stays");
+        }
+
+        [Test]
+        public void BoldLettersAreNotMadeBoldOnceMore()
+        {
+            const string words = "<color=#FFFFFF><b>HOLD:</b></color> 3 t";
+            var text = (TacSimText)Make(words, 12, FontStyle.Bold);
+            Assert.AreEqual((words, "<color=#FFFFFF>HOLD:</color> 3 t"), (text.text, text.Drawn));
+            TacSimFonts.Dress(text, FontStyle.Normal);
+            Assert.AreEqual(words, text.Drawn, "here the mark is all that makes them bold");
+        }
+
+        [Test]
         public void ANewStyleIsANewFace()
         {
             var text = (TacSimText)Make("HOLD MASS", 12, FontStyle.Bold);
