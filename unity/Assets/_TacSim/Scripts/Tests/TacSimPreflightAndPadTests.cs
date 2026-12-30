@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -142,10 +143,10 @@ namespace TacSim.Tests
             {
                 Journal.ApplyQuestsPanel(PanelOf(FitOut, met));
                 _hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
-                return Enumerable.Range(0, _hud.QuickActionSlotCount).Select(_hud.GetQuickActionLabelForTests).Where(label => label.Contains("Rig") || label.Contains("License")).ToArray();
+                return Enumerable.Range(0, _hud.QuickActionSlotCount).Select(_hud.GetQuickActionLabelForTests).Where(label => label.Contains(" rig") || label.Contains("license") || label.Contains("License")).ToArray();
             }
-            CollectionAssert.AreEqual(new[] { "[Q] Buy License", "[Q] Lease Rig" }, Hall(0));
-            CollectionAssert.AreEqual(new[] { "[Q] Lease Rig" }, Hall(1));
+            CollectionAssert.AreEqual(new[] { "[Q] Buy license", "[Q] Lease rig" }, Hall(0));
+            CollectionAssert.AreEqual(new[] { "[Q] Lease rig" }, Hall(1));
             CollectionAssert.IsEmpty(Hall(2));
             // A ship that can carry a rig and has none is offered one without a quest too. Ashore no room says which rigs she
             // has, so what was heard aboard holds.
@@ -159,7 +160,7 @@ namespace TacSim.Tests
             Ship("docked", "ceres_port");
             CollectionAssert.IsEmpty(Hall(2), "nobody has said");
             AshoreAfter();
-            CollectionAssert.AreEqual(new[] { "License & Rig" }, Hall(2));
+            CollectionAssert.AreEqual(new[] { "License and rig" }, Hall(2));
             AshoreAfter((1, "bay"));
             CollectionAssert.IsEmpty(Hall(2));
             AshoreAfter();
@@ -309,10 +310,10 @@ namespace TacSim.Tests
 
             _sent.Clear();
             var labels = EveryButtonAboard();
-            Assert.GreaterOrEqual(labels.Count(one => one.EndsWith($"] {label}")), 5, string.Join(", ", labels));
+            Assert.GreaterOrEqual(labels.Count(one => one.EndsWith($"] {label}", StringComparison.OrdinalIgnoreCase)), 5, string.Join(", ", labels));
             CollectionAssert.Contains(_sent, command);
             CollectionAssert.DoesNotContain(_sent, "+ship/leave");
-            foreach (string wrong in new[] { "Step Ashore", "Disembark", "Refuel", "Restock", "Cycle Ashore", "Orbital View", "Lease", "License" })
+            foreach (string wrong in new[] { "ashore", "Ashore", "Disembark", "Refuel", "Restock", "Orbital view", "Lease", "License" })
                 Assert.IsFalse(labels.Any(one => one.Contains(wrong)), wrong);
         }
 
@@ -323,15 +324,15 @@ namespace TacSim.Tests
             Journal.ApplyQuestsPanel(PanelOf(Mining, 0));
             _hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
             string[] Labels() => Enumerable.Range(0, _hud.QuickActionSlotCount).Select(_hud.GetQuickActionLabelForTests).ToArray();
-            CollectionAssert.AreEqual(new[] { "[Q] Go to Vehicle Bay", "[Q] Launch and Scan", "Stand Up", "Sailing Plan", "Depart / Undock", "Bridge Holo" }, Labels());
+            CollectionAssert.AreEqual(new[] { "[Q] Go to vehicle bay", "[Q] Launch and scan", "Stand up", "Sailing plan", "Depart / undock", "Bridge holo" }, Labels());
             _hud.TriggerQuickActionSlot(0);
             Assert.AreEqual("action:goto_bay", _sent.Single());
             // The bar turns to the next act by itself.
             Journal.ApplyQuestsPanel(PanelOf(Mining, 3));
-            CollectionAssert.AreEqual(new[] { "[Q] Fly Home", "Go to Vehicle Bay" }, Labels().Take(2));
+            CollectionAssert.AreEqual(new[] { "[Q] Fly home", "Go to vehicle bay" }, Labels().Take(2));
             _hud.ShipHasBay = () => false;
             _hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
-            CollectionAssert.AreEqual(new[] { "[Q] Fly Home", "Go to Bridge", "Ship Status" }, Labels());
+            CollectionAssert.AreEqual(new[] { "[Q] Fly home", "Go to bridge", "Ship status" }, Labels());
         }
 
         [Test]
@@ -342,7 +343,7 @@ namespace TacSim.Tests
             Journal.ApplyQuestsPanel(PanelOf(Mining, 0));
             _hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
             Ship("settled", "ahuna_port", stores: 9, tank: 4);
-            Assert.AreEqual("[Q] Go to Vehicle Bay", _hud.GetQuickActionLabelForTests(0));
+            Assert.AreEqual("[Q] Go to vehicle bay", _hud.GetQuickActionLabelForTests(0));
         }
 
         [Test]

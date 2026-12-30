@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TacSim.Net;
 using UnityEngine;
 
@@ -72,8 +73,12 @@ namespace TacSim.UI
         public readonly string Markup;
         /// <summary>When the server sent it, by its own clock. 0 is now, and below that nobody knows.</summary>
         public readonly long AtMs;
+        /// <summary>The number of its frame when somebody speaks in it, or 0. The server gives older speech by the number.</summary>
+        public readonly ulong Seq;
+        /// <summary>The ways out of a room, or null.</summary>
+        public readonly IReadOnlyList<MushExitRef> Exits;
 
-        private TacSimLogLine(LogSource source, string topic, string speaker, string plain, string markup, long atMs = 0, LogSide side = LogSide.None)
+        private TacSimLogLine(LogSource source, string topic, string speaker, string plain, string markup, long atMs = 0, LogSide side = LogSide.None, ulong seq = 0, IReadOnlyList<MushExitRef> exits = null)
         {
             Source = source;
             Side = side;
@@ -82,6 +87,8 @@ namespace TacSim.UI
             Plain = plain ?? string.Empty;
             Markup = markup ?? string.Empty;
             AtMs = atMs;
+            Seq = seq;
+            Exits = exits;
         }
 
         public ChatLogTab Tab => Source switch
@@ -144,9 +151,9 @@ namespace TacSim.UI
         public static TacSimLogLine OfWeather(string zone, string plain, string words, long atMs = 0) =>
             new TacSimLogLine(LogSource.Weather, zone, null, plain, words, atMs);
 
-        public static TacSimLogLine OfRoom(string name, string plain, string words, long atMs = 0) =>
+        public static TacSimLogLine OfRoom(string name, string plain, string words, long atMs = 0, IReadOnlyList<MushExitRef> exits = null) =>
             new TacSimLogLine(LogSource.Room, name, null, plain,
-                $"{Cyan($"<b>{MushProtocol.EscapeUnityRichText(name)}</b>")} <color={BodyHex}>{words}</color>", atMs);
+                $"{Cyan($"<b>{MushProtocol.EscapeUnityRichText(name)}</b>")} <color={BodyHex}>{words}</color>", atMs, exits: exits);
 
         // ---- What the client writes ---------------------------------------------------------------------------
 
@@ -171,21 +178,24 @@ namespace TacSim.UI
         /// <summary>The same line of a fight, now that its frame has said who was hit.</summary>
         public TacSimLogLine On(LogSide side) => side == LogSide.None ? this
             : new TacSimLogLine(Source, Topic, Speaker, Plain,
-                $"<color={(side == LogSide.Incoming ? RedHex : CyanHex)}><b>{side}</b></color> {Markup}", AtMs, side);
+                $"<color={(side == LogSide.Incoming ? RedHex : CyanHex)}><b>{side}</b></color> {Markup}", AtMs, side, Seq, Exits);
 
         /// <summary>An older line that was fetched. It is a shade quieter than what comes in now.</summary>
-        public TacSimLogLine Older() => new TacSimLogLine(Source, Topic, Speaker, Plain, $"<color={SecondaryHex}>{Markup}</color>", AtMs, Side);
+        public TacSimLogLine Older() => new TacSimLogLine(Source, Topic, Speaker, Plain, $"<color={SecondaryHex}>{Markup}</color>", AtMs, Side, Seq, Exits);
 
-        /// <summary>The time that the log draws before the line when the player asks for times.</summary>
-        public string TimeMark
-        {
-            get
-            {
-                if (AtMs < 0) return string.Empty;
-                DateTime at = AtMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(AtMs).ToLocalTime().DateTime : Time.Now;
-                return $"<color={MutedHex}>{at:HH:mm}</color>  ";
-            }
-        }
+        /// <summary>The same line with the number of its frame.</summary>
+        public TacSimLogLine Numbered(ulong seq) => new TacSimLogLine(Source, Topic, Speaker, Plain, Markup, AtMs, Side, seq, Exits);
+
+        /// <summary>
+        /// A line without a time gets the present one, when the log takes it in. The log is drawn again later, and would then give
+        /// it another.
+        /// </summary>
+        public TacSimLogLine Dated() => AtMs != 0 ? this
+            : new TacSimLogLine(Source, Topic, Speaker, Plain, Markup, new DateTimeOffset(Time.Now).ToUnixTimeMilliseconds(), Side, Seq, Exits);
+
+        /// <summary>The time in the column beside the line, by the clock of the player, or nothing for a line that has none.</summary>
+        public string Clock => AtMs <= 0 ? string.Empty
+            : DateTimeOffset.FromUnixTimeMilliseconds(AtMs).ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>Whose hit an event is, by its kind in the frame of the cockpit (`tacsim::arena::perception::NoticeKind`).</summary>
         public static LogSide SideOf(string noticeKind) => noticeKind switch

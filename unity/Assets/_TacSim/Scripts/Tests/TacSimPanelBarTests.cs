@@ -104,11 +104,11 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheFiveShapesAreFiveShapes()
+        public void TheNineShapesAreNineShapes()
         {
             string Drawn(TacSimBarParts.Shape shape) => string.Concat(Enumerable.Range(0, 24 * 24).Select(at => TacSimBarParts.Covered(shape, at % 24, at / 24) > 0.5f ? '#' : '.'));
             var shapes = Enum.GetValues(typeof(TacSimBarParts.Shape)).Cast<TacSimBarParts.Shape>().ToDictionary(shape => shape, Drawn);
-            Assert.AreEqual(5, shapes.Values.Distinct().Count());
+            Assert.AreEqual(9, shapes.Values.Distinct().Count());
             char Middle(TacSimBarParts.Shape shape) => shapes[shape][12 * 24 + 12];
             Assert.AreEqual('#', Middle(TacSimBarParts.Shape.Dot));
             Assert.AreEqual('.', Middle(TacSimBarParts.Shape.Ring));
@@ -117,7 +117,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ALostConnectionSaysWhenItIsTriedAgain() => With("main-log", stage =>
+        public void ALostConnectionHasItsWordInTheBar_AndTheLogSaysWhenItIsTriedAgain() => With("main-log", stage =>
         {
             var ws = stage.Server.Client;
             typeof(MushWsClient).GetProperty("State").SetValue(ws, MushWsConnectionState.Reconnecting);
@@ -125,7 +125,8 @@ namespace TacSim.Tests
             typeof(MushWsClient).GetField("_nextReconnectAtMonotonicSec", Hidden).SetValue(ws, clock + 14.5);
             float left = Part(stage, TacSimPanelBar.BarName).offsetMin.x;
             stage.Hud.SetConnectionBadge(ws.State);
-            StringAssert.Contains("next try in 15 s", stage.Words);
+            Assert.AreEqual("Reconnecting", stage.Hud.PanelBar.ConnectionWord);
+            StringAssert.DoesNotContain("ext try", string.Join(" ", Part(stage, TacSimPanelBar.BarName).GetComponentsInChildren<Text>().Select(text => text.text)));
             Assert.Less(Part(stage, TacSimPanelBar.BarName).offsetMin.x, left, "the bar grows to the left");
             Assert.AreEqual(Part(stage, TacSimPanelBar.BarName).offsetMin.x - TacSimFrameLayout.Gap, Part(stage, "TopStrip").offsetMax.x, 0.01f, "and the place gives way");
         });
@@ -332,7 +333,7 @@ namespace TacSim.Tests
             int left = 0;
             stage.Hud.OnLeaveRequested += _ => left++;
             StringAssert.Contains("Confirm quit", stage.Words);
-            float Bar() => Part(stage, "TimeLeft").offsetMax.x - Part(stage, "TimeLeft").offsetMin.x;
+            float Bar() => stage.Hud.PanelBar.Menu.TimeLeft;
             float whole = Bar();
             Time.frameCount += (int)(TacSimSecondPress.WindowSeconds * 0.5f / TacSim.Time.PictureFrame);
             Frame(stage);
@@ -346,6 +347,21 @@ namespace TacSim.Tests
             stage.PressNamed("Nav_Menu");
             stage.PressNamed("Menu_Quit");
             Assert.AreEqual(0, left, "each was a first press");
+        });
+
+        [Test]
+        public void OnlyTheRowThatClosesTheGameIsRedWhileItWaits() => With("main-log", stage =>
+        {
+            stage.PressNamed("Nav_Menu");
+            TacSimSkin Skin(string row)
+            {
+                stage.PressNamed(row);
+                var box = Part(stage, row).GetComponentsInChildren<TacSimChrome>().Single(one => one.name == "Armed");
+                return box.SkinFor(box.GetComponent<Image>().color, 276f, 40f);
+            }
+            Assert.AreEqual(TacSimPalette.Text, Skin("Menu_ChangeCharacter").Fill);
+            Assert.AreEqual(TacSimPalette.Red, Skin("Menu_Quit").Fill);
+            Assert.AreEqual(1, stage.Hud.GetComponentsInChildren<TacSimChrome>().Count(one => one.name == "Armed"), "only one waits");
         });
 
         // ---- The way out ------------------------------------------------------------------------------------

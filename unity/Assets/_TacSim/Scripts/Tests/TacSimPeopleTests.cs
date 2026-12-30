@@ -228,7 +228,8 @@ namespace TacSim.Tests
             var station = coord.StationWorld;
             var figure = InStation(coord)[Neighbor];
             Assert.IsTrue(IsIn(station, Concourse, figure.transform.position));
-            StringAssert.Contains("Neighbor", figure.GetComponentInChildren<WorldBillboard>().NameplateText.text);
+            Assert.AreEqual("Neighbor", figure.GetComponent<WorldInteractable>().commandOrKey);
+            Assert.IsNull(figure.GetComponentInChildren<WorldBillboard>().NameplateText, "the HUD draws the names");
             Assert.IsTrue(station.HasRemoteAvatarForTests(Neighbor), "their look came with them");
             CollectionAssert.DoesNotContain(Targets(coord), Neighbor);
 

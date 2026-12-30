@@ -484,7 +484,11 @@ The `terms` of `accept_fare`:
 - **The newest offer comes first.** The list has 16 at most, and the oldest are cut.
 - **Hide an offer that the player dismissed by its `id`.** It stays in the list while it stands.
 - **The three clients say the same words** for each verb:
-  `web/src/lib/fixtures/offer_buttons.json` has them, with the row that each is made from.
+  `web/src/lib/fixtures/offer_buttons.json` has them, with the row that each is made from. `parts` there has the
+  same words split up: `act`, `kind`, `subject`, `detail`, `figure` and `money` (`in` when the player is paid, `out`
+  when they pay, null without a price). A client that draws rows takes the parts, and one that draws one button takes
+  the `label`. A wage is in `detail` and is no figure, since it is no total.
+- **Tell the player the time that is left** of `ends` in real time, and nothing when it is null.
 - **Two marks can disagree.** `+survey/accept <id> go` is `"plain"` here, and it is on the server's list of the
   acts that ask again. Ask again when either says so.
 - **An offer can come back.** A person for hire and a quest are offered by who is beside the player: the

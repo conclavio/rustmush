@@ -29,8 +29,8 @@ namespace TacSim.UI
         private const float BelowScene = 208f;
         /// <summary>The right end of the banners is this far from the edge of the screen, beside the map.</summary>
         private const float BesideClock = 244f;
-        /// <summary>How high the chat reaches when the player has not made it higher.</summary>
-        internal const float ChatHeight = 282f;
+        /// <summary>How high the log is when the player has not made it higher.</summary>
+        internal const float ChatHeight = TacSimFrameLayout.LogCollapsed;
 
         /// <summary>The windows of the right area.</summary>
         private static readonly string[] WindowNames =
@@ -63,9 +63,10 @@ namespace TacSim.UI
         /// <summary>What steps back when a window would cover a piece of it.</summary>
         internal static readonly string[] PartNames =
         {
-            "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", KeyPrompt, "ArrivalWelcomeCard", "StatusStrip",
+            "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", KeyPrompt, "StatusStrip",
             "ActiveRpSceneBanner", "RoomQuestActionBanner", Wayfinder, "PinnedObjectiveTracker", Map, "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
+            "PlaceHeader", "DeckMap", "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",
         };
 
         /// <summary>
@@ -76,6 +77,7 @@ namespace TacSim.UI
         {
             "StatusStrip", "ActiveRpSceneBanner", "RoomQuestActionBanner", "ArenaArmorSchematic", "ArenaTargetInspectCard",
             "ArenaCombatFeedPanel", "ArenaCompassTape", "DockStatusLine", "DockDampButton", "DockAssistButton", "DockAbortButton", "DockBrakeButton",
+            "UpdateChip",
         };
 
         private static readonly string[] CardNames =
@@ -93,6 +95,9 @@ namespace TacSim.UI
             "ArenaBannerLine", "ReplayTopBanner",
         };
 
+        /// <summary>The parts on the canvas of the panel bar, which no window covers.</summary>
+        private static readonly string[] BarNames = { TacSimPanelBar.BarName, TacSimEscMenu.MenuName, TacSimUpdateChip.NoteName };
+
         /// <summary>The height of the contacts with a few of their rows.</summary>
         private const float FewestContacts = 200f;
         /// <summary>Their height without a row: the header, and the places to drive to.</summary>
@@ -102,12 +107,21 @@ namespace TacSim.UI
         private readonly TacSimFloatingCallouts _callouts;
         private readonly TacSimTacticalMinimap _map;
         private readonly GameObject _shield;
+        /// <summary>The windows that are open now, with the strip of the answer.</summary>
+        private readonly List<Rect> _open = new List<Rect>();
+        private readonly List<Rect> _covered = new List<Rect>();
+        /// <summary>Where the card of the options stands while it is open.</summary>
+        private Rect? _cardPlace;
         private readonly Dictionary<string, RectTransform> _named = new Dictionary<string, RectTransform>();
         private readonly Dictionary<RectTransform, Rect> _made = new Dictionary<RectTransform, Rect>();
         private bool _writes;
 
         /// <summary>Whether the game answered while the window is open that is open now.</summary>
         public bool Answered { get; set; }
+
+        /// <summary>How far down from the upper edge the lowest banner in the middle reaches, or the line with the figures of the ship.</summary>
+        internal float MiddleFoot { get; private set; } = UnderFigures;
+        private const float UnderFigures = 114f;
 
         /// <summary>Whether the contacts of a fight have no row to show.</summary>
         public bool NoContacts { get; set; }
@@ -126,7 +140,7 @@ namespace TacSim.UI
             whole.offsetMin = whole.offsetMax = Vector2.zero;
             _shield.GetComponent<Image>().color = Color.clear;
             _shield.SetActive(false);
-            var wanted = new HashSet<string>(WindowNames.Concat(CardOf.Values).Concat(PartNames).Concat(BehindCards).Concat(CardNames).Concat(MiddleNames).Append(AnswerStrip));
+            var wanted = new HashSet<string>(WindowNames.Concat(CardOf.Values).Concat(PartNames).Concat(BehindCards).Concat(CardNames).Concat(MiddleNames).Concat(BarNames).Append(AnswerStrip));
             foreach (var one in hud.GetComponentsInChildren<RectTransform>(true))
                 if (wanted.Contains(one.name) && !_named.ContainsKey(one.name)) _named.Add(one.name, one);
             foreach (string name in WindowNames) Named(name)?.SetAsLastSibling();
@@ -139,7 +153,7 @@ namespace TacSim.UI
         private bool Shown(string name) => Named(name) is { } one && one.gameObject.activeInHierarchy;
 
         /// <summary>
-        /// Whether the player writes in the chat. A press on SEND takes the focus from the line, and the button must stay there
+        /// Whether the player writes in the log. A press on Enter beside the line takes the focus from the line, and the button must stay there
         /// until the mouse is let go.
         /// </summary>
         public bool Writes(bool focused, bool pressed) => _writes = focused || _writes && pressed;
@@ -154,7 +168,8 @@ namespace TacSim.UI
         internal void Arrange(Vector2 screen, bool writes, RectTransform minds = null, params RectTransform[] others)
         {
             if (screen.x < 1f || screen.y < 1f) return;
-            var open = new List<Rect>();
+            var open = _open;
+            open.Clear();
             foreach (var window in Windows.Append(minds))
             {
                 if (window == null || !window.gameObject.activeInHierarchy) continue;
@@ -168,22 +183,43 @@ namespace TacSim.UI
             }
             bool isOpen = open.Count > 0;
             if (_shield.activeSelf != isOpen) _shield.SetActive(isOpen);
-            // The banners have a row each, under the figures of the ship: the offer of a quest, the way that is shown, and the scene.
-            float top = Shown("RoomQuestActionBanner") ? -154f : -114f;
+            // The banners have a row each, under the figures of the ship or the frame of the target: the offer of a quest, the way that
+            // is shown, and the scene.
+            MiddleFoot = UnderFigures;
+            float top = -UnderFigures;
+            if (Named(TacSimTargetFrame.ObjectName) is { } target && Shown(target.name))
+            {
+                MiddleFoot = -target.offsetMin.y;
+                top = target.offsetMin.y - 10f;
+            }
+            if (Named("RoomQuestActionBanner") is { } quest)
+            {
+                quest.offsetMin = new Vector2(quest.offsetMin.x, top - 36f);
+                quest.offsetMax = new Vector2(quest.offsetMax.x, top);
+                if (Shown(quest.name))
+                {
+                    MiddleFoot = 36f - top;
+                    top -= 40f;
+                }
+            }
             if (Named(Wayfinder) is { } way && Shown(Wayfinder))
             {
                 var (from, to) = Between(Made(way).width, BesideFrames, screen.x - BesideClock, screen.x);
                 way.offsetMin = new Vector2(from - screen.x * 0.5f, top - 34f);
                 way.offsetMax = new Vector2(to - screen.x * 0.5f, top);
+                MiddleFoot = 34f - top;
                 top -= 38f;
             }
             if (Named("ActiveRpSceneBanner") is { } scene)
             {
                 scene.offsetMin = new Vector2(scene.offsetMin.x, top - 34f);
                 scene.offsetMax = new Vector2(scene.offsetMax.x, top);
+                if (Shown("ActiveRpSceneBanner")) MiddleFoot = 34f - top;
             }
 
-            FitMiddle(screen, Shown("ActiveRpSceneBanner") ? 54f - top : 0f);
+            // The pill of a letter stands there too, for as long as it is shown. It takes its place from the lowest banner, so it is no part of that.
+            float belowPill = Shown(TacSimMailNotice.Name) ? 20f - Named(TacSimMailNotice.Name).offsetMin.y : 0f;
+            FitMiddle(screen, MiddleFoot + 20f, belowPill);
             _callouts?.StepBack(isOpen);
             FitTarget(screen);
 
@@ -241,11 +277,12 @@ namespace TacSim.UI
             contacts.offsetMin = new Vector2(contacts.offsetMin.x, bottom);
         }
 
-        /// <summary>How high the chat may reach, so that the log of the fight has its place above it.</summary>
+        /// <summary>How far up the low log may reach, so that the log of the fight has its place above it.</summary>
         public float ChatTop(float screenHeight)
         {
-            if (screenHeight < 1f || !Shown("ArenaCombatFeedPanel")) return ChatHeight;
-            return Mathf.Min(ChatHeight, screenHeight + Made(Named("ArenaCombatFeedPanel")).yMin - 4f);
+            const float top = TacSimFrameLayout.BottomMargin + ChatHeight;
+            if (screenHeight < 1f || !Shown("ArenaCombatFeedPanel")) return top;
+            return Mathf.Min(top, screenHeight + Made(Named("ArenaCombatFeedPanel")).yMin - 4f);
         }
 
         /// <summary>Takes a part off the screen, or puts it back, without a change to whether it is on.</summary>
@@ -303,7 +340,26 @@ namespace TacSim.UI
         internal void FitCard(RectTransform card)
         {
             var screen = _hud.rect.size;
-            if (card != null && screen.x >= 1f && screen.y >= 1f) Stand(card, screen, BelowTopStrip, Edge);
+            _cardPlace = null;
+            if (card == null || screen.x < 1f || screen.y < 1f) return;
+            var place = Stand(card, screen, BelowTopStrip, Edge);
+            if (card.gameObject.activeInHierarchy) _cardPlace = place;
+        }
+
+        /// <summary>
+        /// The place of every part and every window that is on the screen now, from the middle of the screen. No panel is quite opaque, so
+        /// the names over people keep out of all of them.
+        /// </summary>
+        internal IReadOnlyList<Rect> Covered(Vector2 screen)
+        {
+            _covered.Clear();
+            void Add(Rect place) => _covered.Add(new Rect(place.x - screen.x * 0.5f, place.y - screen.y * 0.5f, place.width, place.height));
+            foreach (var window in _open) Add(window);
+            if (_cardPlace is { } card) Add(card);
+            foreach (string name in PartNames.Concat(BarNames))
+                if (Shown(name) && !(Named(name).GetComponent<CanvasGroup>() is { } group && group != null && group.alpha <= 0f)) Add(Place(Named(name), screen));
+            if (_callouts != null && _callouts.Milestone is { } milestone) Add(Place(milestone, screen));
+            return _covered;
         }
 
         /// <summary>
@@ -329,12 +385,13 @@ namespace TacSim.UI
         }
 
         /// <param name="belowBanners">How far down the lowest banner reaches, and half a line more.</param>
-        private void FitMiddle(Vector2 screen, float belowBanners)
+        /// <param name="belowPill">The same for the pill of a letter, or 0 without one.</param>
+        private void FitMiddle(Vector2 screen, float belowBanners, float belowPill)
         {
             string card = RightCards.FirstOrDefault(Shown);
             if (card == null)
             {
-                _callouts?.KeepTo(0f, float.MaxValue, screen.y * 0.5f - Mathf.Max(BelowScene, belowBanners));
+                _callouts?.KeepTo(0f, float.MaxValue, screen.y * 0.5f - Mathf.Max(BelowScene, Mathf.Max(belowBanners, belowPill)));
                 return;
             }
             float right = Place(Named(card), screen).xMin - 10f;
@@ -348,7 +405,7 @@ namespace TacSim.UI
                 one.offsetMax = new Vector2(to - screen.x * 0.5f, made.yMax);
             }
             var (first, last) = Between(TacSimFloatingCallouts.Width, left, right, screen.x);
-            _callouts?.KeepTo((first + last - screen.x) * 0.5f, last - first, screen.y * 0.5f - BelowMiddle);
+            _callouts?.KeepTo((first + last - screen.x) * 0.5f, last - first, screen.y * 0.5f - Mathf.Max(BelowMiddle, belowPill));
         }
 
         /// <summary>Where a part of the HUD stands on the screen, from its anchors and those of what it is in.</summary>

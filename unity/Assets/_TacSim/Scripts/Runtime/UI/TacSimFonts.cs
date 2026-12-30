@@ -22,7 +22,9 @@ namespace TacSim.UI
         /// <summary>A figure that changes in its place, so that it does not jump.</summary>
         Number,
         /// <summary>One large figure.</summary>
-        Readout
+        Readout,
+        /// <summary>The name of a room on a map.</summary>
+        Place
     }
 
     /// <summary>
@@ -50,7 +52,7 @@ namespace TacSim.UI
         internal static readonly string[] Files =
         {
             "IBMPlexSans-Regular", "IBMPlexSans-SemiBold", "IBMPlexSans-Italic", "IBMPlexSansCondensed-SemiBold", "IBMPlexSansCondensed-SemiBold",
-            "IBMPlexMono-Regular", "IBMPlexMono-Medium", "IBMPlexMono-SemiBold"
+            "IBMPlexMono-Regular", "IBMPlexMono-Medium", "IBMPlexMono-SemiBold", "IBMPlexSansCondensed-Medium"
         };
 
         private static readonly Font[] Faces = new Font[Files.Length];

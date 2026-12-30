@@ -74,12 +74,13 @@ namespace TacSim.Tests
             stage.Pass(ScreenStage.SettleMs);
             picture.Go.Single()(stage);
             stage.Pass(ScreenStage.SettleMs);
-            Text Toast() => stage.Hud.GetComponentsInChildren<Text>(true).Single(text => text.text.Contains(picture.Words));
-            float whole = Toast().color.a;
+            var pill = stage.Hud.MailNotice;
+            // It comes up at its start, and stands in its place in the first picture.
+            for (int frame = 0; frame < picture.Settle + ScreenRun.LayoutFrames; frame++) stage.Hud.StepNotices(TacSim.Time.unscaledDeltaTime);
+            float place = pill.Root.offsetMax.y;
             // After each size come the frames of the layout and two more.
-            int frames = picture.Settle + ScreenRun.Sizes.Length * (ScreenRun.LayoutFrames + 2);
-            for (int frame = 0; frame < frames; frame++) stage.Hud.FloatingCallouts.StepAnimation(TacSim.Time.unscaledDeltaTime);
-            Assert.AreEqual(whole, Toast().color.a);
+            for (int frame = 0; frame < ScreenRun.Sizes.Length * (ScreenRun.LayoutFrames + 2); frame++) stage.Hud.StepNotices(TacSim.Time.unscaledDeltaTime);
+            Assert.AreEqual(place, pill.Root.offsetMax.y, 0.01f);
             stage.CheckPlace(picture);
         }
 

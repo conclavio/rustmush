@@ -119,13 +119,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheTimeIsMuted_AndIsTheServersWhenItSaysOne()
+        public void TheTimeIsTheServersWhenItSaysOne()
         {
             var at = new System.DateTimeOffset(2026, 12, 29, 8, 44, 0, System.TimeSpan.Zero);
-            string mark = TacSimLogLine.OfServer("tacsim", "a", "a", at.ToUnixTimeMilliseconds()).TimeMark;
-            Assert.AreEqual($"<color={TacSimLogLine.MutedHex}>{at.ToLocalTime():HH:mm}</color>  ", mark);
-            StringAssert.IsMatch("^<color=[^>]+>\\d\\d:\\d\\d</color>  $", TacSimLogLine.Sent("look").TimeMark);
-            Assert.AreEqual(string.Empty, TacSimLogLine.Narrative("say", "Kira", "a", "a", -1).TimeMark, "an old line without a time gets no wrong one");
+            Assert.AreEqual($"{at.ToLocalTime():HH:mm}", TacSimLogLine.OfServer("tacsim", "a", "a", at.ToUnixTimeMilliseconds()).Dated().Clock);
+            StringAssert.IsMatch("^\\d\\d:\\d\\d$", TacSimLogLine.Sent("look").Dated().Clock);
+            Assert.AreEqual(string.Empty, TacSimLogLine.Narrative("say", "Kira", "a", "a", -1).Dated().Clock, "an old line without a time gets no wrong one");
         }
 
         /// <summary>Another person's words and an offered command have tags of their own, and are not what the line is.</summary>
@@ -151,19 +150,18 @@ namespace TacSim.Tests
 
         private void OpenLog()
         {
-            typeof(LayoutRebuilder).GetField("Measures")?.SetValue(null, true);
             _root = new GameObject("Chat", typeof(RectTransform), typeof(Image));
-            _root.GetComponent<RectTransform>().sizeDelta = new Vector2(400f, 170f);
-            _column = TacSimReadingPane.AddColumn(_root, 0f, rowsHaveOwnHeight: false);
+            _root.GetComponent<RectTransform>().sizeDelta = new Vector2(420f, 180f);
+            var pane = TacSimLogRows.AddPane(_root);
+            _column = pane.content;
             var below = new GameObject("Below", typeof(RectTransform), typeof(Button)).GetComponent<Button>();
             below.transform.SetParent(_root.transform, false);
-            _log = new TacSimCommsLog(_root.GetComponent<ScrollRect>(), _column, Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"), below);
+            _log = new TacSimCommsLog(pane, Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"), below);
         }
 
         [TearDown]
         public void TearDown()
         {
-            typeof(LayoutRebuilder).GetField("Measures")?.SetValue(null, false);
             if (_root != null) Object.DestroyImmediate(_root);
         }
 
@@ -216,17 +214,16 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ASideMovesNoTextThatIsRead_AndDrawsOnlyItsOwnBlock()
+        public void ASideMovesNoTextThatIsRead_AndDrawsOnlyItsOwnRow()
         {
             OpenLog();
             for (int i = 0; i < 200; i++) _log.Append(TacSimLogLine.OnTheWay($"line {i} {new string('a', 60)}"));
             Fight("Hit on the torso.");
-            var texts = _log.Blocks.Select(block => block.text).ToList();
-            Assert.Greater(texts.Count, 2);
+            var rows = _log.Rows.Rows.ToList();
             _log.TakeSides(new[] { ("Hit on the torso.", LogSide.Incoming) });
             Assert.AreEqual(0f, _log.Place, "who is at the end stays there");
-            var now = _log.Blocks.Select(block => block.text).ToList();
-            for (int i = 0; i < texts.Count - 1; i++) Assert.AreSame(texts[i], now[i]);
+            CollectionAssert.AreEqual(rows.Take(200), _log.Rows.Rows.Take(200));
+            Assert.AreNotSame(rows.Last(), _log.Rows.Rows.Last());
 
             Fight("Hit on the leg.");
             _log.Page(-1);
@@ -364,11 +361,12 @@ namespace TacSim.Tests
             var words = chat.GetComponentsInChildren<Text>(true).Select(text => text.text).ToList();
             CollectionAssert.DoesNotContain(words, "WHO");
             CollectionAssert.DoesNotContain(words, "TALK:");
-            foreach (string word in new[] { "SAY", "POSE", "PAGE", "CTRL+K" }) CollectionAssert.Contains(words, word);
+            foreach (string word in new[] { "Command", "Say", "Pose", "Page", "Palette", "Ctrl K", "Enter" }) CollectionAssert.Contains(words, word);
             _coord.Hud.CommandPalette.SetOpen(true);
             Assert.IsTrue(_coord.Hud.CommandPalette.HasEntryWithTitleForTests("Online Pilots"));
             _coord.Hud.PrefillAddressToNpc("Nadia Okafor-Sato");
             Assert.AreEqual("say Nadia Okafor-Sato, ", _coord.Hud.CurrentChatInputTextForTests);
+            Assert.AreEqual((LogInputMode.Say, "Nadia Okafor-Sato, "), (_coord.Hud.InputMode, _coord.Hud.ChatInputForTests.text));
         }
     }
 }

@@ -80,7 +80,7 @@ namespace TacSim.Tests
                 root.AddComponent<TacSimHudController>().BuildHud();
                 var choices = Choices(new Reached(root));
                 Assert.Greater(choices.Count, 200, "the choices were not found");
-                foreach (string place in new[] { "TacSimMissionOverlays.cs _mobFlkLBg", "TacSimSceneAndIntelModal.cs slot.Background", "TacSimStudioScrollList.cs row.Back", "TacSimHudController.cs _chatTabImages[i]" })
+                foreach (string place in new[] { "TacSimMissionOverlays.cs _mobFlkLBg", "TacSimSceneAndIntelModal.cs slot.Background", "TacSimStudioScrollList.cs row.Back" })
                     Assert.IsTrue(choices.Any(one => one.Place == place), place);
 
                 var same = new List<string>();
@@ -249,14 +249,15 @@ namespace TacSim.Tests
 
             hud.SelectChatLogTab(ChatLogTab.Local);
             hud.AppendLogLine(TacSimLogLine.OfServer("arena-notice", "Incoming hit.", "Incoming hit."));
-            Assert.AreEqual("Btn_COMBAT", Dotted());
+            Assert.AreEqual("LogTab_Combat", Dotted());
             Assert.AreEqual((Color32)TacSimPalette.Cyan, (Color32)dots[(int)ChatLogTab.Combat].color);
-            var tab = dots[(int)ChatLogTab.Combat].transform.parent.GetComponent<Button>();
-            Assert.AreEqual(TacSimSkin.Button, Now(tab), "cyan as a whole is the open tab");
+            var tab = dots[(int)ChatLogTab.Combat].transform.parent;
+            bool IsOpen() => tab.Find("OpenLine").GetComponent<Image>().enabled;
+            Assert.IsFalse(IsOpen());
 
             hud.SelectChatLogTab(ChatLogTab.Combat);
             Assert.AreEqual(string.Empty, Dotted());
-            Assert.AreEqual(TacSimSkin.Selected, Now(tab));
+            Assert.IsTrue(IsOpen(), "not by the color of its word alone");
         }
 
         // ---- the code ----

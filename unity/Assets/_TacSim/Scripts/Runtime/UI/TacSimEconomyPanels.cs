@@ -980,6 +980,7 @@ namespace TacSim.UI
         {
             if (_acceptAllQuotesBtnLbl != null)
                 _acceptAllQuotesBtnLbl.text = $"{(armed ? "CONFIRM ACCEPT" : "ACCEPT ALL")} ({_openQuoteAcceptCmds.Count})";
+            TacSimKitLook.Dress(_acceptAllQuotesBtn, armed, false, () => _twice.TimeLeft);
         }
 
         /// <summary>What the profit advisor shows of the voyages: the one that it is on, and the ports that a loop can start with.</summary>
@@ -3218,13 +3219,15 @@ namespace TacSim.UI
             // What the second press confirms beside the command. A change of it asks again.
             string Names() => names != null ? names() : label;
             Text lblRef = null;
+            Button btn = null;
             bool onCard = (_jobCardsRoot != null && parent.IsChildOf(_jobCardsRoot)) ||
                           (_industryOrderCardsRoot != null && parent.IsChildOf(_industryOrderCardsRoot));
             void Show(bool armed)
             {
                 if (lblRef != null) lblRef.text = armed ? confirmLabel : label;
+                TacSimKitLook.Dress(btn, armed, false, () => _twice.TimeLeft);
             }
-            var btn = CreateButton(parent, label, bg, () =>
+            btn = CreateButton(parent, label, bg, () =>
             {
                 string cmd = sends();
                 if (WaitsForRun()) return;

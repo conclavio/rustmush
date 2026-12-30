@@ -252,12 +252,27 @@ namespace UnityEngine
             public int selectionAnchorPosition { get; set; }
             public int selectionFocusPosition { get; set; }
             public bool isFocused => _isFocused;
+            /// <summary>Esc ended the last typing. The engine then puts the text back that stood there before.</summary>
+            public bool wasCanceled { get; private set; }
             public UnityEvent<string> onValueChanged { get; } = new UnityEvent<string>();
             public UnityEvent<string> onEndEdit { get; } = new UnityEvent<string>();
             public UnityEvent<string> onSubmit { get; } = new UnityEvent<string>();
             public void SetTextWithoutNotify(string input) => SetText(input, sendCallback: false);
-            public void ActivateInputField() => _isFocused = true;
-            public void DeactivateInputField() => _isFocused = false;
+            public void ActivateInputField()
+            {
+                _selects |= !_isFocused;
+                _isFocused = true;
+            }
+            public void DeactivateInputField() => _isFocused = _selects = false;
+            private bool _selects;
+            /// <summary>The engine gives the keys to the field at the end of the frame, and selects all that stands in it.</summary>
+            protected virtual void LateUpdate()
+            {
+                if (!_selects) return;
+                _selects = false;
+                selectionAnchorPosition = _text.Length;
+                caretPosition = selectionFocusPosition = 0;
+            }
             public void MoveTextEnd(bool shift)
             {
                 int len = _text.Length;
@@ -265,7 +280,7 @@ namespace UnityEngine
                 selectionFocusPosition = len;
                 if (!shift) selectionAnchorPosition = len;
             }
-            public override void Select() => _isFocused = true;
+            public override void Select() => ActivateInputField();
 
             private void SetText(string value, bool sendCallback)
             {
@@ -427,28 +442,14 @@ namespace UnityEngine
 
         public static class LayoutRebuilder
         {
-            /// <summary>
-            /// Whether a column gets the height of its texts, as in the engine: 60 letters to a row, 15 pixels high. The tests
-            /// of the chat go by it, and the others count on a column without a height.
-            /// </summary>
-            public static bool Measures;
-
-            public static void ForceRebuildLayoutImmediate(RectTransform layoutRoot)
-            {
-                if (!Measures || layoutRoot.GetComponent<VerticalLayoutGroup>() == null) return;
-                float height = 0f;
-                foreach (var text in layoutRoot.GetComponentsInChildren<Text>())
-                    foreach (string row in System.Text.RegularExpressions.Regex.Replace(text.text, "<[^<>]*>", string.Empty).Split('\n'))
-                        height += 15f * Math.Max(1, (row.Length + 59) / 60);
-                layoutRoot.sizeDelta = new Vector2(layoutRoot.sizeDelta.x, height);
-            }
+            public static void ForceRebuildLayoutImmediate(RectTransform layoutRoot) { }
         }
 
-        public class Outline : EventSystems.UIBehaviour
+        public class Shadow : EventSystems.UIBehaviour
         {
             public Color effectColor { get; set; }
             public Vector2 effectDistance { get; set; }
         }
-        public class Shadow : Outline { }
+        public class Outline : Shadow { }
     }
 }

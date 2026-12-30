@@ -29,7 +29,7 @@ namespace TacSim.UI
     /// Always rebuilds runtime listeners on Play Mode entry (IsInitialized is non-serialized) so
     /// saved scene hierarchies never suffer from stripped runtime UnityEvent closures.
     /// </summary>
-    public sealed class TacSimHudController : MonoBehaviour
+    public sealed partial class TacSimHudController : MonoBehaviour
     {
         private const string PrefLastUrl = "TacSim.LastServerUrl";
         private const string PrefLastAccount = "TacSim.LastAccount";
@@ -361,17 +361,8 @@ namespace TacSim.UI
             }
         }
 
-        private const string PrefShowCommsTimestamps = "TacSim.ShowCommsTimestamps";
-
-        public bool ShowCommsTimestamps { get; private set; }
         /// <summary>The run that sells all of the hold, or buys fuel and stores at the Exchange.</summary>
         public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
-        public bool IsCommsSearchOpen => _commsSearchRow != null && _commsSearchRow.activeSelf;
-        public string CommsSearchQuery => _commsSearchQuery ?? string.Empty;
-        public int VisibleFilteredLineCount => CommsLog?.Matches ?? 0;
-        public int NarrativeBacklogLoadedCount => _seenBacklogSeqs.Count;
-        public ulong? OldestNarrativeBacklogSeq => _oldestNarrativeBacklogSeq;
-        public bool HasMoreNarrativeBacklog => _hasMoreNarrativeBacklog;
 
         private Font _uiFont;
         private Canvas _canvas;
@@ -389,27 +380,16 @@ namespace TacSim.UI
         private InputField _passwordInput;
         private InputField _charNameInput;
         private Text _loginStatusText;
-        private GameObject _loginUpdateBanner;
-        private Text _loginUpdateText;
-        private Button _loginUpdateNowBtn;
-        private Button _topUpdateBtn;
-        private Text _topUpdateBtnLabel;
-        private GameObject _hudUpdateProgressBanner;
-        private Text _hudUpdateProgressText;
         private PlayerAvatarPreset _selectedAvatar = PlayerAvatarPreset.StellarTrooperFemale;
         private readonly List<Image> _avatarButtons = new List<Image>();
 
         public string CurrentServerUrlText => _urlInput != null ? _urlInput.text.Trim() : "https://dev1.conclav.io";
-        public bool IsUpdateBannerVisibleForTests => (_loginUpdateBanner != null && _loginUpdateBanner.activeSelf) || (_topUpdateBtn != null && _topUpdateBtn.gameObject.activeSelf);
+        public bool IsUpdateBannerVisibleForTests => (_loginUpdateBanner != null && _loginUpdateBanner.activeSelf) || (_updateChip != null && _updateChip.IsOn);
         public string UpdateBannerTextForTests => _loginUpdateText != null ? _loginUpdateText.text : string.Empty;
 
         // Top bar & HUD density chrome
         private GameObject _hudRoot;
-        private GameObject _topStripPanel;
-        private GameObject _cinematicRestoreChip;
         private bool _isCinematicHudActive;
-        private Text _locationText;
-        private Text _shipAndClockText;
         private Button _roomQuestBannerBtn;
         private Text _roomQuestBannerLabel;
         private Image _roomQuestBannerBg;
@@ -417,30 +397,6 @@ namespace TacSim.UI
         private string _roomQuestBannerKey = string.Empty;
         private bool _roomQuestBannerIsRecoverRig;
 
-        // Composing typing indicator debounce
-        private bool _composingActive;
-        private float _composingIdleAt;
-
-        // [E] Interaction prompt
-        private GameObject _interactBanner;
-        private Text _interactTitleText;
-        private Text _interactSubText;
-
-        // Contextual Quick Actions strip (WoW/EQ 1-8 Unified Action Hotbar) & Bridge Helm Flight Deck bar
-        private GameObject _quickActionsStripPanel;
-        private Image _quickActionsContextBadgeBg;
-        private Text _quickActionsContextBadgeText;
-        private GameObject _contextFocusStripPanel;
-        private Text _contextFocusStripText;
-        private string _lastAnnouncedActionBarContext;
-        private string _lastStanceTransitionNotice = string.Empty;
-        private int _lastTriggeredActionSlotIndex = -1;
-        private string _lastTriggeredActionSlotContext = string.Empty;
-        private float _stancePulseUntilTime = -1f;
-        private Transform _quickActionsContainer;
-        private readonly List<Action> _quickSlotActions = new List<Action>();
-        private readonly List<string> _quickSlotLabels = new List<string>();
-        private readonly List<Button> _quickSlotButtons = new List<Button>();
         private GameObject _helmFlightBar;
         private Text _helmStatusLabel;
         private Text _holoModeBtnLabel;
@@ -517,80 +473,7 @@ namespace TacSim.UI
         public bool HasHelmTransitFlipMarker => _helmTransitFlipMarkerImg != null;
         public bool IsHelmPreflightLowFuelWarning { get; private set; }
 
-        // Cold-arrival orientation welcome banner (Ceres Freeport Arrivals only, 0 active & 0 completed quests)
-        private GameObject _arrivalWelcomeCard;
-        private Button _arrivalWelcomeStartBtn;
-        private bool _arrivalWelcomeDismissed;
-        private string _arrivalWelcomeNpcId = string.Empty;
-        private string _arrivalWelcomeQuestKey = string.Empty;
-        public bool IsArrivalWelcomeVisibleForTests => _arrivalWelcomeCard != null && _arrivalWelcomeCard.activeSelf;
-        public void TriggerArrivalWelcomeStartForTests() => HandleArrivalWelcomeStartClicked();
-        public void DismissArrivalWelcomeForTests()
-        {
-            _arrivalWelcomeDismissed = true;
-            if (_arrivalWelcomeCard != null) _arrivalWelcomeCard.SetActive(false);
-        }
-
-        // Tabbed Comms / Combat Log, Search Filter, Timestamps, Narrative Scrollback & Command History
-        private RectTransform _commsPanelRect;
-        private RectTransform _commsViewportRect;
-        private bool _commsExpanded;
-        private Text _commsExpandLabel;
-        private Image _commsTimeBtnImg;
-        private Image _commsFindBtnImg;
-        private Button _commsHistoryBtn;
-        private GameObject _commsSearchRow;
-        private InputField _commsSearchInput;
-        private Text _commsSearchCountText;
-        private string _commsSearchQuery = string.Empty;
-        private readonly HashSet<ulong> _seenBacklogSeqs = new HashSet<ulong>();
-        private ulong? _oldestNarrativeBacklogSeq;
-        private bool _hasMoreNarrativeBacklog = true;
-        private readonly List<Image> _chatTabImages = new List<Image>();
-        /// <summary>The dot on a tab with something unread. The open tab is cyan as a whole, so this may not be.</summary>
-        private readonly List<Image> _chatTabDots = new List<Image>();
-        private readonly bool[] _chatTabUnread = new bool[5];
-        private readonly List<string> _commandHistory = new List<string>();
-        private int _commandHistoryCursor = -1;
-        private int _pendingChatCaretToEndFrames;
-        private const int MaxCommandHistory = 40;
-
-        // The bar with what is offered to the player (`panel.offers`). It has room for two; a list that is longer says how many
-        // more there are, and they come up when these are taken or dismissed.
-        private const int MaxChatOfferChips = 2;
-        private Text _chatOfferTag;
-        private Text _modalOfferTag;
-        private GameObject _chatOfferRow;
-        private RectTransform _modalViewportRect;
-        private GameObject _modalOfferRow;
-        private readonly List<Button> _modalOfferButtons = new List<Button>();
-        private readonly List<int> _modalOfferSlotIndices = new List<int>();
-        public bool IsModalOfferRowVisible => _modalOfferRow != null && _modalOfferRow.activeSelf;
-        public int VisibleModalOfferCount { get; private set; }
-        private readonly List<Button> _chatOfferButtons = new List<Button>();
-        private Button _chatOfferDismissBtn;
-        private PanelOffers _offers;
-        private List<TacSimOfferButton> _activeChatOffers = new List<TacSimOfferButton>();
-        private readonly TacSimSecondPress _offerPress = new TacSimSecondPress();
-
-        public bool IsChatOfferBarVisible => _chatOfferRow != null && _chatOfferRow.activeSelf;
-        /// <summary>The buttons on the bar, as they read now.</summary>
-        internal IReadOnlyList<string> ChatOfferTextsForTests =>
-            _chatOfferButtons.Where(button => button.gameObject.activeSelf).Select(button => button.GetComponentInChildren<Text>().text).ToList();
-        internal IReadOnlyList<TacSimOfferButton> ChatOffersForTests => _activeChatOffers;
-        public bool ClickChatOfferForTests(int index)
-        {
-            if (index < 0 || index >= _chatOfferButtons.Count || _chatOfferButtons[index] == null || !_chatOfferButtons[index].gameObject.activeSelf)
-                return false;
-            _chatOfferButtons[index].onClick.Invoke();
-            return true;
-        }
-        public void DismissChatOffersForTests()
-        {
-            _chatOfferDismissBtn.onClick.Invoke();
-        }
-
-        public string CurrentChatInputTextForTests => _chatInput != null ? _chatInput.text : string.Empty;
+        public string CurrentChatInputTextForTests => LineInTheField;
 
         // Slice 1C: Visual Commodity Exchange, Dual Hold Bars & Sailing Plan Terminal
         private GameObject _tradePanel;
@@ -645,8 +528,6 @@ namespace TacSim.UI
         private bool _exchangeOnlyInHold;
         private bool _exchangeOnlyProfitable;
         private bool _exchangeSpreadsFromHereOnly;
-        private int _chatFocusArmedFrame = -10;
-        private string _chatFocusArmedPrefix;
 
         private sealed class PooledSpreadCard
         {
@@ -1345,24 +1226,15 @@ namespace TacSim.UI
             if (_tradePanel != null) _tradePanel.SetActive(false);
             if (_modalPanel != null) _modalPanel.SetActive(false);
             if (_dockingPanel != null) _dockingPanel.SetActive(false);
-            if (_interactBanner != null) _interactBanner.SetActive(false);
+            ResetPeople();
             if (_helmFlightBar != null) _helmFlightBar.SetActive(false);
             if (_bridgeHoloCtrlStrip != null) _bridgeHoloCtrlStrip.SetActive(false);
 
-            _offers?.Clear();
-            _seenBacklogSeqs.Clear();
-            _oldestNarrativeBacklogSeq = null;
-            _hasMoreNarrativeBacklog = true;
-            _commsSearchQuery = string.Empty;
-            if (_commsSearchInput != null) _commsSearchInput.SetTextWithoutNotify(string.Empty);
-            if (_commsSearchRow != null) _commsSearchRow.SetActive(false);
-            UpdateCommsViewportInsets();
-            _commandHistoryCursor = _commandHistory.Count;
-            for (int i = 0; i < _chatTabUnread.Length; i++) _chatTabUnread[i] = false;
-            ActiveChatTab = ChatLogTab.All;
-            RefreshChatTabHighlights();
-            CommsLog?.Clear();
-            if (_chatInput != null) _chatInput.text = string.Empty;
+            ResetOffers();
+            ResetPlace();
+            ResetQuickBar();
+            ResetNotices();
+            ResetLog();
             if (_npcSayInput != null) _npcSayInput.text = string.Empty;
             if (_passwordInput != null) _passwordInput.text = string.Empty;
 
@@ -1416,11 +1288,6 @@ namespace TacSim.UI
             _qtyPresetImages.Clear();
             _destPortImages.Clear();
             _tradeTabBtnImages.Clear();
-            _chatTabImages.Clear();
-            _chatTabDots.Clear();
-            _quickSlotActions.Clear();
-            _quickSlotLabels.Clear();
-            _quickSlotButtons.Clear();
             _listingCardPool.Clear();
             _listingRowQuantities.Clear();
             _vendorHoldRowPool.Clear();
@@ -1436,26 +1303,6 @@ namespace TacSim.UI
             _foldedShopRows.Clear();
             _loadMoreAction = null;
             _lastListingsSignature = null;
-            _lastQuickActionKey = null;
-            _lastQuickActionSeated = null;
-            _lastQuickActionUnderWay = null;
-            _lastQuickActionHullWrecked = null;
-            _lastQuickActionDockingActive = null;
-            _lastQuickActionRefitBlocked = null;
-            _lastQuickActionNeedsRigRecovery = null;
-            _lastQuickActionOreHoldReady = null;
-            _lastQuickActionOriginRestockBlocked = null;
-            _lastQuickActionDockedBeforeSurface = null;
-            _lastQuickActionStepAshoreReason = DockedStepAshoreReason.None;
-            _lastQuickActionSecondaryTurnInKey = null;
-            _lastQuickActionBerthLowSupplies = null;
-            _lastQuickActionBerthLowFuel = null;
-            _lastQuickActionBerthReady = null;
-            _lastQuickActionInteriorSellCr = -1;
-            _lastQuickActionInteriorFuelAdd = -1;
-            _lastQuickActionInteriorStoresAdd = -1;
-            BerthBoardingSummarySnapshot = string.Empty;
-            IsBerthLowSuppliesWarning = false;
             if (Application.isPlaying && MushWsClient.LatestInstance != null && _boundWs == null)
                 BindWsClient(MushWsClient.LatestInstance);
 
@@ -1558,11 +1405,7 @@ namespace TacSim.UI
                 AppendLogLine(TacSimLogLine.Note("Bug report", MushProtocol.EscapeUnityRichText(msg)));
             };
 
-            var restoreBtn = CreateButton(canvasGo.transform, "[F9] RESTORE HUD", new Color(0.08f, 0.16f, 0.24f, 0.78f), () => DisplayOptions?.ToggleCinematicHudMode());
-            restoreBtn.name = "CinematicRestoreChip";
-            SetRect(restoreBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-156f, -38f), new Vector2(-14f, -10f));
-            _cinematicRestoreChip = restoreBtn.gameObject;
-            _cinematicRestoreChip.SetActive(false);
+            BuildRestoreChip(canvasGo.transform);
 
             var answer = CreatePanel(_hudRoot.transform, TacSimWindowRoom.AnswerStrip, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 6f), new Vector2(-116f, TacSimWindowRoom.AnswerTop), new Color(0.03f, 0.06f, 0.10f, 0.98f));
             _answerText = CreateText(answer.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
@@ -1600,16 +1443,15 @@ namespace TacSim.UI
         {
             _isCinematicHudActive = preset == TacSimHudDensityPreset.Cinematic;
             bool showChrome = !_isCinematicHudActive;
-            if (_topStripPanel != null) _topStripPanel.SetActive(showChrome);
             PanelBar?.SetHidden(_isCinematicHudActive);
             if (_commsPanelRect != null) _commsPanelRect.gameObject.SetActive(showChrome);
-            if (_quickActionsStripPanel != null && _isCinematicHudActive)
-                _quickActionsStripPanel.SetActive(false);
             UnitFrames?.SetHiddenByHudPreset(_isCinematicHudActive);
             Minimap?.SetHiddenByHudPreset(_isCinematicHudActive);
             if (RigProgress != null) RigProgress.IsHidden = _isCinematicHudActive;
-            if (_cinematicRestoreChip != null)
-                _cinematicRestoreChip.SetActive(_isCinematicHudActive && !IsLoginOverlayVisible);
+            HidePlace(_isCinematicHudActive);
+            HidePeople(_isCinematicHudActive);
+            HideQuickBar(_isCinematicHudActive);
+            HideNotices(_isCinematicHudActive);
             RefreshQuestTopBadgeAndRoomBanner();
         }
 
@@ -1633,6 +1475,26 @@ namespace TacSim.UI
             return es;
         }
 
+        // The parts of the HUD, each in a file of its own. A part that needs no such step has no body for it.
+        partial void BuildBehind(Transform hud);
+        partial void BuildColumnMap(Transform hud);
+        partial void BuildTargetFrame(Transform hud);
+        partial void FollowPlace();
+        partial void FollowOffers();
+        partial void FollowPeople();
+        partial void FollowQuickBar();
+        partial void FollowNotices();
+        partial void HidePlace(bool h);
+        partial void HidePeople(bool h);
+        partial void HideQuickBar(bool h);
+        partial void HideNotices(bool h);
+        partial void ResetLog();
+        partial void ResetOffers();
+        partial void ResetPlace();
+        partial void ResetPeople();
+        partial void ResetQuickBar();
+        partial void ResetNotices();
+
         private void BuildActiveGameplayHud(Transform root)
         {
             _hudRoot = CreatePanel(root, "GameplayHud", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
@@ -1645,35 +1507,14 @@ namespace TacSim.UI
             FloatingCallouts = gameObject.GetComponent<TacSimFloatingCallouts>() ?? gameObject.AddComponent<TacSimFloatingCallouts>();
             FloatingCallouts.BuildLayer(_hudRoot.transform, _uiFont);
 
-            // 1. Top Telemetry Strip
-            // The name of the place and the clock at the left. The panel bar at the right says how much room there is.
-            var topBar = CreatePanel(_hudRoot.transform, "TopStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -TacSimFrameLayout.TopMargin - TacSimFrameLayout.BarHeight), new Vector2(-940f, -TacSimFrameLayout.TopMargin), new Color(0.04f, 0.07f, 0.11f, 0.86f));
-            _topStripPanel = topBar;
-            _locationText = CreateText(topBar.transform, "CERES FREEPORT — PORT WATCH ARRIVALS [PUBLIC DECK]", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.82f, 0.94f, 1f));
-            _locationText.resizeTextForBestFit = true;
-            _locationText.resizeTextMinSize = 11;
-            _locationText.resizeTextMaxSize = 18;
-            SetRect(_locationText.rectTransform, new Vector2(0f, 0.42f), new Vector2(1f, 1f), new Vector2(14f, 0f), new Vector2(-10f, -2f));
-            _shipAndClockText = CreateText(topBar.transform, "IC 08:00 UTC | HULL: UNCHARTERED", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.90f, 1f));
-            _shipAndClockText.resizeTextForBestFit = true;
-            _shipAndClockText.resizeTextMinSize = 8;
-            _shipAndClockText.resizeTextMaxSize = 11;
-            SetRect(_shipAndClockText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.44f), new Vector2(14f, 2f), new Vector2(-10f, 0f));
+            BuildBehind(_hudRoot.transform);
 
-            _topUpdateBtn = CreateButton(topBar.transform, "UPDATE!", new Color(0.14f, 0.56f, 0.36f), () => OnClientUpdateInstallRequested?.Invoke());
-            _topUpdateBtn.name = "TopUpdateAvailableButton";
-            SetRect(_topUpdateBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-78f, 5f), new Vector2(-6f, -5f));
-            ConfigureTopStripButtonLabel(_topUpdateBtn);
-            _topUpdateBtnLabel = _topUpdateBtn.GetComponentInChildren<Text>();
-            _topUpdateBtn.gameObject.SetActive(false);
+            var strip = BuildPlace();
+            BuildColumnMap(_hudRoot.transform);
 
-            // Between the frame of the target and the line with the figures of the ship.
-            _hudUpdateProgressBanner = CreatePanel(_hudRoot.transform, "HudUpdateProgressBanner", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(572f, -106f), new Vector2(972f, -74f), new Color(0.06f, 0.24f, 0.18f, 0.96f));
-            _hudUpdateProgressText = CreateText(_hudUpdateProgressBanner.transform, string.Empty, 13, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.75f, 1f, 0.86f));
-            SetRect(_hudUpdateProgressText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
-            _hudUpdateProgressBanner.SetActive(false);
+            BuildNotices();
 
-            PanelBar = new TacSimPanelBar(_hudRoot.transform, _uiFont, this, topBar.GetComponent<RectTransform>());
+            PanelBar = new TacSimPanelBar(_hudRoot.transform, _uiFont, this, strip);
 
             // 1b. Center-Top Contextual Room Quest Action Banner (click to open NPC Quest Dialog directly)
             // Docked strictly between TargetUnitFrame (`x = 16..562`) and TacticalMinimap (`x = -232..-16`), under the line with the ship's figures.
@@ -1693,199 +1534,14 @@ namespace TacSim.UI
             _roomQuestBannerBg = _roomQuestBannerBtn.GetComponent<Image>();
             _roomQuestBannerBtn.gameObject.SetActive(false);
 
-            // 2. Center-Bottom [E] Contextual Interaction Banner (strictly clear of CommsDrawer `x=14..436` and Right Quest Tracker `x=-232..-16`)
-            _interactBanner = CreatePanel(_hudRoot.transform, "InteractBanner", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 100f), new Vector2(-244f, 168f), new Color(0.05f, 0.12f, 0.18f, 0.94f));
-            _interactTitleText = CreateText(_interactBanner.transform, "[E] Inspect", 18, FontStyle.Bold, TextAnchor.UpperCenter, new Color(0.35f, 0.95f, 0.72f));
-            SetRect(_interactTitleText.rectTransform, new Vector2(0f, 0.45f), new Vector2(1f, 1f), new Vector2(12f, -6f), new Vector2(-12f, 0f));
-            _interactSubText = CreateText(_interactBanner.transform, "", 14, FontStyle.Normal, TextAnchor.LowerCenter, new Color(0.78f, 0.88f, 0.95f));
-            SetRect(_interactSubText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(12f, 6f), new Vector2(-12f, 0f));
-            _interactBanner.SetActive(false);
+            BuildTargetFrame(_hudRoot.transform);
+            BuildPrompt();
 
-            // 2b. Cold-Arrival Welcome Banner (Ceres Arrivals, fresh pilot with 0 active/completed quests)
-            // Anchored strictly right of CommsDrawer (`x = 452`) and left of PinnedObjectiveTracker (`x = -244`) so never hidden beneath chat!
-            _arrivalWelcomeCard = CreatePanel(_hudRoot.transform, "ArrivalWelcomeCard", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 100f), new Vector2(-244f, 164f), new Color(0.04f, 0.11f, 0.17f, 0.95f));
-            var awText = CreateText(_arrivalWelcomeCard.transform, $"<b>WELCOME TO CERES FREEPORT</b>\nStart the optional {TacSimQuestJournal.TourSteps}-step Guided Tour with Maren Halvorsen, or explore freely.", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.95f, 1f));
-            awText.supportRichText = true;
-            awText.resizeTextForBestFit = true;
-            awText.resizeTextMinSize = 10;
-            awText.resizeTextMaxSize = 12;
-            SetRect(awText.rectTransform, new Vector2(0f, 0f), new Vector2(0.62f, 1f), new Vector2(12f, 4f), new Vector2(-6f, -4f));
-            _arrivalWelcomeStartBtn = CreateButton(_arrivalWelcomeCard.transform, "START TOUR", new Color(0.14f, 0.54f, 0.34f), HandleArrivalWelcomeStartClicked);
-            SetRect(_arrivalWelcomeStartBtn.GetComponent<RectTransform>(), new Vector2(0.63f, 0.16f), new Vector2(0.83f, 0.84f), Vector2.zero, Vector2.zero);
-            ConfigureTopStripButtonLabel(_arrivalWelcomeStartBtn);
-            var awDismissBtn = CreateButton(_arrivalWelcomeCard.transform, "DISMISS", new Color(0.20f, 0.26f, 0.34f), DismissArrivalWelcomeForTests);
-            SetRect(awDismissBtn.GetComponent<RectTransform>(), new Vector2(0.84f, 0.16f), new Vector2(0.98f, 0.84f), Vector2.zero, Vector2.zero);
-            ConfigureTopStripButtonLabel(awDismissBtn);
-            _arrivalWelcomeCard.SetActive(false);
-
-            // 3. Bottom-Right Diegetic Unified Context Action Strip + Seated Bridge Flight Strip
-            // Anchored strictly to the right of CommsDrawer (`x = 452 .. -16`) so narrow aspect ratios (e.g. 1100x756) never overlap!
-            _quickActionsStripPanel = CreatePanel(_hudRoot.transform, "QuickActionStrip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 16f), new Vector2(-16f, 64f), new Color(0.04f, 0.07f, 0.11f, 0.90f));
-            var badgeGo = CreatePanel(_quickActionsStripPanel.transform, "ContextStanceBadge", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(8f, 8f), new Vector2(116f, -8f), new Color(0.10f, 0.42f, 0.58f, 0.96f));
-            _quickActionsContextBadgeBg = badgeGo.GetComponent<Image>();
-            TacSimUiTheme.ApplySlotChrome(_quickActionsContextBadgeBg, _quickActionsContextBadgeBg.color);
-            _quickActionsContextBadgeText = CreateText(badgeGo.transform, "Station Walk", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.92f, 0.98f, 1f));
-            SetRect(_quickActionsContextBadgeText.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 0f), new Vector2(-4f, 0f));
-
-            var slotsRow = CreatePanel(_quickActionsStripPanel.transform, "QuickActionSlots", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(124f, 0f), Vector2.zero, Color.clear);
-            var hlg = slotsRow.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 7f;
-            hlg.padding = new RectOffset(0, 10, 7, 7);
-            hlg.childAlignment = TextAnchor.MiddleCenter;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = true;
-            _quickActionsContainer = slotsRow.transform;
-
-            // Wave 194: Unified 5-Stance Focus / Target Telemetry & Stance-Swap Readout Strip
-            _contextFocusStripPanel = CreatePanel(_hudRoot.transform, "ContextFocusStrip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 68f), new Vector2(-16f, 92f), new Color(0.05f, 0.11f, 0.17f, 0.88f));
-            _contextFocusStripText = CreateText(_contextFocusStripPanel.transform, "Station Walk | Ready", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.92f, 1f));
-            SetRect(_contextFocusStripText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
+            BuildQuickBar();
 
             BuildHelmFlightDeckBar(_hudRoot.transform);
 
-            // 4. Bottom-Left Tabbed Comms & Combat Log Drawer (WoW/EQ tabs + history recall + search filter + timestamps + quick-prefix pills + expand toggle + Up/Down history)
-            if (Application.isPlaying)
-                ShowCommsTimestamps = PlayerPrefs.GetInt(PrefShowCommsTimestamps, 0) != 0;
-
-            var commsPanel = CreatePanel(_hudRoot.transform, "CommsDrawer", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(14f, 16f), new Vector2(436f, 282f), new Color(0.03f, 0.05f, 0.08f, 0.96f));
-            _commsPanelRect = commsPanel.GetComponent<RectTransform>();
-            _commsExpanded = false;
-
-            var chatTabStrip = CreatePanel(commsPanel.transform, "CommsTabStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -26f), new Vector2(-118f, -4f), Color.clear);
-            var ctHlg = chatTabStrip.AddComponent<HorizontalLayoutGroup>();
-            ctHlg.spacing = 3f;
-            ctHlg.childControlWidth = true;
-            ctHlg.childControlHeight = true;
-            ctHlg.childForceExpandWidth = true;
-            string[] chatTabLabels = { "ALL", "LOCAL", "COMMS", "COMBAT", "SYS" };
-            for (int i = 0; i < chatTabLabels.Length; i++)
-            {
-                var capturedTab = (ChatLogTab)i;
-                var tb = CreateButton(chatTabStrip.transform, chatTabLabels[i], new Color(0.10f, 0.18f, 0.26f), () => SelectChatLogTab(capturedTab));
-                var tTxt = tb.GetComponentInChildren<Text>();
-                if (tTxt != null) tTxt.fontSize = 9;
-                _chatTabImages.Add(tb.GetComponent<Image>());
-                var dot = TacSimBarParts.Box(tb.transform, "UnreadDot").gameObject.AddComponent<Image>();
-                dot.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Dot);
-                dot.color = TacSimPalette.Cyan;
-                dot.raycastTarget = false;
-                SetRect(dot.rectTransform, Vector2.one, Vector2.one, new Vector2(-9f, -9f), new Vector2(-3f, -3f));
-                _chatTabDots.Add(dot);
-            }
-
-            _commsHistoryBtn = CreateButton(commsPanel.transform, "<<", new Color(0.12f, 0.24f, 0.34f), RequestEarlierNarrativeBacklog);
-            SetRect(_commsHistoryBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-114f, -26f), new Vector2(-88f, -4f));
-            var histLbl = _commsHistoryBtn.GetComponentInChildren<Text>();
-            if (histLbl != null) histLbl.fontSize = 10;
-
-            var findBtn = CreateButton(commsPanel.transform, "?", new Color(0.12f, 0.24f, 0.34f), ToggleCommsSearch);
-            SetRect(findBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-86f, -26f), new Vector2(-62f, -4f));
-            _commsFindBtnImg = findBtn.GetComponent<Image>();
-            var findLbl = findBtn.GetComponentInChildren<Text>();
-            if (findLbl != null) findLbl.fontSize = 10;
-
-            var timeBtn = CreateButton(commsPanel.transform, "T", new Color(0.12f, 0.24f, 0.34f), () => SetShowCommsTimestamps(!ShowCommsTimestamps));
-            SetRect(timeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-60f, -26f), new Vector2(-36f, -4f));
-            _commsTimeBtnImg = timeBtn.GetComponent<Image>();
-            var timeLbl = timeBtn.GetComponentInChildren<Text>();
-            if (timeLbl != null) timeLbl.fontSize = 10;
-
-            var expBtn = CreateButton(commsPanel.transform, "^", new Color(0.14f, 0.24f, 0.34f), ToggleCommsExpanded);
-            SetRect(expBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-34f, -26f), new Vector2(-8f, -4f));
-            _commsExpandLabel = expBtn.GetComponentInChildren<Text>();
-            if (_commsExpandLabel != null) _commsExpandLabel.fontSize = 11;
-
-            _commsSearchRow = CreatePanel(commsPanel.transform, "CommsSearchRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -52f), new Vector2(-8f, -28f), new Color(0.05f, 0.10f, 0.16f, 0.96f));
-            _commsSearchInput = CreateInputField(_commsSearchRow.transform, "Filter log (plain text)...", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(2f, 1f), new Vector2(-78f, -1f));
-            _commsSearchInput.onValueChanged.AddListener(SetCommsSearchQuery);
-            _commsSearchCountText = CreateText(_commsSearchRow.transform, "", 10, FontStyle.Bold, TextAnchor.MiddleRight, new Color(0.62f, 0.86f, 0.98f));
-            SetRect(_commsSearchCountText.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-76f, 0f), new Vector2(-24f, 0f));
-            var clearSearchBtn = CreateButton(_commsSearchRow.transform, "X", new Color(0.32f, 0.14f, 0.16f), () => { SetCommsSearchQuery(string.Empty); ToggleCommsSearch(); });
-            SetRect(clearSearchBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-22f, 1f), new Vector2(-2f, -1f));
-            _commsSearchRow.SetActive(false);
-
-            RefreshChatTabHighlights();
-            RefreshCommsToolbarVisuals();
-
-            var commsViewport = CreatePanel(commsPanel.transform, "CommsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 64f), new Vector2(-12f, -32f), Color.clear);
-            _commsViewportRect = commsViewport.GetComponent<RectTransform>();
-            var commsColumn = TacSimReadingPane.AddColumn(commsViewport, 0f, rowsHaveOwnHeight: false);
-            commsColumn.offsetMin = Vector2.zero;
-            commsColumn.offsetMax = new Vector2(-10f, 0f);
-            var commsScroll = commsViewport.GetComponent<ScrollRect>();
-            var commsTrack = CreatePanel(commsViewport.transform, "CommsScrollbar", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-7f, 0f), Vector2.zero, new Color(0.08f, 0.14f, 0.20f, 0.92f));
-            TacSimScroll.AddBar(commsScroll, commsTrack, CreatePanel(commsTrack.transform, "Handle", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.28f, 0.72f, 0.92f, 0.95f)));
-            commsScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
-            var newBelowBtn = CreateButton(commsViewport.transform, "new lines below", new Color(0.14f, 0.38f, 0.48f), null);
-            SetRect(newBelowBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-124f, 0f), new Vector2(-10f, 18f));
-            newBelowBtn.GetComponentInChildren<Text>().fontSize = 10;
-            CommsLog = new TacSimCommsLog(commsScroll, commsColumn, _uiFont, newBelowBtn);
-
-            // Chat Offer Bar (auto-hidden when no actionable offer is present)
-            _chatOfferRow = CreatePanel(commsPanel.transform, "ChatOfferActionBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 62f), new Vector2(-10f, 86f), new Color(0.04f, 0.16f, 0.15f, 0.95f));
-            var offerHlg = _chatOfferRow.AddComponent<HorizontalLayoutGroup>();
-            offerHlg.spacing = 4f;
-            offerHlg.padding = new RectOffset(5, 4, 2, 2);
-            offerHlg.childControlWidth = true;
-            offerHlg.childControlHeight = true;
-            offerHlg.childForceExpandWidth = false;
-            var offerTag = _chatOfferTag = CreateText(_chatOfferRow.transform, "OFFER:", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.42f, 0.98f, 0.72f));
-            var offerTagLe = offerTag.gameObject.AddComponent<LayoutElement>();
-            offerTagLe.preferredWidth = 42f;
-            offerTagLe.flexibleWidth = 0f;
-            _chatOfferButtons.Clear();
-            for (int c = 0; c < MaxChatOfferChips; c++)
-            {
-                int slotIdx = c;
-                var offerBtn = CreateButton(_chatOfferRow.transform, "Accept", new Color(0.11f, 0.44f, 0.30f, 0.98f), () => PressOffer(slotIdx));
-                var le = offerBtn.gameObject.AddComponent<LayoutElement>();
-                le.flexibleWidth = 1f;
-                le.minWidth = 72f;
-                var lbl = offerBtn.GetComponentInChildren<Text>();
-                if (lbl != null)
-                {
-                    lbl.fontSize = 10;
-                    TacSimFonts.Dress(lbl, FontStyle.Bold);
-                    lbl.resizeTextForBestFit = true;
-                    lbl.resizeTextMinSize = 8;
-                    lbl.resizeTextMaxSize = 11;
-                }
-                offerBtn.gameObject.SetActive(false);
-                _chatOfferButtons.Add(offerBtn);
-            }
-            _chatOfferDismissBtn = CreateButton(_chatOfferRow.transform, "X", new Color(0.24f, 0.14f, 0.16f, 0.94f), () => DismissOffers());
-            var dismissLe = _chatOfferDismissBtn.gameObject.AddComponent<LayoutElement>();
-            dismissLe.preferredWidth = 22f;
-            dismissLe.flexibleWidth = 0f;
-            var dismissLbl = _chatOfferDismissBtn.GetComponentInChildren<Text>();
-            if (dismissLbl != null)
-            {
-                dismissLbl.fontSize = 10;
-                TacSimFonts.Dress(dismissLbl, FontStyle.Bold);
-                dismissLbl.color = new Color(0.95f, 0.74f, 0.74f);
-            }
-            _chatOfferRow.SetActive(false);
-
-            // Quick-Comms Prefix Bar (`SAY` | `POSE` | `PAGE` | `CTRL+K`)
-            var prefixBar = CreatePanel(commsPanel.transform, "QuickCommsPrefixBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 41f), new Vector2(-10f, 60f), Color.clear);
-            var pfHlg = prefixBar.AddComponent<HorizontalLayoutGroup>();
-            pfHlg.spacing = 4f;
-            pfHlg.childControlWidth = true;
-            pfHlg.childControlHeight = true;
-            pfHlg.childForceExpandWidth = true;
-            AddCommsPrefixChip(prefixBar.transform, "SAY", () => PrefillChatInput("say "));
-            AddCommsPrefixChip(prefixBar.transform, "POSE", () => PrefillChatInput(":"));
-            AddCommsPrefixChip(prefixBar.transform, "PAGE", () => PrefillChatInput("page "));
-            AddCommsPrefixChip(prefixBar.transform, "CTRL+K", () => CommandPalette?.SetOpen(true));
-
-            _chatInput = CreateInputField(commsPanel.transform, "Enter command (+coop, look, say hi)...", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-78f, 38f));
-            TacSimFonts.WearCode(_chatInput);
-            _chatInput.onSubmit.AddListener(_ => SubmitChatInput());
-            _chatInput.onValueChanged.AddListener(HandleChatInputValueChanged);
-
-            var sendBtn = CreateButton(commsPanel.transform, "SEND", new Color(0.14f, 0.44f, 0.52f), SubmitChatInput);
-            SetRect(sendBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-72f, 8f), new Vector2(-10f, 38f));
+            BuildLog();
 
             // 5. 60 Hz 6-DOF Bow Docking Collar HUD
             BuildDockingHudOverlay(_hudRoot.transform);
@@ -3123,7 +2779,7 @@ namespace TacSim.UI
             EconomyPanels.FillInputLine = line =>
             {
                 _tradePanel.SetActive(false);
-                FillChatInput(line);
+                PrefillChatInput(line);
             };
             EconomyPanels.BuildSubPanels(_tradePanel.transform);
             EconomyPanels.OnIndustryQuestTurnInDispatched += () =>
@@ -3336,38 +2992,7 @@ namespace TacSim.UI
             _modalScrollRect.movementType = ScrollRect.MovementType.Clamped;
             _modalScrollRect.scrollSensitivity = 28f;
 
-            _modalOfferRow = CreatePanel(_modalPanel.transform, "ModalOfferActionBar", new Vector2(0f, 0.28f), new Vector2(1f, 0.355f), new Vector2(20f, 2f), new Vector2(-20f, -2f), new Color(0.04f, 0.16f, 0.15f, 0.96f));
-            var modalOfferHlg = _modalOfferRow.AddComponent<HorizontalLayoutGroup>();
-            modalOfferHlg.spacing = 6f;
-            modalOfferHlg.padding = new RectOffset(8, 8, 3, 3);
-            modalOfferHlg.childControlWidth = true;
-            modalOfferHlg.childControlHeight = true;
-            modalOfferHlg.childForceExpandWidth = false;
-            var modalOfferTag = _modalOfferTag = CreateText(_modalOfferRow.transform, "OFFER:", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.42f, 0.98f, 0.72f));
-            var modalTagLe = modalOfferTag.gameObject.AddComponent<LayoutElement>();
-            modalTagLe.minWidth = 48f;
-            modalTagLe.preferredWidth = 48f;
-            modalTagLe.flexibleWidth = 0f;
-            _modalOfferButtons.Clear();
-            _modalOfferSlotIndices.Clear();
-            for (int i = 0; i < MaxChatOfferChips; i++)
-            {
-                int modalIdx = i;
-                var mBtn = CreateButton(_modalOfferRow.transform, "Accept", new Color(0.11f, 0.44f, 0.30f, 0.98f), () => HandleModalOfferClicked(modalIdx));
-                var mLbl = mBtn.GetComponentInChildren<Text>();
-                if (mLbl != null)
-                {
-                    mLbl.fontSize = 12;
-                    mLbl.resizeTextForBestFit = true;
-                    mLbl.resizeTextMinSize = 9;
-                    mLbl.resizeTextMaxSize = 12;
-                }
-                var mLe = mBtn.gameObject.AddComponent<LayoutElement>();
-                mLe.flexibleWidth = 1f;
-                mBtn.gameObject.SetActive(false);
-                _modalOfferButtons.Add(mBtn);
-            }
-            _modalOfferRow.SetActive(false);
+            BuildModalOffers();
 
             _npcSayInput = CreateInputField(_modalPanel.transform, "Speak directly to NPC (Enter)...", new Vector2(0f, 0.18f), new Vector2(1f, 0.27f), new Vector2(20f, 0f), new Vector2(-20f, 0f));
             _npcSayPlaceholderText = _npcSayInput.placeholder as Text;
@@ -3503,44 +3128,6 @@ namespace TacSim.UI
             _loginUpdateBanner.SetActive(false);
         }
 
-        public void ShowClientUpdateAvailable(ClientUpdateCheckResult result)
-        {
-            if (result == null || !result.HasUpdateAvailable)
-                return;
-            string summary = result.FormatSummary();
-            if (_loginUpdateText != null)
-                _loginUpdateText.text = summary;
-            if (_loginUpdateBanner != null)
-                _loginUpdateBanner.SetActive(true);
-            if (_topUpdateBtn != null)
-            {
-                _topUpdateBtn.gameObject.SetActive(true);
-                if (_topUpdateBtnLabel != null) _topUpdateBtnLabel.text = "UPDATE!";
-                if (_locationText != null)
-                    foreach (var line in new[] { _locationText, _shipAndClockText })
-                        line.rectTransform.offsetMax = new Vector2(-86f, line.rectTransform.offsetMax.y);
-            }
-        }
-
-        public void SetClientUpdateProgress(float progress01, string statusMessage, bool inProgress)
-        {
-            string msg = statusMessage ?? string.Empty;
-            if (_loginUpdateText != null && !string.IsNullOrEmpty(msg))
-                _loginUpdateText.text = msg;
-            if (_loginUpdateNowBtn != null)
-                _loginUpdateNowBtn.interactable = !inProgress;
-            if (_topUpdateBtn != null)
-                _topUpdateBtn.interactable = !inProgress;
-            if (_topUpdateBtnLabel != null && inProgress)
-                _topUpdateBtnLabel.text = $"{Mathf.RoundToInt(Mathf.Clamp01(progress01) * 100f)}%";
-            if (_hudUpdateProgressBanner != null && _hudUpdateProgressText != null)
-            {
-                bool showInHud = (_loginPanel == null || !_loginPanel.activeSelf) && !string.IsNullOrEmpty(msg);
-                _hudUpdateProgressBanner.SetActive(showInHud);
-                _hudUpdateProgressText.text = msg;
-            }
-        }
-
         private void SubmitAuth(bool isRegister)
         {
             string url = _urlInput != null ? _urlInput.text.Trim() : "https://dev1.conclav.io";
@@ -3611,226 +3198,6 @@ namespace TacSim.UI
             lbl.resizeTextMaxSize = 13;
         }
 
-        public void PrefillChatInput(string prefixText)
-        {
-            if (_chatInput == null) return;
-            string value = prefixText ?? string.Empty;
-            if (value.Length == 1 && (value[0] == '+' || value[0] == '/' || value[0] == '@'))
-            {
-                _chatFocusArmedFrame = Time.frameCount;
-                _chatFocusArmedPrefix = value;
-            }
-            else
-            {
-                _chatFocusArmedPrefix = null;
-            }
-            _chatInput.SetTextWithoutNotify(value);
-            _chatInput.Select();
-            _chatInput.ActivateInputField();
-            MoveChatCaretToEnd();
-            // Unity's InputField defers ActivateInputFieldInternal() -> SelectAll() to LateUpdate on the next frame;
-            // re-apply MoveChatCaretToEnd() in LateUpdate for 2 frames so typing appends instead of overwriting "say ".
-            _pendingChatCaretToEndFrames = 2;
-            HandleInputComposingEdited(value, isNpcSayBox: false);
-        }
-
-        private static string PrimaryObjectName(string raw)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            int semi = raw.IndexOf(';');
-            return (semi >= 0 ? raw.Substring(0, semi) : raw).Trim();
-        }
-
-        /// <summary>
-        /// Wave 213: Builds or cleanly swaps a `say &lt;Npc&gt;, ...` chat line without losing already-typed speech.
-        /// It has the full name: only by that does the server tell that the person left while the player typed.
-        /// </summary>
-        public static string ApplyNpcAddressPrefill(string currentInput, string targetName)
-        {
-            string addr = PrimaryObjectName(targetName);
-            if (string.IsNullOrEmpty(addr)) return "say ";
-            string prefix = $"say {addr}, ";
-            string raw = currentInput ?? string.Empty;
-            string trimmed = raw.TrimStart();
-            if (string.IsNullOrWhiteSpace(trimmed))
-                return prefix;
-
-            if (trimmed.StartsWith("say ", StringComparison.OrdinalIgnoreCase))
-            {
-                string afterSay = trimmed.Substring(4).TrimStart();
-                if (string.IsNullOrEmpty(afterSay))
-                    return prefix;
-                int sep = afterSay.IndexOfAny(new[] { ',', ':' });
-                // A name can have a nickname in quotes; a separator inside quoted speech ends no name.
-                if (sep > 0 && sep <= 64 && afterSay[0] != '"' && afterSay.Substring(0, sep).Split('"').Length % 2 == 1)
-                {
-                    string remainder = afterSay.Substring(sep + 1).TrimStart();
-                    return string.IsNullOrEmpty(remainder) ? prefix : $"{prefix}{remainder}";
-                }
-                return $"{prefix}{afterSay}";
-            }
-
-            if (trimmed.StartsWith("+", StringComparison.Ordinal) ||
-                trimmed.StartsWith("@", StringComparison.Ordinal) ||
-                trimmed.StartsWith("/", StringComparison.Ordinal) ||
-                trimmed.StartsWith(":", StringComparison.Ordinal) ||
-                trimmed.StartsWith("page ", StringComparison.OrdinalIgnoreCase))
-                return prefix;
-
-            return $"{prefix}{trimmed}";
-        }
-
-        public void PrefillAddressToNpc(string npcName)
-        {
-            string current = _chatInput != null ? _chatInput.text : string.Empty;
-            string next = ApplyNpcAddressPrefill(current, npcName);
-            PrefillChatInput(next);
-        }
-
-        /// <summary>Draws a button for each offer that stands, and drops the first press of one that is over.</summary>
-        public void ShowOffers(PanelOffers offers)
-        {
-            _offers = offers;
-            _activeChatOffers = TacSimOffers.Of(offers);
-            if (!_activeChatOffers.Exists(offer => _offerPress.IsArmed(offer.Command, offer.Names))) _offerPress.Disarm();
-            RefreshChatOfferBarVisuals();
-        }
-
-        /// <summary>Takes the offers on the bar away, each until it has another id.</summary>
-        private void DismissOffers() => _offers?.Dismiss(_activeChatOffers.Take(MaxChatOfferChips).Select(offer => offer.Id).ToList());
-
-        /// <summary>Sends the server's line of the offer. One that costs money names it first and waits for a second press (Q-53-7).</summary>
-        private void PressOffer(int at)
-        {
-            if (at < 0 || at >= _activeChatOffers.Count) return;
-            var offer = _activeChatOffers[at];
-            // The bar has room for one short line on each button, so the log has the reason and the figures whole.
-            if (!offer.Gate.Interactable)
-            {
-                ShowTradeNote($"{offer.Label}: {offer.Gate.Reason}", asks: true);
-                return;
-            }
-            if (offer.Twice && !_offerPress.Press(offer.Command, offer.Names, _ => RefreshChatOfferBarVisuals()))
-            {
-                ShowTradeNote($"Press again to send: {offer.Names} ({offer.Command})", asks: true);
-                return;
-            }
-            OnCommandSubmitted?.Invoke(offer.Command);
-        }
-
-        /// <summary>Puts a command in the input line and sends nothing (Q-53-6). What was typed there goes to the history.</summary>
-        private void FillChatInput(string command)
-        {
-            if (_chatInput == null) return;
-            string typed = _chatInput.text.Trim();
-            if (!string.Equals(typed, command, StringComparison.Ordinal))
-                RecordCommandHistory(typed);
-            // The cinematic view hides the input line, but not the offers in an open talk window.
-            if (_isCinematicHudActive) DisplayOptions?.ToggleCinematicHudMode();
-            PrefillChatInput(command);
-        }
-
-        private void HandleModalOfferClicked(int modalSlotIdx)
-        {
-            if (modalSlotIdx < 0 || modalSlotIdx >= _modalOfferSlotIndices.Count) return;
-            PressOffer(_modalOfferSlotIndices[modalSlotIdx]);
-        }
-
-        public bool TriggerModalOfferButtonForTests(int modalSlotIdx = 0)
-        {
-            if (modalSlotIdx < 0 || modalSlotIdx >= _modalOfferSlotIndices.Count) return false;
-            HandleModalOfferClicked(modalSlotIdx);
-            return true;
-        }
-
-        /// <summary>Draws the buttons of a row. A closed gate shows its reason, and a first press what the second one does.</summary>
-        private void DrawOffers(IReadOnlyList<Button> buttons, IReadOnlyList<TacSimOfferButton> offers, Text tag, int more)
-        {
-            tag.text = more > 0 ? $"OFFER +{more}:" : "OFFER:";
-            for (int i = 0; i < buttons.Count; i++)
-            {
-                bool active = i < offers.Count;
-                buttons[i].gameObject.SetActive(active);
-                if (!active) continue;
-                var offer = offers[i];
-                bool open = offer.Gate.Interactable;
-                // A closed one takes a click too, and says its reason in the log.
-                var label = buttons[i].GetComponentInChildren<Text>();
-                label.color = open ? Color.white : new Color(0.62f, 0.66f, 0.70f);
-                label.supportRichText = false;
-                label.text = !open && offer.Gate.Reason != null ? $"{offer.Label}: {offer.Gate.Reason}"
-                    : _offerPress.IsArmed(offer.Command, offer.Names) ? $"CONFIRM: {offer.Names}" : offer.Label;
-            }
-        }
-
-        private void RefreshModalOfferRow()
-        {
-            VisibleModalOfferCount = 0;
-            _modalOfferSlotIndices.Clear();
-            if (_modalOfferRow == null) return;
-            bool modalOpenForNpc = _modalPanel != null && _modalPanel.activeSelf && !string.IsNullOrWhiteSpace(_activeNpcTargetName);
-            if (modalOpenForNpc)
-            {
-                for (int i = 0; i < _activeChatOffers.Count && _modalOfferSlotIndices.Count < _modalOfferButtons.Count; i++)
-                {
-                    string from = _activeChatOffers[i].From;
-                    if (from != null && NpcNamesMatch(PrimaryObjectName(from), PrimaryObjectName(_activeNpcTargetName))) _modalOfferSlotIndices.Add(i);
-                }
-            }
-            VisibleModalOfferCount = _modalOfferSlotIndices.Count;
-            bool show = VisibleModalOfferCount > 0;
-            _modalOfferRow.SetActive(show);
-            DrawOffers(_modalOfferButtons, _modalOfferSlotIndices.Select(at => _activeChatOffers[at]).ToList(), _modalOfferTag, 0);
-            if (_modalViewportRect != null)
-                _modalViewportRect.anchorMin = new Vector2(0f, show ? 0.365f : 0.28f);
-        }
-
-        private void RefreshChatOfferBarVisuals()
-        {
-            if (_chatOfferRow == null) return;
-            int visibleCount = Math.Min(MaxChatOfferChips, _activeChatOffers.Count);
-            bool show = visibleCount > 0;
-            _chatOfferRow.SetActive(show);
-            DrawOffers(_chatOfferButtons, _activeChatOffers.Take(MaxChatOfferChips).ToList(), _chatOfferTag, _activeChatOffers.Count - visibleCount);
-            RefreshCommsBottomBarLayout();
-            RefreshModalOfferRow();
-        }
-
-        private void RefreshCommsBottomBarLayout()
-        {
-            bool showOffer = _chatOfferRow != null && _chatOfferRow.activeSelf;
-            if (_commsViewportRect != null)
-            {
-                Vector2 offMin = _commsViewportRect.offsetMin;
-                float bottom = showOffer ? 90f : 64f;
-                float rose = bottom - offMin.y;
-                offMin.y = bottom;
-                _commsViewportRect.offsetMin = offMin;
-                CommsLog?.BottomRose(rose);
-            }
-        }
-
-        /// <summary>The chat is on the screen, and no field but its own has the keys.</summary>
-        internal bool CommsTakesPageKeys
-        {
-            get
-            {
-                // In the editor a component that is not there is an object which only == knows as null.
-                var group = _commsPanelRect.GetComponent<CanvasGroup>();
-                return _commsPanelRect.gameObject.activeInHierarchy && (group == null || group.alpha > 0f) &&
-                    (_chatInput.isFocused || !IsTextInputFocused);
-            }
-        }
-
-        private void MoveChatCaretToEnd()
-        {
-            if (_chatInput == null) return;
-            int len = _chatInput.text != null ? _chatInput.text.Length : 0;
-            _chatInput.caretPosition = len;
-            _chatInput.selectionAnchorPosition = len;
-            _chatInput.selectionFocusPosition = len;
-        }
-
         private void LateUpdate()
         {
             if (_hudRoot != null && Room != null)
@@ -3839,23 +3206,22 @@ namespace TacSim.UI
                 WindowStack.Follow();
                 Room.NoContacts = Overlays.ShownContactRows == 0;
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
+                FollowPlace();
+                FollowOffers();
+                FollowPeople();
+                FollowQuickBar();
+                FollowNotices();
                 Room.FitCard(DisplayOptions?.Card);
                 SyncSailingUndockLabel();
                 PanelBar.Refresh();
                 NoteWhoHasTheKeys();
-            }
-            if (_pendingChatCaretToEndFrames > 0)
-            {
-                _pendingChatCaretToEndFrames--;
-                if (_chatInput != null && _chatInput.isFocused)
-                    MoveChatCaretToEnd();
             }
         }
 
         /// <summary>
         /// Who had the keys when the last frame ended. Unity gives Enter and Esc to a field before `Update` runs here, and the field
         /// has let go of the keys by then. So the Esc that leaves the log would also close the window beside it, and the Enter that
-        /// ends a line in a window would also put the cursor into the log.
+        /// ends a line, in a window or in the log itself, would also put the cursor into the log.
         /// </summary>
         private bool _logHadKeys, _windowFieldHadKeys;
 
@@ -3885,75 +3251,6 @@ namespace TacSim.UI
 
         /// <summary>The options, the bug report and the studio stand over the log. All other windows stand beside it.</summary>
         private bool IsLogCovered => DisplayOptions != null && DisplayOptions.IsOpen || BugReportModal != null && BugReportModal.IsOpen || (ResolveActiveContentStudio()?.IsStudioOpen ?? false);
-
-        private void HandleChatInputValueChanged(string val)
-        {
-            if (!string.IsNullOrEmpty(_chatFocusArmedPrefix) && _chatFocusArmedPrefix.Length == 1)
-            {
-                if (Time.frameCount <= _chatFocusArmedFrame + 1 &&
-                    string.Equals(val, _chatFocusArmedPrefix + _chatFocusArmedPrefix, StringComparison.Ordinal))
-                {
-                    string single = _chatFocusArmedPrefix;
-                    _chatFocusArmedPrefix = null;
-                    _chatInput.SetTextWithoutNotify(single);
-                    MoveChatCaretToEnd();
-                    HandleInputComposingEdited(single, isNpcSayBox: false);
-                    return;
-                }
-                if (Time.frameCount > _chatFocusArmedFrame + 1 || !string.Equals(val, _chatFocusArmedPrefix, StringComparison.Ordinal))
-                    _chatFocusArmedPrefix = null;
-            }
-            HandleInputComposingEdited(val, isNpcSayBox: false);
-        }
-
-        /// <summary>
-        /// Activates the command/chat input box when the player presses `+`, `/`, `@`, or `Enter`
-        /// outside of an already-focused text box. Works while a window is open too, since the log stands beside it, but not under
-        /// one that covers the log.
-        /// </summary>
-        public bool TryHandleChatActivationInput(string typedInput, bool plusKeyDown, bool slashKeyDown, bool atKeyDown, bool enterKeyDown)
-        {
-            if (_chatInput == null || IsTextInputFocused)
-                return false;
-            if (_loginPanel != null && _loginPanel.activeSelf)
-                return false;
-            if (_hudRoot != null && !_hudRoot.activeSelf)
-                return false;
-            if (CommandPalette != null && CommandPalette.IsOpen)
-                return false;
-            // Nobody sees there what they type, and Enter would send it.
-            if (IsLogCovered)
-                return false;
-
-            bool hasPlus = plusKeyDown || (!string.IsNullOrEmpty(typedInput) && typedInput.IndexOf('+') >= 0);
-            if (hasPlus)
-            {
-                PrefillChatInput("+");
-                return true;
-            }
-
-            bool hasSlash = slashKeyDown || (!string.IsNullOrEmpty(typedInput) && typedInput.IndexOf('/') >= 0);
-            if (hasSlash)
-            {
-                PrefillChatInput("/");
-                return true;
-            }
-
-            bool hasAt = atKeyDown || (!string.IsNullOrEmpty(typedInput) && typedInput.IndexOf('@') >= 0);
-            if (hasAt)
-            {
-                PrefillChatInput("@");
-                return true;
-            }
-
-            if (enterKeyDown && !_windowFieldHadKeys)
-            {
-                PrefillChatInput(_chatInput.text);
-                return true;
-            }
-
-            return false;
-        }
 
         public bool IsRoomQuestBannerVisible => _roomQuestBannerBtn != null && _roomQuestBannerBtn.gameObject.activeSelf;
         public string RoomQuestBannerLabelForTests => _roomQuestBannerLabel != null ? _roomQuestBannerLabel.text : string.Empty;
@@ -4096,61 +3393,6 @@ namespace TacSim.UI
                 if (_roomQuestBannerBtn != null)
                     _roomQuestBannerBtn.gameObject.SetActive(false);
             }
-            RefreshArrivalWelcomeCard();
-        }
-
-        private void HandleArrivalWelcomeStartClicked()
-        {
-            _arrivalWelcomeDismissed = true;
-            if (_arrivalWelcomeCard != null) _arrivalWelcomeCard.SetActive(false);
-            if (QuestJournal == null) return;
-            if (!string.IsNullOrEmpty(_arrivalWelcomeNpcId))
-                QuestJournal.OpenNpcQuestDialog(_arrivalWelcomeNpcId);
-            else if (!string.IsNullOrEmpty(_arrivalWelcomeQuestKey))
-                QuestJournal.OpenQuestDialogByKey(_arrivalWelcomeQuestKey);
-            else
-                QuestJournal.ToggleOpen();
-        }
-
-        private void RefreshArrivalWelcomeCard()
-        {
-            if (_arrivalWelcomeCard == null) return;
-            if (_isCinematicHudActive || _arrivalWelcomeDismissed || QuestJournal == null)
-            {
-                _arrivalWelcomeCard.SetActive(false);
-                return;
-            }
-            bool inArrivals = string.Equals(_lastQuickActionKey, "room.c03_arrivals", StringComparison.OrdinalIgnoreCase);
-            if (!inArrivals || QuestJournal.ActiveQuestCount > 0 || QuestJournal.CompletedQuestCount > 0)
-            {
-                _arrivalWelcomeCard.SetActive(false);
-                return;
-            }
-
-            _arrivalWelcomeNpcId = string.Empty;
-            _arrivalWelcomeQuestKey = string.Empty;
-            if (QuestJournal.TryGetTopRoomQuestAction(out _, out _, out _, out string npcId, out string questKey, out bool isTurnIn) && !isTurnIn)
-            {
-                _arrivalWelcomeNpcId = npcId ?? string.Empty;
-                _arrivalWelcomeQuestKey = questKey ?? string.Empty;
-            }
-            else if (QuestJournal.LatestPanel?.Available != null)
-            {
-                for (int i = 0; i < QuestJournal.LatestPanel.Available.Count; i++)
-                {
-                    var av = QuestJournal.LatestPanel.Available[i];
-                    if (av == null) continue;
-                    if (!string.IsNullOrEmpty(av.AcceptCmd) || (!string.IsNullOrEmpty(av.Key) && av.Key.IndexOf("guide_01", StringComparison.OrdinalIgnoreCase) >= 0))
-                    {
-                        _arrivalWelcomeNpcId = av.GiverId ?? string.Empty;
-                        _arrivalWelcomeQuestKey = av.Key ?? string.Empty;
-                        break;
-                    }
-                }
-            }
-
-            bool hasOffer = !string.IsNullOrEmpty(_arrivalWelcomeNpcId) || !string.IsNullOrEmpty(_arrivalWelcomeQuestKey);
-            _arrivalWelcomeCard.SetActive(hasOffer);
         }
 
         /// <summary>
@@ -4577,33 +3819,6 @@ namespace TacSim.UI
             }
         }
 
-        private void HandleInputComposingEdited(string rawValue, bool isNpcSayBox)
-        {
-            if (isNpcSayBox && (!string.IsNullOrEmpty(_modalCommandPrefix) || _activeServerRequest != null))
-                return;
-
-            string trimmed = rawValue != null ? rawValue.TrimStart() : string.Empty;
-            bool shouldCompose = !string.IsNullOrEmpty(trimmed) &&
-                (isNpcSayBox || (trimmed[0] != '+' && trimmed[0] != '@' && trimmed[0] != '/'));
-
-            if (shouldCompose)
-            {
-                _composingIdleAt = Time.unscaledTime + 4.0f;
-                SetComposingState(true);
-            }
-            else if (_composingActive)
-            {
-                SetComposingState(false);
-            }
-        }
-
-        private void SetComposingState(bool active)
-        {
-            if (_composingActive == active) return;
-            _composingActive = active;
-            OnComposingChanged?.Invoke(active);
-        }
-
         public bool IsTradePanelOpen => _tradePanel != null && _tradePanel.activeSelf;
 
         public string GetModalInputValue() => _npcSayInput != null ? _npcSayInput.text.Trim() : string.Empty;
@@ -4643,281 +3858,6 @@ namespace TacSim.UI
             _npcSayInput.ActivateInputField();
         }
 
-        private void SubmitChatInput()
-        {
-            if (_chatInput == null || string.IsNullOrWhiteSpace(_chatInput.text)) return;
-            string line = _chatInput.text.Trim();
-            RecordCommandHistory(line);
-            _chatInput.text = string.Empty;
-            SetComposingState(false);
-            // A command and its answer stand in the tab System, and elsewhere the player would see neither.
-            if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != ChatLogTab.System && !TacSimTypedLine.IsSpeech(line, SocialModal?.ChannelWords))
-                ShowWholeLog();
-            // What the player typed is no press of a button.
-            TacSimSecondPress.LetGo(line);
-            SendsTypedLine = true;
-            try { OnCommandSubmitted?.Invoke(line); }
-            finally { SendsTypedLine = false; }
-        }
-
-        /// <summary>The command that goes out now is one that the player typed. The server answers it, also when it refuses it.</summary>
-        internal bool SendsTypedLine { get; private set; }
-
-        public List<string> GetRecentCommsLogLines(int maxCount = 25)
-        {
-            var result = new List<string>();
-            if (maxCount <= 0) return result;
-            foreach (var (_, line) in CommsLog.Lines.Skip(Math.Max(0, CommsLog.Lines.Count - maxCount)))
-            {
-                string raw = line ?? string.Empty;
-                // Strip Unity rich-text tags so server-queued log excerpts stay clean plain text
-                string plain = System.Text.RegularExpressions.Regex.Replace(raw, "<[^>]+>", string.Empty).Trim();
-                if (!string.IsNullOrEmpty(plain))
-                    result.Add(plain);
-            }
-            return result;
-        }
-
-        public void RecordCommandHistory(string line)
-        {
-            if (string.IsNullOrWhiteSpace(line)) return;
-            if (_commandHistory.Count == 0 || !string.Equals(_commandHistory[_commandHistory.Count - 1], line, StringComparison.Ordinal))
-                _commandHistory.Add(line);
-            while (_commandHistory.Count > MaxCommandHistory)
-                _commandHistory.RemoveAt(0);
-            _commandHistoryCursor = _commandHistory.Count;
-        }
-
-        public string RecallCommandHistory(int delta)
-        {
-            if (_commandHistory.Count == 0) return string.Empty;
-            _commandHistoryCursor = Mathf.Clamp(_commandHistoryCursor + delta, 0, _commandHistory.Count);
-            string recalled = _commandHistoryCursor < _commandHistory.Count ? _commandHistory[_commandHistoryCursor] : string.Empty;
-            if (_chatInput != null)
-                _chatInput.text = recalled;
-            return recalled;
-        }
-
-        public void SelectChatLogTab(ChatLogTab tab)
-        {
-            ActiveChatTab = tab;
-            // All shows what waits in the others too.
-            for (int i = 0; i < _chatTabUnread.Length; i++)
-                if (tab == ChatLogTab.All || i == (int)tab) _chatTabUnread[i] = false;
-            RefreshChatTabHighlights();
-            RebuildVisibleCommsLog();
-        }
-
-        /// <summary>The tab with all lines, and no search that hides one of them.</summary>
-        private void ShowWholeLog()
-        {
-            if (IsCommsSearchOpen) ToggleCommsSearch();
-            else if (CommsSearchQuery.Length > 0) SetCommsSearchQuery(string.Empty);
-            if (ActiveChatTab != ChatLogTab.All) SelectChatLogTab(ChatLogTab.All);
-        }
-
-        /// <summary>Whether something came into the tab since the player saw it last.</summary>
-        internal bool HasUnread(ChatLogTab tab) => _chatTabUnread[(int)tab];
-
-        public void ToggleCommsExpanded()
-        {
-            _commsExpanded = !_commsExpanded;
-            LayOutChat();
-            if (_commsExpandLabel != null)
-                _commsExpandLabel.text = _commsExpanded ? "v" : "^";
-        }
-
-        private void LayOutChat()
-        {
-            if (_commsPanelRect != null)
-                _commsPanelRect.offsetMax = new Vector2(436f, _commsExpanded ? 430f : Room.ChatTop(_hudRoot.GetComponent<RectTransform>().rect.height));
-        }
-
-        private void AddCommsPrefixChip(Transform parent, string label, Action onClick)
-        {
-            var btn = CreateButton(parent, label, new Color(0.09f, 0.17f, 0.25f, 0.94f), onClick);
-            var txt = btn.GetComponentInChildren<Text>();
-            if (txt != null) txt.fontSize = 10;
-        }
-
-        private void RefreshChatTabHighlights()
-        {
-            for (int i = 0; i < _chatTabImages.Count; i++)
-            {
-                if (_chatTabImages[i] == null) continue;
-                bool active = i == (int)ActiveChatTab;
-                _chatTabImages[i].color = active ? new Color(0.20f, 0.56f, 0.74f, 1f) : new Color(0.09f, 0.16f, 0.24f, 0.92f);
-                _chatTabDots[i].enabled = !active && i < _chatTabUnread.Length && _chatTabUnread[i];
-            }
-        }
-
-        public static string StripUnityRichTextTags(string richLine)
-        {
-            if (string.IsNullOrEmpty(richLine)) return string.Empty;
-            var sb = new StringBuilder(richLine.Length);
-            bool inTag = false;
-            for (int i = 0; i < richLine.Length; i++)
-            {
-                char c = richLine[i];
-                if (c == '<')
-                {
-                    inTag = true;
-                    continue;
-                }
-                if (inTag)
-                {
-                    if (c == '>') inTag = false;
-                    continue;
-                }
-                sb.Append(c);
-            }
-            return sb.ToString();
-        }
-
-        public void ToggleCommsSearch()
-        {
-            if (_commsSearchRow == null) return;
-            bool next = !_commsSearchRow.activeSelf;
-            _commsSearchRow.SetActive(next);
-            UpdateCommsViewportInsets();
-            RefreshCommsToolbarVisuals();
-            if (next && _commsSearchInput != null)
-            {
-                _commsSearchInput.Select();
-                _commsSearchInput.ActivateInputField();
-            }
-            else if (!next)
-            {
-                if (_commsSearchInput != null)
-                {
-                    _commsSearchInput.SetTextWithoutNotify(string.Empty);
-                    _commsSearchInput.DeactivateInputField();
-                }
-                if (!string.IsNullOrEmpty(_commsSearchQuery))
-                {
-                    _commsSearchQuery = string.Empty;
-                    RebuildVisibleCommsLog();
-                }
-            }
-        }
-
-        public void SetCommsSearchQuery(string query)
-        {
-            _commsSearchQuery = query != null ? query.Trim() : string.Empty;
-            RebuildVisibleCommsLog();
-        }
-
-        public void SetShowCommsTimestamps(bool show, bool persist = true)
-        {
-            ShowCommsTimestamps = show;
-            if (persist && Application.isPlaying)
-            {
-                PlayerPrefs.SetInt(PrefShowCommsTimestamps, show ? 1 : 0);
-                PlayerPrefs.Save();
-            }
-            RefreshCommsToolbarVisuals();
-        }
-
-        public void RequestEarlierNarrativeBacklog()
-        {
-            if (!_hasMoreNarrativeBacklog && _oldestNarrativeBacklogSeq.HasValue)
-                return;
-            OnNarrativeBacklogRequested?.Invoke(_oldestNarrativeBacklogSeq);
-        }
-
-        public void ApplyNarrativeBacklog(JsonNode data)
-        {
-            if (data == null || !data.IsObject) return;
-            var backlog = data["backlog"];
-            if (backlog == null || !backlog.IsObject) return;
-
-            _hasMoreNarrativeBacklog = backlog.Bool("more", false);
-            var linesArr = backlog["lines"].AsArray();
-            var prepended = new List<TacSimLogLine>();
-
-            if (linesArr != null)
-            {
-                // `narrative_backlog_reply` returns lines newest-first; iterate backwards for chronological order.
-                for (int i = linesArr.Count - 1; i >= 0; i--)
-                {
-                    var item = linesArr[i];
-                    if (!item.IsObject) continue;
-                    ulong seq = item.ULong("seq", 0);
-                    if (seq > 0)
-                    {
-                        if (!_oldestNarrativeBacklogSeq.HasValue || seq < _oldestNarrativeBacklogSeq.Value)
-                            _oldestNarrativeBacklogSeq = seq;
-                        if (!_seenBacklogSeqs.Add(seq))
-                            continue;
-                    }
-
-                    string kind = item.Str("kind", "emit");
-                    var actorNode = item["actor"];
-                    string speaker = actorNode != null && actorNode.IsObject ? actorNode.Str("name", string.Empty) : string.Empty;
-                    string rich = MushProtocol.RenderRichTextToUnityMarkup(item["text"]);
-                    if (string.IsNullOrEmpty(rich))
-                        rich = MushProtocol.EscapeUnityRichText(MushProtocol.FlattenRichText(item["text"]));
-                    if (string.IsNullOrEmpty(rich)) continue;
-
-                    prepended.Add(TacSimLogLine.Narrative(kind, speaker, MushProtocol.FlattenRichText(item["text"]), rich, item.Long("ts", -1)).Older());
-                }
-            }
-
-            if (prepended.Count > 0) CommsLog.Prepend(prepended, ShowCommsTimestamps);
-            RefreshCommsToolbarVisuals();
-            RefreshCommsSearchCount();
-        }
-
-        private void UpdateCommsViewportInsets()
-        {
-            if (_commsViewportRect == null) return;
-            float topInset = IsCommsSearchOpen ? -56f : -32f;
-            _commsViewportRect.offsetMax = new Vector2(-12f, topInset);
-        }
-
-        private void RefreshCommsToolbarVisuals()
-        {
-            if (_commsFindBtnImg != null)
-                _commsFindBtnImg.color = IsCommsSearchOpen ? new Color(0.20f, 0.56f, 0.74f, 1f) : new Color(0.12f, 0.24f, 0.34f, 0.94f);
-            if (_commsTimeBtnImg != null)
-                _commsTimeBtnImg.color = ShowCommsTimestamps ? new Color(0.20f, 0.56f, 0.74f, 1f) : new Color(0.12f, 0.24f, 0.34f, 0.94f);
-            if (_commsHistoryBtn != null)
-                _commsHistoryBtn.interactable = _hasMoreNarrativeBacklog || !_oldestNarrativeBacklogSeq.HasValue;
-        }
-
-        private void RebuildVisibleCommsLog()
-        {
-            CommsLog.Show(ActiveChatTab, CommsSearchQuery);
-            RefreshCommsSearchCount();
-        }
-
-        private void RefreshCommsSearchCount() =>
-            _commsSearchCountText.text = CommsSearchQuery.Length > 0 ? $"{CommsLog.Matches}/{CommsLog.LinesInTab}" : string.Empty;
-
-        public bool TriggerQuickActionSlot(int slotIndex)
-        {
-            if (slotIndex < 0 || slotIndex >= _quickSlotActions.Count || !_quickSlotButtons[slotIndex].interactable)
-                return false;
-            _quickSlotActions[slotIndex]?.Invoke();
-            return true;
-        }
-
-        public string GetQuickActionLabelForTests(int slotIndex)
-        {
-            if (_quickActionsContainer == null || slotIndex < 0 || slotIndex >= _quickActionsContainer.childCount)
-                return string.Empty;
-            var txt = _quickActionsContainer.GetChild(slotIndex).GetComponentInChildren<Text>();
-            return txt != null ? txt.text : string.Empty;
-        }
-
-        public Color GetQuickActionColorForTests(int slotIndex)
-        {
-            if (_quickActionsContainer == null || slotIndex < 0 || slotIndex >= _quickActionsContainer.childCount)
-                return Color.clear;
-            var img = _quickActionsContainer.GetChild(slotIndex).GetComponent<Image>();
-            return img != null ? img.color : Color.clear;
-        }
-
         public void ShowLoginOverlay(bool visible, string statusMessage = null)
         {
             if (visible)
@@ -4945,570 +3885,24 @@ namespace TacSim.UI
             PanelBar?.ShowConnection(state);
         }
 
-        private string _lastTopBarClockAndHullLabel = string.Empty;
-        public string TopBarShipAndClockSnapshot => _shipAndClockText != null ? (_shipAndClockText.text ?? string.Empty) : string.Empty;
-
-        public void UpdateTopBar(string locationLabel, string clockAndHullLabel)
-        {
-            if (_locationText != null) _locationText.text = locationLabel;
-            _lastTopBarClockAndHullLabel = clockAndHullLabel ?? string.Empty;
-            RefreshTopBarShipVitals();
-        }
-
-        private void RefreshTopBarShipVitals()
-        {
-            if (_shipAndClockText == null) return;
-            var trade = _boundTradeState;
-            string suffix = trade != null && trade.IsAboard ? $" | {trade.VoyageLine}" : string.Empty;
-            // The feed can name the ship after the room was drawn.
-            if (trade != null && trade.ShipHullName.Length > 0 && !_lastTopBarClockAndHullLabel.Contains(trade.ShipHullName))
-                suffix = $" | {trade.ShipHullName}{suffix}";
-            PanelBar.ShowShip(trade);
-            _shipAndClockText.text = (_lastTopBarClockAndHullLabel + suffix).TrimStart(' ', '|');
-        }
-
-        public string InteractBannerTitleText => _interactTitleText != null ? (_interactTitleText.text ?? string.Empty) : string.Empty;
-        public Color InteractBannerTitleColor => _interactTitleText != null ? _interactTitleText.color : Color.clear;
-
-        /// <param name="talk">Whom [F] talks to while [E] does something else.</param>
-        public void SetFocusedInteractable(WorldInteractable wi, WorldInteractable talk = null)
-        {
-            if (_interactBanner == null) return;
-            if (wi == null || _lastQuickActionSeated == true)
-            {
-                _interactBanner.SetActive(false);
-                return;
-            }
-            _interactBanner.SetActive(true);
-            string title = wi.promptTitle ?? string.Empty;
-            _interactTitleText.text = TacSimDeskTalk.Prompt(wi, talk);
-            _interactSubText.text = wi.promptSubtitle ?? string.Empty;
-
-            var bg = _interactBanner.GetComponent<Image>();
-            if (title.IndexOf("Recover Rig", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                if (bg != null) bg.color = new Color(0.24f, 0.06f, 0.07f, 0.94f);
-                _interactTitleText.color = new Color(1.0f, 0.48f, 0.42f);
-                _interactSubText.color = new Color(1.0f, 0.80f, 0.76f);
-            }
-            else if (title.StartsWith("[?]", StringComparison.Ordinal) &&
-                     title.IndexOf("Turn In", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                if (bg != null) bg.color = new Color(0.05f, 0.16f, 0.12f, 0.94f);
-                _interactTitleText.color = new Color(0.35f, 0.95f, 0.72f);
-                _interactSubText.color = new Color(0.80f, 0.96f, 0.88f);
-            }
-            else if (title.StartsWith("[!]", StringComparison.Ordinal))
-            {
-                if (bg != null) bg.color = new Color(0.16f, 0.12f, 0.04f, 0.94f);
-                _interactTitleText.color = new Color(1.0f, 0.84f, 0.24f);
-                _interactSubText.color = new Color(0.96f, 0.90f, 0.72f);
-            }
-            else if (title.StartsWith("[$]", StringComparison.Ordinal))
-            {
-                if (bg != null) bg.color = new Color(0.04f, 0.17f, 0.11f, 0.94f);
-                _interactTitleText.color = new Color(0.32f, 0.96f, 0.58f);
-                _interactSubText.color = new Color(0.80f, 0.96f, 0.86f);
-            }
-            else if (title.StartsWith("[#]", StringComparison.Ordinal))
-            {
-                if (bg != null) bg.color = new Color(0.05f, 0.14f, 0.20f, 0.94f);
-                _interactTitleText.color = new Color(0.36f, 0.88f, 1.0f);
-                _interactSubText.color = new Color(0.80f, 0.92f, 0.98f);
-            }
-            else
-            {
-                if (bg != null) bg.color = new Color(0.05f, 0.12f, 0.18f, 0.92f);
-                _interactTitleText.color = new Color(0.35f, 0.95f, 0.72f);
-                _interactSubText.color = new Color(0.78f, 0.88f, 0.95f);
-            }
-        }
-
-        public string ChatLogSnapshot => string.Join("\n", CommsLog.Lines.Select(one => one.shown));
-
-        /// <summary>A word of the client on itself. What the server sends and what happens in a fight has a type of its own.</summary>
-        public void AppendLogLine(string richLine) => AppendLogLine(TacSimLogLine.Note(null, richLine));
-
-        public void AppendLogLine(in TacSimLogLine line)
-        {
-            if (string.IsNullOrWhiteSpace(line.Markup)) return;
-            CommsLog.Append(line, ShowCommsTimestamps);
-
-            // What the player sent is no news to them.
-            if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != line.Tab && line.Source != LogSource.Command)
-            {
-                _chatTabUnread[(int)line.Tab] = true;
-                RefreshChatTabHighlights();
-            }
-
-            RefreshCommsSearchCount();
-        }
-
-        private enum QuickActionTone { Default, Quest, Ready, Warn, Recover }
-
-        /// <summary>The color of an act that a quest asks for, in the action bar and in a talk window.</summary>
-        private static readonly Color QuestActionColor = new Color(0.42f, 0.30f, 0.08f, 0.98f);
-
-        private string _lastQuickActionKey;
-        private bool _lastQuickActionQuestTrade;
-        private bool _lastQuickActionQuestWorks;
-        private bool? _lastQuickActionSeated;
-        private bool? _lastQuickActionUnderWay;
-        private bool? _lastQuickActionHullWrecked;
-        private bool? _lastQuickActionDockingActive;
-        private bool? _lastQuickActionRefitBlocked;
-        private bool? _lastQuickActionNeedsRigRecovery;
-        private bool? _lastQuickActionOreHoldReady;
-        private bool? _lastQuickActionOriginRestockBlocked;
-        private enum DockedStepAshoreReason { None, ClearHold, BuyCargo, Refit, Arrived }
-        private bool? _lastQuickActionDockedBeforeSurface;
-        private DockedStepAshoreReason _lastQuickActionStepAshoreReason;
-        private string _lastQuickActionSecondaryTurnInKey;
-        private string _lastQuickActionArrival = string.Empty;
-        private bool _lastQuickActionOnPad;
-        private bool _lastQuickActionAtPort;
-        private bool? _lastQuickActionBerthLowSupplies;
-        private bool? _lastQuickActionBerthLowFuel;
-        private bool? _lastQuickActionBerthReady;
-        private int _lastQuickActionInteriorSellCr = -1;
-        private int _lastQuickActionInteriorFuelAdd = -1;
-        private int _lastQuickActionInteriorStoresAdd = -1;
-        private string _questBreadcrumbLabel = string.Empty;
-        private string _questBreadcrumbCommand = string.Empty;
-
-        private void ComputeDockedInteriorCommercialCues(
-            out int localSellCr,
-            out int routeFuelAdd,
-            out int routeStoresAdd)
-        {
-            localSellCr = 0;
-            routeFuelAdd = 0;
-            routeStoresAdd = 0;
-            if (_boundTradeState == null ||
-                string.IsNullOrEmpty(_boundTradeState.ShipHullId) ||
-                _boundTradeState.HasActiveVoyage)
-            {
-                return;
-            }
-            string dockedPort = (_boundTradeState.AboardDockedPortHint ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(dockedPort) || _boundTradeState.IsOnPad || TacSimQuestJournal.IsSurfaceLandingPadPort(dockedPort))
-                return;
-            bool isStation =
-                string.Equals(dockedPort, "ceres", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(dockedPort, "stickney", StringComparison.OrdinalIgnoreCase);
-            if (!isStation) return;
-
-            ComputeStep6MiningReadiness(out bool needsRigRecovery, out _);
-            if (needsRigRecovery) return;
-            var activeQuest = QuestJournal?.GetTrackedActiveQuest();
-            if (activeQuest != null &&
-                QuestJournal.TryGetSuggestedCommand(activeQuest, out _, out string sugCmd) &&
-                sugCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-
-            if (_boundTradeState.TryEstimateDestinationCargoPayout(dockedPort, out var localPayout) &&
-                localPayout.EstimatedGrossMinor > 0)
-            {
-                localSellCr = (int)(localPayout.EstimatedGrossMinor / 100);
-                return;
-            }
-
-            var passage = _boundTradeState.Passages.To(BoundPort);
-            if (passage.TankShortT > 0) routeFuelAdd = passage.TankShortT.Value;
-            else if (passage.StoresShortDays > 0) routeStoresAdd = passage.StoresShortDays.Value;
-        }
-
-        public string BerthBoardingSummarySnapshot { get; private set; } = string.Empty;
-        public bool IsBerthLowSuppliesWarning { get; private set; }
-
-        private void ComputeBerthBoardingReadiness(
-            string roomOrModeKey,
-            out bool lowSupplies,
-            out bool lowFuel,
-            out bool ready,
-            out string summary)
-        {
-            lowSupplies = false;
-            lowFuel = false;
-            ready = false;
-            summary = string.Empty;
-            bool isBerthRoom =
-                string.Equals(roomOrModeKey, "room.c01_berth_gallery", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(roomOrModeKey, "room.p01_berth_gallery", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(roomOrModeKey, "room.l01_berth_gallery", StringComparison.OrdinalIgnoreCase);
-            if (!isBerthRoom ||
-                _boundTradeState == null ||
-                string.IsNullOrEmpty(_boundTradeState.ShipHullId) ||
-                _boundTradeState.HasActiveVoyage ||
-                !string.IsNullOrEmpty(_boundTradeState.RecentArrivalPort))
-            {
-                return;
-            }
-            ComputeStep6MiningReadiness(out bool needsRigRecovery, out _);
-            if (needsRigRecovery) return;
-            var activeQuest = QuestJournal?.GetTrackedActiveQuest();
-            if (activeQuest != null &&
-                QuestJournal.TryGetSuggestedCommand(activeQuest, out _, out string sugCmd) &&
-                sugCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-            string bound = BoundPort;
-            if (bound == null) return;
-            var passage = _boundTradeState.Passages.To(bound);
-            lowFuel = passage.TankShortT > 0;
-            lowSupplies = passage.IsShort;
-            ready = !lowSupplies;
-            summary = TacSimQuestJournal.DepartureLine(_boundTradeState, bound);
-            bool isEmptyHold = !_boundTradeState.TryEstimateDestinationCargoPayout(bound, out _) && _boundTradeState.HoldMassTonnes <= 0 &&
-                !(QuestJournal != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var qm) && !qm.MineDone);
-            if (isEmptyHold) summary += " · Hold empty";
-        }
-
-        private bool ComputeRegistryRefitHoldBlocked()
-        {
-            var activeQuest = QuestJournal?.GetTrackedActiveQuest();
-            if (activeQuest == null ||
-                _boundTradeState == null ||
-                string.IsNullOrEmpty(_boundTradeState.ShipHullId))
-            {
-                return false;
-            }
-            return QuestJournal.TryGetSuggestedCommand(activeQuest, out _, out string suggestedCmd) &&
-                   suggestedCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase) &&
-                   QuestJournal.TryGetRefitHoldReadiness(_boundTradeState, out var regRefit) &&
-                   !regRefit.Ready;
-        }
-
-        private void ComputeStep6MiningReadiness(out bool needsRigRecovery, out bool oreHoldReady)
-        {
-            needsRigRecovery = false;
-            oreHoldReady = false;
-            if (QuestJournal == null ||
-                _boundTradeState == null ||
-                string.IsNullOrEmpty(_boundTradeState.ShipHullId))
-            {
-                return;
-            }
-            if (QuestJournal.TryGetActiveSurfaceMiningStatus(out var mining) && mining.MineDone)
-            {
-                int oreQty = _boundTradeState.GetHoldCommodityQuantity(mining.TargetOreSlug);
-                needsRigRecovery = QuestJournal.TryGetPadAct(out var padAct) ? padAct.Step == TacSimPadStep.Recover : mining.RecoverRig && oreQty == 0;
-                oreHoldReady = oreQty > 0;
-            }
-        }
-
-        private void ComputeOriginPortDockedQuickActionState(
-            out bool originRestockBlocked,
-            out bool dockedStationBeforeSurface,
-            out DockedStepAshoreReason stepAshoreReason)
-        {
-            originRestockBlocked = false;
-            dockedStationBeforeSurface = false;
-            stepAshoreReason = DockedStepAshoreReason.None;
-            if (QuestJournal == null ||
-                _boundTradeState == null ||
-                string.IsNullOrEmpty(_boundTradeState.ShipHullId))
-            {
-                return;
-            }
-            string dockedPort = (_boundTradeState.AboardDockedPortHint ?? string.Empty).Trim();
-            if (_boundTradeState.IsOnPad || TacSimQuestJournal.IsSurfaceLandingPadPort(dockedPort))
-                return;
-            bool atStationPort =
-                string.Equals(dockedPort, "ceres", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(dockedPort, "stickney", StringComparison.OrdinalIgnoreCase) ||
-                dockedPort.IndexOf("freeport", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                dockedPort.IndexOf("phobos", StringComparison.OrdinalIgnoreCase) >= 0;
-            if (!atStationPort) return;
-
-            var activeQuest = QuestJournal.GetTrackedActiveQuest();
-            if (QuestJournal.TryGetOriginPortRestockNeed(activeQuest, out _, dockedPort))
-            {
-                originRestockBlocked = true;
-                return;
-            }
-            if (QuestJournal.TryGetActiveCoopAction(out _, out _, out string coopCmd) &&
-                coopCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase))
-            {
-                stepAshoreReason = ComputeRegistryRefitHoldBlocked()
-                    ? DockedStepAshoreReason.ClearHold
-                    : DockedStepAshoreReason.Refit;
-                return;
-            }
-            if (QuestJournal.TryGetActiveShipTargetCompartment(dockedPort, out string targetComp, settledPad: false) &&
-                string.Equals(targetComp, "airlock", StringComparison.OrdinalIgnoreCase))
-            {
-                stepAshoreReason = QuestJournal.NeedsOriginPortProcurement(_boundTradeState)
-                    ? DockedStepAshoreReason.BuyCargo
-                    : DockedStepAshoreReason.Arrived;
-                return;
-            }
-            if (activeQuest != null &&
-                !activeQuest.ReadyToFinish &&
-                !activeQuest.CanFinishNow &&
-                QuestJournal.TryGetActiveSurfaceMiningStatus(out var qMine) &&
-                !qMine.MineDone)
-            {
-                dockedStationBeforeSurface = true;
-            }
-        }
-
-        private void AddDockedStepAshoreQuickBtn(DockedStepAshoreReason reason)
-        {
-            switch (reason)
-            {
-                case DockedStepAshoreReason.ClearHold:
-                    AddQuickBtn("[!] Step Ashore (Clear Hold)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
-                    break;
-                case DockedStepAshoreReason.BuyCargo:
-                    AddQuickBtn("[!] Step Ashore (Buy Cargo)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
-                    break;
-                case DockedStepAshoreReason.Refit:
-                    AddQuickBtn("[Q] Step Ashore (Refit Dray-P)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Ready);
-                    break;
-                case DockedStepAshoreReason.Arrived:
-                    AddQuickBtn("[Q] Step Ashore (+ship/leave)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Ready);
-                    break;
-            }
-        }
-
-        /// <summary>Whether the ship where the player is has a vehicle bay. The scene of the ship knows it.</summary>
-        internal Func<bool> ShipHasBay = () => true;
-
-        /// <summary>She can carry a rig to a landing site, and she is known to have none.</summary>
-        private bool HasProspectorWithoutRig =>
-            _boundTradeState != null && _boundTradeState.ShipUnitId.IndexOf("dray_p", StringComparison.OrdinalIgnoreCase) >= 0 &&
-            _boundTradeState.IsBayEmpty;
-
-        /// <summary>What the mining quest asks for on the pad, or nothing while a rig is at work.</summary>
-        private void AddPadActButton(bool onBridge)
-        {
-            if (QuestJournal == null || !QuestJournal.TryGetPadAct(out var act) || act.Command.Length == 0) return;
-            bool recover = act.Step == TacSimPadStep.Recover;
-            AddQuickBtn($"{(recover ? "[!]" : "[Q]")} {act.Label}", () => OnCommandSubmitted?.Invoke(act.AtHelm && !onBridge ? "action:goto_bridge" : act.Command),
-                isQuestHighlight: !recover, tone: recover ? QuickActionTone.Recover : QuickActionTone.Ready);
-        }
-
-        private void AddBayWalkButton(string label, bool isQuest = false)
-        {
-            if (ShipHasBay()) AddQuickBtn(label, () => OnCommandSubmitted?.Invoke("action:goto_bay"), isQuest);
-        }
-
-        /// <summary>At the helm on a landing pad. The work is in the vehicle bay, and there is nothing to depart for before it is done.</summary>
-        private void AddPadHelmButtons(bool questWantsMining, bool sailBlocked)
-        {
-            bool goesHome = QuestJournal != null && QuestJournal.TryGetPadAct(out var act) && act.AtHelm;
-            if (goesHome) AddPadActButton(onBridge: true);
-            AddBayWalkButton(questWantsMining && !goesHome ? "[Q] Go to Vehicle Bay" : "Go to Vehicle Bay", questWantsMining && !goesHome);
-            if (!goesHome) AddPadActButton(onBridge: true);
-            AddQuickBtn("Stand Up", () => OnStandFromHelmRequested?.Invoke());
-            AddQuickBtn("Sailing Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), goesHome);
-            if (!sailBlocked) AddQuickBtn("Depart / Undock", () => OnCommandSubmitted?.Invoke("action:undock_selected"), goesHome, QuickActionTone.Ready);
-            AddQuickBtn("Bridge Holo", () => OnCameraModeRequested?.Invoke(CameraRigMode.ShipBridgeHolo));
-        }
-
-        /// <summary>On the decks of a ship on a landing pad whose buttons would lead ashore. False on the other decks.</summary>
-        private bool AddPadDeckButtons(string deck)
-        {
-            switch (deck)
-            {
-                case "interior:airlock":
-                    AddPadActButton(onBridge: false);
-                    AddBayWalkButton("Go to Vehicle Bay");
-                    AddQuickBtn("Go to Bridge", () => OnCommandSubmitted?.Invoke("action:goto_bridge"));
-                    AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
-                    return true;
-                case "interior:hold":
-                    AddPadActButton(onBridge: false);
-                    AddQuickBtn("Hold Manifest", () => OnCommandSubmitted?.Invoke("ui:open_ship_hold"), tone: QuickActionTone.Ready);
-                    AddQuickBtn("Hold Load Cells", () => OnCommandSubmitted?.Invoke("+ship/hold"));
-                    if (ShipHasBay()) AddQuickBtn("Vehicle Bay", () => OnCommandSubmitted?.Invoke("+tv/bay in"));
-                    AddQuickBtn("Go to Bridge", () => OnCommandSubmitted?.Invoke("action:goto_bridge"));
-                    return true;
-                case "interior:bay":
-                    AddPadActButton(onBridge: false);
-                    AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
-                    if (!_boundTradeState.Rigs.NoneAboard) AddQuickBtn("Launch Rig", () => OnCommandSubmitted?.Invoke("surface:launch"), rigOrder: "surface:launch");
-                    AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
-                    return true;
-                case "interior:bridge":
-                    AddPadActButton(onBridge: true);
-                    AddQuickBtn("Take Helm", () => OnCommandSubmitted?.Invoke("seat:helm"));
-                    AddQuickBtn("Sailing & Route Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"));
-                    AddBayWalkButton("Go to Vehicle Bay");
-                    return true;
-                default:
-                    return false;
-            }
-        }
-
-        /// <summary>Whether nobody steps ashore from the ship now, and why.</summary>
-        private bool IsAshoreBlocked(out string label)
-        {
-            if (IsSailingUndockBlocked(out label)) return true;
-            if (_boundTradeState == null || !_boundTradeState.IsOnPad) return false;
-            label = TacSimPadRule.LockReason;
-            return true;
-        }
-
-        public string QuestExitBreadcrumbLabel => _questBreadcrumbLabel;
-        public string QuestExitBreadcrumbCommand => _questBreadcrumbCommand;
-        public int HighlightedQuestQuickActionCount { get; private set; }
-
         /// <summary>
-        /// The station room whose own buttons in the action bar carry a [Q] now, or empty. The way to another room
-        /// is no act at this one's desk.
+        /// Why nothing can be sent now, or null. Every act that sends is off then and says this. A client that never tried to connect
+        /// counts as connected.
         /// </summary>
-        public string QuestDeskRoom { get; private set; } = string.Empty;
-        /// <summary>The good that the quest trades at that desk, or empty when it is there for something else.</summary>
-        public string QuestDeskGood { get; private set; } = string.Empty;
-        /// <summary>The room and the good.</summary>
-        public event Action<string, string> OnQuestDeskChanged;
-        private const string QuestBoardLabel = "[Q] Visual Trade Board";
+        internal string WhyNothingGoes => _boundWs == null || _boundWs.CanEnqueueOutbound ? null
+            : _boundWs.State == MushWsConnectionState.Reconnecting ? "Reconnecting. Nothing can be sent now."
+            : "Not connected. Nothing can be sent now.";
 
-        private void SetQuestDeskRoom(string roomEntryId, string good = "")
-        {
-            if (QuestDeskRoom == roomEntryId && QuestDeskGood == good) return;
-            QuestDeskRoom = roomEntryId;
-            QuestDeskGood = good;
-            OnQuestDeskChanged?.Invoke(roomEntryId, good);
-        }
-
-        public void SetQuestExitBreadcrumb(string nextRoomName, string command, int hops)
-        {
-            string trimmedCmd = !string.IsNullOrWhiteSpace(command) ? command.Trim() : string.Empty;
-            string nextLabel = string.Empty;
-            if (!string.IsNullOrWhiteSpace(nextRoomName) && !string.IsNullOrEmpty(trimmedCmd) && hops > 0)
-            {
-                if (string.Equals(trimmedCmd, "+ship/board", StringComparison.OrdinalIgnoreCase))
-                    nextLabel = "[Q] Board Ship";
-                else if (string.Equals(trimmedCmd, "+ship/leave", StringComparison.OrdinalIgnoreCase))
-                    nextLabel = "[Q] Cycle Ashore";
-                else if (string.Equals(trimmedCmd, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(trimmedCmd, "+tv/bay", StringComparison.OrdinalIgnoreCase))
-                    nextLabel = "[Q] Enter Vehicle Bay";
-                else
-                    nextLabel = $"[Q] -> {nextRoomName.Trim()} ({TacSimQuestJournal.RoomsAway(hops)})";
-            }
-            string nextCmd = !string.IsNullOrEmpty(nextLabel) ? trimmedCmd : string.Empty;
-            if (string.Equals(_questBreadcrumbLabel, nextLabel, StringComparison.Ordinal) &&
-                string.Equals(_questBreadcrumbCommand, nextCmd, StringComparison.Ordinal))
-                return;
-
-            _questBreadcrumbLabel = nextLabel;
-            _questBreadcrumbCommand = nextCmd;
-            if (_quickActionsContainer != null && _lastQuickActionKey != null && _lastQuickActionSeated.HasValue)
-            {
-                string key = _lastQuickActionKey;
-                bool seated = _lastQuickActionSeated.Value;
-                _lastQuickActionKey = null;
-                RefreshContextualQuickActions(key, seated);
-            }
-        }
+        /// <summary>Where the player is, as the game tells it in each frame.</summary>
+        internal TacSimActiveStage Stage { get; set; }
+        /// <summary>The player walks, ashore or aboard. The parts of the frame that belong to the walk go by this alone.</summary>
+        internal bool OnFoot => Stage == TacSimActiveStage.StationWalk || Stage == TacSimActiveStage.ShipInteriorWalk;
 
         private static void DestroySafe(UnityEngine.Object obj)
         {
             if (obj == null) return;
             if (Application.isPlaying) Destroy(obj);
             else DestroyImmediate(obj);
-        }
-
-        public bool IsWalkQuickActionsVisible => _quickActionsStripPanel != null && _quickActionsStripPanel.activeSelf;
-
-        /// <summary>
-        /// Wave 191: Unified WoW-style active stance badge across Station Walk, Ship Deck, Space Helm,
-        /// Surface Rig, and Ground Combat.
-        /// </summary>
-        public string ActiveActionBarContext
-        {
-            get
-            {
-                if (Overlays != null && Overlays.IsArenaActionBarActive) return "Ground Combat";
-                if (Overlays != null && Overlays.IsSurfaceActionBarActive) return "Surface Rig";
-                if ((_lastQuickActionSeated ?? false) || (Overlays != null && Overlays.IsSpaceHelmActionBarActive)) return "Space Helm";
-                string k = _lastQuickActionKey ?? string.Empty;
-                if (k.StartsWith("interior:", StringComparison.OrdinalIgnoreCase)) return "Ship Deck";
-                return "Station Walk";
-            }
-        }
-
-        public string WalkContextBadgeLabelSnapshot => _quickActionsContextBadgeText != null ? _quickActionsContextBadgeText.text : string.Empty;
-        public string ActiveFocusSummarySnapshot => _contextFocusStripText != null ? _contextFocusStripText.text : string.Empty;
-        public string LastStanceTransitionNotice => _lastStanceTransitionNotice;
-        public int LastTriggeredActionSlotIndex => _lastTriggeredActionSlotIndex;
-        public string LastTriggeredActionSlotContext => _lastTriggeredActionSlotContext;
-        public bool IsStancePulseActive => Time.unscaledTime <= _stancePulseUntilTime;
-
-        /// <summary>
-        /// Wave 194: Refreshes the unified 5-stance Focus/Target readout strip and triggers
-        /// stance-swap transition feedback whenever the active stance changes.
-        /// </summary>
-        public void RefreshUnifiedFocusAndStanceFeedback(string explicitFocusLabel = null)
-        {
-            string stance = ActiveActionBarContext;
-            if (!string.IsNullOrEmpty(_lastAnnouncedActionBarContext) &&
-                !string.Equals(_lastAnnouncedActionBarContext, stance, StringComparison.Ordinal))
-            {
-                _lastStanceTransitionNotice = $"Stance -> {stance} ([1]-[8] Hotbar Ready)";
-                _stancePulseUntilTime = Time.unscaledTime + 0.60f;
-            }
-            _lastAnnouncedActionBarContext = stance;
-
-            string detail;
-            string arrival = string.Empty;
-            if (!string.IsNullOrWhiteSpace(explicitFocusLabel))
-            {
-                detail = explicitFocusLabel.Trim();
-            }
-            else if (stance == "Ground Combat")
-            {
-                string lockLbl = Overlays != null ? Overlays.LockBestHostileButtonSnapshot : string.Empty;
-                detail = !string.IsNullOrWhiteSpace(lockLbl) ? $"Target: {lockLbl}" : "Scope Active · Press [3] Lock";
-            }
-            else if (stance == "Surface Rig")
-            {
-                string site = Overlays != null && Overlays.IsSurfaceReturnPortButtonVisible
-                    ? "Ore Stowed · Return Ready"
-                    : "Surface Prospector Rig Active";
-                detail = site;
-            }
-            else if (stance == "Space Helm")
-            {
-                string dest = _boundTradeState != null && !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
-                    ? _boundTradeState.SelectedDestinationPort
-                    : "stickney";
-                detail = (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
-                    ? $"Voyage Active -> {dest}"
-                    : $"Route -> {dest}";
-            }
-            else if (stance == "Ship Deck")
-            {
-                string port = _boundTradeState != null && _boundTradeState.IsOnPad ? $"On the pad at {_boundTradeState.ShipPortName}"
-                    : !string.IsNullOrWhiteSpace(_activePortHint) ? _activePortHint.ToUpperInvariant() : "DOCKED";
-                arrival = ArrivalMarkup(_boundTradeState);
-                detail = _boundTradeState != null && _boundTradeState.HasActiveVoyage
-                    ? "Ship Deck · Under Way"
-                    : arrival.Length > 0 ? arrival : $"Ship Deck · {port}";
-            }
-            else
-            {
-                string focusTitle = _interactBanner != null && _interactBanner.activeSelf && _interactTitleText != null
-                    ? _interactTitleText.text
-                    : string.Empty;
-                detail = !string.IsNullOrWhiteSpace(focusTitle)
-                    ? $"Focus: {focusTitle} [E]"
-                    : $"Room: {(_lastQuickActionKey ?? "Station")}";
-            }
-
-            if (_contextFocusStripText != null)
-            {
-                // Only the line of the arrival is markup. The others hold names as they come.
-                _contextFocusStripText.supportRichText = arrival.Length > 0;
-                _contextFocusStripText.text = $"{stance} | {detail}";
-            }
         }
 
         /// <summary>
@@ -5538,510 +3932,6 @@ namespace TacSim.UI
                 RefreshUnifiedFocusAndStanceFeedback();
             }
             return fired;
-        }
-
-        public void SetWalkQuickActionsVisible(bool visible)
-        {
-            if (_quickActionsStripPanel != null && _quickActionsStripPanel.activeSelf != visible)
-                _quickActionsStripPanel.SetActive(visible);
-            if (_contextFocusStripPanel != null && _contextFocusStripPanel.activeSelf != visible)
-                _contextFocusStripPanel.SetActive(visible);
-        }
-
-        public void RefreshContextualQuickActions(string roomOrModeKey, bool isSeatedAtHelm)
-        {
-            if (_quickActionsContainer == null) return;
-            string normalizedKey = roomOrModeKey ?? string.Empty;
-            bool isUnderWayNow = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
-            bool hullWreckedNow = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
-            bool dockingActiveNow = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
-            bool onPadNow = _boundTradeState != null && _boundTradeState.IsOnPad;
-            bool ashoreBlockedNow = hullWreckedNow || dockingActiveNow || isUnderWayNow || onPadNow;
-            bool sailBlockedNow = hullWreckedNow || dockingActiveNow;
-            bool atPortNow = !ashoreBlockedNow && _boundTradeState != null && _boundTradeState.AtBerth && _boundTradeState.ShipDockedPort.Length > 0;
-            bool refitHoldBlockedNow = ComputeRegistryRefitHoldBlocked();
-            ComputeStep6MiningReadiness(out bool needsRigRecoveryNow, out bool oreHoldReadyNow);
-            ComputeOriginPortDockedQuickActionState(out bool originRestockBlockedNow, out bool dockedStationBeforeSurfaceNow, out var stepAshoreReasonNow);
-            if (ashoreBlockedNow)
-            {
-                originRestockBlockedNow = false;
-                stepAshoreReasonNow = DockedStepAshoreReason.None;
-            }
-            MushActiveQuest secondaryReadyNow = QuestJournal?.FindSecondaryReadyTurnInQuest();
-            string secondaryKeyNow = secondaryReadyNow != null ? (secondaryReadyNow.Key ?? string.Empty) : string.Empty;
-            ComputeBerthBoardingReadiness(
-                normalizedKey,
-                out bool berthLowSuppliesNow,
-                out bool berthLowFuelNow,
-                out bool berthReadyNow,
-                out string berthSummaryNow);
-            ComputeDockedInteriorCommercialCues(
-                out int interiorSellCrNow,
-                out int interiorFuelAddNow,
-                out int interiorStoresAddNow);
-            if (ashoreBlockedNow)
-            {
-                interiorSellCrNow = 0;
-                interiorFuelAddNow = 0;
-                interiorStoresAddNow = 0;
-            }
-            BerthBoardingSummarySnapshot = berthSummaryNow;
-            IsBerthLowSuppliesWarning = berthLowSuppliesNow;
-            string arrivalNow = atPortNow && !isSeatedAtHelm ? ArrivalMarkup(_boundTradeState) : string.Empty;
-            // A walk is ahead of the server: what can be done in the room is known once the server has the player there.
-            bool questWantsTrade = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TradesIn(_boundTradeState, normalizedKey);
-            bool questWantsWorks = QuestJournal != null && QuestJournal.WantsWorksIn(normalizedKey);
-            if (_lastQuickActionKey == normalizedKey &&
-                _lastQuickActionQuestTrade == questWantsTrade &&
-                _lastQuickActionQuestWorks == questWantsWorks &&
-                _lastQuickActionArrival == arrivalNow &&
-                _lastQuickActionSeated == isSeatedAtHelm &&
-                _lastQuickActionUnderWay == isUnderWayNow &&
-                _lastQuickActionOnPad == onPadNow &&
-                _lastQuickActionAtPort == atPortNow &&
-                _lastQuickActionHullWrecked == hullWreckedNow &&
-                _lastQuickActionDockingActive == dockingActiveNow &&
-                _lastQuickActionRefitBlocked == refitHoldBlockedNow &&
-                _lastQuickActionNeedsRigRecovery == needsRigRecoveryNow &&
-                _lastQuickActionOreHoldReady == oreHoldReadyNow &&
-                _lastQuickActionOriginRestockBlocked == originRestockBlockedNow &&
-                _lastQuickActionDockedBeforeSurface == dockedStationBeforeSurfaceNow &&
-                _lastQuickActionStepAshoreReason == stepAshoreReasonNow &&
-                _lastQuickActionBerthLowSupplies == berthLowSuppliesNow &&
-                _lastQuickActionBerthLowFuel == berthLowFuelNow &&
-                _lastQuickActionBerthReady == berthReadyNow &&
-                _lastQuickActionInteriorSellCr == interiorSellCrNow &&
-                _lastQuickActionInteriorFuelAdd == interiorFuelAddNow &&
-                _lastQuickActionInteriorStoresAdd == interiorStoresAddNow &&
-                string.Equals(_lastQuickActionSecondaryTurnInKey ?? string.Empty, secondaryKeyNow, StringComparison.Ordinal))
-            {
-                if (_helmFlightBar != null)
-                    _helmFlightBar.SetActive(isSeatedAtHelm);
-                if (!isSeatedAtHelm && _bridgeHoloCtrlStrip != null)
-                    _bridgeHoloCtrlStrip.SetActive(false);
-                Overlays?.SetHelmSeatedVisible(isSeatedAtHelm);
-                return;
-            }
-            _lastQuickActionKey = normalizedKey;
-            _lastQuickActionQuestTrade = questWantsTrade;
-            _lastQuickActionQuestWorks = questWantsWorks;
-            _lastQuickActionSeated = isSeatedAtHelm;
-            _lastQuickActionUnderWay = isUnderWayNow;
-            _lastQuickActionOnPad = onPadNow;
-            _lastQuickActionAtPort = atPortNow;
-            _lastQuickActionHullWrecked = hullWreckedNow;
-            _lastQuickActionDockingActive = dockingActiveNow;
-            _lastQuickActionRefitBlocked = refitHoldBlockedNow;
-            _lastQuickActionNeedsRigRecovery = needsRigRecoveryNow;
-            _lastQuickActionOreHoldReady = oreHoldReadyNow;
-            _lastQuickActionOriginRestockBlocked = originRestockBlockedNow;
-            _lastQuickActionDockedBeforeSurface = dockedStationBeforeSurfaceNow;
-            _lastQuickActionStepAshoreReason = stepAshoreReasonNow;
-            _lastQuickActionSecondaryTurnInKey = secondaryKeyNow;
-            _lastQuickActionArrival = arrivalNow;
-            _lastQuickActionBerthLowSupplies = berthLowSuppliesNow;
-            _lastQuickActionBerthLowFuel = berthLowFuelNow;
-            _lastQuickActionBerthReady = berthReadyNow;
-            _lastQuickActionInteriorSellCr = interiorSellCrNow;
-            _lastQuickActionInteriorFuelAdd = interiorFuelAddNow;
-            _lastQuickActionInteriorStoresAdd = interiorStoresAddNow;
-
-            for (int i = _quickActionsContainer.childCount - 1; i >= 0; i--)
-                DestroySafe(_quickActionsContainer.GetChild(i).gameObject);
-            _quickSlotActions.Clear();
-            _quickSlotLabels.Clear();
-            _quickSlotButtons.Clear();
-            HighlightedQuestQuickActionCount = 0;
-
-            bool isShipDeck = normalizedKey.StartsWith("interior:", StringComparison.OrdinalIgnoreCase);
-            if (_quickActionsContextBadgeText != null)
-                _quickActionsContextBadgeText.text = isShipDeck ? "Ship Deck" : "Station Walk";
-            if (_quickActionsContextBadgeBg != null)
-                _quickActionsContextBadgeBg.color = isShipDeck
-                    ? new Color(0.60f, 0.40f, 0.08f, 0.96f)
-                    : new Color(0.10f, 0.42f, 0.58f, 0.96f);
-
-            if (_helmFlightBar != null)
-                _helmFlightBar.SetActive(isSeatedAtHelm);
-            Overlays?.SetHelmSeatedVisible(isSeatedAtHelm);
-            RefreshUnifiedFocusAndStanceFeedback();
-
-            var activeQuest = QuestJournal?.GetTrackedActiveQuest();
-            string suggestedCmd = string.Empty;
-            bool hasSuggested = activeQuest != null && QuestJournal.TryGetSuggestedCommand(activeQuest, out _, out suggestedCmd);
-            bool questWantsEnroll = hasSuggested && suggestedCmd.StartsWith("+coop/enroll", StringComparison.OrdinalIgnoreCase);
-            bool questWantsRefit = hasSuggested && suggestedCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase);
-
-            // A captain who stands in the port that the quest names does not sail for it, unless they have
-            // still to fetch the goods that they sell there.
-            bool questWantsSailing = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var questPort) && questPort.QuestTitle == activeQuest?.Title &&
-                (!string.Equals(questPort.PortId, TacSimQuestJournal.InferStationPortFromRoomEntry(roomOrModeKey), StringComparison.OrdinalIgnoreCase) ||
-                 (QuestJournal.TryGetActiveTradeNeed(out var questGoods) && questGoods.WantsSell && questGoods.QuestTitle == questPort.QuestTitle &&
-                  questGoods.Aboard(_boundTradeState) < questGoods.TargetQuantity));
-            // Not while the next step of the tour waits elsewhere.
-            bool questWantsMining = activeQuest != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var activeMining) && !activeMining.MineDone;
-
-            if (isSeatedAtHelm)
-            {
-                SetQuestDeskRoom(string.Empty);
-                if (_interactBanner != null)
-                    _interactBanner.SetActive(false);
-                RefreshArrivalWelcomeCard();
-                SyncHelmBarMode();
-                bool hasStepAshoreNow = !needsRigRecoveryNow && !originRestockBlockedNow && stepAshoreReasonNow != DockedStepAshoreReason.None;
-                bool sailQ = !needsRigRecoveryNow && !originRestockBlockedNow && !hasStepAshoreNow && (questWantsSailing || questWantsMining || oreHoldReadyNow);
-                bool isUnderWay = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
-                if (onPadNow)
-                {
-                    AddPadHelmButtons(questWantsMining, sailBlockedNow);
-                    return;
-                }
-                AddQuickBtn("Stand Up", () => OnStandFromHelmRequested?.Invoke());
-                if (needsRigRecoveryNow)
-                    AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover, rigOrder: TacSimRecoverRig.Command);
-                else if (originRestockBlockedNow)
-                    AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
-                else if (hasStepAshoreNow)
-                    AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
-                else if (atPortNow)
-                    AddQuickBtn(interiorSellCrNow > 0 ? $"Step Ashore — Sell ~{interiorSellCrNow}cr" : "Step Ashore",
-                        () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: interiorSellCrNow > 0 ? QuickActionTone.Ready : QuickActionTone.Default);
-                if (!isUnderWay)
-                {
-                    AddQuickBtn(
-                        sailQ ? "[Q] Sailing Plan" : "Sailing Plan",
-                        () => OnCommandSubmitted?.Invoke("ui:open_sailing"),
-                        sailQ,
-                        oreHoldReadyNow ? QuickActionTone.Ready : (sailQ ? QuickActionTone.Quest : QuickActionTone.Default));
-                    if (!sailBlockedNow)
-                        AddQuickBtn("Depart / Undock", () => OnCommandSubmitted?.Invoke("action:undock_selected"), isQuestHighlight: sailQ, tone: QuickActionTone.Ready);
-                }
-                else
-                {
-                    AddQuickBtn("Solar Map [M]", () => OnCommandSubmitted?.Invoke("ui:open_map"));
-                    AddQuickBtn("Sailing Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"));
-                    if (!sailBlockedNow)
-                        AddQuickBtn("Eng Sim Bay", () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: QuickActionTone.Ready);
-                }
-                if (!dockingActiveNow)
-                    AddQuickBtn("Orbital View", () => OnCameraModeRequested?.Invoke(CameraRigMode.OrbitalExterior));
-                AddQuickBtn("Bridge Holo", () => OnCameraModeRequested?.Invoke(CameraRigMode.ShipBridgeHolo));
-                return;
-            }
-
-            bool suppressCrumb = isShipDeck &&
-                (sailBlockedNow || (onPadNow && normalizedKey is ("interior:airlock" or "interior:hold" or "interior:bay" or "interior:bridge")) || (ashoreBlockedNow && string.Equals(_questBreadcrumbCommand, "+ship/leave", StringComparison.OrdinalIgnoreCase)));
-            if (!suppressCrumb && !string.IsNullOrEmpty(_questBreadcrumbLabel) && !string.IsNullOrEmpty(_questBreadcrumbCommand))
-            {
-                string crumbCmd = _questBreadcrumbCommand;
-                AddQuickBtn(_questBreadcrumbLabel, () => OnCommandSubmitted?.Invoke(crumbCmd), isQuestHighlight: true);
-            }
-            if (secondaryReadyNow != null &&
-                !normalizedKey.StartsWith("interior:", StringComparison.OrdinalIgnoreCase))
-            {
-                string secFinishCmd = secondaryReadyNow.FinishCmd;
-                AddQuickBtn($"[?] Turn In: {secondaryReadyNow.Title}", () => OnCommandSubmitted?.Invoke(secFinishCmd), isQuestHighlight: true, tone: QuickActionTone.Ready);
-            }
-
-            bool crumbIsBoard = string.Equals(_questBreadcrumbCommand, "+ship/board", StringComparison.OrdinalIgnoreCase);
-            bool crumbIsLeave = string.Equals(_questBreadcrumbCommand, "+ship/leave", StringComparison.OrdinalIgnoreCase);
-            bool crumbIsBay = string.Equals(_questBreadcrumbCommand, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
-                              string.Equals(_questBreadcrumbCommand, "+tv/bay", StringComparison.OrdinalIgnoreCase);
-
-            // The works takes orders from every room of its port, so this marks no desk.
-            if (questWantsWorks)
-                AddQuickBtn("[Q] Works Desk", () => OnCommandSubmitted?.Invoke(TacSimQuestProgress.OpenWorks), isQuestHighlight: true);
-
-            int firstRoomSlot = _quickSlotLabels.Count;
-            switch (onPadNow && AddPadDeckButtons(roomOrModeKey) ? string.Empty : roomOrModeKey)
-            {
-                case "" when onPadNow:
-                    break;
-                case "room.welcome_hall":
-                    AddQuickBtn("Simulator Annexe", () => OnCommandSubmitted?.Invoke("simulator"));
-                    AddQuickBtn("Tutorial East", () => OnCommandSubmitted?.Invoke("east"));
-                    AddQuickBtn("OOC Lounge", () => OnCommandSubmitted?.Invoke("south"));
-                    AddQuickBtn("Return to Station", () => OnCommandSubmitted?.Invoke("+ic"));
-                    break;
-                case "room.simulator_lobby":
-                    AddQuickBtn("Simulator Console", () => Overlays?.ShowArenaLobbyModal(true));
-                    AddQuickBtn("Red Bay (North)", () => OnCommandSubmitted?.Invoke("red"));
-                    AddQuickBtn("Blue Bay (South)", () => OnCommandSubmitted?.Invoke("blue"));
-                    AddQuickBtn("Sim Status", () => OnCommandSubmitted?.Invoke("sim status"));
-                    AddQuickBtn("Match History", () => OnCommandSubmitted?.Invoke("sim history"));
-                    AddQuickBtn("Start Match", () => OnCommandSubmitted?.Invoke("sim start"));
-                    AddQuickBtn("Return to Station", () => OnCommandSubmitted?.Invoke("+ic"));
-                    break;
-                case "room.sim_red":
-                case "room.sim_blue":
-                    AddQuickBtn("Board Sim Pod", () => OnCommandSubmitted?.Invoke("board"));
-                    AddQuickBtn("Simulator Console", () => Overlays?.ShowArenaLobbyModal(true));
-                    AddQuickBtn("Sim Status", () => OnCommandSubmitted?.Invoke("sim status"));
-                    AddQuickBtn("Match History", () => OnCommandSubmitted?.Invoke("sim history"));
-                    AddQuickBtn("Back to Lobby", () => OnCommandSubmitted?.Invoke("lobby"));
-                    AddQuickBtn("Return to Station", () => OnCommandSubmitted?.Invoke("+ic"));
-                    break;
-                case "room.p11_service":
-                    AddQuickBtn("Shipyard", () => OnCommandSubmitted?.Invoke("ui:open_industry"));
-                    AddQuickBtn("Shipyard Bay", () => OnCommandSubmitted?.Invoke("+bay ship"));
-                    AddQuickBtn(questWantsTrade ? QuestBoardLabel : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
-                    AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
-                    break;
-                case "room.c05_registry":
-                    bool refitHoldBlocked = refitHoldBlockedNow;
-                    AddQuickBtn("Co-op Terms", () => OnCommandSubmitted?.Invoke("+coop"));
-                    AddQuickBtn(questWantsEnroll ? "[Q] Enroll Charter Hull" : "Enrol Charter Hull", () => OnCommandSubmitted?.Invoke("ui:open_coop_enrol"), questWantsEnroll);
-                    if (refitHoldBlocked)
-                    {
-                        AddQuickBtn("[Q] Clear Hold (Exchange)", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), isQuestHighlight: true, tone: QuickActionTone.Warn);
-                        AddQuickBtn("Co-op Yard", () => OnCommandSubmitted?.Invoke("ui:open_yard"));
-                    }
-                    else
-                    {
-                        AddQuickBtn(
-                            questWantsRefit ? "[Q] Co-op Yard" : "Co-op Yard",
-                            () => OnCommandSubmitted?.Invoke("ui:open_yard"),
-                            questWantsRefit,
-                            questWantsRefit ? QuickActionTone.Ready : QuickActionTone.Default);
-                    }
-                    AddQuickBtn("Statement", () => OnCommandSubmitted?.Invoke("+coop/statement"));
-                    break;
-                case "room.l05_registry":
-                    AddQuickBtn("Co-op Terms", () => OnCommandSubmitted?.Invoke("+coop"));
-                    AddQuickBtn(questWantsEnroll ? "[Q] Enroll Charter Hull" : "Enrol Charter Hull", () => OnCommandSubmitted?.Invoke("ui:open_coop_enrol"), questWantsEnroll);
-                    AddQuickBtn("Statement", () => OnCommandSubmitted?.Invoke("+coop/statement"));
-                    break;
-                case "room.c07_exchange":
-                    if (needsRigRecoveryNow)
-                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover, rigOrder: TacSimRecoverRig.Command);
-                    AddQuickBtn(questWantsTrade ? QuestBoardLabel : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
-                    // These open a window whose buttons ask for a second press, so a number key spends nothing (Q-53-7).
-                    bool wantsLicense = QuestJournal != null && QuestJournal.Wants(TacSimQuestJournal.LicenseStep);
-                    bool wantsRig = QuestJournal != null && QuestJournal.Wants(TacSimQuestJournal.RigStep);
-                    bool licenseNow = wantsLicense && QuestJournal.Wants(TacSimQuestJournal.LicenseStep, tracked: true);
-                    bool rigNow = wantsRig && QuestJournal.Wants(TacSimQuestJournal.RigStep, tracked: true);
-                    if (wantsLicense) AddQuickBtn(licenseNow ? "[Q] Buy License" : "Buy License", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut), licenseNow);
-                    if (wantsRig) AddQuickBtn(rigNow ? "[Q] Lease Rig" : "Lease Rig", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut), rigNow);
-                    if (!wantsLicense && !wantsRig && HasProspectorWithoutRig) AddQuickBtn("License & Rig", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut));
-                    AddQuickBtn("Credits", () => OnCommandSubmitted?.Invoke("+credit"));
-                    AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
-                    break;
-                case "room.c08_chandlery":
-                case "room.p07_receiving":
-                case "room.p08_exchange":
-                case "room.p09_commissary":
-                case "room.l07_exchange":
-                    AddQuickBtn(questWantsTrade ? QuestBoardLabel : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
-                    AddQuickBtn("Credits", () => OnCommandSubmitted?.Invoke("+credit"));
-                    AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
-                    break;
-                case "room.c14_dockmaster":
-                case "room.p05_harbourmaster":
-                case "room.l12_dockmaster":
-                    AddQuickBtn((questWantsSailing || questWantsMining || oreHoldReadyNow) ? "[Q] Sailing & Route Plan" : "Sailing & Route Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), questWantsSailing || questWantsMining || oreHoldReadyNow, oreHoldReadyNow ? QuickActionTone.Ready : QuickActionTone.Default);
-                    AddQuickBtn(questWantsTrade ? QuestBoardLabel : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
-                    AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
-                    break;
-                case "room.c01_berth_gallery":
-                case "room.p01_berth_gallery":
-                case "room.l01_berth_gallery":
-                    if (!needsRigRecoveryNow && berthLowSuppliesNow)
-                    {
-                        AddQuickBtn("[!] Top Up Supplies (Exchange)", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), tone: QuickActionTone.Warn);
-                    }
-                    if (!crumbIsBoard)
-                    {
-                        if (needsRigRecoveryNow)
-                            AddQuickBtn("[!] Board Ship (Recover)", () => OnCommandSubmitted?.Invoke("+ship/board"), tone: QuickActionTone.Recover);
-                        else if (berthLowSuppliesNow)
-                            AddQuickBtn(berthLowFuelNow ? "Board Ship (Low Fuel)" : "Board Ship (Low Stores)", () => OnCommandSubmitted?.Invoke("+ship/board"), tone: QuickActionTone.Warn);
-                        else
-                            AddQuickBtn("Board Ship", () => OnCommandSubmitted?.Invoke("+ship/board"));
-                    }
-                    AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
-                    AddQuickBtn((questWantsSailing || questWantsMining || oreHoldReadyNow) ? "[Q] Sailing Plan" : "Sailing Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), questWantsSailing || questWantsMining || oreHoldReadyNow, oreHoldReadyNow ? QuickActionTone.Ready : QuickActionTone.Default);
-                    break;
-                case "interior:airlock":
-                    if (!crumbIsLeave && !ashoreBlockedNow)
-                    {
-                        if (!needsRigRecoveryNow && originRestockBlockedNow)
-                            AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
-                        else if (!needsRigRecoveryNow && stepAshoreReasonNow != DockedStepAshoreReason.None)
-                            AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
-                        else if (!needsRigRecoveryNow && interiorSellCrNow > 0)
-                            AddQuickBtn($"Step Ashore — Sell ~{interiorSellCrNow}cr", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Ready);
-                        else if (!needsRigRecoveryNow && interiorFuelAddNow > 0)
-                            AddQuickBtn($"Step Ashore (Refuel +{interiorFuelAddNow}t)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
-                        else if (!needsRigRecoveryNow && interiorStoresAddNow > 0)
-                            AddQuickBtn($"Step Ashore (Restock +{interiorStoresAddNow}d)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
-                        else
-                            AddQuickBtn("Cycle Ashore", () => OnCommandSubmitted?.Invoke("+ship/leave"));
-                    }
-                    AddQuickBtn("Go to Bridge", () => OnCommandSubmitted?.Invoke("action:goto_bridge"));
-                    AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
-                    break;
-                case "interior:hold":
-                    if (!needsRigRecoveryNow && !oreHoldReadyNow && originRestockBlockedNow)
-                        AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
-                    else if (!needsRigRecoveryNow && stepAshoreReasonNow != DockedStepAshoreReason.None)
-                        AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
-                    else if (!needsRigRecoveryNow && !oreHoldReadyNow && dockedStationBeforeSurfaceNow)
-                        AddQuickBtn("[Q] Sailing Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), isQuestHighlight: true, tone: QuickActionTone.Ready);
-                    else if (!needsRigRecoveryNow && !oreHoldReadyNow && interiorSellCrNow > 0)
-                        AddQuickBtn($"Step Ashore — Sell ~{interiorSellCrNow}cr", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Ready);
-                    else if (!needsRigRecoveryNow && !oreHoldReadyNow && interiorFuelAddNow > 0)
-                        AddQuickBtn($"Step Ashore (Refuel +{interiorFuelAddNow}t)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
-                    else if (!needsRigRecoveryNow && !oreHoldReadyNow && interiorStoresAddNow > 0)
-                        AddQuickBtn($"Step Ashore (Restock +{interiorStoresAddNow}d)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
-                    AddQuickBtn("Hold Manifest", () => OnCommandSubmitted?.Invoke("ui:open_ship_hold"), tone: QuickActionTone.Ready);
-                    AddQuickBtn("Hold Load Cells", () => OnCommandSubmitted?.Invoke("+ship/hold"));
-                    AddQuickBtn(questWantsTrade ? "[Q] Trade Summary" : "Trade Summary", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
-                    if (needsRigRecoveryNow)
-                        AddQuickBtn("[!] Vehicle Bay (Recover)", () => OnCommandSubmitted?.Invoke("+tv/bay in"), tone: QuickActionTone.Recover);
-                    else if (!crumbIsBay)
-                    {
-                        bool highlightBay = questWantsMining && !originRestockBlockedNow && !dockedStationBeforeSurfaceNow && stepAshoreReasonNow == DockedStepAshoreReason.None;
-                        AddQuickBtn(highlightBay ? "[Q] Vehicle Bay" : "Vehicle Bay", () => OnCommandSubmitted?.Invoke("+tv/bay in"), highlightBay);
-                    }
-                    if (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None)
-                        AddQuickBtn("[Q] Sailing Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), tone: QuickActionTone.Ready);
-                    break;
-                case "interior:bay":
-                    if (needsRigRecoveryNow)
-                    {
-                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover, rigOrder: TacSimRecoverRig.Command);
-                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
-                        AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
-                    }
-                    else if (originRestockBlockedNow)
-                    {
-                        AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
-                        AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
-                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
-                    }
-                    else if (stepAshoreReasonNow != DockedStepAshoreReason.None)
-                    {
-                        AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
-                        AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
-                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
-                    }
-                    else if (oreHoldReadyNow)
-                    {
-                        AddQuickBtn("[Q] Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"), tone: QuickActionTone.Ready);
-                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
-                    }
-                    else if (dockedStationBeforeSurfaceNow)
-                    {
-                        if (!sailBlockedNow && QuestJournal.TryGetActiveDestinationPort(out var mineSite))
-                            AddQuickBtn($"[Q] Plan: {mineSite.PortLabel}", () => OnCommandSubmitted?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/plan", mineSite.PortId)), isQuestHighlight: true, tone: QuickActionTone.Ready);
-                        AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
-                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
-                    }
-                    else
-                    {
-                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
-                        AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
-                    }
-                    break;
-                case "interior:bridge":
-                    if (needsRigRecoveryNow)
-                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover, rigOrder: TacSimRecoverRig.Command);
-                    else if (originRestockBlockedNow)
-                        AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
-                    else if (stepAshoreReasonNow != DockedStepAshoreReason.None)
-                        AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
-                    else if (!oreHoldReadyNow && interiorSellCrNow > 0)
-                        AddQuickBtn($"Step Ashore — Sell ~{interiorSellCrNow}cr", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Ready);
-                    else if (!oreHoldReadyNow && interiorFuelAddNow > 0)
-                        AddQuickBtn($"Step Ashore (Refuel +{interiorFuelAddNow}t)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
-                    else if (!oreHoldReadyNow && interiorStoresAddNow > 0)
-                        AddQuickBtn($"Step Ashore (Restock +{interiorStoresAddNow}d)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
-                    bool bridgeFlightQ = !needsRigRecoveryNow && !originRestockBlockedNow && stepAshoreReasonNow == DockedStepAshoreReason.None && (questWantsSailing || questWantsMining);
-                    AddQuickBtn(bridgeFlightQ ? "[Q] Take Helm" : "Take Helm", () => OnCommandSubmitted?.Invoke("seat:helm"), bridgeFlightQ);
-                    AddQuickBtn((bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None)) ? "[Q] Sailing & Route Plan" : "Sailing & Route Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None), (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None) ? QuickActionTone.Ready : QuickActionTone.Default);
-                    if (!sailBlockedNow)
-                    {
-                        AddQuickBtn("Preview Route", () => OnCommandSubmitted?.Invoke("+ship/plan"));
-                        var bridgeSimCareer = Overlays?.BoundArena != null
-                            ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
-                            : null;
-                        string engSimLabel = bridgeSimCareer != null
-                            ? $"Eng Sim Bay ({(bridgeSimCareer.AllAce ? "All Ace" : $"{bridgeSimCareer.ClearedDrills}/{bridgeSimCareer.TotalDrills}")})"
-                            : "Eng Sim Bay";
-                        if (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
-                            AddQuickBtn(engSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: QuickActionTone.Ready);
-                        else
-                            AddQuickBtn(engSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"));
-                    }
-                    break;
-                case "interior:crew":
-                    var crewSimCareer = Overlays?.BoundArena != null
-                        ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
-                        : null;
-                    string crewEngSimLabel = crewSimCareer != null
-                        ? $"Eng Sim Bay ({(crewSimCareer.AllAce ? "All Ace" : $"{crewSimCareer.ClearedDrills}/{crewSimCareer.TotalDrills}")})"
-                        : "Eng Sim Bay";
-                    AddQuickBtn("Ship Log & Board", () => OnCommandSubmitted?.Invoke("ui:open_ship_log"), tone: QuickActionTone.Ready);
-                    AddQuickBtn("Async Leaderboard", () => OnCommandSubmitted?.Invoke("sim tournament"));
-                    if (!sailBlockedNow)
-                        AddQuickBtn(crewEngSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: (_boundTradeState != null && _boundTradeState.HasActiveVoyage) ? QuickActionTone.Ready : QuickActionTone.Default);
-                    AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
-                    break;
-                case "interior:passage":
-                    var passageSimCareer = Overlays?.BoundArena != null
-                        ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
-                        : null;
-                    string passageEngSimLabel = passageSimCareer != null
-                        ? $"Eng Sim Bay ({(passageSimCareer.AllAce ? "All Ace" : $"{passageSimCareer.ClearedDrills}/{passageSimCareer.TotalDrills}")})"
-                        : "Eng Sim Bay";
-                    AddQuickBtn("Look Around", () => OnCommandSubmitted?.Invoke("look"));
-                    AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
-                    AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
-                    if (!sailBlockedNow)
-                        AddQuickBtn(passageEngSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: (_boundTradeState != null && _boundTradeState.HasActiveVoyage) ? QuickActionTone.Ready : QuickActionTone.Default);
-                    break;
-                case "interior:engineering":
-                    // Wave 196 + Wave 207: Engineering houses the hull-isolated Combat Simulator Bay
-                    // and surfaces live career medal progress + 1-click recommended next drill on slot [2].
-                    if (!sailBlockedNow)
-                    {
-                        var engSimCareer = Overlays?.BoundArena != null
-                            ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
-                            : null;
-                        string simBayBtnLabel = engSimCareer != null
-                            ? $"Combat Sim Bay ({(engSimCareer.AllAce ? "All Ace" : $"{engSimCareer.ClearedDrills}/{engSimCareer.TotalDrills}")})"
-                            : "Combat Sim Bay";
-                        AddQuickBtn(simBayBtnLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), isQuestHighlight: true, tone: QuickActionTone.Ready);
-                        if (engSimCareer != null && !string.IsNullOrEmpty(engSimCareer.RecommendedDrillId))
-                        {
-                            string recId = engSimCareer.RecommendedDrillId;
-                            AddQuickBtn(engSimCareer.RecommendedActionLabel, () => OnCommandSubmitted?.Invoke($"sim drill {recId}"), tone: QuickActionTone.Quest);
-                        }
-                    }
-                    else
-                    {
-                        AddQuickBtn("Drill: Gunnery", () => OnCommandSubmitted?.Invoke("sim drill gunnery"));
-                    }
-                    AddQuickBtn("Async Leaderboard", () => OnCommandSubmitted?.Invoke("sim tournament"));
-                    AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
-                    AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
-                    break;
-                default:
-                    AddQuickBtn("Look Around", () => OnCommandSubmitted?.Invoke("look"));
-                    AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
-                    AddQuickBtn("Credits", () => OnCommandSubmitted?.Invoke("+credit"));
-                    AddQuickBtn("OOC Portal (ooc)", () => OnCommandSubmitted?.Invoke("ooc"));
-                    break;
-            }
-            if (isShipDeck && arrivalNow.Length > 0 && !_quickSlotLabels.Exists(label => label.Contains("Ashore")))
-                AddQuickBtn("Step Ashore", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Ready);
-            int questSlot = isShipDeck ? -1 : _quickSlotLabels.FindIndex(firstRoomSlot, l => l.StartsWith("[Q]", StringComparison.Ordinal));
-            // A counter can have several shops, and the mark goes over the one that trades the good.
-            string questGood = questSlot >= 0 && _quickSlotLabels[questSlot] == QuestBoardLabel && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var deskNeed, out _)
-                ? deskNeed.CommoditySlug
-                : string.Empty;
-            SetQuestDeskRoom(questSlot >= 0 ? roomOrModeKey : string.Empty, questGood);
-            RefreshArrivalWelcomeCard();
         }
 
         public void UpdateHelmStatus(float throttlePermille, string emconPosture, SpaceFlightController space = null)
@@ -7887,6 +5777,7 @@ namespace TacSim.UI
                 _exchangeSellAllBtnLbl.text = waits ? $"CONFIRM SELL ALL ({_exchangeLiquidationOffers.Count})" : _exchangeSellAllRestLabel;
             if (_exchangeSellAllBtnBg != null)
                 _exchangeSellAllBtnBg.color = waits ? new Color(0.76f, 0.24f, 0.14f, 1f) : new Color(0.16f, 0.50f, 0.36f, 0.96f);
+            TacSimKitLook.Dress(_exchangeSellAllBtn, waits, false, () => _twice.TimeLeft);
         }
 
         public bool TriggerExchangeSellAll()
@@ -10316,52 +8207,6 @@ namespace TacSim.UI
             height = Math.Min(height, Math.Max(room - 12f - answersHeight, 50f));
             _sailingOrdersCardsRt.offsetMin = new Vector2(8f, -(height + 6f));
             _sailingTextScrollViewportRect.offsetMax = new Vector2(0f, -(height + 12f));
-        }
-
-        /// <param name="rigOrder">The order of a rig that it gives, if it gives one.</param>
-        private void AddQuickBtn(string label, Action onClick, bool isQuestHighlight = false, QuickActionTone tone = QuickActionTone.Default, string rigOrder = null)
-        {
-            int slotNum = _quickSlotActions.Count + 1;
-            _quickSlotActions.Add(onClick);
-            _quickSlotLabels.Add(label ?? string.Empty);
-            if (tone == QuickActionTone.Default && isQuestHighlight)
-                tone = QuickActionTone.Quest;
-            if (tone != QuickActionTone.Default)
-                HighlightedQuestQuickActionCount++;
-            Color bg;
-            Color badgeColor;
-            switch (tone)
-            {
-                case QuickActionTone.Recover:
-                    bg = new Color(0.46f, 0.12f, 0.12f, 0.98f);
-                    badgeColor = new Color(1f, 0.56f, 0.50f, 0.98f);
-                    break;
-                case QuickActionTone.Ready:
-                    bg = new Color(0.08f, 0.36f, 0.24f, 0.98f);
-                    badgeColor = new Color(0.42f, 0.98f, 0.70f, 0.98f);
-                    break;
-                case QuickActionTone.Warn:
-                    bg = new Color(0.44f, 0.24f, 0.06f, 0.98f);
-                    badgeColor = new Color(1f, 0.84f, 0.44f, 0.98f);
-                    break;
-                case QuickActionTone.Quest:
-                    bg = QuestActionColor;
-                    badgeColor = new Color(1f, 0.92f, 0.48f, 0.98f);
-                    break;
-                default:
-                    bg = new Color(0.11f, 0.24f, 0.34f, 0.95f);
-                    badgeColor = new Color(0.55f, 0.92f, 1f, 0.92f);
-                    break;
-            }
-            var btn = CreateButton(_quickActionsContainer, label, bg, onClick);
-            if (slotNum <= 9)
-            {
-                var badge = CreateText(btn.transform, slotNum.ToString(), 10, FontStyle.Bold, TextAnchor.UpperLeft, badgeColor);
-                SetRect(badge.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(4f, -15f), new Vector2(18f, -1f));
-                btn.GetComponentInChildren<Text>().rectTransform.offsetMin = new Vector2(14f, 2f);
-            }
-            _quickSlotButtons.Add(btn);
-            if (rigOrder != null) RigProgress.Watch(btn, () => Overlays.SurfaceLine(rigOrder) ?? rigOrder);
         }
 
         public void CloseDetailModal(bool cancelServerRequest = true)

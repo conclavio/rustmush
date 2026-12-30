@@ -703,6 +703,112 @@ namespace TacSim.Tests
             Assert.Less(At.z, desk.transform.position.z, "on the side of the room");
         }
 
+        // --- Walk closer, from the frame of the target ---
+
+        private WorldInteractable Figure(string name, Vector3 at)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(_coord.StationWorld.transform, false);
+            go.transform.position = at;
+            var who = go.AddComponent<WorldInteractable>();
+            (who.kind, who.commandOrKey, who.promptTitle, who.maxInteractDistance) = (InteractableKind.NpcActor, name, $"Talk to {name}", 4.2f);
+            return who;
+        }
+
+        private WorldInteractable IceAndFuel() => _coord.StationWorld.GetComponentsInChildren<WorldInteractable>().First(one => one.promptTitle == "Ice and fuel" &&
+            _coord.StationWorld.TryFindContainingRoomWithHysteresis(one.customTargetRingWorldPos, null, 0f) == _server);
+
+        private bool Presses(string act) => _coord.Hud.TargetFrame.Press(act);
+
+        [Test]
+        public void WalkCloserEndsAsSoonAsThePersonIsInReach_AndOpensNothing()
+        {
+            Show("room.c07_exchange");
+            var room = _coord.StationWorld.Pack.Rooms["room.c07_exchange"];
+            float floor = _coord.StationWorld.Pack.GetFloorElevationY(room.FloorIndex);
+            var who = Figure("A visitor", _coord.StationWorld.AtlasToUnity(room.MinX + 2f, floor, room.MinY + 2f));
+            _coord.Player.transform.position = _coord.StationWorld.AtlasToUnity(room.MaxX - 2f, floor, room.MinY + 2f);
+            Assert.Greater(Vector3.Distance(At, who.transform.position), 8f);
+            _coord.Player.SelectTarget(who);
+            Assert.IsTrue(Presses("Walk closer"));
+            StepFrame();
+            Run(20f, () => !Walks);
+            float left = Vector3.Distance(At, who.transform.position);
+            Assert.LessOrEqual(left, 4.2f);
+            Assert.Greater(left, 3.5f, "no nearer than it takes");
+            Assert.IsFalse(_coord.Hud.IsModalOpen);
+            Assert.IsEmpty(_sent);
+            CollectionAssert.AreEqual(new[] { "Talk", "Look", "Say" }, _coord.Hud.TargetFrame.ActWords);
+        }
+
+        [Test]
+        public void OneWalksToTheFrontOfTheDeskOfAPerson_AndToAPersonWithoutOneFromWhereOneStands()
+        {
+            Show("room.c07_exchange");
+            var desk = IceAndFuel();
+            float side = Mathf.Sign(desk.customTargetRingWorldPos.z - desk.transform.position.z);
+            var keeper = Figure("A keeper", new Vector3(desk.transform.position.x, 0f, desk.transform.position.z - side * 1.2f));
+            keeper.Desks.Add(desk);
+            foreach (float from in new[] { 9f, -9f })
+                Assert.AreEqual(desk.customTargetRingWorldPos, TacSimDeskTalk.PlaceBefore(keeper, desk.customTargetRingWorldPos + new Vector3(from, 0f, side * 3f)));
+            // One who stands before the counter is not walked around.
+            var guest = Figure("A guest", desk.customTargetRingWorldPos + new Vector3(0f, 0f, side * 0.5f));
+            guest.Desks.Add(desk);
+            var place = TacSimDeskTalk.PlaceBefore(guest, guest.transform.position + new Vector3(6f, 0f, 0f));
+            Assert.AreEqual(1.4f, place.x - guest.transform.position.x, 0.001f);
+            Assert.AreEqual(guest.transform.position.z, place.z, 0.001f);
+            Assert.AreEqual(desk.customTargetRingWorldPos, TacSimDeskTalk.PlaceBefore(desk, Vector3.zero));
+        }
+
+        [Test]
+        public void AWalkThatIsStuckNamesTheButtonThatBeganIt([Values(true, false)] bool toATarget)
+        {
+            Show("room.c07_exchange");
+            var room = _coord.StationWorld.Pack.Rooms["room.c07_exchange"];
+            float floor = _coord.StationWorld.Pack.GetFloorElevationY(room.FloorIndex);
+            var start = _coord.StationWorld.AtlasToUnity(room.MaxX - 2f, floor, room.MinY + 2f);
+            _coord.Player.transform.position = start;
+            _coord.Player.SelectTarget(Figure("A visitor", _coord.StationWorld.AtlasToUnity(room.MinX + 2f, floor, room.MinY + 2f)));
+            if (toATarget) Assert.IsTrue(Presses("Walk closer"));
+            else _coord.ExecutePlayerCommand("ui:walk_to room.c04_concourse");
+            StepFrame();
+            Assert.IsTrue(Walks);
+            for (float t = 0f; t < 5f && Walks; t += Frame)
+            {
+                // Something holds the body where it is.
+                _coord.Player.transform.position = start;
+                StepFrame();
+            }
+            Assert.IsFalse(Walks);
+            StringAssert.Contains($"or press {(toATarget ? "Walk closer" : "WALK")} again.", Log);
+        }
+
+        [Test]
+        public void TheWalkToATargetEndsWithTheTarget([Values("clear", "another", "gone", "offline")] string how)
+        {
+            Show("room.c07_exchange");
+            var room = _coord.StationWorld.Pack.Rooms["room.c07_exchange"];
+            float floor = _coord.StationWorld.Pack.GetFloorElevationY(room.FloorIndex);
+            var who = Figure("A visitor", _coord.StationWorld.AtlasToUnity(room.MinX + 2f, floor, room.MinY + 2f));
+            _coord.Player.transform.position = _coord.StationWorld.AtlasToUnity(room.MaxX - 2f, floor, room.MinY + 2f);
+            _coord.Player.SelectTarget(who);
+            Assert.IsTrue(Presses("Walk closer"));
+            Run(0.5f);
+            Assert.IsTrue(Walks);
+            if (how == "clear") _coord.Hud.TargetFrame.PressClear();
+            else if (how == "another") _coord.Player.SelectTarget(IceAndFuel());
+            else if (how == "gone") who.enabled = false; // The figure goes on into the next room.
+            else Set(_coord, "_simulateConnectedForTests", false);
+            StepFrame();
+            Assert.IsFalse(Walks, how);
+            // A walk to a room has no target, and a change of the target leaves it alone.
+            if (how == "offline") return;
+            _coord.ExecutePlayerCommand("ui:walk_to room.c04_concourse");
+            _coord.Player.SelectTarget(IceAndFuel());
+            StepFrame();
+            Assert.IsTrue(Walks);
+        }
+
         /// <summary>In the pressure lobby, on the way from the berth gallery to the Exchange, and through the door to arrivals.</summary>
         private void WalkUntilThroughTheSecondDoor()
         {
@@ -981,7 +1087,7 @@ namespace TacSim.Tests
             int rooms = _coord.ShipInterior.FindExitPath("bridge", "airlock").Count;
             Assert.Greater(rooms, 1);
             Assert.AreEqual("ui:walk_to airlock", _coord.Hud.QuestExitBreadcrumbCommand);
-            Assert.AreEqual($"[Q] -> {_coord.ShipInterior.Template.Compartments["airlock"].Name} ({rooms} rooms)", _coord.Hud.QuestExitBreadcrumbLabel);
+            Assert.AreEqual($"Walk to {_coord.ShipInterior.Template.Compartments["airlock"].Name}", _coord.Hud.QuestExitBreadcrumbLabel);
             Show("passage");
             Run(0.2f);
             Assert.AreEqual("WALK (1 room)", _coord.Hud.QuestJournal.TrackerActionLabelSnapshot);
@@ -1000,7 +1106,7 @@ namespace TacSim.Tests
             Assert.AreEqual("ui:walk_to room.c07_exchange", _coord.Hud.QuestExitBreadcrumbCommand);
             Assert.AreEqual($"WALK ({hops} rooms)", _coord.Hud.QuestJournal.TrackerActionLabelSnapshot);
             string goal = $"-> {_coord.StationWorld.Pack.Rooms["room.c07_exchange"].Name} ({hops} rooms)";
-            Assert.AreEqual($"[Q] {goal}", _coord.Hud.QuestExitBreadcrumbLabel);
+            Assert.AreEqual($"Walk to {_coord.StationWorld.Pack.Rooms["room.c07_exchange"].Name}", _coord.Hud.QuestExitBreadcrumbLabel);
             StringAssert.Contains(MushProtocol.EscapeUnityRichText(goal), _coord.Hud.QuestJournal.TrackerDetailSnapshot);
             _coord.Hud.CommandPalette.SetOpen(true);
             _coord.Hud.CommandPalette.SetQuery("quest route walk");

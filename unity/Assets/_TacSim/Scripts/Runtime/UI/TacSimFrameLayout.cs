@@ -11,10 +11,26 @@ namespace TacSim.UI
         public const float BottomMargin = 20f;
         public const float ColumnWidth = 420f;
         public const float Gap = 16f;
+        /// <summary>From one part of the column to the next, and the parts from the top: the place, then the map, then the open log.</summary>
+        public const float ColumnGap = 12f;
+        public const float ColumnRight = SideMargin + ColumnWidth;
+        public const float MapTop = 99f;
+        public const float MapHeight = 230f;
+        public const float LogTop = MapTop + MapHeight + ColumnGap;
+        /// <summary>The height of the log while it is not open.</summary>
+        public const float LogCollapsed = 300f;
+        /// <summary>The tracker of the quest, at the right edge.</summary>
+        public const float TrackerWidth = 320f;
         public const float BarHeight = 46f;
         /// <summary>From the left edge of the screen to the right area.</summary>
         public const float RightAreaLeft = SideMargin + ColumnWidth + Gap;
         /// <summary>From the top of the screen to a window, or to the status strip while no window is open.</summary>
         public const float RightAreaTop = TopMargin + BarHeight + 12f;
+
+        /// <summary>
+        /// The middle of what stands between the column and the tracker, from the left edge of a screen of this width: for the target,
+        /// the prompt and the quick bar.
+        /// </summary>
+        public static float MiddleOf(float screenWidth) => (RightAreaLeft + screenWidth - SideMargin - TrackerWidth - Gap) / 2f;
     }
 }

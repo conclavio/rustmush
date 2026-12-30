@@ -212,6 +212,7 @@ namespace TacSim.UI
             {
                 if (button == null) return;
                 button.GetComponentInChildren<Text>().text = armed ? "CONFIRM" : waits ? "SENT" : rest;
+                TacSimKitLook.Dress(button, armed, !armed && waits, () => _twice.TimeLeft);
                 SizeBayRow(row, label, armed ? $"{text}\n<color=#FFDF9E>Confirm: {MushProtocol.EscapeUnityRichText(act.Names)}</color>" : text);
             }
             button = CreateButton(row.transform, rest, act.Twice ? new Color(0.46f, 0.30f, 0.14f) : new Color(0.14f, 0.50f, 0.38f), () =>

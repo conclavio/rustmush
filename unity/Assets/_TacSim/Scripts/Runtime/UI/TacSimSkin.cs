@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace TacSim.UI
@@ -8,7 +9,7 @@ namespace TacSim.UI
     /// same thing was made with. The caller's color stays on the Image, and only what is drawn changes
     /// (<see cref="TacSimChrome"/>). So a window that sets the color of a tab later needs no change.
     /// </summary>
-    public readonly struct TacSimSkin
+    public readonly struct TacSimSkin : IEquatable<TacSimSkin>
     {
         public readonly Color Fill;
         /// <summary>Without a line when its alpha is 0.</summary>
@@ -19,6 +20,8 @@ namespace TacSim.UI
             Fill = fill;
             Ring = ring;
         }
+
+        public bool Equals(TacSimSkin other) => Fill.Equals(other.Fill) && Ring.Equals(other.Ring);
 
         public static readonly TacSimSkin Panel = new TacSimSkin(TacSimPalette.PanelFill, TacSimPalette.Hairline);
         public static readonly TacSimSkin Card = new TacSimSkin(TacSimPalette.Raised(0.05f), TacSimPalette.Hairline);

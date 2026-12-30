@@ -25,6 +25,70 @@ const READS: [(&str, &[&str]); 6] = [
     ("campaign", &["seats"]),
 ];
 
+/// The same words in parts, as Unity's HUD draws an offer: a row with its act. The label is made of them.
+#[derive(Clone, Debug, PartialEq)]
+pub(in super::super) struct OfferParts {
+    /// The word on the button.
+    pub act: &'static str,
+    /// What kind of offer it is, in one word.
+    pub kind: &'static str,
+    /// Who or what it is about.
+    pub subject: String,
+    /// Where, for whom or from whom. Empty when there is nothing more to say.
+    pub detail: String,
+    /// The server's own words for the money, or `unknown`. None for an offer without a price.
+    pub figure: Option<String>,
+    /// `in` when the player is paid, and `out` when they pay.
+    pub money: Option<&'static str>,
+}
+
+impl OfferParts {
+    /// An offer without a price.
+    fn free(act: &'static str, kind: &'static str, subject: String, detail: String) -> Self {
+        Self {
+            act,
+            kind,
+            subject,
+            detail,
+            figure: None,
+            money: None,
+        }
+    }
+
+    fn priced(self, money: &'static str, figure: &str) -> Self {
+        Self {
+            figure: Some(figure.to_owned()),
+            money: Some(money),
+            ..self
+        }
+    }
+
+    /// `Accept Passage: Nadia Okafor-Sato (300.00cr)`, and without the price when there is none.
+    fn label(&self) -> String {
+        let Self {
+            act, kind, subject, ..
+        } = self;
+        self.with_figure(format!("{act} {kind}: {subject}"))
+    }
+
+    fn with_figure(&self, says: String) -> String {
+        match &self.figure {
+            Some(figure) => format!("{says} ({figure})"),
+            None => says,
+        }
+    }
+}
+
+/// The words of one offer.
+struct Words {
+    label: String,
+    /// What it does, without its figures.
+    does: String,
+    figures: String,
+    parts: OfferParts,
+    gate: Gate,
+}
+
 /// One button near the chat.
 #[derive(Clone, Debug, PartialEq)]
 pub(in super::super) struct OfferButton {
@@ -33,6 +97,7 @@ pub(in super::super) struct OfferButton {
     pub label: String,
     /// What it does and what it costs, for the second press.
     pub names: String,
+    pub parts: OfferParts,
     /// The server's own line.
     pub command: String,
     /// Whether it asks again: the offer costs money, or the list of the acts has it (Q-53-7).
@@ -64,128 +129,173 @@ fn offer_button(offer: &Value, answer: Option<&Value>) -> Option<OfferButton> {
         row_of(points, answer?)?
     };
     let command = offer["command"].as_str().filter(|line| !line.is_empty())?;
-    let (label, does, figures, gate) = words_of(offer["verb"].as_str()?, row)?;
+    let Words {
+        label,
+        does,
+        figures,
+        parts,
+        gate,
+    } = words_of(offer["verb"].as_str()?, row)?;
     (gate != Gate::NotOffered).then(|| OfferButton {
         id: said(offer, "id", ""),
         names: deed(&does, &figures, &gate),
         label,
+        parts,
         command: command.to_owned(),
         twice: offer["act"] != "plain" || act_of(command).is_some(),
         gate,
     })
 }
 
-/// The words of one offer: the button, what it does, its figures, and its gate.
-fn words_of(verb: &str, row: &Value) -> Option<(String, String, String, Gate)> {
+/// The words of one offer: the button, what it does, its figures, its parts, and its gate.
+fn words_of(verb: &str, row: &Value) -> Option<Words> {
     let word = |key: &str| said(row, key, "");
     let name = |key: &str| said(&row[key], "name", UNKNOWN);
     Some(match verb {
         "accept_quote" => {
             let cost = price(row, "total", false);
             let what = format!("{} {}", word("quantity"), word("good_label"));
+            let at = format!("at {}", word("port_name"));
             // The section has no gate: an open order can be taken.
             let gate = if row["state"] == "open" {
                 priced(Gate::Open, &cost)
             } else {
                 Gate::NotOffered
             };
-            (
-                format!("Accept Quote: {what} ({cost})"),
-                format!("Buy {what} at {}", word("port_name")),
-                format!(" for {cost}"),
+            let does = format!("Buy {what} {at}");
+            let parts = OfferParts::free("Accept", "Quote", what, at).priced("out", &cost);
+            Words {
+                label: parts.label(),
+                does,
+                figures: format!(" for {cost}"),
+                parts,
                 gate,
-            )
+            }
         }
         "accept_fare" => {
             let terms = &row["terms"];
             let (who, fare) = (name("from"), price(terms, "fare", false));
-            let to = said(&terms["to"], "port_name", "");
-            (
-                format!("Accept Passage: {who} ({fare})"),
-                format!(
-                    "Carry {who} to {to} aboard {}",
-                    said(terms, "hull_name", "")
-                ),
-                format!(" for {fare}"),
-                priced(Gate::of(row, "can_accept"), &fare),
-            )
+            let to = format!("to {}", said(&terms["to"], "port_name", ""));
+            let does = format!("Carry {who} {to} aboard {}", said(terms, "hull_name", ""));
+            let parts = OfferParts::free("Accept", "Passage", who, to).priced("in", &fare);
+            Words {
+                label: parts.label(),
+                does,
+                figures: format!(" for {fare}"),
+                parts,
+                gate: priced(Gate::of(row, "can_accept"), &fare),
+            }
         }
         "hire_crew" => {
-            let (does, gate) = (
-                format!("Hire {}", name("person")),
-                Gate::of(row, "can_hire"),
-            );
+            let gate = Gate::of(row, "can_hire");
             let (wage, gate) = match wage_of(row) {
                 None => ("no wage".to_owned(), gate),
                 Some(wage) => (wage, priced(gate, &price(row, "daily_wage", false))),
             };
-            (
-                format!("{does} ({wage})"),
+            // A wage is no total, so it stands beside the name and is no figure.
+            let parts = OfferParts::free("Hire", "Hire", name("person"), wage);
+            let OfferParts {
+                act,
+                subject,
+                detail,
+                ..
+            } = &parts;
+            let does = format!("{act} {subject}");
+            Words {
+                label: format!("{does} ({detail})"),
+                figures: format!(" for {detail}"),
                 does,
-                format!(" for {wage}"),
+                parts,
                 gate,
-            )
+            }
         }
         "accept_survey" => {
             let (job, pay) = (word("job"), price(row, "pay", false));
-            (
-                format!("Take Survey {job} ({pay})"),
-                format!("Take survey {job}"),
-                format!(" for {pay}"),
-                priced(Gate::of(row, "can_take"), &pay),
-            )
+            let parts = OfferParts::free("Take", "Survey", job.clone(), block_of(&row["survey"]))
+                .priced("in", &pay);
+            Words {
+                label: parts.with_figure(format!("Take Survey {job}")),
+                does: format!("Take survey {job}"),
+                figures: format!(" for {pay}"),
+                parts,
+                gate: priced(Gate::of(row, "can_take"), &pay),
+            }
         }
         "buy_core" => {
             let (core, hull) = (word("core_id"), word("hull_name"));
             let cost = price(row, "price", false);
-            let (label, what) = if is_null(row, "hull_id") {
-                (format!("Buy Core {core}"), format!("core {core}"))
+            let from = format!("from {}", name("counterparty"));
+            let (says, what, parts) = if is_null(row, "hull_id") {
+                (
+                    format!("Buy Core {core}"),
+                    format!("core {core}"),
+                    OfferParts::free("Buy", "Core", core, from.clone()),
+                )
             } else {
                 let id = word("hull_id");
                 (
                     format!("Buy {hull}"),
                     format!("{hull} ({id}) with core {core}"),
+                    OfferParts::free("Buy", "Ship", hull, format!("with core {core} {from}")),
                 )
             };
-            (
-                format!("{label} ({cost})"),
-                format!("Buy {what} from {}", name("counterparty")),
-                format!(" for {cost}"),
-                priced(Gate::of(row, "can_accept"), &cost),
-            )
+            let parts = parts.priced("out", &cost);
+            Words {
+                label: parts.with_figure(says),
+                does: format!("Buy {what} {from}"),
+                figures: format!(" for {cost}"),
+                parts,
+                gate: priced(Gate::of(row, "can_accept"), &cost),
+            }
         }
         "accept_quest" => {
-            let title = word("title");
-            let does = format!("Take on the quest {title} from {}", word("giver_name"));
-            // A quest is in the list only while it can be taken.
-            (
-                format!("Accept Quest: {title}"),
+            let (title, from) = (word("title"), format!("from {}", word("giver_name")));
+            let does = format!("Take on the quest {title} {from}");
+            let parts = OfferParts::free("Accept", "Quest", title, from);
+            Words {
+                label: parts.label(),
                 does,
-                String::new(),
-                Gate::Open,
-            )
+                figures: String::new(),
+                parts,
+                // A quest is in the list only while it can be taken.
+                gate: Gate::Open,
+            }
         }
         "join_party" => {
-            let (party, from) = (name("party"), name("from"));
-            (
-                format!("Join {party}"),
-                format!("Join the party {party}, by invitation of {from}"),
-                String::new(),
-                Gate::of(row, "can_accept"),
-            )
+            let (party, by) = (name("party"), format!("by invitation of {}", name("from")));
+            Words {
+                label: format!("Join {party}"),
+                does: format!("Join the party {party}, {by}"),
+                figures: String::new(),
+                parts: OfferParts::free("Join", "Party", party, by),
+                gate: Gate::of(row, "can_accept"),
+            }
         }
         "accept_seat" => {
             let unit = said(row, "unit_name", "a unit that is gone");
-            let (station, operation) = (word("station"), word("operation_id"));
-            (
-                format!("Accept Seat: {station} of {unit}"),
-                format!("Accept the seat of {station} in {unit}, for operation #{operation}"),
-                String::new(),
-                Gate::of(row, "can_accept"),
-            )
+            let station = word("station");
+            let of = format!("for operation #{}", word("operation_id"));
+            let does = format!("Accept the seat of {station} in {unit}, {of}");
+            let parts = OfferParts::free("Accept", "Seat", format!("{station} of {unit}"), of);
+            Words {
+                label: parts.label(),
+                does,
+                figures: String::new(),
+                parts,
+                gate: Gate::of(row, "can_accept"),
+            }
         }
         _ => return None,
     })
+}
+
+/// Where a survey is: `Ahuna Flank, block A`. Empty when the server does not tell.
+fn block_of(survey: &Value) -> String {
+    if survey.as_object().is_none_or(|it| it.is_empty()) {
+        return String::new();
+    }
+    let (port, block) = (said(survey, "port_name", ""), said(survey, "block", ""));
+    format!("{port}, block {block}")
 }
 
 /// Where an offer's row is, when it is in a section of a feed.
@@ -343,8 +453,13 @@ mod tests {
                     Gate::Shut(reason) => Some(reason),
                     _ => None,
                 };
+                let parts = &button.parts;
                 json!({
                     "label": button.label, "names": button.names, "twice": button.twice,
+                    "parts": {
+                        "act": parts.act, "kind": parts.kind, "subject": parts.subject,
+                        "detail": parts.detail, "figure": parts.figure, "money": parts.money,
+                    },
                     "disabled": button.gate != Gate::Open, "reason": reason,
                 })
             });

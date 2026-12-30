@@ -42,6 +42,8 @@ namespace TacSim.UI
         /// <summary>Hostile, destructive, or short of something.</summary>
         public static readonly Color Red = Rgb(240, 119, 107);
         public static readonly Color OnRed = Rgb(27, 9, 6);
+        /// <summary>Words on a button that waits for its second press, which is as light as <see cref="Text"/>.</summary>
+        public static readonly Color OnLight = Rgb(10, 16, 23);
 
         /// <summary>A panel over the world.</summary>
         public static readonly Color PanelFill = OverWorld(Panel, 0.92f);
@@ -57,6 +59,8 @@ namespace TacSim.UI
         /// <summary>The border of a button, a field and a key cap.</summary>
         public static readonly Color ControlBorder = OnPanel(Line, 0.34f);
         public static readonly Color Track = OnPanel(Line, 0.22f);
+        /// <summary>A wall on the map of a deck.</summary>
+        public static readonly Color Wall = OnPanel(Line, 0.55f);
         public static readonly Color SelectedFill = OnPanel(Cyan, 0.14f);
         /// <summary>A row or a card that the quest points at.</summary>
         public static readonly Color QuestFill = OnPanel(Amber, 0.08f);

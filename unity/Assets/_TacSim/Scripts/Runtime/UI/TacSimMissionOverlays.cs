@@ -6090,6 +6090,7 @@ namespace TacSim.UI
                 _surfDumpBtnLbl.text = $"{(armed ? "CONFIRM DUMP" : "DUMP SPOIL")} ({_surface.HopperLoadedTonnes}t)";
             if (_surfDumpBtnImg != null)
                 _surfDumpBtnImg.color = armed ? new Color(0.76f, 0.16f, 0.16f) : new Color(0.52f, 0.28f, 0.14f);
+            TacSimKitLook.Dress(_surfDumpBtn, armed, false, () => _twice.TimeLeft);
         }
 
         public void RefreshSurfaceHud()

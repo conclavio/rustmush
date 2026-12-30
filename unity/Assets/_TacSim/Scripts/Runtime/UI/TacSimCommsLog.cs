@@ -2,108 +2,151 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using TacSim.Net;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace TacSim.UI
 {
     /// <summary>
-    /// The lines of the chat window, and the pane that shows them. A new line goes below the others, and the pane follows it
-    /// only while the player is at the end. The text stands in blocks: one Text draws some 16,000 characters and no more, a
-    /// page of the help has up to 62,000, and a new line measures and draws only the last block again.
+    /// The lines of the log, which of them the tab and the search let through, and where the player reads. A new line goes below the
+    /// others, and the pane follows it only while the player is at the end. <see cref="TacSimLogRows"/> draws them. A long line goes
+    /// there in pieces: one Text draws some 16,000 characters and no more, and a page of the help has up to 62,000.
     /// </summary>
     internal sealed class TacSimCommsLog
     {
-        internal const int BlockChars = 4000;
+        internal const int PieceChars = 4000;
         internal const int MaxLines = 300;
         /// <summary>Three times the longest page of the help.</summary>
         internal const int MaxChars = 200000;
         /// <summary>How long after `help` its answer opens at its beginning. A page is two lines, and the list of all pages four.</summary>
         private const float AnswerSeconds = 5f;
-        /// <summary>A page up or down leaves this much of the text in sight.</summary>
-        private const float Overlap = 30f;
+        /// <summary>A page up or down leaves this much of the text in sight: a line, and what fades out at the top.</summary>
+        private const float Overlap = TacSimLogRows.LineHeight + TacSimLogRows.Fade;
         /// <summary>How far back the line of a fight can stand when its frame comes. One second has a few such lines.</summary>
         private const int SideReach = 40;
 
         private static readonly Regex AsksForHelp = new Regex(@"^\s*\+?help(\s|$)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex Tag = new Regex(@"<(/?)(b|i|size|color)(=[^<>]*)?>", RegexOptions.Compiled);
 
-        private sealed class Block
-        {
-            public Text Text;
-            /// <summary>How many lines of the log begin in it.</summary>
-            public int Begins;
-        }
-
-        /// <summary>
-        /// A text whose width nobody asks for: the column gives each its own width. A Text remembers one measure, and a
-        /// column that asks for its width and then its height makes it lay out all its words twice, at every new line and
-        /// in every block. Asked only for the height, a block that did not change answers from memory.
-        /// </summary>
-        internal sealed class BlockText : Text
-        {
-            public override float preferredWidth => 0f;
-        }
-
-        private readonly Font _font;
-        private readonly ScrollRect _scroll;
         private readonly RectTransform _view;
         private readonly RectTransform _content;
         private readonly GameObject _newBelow;
-        /// <summary>Each line with its text as it is drawn, so that a search and a change of the tab write no line again.</summary>
+        private readonly Text _newBelowWord;
         private readonly List<(TacSimLogLine line, string shown)> _lines = new List<(TacSimLogLine, string)>();
-        private readonly List<Block> _blocks = new List<Block>();
+        /// <summary>The rows of each line, once it was drawn. They keep their height, so that a search and a change of the tab measure nothing again.</summary>
+        private readonly List<TacSimLogRow[]> _rowsOf = new List<TacSimLogRow[]>();
         private int _chars;
         /// <summary>What the player fetched of older lines. The log holds that much more, or it would drop just these.</summary>
         private int _fetchedLines;
         private int _fetchedChars;
         private ChatLogTab _tab = ChatLogTab.All;
         private string _query = string.Empty;
-        /// <summary>Lines that the log has dropped and that the first block still shows.</summary>
-        private int _dropped;
+        private bool _inRoom = true;
+        private int _newLines;
         private float _askedAt = float.NegativeInfinity;
         /// <summary>The height of what came since the player asked for help, and where that put the pane.</summary>
         private float _answerHeight;
         private float _answerPlace;
 
-        /// <param name="newBelow">The button that shows while lines wait below what the player reads.</param>
-        public TacSimCommsLog(ScrollRect scroll, RectTransform content, Font font, Button newBelow)
+        /// <param name="scroll">A pane of <see cref="TacSimLogRows.AddPane"/>.</param>
+        /// <param name="newBelow">The button that shows while lines wait below what the player reads. Its first text says how many.</param>
+        /// <param name="measure">For the tests.</param>
+        public TacSimCommsLog(ScrollRect scroll, Font font, Button newBelow, TacSimLogRows.Measure measure = null)
         {
-            _scroll = scroll;
             _view = scroll.viewport;
-            _content = content;
-            _font = font;
-            // The text hangs from its lower end, so that a line which the log drops at the top moves nothing.
-            content.anchorMin = Vector2.zero;
-            content.anchorMax = new Vector2(1f, 0f);
-            content.pivot = new Vector2(0.5f, 0f);
+            _content = scroll.content;
+            Rows = new TacSimLogRows(scroll, font, measure);
             _newBelow = newBelow.gameObject;
+            _newBelowWord = newBelow.GetComponentInChildren<Text>(true);
             newBelow.onClick.AddListener(ToEnd);
-            scroll.onValueChanged.AddListener(_ => { if (AtEnd) _newBelow.SetActive(false); });
+            scroll.onValueChanged.AddListener(_ => { if (AtEnd) NewLines = 0; });
             Clear();
         }
 
+        internal TacSimLogRows Rows { get; }
         public IReadOnlyList<(TacSimLogLine line, string shown)> Lines => _lines;
         /// <summary>How many lines the tab and the search let through.</summary>
         public int Matches { get; private set; }
         public int LinesInTab => _lines.Count(one => InTab(one.line.Tab));
-        public string Shown => string.Join("\n", _blocks.Select(block => block.Text.text));
-        internal IEnumerable<Text> Blocks => _blocks.Select(block => block.Text);
+        /// <summary>All that the tab and the search let through, also what is out of sight, or what stands there when that is nothing.</summary>
+        public string Shown => Matches == 0 ? string.Join("\n", Rows.Rows.Select(row => row.Words))
+            : string.Join("\n", _lines.Where(one => Passes(one.line)).Select(one => one.shown));
         internal bool AtEnd => Place > -4f;
-        internal bool SaysNewBelow => _newBelow.activeSelf;
+        internal bool SaysNewBelow => _newLines > 0;
+        /// <summary>The bar with the new lines came or went, so the pane has another height.</summary>
+        internal event Action OnNewBelow;
         /// <summary>The distance from the end of the text to the lower edge of the pane, below zero.</summary>
         internal float Place => _content.anchoredPosition.y;
+
+        /// <summary>How many lines came in below what the player reads.</summary>
+        internal int NewLines
+        {
+            get => _newLines;
+            private set
+            {
+                if (_newLines == value) return;
+                bool changes = _newLines > 0 != value > 0;
+                _newLines = value;
+                if (_newBelowWord != null) _newBelowWord.text = value == 1 ? "1 new line below ↓" : $"{value} new lines below ↓";
+                if (!changes) return;
+                _newBelow.SetActive(value > 0);
+                OnNewBelow?.Invoke();
+            }
+        }
+
+        /// <summary>
+        /// The number of the oldest speech in the log, or null. The numbers grow with each frame of a session, so where they fall
+        /// another session ends, whose speech the server does not have any more.
+        /// </summary>
+        internal ulong? OldestSeq
+        {
+            get
+            {
+                ulong? oldest = null;
+                foreach (ulong seq in SeqsOfThisSession()) oldest = seq;
+                return oldest;
+            }
+        }
+
+        internal bool HasSeq(ulong seq) => SeqsOfThisSession().Contains(seq);
+
+        /// <summary>From the newest to the oldest.</summary>
+        private IEnumerable<ulong> SeqsOfThisSession()
+        {
+            ulong last = ulong.MaxValue;
+            for (int i = _lines.Count - 1; i >= 0; i--)
+            {
+                ulong seq = _lines[i].line.Seq;
+                if (seq == 0) continue;
+                if (seq >= last) yield break;
+                yield return last = seq;
+            }
+        }
+
+        /// <summary>Whether the player can use the ways out of the newest room. In a seat they are only words.</summary>
+        internal bool InRoom
+        {
+            get => _inRoom;
+            set
+            {
+                if (_inRoom == value) return;
+                _inRoom = value;
+                int room = NewestRoom();
+                if (room >= 0) Rewrite(room);
+            }
+        }
 
         public void Clear()
         {
             _lines.Clear();
+            _rowsOf.Clear();
             _chars = _fetchedLines = _fetchedChars = 0;
             _tab = ChatLogTab.All;
             _query = string.Empty;
             Matches = 0;
             _askedAt = float.NegativeInfinity;
-            Empty();
-            AddBlock();
+            Rows.Set(Array.Empty<TacSimLogRow>());
             ToEnd();
         }
 
@@ -116,42 +159,47 @@ namespace TacSim.UI
             ToEnd();
         }
 
-        public void Append(in TacSimLogLine line, bool withTime = false)
+        /// <returns>Whether speech that the server can send again left the log for it.</returns>
+        public bool Append(in TacSimLogLine line)
         {
-            string shown = Drawn(line, withTime);
-            _lines.Add((line, shown));
-            _chars += shown.Length;
-            if (Passes(line, shown))
+            var dated = line.Dated();
+            int room = line.Source == LogSource.Room ? NewestRoom() : -1;
+            _lines.Add((dated, dated.Markup));
+            _rowsOf.Add(null);
+            _chars += dated.Markup.Length;
+            // The exits of the room that the player has left are only words now.
+            if (room >= 0) Rewrite(room);
+            if (Passes(dated))
             {
                 bool answers = Time.unscaledTime - _askedAt < AnswerSeconds && Mathf.Abs(Place - _answerPlace) < 1f;
                 bool follows = AtEnd;
-                float before = Matches == 0 ? 0f : _content.rect.height;
-                if (Matches++ == 0) Empty();
-                Write(shown);
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
-                float grew = _content.rect.height - before;
+                float before = Matches == 0 ? 0f : Rows.RowsHeight;
+                if (Matches++ == 0) Rows.Set(Array.Empty<TacSimLogRow>());
+                foreach (var row in RowsOf(_lines.Count - 1)) Rows.Add(row);
+                float grew = Rows.RowsHeight - before;
                 if (answers)
                 {
-                    // The command stays at the top of the pane, and what it brings goes on below it.
+                    // The command stays at the top of the pane, under what fades out there, and what it brings goes on below it.
                     _answerHeight += grew;
-                    MoveTo(Mathf.Min(0f, _view.rect.height - _answerHeight));
+                    MoveTo(Mathf.Min(0f, _view.rect.height - _answerHeight - TacSimLogRows.Margin - TacSimLogRows.Fade + TacSimLogRows.Between));
                     _answerPlace = Place;
                 }
                 else if (follows) MoveTo(0f);
                 else
                 {
                     MoveTo(Place - grew);
-                    _newBelow.SetActive(true);
+                    NewLines++;
                 }
             }
-            DropOldest();
+            return DropOldest();
         }
 
         /// <summary>Older lines, that the player asked for. What they read stays where it is.</summary>
-        public void Prepend(IReadOnlyList<TacSimLogLine> older, bool withTime = false)
+        public void Prepend(IReadOnlyList<TacSimLogLine> older)
         {
-            _lines.InsertRange(0, older.Select(line => (line, Drawn(line, withTime))).ToList());
-            int chars = _lines.Take(older.Count).Sum(one => one.shown.Length);
+            _lines.InsertRange(0, older.Select(line => (line, line.Markup)));
+            _rowsOf.InsertRange(0, older.Select(_ => (TacSimLogRow[])null));
+            int chars = older.Sum(line => line.Markup.Length);
             _chars += chars;
             _fetchedLines += older.Count;
             _fetchedChars += chars;
@@ -165,8 +213,6 @@ namespace TacSim.UI
         /// </summary>
         public void TakeSides(IEnumerable<(string plain, LogSide side)> events)
         {
-            bool follows = AtEnd, changed = false;
-            float before = _content.rect.height;
             foreach (var (plain, side) in events)
             {
                 if (side == LogSide.None || string.IsNullOrEmpty(plain)) continue;
@@ -175,36 +221,40 @@ namespace TacSim.UI
                     var (line, shown) = _lines[i];
                     if (line.Source != LogSource.Fight || line.Side != LogSide.None || line.Plain != plain) continue;
                     var told = line.On(side);
-                    string now = shown.Substring(0, shown.Length - line.Markup.Length) + told.Markup;
-                    _lines[i] = (told, now);
-                    _chars += now.Length - shown.Length;
+                    bool passed = Passes(line);
+                    _lines[i] = (told, told.Markup);
+                    _chars += told.Markup.Length - shown.Length;
                     // A search can let the line through only now, and then it stands nowhere yet.
-                    if (!InTab(line.Tab)) break;
-                    if (_query.Length > 0) Draw();
-                    else Rewrite(shown, now);
-                    changed = true;
+                    if (passed) Rewrite(i);
+                    else if (Passes(told)) Redraw();
                     break;
                 }
             }
-            if (!changed) return;
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
-            MoveTo(follows ? 0f : Place - (_content.rect.height - before));
         }
 
-        /// <summary>Puts a line in the place of another in the last blocks. The others are not measured again.</summary>
-        private void Rewrite(string line, string now)
+        private void Redraw()
         {
-            for (int i = _blocks.Count - 1; i >= 0; i--)
-            {
-                string text = _blocks[i].Text.text;
-                for (int at = text.LastIndexOf(line, StringComparison.Ordinal); at >= 0; at = at == 0 ? -1 : text.LastIndexOf(line, at - 1, StringComparison.Ordinal))
-                {
-                    int end = at + line.Length;
-                    if (at > 0 && text[at - 1] != '\n' || end < text.Length && text[end] != '\n') continue;
-                    _blocks[i].Text.text = text.Substring(0, at) + now + text.Substring(end);
-                    return;
-                }
-            }
+            bool follows = AtEnd;
+            float before = Rows.RowsHeight;
+            Draw();
+            MoveTo(follows ? 0f : Place - (Rows.RowsHeight - before));
+        }
+
+        /// <summary>Draws one line again whose words are others now. The text that is read stays where it is.</summary>
+        private void Rewrite(int at)
+        {
+            var old = _rowsOf[at];
+            _rowsOf[at] = null;
+            if (old == null || !Passes(_lines[at].line)) return;
+            int first = Rows.Rows.Count;
+            for (int i = _lines.Count - 1; i >= at; i--)
+                if (Passes(_lines[i].line)) first -= i == at ? old.Length : _rowsOf[i]?.Length ?? 0;
+            bool follows = AtEnd;
+            // What is above the pane moves nothing in it, since all of it hangs from its lower end.
+            bool above = Rows.TopOf(first) < Rows.Height + Place - _view.rect.height;
+            float before = Rows.RowsHeight;
+            Rows.Replace(first, old.Length, RowsOf(at));
+            MoveTo(follows ? 0f : above ? Place : Place - (Rows.RowsHeight - before));
         }
 
         /// <summary>The player gives a command: they see its answer, and that to `help` from its first line.</summary>
@@ -219,113 +269,113 @@ namespace TacSim.UI
         public void ToEnd()
         {
             MoveTo(0f);
-            _newBelow.SetActive(false);
+            NewLines = 0;
         }
 
         /// <summary>One page up (-1) or down (1).</summary>
         public void Page(int down)
         {
-            MoveTo(Place + down * (_view.rect.height - Overlap));
-            if (AtEnd) _newBelow.SetActive(false);
+            MoveTo(Place + down * Mathf.Max(TacSimLogRows.LineHeight, _view.rect.height - Overlap));
+            if (AtEnd) NewLines = 0;
         }
 
         /// <summary>The lower edge of the pane went up by this much, for a row of buttons. The text that is read stays.</summary>
         public void BottomRose(float by)
         {
-            if (!AtEnd) MoveTo(Place - by);
+            if (by != 0f) MoveTo(AtEnd ? 0f : Place - by);
+        }
+
+        /// <summary>The pane got another size, or the screen another scale.</summary>
+        internal void Follow()
+        {
+            if (Rows.Follow()) MoveTo(AtEnd ? 0f : Place);
+        }
+
+        internal bool WithTimes
+        {
+            get => Rows.WithTimes;
+            set
+            {
+                Rows.WithTimes = value;
+                MoveTo(AtEnd ? 0f : Place);
+            }
         }
 
         private void MoveTo(float place)
         {
             float hidden = Mathf.Max(0f, _content.rect.height - _view.rect.height);
             _content.anchoredPosition = new Vector2(_content.anchoredPosition.x, Mathf.Clamp(place, -hidden, 0f));
+            Rows.Draw();
         }
+
+        // ---- What passes --------------------------------------------------------------------------------------
 
         private bool InTab(ChatLogTab tab) => _tab == ChatLogTab.All || _tab == tab;
 
-        private static string Drawn(in TacSimLogLine line, bool withTime) => withTime ? line.TimeMark + line.Markup : line.Markup;
+        private bool Passes(in TacSimLogLine line) => InTab(line.Tab) &&
+            (_query.Length == 0 || Has(TacSimHudController.StripUnityRichTextTags(line.Markup)) || line.Exits != null && line.Exits.Any(exit => Has(TacSimExitWords.Plain(exit))));
 
-        private bool Passes(in TacSimLogLine line, string shown) => InTab(line.Tab) &&
-            (_query.Length == 0 || TacSimHudController.StripUnityRichTextTags(shown).IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0);
+        private bool Has(string words) => words.IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0;
 
         private void Draw()
         {
-            Empty();
+            var rows = new List<TacSimLogRow>();
             Matches = 0;
-            foreach (var (line, shown) in _lines)
+            for (int i = 0; i < _lines.Count; i++)
             {
-                if (!Passes(line, shown)) continue;
+                if (!Passes(_lines[i].line)) continue;
                 Matches++;
-                Write(shown);
+                rows.AddRange(RowsOf(i));
             }
             if (Matches == 0)
-                AddBlock().Text.text = _query.Length > 0
-                    ? $"<color={TacSimLogLine.MutedHex}>No matches for \"{Net.MushProtocol.EscapeUnityRichText(_query)}\" in {_tab}.</color>"
-                    : $"<color={TacSimLogLine.MutedHex}>No {_tab.ToString().ToLowerInvariant()} entries yet.</color>";
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
-        }
-
-        private void Write(string line)
-        {
-            bool begins = true;
-            foreach (string piece in Pieces(line, BlockChars))
             {
-                var block = _blocks.Count > 0 ? _blocks[_blocks.Count - 1] : AddBlock();
-                if (block.Text.text.Length > 0 && block.Text.text.Length + piece.Length >= BlockChars) block = AddBlock();
-                block.Text.text = block.Text.text.Length == 0 ? piece : block.Text.text + "\n" + piece;
-                if (begins) block.Begins++;
-                begins = false;
+                string says = _query.Length > 0 ? $"No matches for \"{MushProtocol.EscapeUnityRichText(_query)}\" in {_tab}."
+                    : _tab == ChatLogTab.All ? "No entries yet." : $"No {_tab.ToString().ToLowerInvariant()} entries yet.";
+                rows.Add(new TacSimLogRow($"<color={TacSimLogLine.MutedHex}>{says}</color>", string.Empty));
             }
+            Rows.Set(rows);
         }
 
-        /// <summary>The oldest lines leave the log, and a block leaves the pane when none of its lines is left.</summary>
-        private void DropOldest()
+        private int NewestRoom() => _lines.FindLastIndex(one => one.line.Source == LogSource.Room);
+
+        private TacSimLogRow[] RowsOf(int at)
         {
-            int drop = 0;
+            if (_rowsOf[at] != null) return _rowsOf[at];
+            var line = _lines[at].line;
+            bool isCommand = line.Source == LogSource.Command;
+            // The sign before a command is for the bug report. Here its letters say what it is.
+            string words = isCommand ? MushProtocol.EscapeUnityRichText(line.Plain) : line.Markup;
+            bool hasExits = line.Exits != null && line.Exits.Count > 0, asButtons = hasExits && _inRoom && at == NewestRoom();
+            if (hasExits && !asButtons)
+                words += $"\n<color={TacSimLogLine.MutedHex}>Exits: {MushProtocol.EscapeUnityRichText(string.Join(", ", line.Exits.Select(TacSimExitWords.Plain)))}</color>";
+            var rows = Pieces(words, PieceChars).Select((piece, i) => new TacSimLogRow(piece, i == 0 ? line.Clock : string.Empty, isCommand, i > 0)).ToArray();
+            if (asButtons) rows[rows.Length - 1].Exits = line.Exits;
+            return _rowsOf[at] = rows;
+        }
+
+        /// <summary>The oldest lines leave the log.</summary>
+        private bool DropOldest()
+        {
+            int drop = 0, rows = 0;
+            bool speech = false;
             while (_lines.Count - drop > MaxLines + _fetchedLines || _chars > MaxChars + _fetchedChars && drop < _lines.Count - 1)
             {
-                var (line, shown) = _lines[drop++];
+                var (line, shown) = _lines[drop];
                 _chars -= shown.Length;
-                if (!Passes(line, shown)) continue;
-                Matches--;
-                _dropped++;
+                speech |= line.Seq > 0;
+                if (Passes(line))
+                {
+                    Matches--;
+                    rows += _rowsOf[drop]?.Length ?? 0;
+                }
+                drop++;
             }
-            if (drop == 0) return;
+            if (drop == 0) return false;
             _lines.RemoveRange(0, drop);
-            bool left = false;
-            while (_blocks.Count > 1 && _dropped >= _blocks[0].Begins)
-            {
-                _dropped -= _blocks[0].Begins;
-                UnityEngine.Object.DestroyImmediate(_blocks[0].Text.gameObject);
-                _blocks.RemoveAt(0);
-                left = true;
-            }
-            if (!left) return;
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_content);
+            _rowsOf.RemoveRange(0, drop);
+            Rows.DropFirst(rows);
             MoveTo(Place);
-        }
-
-        private void Empty()
-        {
-            foreach (var block in _blocks) UnityEngine.Object.DestroyImmediate(block.Text.gameObject);
-            _blocks.Clear();
-            _dropped = 0;
-        }
-
-        private Block AddBlock()
-        {
-            var text = new GameObject("Text", typeof(RectTransform), typeof(BlockText)).GetComponent<BlockText>();
-            text.transform.SetParent(_content, false);
-            text.font = _font;
-            text.fontSize = 13;
-            // The lines of Plex are higher than those that the pane was made for.
-            if (_font != null && _font == TacSimFonts.Of(TacSimFace.Body)) text.lineSpacing = TacSimFonts.BuiltInLine / TacSimFonts.PlexLine;
-            text.color = TacSimLogLine.TextColor;
-            text.raycastTarget = false;
-            TacSimEconomyPanels.LetGrow(text);
-            var block = new Block { Text = text };
-            _blocks.Add(block);
-            return block;
+            return speech;
         }
 
         /// <summary>

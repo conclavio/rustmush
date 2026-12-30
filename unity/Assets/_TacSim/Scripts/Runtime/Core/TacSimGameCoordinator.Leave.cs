@@ -31,6 +31,8 @@ namespace TacSim.Core
             var session = _lastAuthSession;
             ResetSessionState();
             Hud?.ShowLoginOverlay(true, "You have left the game.");
+            // Also when the player left for another reason while the update got ready: it is on the disk now, and was asked for.
+            if (RestartsForUpdate()) return true;
             // The login holds for days, so the same one can enter with another character. The server checks it again then.
             if (toCharacters && session != null && !string.IsNullOrEmpty(session.Token) && session.Characters.Count > 0)
                 Hud?.ShowCharacterPicker(session);

@@ -77,16 +77,77 @@ wait two seconds at most for the server's goodbye. Closing the window of the cli
 then keeps the character in the world for some minutes, as after a lost connection.
 
 **The tabs of the log** go by the type of a line (`TacSimLogLine`) and never by its words. LOCAL has the room and what is
-said in it, COMMS has pages, channels and mail, COMBAT has the fight and the controls, and SYS has the commands and what the
+said in it, COMMS has pages, channels and mail, COMBAT has the fight and the controls, and SYSTEM has the commands and what the
 server answers to them. The words of the player stand with those of the other: a page that they send is in COMMS, and a
 whisper in LOCAL. The server repeats both with the tag `system`, so the client finds them by the line that it sent.
 - **A command that the player types in LOCAL, COMMS or COMBAT opens the tab ALL**, since they would see neither the command
   nor its answer there. That ends a search in the log too. A line of speech (say, pose, page, whisper, a channel) leaves the
   tab alone, and so does a button.
-- **The question before a second press opens ALL in the same way**, and so does the reason why an offer beside the log is
-  shut.
+- **The question before a second press opens ALL in the same way.** An offer beside the log is the exception: its question
+  and the reason why it is shut stand in its row, so nothing goes into the log and the tab stays.
 - **`+`, `/`, `@` and Enter write in the log**, but not while the options, the bug report or the studio cover it. In the
   frame of such a key the cockpit takes none: `@` is also on the 2 key, and `+` on the `=` key.
+
+**The log** (`TacSimLogPanel`, `TacSimLogRows`) is open on foot, under the map of the deck, and low at the
+controls. The button beside the tabs changes each of the two for as long as the client runs. Each line has its time beside
+it, which a button in the search row turns off for good. The search filters the tab. `Older lines` fetches earlier speech
+from before the oldest that the log still has. While the player reads further up, a bar counts the new lines below.
+- **The newest room has its exits as buttons**, each with its name and its way. A press walks there by the plan of the place,
+  or sends `goto` where the client has no plan. In a seat they are words.
+- **The input line has a mode that stays**: Command, Say, Pose, or Page to a name (`TacSimInputMode`). A line with `+`, `@`
+  or `/` is a command in every mode, and `"`, `:`, `;`, `\` and the word of a channel win over Command, Say and Pose, as on
+  the web. Over a page only a command wins, so that private words which begin with a mark never go to the room. Others see that
+  the player is writing only in Say and Pose.
+- **Without a connection** the words stay in the field, and the box says when the next try is. Esc leaves the field and
+  keeps the words too.
+- **The Enter that sends a line leaves the field**, so W, A, S and D walk again, and the next Enter opens it. When the field
+  gets the keys, the cursor stands behind the words and none is selected (`TacSimLineField`).
+
+**The offers** (`TacSimOfferPanel`) stand between the lines of the log and the input: two of them, and a pill that opens the
+others in place. While the log is low there is one line without an act. Hide takes all of them away until their terms
+change, and declines nothing. A mark tells a passenger (`$`), a quest (`!`), a person for hire (`#`) and any other offer (a
+dot). Each says how long it still stands, in the player's real time and in whole units rounded down. The window of a talk has
+the offers of that person as the same rows. The rows move when the line of an offer comes or goes, and when an offer comes
+or ends. For half a second after that no offer takes a press but the one that waits for its second press, and neither does
+Hide (`TacSimKitDesk.IsHeld`).
+
+**On foot the left column begins with the place** (`TacSimPlaceHeader`): port and deck, or class, mark and berth of the ship,
+then its name, then the player's own time with the time of the game beside it. Under it stands **the map of the deck**
+(`TacSimDeckMap`): the public rooms of the floor from the pack with their doors, open sides and stairs, or the compartments
+of the hull. The room of the player has a box and `You`. The room of the quest is amber with a diamond, under its name or, in
+a low room, beside it. When it is on another deck, it stands in the head of the map and at the stair that leads there. A press
+on a room walks there. Short names come from the exits that lead into a room. At the helm, on the ground and in the arena the
+strip at the top, the frame of the player and the minimap are there instead.
+
+**The line under the panel bar** has the ship, hold, tank, stores and whole credits. What the server has not said is left
+out. Without a ship it says `No charter · no ship`.
+
+**While the player walks, a click, Tab or TARGET in Nav picks a person or a thing** (`TacSimTargetFrame`). The frame at the top
+in the middle says who it is, what they want and how far it is, and has their acts. What needs the player near is off until
+they are. `Walk closer` walks there, stops in reach and opens nothing. The cross or Esc clears the target.
+
+**The names over people** (`TacSimPeopleMarks`) have a mark: `!` offers a quest, `?` takes one in, a dashed `?` has one in
+hand, `$` a passenger, `#` for hire. In a crowd the picked one keeps its place first, then one with a mark, then the nearest.
+No panel is quite opaque, so a name that would lie behind a panel or a window goes up, and is not drawn where that does not help.
+At the foot of the view E and F each have a block that can be clicked too (`TacSimTalkPrompt`). An amber key is a quest, a red
+one is blocked and says why.
+
+**On foot the acts of the room stand on the keys 1 to 9** in one panel in the middle (`TacSimQuickBar`), in two rows at most.
+An amber diamond marks what the quest asks for, red what is short of something, green what is ready. At the helm the older
+strip has the same words. Without a connection the acts that send something are off, and a line over the bar says why. With
+the HUD hidden the keys 1 to 9 do nothing, E and F still work, and only the button that brings the HUD back is drawn. It says
+when the connection is lost.
+
+**A new letter** shows for four seconds as a pill under the banners. The count stays on Social.
+
+**The lines that drift up and fade** (`TacSimFloatingCallouts`) stand like subtitles over the place of the E and F blocks while
+the player walks, the newest lowest. In every other mode they stand in the upper half of the view, below the banner of a
+finished quest while it is there. That banner stands at the top in every mode, under the frame of the target, the other banners
+and the pill of a letter.
+
+**A button that spends or ends something** has one look for its second press in all windows (`TacSimKitLook`). `TacSimKitList`
+draws a list from its `PortSectionView`: loading, no answer, refused, not for this player, empty, out of date, cut short, and a
+further page. A failed answer never looks like an empty list, and wherever something went wrong there is Try again.
 
 The trade terminal (`TacSimEconomyPanels`) opens from a desk in the station or from the palette. Its
 tabs are the exchange, price history, jobs, industry and the sailing plan.
@@ -230,7 +291,10 @@ with a deploy of the servers.
 
 **Where players get it.** The server lists the archives in `[web].client_downloads_dir` at
 `GET /api/client-downloads`. The web login page links to them, and the client uses the same list to
-offer an update.
+offer an update: `Update · 84 MB · built Dec 29`, left of the ship's figures. The second press loads it
+down, checks it, leaves the game with a goodbye and restarts. A failure keeps its reason, and Try again
+asks the server first. Where the client cannot replace itself, the download opens in the browser. On the
+sign-in one press is enough.
 
 ## Tests
 

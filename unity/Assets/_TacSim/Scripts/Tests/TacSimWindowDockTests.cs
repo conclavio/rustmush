@@ -2,9 +2,11 @@ using System;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
+using TacSim.Core;
 using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace TacSim.Tests
@@ -87,9 +89,22 @@ namespace TacSim.Tests
             Assert.AreEqual(new Rect(460f, 20f, 500f, 802f), place);
         }
 
-        [Test]
-        public void TheMapGoesToTheColumnWhenAWindowCoversItsCorner_AndComesBack() => With("trade-exchange", (stage, room) =>
+        /// <summary>The bridge with the minimap in its corner, and a window over it.</summary>
+        private static void AtTheHelm(Action<ScreenStage> opens, Action<ScreenStage, TacSimWindowRoom> check) => With("space-bridge", (stage, room) =>
         {
+            stage.Hud.Minimap.SetDockMidLeft(false);
+            opens(stage);
+            check(stage, room);
+        });
+
+        private static void Exchange(ScreenStage stage) => stage.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+
+        [Test]
+        public void TheMinimapGoesToTheColumnWhenAWindowCoversItsCorner_AndComesBack() => AtTheHelm(Exchange, (stage, room) =>
+        {
+            // On foot the open log begins where this map would end. At the helm both have their place.
+            stage.Hud.Stage = TacSimActiveStage.ShipHelmSeated;
+            stage.Hud.LayOutChat();
             var map = room.Named("TacticalMinimap");
             room.Arrange(Smallest, false);
             Assert.IsTrue(stage.Hud.Minimap.IsBesideWindow);
@@ -115,20 +130,29 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheMapStepsBackWhenTheColumnHasNoRoom() => With("trade-exchange", (stage, room) =>
+        public void TheMinimapStepsBackWhenTheColumnHasNoRoom() => AtTheHelm(Exchange, (stage, room) =>
         {
-            room.Named("CommsDrawer").offsetMax = new Vector2(436f, 700f);
+            room.Named("CommsDrawer").offsetMax = new Vector2(TacSimFrameLayout.ColumnRight, 700f);
             room.Arrange(Smallest, false);
             Assert.IsFalse(stage.Hud.Minimap.IsBesideWindow);
             Assert.IsFalse(Seen(room.Named("TacticalMinimap")));
         });
 
-        [Test]
-        public void ASmallWindowLeavesTheMapWhereItIs() => With("quests-offer", (stage, room) =>
+        [TestCase("trade-exchange")]
+        [TestCase("quests-offer")]
+        [TestCase("chart-sky")]
+        [TestCase("cargo-hold")]
+        public void TheMapOfTheDeckStandsStill_AndNoWindowCoversIt(string id) => With(id, (stage, room) =>
         {
-            room.Arrange(Smallest, false);
-            Assert.IsFalse(stage.Hud.Minimap.IsBesideWindow);
-            Assert.IsTrue(Seen(room.Named("TacticalMinimap")));
+            var map = room.Named("DeckMap");
+            foreach (var screen in Boards)
+            {
+                room.Arrange(screen, false);
+                Assert.IsTrue(Seen(map));
+                Assert.AreEqual(new Rect(TacSimFrameLayout.SideMargin, screen.y - TacSimFrameLayout.MapTop - TacSimFrameLayout.MapHeight, TacSimFrameLayout.ColumnWidth, TacSimFrameLayout.MapHeight), room.Place(map, screen));
+                Assert.IsFalse(room.Place(map, screen).Overlaps(Standing(stage, screen)));
+                Assert.IsTrue(Seen(room.Named("PlaceHeader")));
+            }
         });
 
         [Test]
@@ -267,6 +291,47 @@ namespace TacSim.Tests
             Assert.IsFalse(stage.Hud.ChatInputForTests.isFocused);
             stage.Hud.NoteWhoHasTheKeys();
             Assert.IsTrue(Enter(stage), "the next one is for the log");
+        });
+
+        [TestCase("LogField")]
+        [TestCase("LogSearchField")]
+        public void TheEnterThatSendsALineOrEndsASearchDoesNotOpenTheFieldAgain(string name) => With("main-log", (stage, _) =>
+        {
+            stage.PressNamed("LogSearch");
+            foreach (var one in stage.Hud.GetComponentsInChildren<InputField>()) one.DeactivateInputField();
+            var field = stage.Hud.GetComponentsInChildren<InputField>().Single(one => one.name == name);
+            field.ActivateInputField();
+            TakesTheKeyFirst(stage, field);
+            Assert.IsFalse(Enter(stage));
+            Assert.IsFalse(stage.Hud.IsTextInputFocused, "the next keys are for the walk");
+            stage.Hud.NoteWhoHasTheKeys();
+            Assert.IsTrue(Enter(stage), "the next one opens it");
+        });
+
+        [Test]
+        public void AfterTheEnterThatSendsALineTheFirstEscIsForTheGame() => With("main-log", (stage, _) =>
+        {
+            int world = 0;
+            stage.Hud.OnEscapePressedWithNoModal += () => ++world > 0;
+            var before = EventSystem.current;
+            var events = new GameObject("Events").AddComponent<EventSystem>();
+            EventSystem.current = events;
+            try
+            {
+                var line = stage.Hud.ChatInputForTests;
+                Assert.IsTrue(Enter(stage));
+                events.SetSelectedGameObject(line.gameObject);
+                TakesTheKeyFirst(stage, line);
+                Assert.IsFalse(Enter(stage));
+                stage.Hud.NoteWhoHasTheKeys();
+                stage.Hud.HandleEscape();
+                Assert.AreEqual(1, world, "the field was left with the Enter already");
+            }
+            finally
+            {
+                EventSystem.current = before;
+                UnityEngine.Object.DestroyImmediate(events.gameObject);
+            }
         });
 
         [TestCase("options-display")]

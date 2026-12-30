@@ -41,9 +41,6 @@ namespace TacSim.Core
 
         private MushWsClient _ws;
         private MushAuthSession _lastAuthSession;
-        private ClientUpdateCheckResult _latestUpdateCheck;
-        private string _latestUpdateServerUrl;
-        private bool _updateInstallInFlight;
         private TacSimContentSync _contentSync;
         private TacSimStageDirector _stageDirector;
 
@@ -340,31 +337,24 @@ namespace TacSim.Core
             {
                 if (ShipInterior != null)
                     ShipInterior.UpdateCargoVisualFill(TradeState.HoldMassTonnes);
-                StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
-                if (Player != null)
-                {
-                    ShowFocus();
-                    if (Player.EffectiveTarget != null)
-                        SyncTargetFrameForInteractable(Player.EffectiveTarget);
-                }
+                ShowFocus();
+                SyncTarget();
                 SyncMinimapQuestObjective();
             };
 
+            BindPeople();
             Player.HasSomethingForPlayer = HasSomethingForPlayer;
             Player.OnFocusedInteractableChanged += wi =>
             {
-                if (Hud != null)
-                {
-                    Hud.SetFocusedInteractable(wi, Player.TalkPartner);
-                    SyncTargetFrameForInteractable(Player.EffectiveTarget);
-                }
+                Hud?.SetFocusedInteractable(wi, Player.TalkPartner);
+                SyncTarget();
             };
             Player.OnAutoWalkTakenOver += StopFootWalk;
             Player.OnSelectedTargetChanged += wi =>
             {
                 if (wi != null && Audio != null)
                     Audio.PlayUiClick();
-                SyncTargetFrameForInteractable(Player.EffectiveTarget);
+                SyncTarget();
             };
 
             StationWorld.OnInteractableTriggered += HandleWorldInteractable;
@@ -611,16 +601,10 @@ namespace TacSim.Core
                     _ws.SendNarrativeBacklogQuery(beforeSeq, 30);
             };
 
+            Hud.DeckMap.OnRoomPressed += room => PlotStationWayfinderRoute(room, autoWalk: true);
+            Hud.DeckMap.OnCompartmentPressed += compartment => PlotShipWayfinderRoute(compartment, autoWalk: true);
             if (Hud.Minimap != null)
             {
-                Hud.Minimap.OnStationRoomClicked += targetRoomEntry =>
-                {
-                    PlotStationWayfinderRoute(targetRoomEntry, autoWalk: true);
-                };
-                Hud.Minimap.OnShipCompartmentClicked += targetComp =>
-                {
-                    PlotShipWayfinderRoute(targetComp, autoWalk: true);
-                };
                 Hud.Minimap.OnOrbitalBlipClicked += (id, isRock) =>
                 {
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
@@ -967,28 +951,7 @@ namespace TacSim.Core
                     Wayfinder?.ClearRoute();
                     Hud.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
                 };
-                Hud.OpsDirectory.OnPresenceTargetRequested += (id, name, isPlayer) =>
-                {
-                    if (Hud?.UnitFrames == null || string.IsNullOrEmpty(name)) return;
-                    Hud.UnitFrames.SetTarget(
-                        isPlayer ? "PILOT" : "CAST",
-                        isPlayer ? new Color(0.16f, 0.56f, 0.44f, 0.96f) : new Color(0.18f, 0.44f, 0.64f, 0.96f),
-                        name,
-                        isPlayer ? "Online Pilot (Room Presence)" : "Station / Ship Cast",
-                        1f,
-                        "IN ROOM",
-                        new Color(0.24f, 0.78f, 0.58f, 0.95f),
-                        "LOOK",
-                        () => ExecutePlayerCommand($"look {name}"),
-                        isPlayer ? "PAGE" : "SAY",
-                        () =>
-                        {
-                            if (isPlayer)
-                                Hud.PrefillChatInput($"page {name}=");
-                            else
-                                Hud.PrefillAddressToNpc(name);
-                        });
-                };
+                Hud.OpsDirectory.OnPresenceTargetRequested += (id, name, _) => PickPresent(id, name);
                 Hud.OpsDirectory.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.OpsDirectory.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.OpsDirectory.OnArenaActionRequested += HandleArenaCockpitVerb;
@@ -1107,15 +1070,10 @@ namespace TacSim.Core
                 };
                 Hud.QuestJournal.OnQuestsPanelUpdated += () =>
                 {
-                    StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
                     SyncMinimapQuestObjective();
                     SyncQuestDestinationToBridgeHolo();
-                    if (Player != null)
-                    {
-                        ShowFocus();
-                        if (Player.EffectiveTarget != null)
-                            SyncTargetFrameForInteractable(Player.EffectiveTarget);
-                    }
+                    ShowFocus();
+                    SyncTarget();
                 };
                 Hud.QuestJournal.OnQuestMilestoneReached += HandleQuestMilestoneReached;
             }
@@ -1168,13 +1126,13 @@ namespace TacSim.Core
                 SetNextPeople(new List<MushRoomView>());
                 RequestLiveSheetHydration();
                 RequestLiveVitalsAndUnitHydration();
+                AskForUpdateAgain();
             };
             _ws.OnWhoReceived += list => Hud?.SocialModal?.ApplyWhoEntries(list);
             _ws.OnMailNoticeReceived += unread =>
             {
                 Hud?.SocialModal?.ApplyMailNotice(unread);
-                if (unread > 0)
-                    Hud?.FloatingCallouts?.ShowCallout($"IC MAIL: {unread} UNREAD [O]", new Color(1f, 0.86f, 0.36f, 1f), 2.2f);
+                Hud?.ShowMailNotice(unread);
             };
             _ws.OnGameTimeReceived += (ic, sentMs) => TradeState?.Rigs.Clock.Read(ic, sentMs);
             _ws.OnRoomReceived += HandleServerRoomView;
@@ -1275,7 +1233,10 @@ namespace TacSim.Core
                     _lastBadgeState = _ws.State;
                     Hud.SetConnectionBadge(_ws.State);
                     if (!_ws.IsConnected)
+                    {
                         StopBatchQueues("The connection was lost.");
+                        TacSimSecondPress.DropWaiting();
+                    }
                 }
             }
             TickBatchQueues(Time.unscaledTime);
@@ -1336,7 +1297,6 @@ namespace TacSim.Core
             }
 
             if (Audio != null) Audio.PlayUiClick();
-            Hud?.Minimap?.SnapToActiveStationFloor();
             Hud?.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
             Hud?.AppendLogLine(TacSimLogLine.OnTheWay($"The trail leads to <b>{MushProtocol.EscapeUnityRichText(Wayfinder.TargetDisplayName)}</b> ({Wayfinder.RemainingHops} hop{(Wayfinder.RemainingHops == 1 ? "" : "s")}).", isQuestObjective));
 
@@ -1358,441 +1318,11 @@ namespace TacSim.Core
             }
 
             if (Audio != null) Audio.PlayUiClick();
-            Hud?.Minimap?.SnapToActiveStationFloor();
             Hud?.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
             Hud?.AppendLogLine(TacSimLogLine.OnTheWay($"The trail on the deck leads to <b>{MushProtocol.EscapeUnityRichText(Wayfinder.TargetDisplayName)}</b> ({Wayfinder.RemainingHops} hop{(Wayfinder.RemainingHops == 1 ? "" : "s")}).", isQuestObjective));
 
             if (autoWalk)
                 StartFootWalk();
-        }
-
-        private void SyncTargetFrameForInteractable(WorldInteractable wi)
-        {
-            if (Hud?.UnitFrames == null) return;
-            if (ActiveStage != TacSimActiveStage.StationWalk && ActiveStage != TacSimActiveStage.ShipInteriorWalk)
-            {
-                TargetRing?.ClearTarget();
-                return;
-            }
-            if (wi == null || !wi.isActiveAndEnabled)
-            {
-                TargetRing?.ClearTarget();
-                Hud.UnitFrames.ClearTarget();
-                return;
-            }
-
-            TargetRing?.SetTarget(wi);
-
-            float distM = Player != null
-                ? Vector3.Distance(Player.transform.position, wi.transform.position)
-                : 0f;
-            bool inRange = distM <= wi.maxInteractDistance || TacSimDeskTalk.IsInReach(wi, ThirdPersonPlayerController.EyeAt(Player.transform.position));
-            // At a desk whose person has something for the player, [E] talks to them.
-            bool usesByKey = Player == null || !wi.People.Contains(Player.FocusedInteractable);
-            float rangeFrac = Mathf.Clamp01(1f - (distM / 28f));
-
-            if (wi.kind == InteractableKind.NpcActor)
-            {
-                // A target from the next desk is in reach, and [E] is for the desk here.
-                string key = Player?.FocusedInteractable == null || Player.FocusedInteractable == wi ? "[E] " : string.Empty;
-                string rawName = !string.IsNullOrEmpty(wi.commandOrKey)
-                    ? wi.commandOrKey
-                    : (wi.promptTitle ?? "Actor").Replace("Talk to ", string.Empty);
-                string safeName = MushProtocol.TryValidateSafeKeywordOrName(rawName, out string validName) ? validName : string.Empty;
-                string lookCmd = !string.IsNullOrEmpty(safeName) ? $"look {safeName}" : "look";
-
-                if (wi.isRemotePlayer)
-                {
-                    Hud.UnitFrames.SetTarget(
-                        "PILOT",
-                        new Color(0.14f, 0.56f, 0.72f, 0.96f),
-                        rawName,
-                        !string.IsNullOrEmpty(wi.promptSubtitle) ? wi.promptSubtitle : "Online Pilot",
-                        inRange ? 1f : rangeFrac,
-                        inRange ? $"{distM:0.0}m — IN RANGE" : $"{distM:0.0}m — PILOT",
-                        new Color(0.24f, 0.78f, 0.94f, 0.95f),
-                        "PAGE",
-                        () => Hud.PrefillChatInput(!string.IsNullOrEmpty(safeName) ? $"page {safeName}=" : "page "),
-                        "LOOK",
-                        () => ExecutePlayerCommand(lookCmd),
-                        "MAIL",
-                        () => Hud.SocialModal?.OpenComposeMailTo(safeName));
-                    return;
-                }
-
-                MushNpcQuestMarker qm = null;
-                int extraQuestCount = 0;
-                if (Hud.QuestJournal != null)
-                    Hud.QuestJournal.TryGetNpcRoomQuestMarker(wi.actorId, rawName, out qm, out extraQuestCount);
-
-                if (qm != null && !qm.IsQuestMarker)
-                {
-                    // A passenger or a person for hire: the server's line, and no quest.
-                    Hud.UnitFrames.SetTarget(
-                        $"[{qm.Symbol}]",
-                        qm.IsPassenger ? new Color(0.14f, 0.58f, 0.34f, 0.98f) : new Color(0.12f, 0.46f, 0.62f, 0.98f),
-                        rawName,
-                        qm.QuestTitle,
-                        inRange ? 1f : rangeFrac,
-                        inRange ? $"{distM:0.0}m — {key}TALK" : $"{distM:0.0}m — WALK CLOSER",
-                        qm.IsPassenger ? new Color(0.22f, 0.84f, 0.48f, 0.95f) : new Color(0.32f, 0.78f, 0.94f, 0.95f),
-                        "TALK",
-                        () => OpenNpcConversationModal(wi),
-                        qm.IsPassenger ? "ASK FARE" : "CREW TERMS",
-                        () => Hud.SendServiceMark(qm),
-                        "LOOK",
-                        () => ExecutePlayerCommand(lookCmd));
-                    return;
-                }
-                if (qm != null)
-                {
-                    string openNpcId = !string.IsNullOrEmpty(qm.NpcId) ? qm.NpcId : wi.actorId;
-                    int stepNo = TacSimQuestJournal.GuidedStepNumber(qm.QuestKey);
-                    string stepSuffix = TacSimQuestJournal.StepSuffix(stepNo);
-                    string moreSuffix = extraQuestCount > 0 ? $" (+{extraQuestCount} more)" : string.Empty;
-                    bool isTurnIn = string.Equals(qm.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
-                    bool isAvailable = string.Equals(qm.Marker, "available", StringComparison.OrdinalIgnoreCase);
-                    string qTitle = !string.IsNullOrEmpty(qm.QuestTitle) ? qm.QuestTitle : "Quest";
-                    bool isRecoverRig = isTurnIn &&
-                                        IsStep6RigRecoveryRequired() &&
-                                        (string.IsNullOrEmpty(qm.QuestKey) ||
-                                         qm.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0);
-
-                    if (isRecoverRig)
-                    {
-                        Hud.UnitFrames.SetTarget(
-                            "[!]",
-                            new Color(0.68f, 0.22f, 0.20f, 0.98f),
-                            rawName,
-                            $"Recover Rig First: {qTitle}{stepSuffix}{moreSuffix}",
-                            inRange ? 1f : rangeFrac,
-                            $"RECOVER RIG ({TacSimRecoverRig.Command})",
-                            new Color(1.0f, 0.47f, 0.40f, 0.96f),
-                            "RECOVER RIG",
-                            () => ExecutePlayerCommand(TacSimRecoverRig.Command),
-                            "TALK",
-                            () => OpenNpcConversationModal(wi),
-                            "LOOK",
-                            () => ExecutePlayerCommand(lookCmd));
-                        return;
-                    }
-                    if (isTurnIn)
-                    {
-                        Hud.UnitFrames.SetTarget(
-                            "[?]",
-                            new Color(0.14f, 0.58f, 0.34f, 0.98f),
-                            rawName,
-                            $"Turn In: {qTitle}{stepSuffix}{moreSuffix}",
-                            inRange ? 1f : rangeFrac,
-                            inRange ? $"{distM:0.0}m — {key}TURN IN" : $"{distM:0.0}m — WALK CLOSER",
-                            new Color(0.22f, 0.84f, 0.48f, 0.95f),
-                            "TURN IN",
-                            () =>
-                            {
-                                if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
-                                    HandleWorldInteractable(wi);
-                            },
-                            "TALK",
-                            () => OpenNpcConversationModal(wi),
-                            "LOOK",
-                            () => ExecutePlayerCommand(lookCmd));
-                        return;
-                    }
-                    if (isAvailable)
-                    {
-                        Hud.UnitFrames.SetTarget(
-                            "[!]",
-                            new Color(0.72f, 0.50f, 0.12f, 0.98f),
-                            rawName,
-                            $"Offer: {qTitle}{stepSuffix}{moreSuffix}",
-                            inRange ? 1f : rangeFrac,
-                            inRange ? $"{distM:0.0}m — {key}QUEST" : $"{distM:0.0}m — WALK CLOSER",
-                            new Color(0.94f, 0.74f, 0.22f, 0.95f),
-                            "QUEST",
-                            () =>
-                            {
-                                if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
-                                    HandleWorldInteractable(wi);
-                            },
-                            "TALK",
-                            () => OpenNpcConversationModal(wi),
-                            "LOOK",
-                            () => ExecutePlayerCommand(lookCmd));
-                        return;
-                    }
-                    var activeForNpc = Hud.QuestJournal.FindActiveQuestForNpc(openNpcId, rawName);
-                    QuestTradeNeed npcRestockNeed = default;
-                    bool hasNpcRestock = activeForNpc != null &&
-                                         !activeForNpc.CanFinishNow &&
-                                         !activeForNpc.ReadyToFinish &&
-                                         Hud.QuestJournal.TryGetQuestPreflightReadinessSummary(activeForNpc, out _, out bool npcPfStocked) &&
-                                         !npcPfStocked &&
-                                         Hud.QuestJournal.TryGetOriginPortRestockNeed(activeForNpc, out npcRestockNeed);
-                    if (hasNpcRestock)
-                    {
-                        Hud.UnitFrames.SetTarget(
-                            "[!]",
-                            new Color(0.68f, 0.46f, 0.10f, 0.98f),
-                            rawName,
-                            $"Active: {qTitle}{stepSuffix}{moreSuffix}",
-                            inRange ? 1f : rangeFrac,
-                            $"RESTOCK {npcRestockNeed.CommoditySlug.ToUpperInvariant()} — {npcRestockNeed.RoomName}",
-                            new Color(0.96f, 0.78f, 0.28f, 0.96f),
-                            "TALK",
-                            () => OpenNpcConversationModal(wi),
-                            "EXCHANGE",
-                            () => ExecutePlayerCommand("ui:open_exchange"),
-                            "QUEST",
-                            () =>
-                            {
-                                if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
-                                    Hud?.QuestJournal?.ToggleOpen();
-                            });
-                        return;
-                    }
-                    string npcRefitCmd = string.Empty;
-                    bool npcRefitReady = false;
-                    bool hasNpcRefit = activeForNpc != null &&
-                                       !activeForNpc.CanFinishNow &&
-                                       !activeForNpc.ReadyToFinish &&
-                                       Hud.QuestJournal.TryGetSuggestedCommand(activeForNpc, out _, out npcRefitCmd) &&
-                                       npcRefitCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase) &&
-                                       Hud.QuestJournal.TryGetQuestHoldReadinessSummary(activeForNpc, out _, out npcRefitReady);
-                    if (hasNpcRefit)
-                    {
-                        if (!npcRefitReady)
-                        {
-                            Hud.UnitFrames.SetTarget(
-                                "[!]",
-                                new Color(0.68f, 0.46f, 0.10f, 0.98f),
-                                rawName,
-                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
-                                inRange ? 1f : rangeFrac,
-                                "CLEAR HOLD — SELL CARGO & STORES",
-                                new Color(0.96f, 0.78f, 0.28f, 0.96f),
-                                "TALK",
-                                () => OpenNpcConversationModal(wi),
-                                "EXCHANGE",
-                                () => ExecutePlayerCommand("ui:open_exchange"),
-                                "QUEST",
-                                () =>
-                                {
-                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
-                                        Hud?.QuestJournal?.ToggleOpen();
-                                });
-                        }
-                        else
-                        {
-                            Hud.UnitFrames.SetTarget(
-                                "[Q]",
-                                new Color(0.14f, 0.58f, 0.34f, 0.98f),
-                                rawName,
-                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
-                                inRange ? 1f : rangeFrac,
-                                "HOLD CLEAR",
-                                new Color(0.22f, 0.84f, 0.48f, 0.96f),
-                                "TALK",
-                                () => OpenNpcConversationModal(wi),
-                                "YARD",
-                                () => ExecutePlayerCommand("ui:open_yard"),
-                                "QUEST",
-                                () =>
-                                {
-                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
-                                        Hud?.QuestJournal?.ToggleOpen();
-                                });
-                        }
-                        return;
-                    }
-                    TacSimQuestJournal.NpcQuestQuickActionKind npcQuickKind = TacSimQuestJournal.NpcQuestQuickActionKind.None;
-                    string npcSailPortId = string.Empty;
-                    string npcSailPortLabel = string.Empty;
-                    if (activeForNpc != null &&
-                        !activeForNpc.CanFinishNow &&
-                        !activeForNpc.ReadyToFinish &&
-                        Hud.QuestJournal.TryGetNpcQuestQuickAction(activeForNpc, out npcQuickKind, out npcSailPortId, out npcSailPortLabel))
-                    {
-                        if (npcQuickKind == TacSimQuestJournal.NpcQuestQuickActionKind.CoopEnroll)
-                        {
-                            Hud.UnitFrames.SetTarget(
-                                "[Q]",
-                                new Color(0.14f, 0.58f, 0.34f, 0.98f),
-                                rawName,
-                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
-                                inRange ? 1f : rangeFrac,
-                                "ENROLL CO-OP (+coop)",
-                                new Color(0.22f, 0.84f, 0.48f, 0.96f),
-                                "TALK",
-                                () => OpenNpcConversationModal(wi),
-                                "CO-OP",
-                                () => ExecutePlayerCommand("ui:open_coop_enrol"),
-                                "QUEST",
-                                () =>
-                                {
-                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
-                                        Hud?.QuestJournal?.ToggleOpen();
-                                });
-                            return;
-                        }
-                        if (npcQuickKind == TacSimQuestJournal.NpcQuestQuickActionKind.ExchangeBuy)
-                        {
-                            Hud.UnitFrames.SetTarget(
-                                "[!]",
-                                new Color(0.68f, 0.46f, 0.10f, 0.98f),
-                                rawName,
-                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
-                                inRange ? 1f : rangeFrac,
-                                "BUY CARGO / SUPPLIES — EXCHANGE",
-                                new Color(0.96f, 0.78f, 0.28f, 0.96f),
-                                "TALK",
-                                () => OpenNpcConversationModal(wi),
-                                "EXCHANGE",
-                                () => ExecutePlayerCommand("ui:open_exchange"),
-                                "QUEST",
-                                () =>
-                                {
-                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
-                                        Hud?.QuestJournal?.ToggleOpen();
-                                });
-                            return;
-                        }
-                        if (npcQuickKind == TacSimQuestJournal.NpcQuestQuickActionKind.DestSell)
-                        {
-                            Hud.UnitFrames.SetTarget(
-                                "[Q]",
-                                new Color(0.14f, 0.58f, 0.34f, 0.98f),
-                                rawName,
-                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
-                                inRange ? 1f : rangeFrac,
-                                "SELL CARGO AT EXCHANGE",
-                                new Color(0.22f, 0.84f, 0.48f, 0.96f),
-                                "TALK",
-                                () => OpenNpcConversationModal(wi),
-                                "SELL",
-                                () => ExecutePlayerCommand("ui:open_exchange"),
-                                "QUEST",
-                                () =>
-                                {
-                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
-                                        Hud?.QuestJournal?.ToggleOpen();
-                                });
-                            return;
-                        }
-                        if (npcQuickKind == TacSimQuestJournal.NpcQuestQuickActionKind.SailPlan)
-                        {
-                            string sailIdCapture = npcSailPortId;
-                            Hud.UnitFrames.SetTarget(
-                                "[Q]",
-                                new Color(0.14f, 0.58f, 0.34f, 0.98f),
-                                rawName,
-                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
-                                inRange ? 1f : rangeFrac,
-                                $"SAIL TO {npcSailPortLabel.ToUpperInvariant()} (+ship/plan {sailIdCapture})",
-                                new Color(0.22f, 0.84f, 0.48f, 0.96f),
-                                "TALK",
-                                () => OpenNpcConversationModal(wi),
-                                "SAIL",
-                                () =>
-                                {
-                                    if (TradeState != null) TradeState.SelectedDestinationPort = sailIdCapture;
-                                    ExecutePlayerCommand("ui:open_sailing");
-                                },
-                                "QUEST",
-                                () =>
-                                {
-                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
-                                        Hud?.QuestJournal?.ToggleOpen();
-                                });
-                            return;
-                        }
-                    }
-                    Hud.UnitFrames.SetTarget(
-                        "[?]",
-                        new Color(0.28f, 0.38f, 0.50f, 0.96f),
-                        rawName,
-                        $"Active: {qTitle}{stepSuffix}{moreSuffix}",
-                        inRange ? 1f : rangeFrac,
-                        inRange ? $"{distM:0.0}m — {key}TALK" : $"{distM:0.0}m — WALK CLOSER",
-                        new Color(0.46f, 0.68f, 0.86f, 0.95f),
-                        "TALK",
-                        () => OpenNpcConversationModal(wi),
-                        "QUEST",
-                        () =>
-                        {
-                            if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
-                                Hud?.QuestJournal?.ToggleOpen();
-                        },
-                        "LOOK",
-                        () => ExecutePlayerCommand(lookCmd));
-                    return;
-                }
-
-                Hud.UnitFrames.SetTarget(
-                    "NPC",
-                    new Color(0.18f, 0.54f, 0.36f, 0.96f),
-                    rawName,
-                    !string.IsNullOrEmpty(wi.promptSubtitle) ? wi.promptSubtitle : "Station Cast",
-                    inRange ? 1f : rangeFrac,
-                    inRange ? $"{distM:0.0}m — {key}TALK" : $"{distM:0.0}m — WALK CLOSER",
-                    new Color(0.24f, 0.78f, 0.52f, 0.95f),
-                    "TALK",
-                    () => HandleWorldInteractable(wi),
-                    "LOOK",
-                    () => ExecutePlayerCommand(lookCmd),
-                    "SAY",
-                    () =>
-                    {
-                        if (!string.IsNullOrEmpty(safeName))
-                            Hud.PrefillAddressToNpc(safeName);
-                        else
-                            Hud.PrefillChatInput("say ");
-                    });
-                return;
-            }
-
-            string crest = wi.kind == InteractableKind.AirlockBoard || wi.kind == InteractableKind.AirlockDisembark
-                ? "AIRLK"
-                : (wi.kind == InteractableKind.BridgeHelmSeat ? "HELM" : "TERM");
-            Color crestCol = new Color(0.22f, 0.44f, 0.62f, 0.96f);
-            string blockedReason = ResolveWorldInteractableBlockReason(wi);
-            bool useBlocked = !string.IsNullOrEmpty(blockedReason);
-            Hud.UnitFrames.SetTarget(
-                crest,
-                useBlocked ? new Color(0.66f, 0.16f, 0.14f, 0.96f) : crestCol,
-                wi.promptTitle ?? "Target",
-                wi.promptSubtitle ?? string.Empty,
-                useBlocked ? 0f : (inRange ? 1.0f : rangeFrac),
-                useBlocked ? blockedReason : (inRange ? $"{distM:0.0}m — {(usesByKey ? "PRESS [E]" : "IN REACH")}" : $"{distM:0.0}m — WALK CLOSER"),
-                useBlocked ? new Color(0.84f, 0.24f, 0.22f, 0.95f) : new Color(0.86f, 0.68f, 0.24f, 0.95f),
-                usesByKey ? "[E] USE" : "USE",
-                () => HandleWorldInteractable(wi),
-                "LOOK",
-                () => ExecutePlayerCommand("look"),
-                action1Interactable: !useBlocked,
-                action2Interactable: true);
-        }
-
-        private string ResolveWorldInteractableBlockReason(WorldInteractable wi)
-        {
-            if (wi == null) return string.Empty;
-            bool hullWrecked = SpaceStage != null && SpaceStage.IsHullWrecked;
-            bool dockingActive = SpaceStage != null && SpaceStage.IsDockingActive;
-            bool voyageActive = TradeState != null && TradeState.HasActiveVoyage;
-            if (wi.kind == InteractableKind.AirlockDisembark)
-            {
-                if (hullWrecked) return "HULL WRECKED — AIRLOCK LOCKED";
-                if (dockingActive) return "6-DOF DOCKING — AIRLOCK LOCKED";
-                if (voyageActive) return "UNDER WAY — AIRLOCK SEALED";
-                if (TradeState != null && TradeState.IsOnPad) return TacSimPadRule.LockReason;
-            }
-            if (ActiveStage == TacSimActiveStage.ShipInteriorWalk &&
-                (wi.kind == InteractableKind.SimulatorPodBoard ||
-                 string.Equals(wi.commandOrKey, "ui:open_sim", StringComparison.OrdinalIgnoreCase)))
-            {
-                if (hullWrecked) return "HULL WRECKED — SIM BAY OFFLINE";
-                if (dockingActive) return "6-DOF DOCKING — SIM BAY LOCKED";
-            }
-            return string.Empty;
         }
 
         private void HandleCycleOrbitalCamera()
@@ -2044,141 +1574,6 @@ namespace TacSim.Core
             }
         }
 
-        private void SyncMinimapQuestObjective()
-        {
-            if (Hud?.Minimap == null) return;
-            string stepTag = ResolveCompactQuestStepTag();
-            if (Hud.QuestJournal != null &&
-                Hud.QuestJournal.TryGetMinimapObjective(out string roomEntry, out bool isTurnIn, out bool hasOffer))
-            {
-                string minimapRoom = roomEntry;
-                bool recoverRigFirst = !isTurnIn && Hud.QuestJournal.HasActiveStep6RigRecovery(out _);
-                bool minimapTurnIn = isTurnIn;
-                if (!_isAboardShip && StationWorld != null)
-                {
-                    bool needsOrigin = Hud.QuestJournal.NeedsOriginPortProcurement(TradeState);
-                    bool needsExp = Hud.QuestJournal.NeedsSurfaceExpeditionBoarding();
-                    if (StationWorld.TryResolveLocalQuestRoom(roomEntry, needsOrigin, needsExp, out string localRoom, out _))
-                    {
-                        if (!string.Equals(localRoom, roomEntry, StringComparison.OrdinalIgnoreCase))
-                            minimapTurnIn = false;
-                        minimapRoom = localRoom;
-                    }
-                }
-                Hud.Minimap.SetQuestObjectiveRoom(minimapRoom, minimapTurnIn, hasOffer, stepTag, recoverRigFirst: recoverRigFirst);
-                SyncStationQuestBreadcrumb(roomEntry);
-            }
-            else
-            {
-                Hud.Minimap.SetQuestObjectiveRoom(string.Empty, isTurnIn: false, currentRoomHasOffer: false, stepTag: stepTag, recoverRigFirst: false);
-                SyncStationQuestBreadcrumb(string.Empty);
-            }
-        }
-
-        private string ResolveCompactQuestStepTag()
-        {
-            if (Hud?.QuestJournal == null) return string.Empty;
-            var tracked = Hud.QuestJournal.GetTrackedActiveQuest();
-            int step = tracked != null ? TacSimQuestJournal.GuidedStepNumber(tracked.Key) : 0;
-            if (step <= 0 && Hud.QuestJournal.TryGetNextGuidedOffer(out var nextOffer))
-                step = nextOffer.Step;
-            return TacSimQuestJournal.StepOf(step);
-        }
-
-        /// <summary>The deck of the ship where the tracked quest goes on.</summary>
-        private bool TryGetQuestCompartment(out string deck)
-        {
-            deck = string.Empty;
-            bool dockingActive = SpaceStage != null && SpaceStage.IsDockingActive;
-            bool hullWrecked = SpaceStage != null && SpaceStage.IsHullWrecked;
-            bool underWay = TradeState != null && TradeState.IsVoyageUnderWay;
-            bool settledPad = TradeState != null && TradeState.IsOnPad;
-            string dockedPortSlug = (_hullIsDocked && !settledPad && !dockingActive && !hullWrecked && !underWay)
-                ? (NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.Port)
-                   ?? NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.PortEntry)
-                   ?? NormalizeCorridorPortSlug(TradeState?.AboardDockedPortHint))
-                : null;
-            return !dockingActive && !hullWrecked && Hud?.QuestJournal != null &&
-                   Hud.QuestJournal.TryGetActiveShipTargetCompartment(dockedPortSlug, out deck, settledPad: settledPad);
-        }
-
-        private void SyncStationQuestBreadcrumb(string targetRoomEntry)
-        {
-            if (Hud == null) return;
-            string stepTag = ResolveCompactQuestStepTag();
-            bool recoverRigFirst = false;
-            bool oreHoldReady = false;
-            var trackedForMinimap = Hud.QuestJournal?.GetTrackedActiveQuest();
-            if (trackedForMinimap != null &&
-                Hud.QuestJournal.TryGetQuestHoldReadinessSummary(trackedForMinimap, out string holdSummary, out _))
-            {
-                recoverRigFirst = holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
-                oreHoldReady = holdSummary.StartsWith("[ORE HOLD READY]", StringComparison.Ordinal);
-            }
-            if (_isAboardShip)
-            {
-                if ((Player != null && Player.IsSeatedAtHelm) ||
-                    ShipInterior == null ||
-                    !TryGetQuestCompartment(out string shipTarget))
-                {
-                    Hud.Minimap?.SetQuestShipCompartment(string.Empty, stepTag, recoverRigFirst, oreHoldReady);
-                    Hud.SetQuestExitBreadcrumb(string.Empty, string.Empty, 0);
-                    Hud.QuestJournal?.SetTrackerRouteBreadcrumb(string.Empty, string.Empty, 0);
-                    return;
-                }
-                Hud.Minimap?.SetQuestShipCompartment(shipTarget, stepTag, recoverRigFirst, oreHoldReady);
-                string currentComp = !string.IsNullOrEmpty(ShipInterior.ActiveCompartmentId)
-                    ? ShipInterior.ActiveCompartmentId
-                    : _serverShipCompartment;
-                if (ShipInterior.TryGetNextQuestCompartmentBreadcrumb(
-                        currentComp,
-                        shipTarget,
-                        out _,
-                        out string nextCompName,
-                        out string nextShipCmd,
-                        out int shipHops))
-                {
-                    ShowQuestRoute(nextCompName, nextShipCmd, shipHops, currentComp, ShipInterior.QuestCompartmentOf(shipTarget));
-                }
-                else
-                {
-                    Hud.SetQuestExitBreadcrumb(string.Empty, string.Empty, 0);
-                    Hud.QuestJournal.SetTrackerRouteBreadcrumb(string.Empty, string.Empty, 0);
-                }
-                return;
-            }
-            Hud.Minimap?.SetQuestShipCompartment(string.Empty, stepTag, recoverRigFirst, oreHoldReady);
-            bool needsShipExpedition = Hud.QuestJournal != null && Hud.QuestJournal.NeedsSurfaceExpeditionBoarding();
-            if (StationWorld == null || (string.IsNullOrEmpty(targetRoomEntry) && !needsShipExpedition))
-            {
-                Hud.SetQuestExitBreadcrumb(string.Empty, string.Empty, 0);
-                Hud.QuestJournal?.SetTrackerRouteBreadcrumb(string.Empty, string.Empty, 0);
-                return;
-            }
-            string currentRoom = !string.IsNullOrEmpty(StationWorld.ActiveRoomEntryId)
-                ? StationWorld.ActiveRoomEntryId
-                : _serverStationRoomEntry;
-            bool needsOriginExchange = Hud.QuestJournal != null && Hud.QuestJournal.NeedsOriginPortProcurement(TradeState);
-            if (StationWorld.TryGetNextQuestExitBreadcrumb(
-                    currentRoom,
-                    targetRoomEntry,
-                    out _,
-                    out string nextRoomName,
-                    out string nextCmd,
-                    out int hops,
-                    needsOriginExchangeFirst: needsOriginExchange,
-                    needsShipExpedition: needsShipExpedition))
-            {
-                StationWorld.TryResolveLocalQuestRoom(targetRoomEntry, needsOriginExchange, needsShipExpedition, out string goalRoom, out _);
-                ShowQuestRoute(nextRoomName, nextCmd, hops, currentRoom, goalRoom);
-            }
-            else
-            {
-                Hud.SetQuestExitBreadcrumb(string.Empty, string.Empty, 0);
-                Hud.QuestJournal?.SetTrackerRouteBreadcrumb(string.Empty, string.Empty, 0);
-            }
-        }
-
         private void SyncQuestDestinationToBridgeHolo()
         {
             QuestDestinationHint destHint = default;
@@ -2223,10 +1618,16 @@ namespace TacSim.Core
         public void SyncTargetFrameForInteractableForTests(WorldInteractable wi) => SyncTargetFrameForInteractable(wi);
         public void TriggerWorldInteractableForTests(WorldInteractable wi) => HandleWorldInteractable(wi);
 
+        /// <summary>In every frame, beside the minimap.</summary>
+        partial void FollowDeckMap(TacSimActiveStage stage);
+        /// <summary>While the player walks, every 0.15 s.</summary>
+        partial void FollowTarget();
+
         private void SyncMmorpgHudFramesAndMinimap(TacSimActiveStage? overrideStage = null)
         {
             if (Hud == null) return;
             TacSimActiveStage stage = overrideStage ?? ActiveStage;
+            Hud.Stage = stage;
 
             // Update corner tactical minimap (self-throttled inside SyncMinimap)
             if (Hud.Minimap != null)
@@ -2249,6 +1650,7 @@ namespace TacSim.Core
 
                 SyncMinimapQuestObjective();
                 Hud.Minimap.SyncMinimap(stage, pos, yaw, rightCornerBusy);
+                FollowDeckMap(stage);
                 Hud.TacticalOverview?.SetAvoidMidLeftMinimap(rightCornerBusy && !Hud.Minimap.IsCollapsed);
                 Hud.QuestJournal?.SyncTrackerVisibility(stage, rightCornerBusy || compactHud);
                 Hud.SceneIntelModal?.SetActiveStage(stage);
@@ -2312,7 +1714,10 @@ namespace TacSim.Core
             }
 
             if (stage != TacSimActiveStage.StationWalk && stage != TacSimActiveStage.ShipInteriorWalk)
+            {
                 TargetRing?.ClearTarget();
+                Hud.TargetFrame?.Hide();
+            }
 
             string creditsStr = TradeState != null ? TradeState.CreditsText : "—";
 
@@ -2373,6 +1778,7 @@ namespace TacSim.Core
                         $"FUEL {tank}/{tankCap} t",
                         new Color(0.90f, 0.56f, 0.18f, 0.95f),
                         footer);
+                    FollowTarget();
                     break;
                 }
                 case TacSimActiveStage.ShipHelmSeated:
@@ -3368,47 +2774,6 @@ namespace TacSim.Core
             {
                 string redacted = MushAuthClient.RedactSensitiveTokens(ex.Message);
                 onDone?.Invoke(false, redacted);
-            }
-        }
-
-        private async void TriggerClientUpdateCheck(string serverUrl)
-        {
-            if (string.IsNullOrWhiteSpace(serverUrl)) return;
-            string normalized = MushAuthClient.NormalizeBaseUrl(serverUrl);
-            var result = await TacSimClientUpdater.CheckForUpdateAsync(normalized);
-            if (result == null || !result.CheckedOk)
-                return;
-            _latestUpdateCheck = result;
-            _latestUpdateServerUrl = normalized;
-            if (result.HasUpdateAvailable && Hud != null)
-            {
-                Hud.ShowClientUpdateAvailable(result);
-                if (!Hud.IsLoginOverlayVisible)
-                {
-                    Hud.AppendLogLine(TacSimLogLine.Note("Update", $"{MushProtocol.EscapeUnityRichText(result.FormatSummary())}. Click <b>UPDATE!</b> in the top bar."));
-                }
-            }
-        }
-
-        private async void HandleClientUpdateInstallRequested()
-        {
-            if (_updateInstallInFlight || _latestUpdateCheck?.LatestEntry == null)
-                return;
-            _updateInstallInFlight = true;
-            try
-            {
-                Hud?.SetClientUpdateProgress(0.02f, "Starting client update...", inProgress: true);
-                var (startedSwap, msg) = await TacSimClientUpdater.DownloadAndApplyUpdateAsync(
-                    _latestUpdateCheck.LatestEntry,
-                    _latestUpdateServerUrl ?? Hud?.CurrentServerUrlText ?? string.Empty,
-                    (p, status) => Hud?.SetClientUpdateProgress(p, status, inProgress: true));
-                Hud?.SetClientUpdateProgress(startedSwap ? 1f : 0f, msg, inProgress: startedSwap);
-                if (!startedSwap && Hud != null && !Hud.IsLoginOverlayVisible)
-                    Hud.AppendLogLine(TacSimLogLine.Note("Update", MushProtocol.EscapeUnityRichText(msg)));
-            }
-            finally
-            {
-                _updateInstallInFlight = false;
             }
         }
 
@@ -5666,7 +5031,7 @@ namespace TacSim.Core
             {
                 Hud.QuestJournal.ObserveRoom(rv.Id, rv.Atlas?.Entry);
                 Hud.QuestJournal.ObserveRoomRigs(rv.TacSim?.Rigs, TacSimTradeAndShipState.NormalizeHullRef(rv.TacSim?.HullId));
-                StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
+                StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers);
             }
             _nextMoveStepAllowedAt = Time.time + 0.22f;
 
@@ -6033,7 +5398,7 @@ namespace TacSim.Core
             if (!string.IsNullOrWhiteSpace(rv.Name))
             {
                 string descMarkup = !string.IsNullOrWhiteSpace(rv.RichDesc) ? rv.RichDesc : MushProtocol.EscapeUnityRichText(rv.Desc);
-                Hud.AppendLogLine(TacSimLogLine.OfRoom(rv.Name, rv.Desc, descMarkup, _ws?.FrameSentMs ?? 0));
+                LogRoom(rv, descMarkup);
             }
         }
 
@@ -6373,7 +5738,7 @@ namespace TacSim.Core
             string body = !string.IsNullOrEmpty(nar.RichMarkup) ? nar.RichMarkup : MushProtocol.EscapeUnityRichText(nar.Text);
             string formatted = MushProtocol.NarrativeLine(nar.Kind, speaker, body);
 
-            Hud.AppendLogLine(TacSimLogLine.Narrative(nar.Kind, nar.Actor?.Name, nar.Text, body, _ws?.FrameSentMs ?? 0));
+            Hud.AppendLogLine(TacSimLogLine.Narrative(nar.Kind, nar.Actor?.Name, nar.Text, body, _ws?.FrameSentMs ?? 0).Numbered(_ws?.FrameSeq ?? 0));
             if (Hud.IsModalOpen)
                 Hud.AppendModalResponseLine(formatted, playerText: true, unasked: true);
 
@@ -6613,7 +5978,6 @@ namespace TacSim.Core
                     if (qp != null)
                     {
                         Hud?.QuestJournal?.ApplyQuestsPanel(qp);
-                        StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
                         SyncMinimapQuestObjective();
                         SyncQuestDestinationToBridgeHolo();
                     }
@@ -6626,7 +5990,7 @@ namespace TacSim.Core
                     if (data != null && data.IsObject && Hud?.QuestJournal != null)
                     {
                         Hud.QuestJournal.ApplyMarks(data.Str("room_id", string.Empty), MushProtocol.ParseQuestMarkers(data["marks"]));
-                        StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
+                        StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers);
                         SyncMinimapQuestObjective();
                     }
                     break;

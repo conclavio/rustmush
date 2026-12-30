@@ -144,6 +144,7 @@ namespace TacSim.UI
             string cost = TacSimEconomyParsers.FormatMinorCreditsCompact(_renewable.Count * (Claims?.RenewFeeMinor ?? 0L));
             _renewClaimBtnLbl.text = armed ? $"CONFIRM RENEW {which}: {cost}" : $"RENEW {which}";
             _renewClaimBtnBg.color = armed ? new Color(0.68f, 0.42f, 0.12f, 1f) : new Color(0.14f, 0.58f, 0.38f, 1f);
+            TacSimKitLook.Dress(_renewClaimBtn, armed, false, () => _twice.TimeLeft);
         }
     }
 }

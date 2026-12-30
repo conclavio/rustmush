@@ -67,7 +67,7 @@ namespace TacSim.Tests
         [Test]
         public void TheWindowsStandAboveTheScene_TheQuestAndTheChat() => With("main-log", (_, room) =>
         {
-            int highest = TacSimWindowRoom.PartNames.Select(room.Named).Where(part => part.parent == room.Windows.First().parent).Max(part => part.GetSiblingIndex());
+            int highest = TacSimWindowRoom.PartNames.Select(room.Named).Where(part => part != null && part.parent == room.Windows.First().parent).Max(part => part.GetSiblingIndex());
             foreach (var window in room.Windows) Assert.Greater(window.GetSiblingIndex(), highest, window.name);
         });
 
@@ -206,7 +206,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheWayfinderHasARowOfItsOwn_BesideTheCardOfTheTarget() => With("main-log", (stage, room) =>
+        public void TheWayfinderHasARowOfItsOwn_BesideTheOldCardOfTheTarget() => With("main-log", (stage, room) =>
         {
             var way = room.Named(TacSimWindowRoom.Wayfinder);
             way.gameObject.SetActive(true);
@@ -225,6 +225,162 @@ namespace TacSim.Tests
             }
         });
 
+        [Test]
+        public void TheBannersAndTheNewsStandUnderTheFrameOfTheTarget() => With("main-log", (stage, room) =>
+        {
+            stage.Game.Player.SelectTarget(stage.Game.StationWorld.GetActiveRoomTargetables().First(one => one.kind == InteractableKind.NpcActor));
+            var frame = room.Named(TacSimTargetFrame.ObjectName);
+            var banners = new[] { "RoomQuestActionBanner", TacSimWindowRoom.Wayfinder, "ActiveRpSceneBanner" }.Select(room.Named).ToArray();
+            foreach (var one in banners) one.gameObject.SetActive(true);
+            foreach (var screen in new[] { Small, new Vector2(2133f, 900f) })
+            {
+                room.Arrange(screen, false);
+                Assert.IsTrue(Seen(frame));
+                var place = room.Place(frame, screen);
+                Assert.AreEqual((TacSimFrameLayout.MiddleOf(screen.x), screen.y - 125f), (place.center.x, place.yMax));
+                float foot = place.yMin;
+                foreach (var one in banners)
+                {
+                    var at = room.Place(one, screen);
+                    Assert.Less(at.yMax, foot, one.name);
+                    Assert.Greater(at.yMax, foot - 12f, $"{one.name} is the next row");
+                    foot = at.yMin;
+                }
+                Assert.AreEqual(screen.y - foot, room.MiddleFoot, 0.01f);
+                foreach (string name in new[] { "StatusStrip", TacSimPanelBar.BarName, "PinnedObjectiveTracker", "CommsDrawer", TacSimTalkPrompt.ObjectName, "QuickActionStrip" })
+                    if (Seen(room.Named(name))) Assert.IsFalse(place.Overlaps(room.Place(room.Named(name), screen)), $"{name} at {screen.x}");
+            }
+            stage.Game.Player.ClearSelectedTarget();
+            room.Arrange(Small, false);
+            Assert.AreEqual(114f, 900f - room.Place(banners[0], Small).yMax, 0.01f, "and they go back up");
+        });
+
+        private static List<float> LinesOf(ScreenStage stage, string begin) => stage.Hud.FloatingCallouts.GetComponentsInChildren<Text>()
+            .Where(text => text.text.StartsWith(begin, StringComparison.Ordinal)).OrderBy(text => text.text, StringComparer.Ordinal)
+            .Select(text => Small.y * 0.5f + text.rectTransform.anchoredPosition.y).ToList();
+
+        private static void FollowPeople(ScreenStage stage) => typeof(TacSimHudController).GetMethod("FollowPeople", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(stage.Hud, null);
+
+        [Test]
+        public void OnFootTheLinesOfNewsStandOverThePlaceOfThePrompt() => With("main-prompt-two-keys", (stage, room) =>
+        {
+            room.Arrange(Small, false);
+            FollowPeople(stage);
+            var prompt = room.Place(room.Named(TacSimTalkPrompt.ObjectName), Small);
+            Assert.IsTrue(stage.Hud.Prompt.IsShown);
+            var callouts = stage.Hud.FloatingCallouts;
+            callouts.ResetSessionState();
+            callouts.ShowCallout("NEWS 1", Color.white, 9f);
+            Assert.AreEqual(prompt.yMax + 18f, LinesOf(stage, "NEWS").Single(), 0.01f, "just above it");
+            callouts.StepAnimation(0.2f);
+            callouts.ShowCallout("NEWS 2", Color.white, 9f);
+            var at = LinesOf(stage, "NEWS");
+            Assert.AreEqual(prompt.yMax + 18f, at[1], 0.01f, "the newest is the lowest");
+            Assert.GreaterOrEqual(at[0] - at[1], 26f, "and the older one makes room");
+            for (int frame = 0; frame < 100; frame++) callouts.StepAnimation(0.05f);
+            at = LinesOf(stage, "NEWS");
+            Assert.AreEqual(prompt.yMax + 18f + 40f, at[1], 0.01f);
+            Assert.AreEqual(26f, at[0] - at[1], 0.01f);
+            Assert.AreEqual(prompt.center.x, Small.x * 0.5f + callouts.GetComponentsInChildren<Text>().First(text => text.text == "NEWS 1").rectTransform.anchoredPosition.x, 1f);
+
+            // Without a prompt they stand in the same place, and at the helm where they always were.
+            stage.Hud.SetFocusedInteractable(null);
+            FollowPeople(stage);
+            Assert.AreEqual(at, LinesOf(stage, "NEWS"));
+        });
+
+        [Test]
+        public void AtTheHelmTheLinesOfNewsBeginInTheMiddle() => With("space-bridge", (stage, room) =>
+        {
+            room.Arrange(Small, false);
+            FollowPeople(stage);
+            stage.Hud.FloatingCallouts.ResetSessionState();
+            stage.Hud.FloatingCallouts.ShowCallout("NEWS", Color.white, 9f);
+            Assert.AreEqual(450f + 128f, LinesOf(stage, "NEWS").Single(), 0.01f);
+            // One who gets up takes the line along, and one who sits down again too.
+            stage.Hud.FloatingCallouts.StandOverPrompt(-200f);
+            Assert.AreEqual(250f, LinesOf(stage, "NEWS").Single(), 0.01f);
+            stage.Hud.FloatingCallouts.StandOverPrompt(null);
+            Assert.AreEqual(450f + 128f, LinesOf(stage, "NEWS").Single(), 0.01f);
+        });
+
+        [Test]
+        public void TheMilestoneStandsUnderTheFrameOfTheTarget_AndUnderThePillOfALetter() => With("main-target-crew", (stage, room) =>
+        {
+            stage.Hud.FloatingCallouts.ShowMilestoneBanner("QUEST COMPLETED: FIRST PAPERS", Color.green, 60f);
+            Rect Milestone() => room.Place(stage.Hud.FloatingCallouts.Milestone, Small);
+            room.Arrange(Small, false);
+            var frame = room.Place(room.Named(TacSimTargetFrame.ObjectName), Small);
+            Assert.Less(frame.yMin, 900f - 227f, "it reaches down over the old place");
+            Assert.LessOrEqual(Milestone().yMax, frame.yMin);
+            foreach (string name in new[] { "RoomQuestActionBanner", "ActiveRpSceneBanner" })
+            {
+                Assert.IsTrue(Seen(room.Named(name)));
+                Assert.IsFalse(Milestone().Overlaps(room.Place(room.Named(name), Small)), name);
+            }
+            stage.Hud.ShowMailNotice(2);
+            stage.Hud.StepNotices(1f);
+            room.Arrange(Small, false);
+            Assert.IsTrue(stage.Hud.MailNotice.IsShown);
+            Assert.LessOrEqual(Milestone().yMax, room.Place(stage.Hud.MailNotice.Root, Small).yMin);
+            stage.Hud.StepNotices(9f);
+            stage.Game.Player.ClearSelectedTarget();
+            foreach (string name in new[] { TacSimTargetFrame.ObjectName, "RoomQuestActionBanner", "ActiveRpSceneBanner" }) room.Named(name).gameObject.SetActive(false);
+            room.Arrange(Small, false);
+            Assert.AreEqual(450f + 205f, Milestone().center.y, 0.01f, "and then it goes back up");
+        });
+
+        [Test]
+        public void InAFightTheNewsStaysUnderThePillOfALetter_AndElseWhereItWas() => With("cockpit-seat", (stage, room) =>
+        {
+            stage.Hud.ShowMailNotice(2);
+            stage.Hud.StepNotices(1f);
+            stage.Hud.FloatingCallouts.ResetSessionState();
+            stage.Hud.FloatingCallouts.ShowCallout("NEWS", Color.white, 60f);
+            float Settles()
+            {
+                room.Arrange(Small, false);
+                for (int frame = 0; frame < 60; frame++) stage.Hud.FloatingCallouts.StepAnimation(0.05f);
+                return LinesOf(stage, "NEWS").Single();
+            }
+            float foot = room.Place(stage.Hud.MailNotice.Root, Small).yMin;
+            Assert.AreEqual(foot - 20f, Settles(), 0.01f);
+            // The milestone has that place while it is there, and the line keeps out of it.
+            stage.Hud.FloatingCallouts.ShowMilestoneBanner("FIRST BLOOD", Color.red, 60f);
+            Rect Milestone() => room.Place(stage.Hud.FloatingCallouts.Milestone, Small);
+            Assert.LessOrEqual(Settles() + 18f, Milestone().yMin + 0.01f, "the milestone lies over the line");
+            Assert.LessOrEqual(Milestone().yMax, foot);
+            stage.Hud.StepNotices(9f);
+            Assert.LessOrEqual(Settles() + 18f, Milestone().yMin + 0.01f);
+            Assert.AreEqual(450f + 205f, Milestone().center.y, 0.01f);
+            stage.Hud.FloatingCallouts.ShowMilestoneBanner("FIRST BLOOD", Color.red, 0.6f);
+            Assert.AreEqual(900f - 226f, Settles(), 0.01f, "and then the line goes back up");
+        });
+
+        [Test]
+        public void ALetterThatSendsTheLinesOfAFightDownLeavesThemUnderEachOther() => With("cockpit-seat", (stage, room) =>
+        {
+            var callouts = stage.Hud.FloatingCallouts;
+            callouts.ResetSessionState();
+            for (int line = 1; line <= 3; line++) callouts.ShowCallout($"NEWS {line}", Color.white, 60f);
+            void Check(string when)
+            {
+                room.Arrange(Small, false);
+                callouts.StepAnimation(0.05f);
+                var at = LinesOf(stage, "NEWS");
+                Assert.GreaterOrEqual(at[0] - at[1], 25.99f, when);
+                Assert.GreaterOrEqual(at[1] - at[2], 25.99f, when);
+            }
+            room.Arrange(Small, false);
+            for (int frame = 0; frame < 100; frame++) callouts.StepAnimation(0.05f);
+            Check("at rest");
+            stage.Hud.ShowMailNotice(2);
+            stage.Hud.StepNotices(1f);
+            Check("with a letter");
+            callouts.ShowMilestoneBanner("FIRST BLOOD", Color.red, 60f);
+            Check("with a milestone");
+        });
+
         [TestCase("cockpit-seat")]
         [TestCase("replay-match")]
         [TestCase("space-bridge")]
@@ -235,7 +391,7 @@ namespace TacSim.Tests
             foreach (var screen in new[] { Large, Small })
             {
                 room.Arrange(screen, false);
-                if (room.Named("CommsDrawer") is { } chat) chat.offsetMax = new Vector2(436f, room.ChatTop(screen.y));
+                if (room.Named("CommsDrawer") is { } chat) chat.offsetMax = new Vector2(TacSimFrameLayout.ColumnRight, room.ChatTop(screen.y));
                 string[] names = TacSimWindowRoom.MiddleNames.Concat(TacSimWindowRoom.RightCards).Concat(new[]
                 {
                     "PlayerUnitFrame", "TargetUnitFrame", "StatusStrip", "RoomQuestActionBanner", "ActiveRpSceneBanner", "CommsDrawer",
@@ -387,7 +543,11 @@ namespace TacSim.Tests
         public void WhatIsUnknownIsLeftOut() => With("main-bridge", (stage, _) =>
         {
             StringAssert.DoesNotContain("()", stage.Words);
-            StringAssert.DoesNotContain("08:15", stage.Words, "no room told the time");
+            stage.Game.TradeState.Rigs.Clock.Clear();
+            stage.Tell("room", stage.Parts["rooms"]["bridge"]);
+            stage.Pass(20);
+            StringAssert.Contains("your time · bridge", stage.Hud.PlaceWords);
+            StringAssert.DoesNotContain("ship time", stage.Hud.PlaceWords, "nobody told the time of the game");
         });
 
         [Test]

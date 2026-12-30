@@ -119,7 +119,7 @@ and `space-docking`.
 ## Adding a screen of Unity
 
 1. Add its row to `screens.json`.
-2. Add a picture with the same id in `unity/Assets/_TacSim/Scripts/Tests/ScreenPictures.cs`:
+2. Add a picture with the same id in `unity/Assets/_TacSim/Scripts/CatalogRunner/ScreenPictures.cs`:
    - `Room` and `Before` are as on the web.
    - `Go` has the ways of the player, one after another: `Press` and `Type` go by the words on the screen, and `Use` is the
      key E on a thing or a person of the room.

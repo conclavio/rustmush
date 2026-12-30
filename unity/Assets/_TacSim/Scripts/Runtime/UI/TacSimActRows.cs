@@ -145,7 +145,9 @@ namespace TacSim.UI
                 bool ends = slot.Act.Names != null;
                 slot.Button.GetComponent<Image>().color = ends ? Ending : Usual;
                 slot.Button.interactable = slot.Act.IsOn && !(ends && waits);
-                slot.Label.text = ends && waits && slot.Act.Command == _sentCommand ? "SENT" : slot.Act.Label;
+                bool isSent = ends && waits && slot.Act.Command == _sentCommand;
+                slot.Label.text = isSent ? "SENT" : slot.Act.Label;
+                TacSimKitLook.Dress(slot.Button, false, isSent, null);
             }
             DrawBox(row, card);
             LayOutButtons(row, card);
@@ -231,6 +233,7 @@ namespace TacSim.UI
         {
             if (slot.Act == null) return;
             slot.Label.text = armed ? $"CONFIRM {slot.Act.Label}" : slot.Act.Label;
+            TacSimKitLook.Dress(slot.Button, armed, false, () => _twice.TimeLeft);
             string asks = $"Press again to send: {slot.Act.Names} {slot.Act.Command}";
             Resize(slot.Row, armed ? $"{slot.Row.Words}\n<color=#FFDF9E>{MushProtocol.EscapeUnityRichText(asks)}</color>" : slot.Row.Words);
         }

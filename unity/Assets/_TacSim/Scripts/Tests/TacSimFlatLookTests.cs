@@ -186,6 +186,38 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheRingOfTheKeyboardGrowsWithTheScreen(
+            [Values(0.75f, 1f, 1.25f, 1.6f, 2f, 2.4f, 4f)] float scale)
+        {
+            var image = Panel(DarkBlue, 60f, 40f, scale);
+            image.GetComponent<TacSimChrome>().Wear(new TacSimSkin(TacSimPalette.Text, TacSimPalette.Text), focus: true);
+            int two = Mathf.RoundToInt(2f * scale);
+            var drawn = Draw(image, scale, 0f, 2 * two + 2);
+            Color32 cyan = TacSimPalette.Cyan;
+            foreach (var across in new[] { drawn.Row(drawn.Height / 2), drawn.Column(drawn.Width / 2) })
+            {
+                string got = string.Concat(across.Select(p => p.Count == 0 ? ' ' : Same(p.Last(), cyan) ? 'r' : 'b')).Trim();
+                StringAssert.IsMatch($"^r{{{two}}} {{{two}}}b+ {{{two}}}r{{{two}}}$", got);
+            }
+
+            // Through the corner: it gets brighter and then darker once, without a seam between.
+            var through = new List<float>();
+            for (int i = 0; i < drawn.Height / 2; i++)
+            {
+                float left = 1f;
+                foreach (var one in drawn.All[i * drawn.Width + i]) left *= Same(new Color32(one.r, one.g, one.b, 255), cyan) ? 1f - one.a / 255f : 1f;
+                through.Add(1f - left);
+            }
+            int top = through.IndexOf(through.Max());
+            Assert.Greater(through[top], 0.6f);
+            for (int i = 1; i < through.Count; i++)
+            {
+                if (i <= top) Assert.GreaterOrEqual(through[i], through[i - 1] - 0.02f, $"{i}");
+                else Assert.LessOrEqual(through[i], through[i - 1] + 0.02f, $"{i}");
+            }
+        }
+
+        [Test]
         public void TheFourCornersAreTheSame()
         {
             var drawn = Draw(Panel(DarkBlue, 60f, 40f, 1f), 1f, 0f);
@@ -367,14 +399,14 @@ namespace TacSim.Tests
         }
 
         /// <param name="at">Where the box stands between two pixels.</param>
-        private static Drawn Draw(Image image, float scale, float at)
+        /// <param name="margin">How many pixels around the box are looked at.</param>
+        private static Drawn Draw(Image image, float scale, float at, int margin = 2)
         {
             var mesh = Mesh(image);
             var texels = image.sprite.texture.GetPixels32();
             int size = image.sprite.texture.width;
             var box = image.rectTransform.rect;
-            const int margin = 2;
-            var drawn = new Drawn { Width = Mathf.RoundToInt(box.width * scale) + 6, Height = Mathf.RoundToInt(box.height * scale) + 6, Margin = margin };
+            var drawn = new Drawn { Width = Mathf.RoundToInt(box.width * scale) + 2 * margin + 2, Height = Mathf.RoundToInt(box.height * scale) + 2 * margin + 2, Margin = margin };
             drawn.All = Enumerable.Range(0, drawn.Width * drawn.Height).Select(_ => new List<Color32>()).ToArray();
             float X(UIVertex v) => (v.position.x - box.xMin) * scale + at + margin;
             float Y(UIVertex v) => (v.position.y - box.yMin) * scale + at + margin;

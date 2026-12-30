@@ -57,6 +57,24 @@ namespace TacSim.Tests
         /// <summary>CI's stand-in for the engine then treats what was destroyed as the engine does.</summary>
         internal static void GoneIsNull(bool on) => typeof(Object).GetField("GoneIsNull")?.SetValue(null, on);
 
+        /// <summary>
+        /// The time that a player needs before the next press. In the engine the frames between two ways are that time, and CI's
+        /// stand-in draws none.
+        /// </summary>
+        internal static void AMoment() =>
+            typeof(UnityEngine.Time).GetProperty(nameof(UnityEngine.Time.frameCount))?.GetSetMethod(true)?.Invoke(null, new object[] { UnityEngine.Time.frameCount + 60 });
+
+        /// <summary>The recorded server never loses a client, so the client is told that it did.</summary>
+        internal void SetConnection(MushWsConnectionState state, double nextTryIn)
+        {
+            var ws = Server.Client;
+            typeof(MushWsClient).GetProperty("State").SetValue(ws, state);
+            typeof(MushWsClient).GetField("_isConnected", Hidden).SetValue(ws, state == MushWsConnectionState.Online);
+            typeof(MushWsClient).GetField("_hasAttemptedConnect", Hidden).SetValue(ws, true);
+            var clock = (double)typeof(MushWsClient).GetMethod("MonotonicSeconds", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+            typeof(MushWsClient).GetField("_nextReconnectAtMonotonicSec", Hidden).SetValue(ws, nextTryIn > 0.0 ? clock + nextTryIn : 0.0);
+        }
+
         public ScreenStage(ScreenPicture picture)
         {
             GoneIsNull(true);
@@ -125,8 +143,42 @@ namespace TacSim.Tests
             hello["panels"] = Parts["panels"];
             Tell("hello", hello);
             Server.Take("#7");
-            Tell("room", Parts["rooms"][room]);
+            Tell("room", Real(Parts["rooms"][room]));
             foreach (var said in Parts["log"].AsArray()) Tell(said.Str("t"), said["d"]);
+        }
+
+        /// <summary>When it is in the game: 09:20 in the morning, as in most of the samples of the feeds.</summary>
+        private const string GameTime = @"{""unix"":292800,""hour"":9,""minute"":20,""season"":""winter"",""time_of_day"":""morning""}";
+
+        /// <summary>
+        /// A room of the parts with what the server says beside it: the time of the game, and the deck of a port or the mark of a ship. The
+        /// web and the terminal are drawn without that, so it is not in the file.
+        /// </summary>
+        private JsonNode Real(JsonNode room)
+        {
+            var real = room.Clone();
+            real["ambient"]["ic_time"] = JsonNode.Parse(GameTime);
+            var atlas = real["ambient"]["atlas"];
+            if (atlas.IsObject)
+            {
+                atlas["surface"] = JsonNode.FromString("floor 1");
+                atlas["neighborhood_pack"] = atlas["pack"];
+                atlas["neighborhood_entry"] = atlas["entry"];
+            }
+            var ship = real["ambient"]["tacsim"];
+            if (ship.IsObject) ship["mark"] = Server.Frames["port.trade"]["ship"]["mark"];
+            return real;
+        }
+
+        /// <summary>The player walks into this room of a port, and nobody else is there.</summary>
+        public void StandIn(string pack, string entry)
+        {
+            var room = TacSimContentLoader.LoadNeighborhoodPackById(pack).Rooms[entry];
+            Tell("room", Real(RecordedPortServer.Object(
+                ("id", JsonNode.FromString("#114")), ("name", JsonNode.FromString(room.Name)),
+                ("desc", JsonNode.Parse($@"[{{""text"":{JsonNode.FromString(room.Desc).ToJson()}}}]")),
+                ("contents", JsonNode.NewArray()), ("exits", JsonNode.NewArray()),
+                ("ambient", RecordedPortServer.Object(("atlas", RecordedPortServer.Object(("pack", JsonNode.FromString(pack)), ("entry", JsonNode.FromString(entry)))))))));
         }
 
         /// <summary>The client runs for this long. In the editor its own frames do the rest.</summary>
@@ -273,7 +325,7 @@ namespace TacSim.Tests
         /// <summary>Uses a thing or a person of the room, as the key E does.</summary>
         public void Use(InteractableKind kind, string name = "")
         {
-            var found = Game.StationWorld.GetActiveRoomTargetables().Find(one => one.kind == kind && one.promptTitle.Contains(name));
+            var found = Game.StationWorld.GetActiveRoomTargetables().Find(one => one.kind == kind && (kind == InteractableKind.NpcActor ? TacSimNearby.NameOf(one) : one.promptTitle).Contains(name));
             if (found == null) throw new InvalidOperationException($"the room has no {kind} \"{name}\"");
             Game.TriggerWorldInteractableForTests(found);
         }

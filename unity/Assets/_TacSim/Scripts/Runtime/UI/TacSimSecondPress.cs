@@ -80,6 +80,7 @@ namespace TacSim.UI
             return Press(sends, names, waits =>
             {
                 if (label != null) label.text = waits ? waitsLabel : restLabel;
+                TacSimKitLook.Dress(button, waits, false, () => TimeLeft);
             });
         }
 
@@ -139,13 +140,14 @@ namespace TacSim.UI
             Redrawn(sends, total, waits => ShowTotal(label, waits, total, rest));
         }
 
-        private static void ShowTotal(Text label, bool waits, string total, string rest)
+        private void ShowTotal(Text label, bool waits, string total, string rest)
         {
             if (label == null) return;
             string asks = $"CONFIRM ({total})";
             // Its row can show another amount or another listing by now, with a label of its own.
             if (waits) label.text = asks;
             else if (label.text == asks) label.text = rest;
+            TacSimKitLook.Dress(label.transform.parent != null ? label.transform.parent.GetComponent<Button>() : null, waits, false, () => TimeLeft);
         }
 
         /// <summary>A button drawn again takes over the wait of the one it replaces.</summary>

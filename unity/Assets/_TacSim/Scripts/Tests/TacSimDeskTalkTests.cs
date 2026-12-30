@@ -30,7 +30,9 @@ namespace TacSim.Tests
         private StationWorldController Station => _coord.StationWorld;
         private ThirdPersonPlayerController Player => _coord.Player;
         private TacSimHudController Hud => _coord.Hud;
-        private string Prompt => Hud.InteractBannerTitleText;
+        /// <summary>The keys and what they do: `E Ice and fuel | F Talk to Rosalind Qureshi-Mbeki`.</summary>
+        private string Prompt => string.Join(" | ", new[] { Hud.Prompt.First, Hud.Prompt.Second }.Where(block => block.HasValue).Select(block => $"{block.Value.Key} {block.Value.Title}"));
+        private TacSimPromptTone Tone => Hud.Prompt.First.Value.Tone;
 
         [SetUp]
         public void Open()
@@ -132,7 +134,7 @@ namespace TacSim.Tests
         {
             Shows(Ceres, Exchange, Margit, Rosalind);
             StandsBefore(desk);
-            Assert.AreEqual($"[E]  {desk}     [F]  Talk to {name}", Prompt);
+            Assert.AreEqual($"E {desk} | F Talk to {name}", Prompt);
             Player.PressUse();
             Assert.AreEqual((true, shop), (Hud.IsTradePanelOpen, _coord.TradeState.OpenShop?.Id));
             Hud.TryCloseTopmostModal();
@@ -142,19 +144,19 @@ namespace TacSim.Tests
             CollectionAssert.Contains(Buttons, $"Open shop: {desk}");
         }
 
-        [TestCase(Rosalind, "Ice and fuel", "ice", "available", "[E]  [!] Rosalind Qureshi-Mbeki — Quest Available")]
-        [TestCase(Rosalind, "Ice and fuel", "ice", "turn_in", "[E]  [?] Rosalind Qureshi-Mbeki — Turn In Quest")]
-        [TestCase(Margit, "Metals and ore", "metals", "available", "[E]  [!] Margit Søndergaard-Achebe — Quest Available")]
-        [TestCase(Margit, "Metals and ore", "metals", "turn_in", "[E]  [?] Margit Søndergaard-Achebe — Turn In Quest")]
+        [TestCase(Rosalind, "Ice and fuel", "ice", "available", "E Talk to Rosalind Qureshi-Mbeki")]
+        [TestCase(Rosalind, "Ice and fuel", "ice", "turn_in", "E Turn in to Rosalind Qureshi-Mbeki")]
+        [TestCase(Margit, "Metals and ore", "metals", "available", "E Talk to Margit Søndergaard-Achebe")]
+        [TestCase(Margit, "Metals and ore", "metals", "turn_in", "E Turn in to Margit Søndergaard-Achebe")]
         public void WithAQuestEOpensIt_AndItsWindowHasTheShop(string name, string desk, string shop, string marker, string prompt)
         {
             Tracks(name, "market_purchase", Exchange, isReady: true);
             Shows(Ceres, Exchange, Margit, Rosalind);
             StandsBefore(desk);
-            StringAssert.DoesNotContain("Quest", Prompt);
+            Assert.AreEqual(TacSimPromptTone.Plain, Tone);
             Marks(name, marker);
             StandsBefore(desk);
-            Assert.AreEqual(prompt, Prompt);
+            Assert.AreEqual((prompt, TacSimPromptTone.Quest), (Prompt, Tone));
             Player.PressUse();
             Assert.AreEqual((true, Id(name)), (Hud.QuestJournal.IsQuestDialogOpen, Hud.QuestJournal.DialogNpcId));
             Press($"Open shop: {desk}");
@@ -162,7 +164,7 @@ namespace TacSim.Tests
 
             // The quest of one is not that of the other.
             StandsBefore(name == Rosalind ? "Metals and ore" : "Ice and fuel");
-            StringAssert.DoesNotContain("Quest", Prompt);
+            Assert.AreEqual(TacSimPromptTone.Plain, Tone);
         }
 
         [Test]
@@ -172,7 +174,7 @@ namespace TacSim.Tests
             Shows(Ceres, Exchange, Margit, Rosalind);
             Marks(Rosalind, "in_progress");
             StandsBefore("Ice and fuel");
-            Assert.AreEqual("[E]  Ice and fuel     [F]  Talk to Rosalind Qureshi-Mbeki", Prompt);
+            Assert.AreEqual("E Ice and fuel | F Talk to Rosalind Qureshi-Mbeki", Prompt);
         }
 
         [TestCase("prospecting_license")]
@@ -182,12 +184,12 @@ namespace TacSim.Tests
             Tracks(Rosalind, step, Exchange);
             Shows(Ceres, Exchange, Margit, Rosalind);
             StandsBefore("Ice and fuel");
-            Assert.AreEqual("[E]  Talk to Rosalind Qureshi-Mbeki", Prompt);
+            Assert.AreEqual("E Talk to Rosalind Qureshi-Mbeki", Prompt);
             Player.PressUse();
             CollectionAssert.Contains(Buttons, "[PROSPECTING] Lease Surface Rig");
             CollectionAssert.Contains(Buttons, "Open shop: Ice and fuel");
             StandsBefore("Metals and ore");
-            StringAssert.StartsWith("[E]  Metals and ore ", Prompt);
+            StringAssert.StartsWith("E Metals and ore |", Prompt);
         }
 
         [Test]
@@ -196,15 +198,15 @@ namespace TacSim.Tests
             Shows(Ceres, Exchange, Margit, Rosalind);
             Player.SelectTarget(Person(Margit));
             StandsBefore("Ice and fuel");
-            Assert.AreEqual("[E]  Ice and fuel     [F]  Talk to Rosalind Qureshi-Mbeki", Prompt, "the target stays when the player walks on");
+            Assert.AreEqual("E Ice and fuel | F Talk to Rosalind Qureshi-Mbeki", Prompt, "the target stays when the player walks on");
             StandsBefore("Metals and ore");
-            Assert.AreEqual("[E]  Talk to Margit Søndergaard-Achebe", Prompt);
+            Assert.AreEqual("E Talk to Margit Søndergaard-Achebe", Prompt);
             Player.PressUse();
             StringAssert.Contains(Margit, Hud.DetailModalBodySnapshot);
             Hud.TryCloseTopmostModal();
             Player.ClearSelectedTarget();
             StandsBefore("Metals and ore");
-            StringAssert.StartsWith("[E]  Metals and ore ", Prompt);
+            StringAssert.StartsWith("E Metals and ore |", Prompt);
         }
 
         [Test]
@@ -215,10 +217,9 @@ namespace TacSim.Tests
             Player.SelectTarget(Person(Rosalind));
             StandsBefore("Metals and ore");
             Assert.IsTrue(TacSimDeskTalk.IsInReach(Person(Rosalind), ThirdPersonPlayerController.EyeAt(Player.transform.position)), "she is in reach from here");
-            Assert.AreEqual("[E]  Metals and ore     [F]  Talk to Margit Søndergaard-Achebe", Prompt);
-            string words = string.Join("|", Hud.GetComponentsInChildren<Text>().Select(text => text.text));
-            StringAssert.Contains("m — TALK", words, "her frame does not name the key");
-            StringAssert.DoesNotContain("[E] TALK", words);
+            Assert.AreEqual("E Metals and ore | F Talk to Margit Søndergaard-Achebe", Prompt);
+            Assert.AreEqual(Rosalind, Hud.TargetFrame.Card.Name, "the frame is hers, and the keys are for the desk here");
+            CollectionAssert.AreEqual(new[] { "Talk", "Look", "Say" }, Hud.TargetFrame.ActWords);
             Marks(Margit, "turn_in");
             StandsBefore("Metals and ore");
             Player.PressUse();
@@ -241,19 +242,20 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheFrameOfADeskNamesTheKeyOnlyWhileTheKeyOpensIt()
+        public void TheFrameOfADeskStaysTheSameWhenItsPersonTakesTheKey()
         {
-            string Words() => string.Join("|", Hud.GetComponentsInChildren<Text>().Select(text => text.text));
             Tracks(Rosalind, "market_purchase", Exchange, isReady: true);
             Shows(Ceres, Exchange, Margit, Rosalind);
             StandsBefore("Ice and fuel");
             Player.SelectTarget(Desk("Ice and fuel"));
-            StringAssert.Contains("[E] USE", Words());
+            var frame = Hud.TargetFrame;
+            CollectionAssert.AreEqual(new[] { "Use", "Look" }, frame.ActWords);
             Marks(Rosalind, "turn_in");
             StandsBefore("Ice and fuel");
-            _coord.SyncTargetFrameForInteractableForTests(Player.EffectiveTarget);
-            StringAssert.DoesNotContain("[E] USE", Words());
-            StringAssert.Contains("IN REACH", Words());
+            Assert.AreEqual("E Turn in to Rosalind Qureshi-Mbeki", Prompt);
+            Assert.AreEqual("Ice and fuel", frame.Card.Name);
+            Assert.IsTrue(frame.Press("Use"));
+            Assert.AreEqual("ice", _coord.TradeState.OpenShop?.Id);
         }
 
         // ---- The desk of the room itself ----
@@ -264,14 +266,14 @@ namespace TacSim.Tests
             Tracks(Ilse, "coop_enrolment", Registry, isReady: true);
             Shows(Ceres, Registry, Ilse);
             StandsBefore("Registry & Co-op Desk");
-            Assert.AreEqual("[E]  Registry & Co-op Desk     [F]  Talk to Ilse Oduya-Brandt", Prompt);
+            Assert.AreEqual("E Registry & Co-op Desk | F Talk to Ilse Oduya-Brandt", Prompt);
             Player.PressTalk();
             CollectionAssert.Contains(Buttons, "Open desk: Registry & Co-op Desk");
             Hud.TryCloseTopmostModal();
 
             Marks(Ilse, "turn_in");
             StandsBefore("Registry & Co-op Desk");
-            Assert.AreEqual("[E]  [?] Ilse Oduya-Brandt — Turn In Quest", Prompt);
+            Assert.AreEqual("E Turn in to Ilse Oduya-Brandt", Prompt);
             Player.PressUse();
             Assert.AreEqual(Id(Ilse), Hud.QuestJournal.DialogNpcId);
             Press("Open desk: Registry & Co-op Desk");
@@ -293,13 +295,13 @@ namespace TacSim.Tests
         {
             Shows(Ceres, Dockmaster, Ines);
             StandsBefore("Harbourmaster / Sailing-Plan Counter");
-            Assert.AreEqual("[E]  Harbourmaster / Sailing-Plan Counter", Prompt);
+            Assert.AreEqual("E Harbourmaster / Sailing-Plan Counter", Prompt);
             Assert.IsNull(Player.TalkPartner);
             StandsBefore("Arms and parts");
-            StringAssert.EndsWith("[F]  Talk to Ines Zabala-Quinn", Prompt);
+            StringAssert.EndsWith("F Talk to Ines Zabala-Quinn", Prompt);
             Shows(Ceres, Dockmaster);
             StandsBefore("Arms and parts");
-            Assert.AreEqual("[E]  Arms and parts", Prompt);
+            Assert.AreEqual("E Arms and parts", Prompt);
         }
 
         [Test]
