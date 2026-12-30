@@ -5,6 +5,7 @@ using System.Media;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using TacSimShot.Audit;
 using TacSimShot.Capture;
 using TacSimShot.Catalog;
 using TacSimShot.Models;
@@ -74,6 +75,7 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnOpenFolder;
     private readonly Button _btnOpenGallery;
     private readonly Button _btnCompare;
+    private readonly Button _btnAudit;
     private readonly Label _lblGameStatus;
     private readonly Button _btnEdgeBridge;
     private readonly Button _btnBuildTools;
@@ -95,7 +97,9 @@ public sealed class MainStudioForm : Form
     // UI Controls — Left Filmstrip
     private readonly TextBox _txtFilter;
     private readonly CheckBox _chkFollowLatest;
+    private readonly CheckBox _chkIssuesOnly;
     private readonly Label _lblShotCount;
+    private readonly HashSet<int> _auditFlaggedSequences = new();
     private readonly FilmstripListBox _filmstrip;
     private readonly ToolStripMenuItem _menuCopyClipboard;
     private readonly ToolStripMenuItem _menuCopyPosterClipboard;
@@ -249,7 +253,10 @@ public sealed class MainStudioForm : Form
         _btnCompare = DarkTheme.MakeButton("⇄ Compare");
         _btnCompare.Click += (_, _) => OpenCompareDialog(null);
 
-        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare]);
+        _btnAudit = DarkTheme.MakeButton("✓ Audit");
+        _btnAudit.Click += (_, _) => OpenAuditDialog();
+
+        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare, _btnAudit]);
 
         _lblGameStatus = new Label
         {
@@ -464,7 +471,8 @@ public sealed class MainStudioForm : Form
         _txtFilter.Margin = new Padding(0, 0, 0, 6);
         _txtFilter.TextChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
 
-        var filmSubBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 6) };
+        var filmSubBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, 6) };
+        filmSubBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         filmSubBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         filmSubBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
@@ -482,6 +490,17 @@ public sealed class MainStudioForm : Form
             SaveSettings();
         };
 
+        _chkIssuesOnly = new CheckBox
+        {
+            Text = "Issues only",
+            Checked = false,
+            ForeColor = DarkTheme.Warning,
+            Font = DarkTheme.SmallFont,
+            AutoSize = true,
+            Margin = new Padding(8, 3, 0, 0)
+        };
+        _chkIssuesOnly.CheckedChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
+
         _lblShotCount = new Label
         {
             Text = "0 items",
@@ -491,7 +510,8 @@ public sealed class MainStudioForm : Form
             Anchor = AnchorStyles.Right
         };
         filmSubBar.Controls.Add(_chkFollowLatest, 0, 0);
-        filmSubBar.Controls.Add(_lblShotCount, 1, 0);
+        filmSubBar.Controls.Add(_chkIssuesOnly, 1, 0);
+        filmSubBar.Controls.Add(_lblShotCount, 2, 0);
 
         _filmstrip = new FilmstripListBox(GetOrLoadThumbnail)
         {
@@ -1857,6 +1877,7 @@ public sealed class MainStudioForm : Form
     {
         _inspector.SaveUnsavedText();
         _store = newStore;
+        _auditFlaggedSequences.Clear();
         ClearThumbnailCache();
         _preview.SetScreenshot(null, null);
         _inspector.ClearSelection();
@@ -1927,6 +1948,8 @@ public sealed class MainStudioForm : Form
 
         foreach (var shot in _store.Manifest.Shots)
         {
+            if (_chkIssuesOnly.Checked && shot.WarningCount == 0 && !_auditFlaggedSequences.Contains(shot.Sequence))
+                continue;
             if (string.IsNullOrEmpty(q) || MatchesFilter(shot, q))
                 _filteredShots.Add(shot);
         }
@@ -2125,6 +2148,29 @@ public sealed class MainStudioForm : Form
         {
             baked.Save(sfd.FileName, System.Drawing.Imaging.ImageFormat.Png);
             SetStatus($"Exported annotated PNG to {Path.GetFileName(sfd.FileName)}.");
+        }
+    }
+
+    private void OpenAuditDialog()
+    {
+        using var dlg = new SessionAuditDialog(_store, _settings.RepoRootPath);
+        dlg.JumpToShotRequested += seq =>
+        {
+            if (_chkIssuesOnly.Checked && !_auditFlaggedSequences.Contains(seq))
+                _auditFlaggedSequences.Add(seq);
+            RebuildFilmstrip(preserveSelection: false, selectSequence: seq);
+            Activate();
+        };
+        dlg.ShowDialog(this);
+        if (dlg.LastReport is { } report)
+        {
+            _auditFlaggedSequences.Clear();
+            foreach (var f in report.Findings)
+            {
+                if (f.Sequence > 0) _auditFlaggedSequences.Add(f.Sequence);
+            }
+            SetStatus($"QA Audit: Health {report.HealthScore}/100 · {report.ErrorCount} errors · {report.WarningCount} warnings · {report.ShotsWithIssues} shot(s) flagged.");
+            if (_chkIssuesOnly.Checked) RebuildFilmstrip(preserveSelection: true);
         }
     }
 
