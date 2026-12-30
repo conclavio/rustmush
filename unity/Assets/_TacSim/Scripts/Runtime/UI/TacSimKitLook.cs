@@ -38,7 +38,7 @@ namespace TacSim.UI
         /// <summary>The line between the name and the price.</summary>
         internal static Color PriceRule(TacSimKitKind kind, TacSimKitState state)
         {
-            if (state == TacSimKitState.Off || state == TacSimKitState.Unknown) return TacSimPalette.Raised(0.16f);
+            if (state == TacSimKitState.Off) return TacSimPalette.Raised(0.16f);
             var (skin, words, _) = Of(kind, state, false, false);
             return skin.Fill.a > 0f ? TacSimPalette.Mix(words, 0.35f, skin.Fill) : TacSimPalette.Raised(0.30f);
         }
@@ -107,7 +107,8 @@ namespace TacSim.UI
         {
             var chrome = GetComponent<TacSimChrome>();
             var touch = GetComponent<TacSimButtonTouch>();
-            if (_state == TacSimKitState.Rest)
+            // An order can go off while its button waits. Then the button looks off, and it waits again when the order comes back in time.
+            if (_state == TacSimKitState.Rest || _state == TacSimKitState.Armed && !GetComponent<Button>().IsInteractable())
             {
                 chrome.Wear(null);
                 if (touch != null) touch.Say(null);

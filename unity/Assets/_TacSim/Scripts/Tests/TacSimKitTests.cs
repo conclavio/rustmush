@@ -106,6 +106,17 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheLineBeforeThePriceIsAsStrongAsTheDashes_AndFaintOnlyWhenTheButtonIsOff()
+        {
+            foreach (TacSimKitKind kind in Enum.GetValues(typeof(TacSimKitKind)))
+            {
+                Assert.AreEqual(TacSimPalette.Raised(0.16f), TacSimKitLook.PriceRule(kind, TacSimKitState.Off));
+                Assert.AreEqual(TacSimPalette.Raised(0.30f), TacSimKitLook.PriceRule(kind, TacSimKitState.Unknown));
+            }
+            Assert.AreEqual(TacSimPalette.Raised(0.30f), TacSimKitLook.PriceRule(TacSimKitKind.Normal, TacSimKitState.Rest));
+        }
+
+        [Test]
         public void ThePointerRaisesAButton_AndADestructiveOneKeepsItsRedLine()
         {
             foreach (TacSimKitKind kind in Enum.GetValues(typeof(TacSimKitKind)))
@@ -472,6 +483,40 @@ namespace TacSim.Tests
                 Assert.AreEqual(rest, Skin(button), "the row stands for another listing now");
                 twice.Disarm();
             }
+        }
+
+        [Test]
+        public void AnOldButtonThatGoesOffWhileItWaitsLooksOff_AndWaitsAgainWhenItComesBack()
+        {
+            var go = new GameObject("Btn_TOW", typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(_root.transform, false);
+            var button = go.GetComponent<Button>();
+            TacSimUiTheme.ApplyButtonChrome(go.GetComponent<Image>(), button, new Color(0.18f, 0.36f, 0.50f));
+            var label = TacSimFonts.CreateText(go.transform, "Text", null, "REL TOW", 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            void Frame()
+            {
+                go.GetComponent<TacSimButtonTouch>().Follow();
+                go.GetComponent<TacSimKitDress>().Follow();
+            }
+            var twice = new TacSimSecondPress();
+            twice.Press("+tow", "x", button, "REL TOW", "CONFIRM");
+            var waits = Skin(button);
+            Assert.AreEqual(TacSimPalette.Text, waits.Fill);
+
+            button.interactable = false;
+            Frame();
+            Assert.AreEqual(TacSimSkin.OffButton, Skin(button));
+            Assert.AreEqual(TacSimButtonTouch.TintToOff(label.color), label.canvasRenderer.GetColor());
+
+            button.interactable = true;
+            Frame();
+            Assert.AreEqual(waits, Skin(button));
+            button.interactable = false;
+            Frame();
+            twice.Disarm();
+            button.interactable = true;
+            Frame();
+            Assert.AreEqual(TacSimSkin.Button, Skin(button), "the time was over while it was off");
         }
 
         // ---- What the parts of the HUD share ----------------------------------------------------------------

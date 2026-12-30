@@ -164,11 +164,24 @@ namespace TacSim.UI
             if (skin.Fill.a > 0f) Fill(vh, box, skin.Fill, corner, pixel);
             if (skin.Ring.a > 0f) Ring(vh, box, skin.Ring, corner, LineWidth(scale), pixel, _dashed ? scale : 0f);
             if (_barLeft > 0f) Bar(vh, box, _bar, corner, pixel, Mathf.Round(BarHeight * scale) * pixel, _barLeft);
-            if (!_focus) return;
-            int beyond = Mathf.RoundToInt((FocusGap + FocusWidth) * scale);
-            float by = beyond * pixel;
-            var around = new Rect(box.x - by, box.y - by, box.width + 2f * by, box.height + 2f * by);
-            Ring(vh, around, TacSimPalette.Cyan, Mathf.Min(corner + beyond, TacSimChromeTexture.LargestRadius), Mathf.Clamp(Mathf.RoundToInt(FocusWidth * scale), 1, TacSimChromeTexture.WidestLine), pixel, 0f);
+            if (_focus) Focus(vh, box, corner, scale, pixel);
+        }
+
+        /// <summary>
+        /// The ring of the keyboard. The texture has no corner for so wide a line on a large screen, so it is drawn there as more
+        /// rings, each one pixel inside the one before. They overlap, or their soft edges would leave a seam in the corners.
+        /// </summary>
+        private static void Focus(VertexHelper vh, Rect box, int corner, float scale, float pixel)
+        {
+            int width = Mathf.Max(1, Mathf.RoundToInt(FocusWidth * scale));
+            int beyond = Mathf.RoundToInt(FocusGap * scale) + width;
+            int radius = Mathf.Min(corner + beyond, TacSimChromeTexture.LargestRadius);
+            int line = Mathf.Min(width, TacSimChromeTexture.WidestLine);
+            for (int inside = 0; inside <= width - line; inside++)
+            {
+                float by = (beyond - inside) * pixel;
+                Ring(vh, new Rect(box.x - by, box.y - by, box.width + 2f * by, box.height + 2f * by), TacSimPalette.Cyan, Mathf.Max(radius - inside, 1), line, pixel, 0f);
+            }
         }
 
         /// <summary>
