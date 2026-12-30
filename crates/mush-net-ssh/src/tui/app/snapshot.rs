@@ -11,34 +11,67 @@ use super::{TuiApp, TuiManifest};
 
 const MAX_DEPTH: usize = 6;
 const MAX_COLLECTION: usize = 128;
+const MAX_STRING_BYTES: usize = 8 * 1024;
+const DEFAULT_SANITIZE_BUDGET: usize = 480 * 1024;
 
-fn is_sensitive_key(key: &str) -> bool {
+pub(crate) fn is_sensitive_key(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
     lower.contains("token") || lower.contains("password") || lower.contains("secret")
 }
 
-/// Recursively clones JSON while dropping sensitive keys and bounding depth & fan-out.
-pub(crate) fn sanitize_json(value: &Value, depth: usize) -> Value {
+/// Recursively clones JSON while dropping sensitive keys and bounding depth,
+/// collection fan-out, string length, and cumulative serialized budget.
+pub(crate) fn sanitize_json_budgeted(value: &Value, depth: usize, budget: &mut usize) -> Value {
     if depth == 0 {
         return Value::String("<depth>".to_owned());
     }
+    if *budget == 0 {
+        return Value::String("<truncated>".to_owned());
+    }
     match value {
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => value.clone(),
+        Value::Null => {
+            *budget = budget.saturating_sub(4);
+            Value::Null
+        }
+        Value::Bool(b) => {
+            *budget = budget.saturating_sub(if *b { 4 } else { 5 });
+            Value::Bool(*b)
+        }
+        Value::Number(n) => {
+            *budget = budget.saturating_sub(12);
+            Value::Number(n.clone())
+        }
+        Value::String(s) => {
+            let max_len = MAX_STRING_BYTES.min((*budget).max(16));
+            if s.len() <= max_len {
+                *budget = budget.saturating_sub(s.len().saturating_add(2));
+                Value::String(s.clone())
+            } else {
+                let mut end = max_len;
+                while end > 0 && !s.is_char_boundary(end) {
+                    end -= 1;
+                }
+                let mut clipped = s[..end].to_owned();
+                clipped.push('…');
+                *budget = budget.saturating_sub(clipped.len().saturating_add(2));
+                Value::String(clipped)
+            }
+        }
         Value::Array(items) => {
-            let mut out: Vec<Value> = items
-                .iter()
-                .take(MAX_COLLECTION)
-                .map(|v| sanitize_json(v, depth - 1))
-                .collect();
-            if items.len() > MAX_COLLECTION {
-                out.push(Value::String(format!(
-                    "<+{} more>",
-                    items.len() - MAX_COLLECTION
-                )));
+            *budget = budget.saturating_sub(2);
+            let mut out: Vec<Value> = Vec::with_capacity(items.len().min(MAX_COLLECTION));
+            for (idx, item) in items.iter().enumerate() {
+                if idx >= MAX_COLLECTION || *budget == 0 {
+                    out.push(Value::String(format!("<+{} more>", items.len() - idx)));
+                    break;
+                }
+                *budget = budget.saturating_sub(1);
+                out.push(sanitize_json_budgeted(item, depth - 1, budget));
             }
             Value::Array(out)
         }
         Value::Object(map) => {
+            *budget = budget.saturating_sub(2);
             let mut out = Map::new();
             let mut written = 0usize;
             let total = map.len();
@@ -46,16 +79,23 @@ pub(crate) fn sanitize_json(value: &Value, depth: usize) -> Value {
                 if is_sensitive_key(k) {
                     continue;
                 }
-                if written >= MAX_COLLECTION {
+                if written >= MAX_COLLECTION || *budget == 0 {
                     out.insert("<more>".to_owned(), json!(total.saturating_sub(written)));
                     break;
                 }
-                out.insert(k.clone(), sanitize_json(v, depth - 1));
+                *budget = budget.saturating_sub(k.len().saturating_add(4));
+                out.insert(k.clone(), sanitize_json_budgeted(v, depth - 1, budget));
                 written += 1;
             }
             Value::Object(out)
         }
     }
+}
+
+/// Recursively clones JSON while dropping sensitive keys and bounding depth & fan-out.
+pub(crate) fn sanitize_json(value: &Value, depth: usize) -> Value {
+    let mut budget = DEFAULT_SANITIZE_BUDGET;
+    sanitize_json_budgeted(value, depth, &mut budget)
 }
 
 impl TuiApp {
@@ -161,24 +201,24 @@ impl TuiApp {
             })
             .collect();
 
+        // Shared byte budget across all variable-size panel & port feeds so
+        // export stops early instead of multi-megabyte cloning under Mutex<Shared>.
+        let mut budget = DEFAULT_SANITIZE_BUDGET;
+
         // All PanelStore feeds (sanitized & sorted by key)
         let mut feed_pairs: Vec<(&str, &Value)> = self.panels.iter_feeds().collect();
         feed_pairs.sort_by_key(|(k, _)| *k);
         let mut panel_feeds = Map::new();
         for (k, v) in feed_pairs {
-            panel_feeds.insert(k.to_owned(), sanitize_json(v, MAX_DEPTH));
+            panel_feeds.insert(
+                k.to_owned(),
+                sanitize_json_budgeted(v, MAX_DEPTH, &mut budget),
+            );
         }
 
-        // All PortFeedStore sections + deduplicated headers
-        let (raw_port_feeds, raw_port_answers) = self.port_feeds.snapshot();
-        let port_feeds: Vec<Value> = raw_port_feeds
-            .iter()
-            .map(|v| sanitize_json(v, MAX_DEPTH))
-            .collect();
-        let mut port_feed_answers = Map::new();
-        for (k, v) in &raw_port_answers {
-            port_feed_answers.insert(k.clone(), sanitize_json(v, MAX_DEPTH));
-        }
+        // All PortFeedStore sections + deduplicated headers sanitized in one pass
+        let (port_feeds, port_feed_answers) =
+            self.port_feeds.snapshot_sanitized(MAX_DEPTH, &mut budget);
 
         let mut advertised = self.manifest.panels.clone();
         advertised.sort();
@@ -187,7 +227,7 @@ impl TuiApp {
             .room
             .as_ref()
             .and_then(|r| serde_json::to_value(r).ok())
-            .map(|v| sanitize_json(&v, MAX_DEPTH))
+            .map(|v| sanitize_json_budgeted(&v, MAX_DEPTH, &mut budget))
             .unwrap_or(Value::Null);
 
         let location_text = self
@@ -373,6 +413,18 @@ mod tests {
         assert_eq!(cleaned["nested"]["safe"], 42);
         assert!(cleaned["nested"].get("password_hash").is_none());
         assert!(cleaned["nested"].get("clientSecret").is_none());
+    }
+
+    #[test]
+    fn sanitize_json_respects_byte_budget_and_string_cap() {
+        let huge = "x".repeat(MAX_STRING_BYTES * 3);
+        let raw = json!({ "a": huge, "b": "keep" });
+        let mut budget = 1024usize;
+        let cleaned = sanitize_json_budgeted(&raw, MAX_DEPTH, &mut budget);
+        let a_str = cleaned["a"].as_str().unwrap();
+        assert!(a_str.len() <= 1050);
+        assert!(a_str.ends_with('…'));
+        assert_eq!(budget, 0);
     }
 
     #[test]

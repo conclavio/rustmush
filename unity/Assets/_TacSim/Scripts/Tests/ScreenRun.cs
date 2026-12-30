@@ -22,6 +22,7 @@ namespace TacSim.Tests
     internal static class ScreenRun
     {
         private const string Waits = "TacSim.Screens.Waits";
+        private const string WaitsUntilUtc = "TacSim.Screens.WaitsUntilUtc";
         private const string Quits = "TacSim.Screens.Quits";
         private const string StudioRequestFileName = "tacsim-studio-request.json";
         private const string StudioActiveRequestFileName = "tacsim-studio-active-request.json";
@@ -33,6 +34,10 @@ namespace TacSim.Tests
 
         private static System.Threading.Timer _awake;
         private static double _nextStudioPollAt;
+        private static string _activeProgressPath;
+        private static bool _wroteDone;
+        private static string _thrown;
+        private static bool _listeningLogs;
 
         private static string TempFile(string name) =>
             Path.Combine(Path.GetFullPath(Path.Combine(Application.dataPath, "..")), "Temp", name);
@@ -68,6 +73,27 @@ namespace TacSim.Tests
             Play(quits: true);
         }
 
+        private static void ClearPendingPlayState()
+        {
+            SessionState.SetBool(Waits, false);
+            SessionState.SetString(WaitsUntilUtc, string.Empty);
+            Try(() => File.Delete(TempFile(StudioActiveRequestFileName)));
+        }
+
+        private static bool IsPendingPlayStateValid()
+        {
+            if (!SessionState.GetBool(Waits, false)) return false;
+            string untilRaw = SessionState.GetString(WaitsUntilUtc, string.Empty);
+            if (!string.IsNullOrEmpty(untilRaw)
+                && DateTime.TryParse(untilRaw, null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTime untilUtc)
+                && DateTime.UtcNow > untilUtc)
+            {
+                ClearPendingPlayState();
+                return false;
+            }
+            return true;
+        }
+
         private static void Play(bool quits)
         {
             UrpBootstrap.EnsureUrpAssigned();
@@ -75,7 +101,10 @@ namespace TacSim.Tests
             // Not in a field: the editor can load its code anew when it starts to play.
             SessionState.SetBool(Quits, quits);
             SessionState.SetBool(Waits, true);
+            SessionState.SetString(WaitsUntilUtc, DateTime.UtcNow.AddSeconds(25).ToString("o"));
             EditorApplication.EnterPlaymode();
+            if (!EditorApplication.isPlayingOrWillChangePlaymode)
+                ClearPendingPlayState();
         }
 
         [InitializeOnLoadMethod]
@@ -83,6 +112,26 @@ namespace TacSim.Tests
         {
             EditorApplication.playModeStateChanged += Changed;
             EditorApplication.update += PollStudioRequest;
+        }
+
+        private static void WriteAbortedDoneFromRequest(string rawJson, string reason, bool cancelled)
+        {
+            try
+            {
+                var doc = JsonNode.Parse(rawJson);
+                string outDir = doc.Str("outDir");
+                if (string.IsNullOrWhiteSpace(outDir)) return;
+                Directory.CreateDirectory(outDir);
+                string progressPath = Path.Combine(outDir, "progress.jsonl");
+                AppendProgress(progressPath, RecordedPortServer.Object(
+                    ("event", JsonNode.FromString("done")),
+                    ("captured", JsonNode.FromLong(0)),
+                    ("failed", JsonNode.FromLong(cancelled ? 0 : 1)),
+                    ("cancelled", JsonNode.FromBool(cancelled)),
+                    ("aborted", JsonNode.FromBool(true)),
+                    ("why", JsonNode.FromString(reason))), critical: true);
+            }
+            catch { }
         }
 
         /// <summary>
@@ -111,8 +160,47 @@ namespace TacSim.Tests
             }
 
             if (string.IsNullOrWhiteSpace(raw)) return;
+            if (EditorUtility.scriptCompilationFailed)
+            {
+                WriteAbortedDoneFromRequest(raw, "Unity Editor has script compilation errors.", cancelled: false);
+                return;
+            }
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                WriteAbortedDoneFromRequest(raw, "Cancelled because unsaved scenes were not saved.", cancelled: true);
+                return;
+            }
             File.WriteAllText(TempFile(StudioActiveRequestFileName), raw);
             Play(quits: false);
+        }
+
+        private static void OnLogMessage(string message, string trace, LogType type)
+        {
+            if (type == LogType.Exception) _thrown ??= message;
+        }
+
+        private static void UnsubscribeActiveLogHandler()
+        {
+            if (_listeningLogs)
+            {
+                Application.logMessageReceived -= OnLogMessage;
+                _listeningLogs = false;
+            }
+        }
+
+        private static void EmitAbortedDoneIfNeeded()
+        {
+            if (!_wroteDone && !string.IsNullOrEmpty(_activeProgressPath))
+            {
+                _wroteDone = true;
+                AppendProgress(_activeProgressPath, RecordedPortServer.Object(
+                    ("event", JsonNode.FromString("done")),
+                    ("captured", JsonNode.FromLong(0)),
+                    ("failed", JsonNode.FromLong(Math.Max(1, _failed))),
+                    ("cancelled", JsonNode.FromBool(true)),
+                    ("aborted", JsonNode.FromBool(true))), critical: true);
+            }
+            _activeProgressPath = null;
         }
 
         internal static void Changed(PlayModeStateChange change)
@@ -120,13 +208,17 @@ namespace TacSim.Tests
             // Also when the person stops the run: the code stays loaded, and with it all that is set here.
             if (change == PlayModeStateChange.EnteredEditMode)
             {
+                UnsubscribeActiveLogHandler();
+                EmitAbortedDoneIfNeeded();
+                IsPendingPlayStateValid();
                 PlayerPrefs.InMemory = null;
                 TacSim.Time.EndPicture();
                 AudioListener.volume = 1f;
                 UnityEngine.Time.captureDeltaTime = 0f;
             }
-            if (change != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Waits, false)) return;
+            if (change != PlayModeStateChange.EnteredPlayMode || !IsPendingPlayStateValid()) return;
             SessionState.SetBool(Waits, false);
+            SessionState.SetString(WaitsUntilUtc, string.Empty);
             // A coroutine needs a component, and one of the test assembly cannot be on an object.
             var host = new GameObject("ScreenRun").AddComponent<LayoutElement>();
             Object.DontDestroyOnLoad(host.gameObject);
@@ -152,6 +244,8 @@ namespace TacSim.Tests
                 if (!goes) break;
                 yield return run.Current;
             }
+            UnsubscribeActiveLogHandler();
+            EmitAbortedDoneIfNeeded();
             if (SessionState.GetBool(Quits, false)) EditorApplication.Exit(code);
             else EditorApplication.ExitPlaymode();
         }
@@ -242,16 +336,23 @@ namespace TacSim.Tests
         private static bool IsCancelled(string cancelFile) =>
             !string.IsNullOrWhiteSpace(cancelFile) && File.Exists(cancelFile);
 
-        private static void AppendProgress(string progressPath, JsonNode payload)
+        private static void AppendProgress(string progressPath, JsonNode payload, bool critical = false)
         {
             if (string.IsNullOrEmpty(progressPath)) return;
-            try
+            string line = payload.ToJson() + "\n";
+            int attempts = critical ? 6 : 1;
+            for (int i = 0; i < attempts; i++)
             {
-                File.AppendAllText(progressPath, payload.ToJson() + "\n");
-            }
-            catch
-            {
-                // Ignore transient progress log contention
+                try
+                {
+                    File.AppendAllText(progressPath, line);
+                    return;
+                }
+                catch
+                {
+                    if (i + 1 < attempts)
+                        System.Threading.Thread.Sleep(50 * (i + 1));
+                }
             }
         }
 
@@ -267,6 +368,8 @@ namespace TacSim.Tests
 
             string progressPath = req.ExportStudioState ? Path.Combine(folder, "progress.jsonl") : null;
             if (progressPath != null) File.Delete(progressPath);
+            _activeProgressPath = progressPath;
+            _wroteDone = false;
 
             PlayerPrefs.InMemory = new Dictionary<string, object>();
             AudioListener.volume = 0f;
@@ -289,9 +392,10 @@ namespace TacSim.Tests
                 ("unityVersion", JsonNode.FromString(unityVersion))));
 
             var rows = JsonNode.NewArray();
-            string thrown = null;
-            void Heard(string message, string trace, LogType type) { if (type == LogType.Exception) thrown ??= message; }
-            Application.logMessageReceived += Heard;
+            _thrown = null;
+            UnsubscribeActiveLogHandler();
+            Application.logMessageReceived += OnLogMessage;
+            _listeningLogs = true;
 
             foreach (var picture in wanted)
             {
@@ -301,7 +405,7 @@ namespace TacSim.Tests
                     break;
                 }
 
-                thrown = null;
+                _thrown = null;
                 var last = SceneManager.GetActiveScene();
                 SceneManager.SetActiveScene(SceneManager.CreateScene($"Screen {picture.Id}"));
                 yield return SceneManager.UnloadSceneAsync(last);
@@ -333,6 +437,9 @@ namespace TacSim.Tests
                     break;
                 }
 
+                // Preserve any setup-time exception before clearing per-size exception state
+                why ??= _thrown;
+
                 foreach (var size in sizes)
                 {
                     if (IsCancelled(req.CancelFile))
@@ -341,6 +448,7 @@ namespace TacSim.Tests
                         break;
                     }
 
+                    _thrown = null;
                     completedIndex++;
                     string file = $"{picture.Id}@{size.width}x{size.height}.png";
                     string stateFile = req.ExportStudioState ? $"{picture.Id}@{size.width}x{size.height}.state.json" : null;
@@ -360,7 +468,7 @@ namespace TacSim.Tests
                         });
                         yield return null;
                         yield return new WaitForEndOfFrame();
-                        bad ??= Try(() => Write(Path.Combine(folder, file), size)) ?? thrown;
+                        bad ??= Try(() => Write(Path.Combine(folder, file), size)) ?? _thrown;
 
                         if (bad == null && stateFile != null)
                         {
@@ -406,7 +514,7 @@ namespace TacSim.Tests
                 if (cancelled) break;
             }
 
-            Application.logMessageReceived -= Heard;
+            UnsubscribeActiveLogHandler();
             File.WriteAllText(Path.Combine(folder, "index.json"), RecordedPortServer.Object(
                 ("client", JsonNode.FromString("unity")),
                 ("models", JsonNode.FromBool(models)),
@@ -415,11 +523,13 @@ namespace TacSim.Tests
 
             _failed = rows.AsArray().Count(row => !row.Bool("ok"));
             int succeeded = rows.Count - _failed;
+            _wroteDone = true;
             AppendProgress(progressPath, RecordedPortServer.Object(
                 ("event", JsonNode.FromString("done")),
                 ("captured", JsonNode.FromLong(succeeded)),
                 ("failed", JsonNode.FromLong(_failed)),
-                ("cancelled", JsonNode.FromBool(cancelled))));
+                ("cancelled", JsonNode.FromBool(cancelled))), critical: true);
+            _activeProgressPath = null;
 
             Debug.Log($"[Screens] {succeeded} of {rows.Count} pictures taken{(cancelled ? " (cancelled)" : string.Empty)}");
         }
@@ -447,9 +557,16 @@ namespace TacSim.Tests
             if (Screen.width != size.width || Screen.height != size.height)
                 throw new InvalidOperationException($"the Game view has {Screen.width}x{Screen.height}, not {size.width}x{size.height}");
             var texture = new Texture2D(size.width, size.height, TextureFormat.RGB24, false);
-            texture.ReadPixels(new Rect(0f, 0f, size.width, size.height), 0, 0, false);
-            byte[] png = ImageConversion.EncodeToPNG(texture);
-            Object.DestroyImmediate(texture);
+            byte[] png;
+            try
+            {
+                texture.ReadPixels(new Rect(0f, 0f, size.width, size.height), 0, 0, false);
+                png = ImageConversion.EncodeToPNG(texture);
+            }
+            finally
+            {
+                Object.DestroyImmediate(texture);
+            }
             File.WriteAllBytes(path, png);
         }
     }

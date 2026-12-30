@@ -230,45 +230,50 @@ export async function takeAll(wanted, out, options = {}) {
   };
 
   const server = await serve();
-  const url = server.resolvedUrls.local[0].replace(/\/$/, "");
-  const launchOpts = { args: FLAGS };
-  if (browserExe && existsSync(browserExe)) launchOpts.executablePath = browserExe;
-  const chrome = await chromium.launch(launchOpts);
-
-  const selected = CAPTURES.filter(({ id }) => wanted.size === 0 || wanted.has(id));
-  const jobs = selected.flatMap((capture) => sizes.map((size) => ({ capture, size })));
-  appendProgress({ event: "started", total: jobs.length, screenCount: selected.length, models: true });
-
-  const rows = new Array(jobs.length);
-  let next = 0;
-  let completed = 0;
+  let chrome = null;
+  let rows = [];
   let cancelled = false;
-  const work = async () => {
-    for (let at = next++; at < jobs.length; at = next++) {
-      if (cancelFile && existsSync(cancelFile)) {
-        cancelled = true;
-        break;
+  try {
+    const url = server.resolvedUrls.local[0].replace(/\/$/, "");
+    const launchOpts = { args: FLAGS };
+    if (browserExe && existsSync(browserExe)) launchOpts.executablePath = browserExe;
+    chrome = await chromium.launch(launchOpts);
+
+    const selected = CAPTURES.filter(({ id }) => wanted.size === 0 || wanted.has(id));
+    const jobs = selected.flatMap((capture) => sizes.map((size) => ({ capture, size })));
+    appendProgress({ event: "started", total: jobs.length, screenCount: selected.length, models: true });
+
+    rows = new Array(jobs.length);
+    let next = 0;
+    let completed = 0;
+    const work = async () => {
+      for (let at = next++; at < jobs.length; at = next++) {
+        if (cancelFile && existsSync(cancelFile)) {
+          cancelled = true;
+          break;
+        }
+        const row = await take(chrome, url, jobs[at].capture, jobs[at].size, out, studioState);
+        rows[at] = row;
+        completed += 1;
+        appendProgress({
+          event: "screen",
+          index: completed,
+          total: jobs.length,
+          id: row.id,
+          size: row.size,
+          width: row.width,
+          height: row.height,
+          ok: row.ok,
+          ...(row.ok ? { file: row.file, stateFile: row.stateFile ?? null } : { why: row.why }),
+        });
       }
-      const row = await take(chrome, url, jobs[at].capture, jobs[at].size, out, studioState);
-      rows[at] = row;
-      completed += 1;
-      appendProgress({
-        event: "screen",
-        index: completed,
-        total: jobs.length,
-        id: row.id,
-        size: row.size,
-        width: row.width,
-        height: row.height,
-        ok: row.ok,
-        ...(row.ok ? { file: row.file, stateFile: row.stateFile ?? null } : { why: row.why }),
-      });
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(10, Math.ceil(availableParallelism() / 2)) }, work));
-  await chrome.close();
-  await server.close();
-  rmSync(built, { recursive: true, force: true });
+    };
+    await Promise.all(Array.from({ length: Math.min(10, Math.ceil(availableParallelism() / 2)) }, work));
+  } finally {
+    await chrome?.close().catch(() => {});
+    await server.close().catch(() => {});
+    rmSync(built, { recursive: true, force: true });
+  }
 
   const finished = rows.filter(Boolean);
   const failed = finished.filter((r) => !r.ok).length;

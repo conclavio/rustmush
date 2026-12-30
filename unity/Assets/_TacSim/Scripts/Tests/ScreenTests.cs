@@ -145,6 +145,8 @@ namespace TacSim.Tests
             Assert.IsTrue(exported["hud"]["modals"].AsArray().Any(m => m.Str("id") == "trade_terminal" && m.Bool("isOpen")));
             Assert.IsTrue(exported["panels"]["portFeeds"].AsArray().Count > 0);
             Assert.AreEqual("Recorded", exported["panels"]["connection"].Str("connectedServer"));
+            foreach (var chatRow in exported["hud"]["recentChatLog"].AsArray())
+                Assert.AreNotEqual("TacSim.UI.TacSimLogLine", chatRow.Str("tab"));
         }
 
         [Test]
