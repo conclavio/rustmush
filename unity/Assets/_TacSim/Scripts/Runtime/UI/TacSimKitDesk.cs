@@ -111,8 +111,8 @@ namespace TacSim.UI
         public bool IsArmed(TacSimAct act) => act != null && act.Names != null && _twice.IsArmed(Sends(act), Asks(act));
 
         /// <summary>Whether the act is on its way: by its number when it has one, else by its command. The other acts stay on.</summary>
-        public bool IsOut(TacSimAct act) => act != null && _out.Exists(one =>
-            (act.Id != null ? one.Id == act.Id : one.Id == null && one.Command == Sends(act)) && StillGoes(one));
+        public bool IsOut(TacSimAct act) => act != null && (act.IsOut || _out.Exists(one =>
+            (act.Id != null ? one.Id == act.Id : one.Id == null && one.Command == Sends(act)) && StillGoes(one)));
 
         private bool StillGoes(Out one)
         {

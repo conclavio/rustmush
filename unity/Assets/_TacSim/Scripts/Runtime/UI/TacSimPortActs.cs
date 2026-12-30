@@ -50,7 +50,7 @@ namespace TacSim.UI
         internal static string DepositOf(PortSectionView rigs) => Prospector(rigs) is { } row ? Money(row, "deposit_minor") : null;
 
         /// <summary>The rig that every player begins with. The others have the name of a design.</summary>
-        private static JsonNode Prospector(PortSectionView rigs)
+        internal static JsonNode Prospector(PortSectionView rigs)
         {
             if (rigs.Data == null || !rigs.Data["lease_offers"].IsArray) return null;
             foreach (var row in rigs.Data["lease_offers"].AsArray())

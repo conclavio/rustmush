@@ -312,7 +312,8 @@ namespace TacSim.UI
 
         /// <summary>Where the button of each act stands: how far down, and from where to where.</summary>
         internal IEnumerable<(string Id, float Top, float Left, float Right)> Places =>
-            _views.Where(view => view.Act != null).Select(view => (view.Id, view.Top, view.Left, view.Left + view.Wide));
+            _views.Where(view => view.Act != null).Select(view => (view.Id, view.Top, view.Left, view.Left + view.Wide))
+                .Concat(_standing.OfType<PartBlock>().SelectMany(block => block.Places()));
 
         /// <summary>What stands here, a line each, without markup.</summary>
         internal void Say(List<string> into)
@@ -824,6 +825,7 @@ namespace TacSim.UI
             public RectTransform Part;
             public float High;
             public bool IsWide;
+            private float _top;
 
             public PartBlock(TacSimPanelColumn on) : base(on, null) { }
 
@@ -835,7 +837,34 @@ namespace TacSim.UI
                 if (!Part.gameObject.activeSelf) Part.gameObject.SetActive(true);
                 Part.localScale = Vector3.one;
                 Stand(Part, IsWide ? 0f : Side, y, IsWide ? Whole : Inner, High);
+                _top = y;
+                // Its owner drew the buttons in it, each in the row that it belongs to.
+                if (Kit().FirstOrDefault(button => button.State == TacSimKitState.Armed) is { } armed)
+                {
+                    var row = (RectTransform)(armed.Root.parent == Part ? armed.Root : armed.Root.parent);
+                    On.Armed = (armed.Id, y - PlaceOf(row).y, row.sizeDelta.y);
+                }
                 return High;
+            }
+
+            private IEnumerable<TacSimKitButton> Kit() => Part.GetComponentsInChildren<TacSimKitTouch>(false).Select(touch => touch.On).Where(button => button?.Id != null);
+
+            /// <summary>From the upper left corner of the part. What stands in a part hangs from there.</summary>
+            private Vector2 PlaceOf(RectTransform one)
+            {
+                var at = Vector2.zero;
+                for (; one != null && one != Part; one = one.parent as RectTransform) at += one.anchoredPosition;
+                return at;
+            }
+
+            public IEnumerable<(string Id, float Top, float Left, float Right)> Places()
+            {
+                float side = IsWide ? 0f : Side;
+                foreach (var button in Kit())
+                {
+                    var at = PlaceOf(button.Root);
+                    yield return (button.Id, _top - at.y, side + at.x, side + at.x + button.Root.sizeDelta.x);
+                }
             }
 
             public override void Say(List<string> into)
