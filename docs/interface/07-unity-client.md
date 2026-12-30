@@ -107,8 +107,9 @@ from before the oldest that the log still has. While the player reads further up
 others in place. While the log is low there is one line without an act. Hide takes all of them away until their terms
 change, and declines nothing. A mark tells a passenger (`$`), a quest (`!`), a person for hire (`#`) and any other offer (a
 dot). Each says how long it still stands, in the player's real time and in whole units rounded down. The window of a talk has
-the offers of that person as the same rows. The rows move when the line of an offer comes or goes. For half a second after
-that no other offer takes a press, and neither does Hide (`TacSimKitDesk.IsHeld`).
+the offers of that person as the same rows. The rows move when the line of an offer comes or goes, and when an offer comes
+or ends. For half a second after that no offer takes a press but the one that waits for its second press, and neither does
+Hide (`TacSimKitDesk.IsHeld`).
 
 **On foot the left column begins with the place** (`TacSimPlaceHeader`): port and deck, or class, mark and berth of the ship,
 then its name, then the player's own time with the time of the game beside it. Under it stands **the map of the deck**

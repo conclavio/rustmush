@@ -57,6 +57,13 @@ namespace TacSim.Tests
         /// <summary>CI's stand-in for the engine then treats what was destroyed as the engine does.</summary>
         internal static void GoneIsNull(bool on) => typeof(Object).GetField("GoneIsNull")?.SetValue(null, on);
 
+        /// <summary>
+        /// The time that a player needs before the next press. In the engine the frames between two ways are that time, and CI's
+        /// stand-in draws none.
+        /// </summary>
+        internal static void AMoment() =>
+            typeof(UnityEngine.Time).GetProperty(nameof(UnityEngine.Time.frameCount))?.GetSetMethod(true)?.Invoke(null, new object[] { UnityEngine.Time.frameCount + 60 });
+
         /// <summary>The recorded server never loses a client, so the client is told that it did.</summary>
         internal void SetConnection(MushWsConnectionState state, double nextTryIn)
         {

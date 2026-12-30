@@ -135,6 +135,8 @@ namespace TacSim.UI
         {
             var before = _ids;
             _ids = new List<string>(ids);
+            // The first ones come where no button was.
+            if (Standing.Count > 0 && !Standing.Select(offer => offer.Id).SequenceEqual(offers.Select(offer => offer.Id))) _desk.RowsMoved();
             Standing = offers;
             foreach (string gone in before.Where(id => !_ids.Contains(id))) _desk.WasRead(gone);
         }

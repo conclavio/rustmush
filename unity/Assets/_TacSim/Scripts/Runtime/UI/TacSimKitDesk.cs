@@ -70,7 +70,7 @@ namespace TacSim.UI
         public void Press(TacSimAct act)
         {
             if (!CanGo(act) || IsOut(act)) return;
-            if (IsHeld && act.Id != null && act.Id != _heldId) return;
+            if (IsHeld && act.Id != null && act.Id != _heldId && !IsArmed(act)) return;
             if (act.Names != null && !_twice.Press(Sends(act), Asks(act), _ => RowsMove(act.Id))) return;
             var goes = GoesOnce(act) ? new Out { Id = act.Id, Command = Sends(act), Until = _view == null ? Time.unscaledTime + SentSeconds : float.MaxValue } : null;
             // Before it is sent: what answers at once may say already that it was read.
@@ -87,10 +87,13 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Rows have just moved: the line of an act came or went, or its row did. For a moment only the act that moved them can be
-        /// pressed, since the button of another one can lie under the mouse now, and the second click of two would go to it.
+        /// Rows have just moved: the line of an act came or went, or a row did. For a moment only the act whose line moved them can be
+        /// pressed, and one that waits for its second press, since the button of another one can lie under the mouse now.
         /// </summary>
         public bool IsHeld => Time.unscaledTime < _heldUntil;
+
+        /// <summary>The list has other rows now. A new one can lie under the mouse as well, so it waits too.</summary>
+        public void RowsMoved() => (_heldId, _heldUntil) = (null, Time.unscaledTime + HoldSeconds);
 
         private void RowsMove(string id)
         {
@@ -131,10 +134,7 @@ namespace TacSim.UI
         public void WasRead() => Free(_out.RemoveAll(_ => true));
 
         /// <summary>The same for the act with this number, such as an offer that is over.</summary>
-        public void WasRead(string id)
-        {
-            if (_out.RemoveAll(one => one.Id == id) > 0) RowsMove(id);
-        }
+        public void WasRead(string id) => Free(_out.RemoveAll(one => one.Id == id));
 
         private void Free(int count)
         {

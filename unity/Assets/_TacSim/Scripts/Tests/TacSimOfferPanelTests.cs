@@ -172,7 +172,8 @@ namespace TacSim.Tests
         }
 
         /// <summary>
-        /// The rows stand on a fixed foot, so the line of an offer moves those above it by its height when it comes and when it goes.
+        /// The rows stand on a fixed foot, so the line of an offer moves those above it by its height when it comes and when it goes, and
+        /// so does a row.
         /// The button of another offer lies under the mouse then, and once took the second click of a double click.
         /// </summary>
         [Test]
@@ -199,7 +200,24 @@ namespace TacSim.Tests
             Assert.AreEqual(1, _sent.Count, "gone");
             Moment();
 
-            Hear(Offer(1, "Passage"), Offer(4, twice: true));
+            // One that comes, or that runs out, moves them as well, and the new one waits too.
+            Hear(Offer(4, twice: true), Offer(1, "Passage"));
+            Click(1);
+            Click(4);
+            Assert.AreEqual(1, _sent.Count, "came");
+            Assert.IsFalse(_desk.IsArmed(Offer(4, twice: true).ForKit()));
+            Moment();
+            Click(4);
+            Hear(Offer(5, "Passage"), Offer(4, twice: true));
+            Click(5);
+            Assert.AreEqual(1, _sent.Count, "came while another waited");
+            Click(4);
+            Assert.AreEqual("+offer/take 4", _sent[1], "what waits for its second press gets it");
+            Moment();
+            _sent.RemoveAt(1);
+            Hear(Offer(4, twice: true), Offer(1, "Passage"));
+            Moment();
+            Time.unscaledTime += TacSimKitDesk.SentSeconds;
             Click(4);
             Time.unscaledTime += TacSimSecondPress.WindowSeconds + 0.1f;
             TacSimSecondPress.Tick();
@@ -209,7 +227,7 @@ namespace TacSim.Tests
             Click(1);
             CollectionAssert.AreEqual(new[] { "+offer/take 2", "+offer/take 1" }, _sent);
             Named("OffersHide").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "offer:1", "offer:4" }, _hidden);
+            CollectionAssert.AreEqual(new[] { "offer:4", "offer:1" }, _hidden);
         }
 
         [Test]

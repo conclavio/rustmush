@@ -15,7 +15,11 @@ namespace TacSim.Tests
             new ScreenPicture
             {
                 Id = "main-offers", At = "StationWalk", Words = "Press again to send: Buy 1 structural alloy stock at Stickney Yards for 450.00cr", Before = SevenOffers,
-                Go = Ways(OfferThem, stage => stage.Hud.ClickChatOfferForTests(1)),
+                Go = Ways(OfferThem, stage =>
+                {
+                    ScreenStage.AMoment();
+                    stage.Hud.ClickChatOfferForTests(1);
+                }),
             },
             new ScreenPicture { Id = "main-offers-list", At = "StationWalk", Words = "Show fewer", Before = SevenOffers, Go = Ways(OfferThem, Named("OffersMore")) },
             new ScreenPicture

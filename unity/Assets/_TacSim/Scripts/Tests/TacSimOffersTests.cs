@@ -130,12 +130,16 @@ namespace TacSim.Tests
             Assert.AreEqual(2, OfferTexts.Count());
         }
 
+        /// <summary>The rows come one after another, as their sections are read, and move each other.</summary>
+        private static void AfterTheRowsCame() => Time.unscaledTime += TacSimKitDesk.HoldSeconds;
+
         [Test]
         public void AnOfferThatSpends_AsksTwiceWithItsFigures_AndAPlainOneGoesAtOnce()
         {
             OpenWithCrew();
             Offer("hire_crew:#803", "accept_fare");
             _server.Pass(AnsweredMs);
+            AfterTheRowsCame();
             Assert.IsTrue(_coord.Hud.ClickChatOfferForTests(0));
             CollectionAssert.AreEqual(new[] { Fare }, _sent);
             CollectionAssert.AreEqual(new[] { FareWhole + "Sent", RookRow }, OfferTexts);
@@ -363,6 +367,7 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             Assert.AreEqual(1, _coord.Hud.VisibleModalOfferCount);
             CollectionAssert.AreEqual(new[] { FareWhole + "Accept +300 cr" }, _coord.Hud.ModalOfferTextsForTests);
+            AfterTheRowsCame();
             Assert.IsTrue(_coord.Hud.TriggerModalOfferButtonForTests(0));
             CollectionAssert.AreEqual(new[] { Fare }, _sent);
             // One desk knows of both places.
