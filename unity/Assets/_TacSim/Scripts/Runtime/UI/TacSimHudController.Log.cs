@@ -5,6 +5,7 @@ using System.Text;
 using TacSim.Core;
 using TacSim.Net;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace TacSim.UI
@@ -360,7 +361,13 @@ namespace TacSim.UI
             }
 
             // The Enter that sent a line, or ended a search, does not open the field again: the next keys are for the walk.
-            if (enterKeyDown && !_windowFieldHadKeys && !_logHadKeys)
+            if (enterKeyDown && _logHadKeys)
+            {
+                // The engine keeps it as the selected one. The next Esc would only take that away, and open no menu.
+                EventSystem.current?.SetSelectedGameObject(null);
+                return false;
+            }
+            if (enterKeyDown && !_windowFieldHadKeys)
             {
                 FocusChatInput();
                 return true;
