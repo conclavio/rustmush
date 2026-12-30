@@ -1624,6 +1624,7 @@ namespace TacSim.UI
             if (!open && _followingTraceUnitId > 0)
                 StopFollowingMindTrace();
             _windowRoot.SetActive(open);
+            if (open) IsBehind = false;
             SyncPresentationLayer();
             if (open)
                 SwitchTab(ActiveTab, autoRefresh: true);
@@ -1637,14 +1638,23 @@ namespace TacSim.UI
             return hud != null && hud.HasHudCanvasModalOpen;
         }
 
+        /// <summary>Whether a window that was opened later lies over this one. `TacSimWindowStack` says so, and an open brings it back.</summary>
+        internal bool IsBehind { get; private set; }
+
+        internal void SetBehind(bool behind)
+        {
+            IsBehind = behind;
+            SyncPresentationLayer();
+        }
+
         /// <summary>
         /// Keeps the Mind Terminal canvas behind login screens and yields to open `TacSimCanvas` modals
-        /// (`SolarMap`, `GroundChart`, `TradePanel`, etc.) when the Mind Terminal window itself is closed.
+        /// (`SolarMap`, `GroundChart`, `TradePanel`, etc.) when they were opened later or the Mind Terminal window itself is closed.
         /// </summary>
         public void SyncPresentationLayer()
         {
             bool loginBlocking = IsLoginOverlayBlocking();
-            bool hudModalBlocking = !IsTerminalOpen && IsHudCanvasModalOpen();
+            bool hudModalBlocking = IsTerminalOpen ? IsBehind : IsHudCanvasModalOpen();
 
             if (_canvas != null)
             {
@@ -1666,7 +1676,10 @@ namespace TacSim.UI
                 if (IsTerminalOpen) SetTerminalOpen(false);
                 return false;
             }
-            SetTerminalOpen(!IsTerminalOpen);
+            void Toggle() => SetTerminalOpen(!IsTerminalOpen);
+            var hud = ResolveActiveHud();
+            if (hud != null && hud.WindowStack != null) hud.WindowStack.Press(TacSimWindowStack.Minds, Toggle);
+            else Toggle();
             return true;
         }
 

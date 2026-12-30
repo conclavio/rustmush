@@ -20,7 +20,7 @@ namespace TacSim.UI
         public const string MenuButton = "Nav_Menu";
         /// <summary>The line with the figures of the ship. `TacSimWindowRoom` knows it by this name, from when it was the clock.</summary>
         internal const string StatusStrip = "StatusStrip";
-        /// <summary>Above the canvas of the HUD (20), and below that of the minds and the studio while they are open.</summary>
+        /// <summary>Above the canvas of the HUD (20), and below that of the minds (22) and the studio (23) while they are open. The menu is above all (24).</summary>
         internal const int SortingOrder = 21;
         internal const float StripTop = TacSimFrameLayout.TopMargin + TacSimFrameLayout.BarHeight + 8f;
         internal const float StripHeight = 32f;
@@ -81,30 +81,30 @@ namespace TacSim.UI
             _state = TacSimBarParts.Word(_bar, font, string.Empty, 13, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimBarParts.Muted);
             _next = TacSimBarParts.Word(_bar, font, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimBarParts.Muted);
 
-            Add("Nav_Cargo", KeyCode.I, "I", "Cargo", () => _hud.InventoryModal.ToggleOpen());
-            Add("Nav_Journal", KeyCode.J, "J", "Journal", () => _hud.QuestJournal.ToggleOpen());
-            Add("Nav_Social", KeyCode.O, "O", "Social", () => _hud.SocialModal.ToggleOpen());
-            Add("Nav_Nav", KeyCode.N, "N", "Nav", () => _hud.OpsDirectory.ToggleOpen());
-            Add("Nav_Sheet", KeyCode.C, "C", "Sheet", () => _hud.CharacterSheet.ToggleOpen());
-            Add("Nav_Map", KeyCode.M, "M", "Map", () => _hud.SolarMap.SetOpen(!_hud.SolarMap.IsOpen));
-            Add("Nav_Help", KeyCode.Slash, "?", "Help", () => _hud.KeybindHelp.ToggleOpen());
-            Add("Nav_Bug", KeyCode.F12, "F12", "Bug", () => _hud.AskForBugReport());
-            Add(MenuButton, KeyCode.Escape, "Esc", "Menu", null);
+            Add("Nav_Cargo", KeyCode.I, "I", "Cargo", "InventoryManifestModal", () => _hud.InventoryModal.ToggleOpen());
+            Add("Nav_Journal", KeyCode.J, "J", "Journal", "QuestAndOpsJournalModal", () => _hud.QuestJournal.ToggleOpen());
+            Add("Nav_Social", KeyCode.O, "O", "Social", "SocialMailCommsModal", () => _hud.SocialModal.ToggleOpen());
+            Add("Nav_Nav", KeyCode.N, "N", "Nav", "OpsDirectoryModal", () => _hud.OpsDirectory.ToggleOpen());
+            Add("Nav_Sheet", KeyCode.C, "C", "Sheet", "CharacterShipSheetModal", () => _hud.CharacterSheet.ToggleOpen());
+            Add("Nav_Map", KeyCode.M, "M", "Map", "SolarSystemMapOverlay", () => _hud.SolarMap.SetOpen(!_hud.SolarMap.IsOpen));
+            Add("Nav_Help", KeyCode.Slash, "?", "Help", "KeybindsAndMacrosModal", () => _hud.KeybindHelp.ToggleOpen());
+            Add("Nav_Bug", KeyCode.F12, "F12", "Bug", null, () => _hud.AskForBugReport());
+            Add(MenuButton, KeyCode.Escape, "Esc", "Menu", null, null);
             foreach (var quiet in _entries.Skip(6)) quiet.Word.color = TacSimBarParts.Muted;
 
             Menu = new TacSimEscMenu(layer, font, hud, this);
             ShowConnection(MushWsConnectionState.Disconnected);
         }
 
-        private void Add(string name, KeyCode key, string cap, string word, Action opens)
+        /// <param name="window">The window that the word stands for, by its name in the <see cref="TacSimWindowStack"/>.</param>
+        private void Add(string name, KeyCode key, string cap, string word, string window, Action opens)
         {
             var button = TacSimBarParts.Flat(_bar, name, () =>
             {
                 if (opens == null) { Menu.SetOpen(!Menu.IsOpen); return; }
                 Menu.SetOpen(false);
-                // The options dim the whole screen, and a window would open behind them.
-                _hud.DisplayOptions.SetOpen(false);
-                opens();
+                if (window != null) _hud.WindowStack.Press(window, opens);
+                else opens();
             });
             var entry = new Entry { Key = key, Button = button, Box = (RectTransform)button.transform };
             entry.Word = TacSimBarParts.Word(entry.Box, _font, word, 14, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimBarParts.Bright);

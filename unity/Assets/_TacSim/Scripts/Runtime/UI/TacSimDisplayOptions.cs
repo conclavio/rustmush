@@ -79,6 +79,8 @@ namespace TacSim.UI
 
         public bool IsOpen => _modalOverlay != null && _modalOverlay.activeSelf;
         internal RectTransform Card { get; private set; }
+        /// <summary>The dimmed screen with the card on it.</summary>
+        internal RectTransform Overlay => _modalOverlay != null ? (RectTransform)_modalOverlay.transform : null;
         /// <summary>The scale on the screen. It is under the player's choice while the window is too small for that.</summary>
         public int SelectedUiScalePct => TacSimScreenFit.PctFor(_chosenUiScalePct, Screen.width, Screen.height);
         /// <summary>0 while the scale follows the window.</summary>
