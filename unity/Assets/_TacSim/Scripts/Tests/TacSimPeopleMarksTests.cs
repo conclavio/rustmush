@@ -97,6 +97,20 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void InACrowdThePickedOneComesFirst_ThenAMark_ThenTheNearest() => With(rig =>
+        {
+            rig.Shows(Concourse, "Near", "Farther", "Marked", "Picked");
+            rig.Marks(Mark("Marked", "passenger"));
+            // All in one line of sight, so that each name wants the same place.
+            foreach (var (name, metres) in new[] { ("Near", 3f), ("Farther", 4f), ("Marked", 5f), ("Picked", 6f) })
+                rig.Person(name).transform.position = rig.Player.transform.position + new Vector3(0f, 0f, metres);
+            rig.Player.SelectTarget(rig.Person("Picked"));
+            CollectionAssert.AreEqual(new[] { "None Near: ", "None Picked: 6.0 m (picked)", "Passenger Marked: Passenger · 5.0 m" }, Labels(rig).OrderBy(one => one, System.StringComparer.Ordinal),
+                "the nearest lost its second line, and there is no room for the fourth");
+            Assert.AreEqual("Picked", rig.Hud.PeopleMarks.Shown.OrderBy(one => one.At.yMin).First().Name, "it stands over the head");
+        });
+
+        [Test]
         public void ThePilotAndThePersonForHireSaySo() => With(rig =>
         {
             rig.Shows(Exchange, "Pilot Aria", Visitor);

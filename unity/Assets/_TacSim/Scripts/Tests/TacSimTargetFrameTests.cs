@@ -161,6 +161,20 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void WithoutTheServerNobodyWalksCloser()
+        {
+            _rig.Shows(Exchange, Nadia);
+            _rig.Picks(_rig.Person(Nadia), 11f);
+            using var ws = new MushWsClient();
+            typeof(MushWsClient).GetProperty(nameof(MushWsClient.State)).GetSetMethod(true)?.Invoke(ws, new object[] { MushWsConnectionState.Reconnecting });
+            typeof(TacSimHudController).GetField("_boundWs", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(_rig.Hud, ws);
+            Assert.AreEqual("Reconnecting. Nothing can be sent now.", _rig.Hud.WhyNothingGoes);
+            _rig.Tick();
+            CollectionAssert.AreEqual(new[] { "-Walk closer", "-Talk", "-Look", "Say" }, Frame.ActWords);
+            Assert.AreEqual(_rig.Hud.WhyNothingGoes, Frame.ReasonShown);
+        }
+
+        [Test]
         public void WhatIsAskedOfADeskOfThePortNeedsNoReach()
         {
             _rig.Shows(Exchange, Rosalind);

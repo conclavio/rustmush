@@ -731,6 +731,7 @@ namespace TacSim.Tests
             Assert.Greater(Vector3.Distance(At, who.transform.position), 8f);
             _coord.Player.SelectTarget(who);
             Assert.IsTrue(Presses("Walk closer"));
+            StepFrame();
             Run(20f, () => !Walks);
             float left = Vector3.Distance(At, who.transform.position);
             Assert.LessOrEqual(left, 4.2f);
@@ -773,7 +774,7 @@ namespace TacSim.Tests
             Assert.IsTrue(Walks);
             if (how == "clear") _coord.Hud.TargetFrame.PressClear();
             else if (how == "another") _coord.Player.SelectTarget(IceAndFuel());
-            else if (how == "gone") Object.DestroyImmediate(who.gameObject);
+            else if (how == "gone") who.enabled = false; // The figure goes on into the next room.
             else Set(_coord, "_simulateConnectedForTests", false);
             StepFrame();
             Assert.IsFalse(Walks, how);

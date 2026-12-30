@@ -319,7 +319,7 @@ namespace TacSim.Core
             var journal = Hud.QuestJournal;
             if (quest == null || quest.CanFinishNow || quest.ReadyToFinish) return (null, null);
             if (journal.TryGetQuestPreflightReadinessSummary(quest, out _, out bool isStocked) && !isStocked && journal.TryGetOriginPortRestockNeed(quest, out var restock))
-                return ($"Buy {restock.CommoditySlug.Replace('_', ' ')} at {restock.RoomName}.", OpensDesk("Restock", "ui:open_exchange"));
+                return ($"Buy {restock.CommoditySlug.Replace('_', ' ')}{(restock.RoomName.Length > 0 ? $" at {restock.RoomName}" : string.Empty)}.", OpensDesk("Restock", "ui:open_exchange"));
             if (journal.TryGetSuggestedCommand(quest, out _, out string next) && next.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase) &&
                 journal.TryGetQuestHoldReadinessSummary(quest, out _, out bool isClear))
                 return isClear ? ("The hold is clear for the refit.", OpensDesk("Refit", "ui:open_yard"))
