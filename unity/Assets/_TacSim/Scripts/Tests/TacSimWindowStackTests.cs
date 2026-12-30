@@ -299,11 +299,11 @@ namespace TacSim.Tests
         [Test]
         public void TheCleanViewLeavesNoButtonOnTheSignIn_AndHasItAgainAfterwards() => With("main-3d-station", stage =>
         {
-            StringAssert.Contains("RESTORE HUD", stage.Words);
+            StringAssert.Contains("Restore HUD", stage.Words);
             stage.Hud.ShowLoginOverlay(true);
-            StringAssert.DoesNotContain("RESTORE HUD", stage.Words);
+            StringAssert.DoesNotContain("Restore HUD", stage.Words);
             stage.Hud.ShowLoginOverlay(false);
-            StringAssert.Contains("RESTORE HUD", stage.Words);
+            StringAssert.Contains("Restore HUD", stage.Words);
         });
 
         [TestCase("login")]

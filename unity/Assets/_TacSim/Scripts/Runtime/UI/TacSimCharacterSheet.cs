@@ -218,6 +218,7 @@ namespace TacSim.UI
             _extractActionBtn.gameObject.SetActive(_extract != null);
             _extractActionBtn.interactable = _extract != null && _extract.Gate.Interactable && !waits;
             _extractActionBtn.GetComponentInChildren<Text>(true).text = waits ? "SENT" : armed ? "CONFIRM" : "EXTRACT";
+            TacSimKitLook.Dress(_extractActionBtn, armed && !waits, waits, () => _twice.TimeLeft);
         }
 
         public string SpaceFitHeaderSnapshot => _spaceFitHeaderText != null ? _spaceFitHeaderText.text : string.Empty;

@@ -1536,6 +1536,7 @@ namespace TacSim.UI
             bool second = _twice.Press(confirmKey, previewPrompt, waits =>
             {
                 if (btnLabel != null) btnLabel.text = waits ? confirmLabel : originalLabel;
+                if (btnLabel != null) TacSimKitLook.Dress(btnLabel.transform.parent.GetComponent<Button>(), waits, false, () => _twice.TimeLeft);
             });
             if (second)
             {

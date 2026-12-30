@@ -20,7 +20,8 @@ namespace TacSim.UI
         internal const int SortingOrder = 24;
         internal const string Pauses = "The menu pauses nothing.";
         private const float RowHeight = 36f;
-        private const float LineHeight = 17f;
+        /// <summary>A row that waits for its second press is a button of the kit, a little narrower than the other rows.</summary>
+        private const float ArmedHeight = TacSimKitButton.Normal, ArmedInset = 12f;
 
         private sealed class Row
         {
@@ -33,6 +34,10 @@ namespace TacSim.UI
             /// <summary>What a second press does, before the sentence for the place. Null for a row that needs one press.</summary>
             public string Does;
             public bool Changes;
+            /// <summary>The filled box of the kit behind the word, with the bar of the time that is left.</summary>
+            public TacSimChrome Armed;
+            /// <summary>Only the one that closes the game is red.</summary>
+            public TacSimKitKind Kind => Changes ? TacSimKitKind.Normal : TacSimKitKind.Destructive;
         }
 
         private readonly TacSimHudController _hud;
@@ -41,8 +46,7 @@ namespace TacSim.UI
         private readonly RectTransform _root;
         private readonly Canvas _canvas;
         private readonly RectTransform _line;
-        private readonly RectTransform _timeLeft;
-        private readonly Text _deed;
+        private readonly TacSimKitLine _deed;
         private readonly Text _foot;
         private readonly List<Row> _rows = new List<Row>();
         private readonly TacSimSecondPress _twice;
@@ -54,7 +58,10 @@ namespace TacSim.UI
         /// <summary>The player has pressed twice, and the client waits for the server's goodbye.</summary>
         public bool Leaves { get; private set; }
         /// <summary>What the second press does, while it is asked for.</summary>
-        public string Deed => _asking != null ? _deed.text : string.Empty;
+        public string Deed => _asking != null ? _says : string.Empty;
+        private string _says = string.Empty;
+        /// <summary>How much of the time for the second press is left, from 1 down to 0.</summary>
+        internal float TimeLeft => _twice.TimeLeft;
 
         internal TacSimEscMenu(Transform layer, Font font, TacSimHudController hud, TacSimPanelBar bar)
         {
@@ -82,12 +89,7 @@ namespace TacSim.UI
             Leave("Menu_ChangeCharacter", "Change character", "Confirm change", "shows the list of characters.", changes: true);
             Leave("Menu_Quit", "Quit", "Confirm quit", "closes the game.", changes: false);
 
-            _timeLeft = TacSimBarParts.Box(_root, "TimeLeft");
-            var left = _timeLeft.gameObject.AddComponent<Image>();
-            left.color = new Color(0.10f, 0.03f, 0.02f, 0.65f);
-            left.raycastTarget = false;
-            _deed = TacSimBarParts.Word(_root, font, string.Empty, 13, FontStyle.Normal, TextAnchor.UpperLeft, TacSimBarParts.Bright);
-            _deed.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _deed = new TacSimKitLine(_root, font);
             _foot = TacSimBarParts.Word(_root, font, Pauses, 12, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimBarParts.Muted);
             LayOut();
             _root.gameObject.SetActive(false);
@@ -120,6 +122,14 @@ namespace TacSim.UI
             row.Asks = asks;
             row.Does = does;
             row.Changes = changes;
+            var box = TacSimBarParts.Box(row.Button.transform, "Armed");
+            box.SetAsFirstSibling();
+            TacSimBarParts.Place(box, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var fill = box.gameObject.AddComponent<Image>();
+            TacSimUiTheme.ApplySlotChrome(fill, TacSimPalette.PanelSolid);
+            fill.raycastTarget = false;
+            row.Armed = fill.GetComponent<TacSimChrome>();
+            box.gameObject.SetActive(false);
         }
 
         private string DeedOf(Row row) => $"Press again: {row.Does}{(Fate.Length > 0 ? " " : string.Empty)}{Fate}";
@@ -177,7 +187,7 @@ namespace TacSim.UI
             if (top != null && top != _over) { SetOpen(false); return; }
             StandAbove();
             // The match began, or the ship left: the press was for something else.
-            if (_asking != null && _deed.text != DeedOf(_asking)) _twice.Disarm();
+            if (_asking != null && _says != DeedOf(_asking)) _twice.Disarm();
             foreach (var row in _rows)
                 if (row.Cap != null && row.Cap.gameObject.activeSelf != _bar.IsKeyLive(row.Key)) row.Cap.gameObject.SetActive(!row.Cap.gameObject.activeSelf);
             if (_asking != null) ShowTimeLeft();
@@ -193,9 +203,8 @@ namespace TacSim.UI
 
         private void ShowTimeLeft()
         {
-            var button = (RectTransform)_asking.Button.transform;
-            float width = button.offsetMax.x - button.offsetMin.x;
-            TacSimBarParts.Place(_timeLeft, Vector2.up, Vector2.up, button.offsetMin, new Vector2(button.offsetMin.x + width * _twice.TimeLeft, button.offsetMin.y + 4f));
+            var (skin, _, _) = TacSimKitLook.Of(_asking.Kind, TacSimKitState.Armed, false, false);
+            _asking.Armed.Wear(skin, barLeft: _twice.TimeLeft, bar: TacSimKitLook.Bar(skin));
         }
 
         private void LayOut()
@@ -219,29 +228,26 @@ namespace TacSim.UI
                 row.Word.text = armed ? row.Asks : row.Rest;
                 row.Word.alignment = armed ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
                 TacSimFonts.Dress(row.Word, armed ? FontStyle.Bold : FontStyle.Normal);
-                row.Word.color = armed ? TacSimBarParts.OnRed : leaves ? TacSimBarParts.Muted : TacSimBarParts.Bright;
+                row.Word.color = armed ? TacSimKitLook.Of(row.Kind, TacSimKitState.Armed, false, false).Words : leaves ? TacSimBarParts.Muted : TacSimBarParts.Bright;
                 row.Button.interactable = !leaves;
-                TacSimBarParts.Fill(row.Button, armed ? TacSimBarParts.Red : TacSimBarParts.Clear);
-                Stand((RectTransform)row.Button.transform, RowHeight, 6f, 1f);
-                if (!armed) continue;
-                _deed.text = DeedOf(row);
-                y += 5f;
-                Stand(_deed.rectTransform, LineHeight * Lines(_deed), 18f, 4f);
+                if (row.Armed != null) row.Armed.gameObject.SetActive(armed);
+                if (!armed)
+                {
+                    Stand((RectTransform)row.Button.transform, RowHeight, 6f, 1f);
+                    continue;
+                }
+                y += 4f;
+                Stand((RectTransform)row.Button.transform, ArmedHeight, ArmedInset, 6f);
+                _says = DeedOf(row);
+                float line = _deed.Show(_says, TacSimKitLine.Tone.Deed, Width - 2f * ArmedInset);
+                Stand(_deed.Root, line, ArmedInset, 6f);
             }
-            _deed.gameObject.SetActive(_asking != null);
-            _timeLeft.gameObject.SetActive(_asking != null);
-            if (_asking != null)
-            {
-                _timeLeft.SetAsLastSibling();
-                ShowTimeLeft();
-            }
+            if (_asking == null) _deed.Show(null, TacSimKitLine.Tone.Deed, 0f);
+            else ShowTimeLeft();
             _foot.text = Leaves ? "Leaving. The game says goodbye first." : Pauses;
             Stand(_foot.rectTransform, 28f, 18f, 4f);
             TacSimBarParts.Place(_root, Vector2.one, Vector2.one,
                 new Vector2(-TacSimFrameLayout.SideMargin - Width, -Top - y), new Vector2(-TacSimFrameLayout.SideMargin, -Top));
         }
-
-        /// <summary>How many lines the text takes. A line that breaks between words is not full, so a tenth of it is left out.</summary>
-        private static int Lines(Text text) => Mathf.Max(1, Mathf.CeilToInt(text.preferredWidth / ((Width - 36f) * 0.9f)));
     }
 }

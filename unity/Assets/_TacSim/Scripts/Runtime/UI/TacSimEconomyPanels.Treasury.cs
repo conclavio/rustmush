@@ -175,12 +175,13 @@ namespace TacSim.UI
             var view = _treasuryFeed.View("accounts");
             bool isOut = _advised.IsOut(view);
             Text label = null;
+            Button btn = null;
             void Show(bool armed)
             {
                 // The cards can be drawn anew without this act while it waits.
                 if (label != null) label.text = armed ? $"CONFIRM {act.Label}" : act.Label;
+                TacSimKitLook.Dress(btn, armed, false, () => _twice.TimeLeft);
             }
-            Button btn = null;
             btn = CreateButton(card, isOut ? "SENT" : act.Label, new Color(0.50f, 0.18f, 0.20f), () =>
             {
                 if (!btn.interactable) return;
@@ -194,10 +195,12 @@ namespace TacSim.UI
                 _advised.Send(act.Command, _treasuryFeed.View("accounts"), () => { });
                 btn.interactable = false;
                 label.text = "SENT";
+                TacSimKitLook.Dress(btn, false, true, null);
             });
             label = btn.GetComponentInChildren<Text>();
             btn.interactable = !isOut;
             if (!isOut) _twice.Redrawn(act.Command, act.Names, Show);
+            else TacSimKitLook.Dress(btn, false, true, null);
             return btn;
         }
 

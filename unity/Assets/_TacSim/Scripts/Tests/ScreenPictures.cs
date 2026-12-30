@@ -67,7 +67,7 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "main-key-help", At = "keys", Words = "CONTROLS, KEYBINDS & CUSTOM MACROS", Go = Ways(Named("Nav_Help")) },
             new ScreenPicture
             {
-                Id = "main-toasts", At = "StationWalk", Words = "IC MAIL: 3 UNREAD", Settle = 10,
+                Id = "main-toasts", At = "StationWalk", Words = "Mail: 3 unread", Settle = 10,
                 Go = Ways(stage => stage.Tell("mail_notice", JsonNode.Parse(@"{""unread"":3}"))),
             },
             new ScreenPicture { Id = "main-ask-confirm", At = "detail", Words = "Seal the outcome of this scene?", Go = Ways(stage => stage.Ask("confirm", "Seal the outcome of this scene?")) },
@@ -77,7 +77,7 @@ namespace TacSim.Tests
                 Id = "main-disconnected", At = "login", Words = "Somebody signed in with this character elsewhere.",
                 Go = Ways(stage => stage.Tell("disconnect", JsonNode.Parse(@"{""reason"":[{""text"":""Somebody signed in with this character elsewhere.""}]}"))),
             },
-            new ScreenPicture { Id = "main-3d-station", At = "StationWalk", Words = "[F9] RESTORE HUD", Go = Ways(stage => stage.Hud.DisplayOptions.ToggleCinematicHudMode()) },
+            new ScreenPicture { Id = "main-3d-station", At = "StationWalk", Words = "Restore HUD", Go = Ways(stage => stage.Hud.DisplayOptions.ToggleCinematicHudMode()) },
             new ScreenPicture { Id = "esc-menu", At = "menu", Words = "The menu pauses nothing.", Go = Ways(Named("Nav_Menu")) },
             new ScreenPicture
             {
@@ -192,7 +192,7 @@ namespace TacSim.Tests
 
         // ---- The trade window -------------------------------------------------------------------------------
 
-        private const string Board = "Visual Trade Board";
+        private const string Board = "Trade board";
 
         private static ScreenPicture Trade(string id, string at, string words, string top, Action<ScreenStage> before, params string[] presses) => new ScreenPicture
         {
@@ -278,7 +278,7 @@ namespace TacSim.Tests
             Sailing("sailing-plan-held", Take("port.fleet", "port_fleet_held.json", "hulls"), "Sailing plan of the", "Sailing plan of the"),
             new ScreenPicture
             {
-                Id = "sailing-under-way", Room = "underWay", At = "trade Sailing", Words = "Next due: nothing; the plan is done.", Go = Ways(Press("Sailing & Route Plan")),
+                Id = "sailing-under-way", Room = "underWay", At = "trade Sailing", Words = "Next due: nothing; the plan is done.", Go = Ways(Press("Sailing plan")),
                 Before = stage => stage.AtSea("port_fleet_under_way.json", "The Salt Moth is under way; a passage is planned at a berth."),
             },
             Sailing("sailing-stopped", stage => stage.AtSea("port_fleet_stopped.json", "The Salt Moth is not at a berth."), "She can clear for no port from here.", null),
@@ -372,13 +372,13 @@ namespace TacSim.Tests
                     stage.Push("arena.map", ScreenStage.Fixture("cockpit/arena_map.json"));
                 }),
             },
-            new ScreenPicture { Id = "space-bridge", Room = "underWay", Before = InSpace, At = "ShipHelmSeated", Words = "TAC STATUS", Go = Ways(Press("Take Helm")) },
+            new ScreenPicture { Id = "space-bridge", Room = "underWay", Before = InSpace, At = "ShipHelmSeated", Words = "TAC STATUS", Go = Ways(Press("Take helm")) },
             Approach("space-approach-site", "Ahuna Flank"),
             Approach("space-approach-port", "Stickney Yards"),
             new ScreenPicture
             {
                 Id = "space-docking", Room = "underWay", Before = InSpace, At = "docking", Words = "6-DOF BOW COLLAR ALIGNMENT",
-                Go = Ways(Press("Take Helm"), stage => stage.Push("space.docking", ScreenStage.Fixture("space/space_docking.json"))),
+                Go = Ways(Press("Take helm"), stage => stage.Push("space.docking", ScreenStage.Fixture("space/space_docking.json"))),
             },
             new ScreenPicture { Id = "person-vendor", At = "detail", Words = "OKAFOR", Go = Ways(stage => stage.Use(InteractableKind.NpcActor, "Okafor")) },
             new ScreenPicture { Id = "detail-note", At = "detail", Words = "A long hall under a price board", Go = Ways(stage => stage.Use(InteractableKind.RoomDetailPlaque)) },
@@ -387,7 +387,7 @@ namespace TacSim.Tests
         /// <summary>The view from outside the ship, at the end of her passage from Ceres.</summary>
         private static ScreenPicture Approach(string id, string port) => new ScreenPicture
         {
-            Id = id, Room = "underWay", At = "ShipHelmSeated", Words = $"FINAL APPROACH (95%)  ·  {port}", Go = Ways(Press("Take Helm")),
+            Id = id, Room = "underWay", At = "ShipHelmSeated", Words = $"FINAL APPROACH (95%)  ·  {port}", Go = Ways(Press("Take helm")),
             Before = stage =>
             {
                 OnTheFirstLeg(stage);

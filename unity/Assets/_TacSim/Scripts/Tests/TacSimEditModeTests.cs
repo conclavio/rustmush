@@ -9370,8 +9370,8 @@ namespace TacSim.Tests
                 hud.OnCommandSubmitted += cmds.Add;
                 hud.RefreshContextualQuickActions("room.simulator_lobby", isSeatedAtHelm: false);
                 Assert.AreEqual(7, hud.QuickActionSlotCount);
-                StringAssert.Contains("Match History", hud.GetQuickActionLabelForTests(4));
-                StringAssert.Contains("Start Match", hud.GetQuickActionLabelForTests(5));
+                StringAssert.Contains("History", hud.GetQuickActionLabelForTests(4));
+                StringAssert.Contains("Start match", hud.GetQuickActionLabelForTests(5));
                 Assert.IsTrue(hud.TriggerQuickActionSlot(3)); // sim status
                 Assert.IsTrue(hud.TriggerQuickActionSlot(4)); // sim history
                 Assert.IsTrue(hud.TriggerQuickActionSlot(5)); // sim start
@@ -11464,7 +11464,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 hud.RefreshContextualQuickActions("room.c01_berth_gallery", false);
                 hud.SetQuestExitBreadcrumb(nextName, nextCmd, hops);
-                Assert.AreEqual($"[Q] -> {nextName} ({hops} rooms)", hud.QuestExitBreadcrumbLabel);
+                Assert.AreEqual($"Walk to {nextName}", hud.QuestExitBreadcrumbLabel);
                 Assert.AreEqual(nextCmd, hud.QuestExitBreadcrumbCommand);
 
                 hud.SetQuestExitBreadcrumb(string.Empty, string.Empty, 0);
@@ -15732,11 +15732,11 @@ namespace TacSim.Tests
 
                 // 1. Special ship-action breadcrumbs format crisply
                 hud.SetQuestExitBreadcrumb("Vehicle Bay", "+tv/bay in", 1);
-                Assert.AreEqual("[Q] Enter Vehicle Bay", hud.QuestExitBreadcrumbLabel);
+                Assert.AreEqual("Enter vehicle bay", hud.QuestExitBreadcrumbLabel);
                 hud.SetQuestExitBreadcrumb("Berth Gallery", "+ship/board", 1);
-                Assert.AreEqual("[Q] Board Ship", hud.QuestExitBreadcrumbLabel);
+                Assert.AreEqual("Board ship", hud.QuestExitBreadcrumbLabel);
                 hud.SetQuestExitBreadcrumb("Airlock", "+ship/leave", 1);
-                Assert.AreEqual("[Q] Cycle Ashore", hud.QuestExitBreadcrumbLabel);
+                Assert.AreEqual("Step ashore", hud.QuestExitBreadcrumbLabel);
 
                 // 2. OpsDirectory sorts quest target station room & turn-in NPC to row 0
                 var catalog = TacSimAssetCatalog.LoadOrDefault();
@@ -15841,7 +15841,7 @@ namespace TacSim.Tests
                 bool foundRefitQ = false;
                 for (int i = 0; i < hud.QuickActionSlotCount; i++)
                 {
-                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Co-op Yard")
+                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Co-op yard")
                         foundRefitQ = true;
                 }
                 Assert.IsTrue(foundRefitQ, "Registry quick actions must badge [Q] Refit Dray-P on Step 2");
@@ -15863,7 +15863,7 @@ namespace TacSim.Tests
                 }")));
                 hud.SetQuestExitBreadcrumb("Vehicle Bay", "+tv/bay in", 1);
                 hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
-                Assert.AreEqual("[Q] Enter Vehicle Bay", hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("[Q] Enter vehicle bay", hud.GetQuickActionLabelForTests(0));
                 int bayCount = 0;
                 for (int i = 0; i < hud.QuickActionSlotCount; i++)
                 {
@@ -15875,7 +15875,7 @@ namespace TacSim.Tests
                 // 3. Inside Vehicle Bay on Step 3 -> a rig drives out only on a pad
                 hud.SetQuestExitBreadcrumb(string.Empty, string.Empty, 0);
                 hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
-                Assert.AreEqual("Rig Status", hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("Rig status", hud.GetQuickActionLabelForTests(0));
                 Assert.AreEqual(0, hud.HighlightedQuestQuickActionCount);
             }
             finally
@@ -19271,8 +19271,8 @@ namespace TacSim.Tests
                 for (int i = 0; i < hud.QuickActionSlotCount; i++)
                 {
                     string lbl = hud.GetQuickActionLabelForTests(i);
-                    if (lbl == "[Q] Clear Hold (Exchange)") hasClearQ = true;
-                    if (lbl == "[Q] Co-op Yard") hasRefitQ = true;
+                    if (lbl == "[!] Clear the hold") hasClearQ = true;
+                    if (lbl == "[Q] Co-op yard") hasRefitQ = true;
                 }
                 Assert.IsTrue(hasClearQ, "Registry quick actions should badge [Q] Clear Hold (Exchange) while hold is non-empty");
                 Assert.IsFalse(hasRefitQ, "Registry quick actions should not badge [Q] Refit Dray-P while hold is non-empty");
@@ -19302,7 +19302,7 @@ namespace TacSim.Tests
                 bool readyRefitQ = false;
                 for (int i = 0; i < hud.QuickActionSlotCount; i++)
                 {
-                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Co-op Yard")
+                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Co-op yard")
                         readyRefitQ = true;
                 }
                 Assert.IsTrue(readyRefitQ, "Registry quick actions should badge [Q] Refit Dray-P once hold is clear");
@@ -20250,10 +20250,8 @@ namespace TacSim.Tests
                 }")));
 
                 hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
-                Assert.AreEqual("[!] Recover Rig 1", hud.GetQuickActionLabelForTests(0));
-                var recBtnCol = hud.GetQuickActionColorForTests(0);
-                Assert.Greater(recBtnCol.r, 0.40f);
-                Assert.Less(recBtnCol.g, 0.20f);
+                Assert.AreEqual("[!] Recover rig 1", hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual(TacSim.UI.TacSimQuickTone.Recover, hud.QuickSlots[0].Tone);
                 Assert.IsTrue(hud.TriggerQuickActionSlot(0));
                 Assert.AreEqual("+tv/1 recover go", sentCmds[sentCmds.Count - 1]);
 
@@ -20276,10 +20274,8 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                Assert.AreEqual("[Q] Back to Hold", hud.GetQuickActionLabelForTests(0));
-                var readyBtnCol = hud.GetQuickActionColorForTests(0);
-                Assert.Greater(readyBtnCol.g, 0.30f);
-                Assert.Less(readyBtnCol.r, 0.15f);
+                Assert.AreEqual("[Q] Back to hold", hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual((TacSim.UI.TacSimQuickTone.Ready, true), (hud.QuickSlots[0].Tone, hud.QuickSlots[0].IsQuest));
                 Assert.IsTrue(hud.TriggerQuickActionSlot(0));
                 Assert.AreEqual("+tv/bay out", sentCmds[sentCmds.Count - 1]);
 
@@ -20299,9 +20295,8 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
                 hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
-                Assert.AreEqual("[Q] Clear Hold (Exchange)", hud.GetQuickActionLabelForTests(2));
-                var warnCol = hud.GetQuickActionColorForTests(2);
-                Assert.Greater(warnCol.r, 0.40f);
+                Assert.AreEqual("[!] Clear the hold", hud.GetQuickActionLabelForTests(2));
+                Assert.AreEqual((TacSim.UI.TacSimQuickTone.Warn, true), (hud.QuickSlots[2].Tone, hud.QuickSlots[2].IsQuest));
 
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
@@ -20315,10 +20310,8 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                Assert.AreEqual("[Q] Co-op Yard", hud.GetQuickActionLabelForTests(2));
-                var refitReadyCol = hud.GetQuickActionColorForTests(2);
-                Assert.Greater(refitReadyCol.g, 0.30f);
-                Assert.Less(refitReadyCol.r, 0.15f);
+                Assert.AreEqual("[Q] Co-op yard", hud.GetQuickActionLabelForTests(2));
+                Assert.AreEqual((TacSim.UI.TacSimQuickTone.Ready, true), (hud.QuickSlots[2].Tone, hud.QuickSlots[2].IsQuest));
             }
             finally
             {
@@ -21530,10 +21523,10 @@ namespace TacSim.Tests
                 foreach (string comp in new[] { "interior:bay", "interior:hold", "interior:bridge", "interior:airlock" })
                 {
                     hud.RefreshContextualQuickActions(comp, isSeatedAtHelm: false);
-                    Assert.AreEqual("[!] Step Ashore (Restock)", hud.GetQuickActionLabelForTests(0), $"Expected Step Ashore lead in {comp}");
+                    Assert.AreEqual("[!] Ashore: restock", hud.GetQuickActionLabelForTests(0), $"Expected Step Ashore lead in {comp}");
                 }
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                Assert.AreEqual("[!] Step Ashore (Restock)", hud.GetQuickActionLabelForTests(1));
+                Assert.AreEqual("[!] Ashore: restock", hud.GetQuickActionLabelForTests(1));
 
                 // 2. Provisions stocked while still docked at Ceres -> bay flips reactively to [Q] Plan: Freeport Commons, hold to [Q] Sailing Plan
                 hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
@@ -21557,7 +21550,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/plan commons arrive=+8h", emitted[emitted.Count - 1]);
                 tradeState.Passages.Arrive = null;
                 hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
-                Assert.AreEqual("[Q] Sailing Plan", hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("[Q] Sailing plan", hud.GetQuickActionLabelForTests(0));
 
                 // 3. Settled on surface pad (aboard_docked_port cleared, venue commons) -> the bay has the next act of the rig
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -21575,12 +21568,12 @@ namespace TacSim.Tests
                 tradeState.StandAboard("#99", docked: true, settledPad: true, port: "commons_port");
                 tradeState.Rigs.ReadRoom(new[] { (1, "bay") });
                 hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
-                Assert.AreEqual("[Q] Launch and Scan", hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("[Q] Launch and scan", hud.GetQuickActionLabelForTests(0));
                 hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
                 bool foundQBay = false;
                 for (int i = 0; i < hud.QuickActionSlotCount; i++)
                 {
-                    if (hud.GetQuickActionLabelForTests(i) == "Vehicle Bay")
+                    if (hud.GetQuickActionLabelForTests(i) == "Vehicle bay")
                         foundQBay = true;
                 }
                 Assert.IsTrue(foundQBay, "Expected Vehicle Bay once settled on surface pad");
@@ -21664,7 +21657,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string compDry));
                 Assert.AreEqual("airlock", compDry);
                 hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
-                Assert.AreEqual("[!] Step Ashore (Restock)", hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("[!] Ashore: restock", hud.GetQuickActionLabelForTests(0));
 
                 // 3. Stocked at Ceres -> [READY TO LEAVE] & ship target flips cleanly to bridge
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -22060,7 +22053,7 @@ namespace TacSim.Tests
                 bool foundQuickTurnIn = false;
                 for (int i = 0; i < hud.QuickActionSlotCount; i++)
                 {
-                    if (hud.GetQuickActionLabelForTests(i) == "[?] Turn In: Assay Receipt Delivery")
+                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Turn in: Assay Receipt Delivery")
                     {
                         foundQuickTurnIn = true;
                         hud.TriggerQuickActionSlot(i);
@@ -22120,7 +22113,7 @@ namespace TacSim.Tests
                 }")));
 
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
-                Assert.AreEqual("[!] Step Ashore (Clear Hold)", hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("[!] Ashore: clear hold", hud.GetQuickActionLabelForTests(0));
                 Assert.IsTrue(hud.TriggerQuickActionSlot(0));
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
 
@@ -22138,7 +22131,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.RefreshTradeTerminal();
-                Assert.AreEqual("[Q] Step Ashore (Refit Dray-P)", hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("[Q] Ashore: refit", hud.GetQuickActionLabelForTests(0));
 
                 // 3. Step 6 origin cargo procurement docked at Ceres with 0t metals -> [!] Step Ashore (Buy Cargo)
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -22170,7 +22163,7 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
                 hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
-                Assert.AreEqual("[!] Step Ashore (Buy Cargo)", hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("[!] Ashore: buy cargo", hud.GetQuickActionLabelForTests(0));
 
                 // 4. Arrived docked at Stickney Yards with 5t metals -> [Q] Step Ashore (+ship/leave) across airlock and seated helm
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -22186,9 +22179,9 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
-                Assert.AreEqual("[Q] Step Ashore (+ship/leave)", hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("[Q] Step ashore", hud.GetQuickActionLabelForTests(0));
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                Assert.AreEqual("[Q] Step Ashore (+ship/leave)", hud.GetQuickActionLabelForTests(1));
+                Assert.AreEqual("[Q] Step ashore", hud.GetQuickActionLabelForTests(1));
             }
             finally
             {
@@ -22898,7 +22891,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("https://dev1.conclav.io/downloads/clients/RustMUSH_TacSim-windows-x64-99aa11bb2.zip", updNew.LatestEntry.DownloadUrl);
                 coord.Hud.ShowClientUpdateAvailable(updNew);
                 Assert.IsTrue(coord.Hud.IsUpdateBannerVisibleForTests);
-                StringAssert.Contains("99aa11bb2", coord.Hud.UpdateBannerTextForTests);
+                StringAssert.Contains("229 MB", coord.Hud.UpdateBannerTextForTests);
 
                 var sameInfo = TacSimBuildInfo.Parse(@"{""commit"":""99aa11bb2"",""target"":""windows-x64"",""version"":""0.1.0""}");
                 var updSame = TacSimClientUpdater.EvaluateDownloadsJson("https://dev1.conclav.io", downloadsJson, sameInfo);
@@ -23513,8 +23506,8 @@ namespace TacSim.Tests
                 {
                     if (!btn.gameObject.activeInHierarchy) continue;
                     var txt = btn.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text ?? string.Empty;
-                    if (txt.Contains("Buy License")) buyLicBtn = btn;
-                    if (txt.Contains("Lease Rig")) leaseRigBtn = btn;
+                    if (txt == "Buy license") buyLicBtn = btn;
+                    if (txt == "Lease rig") leaseRigBtn = btn;
                 }
                 Assert.IsNotNull(buyLicBtn, "Exchange Hall quick bar must surface [Q] Buy License during the fit-out");
                 Assert.IsNotNull(leaseRigBtn, "Exchange Hall quick bar must surface [Q] Lease Rig during the fit-out");
@@ -23579,7 +23572,7 @@ namespace TacSim.Tests
                 {
                     if (!btn.gameObject.activeInHierarchy) continue;
                     var txt = btn.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text ?? string.Empty;
-                    if (txt.Contains("Go to Bridge")) { goBridgeBtn = btn; break; }
+                    if (txt == "Go to bridge") { goBridgeBtn = btn; break; }
                 }
                 Assert.IsNotNull(goBridgeBtn, "interior:airlock quick bar must include 1-click Go to Bridge");
                 coord.ExecutePlayerCommand("action:goto_bridge");
@@ -24962,8 +24955,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 10/50 t (40 t short)", coord.Hud.BerthBoardingSummarySnapshot);
                 StringAssert.Contains("Provisions 2/5 d (3 d short)", coord.Hud.BerthBoardingSummarySnapshot);
 
-                Assert.AreEqual("[!] Top Up Supplies (Exchange)", coord.Hud.GetQuickActionLabelForTests(0));
-                Assert.AreEqual("Board Ship (Low Fuel)", coord.Hud.GetQuickActionLabelForTests(1));
+                Assert.AreEqual("[!] Top up supplies", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("[!] Board: low fuel", coord.Hud.GetQuickActionLabelForTests(1));
                 Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(0));
                 Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(1));
                 CollectionAssert.AreEqual(new[] { "ui:open_exchange", "+ship/board" }, emitted);
@@ -24993,7 +24986,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Provisions 10/5 d", coord.Hud.BerthBoardingSummarySnapshot);
                 StringAssert.Contains("~4h 08m real", coord.Hud.BerthBoardingSummarySnapshot);
                 StringAssert.Contains("Cargo ~10400cr", coord.Hud.BerthBoardingSummarySnapshot);
-                Assert.AreEqual("Board Ship", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("Board ship", coord.Hud.GetQuickActionLabelForTests(0));
 
                 // 3. Stepping out of Berth Gallery clears Berth readiness state
                 coord.Hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
@@ -25307,12 +25300,12 @@ namespace TacSim.Tests
                     }
                 }"));
                 coord.Hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
-                Assert.AreEqual("Step Ashore — Sell ~10400cr", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("Sell ashore: ~10,400 cr", coord.Hud.GetQuickActionLabelForTests(0));
                 Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(0));
                 CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
 
                 coord.Hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
-                Assert.AreEqual("Step Ashore — Sell ~10400cr", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("Sell ashore: ~10,400 cr", coord.Hud.GetQuickActionLabelForTests(0));
 
                 // 2. Aboard ship docked at Ceres with empty hold & low fuel (10/50t) -> Bridge shows Step Ashore (Refuel +40t)
                 emitted.Clear();
@@ -25324,7 +25317,7 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
                     }
                 }"));
-                Assert.AreEqual("Step Ashore (Refuel +40t)", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("[!] Refuel ashore: 40 t", coord.Hud.GetQuickActionLabelForTests(0));
                 Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(0));
                 CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
 
@@ -25336,7 +25329,7 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 55000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
                     }
                 }"));
-                Assert.AreEqual("Take Helm", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("Take helm", coord.Hud.GetQuickActionLabelForTests(0));
             }
             finally
             {
@@ -26521,7 +26514,7 @@ namespace TacSim.Tests
                 for (int i = 0; i < holdBtns.Length; i++)
                 {
                     var txt = holdBtns[i].GetComponentInChildren<UnityEngine.UI.Text>();
-                    if (txt != null && txt.text.Contains("Hold Manifest"))
+                    if (txt != null && txt.text == "Cargo" && holdBtns[i].name.StartsWith("Quick_"))
                     {
                         holdBtns[i].onClick.Invoke();
                         clickedHoldManifest = true;
@@ -26540,8 +26533,8 @@ namespace TacSim.Tests
                 {
                     var txt = crewBtns[i].GetComponentInChildren<UnityEngine.UI.Text>();
                     if (txt == null) continue;
-                    if (txt.text.Contains("Ship Log")) { crewBtns[i].onClick.Invoke(); clickedCrewLog = true; }
-                    if (txt.text.Contains("Eng Sim Bay")) { crewBtns[i].onClick.Invoke(); clickedCrewEng = true; }
+                    if (txt.text == "Ship log") { crewBtns[i].onClick.Invoke(); clickedCrewLog = true; }
+                    if (txt.text.Contains("Sim bay")) { crewBtns[i].onClick.Invoke(); clickedCrewEng = true; }
                 }
                 Assert.IsTrue(clickedCrewLog, "interior:crew must expose Ship Log & Board button");
                 Assert.IsTrue(clickedCrewEng, "interior:crew must expose Eng Sim Bay button");
@@ -26555,7 +26548,7 @@ namespace TacSim.Tests
                 for (int i = 0; i < bridgeBtns.Length; i++)
                 {
                     var txt = bridgeBtns[i].GetComponentInChildren<UnityEngine.UI.Text>();
-                    if (txt != null && txt.text.Contains("Eng Sim Bay"))
+                    if (txt != null && txt.text.Contains("Sim bay"))
                     {
                         bridgeBtns[i].onClick.Invoke();
                         clickedBridgeEng = true;
@@ -27065,7 +27058,7 @@ namespace TacSim.Tests
 
                 // 1. Engineering bottom bar slot [1] shows career tally (2/2) and slot [2] launches recommended Chase Gold drill
                 hud.RefreshContextualQuickActions("interior:engineering", isSeatedAtHelm: false);
-                StringAssert.Contains("Combat Sim Bay (2/2)", hud.GetQuickActionSlotLabel(0));
+                StringAssert.Contains("Sim bay: 2 of 2", hud.GetQuickActionSlotLabel(0));
                 Assert.AreEqual("Chase Gold: Scout Screen Skirmish", hud.GetQuickActionSlotLabel(1));
                 Assert.IsTrue(hud.TriggerContextActionSlot(1));
                 Assert.AreEqual(1, fired.Count);
@@ -27076,7 +27069,7 @@ namespace TacSim.Tests
                 bool foundEngBadge = false;
                 for (int i = 0; i < hud.QuickActionSlotCount; i++)
                 {
-                    if (hud.GetQuickActionSlotLabel(i).Contains("Eng Sim Bay (2/2)"))
+                    if (hud.GetQuickActionSlotLabel(i).Contains("Sim bay: 2 of 2"))
                     {
                         foundEngBadge = true;
                         break;
@@ -42499,38 +42492,38 @@ namespace TacSim.Tests
 
                 // 1. Healthy docked baseline
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                Assert.IsTrue(hasQuickLabel("Step Ashore"));
+                Assert.IsTrue(hasQuickLabel("Ashore"));
                 Assert.IsTrue(hasQuickLabel("Depart / Undock"));
                 Assert.IsTrue(hasQuickLabel("Orbital View"));
 
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
-                Assert.IsTrue(hasQuickLabel("Step Ashore"));
+                Assert.IsTrue(hasQuickLabel("Ashore"));
                 Assert.IsTrue(hasQuickLabel("Preview Route"));
-                Assert.IsTrue(hasQuickLabel("Eng Sim Bay"));
+                Assert.IsTrue(hasQuickLabel("Sim Bay"));
 
                 hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
-                Assert.IsTrue(hasQuickLabel("Step Ashore"));
+                Assert.IsTrue(hasQuickLabel("Ashore"));
 
                 hud.RefreshContextualQuickActions("interior:engineering", isSeatedAtHelm: false);
-                Assert.IsTrue(hasQuickLabel("Combat Sim Bay"));
+                Assert.IsTrue(hasQuickLabel("Sim Bay"));
 
                 // 2. Hull wrecked suppresses Step Ashore, Cycle Ashore, Depart / Undock, Preview Route, Eng Sim Bay, and Combat Sim Bay
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                Assert.IsFalse(hasQuickLabel("Step Ashore"));
+                Assert.IsFalse(hasQuickLabel("Ashore"));
                 Assert.IsFalse(hasQuickLabel("Depart / Undock"));
 
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
-                Assert.IsFalse(hasQuickLabel("Step Ashore"));
+                Assert.IsFalse(hasQuickLabel("Ashore"));
                 Assert.IsFalse(hasQuickLabel("Preview Route"));
-                Assert.IsFalse(hasQuickLabel("Eng Sim Bay"));
+                Assert.IsFalse(hasQuickLabel("Sim Bay"));
 
                 hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
-                Assert.IsFalse(hasQuickLabel("Step Ashore"));
-                Assert.IsFalse(hasQuickLabel("Cycle Ashore"));
+                Assert.IsFalse(hasQuickLabel("Ashore"));
+                Assert.IsFalse(hasQuickLabel("Ashore"));
 
                 hud.RefreshContextualQuickActions("interior:engineering", isSeatedAtHelm: false);
-                Assert.IsFalse(hasQuickLabel("Combat Sim Bay"));
+                Assert.IsFalse(hasQuickLabel("Sim Bay"));
 
                 // 3. Active 6-DOF docking suppresses Step Ashore, Cycle Ashore, Depart / Undock, Orbital View, Preview Route, Eng Sim Bay, and Combat Sim Bay
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 250 }"));
@@ -42539,17 +42532,17 @@ namespace TacSim.Tests
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2100, ""vz_mmps"": 0 }
                 }"));
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                Assert.IsFalse(hasQuickLabel("Step Ashore"));
+                Assert.IsFalse(hasQuickLabel("Ashore"));
                 Assert.IsFalse(hasQuickLabel("Depart / Undock"));
                 Assert.IsFalse(hasQuickLabel("Orbital View"));
 
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
-                Assert.IsFalse(hasQuickLabel("Step Ashore"));
+                Assert.IsFalse(hasQuickLabel("Ashore"));
                 Assert.IsFalse(hasQuickLabel("Preview Route"));
-                Assert.IsFalse(hasQuickLabel("Eng Sim Bay"));
+                Assert.IsFalse(hasQuickLabel("Sim Bay"));
 
                 hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
-                Assert.IsFalse(hasQuickLabel("Cycle Ashore"));
+                Assert.IsFalse(hasQuickLabel("Ashore"));
 
                 // 4. Voyage under way suppresses Cycle Ashore / Step Ashore in airlock
                 space.StopDockingSession();
@@ -42562,8 +42555,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
-                Assert.IsFalse(hasQuickLabel("Step Ashore"));
-                Assert.IsFalse(hasQuickLabel("Cycle Ashore"));
+                Assert.IsFalse(hasQuickLabel("Ashore"));
+                Assert.IsFalse(hasQuickLabel("Ashore"));
             }
             finally
             {

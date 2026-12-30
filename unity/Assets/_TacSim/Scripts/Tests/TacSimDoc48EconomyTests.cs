@@ -347,25 +347,25 @@ namespace TacSim.Tests
                 // 4. `U-H32`: Quick-action room wiring (`interior:bay`, `room.p11_service`, `room.c07_exchange`, `room.c05_registry`).
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
-                Assert.IsNull(FindButton(rootGo.transform, "Lease Rig"), "interior:bay must not expose invalid +tv/lease go");
-                FindButton(rootGo.transform, "Rig Status").onClick.Invoke();
+                Assert.IsNull(FindButton(rootGo.transform, "Lease rig"), "interior:bay must not expose invalid +tv/lease go");
+                FindButton(rootGo.transform, "Rig status").onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "+tv" }, emitted);
 
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("room.p11_service", isSeatedAtHelm: false);
                 FindButton(rootGo.transform, "Shipyard").onClick.Invoke();
-                FindButton(rootGo.transform, "Shipyard Bay").onClick.Invoke();
+                FindButton(rootGo.transform, "Shipyard bay").onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "ui:open_industry", "+bay ship" }, emitted);
 
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
-                Assert.IsNull(FindButton(rootGo.transform, "License & Rig"), "nobody without a prospector is offered a rig");
+                Assert.IsNull(FindButton(rootGo.transform, "License and rig"), "nobody without a prospector is offered a rig");
                 FindButton(rootGo.transform, "Credits").onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "+credit" }, emitted);
 
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
-                FindButton(rootGo.transform, "Co-op Yard").onClick.Invoke();
+                FindButton(rootGo.transform, "Co-op yard").onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "ui:open_yard" }, emitted);
 
                 // 5. `U-M12`: Listing cards reuse pooled GameObjects across refreshes & disable BUY on full hold (`HOLD FULL`).

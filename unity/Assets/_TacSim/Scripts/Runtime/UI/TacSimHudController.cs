@@ -384,7 +384,7 @@ namespace TacSim.UI
         private readonly List<Image> _avatarButtons = new List<Image>();
 
         public string CurrentServerUrlText => _urlInput != null ? _urlInput.text.Trim() : "https://dev1.conclav.io";
-        public bool IsUpdateBannerVisibleForTests => (_loginUpdateBanner != null && _loginUpdateBanner.activeSelf) || (_topUpdateBtn != null && _topUpdateBtn.gameObject.activeSelf);
+        public bool IsUpdateBannerVisibleForTests => (_loginUpdateBanner != null && _loginUpdateBanner.activeSelf) || (_updateChip != null && _updateChip.IsOn);
         public string UpdateBannerTextForTests => _loginUpdateText != null ? _loginUpdateText.text : string.Empty;
 
         // Top bar & HUD density chrome
@@ -5783,6 +5783,7 @@ namespace TacSim.UI
                 _exchangeSellAllBtnLbl.text = waits ? $"CONFIRM SELL ALL ({_exchangeLiquidationOffers.Count})" : _exchangeSellAllRestLabel;
             if (_exchangeSellAllBtnBg != null)
                 _exchangeSellAllBtnBg.color = waits ? new Color(0.76f, 0.24f, 0.14f, 1f) : new Color(0.16f, 0.50f, 0.36f, 0.96f);
+            TacSimKitLook.Dress(_exchangeSellAllBtn, waits, false, () => _twice.TimeLeft);
         }
 
         public bool TriggerExchangeSellAll()

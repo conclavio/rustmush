@@ -1087,6 +1087,7 @@ namespace TacSim.UI
         private void ShowReportWaits(PooledLawRow row, bool waits)
         {
             row.ReportBtnLabel.text = waits ? "CONFIRM REPORT" : "FILE REPORT";
+            TacSimKitLook.Dress(row.ReportBtn, waits, false, () => _twice.TimeLeft);
             _lawPreviewBanner.SetActive(waits);
             if (waits) _lawPreviewText.text = $"Press again to send: {row.Names} {row.Command}";
         }
@@ -1103,8 +1104,11 @@ namespace TacSim.UI
             if (_twice.Press(cmd, row.Category, waits => ShowDeleteWaits(row, waits))) Act(cmd, _notesFeed);
         }
 
-        private static void ShowDeleteWaits(PooledNoteRow row, bool waits) =>
+        private void ShowDeleteWaits(PooledNoteRow row, bool waits)
+        {
             row.DeleteBtnLabel.text = waits ? "CONFIRM DELETE" : "DELETE";
+            TacSimKitLook.Dress(row.DeleteBtn, waits, false, () => _twice.TimeLeft);
+        }
 
         /// <summary>
         /// Sends it, shows the answer at the bottom of the window, a refusal too, and asks again for what it changes.
