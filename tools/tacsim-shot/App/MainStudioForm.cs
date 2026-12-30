@@ -117,6 +117,7 @@ public sealed class MainStudioForm : Form
     private readonly ToolStripMenuItem _menuCopyClipboard;
     private readonly ToolStripMenuItem _menuCopyPosterClipboard;
     private readonly ToolStripMenuItem _menuOpenViewer;
+    private readonly ToolStripMenuItem _menuEditVideo;
     private readonly ToolStripMenuItem _menuExportMeta;
     private readonly List<SessionShotEntry> _filteredShots = new();
     private readonly Dictionary<string, Bitmap> _thumbCache = new(StringComparer.OrdinalIgnoreCase);
@@ -137,6 +138,7 @@ public sealed class MainStudioForm : Form
     private readonly CheckBox _chkOcrBoxes;
     private readonly CheckBox _chkCvRegions;
     private readonly Button _btnOpenExternal;
+    private readonly Button _btnEditVideo;
 
     // UI Controls — Right Inspector & Bottom Status
     private readonly MetadataInspectorControl _inspector;
@@ -249,37 +251,45 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.UiFontBold,
-            Width = 215,
-            Margin = new Padding(0, 3, 6, 0)
+            Width = 175,
+            Margin = new Padding(0, 3, 4, 0)
         };
         _cmbSessions.SelectedIndexChanged += (_, _) => OnSessionComboChanged();
 
-        _btnNewSession = DarkTheme.MakeButton("+ New");
+        Button MakeCompactHeaderBtn(string text, bool primary = false, bool danger = false)
+        {
+            var b = DarkTheme.MakeButton(text, primary: primary, danger: danger);
+            b.Padding = new Padding(7, 2, 7, 2);
+            b.Margin = new Padding(2, 0, 2, 0);
+            return b;
+        }
+
+        _btnNewSession = MakeCompactHeaderBtn("+ New");
         _btnNewSession.Click += (_, _) => CreateNewSessionFlow();
 
-        _btnEditSession = DarkTheme.MakeButton("Edit");
+        _btnEditSession = MakeCompactHeaderBtn("Edit");
         _btnEditSession.Click += (_, _) => EditCurrentSessionFlow();
 
-        _btnOpenFolder = DarkTheme.MakeButton("Folder");
+        _btnOpenFolder = MakeCompactHeaderBtn("Folder");
         _btnOpenFolder.Click += (_, _) => OpenPath(_store.OutputDirectory);
 
-        _btnOpenGallery = DarkTheme.MakeButton("HTML");
+        _btnOpenGallery = MakeCompactHeaderBtn("HTML");
         _btnOpenGallery.Click += (_, _) =>
         {
             if (!File.Exists(_store.IndexHtmlPath)) TryFiles("Writing index.html", _store.RebuildIndex);
             OpenPath(_store.IndexHtmlPath);
         };
 
-        _btnCompare = DarkTheme.MakeButton("⇄ Compare");
+        _btnCompare = MakeCompactHeaderBtn("⇄ Compare");
         _btnCompare.Click += (_, _) => OpenCompareDialog(null);
 
-        _btnAudit = DarkTheme.MakeButton("✓ Audit");
+        _btnAudit = MakeCompactHeaderBtn("✓ Audit");
         _btnAudit.Click += (_, _) => OpenAuditDialog();
 
-        _btnStoryboard = DarkTheme.MakeButton("▤ Board");
+        _btnStoryboard = MakeCompactHeaderBtn("▤ Board");
         _btnStoryboard.Click += (_, _) => OpenStoryboardDialog();
 
-        _btnExportPack = DarkTheme.MakeButton("📦 Pack");
+        _btnExportPack = MakeCompactHeaderBtn("📦 Pack");
         _btnExportPack.Click += (_, _) => OpenExportPackDialog();
 
         leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare, _btnAudit, _btnStoryboard, _btnExportPack]);
@@ -301,13 +311,13 @@ public sealed class MainStudioForm : Form
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
-        _btnEdgeBridge = DarkTheme.MakeButton("🔗 Edge Bridge");
+        _btnEdgeBridge = MakeCompactHeaderBtn("🔗 Edge");
         _btnEdgeBridge.Click += (_, _) => OpenWebBookmarkletDialog();
 
-        _btnBuildTools = DarkTheme.MakeButton("⚙ Assets & Build");
+        _btnBuildTools = MakeCompactHeaderBtn("⚙ Build");
         _btnBuildTools.Click += (_, _) => OpenBuildToolsDialog();
 
-        _btnSettings = DarkTheme.MakeButton("Options & Hotkeys");
+        _btnSettings = MakeCompactHeaderBtn("Options");
         _btnSettings.Click += (_, _) => OpenSettingsDialog();
         s1Right.Controls.Add(_btnEdgeBridge);
         s1Right.Controls.Add(_btnBuildTools);
@@ -363,10 +373,10 @@ public sealed class MainStudioForm : Form
         SelectCaptureTargetInCombo(WindowCapture.ParseManualCaptureSource(_settings.ManualCaptureSource));
         _cmbCaptureTarget.SelectedIndexChanged += (_, _) => OnCaptureTargetChanged();
 
-        _btnCapture = DarkTheme.MakeButton($"Capture [{_settings.CaptureHotkey}]", primary: true);
+        _btnCapture = MakeCompactHeaderBtn($"Capture [{_settings.CaptureHotkey}]", primary: true);
         _btnCapture.Click += (_, _) => TriggerCapture();
 
-        _btnSelectRegion = DarkTheme.MakeButton("▭ Region");
+        _btnSelectRegion = MakeCompactHeaderBtn("▭ Region");
         _btnSelectRegion.Click += (_, _) => OpenRegionSelector();
 
         _lblRegionBadge = new Label
@@ -375,12 +385,12 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(6, 9, 4, 0)
+            Margin = new Padding(4, 9, 2, 0)
         };
 
-        _btnClearRegion = DarkTheme.MakeButton("✕ Full");
+        _btnClearRegion = MakeCompactHeaderBtn("✕ Full");
         _btnClearRegion.Visible = false;
-        _btnClearRegion.Padding = new Padding(7, 2, 7, 2);
+        _btnClearRegion.Padding = new Padding(6, 2, 6, 2);
         _btnClearRegion.Click += (_, _) => ClearActiveRegion();
 
         var sep = new Panel
@@ -388,13 +398,13 @@ public sealed class MainStudioForm : Form
             Width = 1,
             Height = 24,
             BackColor = DarkTheme.Border,
-            Margin = new Padding(8, 5, 8, 0)
+            Margin = new Padding(5, 5, 5, 0)
         };
 
-        _btnRecord = DarkTheme.MakeButton("● Record", danger: true);
+        _btnRecord = MakeCompactHeaderBtn("● Record", danger: true);
         _btnRecord.Click += (_, _) => ToggleVideoRecording();
 
-        _btnUndo = DarkTheme.MakeButton("Undo");
+        _btnUndo = MakeCompactHeaderBtn("Undo");
         _btnUndo.Click += (_, _) => TriggerUndo();
 
         var sepCatalog = new Panel
@@ -402,19 +412,19 @@ public sealed class MainStudioForm : Form
             Width = 1,
             Height = 24,
             BackColor = DarkTheme.Border,
-            Margin = new Padding(8, 5, 8, 0)
+            Margin = new Padding(5, 5, 5, 0)
         };
 
-        _btnCatalog = DarkTheme.MakeButton("▤ Catalog...");
+        _btnCatalog = MakeCompactHeaderBtn("▤ Catalog...");
         _btnCatalog.Click += (_, _) => OpenCatalogCaptureDialog();
 
-        _btnAutoSnap = DarkTheme.MakeButton("⚡ Auto-Snap");
+        _btnAutoSnap = MakeCompactHeaderBtn("⚡ Auto-Snap");
         _btnAutoSnap.Click += (_, _) => ToggleAutoSnap();
 
-        _btnReplayToggle = DarkTheme.MakeButton("↺ Replay");
+        _btnReplayToggle = MakeCompactHeaderBtn("↺ Replay");
         _btnReplayToggle.Click += (_, _) => ToggleReplayBuffer();
 
-        _btnSaveReplay = DarkTheme.MakeButton($"💾 Save {_settings.ReplayBufferSeconds}s", primary: true);
+        _btnSaveReplay = MakeCompactHeaderBtn($"💾 Save {_settings.ReplayBufferSeconds}s", primary: true);
         _btnSaveReplay.Visible = false;
         _btnSaveReplay.Click += (_, _) => TriggerSaveInstantReplay();
 
@@ -430,12 +440,12 @@ public sealed class MainStudioForm : Form
         };
         _chkAutoCopy = new CheckBox
         {
-            Text = "Auto-copy last image to clipboard",
+            Text = "Auto-copy",
             Checked = _settings.AutoCopyToClipboard,
             ForeColor = DarkTheme.Text,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(12, 8, 2, 0),
+            Margin = new Padding(8, 8, 2, 0),
             Cursor = Cursors.Hand
         };
         _chkAutoCopy.CheckedChanged += (_, _) =>
@@ -597,6 +607,7 @@ public sealed class MainStudioForm : Form
 
         var shotMenu = new ContextMenuStrip { Renderer = DarkTheme.CreateMenuRenderer(), BackColor = DarkTheme.Surface, ForeColor = DarkTheme.Text };
         _menuOpenViewer = new ToolStripMenuItem("Open PNG in Default Viewer", null, (_, _) => OpenSelectedMedia());
+        _menuEditVideo = new ToolStripMenuItem("✂ Scrub / Trim / Extract Frame / Export GIF...", null, (_, _) => OpenVideoEditorForSelected()) { Visible = false };
         _menuCopyClipboard = new ToolStripMenuItem("Copy to Clipboard (Ctrl+C)", null, (_, _) => CopySelectedToClipboard());
         var menuCopyAnnotated = new ToolStripMenuItem("Copy Annotated Image to Clipboard", null, (_, _) => CopyAnnotatedToClipboard());
         var menuExportAnnotated = new ToolStripMenuItem("Export Annotated PNG...", null, (_, _) => ExportAnnotatedPng());
@@ -620,7 +631,7 @@ public sealed class MainStudioForm : Form
         var menuMoveToSession = new ToolStripMenuItem("Move Selected to Another Session...", null, (_, _) => TransferSelectedShots(move: true));
         var menuDelete = new ToolStripMenuItem("Delete Selected Item(s)", null, (_, _) => DeleteSelectedShots());
         shotMenu.Items.AddRange([
-            _menuOpenViewer, _menuCopyClipboard, menuCopyAnnotated, menuExportAnnotated,
+            _menuOpenViewer, _menuEditVideo, _menuCopyClipboard, menuCopyAnnotated, menuExportAnnotated,
             _menuCopyPosterClipboard, menuCopyGh, menuReveal, _menuExportMeta, menuCompareShot,
             new ToolStripSeparator(),
             menuTriage, menuMoveUp, menuMoveDown, menuCopyToSession, menuMoveToSession,
@@ -636,19 +647,14 @@ public sealed class MainStudioForm : Form
         outerSplit.Panel1.Controls.Add(leftLayout);
 
         // ── 3B. CENTER PANE: MARKUP/CALIPERS BAR + PREVIEW + NAV ─────
-        var centerLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
-        centerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        centerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        centerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
         _preview = new PreviewCanvasPanel { Dock = DockStyle.Fill };
         _preview.PlayVideoRequested += (_, _) => OpenSelectedMedia();
         _preview.AnnotationsChanged += OnPreviewAnnotationsChanged;
 
         var markupBar = new Panel
         {
-            Dock = DockStyle.Fill,
-            Height = 40,
+            Dock = DockStyle.Top,
+            Height = 72,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(8, 4, 8, 4)
         };
@@ -657,9 +663,20 @@ public sealed class MainStudioForm : Form
             using var pen = new Pen(DarkTheme.Border);
             e.Graphics.DrawLine(pen, 0, markupBar.Height - 1, markupBar.Width, markupBar.Height - 1);
         };
-        var markupFlow = new FlowLayoutPanel
+
+        var markupRow1 = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            Height = 32,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        var markupRow2 = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 32,
             WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight,
             Margin = new Padding(0),
@@ -671,12 +688,12 @@ public sealed class MainStudioForm : Form
             var b = DarkTheme.MakeButton(label, primary: active);
             b.Height = 28;
             b.MinimumSize = new Size(0, 28);
-            b.Padding = new Padding(6, 1, 6, 1);
-            b.Margin = new Padding(2, 1, 2, 1);
+            b.Padding = new Padding(5, 1, 5, 1);
+            b.Margin = new Padding(2, 2, 2, 1);
             b.Font = DarkTheme.SmallBold;
             b.Click += (_, _) => SetActiveCanvasTool(mode);
             _canvasToolButtons[mode] = b;
-            markupFlow.Controls.Add(b);
+            markupRow1.Controls.Add(b);
             return b;
         }
 
@@ -696,8 +713,8 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Warning,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.SmallBold,
-            Width = 90,
-            Margin = new Padding(6, 3, 4, 0)
+            Width = 92,
+            Margin = new Padding(2, 3, 4, 0)
         };
         _cmbMarkupSeverity.Items.AddRange(["Clutter", "Hierarchy", "Bug", "Copy", "Idea"]);
         _cmbMarkupSeverity.SelectedIndex = 0;
@@ -724,21 +741,21 @@ public sealed class MainStudioForm : Form
 
         _chkShowMarkup = MakeToggleCheck("Markup");
         _chkShowMarkup.Checked = true;
-        _chkShowMarkup.Margin = new Padding(4, 6, 4, 0);
+        _chkShowMarkup.Margin = new Padding(6, 6, 4, 0);
         _chkShowMarkup.CheckedChanged += (_, _) => _preview.ShowAnnotations = _chkShowMarkup.Checked;
 
         _btnUndoMarkup = DarkTheme.MakeButton("↶");
-        _btnUndoMarkup.Height = 28;
-        _btnUndoMarkup.MinimumSize = new Size(30, 28);
+        _btnUndoMarkup.Height = 26;
+        _btnUndoMarkup.MinimumSize = new Size(30, 26);
         _btnUndoMarkup.Padding = new Padding(4, 1, 4, 1);
-        _btnUndoMarkup.Margin = new Padding(2, 1, 2, 1);
+        _btnUndoMarkup.Margin = new Padding(2, 2, 2, 1);
         _btnUndoMarkup.Click += (_, _) => _preview.UndoLastAnnotation();
 
         _btnCopyAnnotated = DarkTheme.MakeButton("Copy Marked");
-        _btnCopyAnnotated.Height = 28;
-        _btnCopyAnnotated.MinimumSize = new Size(0, 28);
+        _btnCopyAnnotated.Height = 26;
+        _btnCopyAnnotated.MinimumSize = new Size(0, 26);
         _btnCopyAnnotated.Padding = new Padding(6, 1, 6, 1);
-        _btnCopyAnnotated.Margin = new Padding(4, 1, 2, 1);
+        _btnCopyAnnotated.Margin = new Padding(4, 2, 2, 1);
         _btnCopyAnnotated.Font = DarkTheme.SmallBold;
         _btnCopyAnnotated.Click += (_, _) => CopyAnnotatedToClipboard();
 
@@ -747,12 +764,13 @@ public sealed class MainStudioForm : Form
             AutoSize = true,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
-            Margin = new Padding(8, 7, 2, 0),
+            Margin = new Padding(8, 6, 2, 0),
             Text = string.Empty
         };
 
-        markupFlow.Controls.AddRange([_cmbMarkupSeverity, _cmbOverlayGrid, _chkShowMarkup, _btnUndoMarkup, _btnCopyAnnotated, _lblCaliperReadout]);
-        markupBar.Controls.Add(markupFlow);
+        markupRow2.Controls.AddRange([_cmbMarkupSeverity, _cmbOverlayGrid, _chkShowMarkup, _btnUndoMarkup, _btnCopyAnnotated, _lblCaliperReadout]);
+        markupBar.Controls.Add(markupRow2);
+        markupBar.Controls.Add(markupRow1);
 
         _preview.RulerMeasured += m => _lblCaliperReadout.Text = $"ΔX {m.DeltaX}px · ΔY {m.DeltaY}px · {m.DistancePx:0.0}px";
         _preview.EyedropperForegroundSampled += fg =>
@@ -768,7 +786,7 @@ public sealed class MainStudioForm : Form
 
         var previewBar = new Panel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Bottom,
             Height = 76,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(12, 6, 12, 8)
@@ -818,13 +836,17 @@ public sealed class MainStudioForm : Form
         _btnOpenExternal = DarkTheme.MakeButton("Open PNG");
         _btnOpenExternal.Padding = new Padding(8, 2, 8, 2);
         _btnOpenExternal.Click += (_, _) => OpenSelectedMedia();
+        _btnEditVideo = DarkTheme.MakeButton("✂ Trim / GIF", primary: true);
+        _btnEditVideo.Padding = new Padding(8, 2, 8, 2);
+        _btnEditVideo.Visible = false;
+        _btnEditVideo.Click += (_, _) => OpenVideoEditorForSelected();
         _chkCvRegions = MakeToggleCheck("CV Panels");
         _chkCvRegions.CheckedChanged += (_, _) => _preview.ShowCvOverlay = _chkCvRegions.Checked;
         _chkOcrBoxes = MakeToggleCheck("OCR Boxes");
         _chkOcrBoxes.CheckedChanged += (_, _) => _preview.ShowOcrOverlay = _chkOcrBoxes.Checked;
         _chkActualSize = MakeToggleCheck("1:1 Zoom");
         _chkActualSize.CheckedChanged += (_, _) => _preview.ActualSizeMode = _chkActualSize.Checked;
-        navRight.Controls.AddRange([_btnOpenExternal, _chkCvRegions, _chkOcrBoxes, _chkActualSize]);
+        navRight.Controls.AddRange([_btnOpenExternal, _btnEditVideo, _chkCvRegions, _chkOcrBoxes, _chkActualSize]);
 
         navRow.Controls.Add(navLeft, 0, 0);
         navRow.Controls.Add(navRight, 1, 0);
@@ -833,10 +855,9 @@ public sealed class MainStudioForm : Form
         navStack.Controls.Add(navRow, 0, 1);
         previewBar.Controls.Add(navStack);
 
-        centerLayout.Controls.Add(markupBar, 0, 0);
-        centerLayout.Controls.Add(_preview, 0, 1);
-        centerLayout.Controls.Add(previewBar, 0, 2);
-        innerSplit.Panel1.Controls.Add(centerLayout);
+        innerSplit.Panel1.Controls.Add(_preview);
+        innerSplit.Panel1.Controls.Add(previewBar);
+        innerSplit.Panel1.Controls.Add(markupBar);
 
         // ── 3C. RIGHT PANE: METADATA & CLIENT PANEL INSPECTOR ────────
         _inspector = new MetadataInspectorControl();
@@ -2146,12 +2167,14 @@ public sealed class MainStudioForm : Form
             string? posterPath = ResolvePosterPath(shot);
             Image? poster = posterPath != null ? LoadBitmapUnlocked(posterPath) : null;
             _preview.SetVideoPreview(poster, shot.DurationSeconds, shot.FrameCount, shot.AverageFps, vision);
+            _btnEditVideo.Visible = true;
         }
         else
         {
             Image? img = LoadBitmapUnlocked(mediaPath);
             var annotations = prevAnnotations ?? SessionStore.ReadCanvasAnnotations(mediaPath);
             _preview.SetScreenshot(img, vision, annotations);
+            _btnEditVideo.Visible = false;
             if (prevSelAnnId != null) _preview.SelectAnnotation(prevSelAnnId);
         }
         UpdateNavControls();
@@ -2492,6 +2515,19 @@ public sealed class MainStudioForm : Form
         SetStatus($"Copied GitHub Issue / PR Markdown block for #{shot.Sequence:D3} to clipboard.");
     }
 
+    private void OpenVideoEditorForSelected()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || !shot.IsVideo) return;
+        using var dlg = new VideoEditorDialog(_store, shot, _settings.EnableOcr);
+        dlg.ShowDialog(this);
+        if (dlg.SessionModified)
+        {
+            RefreshSessionDropdown();
+            RebuildFilmstrip(preserveSelection: false, selectSequence: dlg.LastCreatedSequence);
+            SetStatus($"Updated session from video editor (item #{dlg.LastCreatedSequence:D3}).");
+        }
+    }
+
     private void RefreshArmedWatchers(bool restartAutoSnap, bool restartReplay)
     {
         if (restartAutoSnap && _autoSnapWatcher != null)
@@ -2724,6 +2760,7 @@ public sealed class MainStudioForm : Form
         if (s.IsVideo)
         {
             _menuOpenViewer.Text = "Play Video in Default Player";
+            _menuEditVideo.Visible = true;
             _menuCopyClipboard.Text = "Copy Video File to Clipboard (Ctrl+C)";
             _menuCopyPosterClipboard.Visible = ResolvePosterPath(s) != null;
             _menuExportMeta.Text = "Export Video Metadata JSON...";
@@ -2731,6 +2768,7 @@ public sealed class MainStudioForm : Form
         else
         {
             _menuOpenViewer.Text = "Open PNG in Default Viewer";
+            _menuEditVideo.Visible = false;
             _menuCopyClipboard.Text = "Copy Image to Clipboard (Ctrl+C)";
             _menuCopyPosterClipboard.Visible = false;
             _menuExportMeta.Text = "Export PNG Chunks to JSON...";
