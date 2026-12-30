@@ -11,6 +11,8 @@ public sealed class AppSettings
 {
     public string CaptureHotkey { get; set; } = "F4";
     public string UndoHotkey { get; set; } = "Ctrl+Shift+Back";
+    public string RecordHotkey { get; set; } = "Ctrl+Shift+F4";
+    public int VideoFps { get; set; } = 24;
     public string ProcessName { get; set; } = "RustMUSH_TacSim";
     public string WindowTitleFilter { get; set; } = "TacSim 3D";
     public bool EnableMemory { get; set; } = true;
@@ -18,6 +20,7 @@ public sealed class AppSettings
     public bool ShowToast { get; set; } = true;
     public bool PlaySound { get; set; } = true;
     public bool FollowLatestShot { get; set; } = true;
+    public bool AutoCopyToClipboard { get; set; } = false;
     public bool MinimizeToTrayOnClose { get; set; } = false;
     public string? LastSessionFolder { get; set; }
 
@@ -25,6 +28,8 @@ public sealed class AppSettings
     {
         CaptureHotkey = CaptureHotkey,
         UndoHotkey = UndoHotkey,
+        RecordHotkey = RecordHotkey,
+        VideoFps = VideoFps,
         ProcessName = ProcessName,
         WindowTitleFilter = WindowTitleFilter,
         EnableMemory = EnableMemory,
@@ -32,6 +37,7 @@ public sealed class AppSettings
         ShowToast = ShowToast,
         PlaySound = PlaySound,
         FollowLatestShot = FollowLatestShot,
+        AutoCopyToClipboard = AutoCopyToClipboard,
         MinimizeToTrayOnClose = MinimizeToTrayOnClose,
         LastSessionFolder = LastSessionFolder
     };
@@ -49,6 +55,8 @@ public sealed class AppSettings
         {
             CaptureHotkey = Pick(saved.CaptureHotkey, shown.CaptureHotkey, result.CaptureHotkey),
             UndoHotkey = Pick(saved.UndoHotkey, shown.UndoHotkey, result.UndoHotkey),
+            RecordHotkey = Pick(saved.RecordHotkey, shown.RecordHotkey, result.RecordHotkey),
+            VideoFps = Pick(saved.VideoFps, shown.VideoFps, result.VideoFps),
             ProcessName = Pick(saved.ProcessName, shown.ProcessName, result.ProcessName),
             WindowTitleFilter = Pick(saved.WindowTitleFilter, shown.WindowTitleFilter, result.WindowTitleFilter),
             EnableMemory = Pick(saved.EnableMemory, shown.EnableMemory, result.EnableMemory),
@@ -56,6 +64,7 @@ public sealed class AppSettings
             ShowToast = Pick(saved.ShowToast, shown.ShowToast, result.ShowToast),
             PlaySound = Pick(saved.PlaySound, shown.PlaySound, result.PlaySound),
             FollowLatestShot = Pick(saved.FollowLatestShot, shown.FollowLatestShot, result.FollowLatestShot),
+            AutoCopyToClipboard = Pick(saved.AutoCopyToClipboard, shown.AutoCopyToClipboard, result.AutoCopyToClipboard),
             MinimizeToTrayOnClose = Pick(saved.MinimizeToTrayOnClose, shown.MinimizeToTrayOnClose, result.MinimizeToTrayOnClose),
             LastSessionFolder = Pick(saved.LastSessionFolder, shown.LastSessionFolder, result.LastSessionFolder)
         };
@@ -94,12 +103,15 @@ public sealed class SettingsOverrides
 {
     public string? CaptureHotkey { get; set; }
     public string? UndoHotkey { get; set; }
+    public string? RecordHotkey { get; set; }
+    public int? VideoFps { get; set; }
     public string? ProcessName { get; set; }
     public string? WindowTitleFilter { get; set; }
     public bool? EnableMemory { get; set; }
     public bool? EnableOcr { get; set; }
     public bool? ShowToast { get; set; }
     public bool? PlaySound { get; set; }
+    public bool? AutoCopyToClipboard { get; set; }
 
     /// <summary>The settings for this run; <paramref name="saved"/> stays as it is.</summary>
     public AppSettings ApplyTo(AppSettings saved)
@@ -107,12 +119,15 @@ public sealed class SettingsOverrides
         var run = saved.Clone();
         if (!string.IsNullOrWhiteSpace(CaptureHotkey)) run.CaptureHotkey = CaptureHotkey;
         if (!string.IsNullOrWhiteSpace(UndoHotkey)) run.UndoHotkey = UndoHotkey;
+        if (!string.IsNullOrWhiteSpace(RecordHotkey)) run.RecordHotkey = RecordHotkey;
+        if (VideoFps.HasValue) run.VideoFps = Math.Clamp(VideoFps.Value, 5, 60);
         if (!string.IsNullOrWhiteSpace(ProcessName)) run.ProcessName = ProcessName;
         if (!string.IsNullOrWhiteSpace(WindowTitleFilter)) run.WindowTitleFilter = WindowTitleFilter;
         run.EnableMemory = EnableMemory ?? run.EnableMemory;
         run.EnableOcr = EnableOcr ?? run.EnableOcr;
         run.ShowToast = ShowToast ?? run.ShowToast;
         run.PlaySound = PlaySound ?? run.PlaySound;
+        run.AutoCopyToClipboard = AutoCopyToClipboard ?? run.AutoCopyToClipboard;
         return run;
     }
 }

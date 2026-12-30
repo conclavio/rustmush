@@ -6,13 +6,16 @@ using TacSimShot.Models;
 namespace TacSimShot.App;
 
 /// <summary>
-/// High-quality double-buffered screenshot preview surface supporting Fit/100% zoom,
-/// click-drag pan when zoomed, and optional live OCR &amp; CV UI-region overlays.
+/// High-quality double-buffered screenshot &amp; video-poster preview surface supporting Fit/1:1 zoom,
+/// click-drag pan when zoomed, optional live OCR &amp; CV UI-region overlays, and 1-click video playback.
 /// </summary>
 public sealed class PreviewCanvasPanel : Panel
 {
     private Image? _image;
     private VisionChunk? _vision;
+    private bool _isVideo;
+    private string? _videoBannerText;
+    private RectangleF _playPillRect = RectangleF.Empty;
     private bool _showOcrOverlay;
     private bool _showCvOverlay;
     private bool _actualSizeMode;
@@ -20,6 +23,8 @@ public sealed class PreviewCanvasPanel : Panel
     private Point _dragStart;
     private bool _dragging;
     private string _emptyPrompt = "Press F4 while playing TacSim 3D to capture your first screenshot.";
+
+    public event EventHandler? PlayVideoRequested;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool ShowOcrOverlay
@@ -43,7 +48,7 @@ public sealed class PreviewCanvasPanel : Panel
         {
             _actualSizeMode = value;
             _panOffset = PointF.Empty;
-            Cursor = value && _image != null ? Cursors.SizeAll : Cursors.Default;
+            UpdateCursor();
             Invalidate();
         }
     }
@@ -67,20 +72,59 @@ public sealed class PreviewCanvasPanel : Panel
         var old = _image;
         _image = image;
         _vision = vision;
+        _isVideo = false;
+        _videoBannerText = null;
+        _playPillRect = RectangleF.Empty;
         _panOffset = PointF.Empty;
-        Cursor = _actualSizeMode && _image != null ? Cursors.SizeAll : Cursors.Default;
+        UpdateCursor();
         old?.Dispose();
         Invalidate();
+    }
+
+    public void SetVideoPreview(Image? posterImage, double? durationSeconds, int? frameCount, double? avgFps, VisionChunk? vision)
+    {
+        var old = _image;
+        _image = posterImage;
+        _vision = vision;
+        _isVideo = true;
+        string dur = durationSeconds.HasValue ? $"{durationSeconds.Value:0.0}s" : "MP4";
+        string fps = avgFps.HasValue ? $" · {avgFps.Value:0.0} fps" : string.Empty;
+        string frames = frameCount.HasValue ? $" · {frameCount.Value} frames" : string.Empty;
+        _videoBannerText = $"▶  PLAY VIDEO  ({dur}{fps}{frames})";
+        _panOffset = PointF.Empty;
+        UpdateCursor();
+        old?.Dispose();
+        Invalidate();
+    }
+
+    private void UpdateCursor()
+    {
+        if (_isVideo && !_actualSizeMode)
+            Cursor = Cursors.Hand;
+        else
+            Cursor = _actualSizeMode && _image != null ? Cursors.SizeAll : Cursors.Default;
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Left && _isVideo && !_playPillRect.IsEmpty && _playPillRect.Contains(e.Location))
+        {
+            PlayVideoRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
         if (e.Button == MouseButtons.Left && _actualSizeMode && _image != null)
         {
             _dragging = true;
             _dragStart = e.Location;
         }
+    }
+
+    protected override void OnMouseDoubleClick(MouseEventArgs e)
+    {
+        base.OnMouseDoubleClick(e);
+        if (e.Button == MouseButtons.Left && _isVideo)
+            PlayVideoRequested?.Invoke(this, EventArgs.Empty);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -118,7 +162,10 @@ public sealed class PreviewCanvasPanel : Panel
 
         if (_image == null)
         {
-            DrawEmptyState(g);
+            if (_isVideo)
+                DrawVideoPlayPill(g, new RectangleF(0, 0, ClientSize.Width, ClientSize.Height));
+            else
+                DrawEmptyState(g);
             return;
         }
 
@@ -127,7 +174,6 @@ public sealed class PreviewCanvasPanel : Panel
         g.SmoothingMode = SmoothingMode.HighQuality;
         g.DrawImage(_image, drawRect);
 
-        // Subtle border around rendered screenshot
         using (var borderPen = new Pen(DarkTheme.Border, 1f))
             g.DrawRectangle(borderPen, drawRect.X, drawRect.Y, drawRect.Width, drawRect.Height);
 
@@ -138,6 +184,31 @@ public sealed class PreviewCanvasPanel : Panel
             if (_showOcrOverlay && _vision.OcrLines.Count > 0)
                 DrawOcrBoxes(g, drawRect, _vision);
         }
+
+        if (_isVideo)
+            DrawVideoPlayPill(g, drawRect);
+    }
+
+    private void DrawVideoPlayPill(Graphics g, RectangleF area)
+    {
+        string text = _videoBannerText ?? "▶  PLAY VIDEO";
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        SizeF sz = g.MeasureString(text, DarkTheme.TitleFont);
+        float w = sz.Width + 38;
+        float h = sz.Height + 20;
+        float x = area.X + (area.Width - w) / 2f;
+        float y = area.Y + (area.Height - h) / 2f;
+        _playPillRect = new RectangleF(x, y, w, h);
+
+        using var bg = new SolidBrush(Color.FromArgb(215, 14, 21, 34));
+        using var pen = new Pen(Color.FromArgb(232, 62, 72), 2f);
+        using var fg = new SolidBrush(Color.White);
+        using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+
+        g.FillRectangle(bg, _playPillRect);
+        g.DrawRectangle(pen, _playPillRect.X, _playPillRect.Y, _playPillRect.Width, _playPillRect.Height);
+        g.DrawString(text, DarkTheme.TitleFont, fg, _playPillRect, fmt);
     }
 
     private RectangleF ComputeImageRect()

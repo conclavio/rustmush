@@ -4,18 +4,21 @@ using TacSimShot.Session;
 namespace TacSimShot.App;
 
 /// <summary>
-/// Modal dialog for editing global hotkey assignments, capture/analysis options,
-/// root storage directory, and target game window filters.
+/// Modal dialog for editing global hotkey assignments (Capture, Undo, Record Video),
+/// capture/analysis/clipboard/video options, root storage directory, and target game window filters.
 /// </summary>
 public sealed class SettingsDialog : Form
 {
     private readonly HotkeyRecorderBox _captureHotkeyBox;
+    private readonly HotkeyRecorderBox _recordHotkeyBox;
     private readonly HotkeyRecorderBox _undoHotkeyBox;
+    private readonly ComboBox _cmbVideoFps;
     private readonly CheckBox _chkMemory;
     private readonly CheckBox _chkOcr;
     private readonly CheckBox _chkToast;
     private readonly CheckBox _chkSound;
     private readonly CheckBox _chkFollow;
+    private readonly CheckBox _chkAutoCopy;
     private readonly CheckBox _chkMinToTray;
     private readonly TextBox _txtRootDir;
     private readonly TextBox _txtProcess;
@@ -40,7 +43,7 @@ public sealed class SettingsDialog : Form
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(560, 560);
+        ClientSize = new Size(585, 645);
 
         var root = new TableLayoutPanel
         {
@@ -58,41 +61,49 @@ public sealed class SettingsDialog : Form
         // 1. Hotkeys Section
         var hkGroup = CreateSectionPanel("GLOBAL HOTKEYS", out var hkBody);
         var hkGrid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3 };
-        hkGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 155));
+        hkGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
         hkGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         hkGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         _captureHotkeyBox = new HotkeyRecorderBox(currentSettings.CaptureHotkey, allowNone: false) { Dock = DockStyle.Fill, Margin = new Padding(4) };
+        _recordHotkeyBox = new HotkeyRecorderBox(currentSettings.RecordHotkey, allowNone: true) { Dock = DockStyle.Fill, Margin = new Padding(4) };
         _undoHotkeyBox = new HotkeyRecorderBox(currentSettings.UndoHotkey, allowNone: true) { Dock = DockStyle.Fill, Margin = new Padding(4) };
 
-        var btnResetCap = DarkTheme.MakeButton("Default (F4)", width: 108);
+        var btnResetCap = DarkTheme.MakeButton("Default (F4)", width: 112);
         btnResetCap.Click += (_, _) => _captureHotkeyBox.HotkeySpec = "F4";
 
-        var btnClearUndo = DarkTheme.MakeButton("Disable", width: 108);
+        var btnClearRec = DarkTheme.MakeButton("Disable", width: 112);
+        btnClearRec.Click += (_, _) => _recordHotkeyBox.ClearHotkey();
+
+        var btnClearUndo = DarkTheme.MakeButton("Disable", width: 112);
         btnClearUndo.Click += (_, _) => _undoHotkeyBox.ClearHotkey();
 
         hkGrid.Controls.Add(MakeFieldLabel("Capture Screenshot:"), 0, 0);
         hkGrid.Controls.Add(_captureHotkeyBox, 1, 0);
         hkGrid.Controls.Add(btnResetCap, 2, 0);
 
-        hkGrid.Controls.Add(MakeFieldLabel("Undo Last Shot:"), 0, 1);
-        hkGrid.Controls.Add(_undoHotkeyBox, 1, 1);
-        hkGrid.Controls.Add(btnClearUndo, 2, 1);
+        hkGrid.Controls.Add(MakeFieldLabel("Record / Stop Video:"), 0, 1);
+        hkGrid.Controls.Add(_recordHotkeyBox, 1, 1);
+        hkGrid.Controls.Add(btnClearRec, 2, 1);
+
+        hkGrid.Controls.Add(MakeFieldLabel("Undo Last Capture:"), 0, 2);
+        hkGrid.Controls.Add(_undoHotkeyBox, 1, 2);
+        hkGrid.Controls.Add(btnClearUndo, 2, 2);
 
         var hkHint = new Label
         {
-            Text = "Click a box and press your key chord. TacSim binds F1–F3 and F5–F12; F4 is free by default.",
+            Text = "Click a box and press your key chord. TacSim binds F1–F3 and F5–F12; F4 & Ctrl+Shift+F4 are free.",
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallFont,
             AutoSize = true,
             Margin = new Padding(4, 6, 4, 2)
         };
-        hkGrid.Controls.Add(hkHint, 0, 2);
+        hkGrid.Controls.Add(hkHint, 0, 3);
         hkGrid.SetColumnSpan(hkHint, 3);
         hkBody.Controls.Add(hkGrid);
 
-        // 2. Capture & Analysis Section
-        var capGroup = CreateSectionPanel("CAPTURE & ANALYSIS", out var capBody);
+        // 2. Capture, Clipboard & Video Section
+        var capGroup = CreateSectionPanel("CAPTURE, CLIPBOARD & VIDEO", out var capBody);
         var capFlow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
         capFlow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         capFlow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -102,20 +113,46 @@ public sealed class SettingsDialog : Form
         _chkToast = MakeCheck("Show post-capture HUD toast", currentSettings.ShowToast);
         _chkSound = MakeCheck("Play audio chime on capture", currentSettings.PlaySound);
         _chkFollow = MakeCheck("Auto-select newly captured shots", currentSettings.FollowLatestShot);
+        _chkAutoCopy = MakeCheck("Auto-copy last image to clipboard", currentSettings.AutoCopyToClipboard);
         _chkMinToTray = MakeCheck("Minimize to tray when closing", currentSettings.MinimizeToTrayOnClose);
+
+        var fpsRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(4, 4, 4, 2) };
+        fpsRow.Controls.Add(new Label
+        {
+            Text = "Video FPS:",
+            ForeColor = DarkTheme.Text,
+            Font = DarkTheme.UiFont,
+            AutoSize = true,
+            Margin = new Padding(0, 5, 8, 0)
+        });
+        _cmbVideoFps = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.UiFont,
+            Width = 86
+        };
+        _cmbVideoFps.Items.AddRange(["15", "24", "30", "60"]);
+        string curFps = currentSettings.VideoFps.ToString();
+        _cmbVideoFps.SelectedItem = _cmbVideoFps.Items.Contains(curFps) ? curFps : "24";
+        fpsRow.Controls.Add(_cmbVideoFps);
 
         capFlow.Controls.Add(_chkMemory, 0, 0);
         capFlow.Controls.Add(_chkOcr, 1, 0);
         capFlow.Controls.Add(_chkToast, 0, 1);
         capFlow.Controls.Add(_chkSound, 1, 1);
         capFlow.Controls.Add(_chkFollow, 0, 2);
-        capFlow.Controls.Add(_chkMinToTray, 1, 2);
+        capFlow.Controls.Add(_chkAutoCopy, 1, 2);
+        capFlow.Controls.Add(_chkMinToTray, 0, 3);
+        capFlow.Controls.Add(fpsRow, 1, 3);
         capBody.Controls.Add(capFlow);
 
         // 3. Storage & Target Section
         var tgtGroup = CreateSectionPanel("STORAGE & TARGET WINDOW", out var tgtBody);
         var tgtGrid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3 };
-        tgtGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
+        tgtGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         tgtGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         tgtGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
@@ -211,24 +248,22 @@ public sealed class SettingsDialog : Form
             return;
         }
 
-        string undoSpec = _undoHotkeyBox.HotkeySpec;
-        if (!string.IsNullOrWhiteSpace(undoSpec) && !undoSpec.Equals("none", StringComparison.OrdinalIgnoreCase))
+        string recSpec = ValidateOptionalHotkey(_recordHotkeyBox.HotkeySpec, "record", out var rec, out string? recErr);
+        if (recErr != null) { _lblError.Text = recErr; return; }
+
+        string undoSpec = ValidateOptionalHotkey(_undoHotkeyBox.HotkeySpec, "undo", out var undo, out string? undoErr);
+        if (undoErr != null) { _lblError.Text = undoErr; return; }
+
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { cap.CanonicalName };
+        if (rec != null && !used.Add(rec.CanonicalName))
         {
-            if (!HotkeyParser.TryParse(undoSpec, out var undo, out string? undoErr) || undo == null)
-            {
-                _lblError.Text = $"Invalid undo hotkey: {undoErr}";
-                return;
-            }
-            if (undo.CanonicalName.Equals(cap.CanonicalName, StringComparison.OrdinalIgnoreCase))
-            {
-                _lblError.Text = "Capture hotkey and Undo hotkey cannot be identical.";
-                return;
-            }
-            undoSpec = undo.CanonicalName;
+            _lblError.Text = "Record Video hotkey must be different from Capture hotkey.";
+            return;
         }
-        else
+        if (undo != null && !used.Add(undo.CanonicalName))
         {
-            undoSpec = "none";
+            _lblError.Text = "Undo hotkey must be different from Capture and Record Video hotkeys.";
+            return;
         }
 
         string rootDir = _txtRootDir.Text.Trim();
@@ -238,15 +273,20 @@ public sealed class SettingsDialog : Form
             return;
         }
 
+        int fps = int.TryParse(_cmbVideoFps.SelectedItem?.ToString(), out int parsedFps) ? parsedFps : 24;
+
         ResultSettings = new AppSettings
         {
             CaptureHotkey = cap.CanonicalName,
+            RecordHotkey = recSpec,
             UndoHotkey = undoSpec,
+            VideoFps = Math.Clamp(fps, 5, 60),
             EnableMemory = _chkMemory.Checked,
             EnableOcr = _chkOcr.Checked,
             ShowToast = _chkToast.Checked,
             PlaySound = _chkSound.Checked,
             FollowLatestShot = _chkFollow.Checked,
+            AutoCopyToClipboard = _chkAutoCopy.Checked,
             MinimizeToTrayOnClose = _chkMinToTray.Checked,
             ProcessName = string.IsNullOrWhiteSpace(_txtProcess.Text) ? "RustMUSH_TacSim" : _txtProcess.Text.Trim(),
             WindowTitleFilter = string.IsNullOrWhiteSpace(_txtTitle.Text) ? "TacSim 3D" : _txtTitle.Text.Trim(),
@@ -256,6 +296,21 @@ public sealed class SettingsDialog : Form
 
         DialogResult = DialogResult.OK;
         Close();
+    }
+
+    private static string ValidateOptionalHotkey(string spec, string label, out HotkeyBinding? binding, out string? error)
+    {
+        binding = null;
+        error = null;
+        if (string.IsNullOrWhiteSpace(spec) || spec.Equals("none", StringComparison.OrdinalIgnoreCase))
+            return "none";
+
+        if (!HotkeyParser.TryParse(spec, out binding, out string? err) || binding == null)
+        {
+            error = $"Invalid {label} hotkey: {err}";
+            return spec;
+        }
+        return binding.CanonicalName;
     }
 
     private static Panel CreateSectionPanel(string title, out Panel bodyPanel)

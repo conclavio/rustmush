@@ -58,6 +58,9 @@ public sealed class MetaChunk
     public List<string> Tags { get; set; } = new();
     public string NamingSource { get; set; } = string.Empty;
     public string? DesignNote { get; set; }
+    public string MediaKind { get; set; } = "image";
+    public CaptureRegion? CaptureRegion { get; set; }
+    public VideoCaptureInfo? Video { get; set; }
     public WindowCaptureInfo Window { get; set; } = new();
     public BuildManifestInfo? Build { get; set; }
     public CaptureDiagnostics Diagnostics { get; set; } = new();
@@ -269,6 +272,100 @@ public sealed class NormalizedRect
     public double Height { get; set; }
 }
 
+/// <summary>
+/// A user-selected rectangular subsection of the TacSim 3D client area, stored in both
+/// client pixels and normalized [0,1] coordinates so it survives window resizes cleanly.
+/// </summary>
+public sealed class CaptureRegion
+{
+    public PixelRect ClientPixels { get; set; } = new();
+    public NormalizedRect Normalized { get; set; } = new();
+    public int SourceClientWidth { get; set; }
+    public int SourceClientHeight { get; set; }
+
+    public static CaptureRegion FromClientRect(int x, int y, int width, int height, int clientWidth, int clientHeight)
+    {
+        clientWidth = Math.Max(1, clientWidth);
+        clientHeight = Math.Max(1, clientHeight);
+        int cx = Math.Clamp(x, 0, Math.Max(0, clientWidth - 1));
+        int cy = Math.Clamp(y, 0, Math.Max(0, clientHeight - 1));
+        int cw = Math.Clamp(width, 1, clientWidth - cx);
+        int ch = Math.Clamp(height, 1, clientHeight - cy);
+        return new CaptureRegion
+        {
+            ClientPixels = new PixelRect { X = cx, Y = cy, Width = cw, Height = ch },
+            Normalized = new NormalizedRect
+            {
+                X = Math.Round(cx / (double)clientWidth, 5),
+                Y = Math.Round(cy / (double)clientHeight, 5),
+                Width = Math.Round(cw / (double)clientWidth, 5),
+                Height = Math.Round(ch / (double)clientHeight, 5)
+            },
+            SourceClientWidth = clientWidth,
+            SourceClientHeight = clientHeight
+        };
+    }
+
+    public PixelRect ResolveForClient(int clientWidth, int clientHeight, bool evenAlign = false)
+    {
+        int x, y, w, h;
+        if (SourceClientWidth == clientWidth && SourceClientHeight == clientHeight && ClientPixels.Width > 0 && ClientPixels.Height > 0)
+        {
+            x = ClientPixels.X;
+            y = ClientPixels.Y;
+            w = ClientPixels.Width;
+            h = ClientPixels.Height;
+        }
+        else
+        {
+            x = (int)Math.Round(Normalized.X * clientWidth);
+            y = (int)Math.Round(Normalized.Y * clientHeight);
+            w = (int)Math.Round(Normalized.Width * clientWidth);
+            h = (int)Math.Round(Normalized.Height * clientHeight);
+        }
+
+        x = Math.Clamp(x, 0, Math.Max(0, clientWidth - 2));
+        y = Math.Clamp(y, 0, Math.Max(0, clientHeight - 2));
+        w = Math.Clamp(w, 2, clientWidth - x);
+        h = Math.Clamp(h, 2, clientHeight - y);
+
+        if (evenAlign)
+        {
+            w = Math.Max(2, w & ~1);
+            h = Math.Max(2, h & ~1);
+            if (x + w > clientWidth) x = Math.Max(0, clientWidth - w);
+            if (y + h > clientHeight) y = Math.Max(0, clientHeight - h);
+        }
+
+        return new PixelRect { X = x, Y = y, Width = w, Height = h };
+    }
+
+    public string FormatBadge() => $"{ClientPixels.Width}×{ClientPixels.Height}";
+}
+
+public sealed class VideoCaptureInfo
+{
+    public double DurationSeconds { get; set; }
+    public int FrameCount { get; set; }
+    public int TargetFps { get; set; }
+    public double AverageFps { get; set; }
+    public string Codec { get; set; } = "H.264/MP4";
+    public string? PosterFileName { get; set; }
+    public string? MetadataSidecarFileName { get; set; }
+}
+
+/// <summary>
+/// Full metadata bundle saved beside an MP4 video clip (mirroring the PNG iTXt chunks).
+/// </summary>
+public sealed class VideoMetadataSidecar
+{
+    public int SchemaVersion { get; set; } = 1;
+    public required MetaChunk Meta { get; set; }
+    public HudChunk? Hud { get; set; }
+    public PanelsChunk? Panels { get; set; }
+    public VisionChunk? Vision { get; set; }
+}
+
 public sealed class SessionManifest
 {
     public int SchemaVersion { get; set; } = 1;
@@ -284,6 +381,7 @@ public sealed class SessionShotEntry
 {
     public int Sequence { get; set; }
     public string FileName { get; set; } = string.Empty;
+    public string MediaKind { get; set; } = "image";
     public string CapturedAtUtc { get; set; } = string.Empty;
     public string InferredTitle { get; set; } = string.Empty;
     public string? DesignNote { get; set; }
@@ -302,4 +400,14 @@ public sealed class SessionShotEntry
     public int WarningCount { get; set; }
     public List<string> PanelFeedKeys { get; set; } = new();
     public List<string> ChunksPresent { get; set; } = new();
+    public CaptureRegion? CaptureRegion { get; set; }
+    public double? DurationSeconds { get; set; }
+    public int? FrameCount { get; set; }
+    public double? AverageFps { get; set; }
+    public string? PosterFileName { get; set; }
+    public string? MetadataSidecarFileName { get; set; }
+
+    [JsonIgnore]
+    public bool IsVideo => string.Equals(MediaKind, "video", StringComparison.OrdinalIgnoreCase)
+                           || FileName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
 }

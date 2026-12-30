@@ -53,9 +53,11 @@ public static partial class ScreenshotNamer
     [GeneratedRegex(@"^\[[^\]]+\]\s*")]
     private static partial Regex LeadingBracketTagRegex();
 
-    public static NamingDecision Infer(int sequence, HudChunk? hud, VisionChunk? vision)
+    public static NamingDecision Infer(int sequence, HudChunk? hud, VisionChunk? vision, CaptureRegion? region = null, bool isVideo = false)
     {
         var tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (region != null) tags.Add("region");
+        if (isVideo) tags.Add("video");
         var openModals = new List<string>();
         var activeTabs = new Dictionary<string, string>(StringComparer.Ordinal);
         bool hasMemory = hud != null;
@@ -187,13 +189,21 @@ public static partial class ScreenshotNamer
             ? locSlug
             : $"{locSlug}_{screenSlug}";
 
-        if (combinedSlug.Length > 84)
-            combinedSlug = combinedSlug[..84].TrimEnd('-', '_');
+        if (region != null)
+            combinedSlug += "_region";
 
-        string fileName = $"{sequence:D3}_{combinedSlug}.png";
+        if (combinedSlug.Length > (isVideo ? 78 : 84))
+            combinedSlug = combinedSlug[..(isVideo ? 78 : 84)].TrimEnd('-', '_');
+
+        string ext = isVideo ? ".mp4" : ".png";
+        string fileName = $"{sequence:D3}_{combinedSlug}{ext}";
         string humanTitle = locTitle.Equals(screenTitle, StringComparison.OrdinalIgnoreCase)
             ? locTitle
             : $"{locTitle} — {screenTitle}";
+        if (region != null)
+            humanTitle += $" ({region.FormatBadge()})";
+        if (isVideo)
+            humanTitle += " [Video]";
 
         return new NamingDecision(
             FileName: fileName,
