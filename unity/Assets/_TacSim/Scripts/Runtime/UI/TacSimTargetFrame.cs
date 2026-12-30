@@ -192,7 +192,9 @@ namespace TacSim.UI
             }
             if (any) y += TacSimKitButton.InCard;
 
-            string why = Card.Reason ?? (Card.Acts.Exists(act => act.Command != null) ? _desk.WhyNot : null);
+            // An act that is off for a reason of its own says it here too: its button has no line under it.
+            string why = Card.Reason ?? (Card.Acts.Exists(act => act.Command != null) ? _desk.WhyNot : null) ??
+                Card.Acts.Find(act => !act.IsOn && !string.IsNullOrEmpty(act.Reason))?.Reason;
             float high = _reason.Show(why, Card.IsBlocked ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason, Width - 2f * Side);
             if (high > 0f)
             {

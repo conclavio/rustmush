@@ -271,6 +271,26 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AnActThatIsOffForAReasonOfItsOwnSaysItHere_AlsoWhereNoActSendsALine()
+        {
+            const string why = "Reconnecting. Nothing can be sent now.";
+            var (root, frame, _) = Alone(() => why);
+            try
+            {
+                // A quest in hand whose next step is a desk: no act of it sends a line.
+                frame.Show(Card("Rosalind Qureshi-Mbeki", "In hand", TacSimAct.Off("Walk closer", why), TacSimAct.Off("Talk", null), new TacSimAct { Label = "Restock", Local = () => { } }));
+                CollectionAssert.AreEqual(new[] { "-Walk closer", "-Talk", "Restock" }, frame.ActWords);
+                Assert.AreEqual(why, frame.ReasonShown);
+                frame.Show(Card("Rosalind Qureshi-Mbeki", "In hand", new TacSimAct { Label = "Walk closer", Local = () => { } }, TacSimAct.Off("Talk", null)));
+                Assert.IsEmpty(frame.ReasonShown, "the distance says why");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
         public void ALongNameAndALongLineWrap_AndNothingLiesOverAnother()
         {
             var (root, frame, _) = Alone();

@@ -170,9 +170,11 @@ namespace TacSim.Core
 
         private void EndFootWalk(FootWalkEnd end)
         {
+            // The walk to a target begins with another button, and its trail is not that of WALK.
+            string button = _footWalkToRoom != null ? "Walk closer" : "WALK";
             StopFootWalk();
             if (end == FootWalkEnd.Stuck)
-                Hud?.AppendLogLine(TacSimLogLine.OnTheWay("Something is in the way. Walk around it, or press WALK again."));
+                Hud?.AppendLogLine(TacSimLogLine.OnTheWay($"Something is in the way. Walk around it, or press {button} again."));
             if (end != FootWalkEnd.Refused) return;
             if (_footWalk.StepBackTo.HasValue)
             {

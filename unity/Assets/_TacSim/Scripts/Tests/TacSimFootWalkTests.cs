@@ -761,6 +761,29 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AWalkThatIsStuckNamesTheButtonThatBeganIt([Values(true, false)] bool toATarget)
+        {
+            Show("room.c07_exchange");
+            var room = _coord.StationWorld.Pack.Rooms["room.c07_exchange"];
+            float floor = _coord.StationWorld.Pack.GetFloorElevationY(room.FloorIndex);
+            var start = _coord.StationWorld.AtlasToUnity(room.MaxX - 2f, floor, room.MinY + 2f);
+            _coord.Player.transform.position = start;
+            _coord.Player.SelectTarget(Figure("A visitor", _coord.StationWorld.AtlasToUnity(room.MinX + 2f, floor, room.MinY + 2f)));
+            if (toATarget) Assert.IsTrue(Presses("Walk closer"));
+            else _coord.ExecutePlayerCommand("ui:walk_to room.c04_concourse");
+            StepFrame();
+            Assert.IsTrue(Walks);
+            for (float t = 0f; t < 5f && Walks; t += Frame)
+            {
+                // Something holds the body where it is.
+                _coord.Player.transform.position = start;
+                StepFrame();
+            }
+            Assert.IsFalse(Walks);
+            StringAssert.Contains($"or press {(toATarget ? "Walk closer" : "WALK")} again.", Log);
+        }
+
+        [Test]
         public void TheWalkToATargetEndsWithTheTarget([Values("clear", "another", "gone", "offline")] string how)
         {
             Show("room.c07_exchange");
