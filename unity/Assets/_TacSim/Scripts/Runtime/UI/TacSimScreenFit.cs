@@ -13,6 +13,9 @@ namespace TacSim.UI
     {
         public const int BoardWidth = 1600;
         public const int BoardHeight = 900;
+        /// <summary>What Windows needs around the picture of a window: the edges, and the title with the taskbar.</summary>
+        private const int FrameWidth = 16;
+        private const int FrameHeight = 90;
         public const int MinPct = 75;
         public const int MaxPct = 200;
         /// <summary>The choice that follows the window: always the largest scale that shows a whole board.</summary>
@@ -33,10 +36,20 @@ namespace TacSim.UI
             return chosen == FollowsWindow ? largest : Math.Min(Mathf.Clamp(chosen, MinPct, MaxPct), largest);
         }
 
-        /// <summary>1600 by 900, or the whole monitor when it is smaller than that.</summary>
+        /// <summary>
+        /// 1600 by 900, or what the frame of the window and the taskbar leave of a smaller monitor. There the board is drawn smaller. A
+        /// maximized window is not under this, so nothing takes it out of that.
+        /// </summary>
         public static TacSimResolutionChoice SmallestWindow(int monitorWidth, int monitorHeight) => new TacSimResolutionChoice(
-            monitorWidth > 0 ? Math.Min(BoardWidth, monitorWidth) : BoardWidth,
-            monitorHeight > 0 ? Math.Min(BoardHeight, monitorHeight) : BoardHeight);
+            monitorWidth > 0 ? Math.Min(BoardWidth, monitorWidth - FrameWidth) : BoardWidth,
+            monitorHeight > 0 ? Math.Min(BoardHeight, monitorHeight - FrameHeight) : BoardHeight);
+
+        /// <summary>Whether a window of 1600 by 900 fits on the monitor. Where it does not, the client starts in full screen.</summary>
+        public static bool HoldsBoard(int monitorWidth, int monitorHeight)
+        {
+            var smallest = SmallestWindow(monitorWidth, monitorHeight);
+            return smallest.Width == BoardWidth && smallest.Height == BoardHeight;
+        }
 
         public static void Set(CanvasScaler scaler, float scale)
         {
