@@ -44,7 +44,14 @@ namespace TacSim.UI
         /// <summary>What Occator leases, and the player's own rigs, while a page shows them.</summary>
         internal PortFeedPane RigOffers { get; } = new PortFeedPane(TacSimSquadFeeds.OperationsFeed, "rigs");
         private JsonNode _rigOffersRead;
-        private float _rigOffersAt = float.MaxValue;
+        private float _rigOffersAt = float.MaxValue, _rigTermEndsAt = float.MaxValue;
+        private bool _drewRigTermEnd;
+
+        /// <summary>
+        /// The term of a rig has ended since <see cref="RigOffers"/> was read, so nobody knows what a lease takes first. It stays so until the
+        /// list has been read again, also when a request fails.
+        /// </summary>
+        internal bool RigTermEnded => Time.unscaledTime >= _rigTermEndsAt && ReferenceEquals(RigOffers.View("rigs").Frame, _rigOffersRead);
 
         private void FollowRigOffers(PortFeedStore feeds)
         {
@@ -57,6 +64,13 @@ namespace TacSim.UI
                 // What a lease settles first grows when the term of a rig ends, and no hint tells of that.
                 _rigOffersRead = view.Frame;
                 _rigOffersAt = view.Data != null && TacSimSquadFeeds.NextTermEnd(view) is { } next ? Time.unscaledTime + (float)next : float.MaxValue;
+                // The client asks one second after the end.
+                _rigTermEndsAt = _rigOffersAt - 1f;
+            }
+            if (RigTermEnded != _drewRigTermEnd)
+            {
+                _drewRigTermEnd = !_drewRigTermEnd;
+                Panels.Redraw();
             }
             if (Time.unscaledTime < _rigOffersAt) return;
             _rigOffersAt = float.MaxValue;

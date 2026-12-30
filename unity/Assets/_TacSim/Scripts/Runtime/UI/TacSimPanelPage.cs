@@ -65,11 +65,14 @@ namespace TacSim.UI
         /// <summary>The field under the foot, or null.</summary>
         public TacSimKitFieldLook Field;
         public TacSimPanelFeeds Feeds;
-        /// <summary>The page is about the room, so it closes when the player leaves it.</summary>
+        /// <summary>The page is about the room where <see cref="TacSimSidePanel.Show"/> was called, so it closes when the player leaves that.</summary>
         public bool EndsWithRoom;
         /// <summary>Hears each line of the server while the page stands.</summary>
         public Action<TacSimLogLine> Hear;
-        /// <summary>Hears each command that leaves the client while the page stands.</summary>
+        /// <summary>
+        /// Hears each command that leaves the client while the page stands, also one that no button sends: a step through a door, or a look at
+        /// a plaque. One that nothing takes, since there is no connection, is not heard.
+        /// </summary>
         public Action<string> Sent;
     }
 }

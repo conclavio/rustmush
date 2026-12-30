@@ -54,7 +54,7 @@ namespace TacSim.UI
         internal TacSimQuestReadiness? ReadinessOf(MushActiveQuest quest)
         {
             var hold = TryGetHold(quest, out _, out var goods) ? goods : (TacSimQuestReadiness?)null;
-            if (hold is { IsReady: false }) return hold;
+            if (hold is { IsShort: true }) return hold;
             var flight = TryGetFlight(quest, out _, out var trip) ? trip : (TacSimQuestReadiness?)null;
             return flight is { IsReady: false } ? flight : hold ?? flight;
         }

@@ -30,6 +30,14 @@ namespace TacSim.Core
             ? ShipInterior.TryFindContainingCompartment(Player.transform.position, ShipInterior.ActiveCompartmentId, hysteresisM: 0.55f)
             : StationWorld.TryFindContainingRoomWithHysteresis(Player.transform.position, StationWorld.ActiveRoomEntryId);
 
+        /// <summary>
+        /// The room where the body stands with both feet, from the door on, or null while nobody knows it. The body is ahead of the server
+        /// there, whose room is still the last one.
+        /// </summary>
+        private string RoomUnderTheBody() => Player == null || string.IsNullOrEmpty(ServerRoom) ? null
+            : _isAboardShip ? ShipInterior.TryFindContainingCompartment(Player.transform.position, ShipInterior.ActiveCompartmentId, 0f)
+            : StationWorld.FindContainingRoomEntry(Player.transform.position);
+
         private List<FootLeg> FootRoute(string from, string to) =>
             _isAboardShip ? ShipInterior.FootRoute(from, to) : StationWorld.FootRoute(from, to);
 

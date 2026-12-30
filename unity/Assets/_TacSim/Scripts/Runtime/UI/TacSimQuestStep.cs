@@ -95,13 +95,18 @@ namespace TacSim.UI
     {
         internal readonly string Words;
         internal readonly bool IsReady;
+        /// <summary>
+        /// Something is missing. What is aboard and does not count yet is neither ready nor short.
+        /// </summary>
+        internal readonly bool IsShort;
         /// <summary>The rig that dug for the quest has to come back into its bay before anything else.</summary>
         internal readonly bool IsRigFirst;
 
-        internal TacSimQuestReadiness(string words, bool isReady, bool isRigFirst = false)
+        internal TacSimQuestReadiness(string words, bool isReady, bool isRigFirst = false, bool isUncounted = false)
         {
             Words = words ?? string.Empty;
             IsReady = isReady;
+            IsShort = !isReady && !isUncounted;
             IsRigFirst = isRigFirst;
         }
     }

@@ -27,12 +27,16 @@ namespace TacSim.UI
         }
 
         /// <param name="rigs">`rigs` of `port.operations`.</param>
-        internal static TacSimAct Lease(PortSectionView rigs, string label)
+        /// <param name="termEnded">
+        /// The term of a rig has ended since that was read (<see cref="TacSimHudController.RigTermEnded"/>). Occator takes more then than the
+        /// act names, so it is off.
+        /// </param>
+        internal static TacSimAct Lease(PortSectionView rigs, string label, bool termEnded)
         {
             if (rigs.Data == null) return Unread(rigs, label, LeaseId);
             var row = Prospector(rigs);
             if (row == null) return new TacSimAct { Id = LeaseId, Label = label, IsUnknown = true, Reason = "The server did not say what Occator leases." };
-            var act = TacSimSquadFeeds.LeaseAct(rigs.Data, row);
+            var act = TacSimSquadFeeds.LeaseAct(rigs.Data, row, termEnded);
             act.Label = label;
             act.Id = LeaseId;
             act.Price = Money(row, "fee_minor");

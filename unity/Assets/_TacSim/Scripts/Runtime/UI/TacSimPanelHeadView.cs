@@ -121,7 +121,8 @@ namespace TacSim.UI
 
             float left = Left;
             bool marked = head.IsDone || head.Mark != TacSimMark.None;
-            TacSimMarkBox.Show(_mark, head.IsDone ? TacSimMark.None : head.Mark, ink);
+            // Gray is what tells a quest that is not done from one that is, here as over the person.
+            TacSimMarkBox.Show(_mark, head.IsDone ? TacSimMark.None : head.Mark, head.Mark == TacSimMark.InHand ? (Color?)null : ink);
             _done.gameObject.SetActive(head.IsDone);
             if (marked)
             {

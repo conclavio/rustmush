@@ -265,10 +265,11 @@ namespace TacSim.Tests
         [Test]
         public void APageAboutTheRoomEndsWithIt() => With("main-log", stage =>
         {
-            void Enter(string id)
+            void Enter(string id, string entry = null)
             {
                 var room = stage.Parts["rooms"]["exchange"].Clone();
                 room["id"] = JsonNode.FromString(id);
+                if (entry != null) room["ambient"]["atlas"]["entry"] = JsonNode.FromString(entry);
                 room["contents"] = JsonNode.NewArray();
                 stage.Tell("room", room);
                 stage.Pass(ScreenStage.SettleMs);
@@ -282,6 +283,22 @@ namespace TacSim.Tests
             Enter(here);
             Assert.IsTrue(panel.IsOpen, "the same room again, after a break of the connection");
             Enter("#901");
+            Assert.IsFalse(panel.IsOpen);
+
+            // The body goes through the door first, and what it opens there is about the new room.
+            const string next = "room.c08_chandlery", third = "room.c05_registry";
+            var game = stage.Game;
+            Enter(here, "room.c07_exchange");
+            game.Player.transform.position = game.StationWorld.GetRoomSpawnPosition(next);
+            panel.Show(() => Page(endsWithRoom: true));
+            Enter("#908", next);
+            Assert.AreEqual((true, next), (panel.IsOpen, panel.OpenedIn));
+            Enter("#905", third);
+            Assert.IsFalse(panel.IsOpen);
+            // It was opened before the door.
+            panel.Show(() => Page(endsWithRoom: true));
+            game.Player.transform.position = game.StationWorld.GetRoomSpawnPosition(next);
+            Enter("#908", next);
             Assert.IsFalse(panel.IsOpen);
         });
 
@@ -320,6 +337,84 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void ThePageHearsAStepOfTheWalk_AndNotWhatNeverLeft() => With("main-log", stage =>
+        {
+            var heard = new List<string>();
+            Open(stage, () =>
+            {
+                var page = Page();
+                page.Sent = heard.Add;
+                return page;
+            });
+            void Step() => typeof(TacSimGameCoordinator).GetMethod("DispatchNavHop", Hidden).Invoke(stage.Game,
+                new object[] { new QueuedNavHop(NavWalkerScope.Station, "room.c07_exchange", "room.c08_chandlery", "chandlery"), 0.35f });
+            Step();
+            CollectionAssert.AreEqual(new[] { "chandlery" }, heard);
+            var plaque = new GameObject("Plaque").AddComponent<WorldInteractable>();
+            (plaque.kind, plaque.commandOrKey) = (InteractableKind.RoomDetailPlaque, "look board");
+            stage.Game.TriggerWorldInteractableForTests(plaque);
+            UnityEngine.Object.DestroyImmediate(plaque.gameObject);
+            CollectionAssert.AreEqual(new[] { "chandlery", "look board" }, heard);
+            stage.SetConnection(MushWsConnectionState.Reconnecting, 14.5);
+            Step();
+            stage.Game.ExecutePlayerCommand("+coop");
+            Assert.AreEqual(2, heard.Count);
+        });
+
+        [Test]
+        public void TheLeaseIsOffFromTheEndOfATerm_UntilTheListIsReadAgain() => With("main-log", stage =>
+        {
+            var hud = stage.Hud;
+            var frame = RecordedPortServer.Sample("port_operations_field.json");
+            frame["rigs"]["lease_offers"][0]["can_lease"] = JsonNode.FromBool(true);
+            var rig = frame["rigs"]["rows"][0];
+            foreach (var (key, json) in new[] { ("status", @"""active"""), ("lease_ended", "false"), ("past_term", "false"), ("terms_due", "0") }) rig[key] = JsonNode.Parse(json);
+            frame["rigs"]["rows"] = JsonNode.NewArray();
+            frame["rigs"]["rows"].Add(rig);
+            long ends = rig.Long("term_ends_ic");
+            // Ten seconds of the player's.
+            frame["now_ic"] = JsonNode.Parse($"{ends - 240}");
+            stage.Server.Frames["port.operations"] = frame;
+            TacSimAct lease = null;
+            Open(stage, () =>
+            {
+                var page = Page();
+                page.Feeds = TacSimPanelFeeds.Rigs;
+                lease = TacSimPortActs.Lease(hud.RigOffers.View("rigs"), "Lease a surface rig", hud.RigTermEnded);
+                return page;
+            });
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.AreEqual("+tv/lease go", lease.Command);
+
+            stage.Server.Refusal = "Busy.";
+            stage.Server.Asked.Clear();
+            void Later(float seconds)
+            {
+                // The clock of a picture counts its frames.
+                Time.frameCount += Mathf.RoundToInt(seconds * 60f);
+                stage.Pass(ScreenStage.SettleMs);
+            }
+            Later(9f);
+            Assert.AreEqual("+tv/lease go", lease.Command);
+            Later(1.2f);
+            CollectionAssert.IsEmpty(stage.Server.Asked, "the client asks a second later");
+            const string ended = "The term of a rig has ended since this list was read.";
+            Assert.AreEqual(((string)null, ended), (lease.Command, lease.Reason));
+            for (int i = 0; i < 3; i++) Later(2f);
+            Assert.AreEqual(ended, lease.Reason, "the old deed does not come back when the request fails");
+
+            stage.Server.Refusal = null;
+            (rig["past_term"], rig["terms_due"]) = (JsonNode.FromBool(true), JsonNode.Parse("1"));
+            frame["now_ic"] = JsonNode.Parse($"{ends + 24}");
+            stage.Server.Change("port.operations/rigs");
+            stage.Pass(ScreenStage.SettleMs);
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.IsFalse(hud.RigTermEnded);
+            Assert.AreEqual("+tv/lease go", lease.Command);
+            StringAssert.Contains(" First Occator takes what you owe for rigs past their term: ", lease.Names);
+        });
+
+        [Test]
         public void TheFeedsOfThePageAreRead_AndDrawIt() => With("main-log", stage =>
         {
             var hud = stage.Hud;
@@ -343,7 +438,7 @@ namespace TacSim.Tests
             Assert.IsNotNull(charter.Coop.Data);
             Assert.IsNotNull(charter.License.Data);
             Assert.IsNotNull(hud.RigOffers.View("rigs").Data);
-            Assert.AreEqual("Lease", TacSimPortActs.Lease(hud.RigOffers.View("rigs"), "Lease").Label);
+            Assert.AreEqual("Lease", TacSimPortActs.Lease(hud.RigOffers.View("rigs"), "Lease", termEnded: hud.RigTermEnded).Label);
 
             before = drawn;
             hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{""schema"":1,""available"":[],""completed"":[],""active"":[]}")));
@@ -406,6 +501,24 @@ namespace TacSim.Tests
             Assert.IsTrue(journal.TryGetQuestPreflightReadinessSummary(haul, out string flight, out bool isStocked));
             Assert.IsFalse(isStocked, flight);
             StringAssert.IsMatch(@"^Structural alloys \d+ of 900 t aboard$", journal.ReadinessOf(haul).Value.Words);
+
+            // What was bought before the quest is aboard, and is neither short nor ready.
+            var early = InHand(stage, string.Empty, Step(@"""kind"":""market_purchase"",""commodity"":""metals"",""quantity"":1"));
+            said = Hold(early, "[ABOARD] METALS: ", out isReady);
+            StringAssert.IsMatch(@"^Metals 3 t aboard, the purchase is not recorded yet$", said.Words);
+            Assert.AreEqual((false, false, false), (said.IsReady, said.IsShort, isReady));
+            // So it does not hide what the flight lacks.
+            early = InHand(stage, @",""next_step"":""Sail with +ship/plan stickney""", Step(@"""kind"":""market_purchase"",""commodity"":""metals"",""quantity"":1"),
+                Step(@"""kind"":""trade"",""origin"":""ceres"",""destination"":""stickney"",""commodity"":""metals"",""quantity"":1"));
+            Assert.IsTrue(journal.TryGetQuestPreflightReadinessSummary(early, out flight, out isStocked));
+            Assert.IsFalse(isStocked, flight);
+            StringAssert.DoesNotContain("aboard, the purchase", journal.ReadinessOf(early).Value.Words);
+
+            // Of a run the server counts what was bought for it.
+            var run = InHand(stage, string.Empty, Step(@"""kind"":""trade"",""origin"":""ceres"",""destination"":""stickney"",""commodity"":""structural_alloys"",""quantity"":20")
+                .Replace(@"""objective""", @"""progress"":{""have"":0,""need"":20,""pending"":0,""stage"":""buy""},""objective"""));
+            said = Hold(run, "[HOLD] STRUCTURAL ALLOYS: 0/20 ", out _);
+            Assert.AreEqual(("Structural alloys 0 of 20 t bought for this quest", true), (said.Words, said.IsShort));
 
             var mine = InHand(stage, string.Empty, Step(@"""kind"":""surface_mine"",""commodity"":""carbon_ore"",""quantity"":1", isReady: true));
             mine.RigOut = true;

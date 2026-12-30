@@ -56,7 +56,9 @@ namespace TacSim.UI
     {
         /// <summary>From the lines of the panel to the words, and the width between: of the words, and from line to line.</summary>
         internal const float Side = 20f, Inner = TacSimSidePanel.Inner, Whole = Inner + 2f * Side;
-        private const float Pad = 12f, UnderLabel = 6f, LineGap = 6f, Between = 8f, AtFoot = 16f;
+        private const float Pad = 12f, UnderLabel = 6f, LineGap = 6f, AtFoot = 16f;
+        /// <summary>Between two buttons.</summary>
+        internal const float Between = 8f;
 
         private readonly RectTransform _blocks, _acts;
         private readonly Font _font;
@@ -80,7 +82,7 @@ namespace TacSim.UI
             public bool Half;
             public string Id;
             public TacSimAct Act;
-            public float Top;
+            public float Top, Left, Wide;
         }
 
         /// <param name="growsUp">It stands on its lower edge: the acts of a talk, and the foot.</param>
@@ -308,8 +310,9 @@ namespace TacSim.UI
         /// <summary>The act that waits for its second press, with the place of its row and its line, or null.</summary>
         internal (string Id, float Top, float Height)? Armed { get; private set; }
 
-        /// <summary>How far down the button of each act stands.</summary>
-        internal IEnumerable<(string Id, float Top)> Places => _views.Where(view => view.Act != null).Select(view => (view.Id, view.Top));
+        /// <summary>Where the button of each act stands: how far down, and from where to where.</summary>
+        internal IEnumerable<(string Id, float Top, float Left, float Right)> Places =>
+            _views.Where(view => view.Act != null).Select(view => (view.Id, view.Top, view.Left, view.Left + view.Wide));
 
         /// <summary>What stands here, a line each, without markup.</summary>
         internal void Say(List<string> into)
@@ -430,7 +433,7 @@ namespace TacSim.UI
                     foreach (string deed in deeds) y += On.LayLine(deed, TacSimKitLine.Tone.Deed, y) + LineGap;
                 for (int i = 0; i < row.Count; i++)
                 {
-                    Place(row[i], x, y);
+                    Place(row[i], x, y, widths[i]);
                     x += widths[i] + Between;
                 }
                 y += high;
@@ -441,9 +444,11 @@ namespace TacSim.UI
                 return y - top;
             }
 
-            protected static void Place(ActView view, float x, float y)
+            protected static void Place(ActView view, float x, float y, float wide)
             {
                 view.Top = y;
+                view.Left = x;
+                view.Wide = wide;
                 var at = new Vector2(x, -y);
                 if (view.Button.Root.anchoredPosition != at) view.Button.Root.anchoredPosition = at;
             }
@@ -717,7 +722,7 @@ namespace TacSim.UI
                 Stand(_card, 0f, 0f, Inner, height);
                 _mark.anchoredPosition = new Vector2(Edge, -Mathf.Floor((height - TacSimMarkBox.Size) / 2f));
                 Stand(Root, Side, y, Inner, height);
-                if (open != null) Place(open, Side + Inner - Edge - act, y + Mathf.Floor((height - OpenHeight) / 2f));
+                if (open != null) Place(open, Side + Inner - Edge - act, y + Mathf.Floor((height - OpenHeight) / 2f), act);
                 y += height;
                 // The way to the page sends nothing, so it never waits.
                 if (open != null)

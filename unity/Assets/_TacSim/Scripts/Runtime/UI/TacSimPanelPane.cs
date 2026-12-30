@@ -20,11 +20,14 @@ namespace TacSim.UI
         private readonly ScrollRect _scroll;
         private readonly Image _fade;
         private readonly bool _growsUp;
-        private readonly Dictionary<string, float> _places = new Dictionary<string, float>();
+        private readonly Dictionary<string, (float Top, float Left, float Right)> _places = new Dictionary<string, (float Top, float Left, float Right)>();
         private float _top, _room, _height;
         private string _broughtUp;
 
-        /// <param name="growsUp">It keeps its distance from its lower end when it is drawn again, and not the one from its upper end.</param>
+        /// <param name="growsUp">
+        /// When it is drawn again it keeps its distance from its lower end, and not the one from its upper end. One that stands at its start
+        /// stays there when rows come; only the line of an act that waits, or waits no more, moves it then, so that the button stays in place.
+        /// </param>
         internal TacSimPanelPane(Transform panel, string name, Font font, TacSimKitDesk desk, bool growsUp)
         {
             _growsUp = growsUp;
@@ -62,7 +65,7 @@ namespace TacSim.UI
         /// <summary>Gives it its place, after its column was written and measured.</summary>
         /// <param name="isNew">It has another page now, and begins at its start.</param>
         /// <param name="hangsFromFoot">A talk: its start is its lower end, and it stays there while the reader is there.</param>
-        /// <returns>Whether an act stands somewhere else than it did, or is new.</returns>
+        /// <returns>Whether an act lies where it did not, or is new.</returns>
         internal bool Place(float top, float room, float height, bool isNew, bool hangsFromFoot)
         {
             bool atEnd = hangsFromFoot && (isNew || IsAtEnd);
@@ -79,7 +82,8 @@ namespace TacSim.UI
             _content.sizeDelta = new Vector2(TacSimPanelColumn.Whole, Mathf.Max(height, room));
             _hung.sizeDelta = new Vector2(TacSimPanelColumn.Whole, height);
             _hung.anchoredPosition = new Vector2(0f, -hung);
-            float to = atEnd ? End : _growsUp && !isNew ? End - fromEnd : down;
+            bool keepsFoot = _growsUp && !isNew && (down > 0f || Column.Armed?.Id != _broughtUp);
+            float to = atEnd ? End : keepsFoot ? End - fromEnd : down;
             to = Mathf.Clamp(to, 0f, End);
             if (Column.Armed is { } armed && armed.Id != _broughtUp)
             {
@@ -94,10 +98,14 @@ namespace TacSim.UI
             float now = _top - to + hung;
             bool moved = false;
             var places = Column.Places.ToList();
-            foreach (var (id, at) in places)
-                if (!_places.TryGetValue(id, out float before) || Mathf.Abs(before + shown - at - now) > 0.5f) moved = true;
+            foreach (var (id, at, left, right) in places)
+            {
+                if (!_places.TryGetValue(id, out var before) || Mathf.Abs(before.Top + shown - at - now) > 0.5f) moved = true;
+                // One that grows by no more than the gap lies nowhere where another one was. The words of a price change often.
+                else if (left < before.Left - TacSimPanelColumn.Between || right > before.Right + TacSimPanelColumn.Between) moved = true;
+            }
             _places.Clear();
-            foreach (var (id, at) in places) _places[id] = at;
+            foreach (var (id, at, left, right) in places) _places[id] = (at, left, right);
             return moved;
         }
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace TacSim.UI
@@ -25,10 +26,17 @@ namespace TacSim.UI
         /// <summary>Something that a page can show is here. It costs nothing while no panel is open.</summary>
         internal void Redraw() => Shown?.Redraw();
 
-        /// <summary>The player is in another room, and a page about the last one has no more to say.</summary>
-        internal void LeaveRoom()
+        /// <summary>The room where the body of the player stands, or null while nobody knows it. The game sets it.</summary>
+        internal Func<string> RoomOfBody = () => null;
+
+        /// <summary>
+        /// The server shows another room. A page about the room where it was opened has no more to say, unless the player stands there: the
+        /// body goes through a door before the server says so, and the page can be about the new room already.
+        /// </summary>
+        /// <param name="nowIn">Where the body stands now, or null when nobody knows it.</param>
+        internal void LeaveRoom(string nowIn)
         {
-            if (Shown is { } panel && panel.Page != null && panel.Page.EndsWithRoom) panel.Close();
+            if (Shown is { Page: { EndsWithRoom: true } } panel && (string.IsNullOrEmpty(nowIn) || nowIn != panel.OpenedIn)) panel.Close();
         }
 
         internal void Hear(in TacSimLogLine line) => Shown?.Page?.Hear?.Invoke(line);

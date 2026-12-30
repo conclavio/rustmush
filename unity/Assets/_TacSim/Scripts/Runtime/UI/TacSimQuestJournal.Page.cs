@@ -126,6 +126,19 @@ namespace TacSim.UI
             _dlgBody.GetComponent<RectTransform>().offsetMin = new Vector2(18f, _dlgShops.Count > 0 ? DialogBodyBottom + 38f : DialogBodyBottom);
         }
 
+        /// <summary>
+        /// Opens the page of this quest of the person, and not that of the one that <see cref="OpenNpcQuestDialog(string)"/> picks. The others
+        /// are behind it. One that is gone by now does not count.
+        /// </summary>
+        internal bool OpenNpcQuestDialog(string npcId, string questKey)
+        {
+            if (!OpenNpcQuestDialog(npcId)) return false;
+            if (DialogQuestKey == questKey || FindActiveByKey(questKey) == null && FindAvailableByKey(questKey) == null) return true;
+            DialogQuestKey = questKey;
+            RefreshQuestDialogUi();
+            return true;
+        }
+
         public bool OpenNpcQuestDialog(string npcId)
         {
             if (LatestPanel == null || string.IsNullOrEmpty(npcId)) return false;

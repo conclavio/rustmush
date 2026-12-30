@@ -10,7 +10,7 @@ namespace TacSim.UI
     {
         /// <summary>
         /// The most urgent quest that this person gives or takes in, and how many more there are. Null when there is none. Its button opens
-        /// the page of the quest, which has the acts and their terms.
+        /// the page of this same quest, which has the acts and their terms.
         /// </summary>
         internal TacSimPanelQuest RowOf(string npcId, string npcName)
         {
@@ -46,12 +46,12 @@ namespace TacSim.UI
             {
                 Id = key, Title = title, Line = string.Join(" · ", line),
                 Mark = turnsIn ? TacSimMark.TurnIn : isOffer || active == null ? TacSimMark.Offer : TacSimMark.InHand,
-                Ready = isOffer ? null : ready?.Words, IsReadyShort = !isOffer && ready is { IsReady: false },
+                Ready = isOffer ? null : ready?.Words, IsReadyShort = !isOffer && ready is { IsShort: true },
                 Open = new TacSimAct
                 {
                     Id = $"quest:{key}:open", Label = "Open quest", Kind = TacSimKitKind.Way, Local = () =>
                     {
-                        if (string.IsNullOrEmpty(id) || !OpenNpcQuestDialog(id)) OpenQuestDialogByKey(key);
+                        if (!OpenNpcQuestDialog(id, key)) OpenQuestDialogByKey(key);
                     },
                 },
             };

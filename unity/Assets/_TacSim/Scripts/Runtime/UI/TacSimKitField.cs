@@ -42,7 +42,7 @@ namespace TacSim.UI
     internal sealed class TacSimKitField
     {
         private const float Under = 6f, BesideGap = 8f, NameHeight = 44f;
-        /// <summary>A key that is held down comes again within this time.</summary>
+        /// <summary>A key that is held down comes again within this time. It counts anew once <see cref="Follow"/> has found it up.</summary>
         internal const float RepeatSeconds = 1f;
 
         private readonly string _name;
@@ -60,8 +60,8 @@ namespace TacSim.UI
         private readonly Dictionary<float, TacSimKitButton> _besides = new Dictionary<float, TacSimKitButton>();
         private TacSimKitFieldLook _look = new TacSimKitFieldLook();
         private string _typed = string.Empty;
-        private bool _edited;
-        private float _enterAt = float.MinValue;
+        private bool _edited, _wasUp;
+        private float _enterAt = float.MinValue, _restsUntil = float.MinValue;
 
         /// <param name="whyNot">Why nothing can be sent now, or null: `() => hud.WhyNothingGoes`.</param>
         /// <param name="desk">Knows the act beside the field. Without one that act has a desk of its own, which sends no command: it is for the window alone then.</param>
@@ -79,7 +79,7 @@ namespace TacSim.UI
             _chrome = _frame.GetComponent<TacSimChrome>();
             Input = TacSimLogPanel.Field(_frame, $"{name}_Field", font, string.Empty, 14, keepsWords: true);
             _hint = (Text)Input.placeholder;
-            _enter = TacSimBarParts.Flat(_frame, $"{name}_Enter", Submit);
+            _enter = TacSimBarParts.Flat(_frame, $"{name}_Enter", () => Submit(byKey: false));
             _cap = TacSimBarParts.Cap(_enter.transform, font, "Enter", out _);
             _capWord = _cap.GetComponentInChildren<Text>();
             _line = new TacSimKitLine(Root, font);
@@ -96,7 +96,7 @@ namespace TacSim.UI
             {
                 if (Input.wasCanceled) Write(_typed);
             });
-            Input.onSubmit.AddListener(_ => Submit());
+            Input.onSubmit.AddListener(_ => Submit(byKey: true));
         }
 
         /// <summary>The field with its caption and its line. Its upper left corner is what the caller puts in place.</summary>
@@ -116,7 +116,26 @@ namespace TacSim.UI
         internal bool HadKeys { get; private set; }
 
         /// <summary>In each frame, after the keys were heard.</summary>
-        internal void Follow() => HadKeys = Input.isFocused;
+        internal void Follow()
+        {
+            HadKeys = Input.isFocused;
+            if (!UnityEngine.Input.anyKey) _wasUp = true;
+        }
+
+        /// <summary>The desk of the panel that it stands in, whose rows can move under the mouse, or null for its own.</summary>
+        internal TacSimKitDesk On { get; set; }
+
+        /// <summary>
+        /// Another page stands around it now. For a moment it sends nothing, since the player has not read what they would answer, and Enter
+        /// that is still held down does not count at all.
+        /// </summary>
+        internal void Rest()
+        {
+            _restsUntil = Time.unscaledTime + TacSimKitDesk.HoldSeconds;
+            _enterAt = Time.unscaledTime;
+            _edited = false;
+            _wasUp = !UnityEngine.Input.anyKey;
+        }
 
         /// <summary>Draws all of it. It can also stand in the body of a panel (<see cref="TacSimPanelColumn.Put"/>).</summary>
         /// <returns>The height with the caption and the line.</returns>
@@ -215,15 +234,22 @@ namespace TacSim.UI
         internal void Empty()
         {
             Write(string.Empty);
-            _edited = false;
-            _enterAt = float.MinValue;
+            Rest();
         }
 
-        private void Submit()
+        /// <param name="byKey">With Enter. A click on the cap can be meant for what lay there before the rows of the panel moved; a key cannot.</param>
+        private void Submit(bool byKey)
         {
             // Enter that is held down comes again and again, and the words of a name stay after the first.
-            bool again = !_edited && Time.unscaledTime < _enterAt + RepeatSeconds;
+            bool again = !_edited && !_wasUp && Time.unscaledTime < _enterAt + RepeatSeconds;
             _enterAt = Time.unscaledTime;
+            _wasUp = false;
+            if (Time.unscaledTime < _restsUntil || !byKey && (On ?? _desk).IsHeld)
+            {
+                // The words stay, and the engine has taken the keys away with Enter.
+                if (byKey && Root.gameObject.activeInHierarchy) Focus();
+                return;
+            }
             _edited = false;
             string words = Input.text.Trim();
             var look = _look;

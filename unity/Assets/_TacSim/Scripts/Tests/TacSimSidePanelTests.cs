@@ -73,6 +73,8 @@ namespace TacSim.Tests
         private static RectTransform Under(Transform on, params string[] names) => (RectTransform)names.Aggregate(on, (at, name) => at.Find(name));
         private static RectTransform Part(TacSimSidePanel panel, params string[] names) => Under(panel.Root, names);
 
+        private static float LeftOf(TacSimSidePanel panel, string label) => ((RectTransform)panel.ButtonOf(label).transform.parent).anchoredPosition.x;
+
         private static string Says(Button button) => button.GetComponentInChildren<Text>(true).text;
 
         // ---- The parts ----------------------------------------------------------------------------------------
@@ -229,6 +231,96 @@ namespace TacSim.Tests
             float before = TopOf(panel, "act 7"), under = TopOf(panel, "act 9"), over = TopOf(panel, "act 5");
             panel.Press("act 7");
             Assert.AreEqual((before, under, over - 23f), (TopOf(panel, "act 7"), TopOf(panel, "act 9"), TopOf(panel, "act 5")));
+        }
+
+        [Test]
+        public void ActsThatComeAfterTheTalkOpenedLeaveTheFirstOneInSight()
+        {
+            var panel = Panel();
+            int rows = 1;
+            panel.Show(() => Page(body: Rows(1), acts: column => Rows(rows, act: i => Act($"act {i}", names: "does it"))(column), foot: Rows(1, act: i => Act("ask"))));
+            foreach (int now in new[] { 14, 0, 14 })
+            {
+                rows = now;
+                panel.Redraw();
+                if (now == 0) continue;
+                Assert.Greater(panel.ActsPane.Height, panel.ActsPane.Room);
+                Assert.AreEqual(0f, panel.ActsPane.Down);
+            }
+
+            // The line of an act still comes in over it, and goes, without moving it.
+            AMoment();
+            float before = TopOf(panel, "act 2");
+            panel.Press("act 2");
+            Assert.AreEqual((23f, before), (panel.ActsPane.Down, TopOf(panel, "act 2")));
+            panel.Desk.Disarm();
+            panel.Redraw();
+            Assert.AreEqual((0f, before), (panel.ActsPane.Down, TopOf(panel, "act 2")));
+        }
+
+        [Test]
+        public void AnActThatMovesSidewaysStopsThePressToo()
+        {
+            var panel = Panel();
+            bool isOffer = true;
+            string price = "200 cr";
+            panel.Show(() => Page(foot: column =>
+            {
+                column.Acts(TacSimActRow.FirstWide, TacSimKitButton.Primary, isOffer ? Act("accept") : null, Act("decline"), Act("later"));
+                column.Acts(TacSimActRow.Even, TacSimKitButton.Wide, isOffer ? Act("yes") : null, Act("no"));
+                column.Acts(TacSimActRow.FirstWide, TacSimKitButton.Wide, Act("track"), Act("buy", price: price));
+            }));
+            AMoment();
+            float decline = LeftOf(panel, "decline"), top = TopOf(panel, "decline"), buy = LeftOf(panel, "buy");
+            // CI gives each letter 8 units, and a price that is one letter longer covers no other act.
+            price = "1200 cr";
+            panel.Redraw();
+            Assert.AreEqual(buy - 8f, LeftOf(panel, "buy"));
+            Assert.IsFalse(panel.Desk.IsHeld);
+
+            panel.Press("accept");
+            isOffer = false;
+            panel.Redraw();
+            Assert.AreEqual((TacSimPanelColumn.Side, top), (LeftOf(panel, "decline"), TopOf(panel, "decline")));
+            Assert.Less(LeftOf(panel, "decline"), decline);
+            panel.Press("decline");
+            panel.Press("no");
+            CollectionAssert.AreEqual(new[] { "do accept" }, _sent, "it lies where the other one was");
+            AMoment();
+            panel.Press("decline");
+            CollectionAssert.AreEqual(new[] { "do accept", "do decline" }, _sent);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AnActThatGetsTheWholeWidthStopsThePressToo(bool firstGoes)
+        {
+            var panel = Panel();
+            bool both = true;
+            panel.Show(() => Page(foot: column => column.Acts(TacSimActRow.Even, TacSimKitButton.Primary, both || !firstGoes ? Act("yes") : null, both || firstGoes ? Act("no") : null)));
+            AMoment();
+            both = false;
+            panel.Redraw();
+            Assert.IsTrue(panel.Desk.IsHeld);
+        }
+
+        [Test]
+        public void TheMarkOfAQuestThatIsNotDoneIsGray()
+        {
+            var panel = Panel();
+            var page = Page();
+            page.Head.Accent = TacSimPanelAccent.Amber;
+            Color Mark()
+            {
+                panel.Redraw();
+                return panel.Root.GetComponentsInChildren<Text>().First(text => text.text == "?" || text.text == "!").color;
+            }
+            page.Head.Mark = TacSimMark.InHand;
+            panel.Show(() => page);
+            Assert.AreEqual(TacSimPalette.TextMuted, Mark(), "as over the person");
+            page.Head.Accent = TacSimPanelAccent.Green;
+            page.Head.Mark = TacSimMark.TurnIn;
+            Assert.AreEqual(TacSimPanelHeadView.ColorsOf(TacSimPanelAccent.Green).Kicker, Mark());
         }
 
         [Test]
@@ -427,11 +519,20 @@ namespace TacSim.Tests
             _host.Sent("say hi");
             CollectionAssert.AreEqual(new[] { line.Markup, "say hi" }, heard);
             Assert.AreEqual((true, false), (_host.Wants(TacSimPanelFeeds.Charter), _host.Wants(TacSimPanelFeeds.Rigs)));
-            _host.LeaveRoom();
+            _host.LeaveRoom(null);
             Assert.IsTrue(panel.IsOpen);
             page.EndsWithRoom = true;
-            _host.LeaveRoom();
+            string room = "b";
+            _host.RoomOfBody = () => room;
+            panel.Show(() => page);
+            _host.LeaveRoom("b");
+            Assert.IsTrue(panel.IsOpen, "it was opened in this room");
+            _host.LeaveRoom("c");
             Assert.IsFalse(panel.IsOpen);
+            room = null;
+            panel.Show(() => page);
+            _host.LeaveRoom(null);
+            Assert.IsFalse(panel.IsOpen, "nobody knows the room");
             _host.Hear(line);
             _host.Sent("say hi");
             Assert.AreEqual(2, heard.Count);
@@ -447,6 +548,17 @@ namespace TacSim.Tests
             typeof(InputField).GetProperty("wasCanceled").SetValue(field, true);
             field.text = string.Empty;
             field.onEndEdit.Invoke(string.Empty);
+        }
+
+        private static void HoldEnter(bool isDown)
+        {
+            if (!(typeof(UnityEngine.Input).GetField("Held")?.GetValue(null) is ICollection<KeyCode> held))
+            {
+                Assert.Ignore("Unity's keys cannot be set. The CI project runs this test.");
+                return;
+            }
+            held.Clear();
+            if (isDown) held.Add(KeyCode.Return);
         }
 
         [Test]
@@ -481,6 +593,7 @@ namespace TacSim.Tests
             var page = Page();
             page.Field = new TacSimKitFieldLook { OnEnter = said.Add, KeepsKeys = true };
             panel.Show(() => page);
+            AMoment();
             void Enter(string words = null)
             {
                 if (words != null) panel.Field.Input.text = words;
@@ -518,6 +631,159 @@ namespace TacSim.Tests
             page.Key = "other";
             panel.Redraw();
             Assert.AreEqual(string.Empty, panel.Field.Input.text);
+        }
+
+        [Test]
+        public void EnterCountsAgainAsSoonAsTheKeyWasUp()
+        {
+            var panel = Panel();
+            int pressed = 0;
+            var page = Page();
+            page.Field = new TacSimKitFieldLook { Words = "Drift Barge 31", OnEnter = _ => pressed++ };
+            panel.Show(() => page);
+            AMoment();
+            void Enter(bool isHeld = false)
+            {
+                // The key goes down, stays down for three frames, and comes again in each of them when it is held.
+                HoldEnter(true);
+                for (int i = 0; i < 3; i++)
+                {
+                    if (i == 0 || isHeld) panel.Field.Input.onSubmit.Invoke(string.Empty);
+                    _host.Follow(onFoot: true);
+                    Time.unscaledTime += 0.05f;
+                }
+                HoldEnter(false);
+                _host.Follow(onFoot: true);
+            }
+            try
+            {
+                for (int i = 0; i < 4; i++) Enter();
+                Assert.AreEqual(4, pressed, "0.15 s apart");
+                Enter(isHeld: true);
+                Assert.AreEqual(5, pressed);
+            }
+            finally
+            {
+                HoldEnter(false);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void WhatWasMeantForOnePageIsNotSentFromTheNext(bool byKey)
+        {
+            var panel = Panel();
+            var said = new List<string>();
+            string key = "q1";
+            var drafts = new Dictionary<string, string> { ["q1"] = "for one", ["q2"] = "draft of two" };
+            panel.Show(() =>
+            {
+                string at = key;
+                var page = Page(at);
+                page.Field = new TacSimKitFieldLook
+                {
+                    Submit = "Send", KeepsKeys = true, Words = drafts[at], OnEdit = words => drafts[at] = words,
+                    OnEnter = words =>
+                    {
+                        said.Add($"{at}:{words}");
+                        key = "q2";
+                        panel.Redraw();
+                    },
+                };
+                return page;
+            });
+            void Send()
+            {
+                if (byKey) panel.Field.Input.DeactivateInputField();
+                if (byKey) panel.Field.Input.onSubmit.Invoke(string.Empty);
+                else Part(panel, "PanelField", "PanelField_Box", "PanelField_Enter").GetComponent<Button>().onClick.Invoke();
+            }
+            AMoment();
+            if (byKey) HoldEnter(true);
+            try
+            {
+                Send();
+                // Enter stays down for longer than the pause.
+                for (int i = 0; i < (byKey ? 9 : 4); i++)
+                {
+                    _host.Follow(onFoot: true);
+                    Time.unscaledTime += 0.1f;
+                    Send();
+                }
+            }
+            finally
+            {
+                HoldEnter(false);
+            }
+            CollectionAssert.AreEqual(new[] { "q1:for one" }, said);
+            Assert.AreEqual(("draft of two", "draft of two"), (drafts["q2"], panel.Field.Input.text));
+            if (byKey) Assert.IsTrue(panel.Field.Input.isFocused);
+
+            _host.Follow(onFoot: true);
+            AMoment();
+            Send();
+            CollectionAssert.AreEqual(new[] { "q1:for one", "q2:draft of two" }, said);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void EnterTwiceInARowAnswersOneQuestion(bool inBody)
+        {
+            var panel = Panel();
+            var said = new List<string>();
+            int at = 1;
+            var own = new TacSimKitField(panel.Root, "Answer", null, () => null);
+            TacSimKitFieldLook Look(int of) => new TacSimKitFieldLook
+            {
+                Words = $"draft {of}", KeepsKeys = true, OnEnter = words =>
+                {
+                    said.Add(words);
+                    at++;
+                    panel.Redraw();
+                },
+            };
+            panel.Show(() =>
+            {
+                int of = at;
+                var page = Page($"q{of}", inBody ? column => column.Put(own.Root, own.LayOut(Look(of), column.Width)) : (Action<TacSimPanelColumn>)null);
+                if (!inBody) page.Field = Look(of);
+                return page;
+            });
+            AMoment();
+            var field = inBody ? own : panel.Field;
+            for (int i = 0; i < 2; i++)
+            {
+                field.Input.onSubmit.Invoke(string.Empty);
+                // The key is up again by the next frame.
+                _host.Follow(onFoot: true);
+                Time.unscaledTime += 0.2f;
+            }
+            CollectionAssert.AreEqual(new[] { "draft 1" }, said);
+            Assert.AreEqual("draft 2", field.Input.text);
+        }
+
+        [Test]
+        public void AClickOnTheCapWaitsWhenRowsMoved_AndEnterDoesNot()
+        {
+            var panel = Panel();
+            var said = new List<string>();
+            int rows = 1;
+            var field = new TacSimKitField(panel.Root, "Answer", null, () => null);
+            var look = new TacSimKitFieldLook { Submit = "Send", OnEnter = said.Add };
+            panel.Show(() => Page(body: column =>
+            {
+                Rows(rows, act: i => Act($"act {i}"))(column);
+                column.Put(field.Root, field.LayOut(look, column.Width));
+            }));
+            AMoment();
+            field.Input.text = "yes";
+            rows = 2;
+            panel.Redraw();
+            var cap = (RectTransform)Under(field.Root, "Answer_Box", "Answer_Enter");
+            cap.GetComponent<Button>().onClick.Invoke();
+            Assert.AreEqual((0, "yes"), (said.Count, field.Input.text));
+            field.Input.onSubmit.Invoke("yes");
+            CollectionAssert.AreEqual(new[] { "yes" }, said);
         }
 
         [Test]

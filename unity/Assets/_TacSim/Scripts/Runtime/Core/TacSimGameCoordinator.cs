@@ -1040,6 +1040,7 @@ namespace TacSim.Core
                 };
             }
 
+            Hud.Panels.RoomOfBody = RoomUnderTheBody;
             if (Hud.QuestJournal != null)
             {
                 Hud.QuestJournal.OnCommandRequested += cmd => GivePanelCommand(cmd);
@@ -1155,6 +1156,8 @@ namespace TacSim.Core
             _ws.OnLineSent += line =>
             {
                 Hud?.BookedPassenger.LineSent(line);
+                // Here, and not where a button sends: a step through a door and the look at a plaque go out as well, and without a connection nothing does.
+                Hud?.Panels.Sent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
                 if (line.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && line.IndexOf("lease", StringComparison.OrdinalIgnoreCase) >= 0 &&
                     line.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) TradeState?.NoteLease();
@@ -3637,7 +3640,6 @@ namespace TacSim.Core
             if (cmd.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && cmd.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) _walkedFromTheGround = false;
             OnCommandDispatched?.Invoke(cmd);
             Hud.QuestJournal?.NoteSent(cmd);
-            Hud.Panels.Sent(cmd);
 
             if (_ws != null && _ws.IsConnected)
             {
@@ -3909,12 +3911,12 @@ namespace TacSim.Core
         {
             var before = _lastRoomView;
             string prevRoomId = before != null ? before.Id : null;
+            string roomBefore = ServerRoom;
             string talksWith = Hud != null ? Hud.OpenTalkName : null;
             bool wasHere = HasPerson(_lastRoomView, talksWith);
             _lastRoomView = rv;
             bool isSameRoom = string.Equals(prevRoomId, rv?.Id, StringComparison.Ordinal);
             if (wasHere) EndTalkWhenGone(talksWith, says: isSameRoom);
-            if (prevRoomId != null && !isSameRoom) Hud?.Panels.LeaveRoom();
             _limboStepWaits = false;
             if (!string.IsNullOrEmpty(prevRoomId) && !string.Equals(prevRoomId, rv?.Id, StringComparison.Ordinal))
             {
@@ -4299,6 +4301,8 @@ namespace TacSim.Core
                 Hud.RefreshContextualQuickActions(string.Empty, false);
             }
 
+            // The body has its place now. The same compartment of another ship is another room.
+            if (prevRoomId != null && !isSameRoom) Hud?.Panels.LeaveRoom(ServerRoom == roomBefore ? null : RoomUnderTheBody());
             _footWalk.PlanAgain();
             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
             Hud?.OpsDirectory?.UpdateLiveRoom(rv, ActiveStage);

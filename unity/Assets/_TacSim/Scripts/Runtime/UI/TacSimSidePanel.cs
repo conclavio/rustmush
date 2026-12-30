@@ -78,6 +78,8 @@ namespace TacSim.UI
         internal TacSimKitDesk Desk { get; }
         internal TacSimKitField Field { get; }
         internal Action OnClosed { get; set; }
+        /// <summary>The room where the body of the player stood at the last <see cref="Show"/>, or null.</summary>
+        internal string OpenedIn { get; private set; }
         internal Text TitleText => _head.Title;
         internal Text LineText => _head.Line;
         /// <summary>It is switched off, and has <see cref="Words"/>, for the tools that read the client from outside.</summary>
@@ -95,6 +97,7 @@ namespace TacSim.UI
         {
             _host.CloseOthers(this);
             _source = page;
+            OpenedIn = _host.RoomOfBody();
             if (!IsOpen)
             {
                 _isNew = true;
@@ -293,6 +296,11 @@ namespace TacSim.UI
             _fields.Clear();
             if (field) _fields.Add(Field);
             _fields.AddRange(_body.Column.Fields.Concat(_foot.Column.Fields));
+            foreach (var one in _fields)
+            {
+                one.On = Desk;
+                if (other || _isNew) one.Rest();
+            }
 
             // Another button can lie under the mouse now.
             if (other || _isNew || moved) Desk.RowsMoved();

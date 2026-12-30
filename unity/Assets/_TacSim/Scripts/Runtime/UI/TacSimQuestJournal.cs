@@ -1320,7 +1320,7 @@ namespace TacSim.UI
             string holdTag = ready ? "[HOLD READY]" : unrecorded ? "[ABOARD]" : "[HOLD]";
             var sb = new StringBuilder(96);
             sb.Append($"{holdTag} {label}: {current}/{target} {unit}");
-            var aboard = new List<string> { AboardWords(need, current, target) };
+            var aboard = new List<(string Goods, string Where)> { AboardWords(need, qNeeds, current, target) };
             if (qNeeds.Count > 1)
             {
                 bool appended = false;
@@ -1339,22 +1339,32 @@ namespace TacSim.UI
                     string exLabel = ex.CommoditySlug.Replace('_', ' ').ToUpperInvariant();
                     sb.Append(appended ? ", " : " | ");
                     appended = true;
-                    aboard.Add(AboardWords(ex, exCur, exTgt));
+                    aboard.Add(AboardWords(ex, qNeeds, exCur, exTgt));
                     sb.Append(exCur >= exTgt
                         ? $"{exLabel} {exCur}/{exTgt}{exUnit} OK"
                         : $"{exLabel} {exCur}/{exTgt}{exUnit}");
                 }
             }
             summary = sb.ToString();
-            said = new TacSimQuestReadiness($"{TacSimFeedWords.Capital(string.Join(" · ", aboard))} aboard", ready);
+            // Goods of the same kind of state stand before the words for it.
+            var words = aboard.Select((one, at) => at + 1 < aboard.Count && aboard[at + 1].Where == one.Where ? one.Goods : $"{one.Goods} {one.Where}");
+            said = new TacSimQuestReadiness(TacSimFeedWords.Capital(string.Join(" · ", words)), ready, isUncounted: unrecorded);
             return true;
         }
 
         private static string GoodWords(string good) => (good ?? string.Empty).Replace('_', ' ');
 
-        /// <summary>`metals 12 of 60 t`, in the unit of the good.</summary>
-        private static string AboardWords(QuestTradeNeed need, int have, int target) =>
-            $"{GoodWords(need.CommoditySlug)} {have} of {TacSimFeedWords.Amount(target, TacSimReference.HasGood(need.CommoditySlug) ? TacSimReference.Text("goods", need.CommoditySlug, "unit") : null)}";
+        /// <summary>
+        /// `metals 12 of 60 t` and `aboard`, in the unit of the good. Of a run the server counts what was bought for it, and more can be aboard.
+        /// A whole load whose purchase is still open is no part of anything: it is aboard, and does not count yet.
+        /// </summary>
+        private static (string Goods, string Where) AboardWords(QuestTradeNeed need, List<QuestTradeNeed> open, int have, int target)
+        {
+            string Amount(int much) => TacSimFeedWords.Amount(much, TacSimReference.HasGood(need.CommoditySlug) ? TacSimReference.Text("goods", need.CommoditySlug, "unit") : null);
+            string good = GoodWords(need.CommoditySlug);
+            if (TacSimQuestProgress.IsBuying(need.Step)) return ($"{good} {have} of {Amount(target)}", "bought for this quest");
+            return have >= target && need.IsPurchaseOpenIn(open) ? ($"{good} {Amount(have)}", "aboard, the purchase is not recorded yet") : ($"{good} {have} of {Amount(target)}", "aboard");
+        }
 
         /// <summary>What is in the way of the open step, when that is to buy goods, or nothing. Plain text.</summary>
         private string OpenStepIsBlockedBy(MushActiveQuest q)

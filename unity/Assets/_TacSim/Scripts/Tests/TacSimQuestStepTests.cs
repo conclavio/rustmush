@@ -114,6 +114,21 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheRowOpensTheQuestThatItNames()
+        {
+            // Ma Petrossian has both from the start, and what is in hand could be looked at here.
+            const string offered = "tacsim.quests.ma/quest.port_connections", inHand = "tacsim.quests.ma/quest.connections";
+            Show(Quest(inHand, @",""can_check_now"":true", Step("meet", "observation", Exchange)), Quest(offered, string.Empty, Step("look", "observation", Exchange)));
+            var row = Journal.RowOf("#801", "Ilse Oduya-Brandt");
+            Assert.AreEqual((offered, "The port_connections"), (row.Id, row.Title));
+            row.Open.Local();
+            Assert.AreEqual((offered, "#801"), (Journal.DialogQuestKey, Journal.DialogNpcId));
+            // The other one is behind it.
+            Journal.CycleNpcDialogQuest();
+            Assert.AreEqual(inHand, Journal.DialogQuestKey);
+        }
+
+        [Test]
         public void ThePageOfAQuestOpensFromTheJournal_AndTheCardSaysWhichIsOnTheHud()
         {
             const string key = "tacsim.quests.other/quest.errand";
@@ -141,7 +156,7 @@ namespace TacSim.Tests
         public void TheLeaseIsThatOfTheProspector_WithItsDepositInTheTotal()
         {
             var frame = RecordedPortServer.Sample("port_operations_field.json");
-            var act = TacSimPortActs.Lease(View(frame, "rigs"), "Lease a surface rig");
+            var act = TacSimPortActs.Lease(View(frame, "rigs"), "Lease a surface rig", false);
             Assert.AreEqual(((string)null, "1,400 cr", TacSimPortActs.LeaseId), (act.Command, act.Price, act.Id));
             Assert.AreEqual("The Brine Lark has no vehicle bay; +coop/refit prospector at the Co-op office in Ceres Freeport fits one.", act.Reason);
             Assert.AreEqual("5,000 cr", TacSimPortActs.DepositOf(View(frame, "rigs")));
@@ -151,18 +166,20 @@ namespace TacSim.Tests
             var offers = JsonNode.NewArray();
             foreach (var offer in frame["rigs"]["lease_offers"].AsArray().AsEnumerable().Reverse()) offers.Add(offer.Clone());
             frame["rigs"]["lease_offers"] = offers;
-            act = TacSimPortActs.Lease(View(frame, "rigs"), "Lease a surface rig");
+            act = TacSimPortActs.Lease(View(frame, "rigs"), "Lease a surface rig", false);
             Assert.AreEqual(("+tv/lease go", "1,400 cr", "6,400 cr"), (act.Command, act.Price, act.Total));
+            Assert.AreEqual(((string)null, "The term of a rig has ended since this list was read."),
+                (TacSimPortActs.Lease(View(frame, "rigs"), "Lease a surface rig", true).Command, TacSimPortActs.Lease(View(frame, "rigs"), "Lease a surface rig", true).Reason));
             StringAssert.StartsWith("leases a surface rig into your bay for 1,400 cr for 7 days (168 game days), and holds 5,000 cr as a deposit that you get back.", act.Names);
         }
 
         [Test]
         public void ASectionThatWasNotReadSaysSo()
         {
-            foreach (var act in new[] { TacSimPortActs.License(PortSectionView.Loading, "Buy license"), TacSimPortActs.Lease(PortSectionView.Loading, "Lease rig") })
+            foreach (var act in new[] { TacSimPortActs.License(PortSectionView.Loading, "Buy license"), TacSimPortActs.Lease(PortSectionView.Loading, "Lease rig", false) })
                 Assert.AreEqual((false, true, "Loading..."), (act.IsOn, act.IsUnknown, act.Reason));
             var none = new PortSectionView(PortSectionState.Data, JsonNode.Parse(@"{""lease_offers"":[]}"), JsonNode.NewObject());
-            Assert.IsTrue(TacSimPortActs.Lease(none, "Lease rig").IsUnknown);
+            Assert.IsTrue(TacSimPortActs.Lease(none, "Lease rig", false).IsUnknown);
             Assert.IsNull(TacSimPortActs.DepositOf(none));
         }
     }

@@ -53,7 +53,7 @@ namespace TacSim.UI
             return box;
         }
 
-        /// <param name="ink">Another color than that of the mark: a panel has one color for its line, its kicker and its mark.</param>
+        /// <param name="ink">Another color than that of the mark: a panel has one color for its line, its kicker and its mark. Null for the mark of a quest that is not done.</param>
         internal static void Show(RectTransform box, TacSimMark mark, Color? ink = null)
         {
             box.gameObject.SetActive(mark != TacSimMark.None);
