@@ -337,7 +337,6 @@ namespace TacSim.Tests
             stage.Hud.StepNotices(1f);
             stage.Hud.FloatingCallouts.ResetSessionState();
             stage.Hud.FloatingCallouts.ShowCallout("NEWS", Color.white, 60f);
-            stage.Hud.FloatingCallouts.ShowMilestoneBanner("FIRST BLOOD", Color.red, 60f);
             float Settles()
             {
                 room.Arrange(Small, false);
@@ -346,10 +345,40 @@ namespace TacSim.Tests
             }
             float foot = room.Place(stage.Hud.MailNotice.Root, Small).yMin;
             Assert.AreEqual(foot - 20f, Settles(), 0.01f);
-            Assert.LessOrEqual(room.Place(stage.Hud.FloatingCallouts.Milestone, Small).yMax, foot);
+            // The milestone has that place while it is there, and the line keeps out of it.
+            stage.Hud.FloatingCallouts.ShowMilestoneBanner("FIRST BLOOD", Color.red, 60f);
+            Rect Milestone() => room.Place(stage.Hud.FloatingCallouts.Milestone, Small);
+            Assert.LessOrEqual(Settles() + 18f, Milestone().yMin + 0.01f, "the milestone lies over the line");
+            Assert.LessOrEqual(Milestone().yMax, foot);
             stage.Hud.StepNotices(9f);
-            Assert.AreEqual(900f - 226f, Settles(), 0.01f);
-            Assert.AreEqual(450f + 205f, room.Place(stage.Hud.FloatingCallouts.Milestone, Small).center.y, 0.01f);
+            Assert.LessOrEqual(Settles() + 18f, Milestone().yMin + 0.01f);
+            Assert.AreEqual(450f + 205f, Milestone().center.y, 0.01f);
+            stage.Hud.FloatingCallouts.ShowMilestoneBanner("FIRST BLOOD", Color.red, 0.6f);
+            Assert.AreEqual(900f - 226f, Settles(), 0.01f, "and then the line goes back up");
+        });
+
+        [Test]
+        public void ALetterThatSendsTheLinesOfAFightDownLeavesThemUnderEachOther() => With("cockpit-seat", (stage, room) =>
+        {
+            var callouts = stage.Hud.FloatingCallouts;
+            callouts.ResetSessionState();
+            for (int line = 1; line <= 3; line++) callouts.ShowCallout($"NEWS {line}", Color.white, 60f);
+            void Check(string when)
+            {
+                room.Arrange(Small, false);
+                callouts.StepAnimation(0.05f);
+                var at = LinesOf(stage, "NEWS");
+                Assert.GreaterOrEqual(at[0] - at[1], 25.99f, when);
+                Assert.GreaterOrEqual(at[1] - at[2], 25.99f, when);
+            }
+            room.Arrange(Small, false);
+            for (int frame = 0; frame < 100; frame++) callouts.StepAnimation(0.05f);
+            Check("at rest");
+            stage.Hud.ShowMailNotice(2);
+            stage.Hud.StepNotices(1f);
+            Check("with a letter");
+            callouts.ShowMilestoneBanner("FIRST BLOOD", Color.red, 60f);
+            Check("with a milestone");
         });
 
         [TestCase("cockpit-seat")]

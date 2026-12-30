@@ -22,9 +22,11 @@ namespace TacSim.UI
         /// <summary>How far a line rises over the prompt of the walk.</summary>
         internal const float RiseOverPrompt = 40f;
         /// <summary>From the prompt up to the middle of a line that begins there: half its height.</summary>
-        internal const float OverPrompt = 18f;
+        internal const float OverPrompt = Half;
         /// <summary>The milestone stands this far up from the middle of the screen, or lower under what else is there.</summary>
         private const float MilestoneHeight = 205f;
+        /// <summary>Half of the height of the milestone, and of a line.</summary>
+        private const float Half = 18f;
 
         private sealed class PooledPopup
         {
@@ -264,7 +266,7 @@ namespace TacSim.UI
         private void StandMilestone(float middle, float width, float y)
         {
             var center = new Vector2(0.5f, 0.5f);
-            var half = new Vector2(width * 0.5f, 18f);
+            var half = new Vector2(width * 0.5f, Half);
             TacSimBarParts.Place((RectTransform)_milestoneRoot.transform, center, center, new Vector2(middle, y) - half, new Vector2(middle, y) + half);
         }
 
@@ -290,6 +292,21 @@ namespace TacSim.UI
             {
                 line.Position += by;
                 line.Rect.anchoredPosition = line.Position;
+            }
+        }
+
+        /// <summary>
+        /// The first line stops where the lines of the fight begin, or below the milestone, which would lie over it. Those behind it stop
+        /// below it, also when a letter or a milestone sends them all down.
+        /// </summary>
+        private void Drift(float by)
+        {
+            float free = IsMilestoneBannerVisible ? Mathf.Min(_highest, ((RectTransform)_milestoneRoot.transform).offsetMin.y - Half) : _highest;
+            foreach (var line in _pool.Where(one => one.Active).OrderByDescending(one => one.Position.y).ThenBy(one => one.Number))
+            {
+                line.Position.y = Mathf.Min(free, line.Position.y + by);
+                line.Rect.anchoredPosition = line.Position;
+                free = line.Position.y - Gap;
             }
         }
 
@@ -410,21 +427,13 @@ namespace TacSim.UI
                     continue;
                 }
 
-                if (!_overPrompt.HasValue)
-                {
-                    // The first line stops where the lines of the fight begin, and those behind it stop below it.
-                    float top = _highest;
-                    foreach (var ahead in _pool)
-                        if (ahead != p && ahead.Active && ahead.Position.y > p.Position.y) top = Mathf.Min(top, ahead.Position.y - Gap);
-                    p.Position = new Vector2(p.Position.x, Mathf.Min(top, p.Position.y + DriftSpeedPxPerSec * safeDt));
-                    p.Rect.anchoredPosition = p.Position;
-                }
-
                 float lifeFrac = Mathf.Clamp01(p.RemainingSec / p.TotalDurationSec);
                 float alpha = lifeFrac < 0.35f ? (lifeFrac / 0.35f) : 1f;
                 p.Label.color = new Color(p.BaseColor.r, p.BaseColor.g, p.BaseColor.b, p.BaseColor.a * alpha);
             }
+            if (ActivePopupCount == 0) return;
             if (_overPrompt.HasValue) Rise(DriftSpeedPxPerSec * safeDt);
+            else Drift(DriftSpeedPxPerSec * safeDt);
         }
     }
 }

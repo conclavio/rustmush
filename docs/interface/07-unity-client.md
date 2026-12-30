@@ -136,8 +136,9 @@ when the connection is lost.
 **A new letter** shows for four seconds as a pill under the banners. The count stays on Social.
 
 **The lines that drift up and fade** (`TacSimFloatingCallouts`) stand like subtitles over the place of the E and F blocks while
-the player walks, the newest lowest. In every other mode they stand in the upper half of the view. The banner of a finished
-quest stands at the top in every mode, under the frame of the target, the other banners and the pill of a letter.
+the player walks, the newest lowest. In every other mode they stand in the upper half of the view, below the banner of a
+finished quest while it is there. That banner stands at the top in every mode, under the frame of the target, the other banners
+and the pill of a letter.
 
 **A button that spends or ends something** has one look for its second press in all windows (`TacSimKitLook`). `TacSimKitList`
 draws a list from its `PortSectionView`: loading, no answer, refused, not for this player, empty, out of date, cut short, and a
