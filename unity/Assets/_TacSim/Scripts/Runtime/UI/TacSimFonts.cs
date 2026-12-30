@@ -106,12 +106,21 @@ namespace TacSim.UI
             return text;
         }
 
-        /// <summary>Gives a text the face for its size and its words. Use this in place of a new <see cref="Text.fontStyle"/>.</summary>
+        /// <summary>Gives a text the face for its size and its words, also for words that it gets later. Use this in place of a new <see cref="Text.fontStyle"/>.</summary>
         public static void Dress(Text text, FontStyle style)
         {
-            bool onButton = text.transform.parent != null && text.transform.parent.GetComponent<Button>() != null;
-            if (!Wear(text, FaceFor(text.text, text.fontSize, style, onButton))) text.fontStyle = style;
+            if (!Wear(text, FaceOf(text, style))) text.fontStyle = style;
+            else if (text is TacSimText ours) ours.Asked = style;
         }
+
+        internal static TacSimFace FaceOf(Text text, FontStyle style)
+        {
+            bool onButton = text.transform.parent != null && text.transform.parent.GetComponent<Button>() != null;
+            return FaceFor(text.text, text.fontSize, style, onButton);
+        }
+
+        /// <summary>Whether all letters of the face are bold.</summary>
+        internal static bool IsBold(TacSimFace face) => face == TacSimFace.Strong || face == TacSimFace.Label || face == TacSimFace.Title || face == TacSimFace.Readout;
 
         /// <summary>Gives a text this face. False, and nothing changed, when its file is not there.</summary>
         public static bool Wear(Text text, TacSimFace face)
@@ -121,6 +130,8 @@ namespace TacSim.UI
             text.font = font;
             text.fontStyle = FontStyle.Normal;
             if (!(text is TacSimText ours)) return true;
+            ours.Face = face;
+            ours.Asked = null;
             ours.lineSpacing = BuiltInLine / PlexLine;
             ours.LineSlack = PlexLine - BuiltInLine;
             ours.Tracking = face == TacSimFace.Label ? CaptionTracking : 0f;

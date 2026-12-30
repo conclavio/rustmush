@@ -793,6 +793,7 @@ namespace UnityEngine
         public Vector3 TransformPoint(Vector3 p) => position + p;
         public Vector3 TransformDirection(Vector3 d) => d;
         public Vector3 InverseTransformPoint(Vector3 p) => p - position;
+        public Vector3 InverseTransformVector(Vector3 v) => v;
         public IEnumerator<Transform> GetEnumerator() => _children.GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => _children.GetEnumerator();
     }
@@ -1379,6 +1380,17 @@ namespace UnityEngine
             set { if (gameObject.activeInHierarchy) _overrideSorting = value; }
         }
         public Camera worldCamera { get; set; }
+        /// <summary>The highest one, this one included.</summary>
+        public Canvas rootCanvas
+        {
+            get
+            {
+                var root = this;
+                for (var at = transform.parent; at != null; at = at.parent)
+                    if (at.GetComponent<Canvas>() is { } found) root = found;
+                return root;
+            }
+        }
         public static void ForceUpdateCanvases() { }
     }
     public class CanvasGroup : Behaviour
