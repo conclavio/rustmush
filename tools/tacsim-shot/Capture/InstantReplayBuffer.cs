@@ -154,7 +154,6 @@ public sealed class InstantReplayRecorder : IDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly Thread _worker;
     private readonly ImageCodecInfo? _jpegCodec;
-    private readonly EncoderParameters _jpegParams;
     private volatile bool _disposed;
 
     public InstantReplayRecorder(VideoRecordOptions options, double bufferSeconds = 15.0, int replayFps = 15)
@@ -163,10 +162,9 @@ public sealed class InstantReplayRecorder : IDisposable
         _targetFps = Math.Clamp(replayFps, 5, 30);
         _ring = new ReplayRingBuffer(bufferSeconds);
         _jpegCodec = ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
-        _jpegParams = new EncoderParameters(1);
-        _jpegParams.Param[0] = new EncoderParameter(Encoder.Quality, 82L);
 
-        _worker = new Thread(CaptureLoop)
+        var ct = _cts.Token;
+        _worker = new Thread(() => CaptureLoop(ct))
         {
             Name = "TacSimShot.InstantReplay",
             IsBackground = true
@@ -174,29 +172,41 @@ public sealed class InstantReplayRecorder : IDisposable
         _worker.Start();
     }
 
-    public ReplayBufferStats GetStats() => _ring.GetStats(!_disposed && !_cts.IsCancellationRequested);
+    public ReplayBufferStats GetStats() => _ring.GetStats(!_disposed);
 
-    private void CaptureLoop()
+    private void CaptureLoop(CancellationToken ct)
     {
         int intervalMs = Math.Max(30, 1000 / _targetFps);
         long lastStateSampleMs = -10_000;
+        long lastWindowResolveMs = -10_000;
+        WindowCapture.FoundTacSimWindow? cachedWin = null;
 
-        while (!_cts.IsCancellationRequested)
+        using var jpegParams = new EncoderParameters(1);
+        using var qualityParam = new EncoderParameter(Encoder.Quality, 82L);
+        jpegParams.Param[0] = qualityParam;
+
+        while (!ct.IsCancellationRequested)
         {
             long tickStart = _clock.ElapsedMilliseconds;
             try
             {
-                var win = WindowCapture.FindTargetWindow(_options.Source, _options.ProcessName, _options.WindowTitleFilter);
+                if (cachedWin == null || tickStart - lastWindowResolveMs >= 1000)
+                {
+                    cachedWin = WindowCapture.FindTargetWindow(_options.Source, _options.ProcessName, _options.WindowTitleFilter);
+                    lastWindowResolveMs = tickStart;
+                }
+
+                var win = cachedWin;
                 if (win != null)
                 {
                     using var cap = WindowCapture.CaptureClientArea(win, _options.Region);
                     if (cap.Bitmap != null)
                     {
-                        byte[] jpeg = EncodeJpeg(cap.Bitmap);
+                        byte[] jpeg = EncodeJpeg(cap.Bitmap, jpegParams);
                         _ring.PushFrame(jpeg, tickStart, cap.Bitmap.Width, cap.Bitmap.Height);
 
                         if (_options.EnableMemory &&
-                            win.ProcessName.Contains("TacSim", StringComparison.OrdinalIgnoreCase) &&
+                            WindowCapture.IsGame(win.ProcessId, win.ProcessName, win.WindowTitle, win.WindowClass, _options.ProcessName, _options.WindowTitleFilter) &&
                             tickStart - lastStateSampleMs >= 1000)
                         {
                             lastStateSampleMs = tickStart;
@@ -220,14 +230,21 @@ public sealed class InstantReplayRecorder : IDisposable
                             }
                         }
                     }
+                    else
+                    {
+                        cachedWin = null;
+                    }
                 }
             }
-            catch { }
+            catch
+            {
+                cachedWin = null;
+            }
 
             int sleep = intervalMs - (int)(_clock.ElapsedMilliseconds - tickStart);
             if (sleep > 4)
             {
-                try { _cts.Token.WaitHandle.WaitOne(sleep); }
+                try { ct.WaitHandle.WaitOne(sleep); }
                 catch { break; }
             }
         }
@@ -388,10 +405,10 @@ public sealed class InstantReplayRecorder : IDisposable
         }
     }
 
-    private byte[] EncodeJpeg(Bitmap bmp)
+    private byte[] EncodeJpeg(Bitmap bmp, EncoderParameters jpegParams)
     {
         using var ms = new MemoryStream();
-        if (_jpegCodec != null) bmp.Save(ms, _jpegCodec, _jpegParams);
+        if (_jpegCodec != null) bmp.Save(ms, _jpegCodec, jpegParams);
         else bmp.Save(ms, ImageFormat.Jpeg);
         return ms.ToArray();
     }
@@ -400,9 +417,9 @@ public sealed class InstantReplayRecorder : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _cts.Cancel();
-        try { _worker.Join(TimeSpan.FromSeconds(2)); } catch { }
-        _jpegParams.Dispose();
-        _cts.Dispose();
+        try { _cts.Cancel(); } catch { }
+        bool exited = false;
+        try { exited = _worker.Join(TimeSpan.FromSeconds(2)); } catch { }
+        if (exited) _cts.Dispose();
     }
 }

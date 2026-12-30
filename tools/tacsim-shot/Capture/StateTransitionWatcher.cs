@@ -171,6 +171,7 @@ public sealed class StateTransitionWatcher : IDisposable
     private readonly StateTransitionTracker _tracker;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _loopTask;
+    private volatile bool _disposed;
 
     public event Action<string>? TransitionDetected;
     public int AutoCapturedCount => _tracker.CapturedCount;
@@ -185,7 +186,8 @@ public sealed class StateTransitionWatcher : IDisposable
         _processName = processName;
         _windowTitleFilter = windowTitleFilter;
         _tracker = new StateTransitionTracker(policy);
-        _loopTask = Task.Run(() => PollLoopAsync(_cts.Token));
+        var ct = _cts.Token;
+        _loopTask = Task.Run(() => PollLoopAsync(ct));
     }
 
     private async Task PollLoopAsync(CancellationToken ct)
@@ -194,13 +196,17 @@ public sealed class StateTransitionWatcher : IDisposable
         {
             try
             {
-                var obs = PollCurrentState(_getSource());
-                if (obs != null)
+                var obs = await PollCurrentStateAsync(_getSource(), ct).ConfigureAwait(false);
+                if (obs != null && !ct.IsCancellationRequested)
                 {
                     var decision = _tracker.Evaluate(obs, DateTime.UtcNow);
-                    if (decision.ShouldCapture && decision.Reason != null)
+                    if (!ct.IsCancellationRequested && decision.ShouldCapture && decision.Reason != null)
                         TransitionDetected?.Invoke(decision.Reason);
                 }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
             }
             catch { }
 
@@ -209,19 +215,45 @@ public sealed class StateTransitionWatcher : IDisposable
         }
     }
 
-    private StateObservation? PollCurrentState(ManualCaptureSource source)
+    private async Task<StateObservation?> PollCurrentStateAsync(ManualCaptureSource source, CancellationToken ct)
     {
+        if (source == ManualCaptureSource.Edge)
+            return null;
+
         if (source == ManualCaptureSource.W11Term)
+            return await PollW11TermStateAsync(ct).ConfigureAwait(false);
+
+        if (source == ManualCaptureSource.Auto)
         {
-            var instances = W11TermClient.DiscoverInstances();
-            if (instances.Count == 0) return null;
-            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
-            foreach (var inst in instances)
+            var fg = WindowCapture.DetectForegroundSource(_processName, _windowTitleFilter);
+            if (fg == ManualCaptureSource.Edge) return null;
+            if (fg == ManualCaptureSource.W11Term)
+                return await PollW11TermStateAsync(ct).ConfigureAwait(false);
+            if (fg == ManualCaptureSource.Unity)
+                return PollUnityState();
+
+            return PollUnityState() ?? await PollW11TermStateAsync(ct).ConfigureAwait(false);
+        }
+
+        return PollUnityState();
+    }
+
+    private static async Task<StateObservation?> PollW11TermStateAsync(CancellationToken ct)
+    {
+        var instances = W11TermClient.DiscoverInstances();
+        if (instances.Count == 0) return null;
+        using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        pollCts.CancelAfter(TimeSpan.FromMilliseconds(1500));
+
+        foreach (var inst in instances)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
             {
-                var sessions = W11TermClient.ListSessionsAsync(inst, cts.Token).GetAwaiter().GetResult();
+                var sessions = await W11TermClient.ListSessionsAsync(inst, pollCts.Token).ConfigureAwait(false);
                 var target = sessions.FirstOrDefault(s => s.Active) ?? sessions.FirstOrDefault(s => s.Visible) ?? sessions.FirstOrDefault();
                 if (target == null) continue;
-                using var doc = W11TermClient.TryGetRustmushTuiSnapshotAsync(inst, target.Id, target.ConnectionGeneration, cts.Token).GetAwaiter().GetResult();
+                using var doc = await W11TermClient.TryGetRustmushTuiSnapshotAsync(inst, target.Id, target.ConnectionGeneration, pollCts.Token).ConfigureAwait(false);
                 if (doc == null) continue;
 
                 var root = doc.RootElement;
@@ -256,10 +288,20 @@ public sealed class StateTransitionWatcher : IDisposable
                     : null;
                 return new StateObservation(roomId, location, modals, tabs, activeScreen);
             }
-            return null;
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // Skip unresponsive or restarting instance and try remaining instances
+            }
         }
+        return null;
+    }
 
-        // Unity TacSim 3D (default for Unity or Auto)
+    private StateObservation? PollUnityState()
+    {
         var win = WindowCapture.FindTargetWindow(ManualCaptureSource.Unity, _processName, _windowTitleFilter);
         if (win == null) return null;
         var mem = TacSimStateExtractor.Extract(win.ProcessId, win.ExecutablePath);
@@ -284,8 +326,11 @@ public sealed class StateTransitionWatcher : IDisposable
 
     public void Dispose()
     {
-        _cts.Cancel();
-        try { _loopTask.Wait(TimeSpan.FromSeconds(2)); } catch { }
-        _cts.Dispose();
+        if (_disposed) return;
+        _disposed = true;
+        try { _cts.Cancel(); } catch { }
+        bool finished = false;
+        try { finished = _loopTask.Wait(TimeSpan.FromSeconds(2)); } catch { finished = true; }
+        if (finished) _cts.Dispose();
     }
 }
