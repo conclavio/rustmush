@@ -2199,12 +2199,14 @@ public sealed class MainStudioForm : Form
     private void OpenAuditDialog()
     {
         using var dlg = new SessionAuditDialog(_store, _settings.RepoRootPath);
+        int? jumpedSeq = null;
         dlg.JumpToShotRequested += seq =>
         {
+            jumpedSeq = seq;
             if (_chkIssuesOnly.Checked && !_auditFlaggedSequences.Contains(seq))
                 _auditFlaggedSequences.Add(seq);
             RebuildFilmstrip(preserveSelection: false, selectSequence: seq);
-            Activate();
+            dlg.Close();
         };
         dlg.ShowDialog(this);
         if (dlg.LastReport is { } report)
@@ -2215,8 +2217,12 @@ public sealed class MainStudioForm : Form
                 if (f.Sequence > 0) _auditFlaggedSequences.Add(f.Sequence);
             }
             SetStatus($"QA Audit: Health {report.HealthScore}/100 · {report.ErrorCount} errors · {report.WarningCount} warnings · {report.ShotsWithIssues} shot(s) flagged.");
-            if (_chkIssuesOnly.Checked) RebuildFilmstrip(preserveSelection: true);
+            if (jumpedSeq.HasValue)
+                RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq.Value);
+            else if (_chkIssuesOnly.Checked)
+                RebuildFilmstrip(preserveSelection: true);
         }
+        if (jumpedSeq.HasValue) Activate();
     }
 
     private void OpenCompareDialog(string? focusShotFileName)
