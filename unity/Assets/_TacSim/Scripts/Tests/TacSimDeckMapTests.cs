@@ -284,6 +284,19 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void InALowRoomWithAStairTheMarkStaysClearOfTheStair()
+        {
+            var cell = new DeckCell { Id = "a", Lines = new[] { "Sales Floor" }, NameWidth = 60f, Place = new Rect(0f, 0f, 100f, 36f), Inset = 4f, Stairs = 1 };
+            var stair = new Rect(4f, 14f, TacSimDeckLayout.StairWidth, TacSimDeckLayout.StairHeight);
+            var (name, mark) = TacSimDeckLayout.WordsIn(cell, 10f);
+            Assert.IsFalse(name.Overlaps(stair), "beside the mark the name would lie over it");
+            Assert.IsFalse(mark.Overlaps(stair));
+            cell.Stairs = 0;
+            (name, mark) = TacSimDeckLayout.WordsIn(cell, 10f);
+            Assert.AreEqual(name.center.y, mark.center.y, 0.01f);
+        }
+
+        [Test]
         public void AQuestOnAnotherDeckStandsInTheHeadAndAtTheStair() => OnAMap((map, root) =>
         {
             map.ShowStation(Port("ceres_freeport"), "room.c07_exchange");
