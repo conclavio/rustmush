@@ -81,6 +81,15 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheRegularFileNamesTheBoldOne()
+        {
+            // Without this the engine thickens the letters of each <b> in a sentence itself, and they look smeared.
+            string At(string file) => File.ReadAllText(Path.Combine(RecordedPortServer.Root(FontFile.Folder + "OFL.txt"), FontFile.Folder + file + ".ttf.meta"));
+            string bold = Regex.Match(At("IBMPlexSans-Bold"), "guid: ([0-9a-f]{32})").Groups[1].Value;
+            StringAssert.Contains(bold, At("IBMPlexSans-Regular"));
+        }
+
+        [Test]
         public void ANewStyleIsANewFace()
         {
             var text = (TacSimText)Make("HOLD MASS", 12, FontStyle.Bold);

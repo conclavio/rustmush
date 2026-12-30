@@ -25,7 +25,7 @@ Authoritative pure-online Unity 6 Universal Render Pipeline (URP) 3D client for 
 
 The interface is written in IBM Plex, from IBM's own release. Its files are in `Fonts/Resources/Plex`, with their license beside them: the SIL Open Font License 1.1 (`OFL.txt`). It is in `Resources` too, because the license asks that it goes with each copy of the fonts, so each built client has it. Do not change the files: the license keeps the name "Plex" for the originals.
 
-Every text gets its face from `TacSimFonts.cs`. A weight is a file of its own, so set no `FontStyle.Bold` on a text: call `TacSimFonts.Dress`. A sign that Plex lacks, such as a star, comes from a font of the system.
+Every text gets its face from `TacSimFonts.cs`. A weight is a file of its own, so set no `FontStyle.Bold` on a text: call `TacSimFonts.Dress`. A sign that Plex lacks, such as a star, comes from a font of the system. For a `<b>` inside a sentence the engine needs `IBMPlexSans-Regular.ttf.meta`, which names the bold file; without it the letters look smeared.
 
 ## Building a player
 
