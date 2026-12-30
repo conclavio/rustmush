@@ -21,7 +21,7 @@ namespace TacSim.Tests
             {
                 Id = "main-log-collapsed", At = "StationWalk", Words = "Rosalind Qureshi-Mbeki", Go = Ways(Named("LogSize"), stage => Speak(stage, "#5", "Rosalind Qureshi-Mbeki", NilMeansNil)),
             },
-            new ScreenPicture { Id = "main-reconnecting", At = "StationWalk", Words = "Reconnecting. Next try in ", Go = Ways(stage => stage.Hud.ChatInputForTests.text = "+market/list", LoseTheConnection) },
+            new ScreenPicture { Id = "main-reconnecting", At = "StationWalk", Words = "Reconnecting. Next try in ", Go = Ways(stage => stage.Hud.ChatInputForTests.text = "+market/buy propellant 5", LoseTheConnection) },
             new ScreenPicture
             {
                 Id = "main-input-page", At = "StationWalk", Words = "Page to Margit",
