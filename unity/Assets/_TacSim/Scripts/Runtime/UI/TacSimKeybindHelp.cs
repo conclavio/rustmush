@@ -93,7 +93,7 @@ namespace TacSim.UI
                 "<b>[N]</b> 3D Wayfinder Directory & Room Roster   <b>[T]</b> Contacts\n" +
                 "<b>[O]</b> Social, Mail, Channels, Party/Squad & Log\n" +
                 "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> World Affairs, Scenes & Intel\n" +
-                "<b>[+ / / / @ / Enter]</b> Focus Command Bar   <b>[F12]</b> Report Bug (+Screenshot)   <b>[? / F1]</b> Keys\n" +
+                "<b>[+ / / / @ / Enter]</b> Write in the Log   <b>[F12]</b> Report Bug (+Screenshot)   <b>[? / F1]</b> Keys\n" +
                 "<b>[Shift+F8]</b> Content Studio   <b>[F9]</b> Cinematic HUD   <b>[F10]</b> Minds   <b>[F11]</b> Fullscreen\n" +
                 "<b>[Esc]</b> Close Window, Then Menu   <b>[Tab]</b> Next Field at Login   <b>[Ctrl+M]</b> Mute";
             BuildKeybindCard(
@@ -108,7 +108,7 @@ namespace TacSim.UI
                 "<b>[E]</b> Interact (NPC / Airlock / Helm / Desk)   <b>[F]</b> Talk (Behind a Desk)\n" +
                 "<b>[1–9]</b> Trigger Numbered Action Hotbar\n" +
                 "<b>[Minimap Click]</b> Walk There. A movement key or Esc ends WALK.\n" +
-                "<b>[Enter / Up / Down]</b> Chat & Command History   <b>[PgUp / PgDn]</b> Scroll Chat\n" +
+                "<b>[Enter / Up / Down]</b> Write, Earlier Lines   <b>[PgUp / PgDn]</b> Scroll the Log\n" +
                 "An act that spends or ends something asks for a second press.";
             BuildKeybindCard(
                 grid.transform,

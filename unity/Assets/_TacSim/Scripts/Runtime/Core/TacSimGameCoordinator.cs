@@ -5436,7 +5436,7 @@ namespace TacSim.Core
             if (!string.IsNullOrWhiteSpace(rv.Name))
             {
                 string descMarkup = !string.IsNullOrWhiteSpace(rv.RichDesc) ? rv.RichDesc : MushProtocol.EscapeUnityRichText(rv.Desc);
-                Hud.AppendLogLine(TacSimLogLine.OfRoom(rv.Name, rv.Desc, descMarkup, _ws?.FrameSentMs ?? 0));
+                LogRoom(rv, descMarkup);
             }
         }
 
@@ -5776,7 +5776,7 @@ namespace TacSim.Core
             string body = !string.IsNullOrEmpty(nar.RichMarkup) ? nar.RichMarkup : MushProtocol.EscapeUnityRichText(nar.Text);
             string formatted = MushProtocol.NarrativeLine(nar.Kind, speaker, body);
 
-            Hud.AppendLogLine(TacSimLogLine.Narrative(nar.Kind, nar.Actor?.Name, nar.Text, body, _ws?.FrameSentMs ?? 0));
+            Hud.AppendLogLine(TacSimLogLine.Narrative(nar.Kind, nar.Actor?.Name, nar.Text, body, _ws?.FrameSentMs ?? 0).Numbered(_ws?.FrameSeq ?? 0));
             if (Hud.IsModalOpen)
                 Hud.AppendModalResponseLine(formatted, playerText: true, unasked: true);
 

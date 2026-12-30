@@ -15,51 +15,55 @@ namespace TacSim.UI
         private const string PrefShowCommsTimestamps = "TacSim.ShowCommsTimestamps";
 
         public bool ShowCommsTimestamps { get; private set; }
-        public bool IsCommsSearchOpen => _commsSearchRow != null && _commsSearchRow.activeSelf;
+        public bool IsCommsSearchOpen => _log != null && _log.SearchRow.gameObject.activeSelf;
         public string CommsSearchQuery => _commsSearchQuery ?? string.Empty;
         public int VisibleFilteredLineCount => CommsLog?.Matches ?? 0;
         public int NarrativeBacklogLoadedCount => _seenBacklogSeqs.Count;
-        public ulong? OldestNarrativeBacklogSeq => _oldestNarrativeBacklogSeq;
-        public bool HasMoreNarrativeBacklog => _hasMoreNarrativeBacklog;
+        /// <summary>The number of the oldest speech in the log, whether it was fetched or heard. What is older comes before it.</summary>
+        public ulong? OldestNarrativeBacklogSeq => CommsLog?.OldestSeq;
+        public bool HasMoreNarrativeBacklog { get; private set; } = true;
 
         // Composing typing indicator debounce
         private bool _composingActive;
         private float _composingIdleAt;
 
-        // Tabbed Comms / Combat Log, Search Filter, Timestamps, Narrative Scrollback & Command History
+        private TacSimLogPanel _log;
         private RectTransform _commsPanelRect;
-        private RectTransform _commsViewportRect;
-        private bool _commsExpanded;
-        private Text _commsExpandLabel;
-        private Image _commsTimeBtnImg;
-        private Image _commsFindBtnImg;
-        private Button _commsHistoryBtn;
-        private GameObject _commsSearchRow;
         private InputField _commsSearchInput;
-        private Text _commsSearchCountText;
         private string _commsSearchQuery = string.Empty;
         private readonly HashSet<ulong> _seenBacklogSeqs = new HashSet<ulong>();
-        private ulong? _oldestNarrativeBacklogSeq;
-        private bool _hasMoreNarrativeBacklog = true;
-        private readonly List<Image> _chatTabImages = new List<Image>();
-        /// <summary>The dot on a tab with something unread. The open tab is cyan as a whole, so this may not be.</summary>
-        private readonly List<Image> _chatTabDots = new List<Image>();
+        /// <summary>When the player asked for older lines, while the answer is still to come.</summary>
+        private float? _askedForOlderAt;
+        private const float OlderAnswerSeconds = 5f;
         private readonly bool[] _chatTabUnread = new bool[5];
         private readonly List<string> _commandHistory = new List<string>();
         private int _commandHistoryCursor = -1;
+        /// <summary>What stood in the field before the player went through the history.</summary>
+        private (LogInputMode mode, string to, string words) _draft;
         private int _pendingChatCaretToEndFrames;
         private const int MaxCommandHistory = 40;
         private int _chatFocusArmedFrame = -10;
         private string _chatFocusArmedPrefix;
 
-        /// <summary>What is offered to the player stands here, between the lines and the input.</summary>
-        private RectTransform _offerSlot;
-        private const float OfferFoot = 62f;
-        /// <summary>The foot of the lines while nothing is offered, and the least that stays of them.</summary>
-        private const float LinesFoot = 64f, FewestLines = 84f;
+        /// <summary>What the line is when it does not say so itself. It stays until the player or a prefill changes it.</summary>
+        internal LogInputMode InputMode { get; private set; }
+        /// <summary>Who gets the pages while the mode is <see cref="LogInputMode.Page"/>, or nobody yet.</summary>
+        internal string PagesTo { get; private set; }
+        private string _lastPaged;
+        /// <summary>The words in the field, for when Esc puts back those from before.</summary>
+        private string _chatWords = string.Empty, _searchWords = string.Empty;
 
-        /// <summary>Whether the player has made the log high.</summary>
-        internal bool IsLogOpen => _commsExpanded;
+        /// <summary>The way out that the player pressed under the text of the room.</summary>
+        internal Action<MushExitRef> ExitPressed { get; set; }
+
+        /// <summary>The height of what is offered.</summary>
+        private float _offersHeight;
+        /// <summary>Whether the log is the high one: on foot, and at the controls, where the cards of the ship or the unit need the room.</summary>
+        private bool _openOnFoot = true, _openAtControls;
+        private const float OpenAtControls = 430f;
+
+        /// <summary>Whether the log is the high one now. The walk and the controls each have a choice of their own, for as long as the client runs.</summary>
+        internal bool IsLogOpen => OnFoot ? _openOnFoot : _openAtControls;
 
         /// <summary>Makes the log high, for what has no room in the low one.</summary>
         internal void ShowLog()
@@ -68,167 +72,159 @@ namespace TacSim.UI
         }
 
         /// <summary>How high the offers can be, so that some lines of the log stay over them.</summary>
-        internal float OfferRoom => _commsPanelRect == null ? 0f
-            : Mathf.Max(0f, _commsPanelRect.offsetMax.y - _commsPanelRect.offsetMin.y + _commsViewportRect.offsetMax.y - LinesFoot - FewestLines);
+        internal float OfferRoom => _log?.OfferRoom ?? 0f;
 
         /// <summary>Gives the offers this height, and the lines the rest. The offers call it, also with 0.</summary>
         internal void SetOfferHeight(float h)
         {
-            if (_offerSlot != null) _offerSlot.offsetMax = new Vector2(_offerSlot.offsetMax.x, OfferFoot + h);
-            if (_commsViewportRect == null) return;
-            Vector2 offMin = _commsViewportRect.offsetMin;
-            float rose = LinesFoot + h - offMin.y;
-            offMin.y = LinesFoot + h;
-            _commsViewportRect.offsetMin = offMin;
-            CommsLog?.BottomRose(rose);
+            _offersHeight = h;
+            LayOutChat();
         }
 
         private void BuildLog()
         {
-            _chatTabImages.Clear();
-            _chatTabDots.Clear();
+            ShowCommsTimestamps = !Application.isPlaying || PlayerPrefs.GetInt(PrefShowCommsTimestamps, 1) != 0;
 
-            // 4. Bottom-Left Tabbed Comms & Combat Log Drawer (WoW/EQ tabs + history recall + search filter + timestamps + quick-prefix pills + expand toggle + Up/Down history)
-            if (Application.isPlaying)
-                ShowCommsTimestamps = PlayerPrefs.GetInt(PrefShowCommsTimestamps, 0) != 0;
+            _log = new TacSimLogPanel(_hudRoot.transform, _uiFont);
+            _commsPanelRect = _log.Root;
+            _chatInput = _log.Input;
+            _commsSearchInput = _log.Search;
+            CommsLog = new TacSimCommsLog(_log.Scroll, _uiFont, _log.NewBelow) { WithTimes = ShowCommsTimestamps };
 
-            var commsPanel = CreatePanel(_hudRoot.transform, "CommsDrawer", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(14f, 16f), new Vector2(436f, 282f), new Color(0.03f, 0.05f, 0.08f, 0.96f));
-            _commsPanelRect = commsPanel.GetComponent<RectTransform>();
-            _commsExpanded = false;
-
-            var chatTabStrip = CreatePanel(commsPanel.transform, "CommsTabStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -26f), new Vector2(-118f, -4f), Color.clear);
-            var ctHlg = chatTabStrip.AddComponent<HorizontalLayoutGroup>();
-            ctHlg.spacing = 3f;
-            ctHlg.childControlWidth = true;
-            ctHlg.childControlHeight = true;
-            ctHlg.childForceExpandWidth = true;
-            string[] chatTabLabels = { "ALL", "LOCAL", "COMMS", "COMBAT", "SYS" };
-            for (int i = 0; i < chatTabLabels.Length; i++)
+            _log.OnTab += SelectChatLogTab;
+            _log.OnFind += ToggleCommsSearch;
+            _log.OnSize += ToggleCommsExpanded;
+            _log.OnTimes += () => SetShowCommsTimestamps(!ShowCommsTimestamps);
+            _log.OnClear += () =>
             {
-                var capturedTab = (ChatLogTab)i;
-                var tb = CreateButton(chatTabStrip.transform, chatTabLabels[i], new Color(0.10f, 0.18f, 0.26f), () => SelectChatLogTab(capturedTab));
-                var tTxt = tb.GetComponentInChildren<Text>();
-                if (tTxt != null) tTxt.fontSize = 9;
-                _chatTabImages.Add(tb.GetComponent<Image>());
-                var dot = TacSimBarParts.Box(tb.transform, "UnreadDot").gameObject.AddComponent<Image>();
-                dot.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Dot);
-                dot.color = TacSimPalette.Cyan;
-                dot.raycastTarget = false;
-                SetRect(dot.rectTransform, Vector2.one, Vector2.one, new Vector2(-9f, -9f), new Vector2(-3f, -3f));
-                _chatTabDots.Add(dot);
-            }
+                _searchWords = string.Empty;
+                _commsSearchInput.text = string.Empty;
+                _commsSearchInput.ActivateInputField();
+            };
+            _log.OnMode += PressInputMode;
+            _log.OnPalette += () => CommandPalette?.SetOpen(true);
+            _log.OnEnter += SubmitChatInput;
+            CommsLog.OnNewBelow += LayOutChat;
+            CommsLog.Rows.OnOlderPressed += RequestEarlierNarrativeBacklog;
+            CommsLog.Rows.OnExitPressed += exit => ExitPressed?.Invoke(exit);
 
-            _commsHistoryBtn = CreateButton(commsPanel.transform, "<<", new Color(0.12f, 0.24f, 0.34f), RequestEarlierNarrativeBacklog);
-            SetRect(_commsHistoryBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-114f, -26f), new Vector2(-88f, -4f));
-            var histLbl = _commsHistoryBtn.GetComponentInChildren<Text>();
-            if (histLbl != null) histLbl.fontSize = 10;
-
-            var findBtn = CreateButton(commsPanel.transform, "?", new Color(0.12f, 0.24f, 0.34f), ToggleCommsSearch);
-            SetRect(findBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-86f, -26f), new Vector2(-62f, -4f));
-            _commsFindBtnImg = findBtn.GetComponent<Image>();
-            var findLbl = findBtn.GetComponentInChildren<Text>();
-            if (findLbl != null) findLbl.fontSize = 10;
-
-            var timeBtn = CreateButton(commsPanel.transform, "T", new Color(0.12f, 0.24f, 0.34f), () => SetShowCommsTimestamps(!ShowCommsTimestamps));
-            SetRect(timeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-60f, -26f), new Vector2(-36f, -4f));
-            _commsTimeBtnImg = timeBtn.GetComponent<Image>();
-            var timeLbl = timeBtn.GetComponentInChildren<Text>();
-            if (timeLbl != null) timeLbl.fontSize = 10;
-
-            var expBtn = CreateButton(commsPanel.transform, "^", new Color(0.14f, 0.24f, 0.34f), ToggleCommsExpanded);
-            SetRect(expBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-34f, -26f), new Vector2(-8f, -4f));
-            _commsExpandLabel = expBtn.GetComponentInChildren<Text>();
-            if (_commsExpandLabel != null) _commsExpandLabel.fontSize = 11;
-
-            _commsSearchRow = CreatePanel(commsPanel.transform, "CommsSearchRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -52f), new Vector2(-8f, -28f), new Color(0.05f, 0.10f, 0.16f, 0.96f));
-            _commsSearchInput = CreateInputField(_commsSearchRow.transform, "Filter log (plain text)...", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(2f, 1f), new Vector2(-78f, -1f));
-            _commsSearchInput.onValueChanged.AddListener(SetCommsSearchQuery);
-            _commsSearchCountText = CreateText(_commsSearchRow.transform, "", 10, FontStyle.Bold, TextAnchor.MiddleRight, new Color(0.62f, 0.86f, 0.98f));
-            SetRect(_commsSearchCountText.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-76f, 0f), new Vector2(-24f, 0f));
-            var clearSearchBtn = CreateButton(_commsSearchRow.transform, "X", new Color(0.32f, 0.14f, 0.16f), () => { SetCommsSearchQuery(string.Empty); ToggleCommsSearch(); });
-            SetRect(clearSearchBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-22f, 1f), new Vector2(-2f, -1f));
-            _commsSearchRow.SetActive(false);
-
-            RefreshChatTabHighlights();
-            RefreshCommsToolbarVisuals();
-
-            var commsViewport = CreatePanel(commsPanel.transform, "CommsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 64f), new Vector2(-12f, -32f), Color.clear);
-            _commsViewportRect = commsViewport.GetComponent<RectTransform>();
-            var commsColumn = TacSimReadingPane.AddColumn(commsViewport, 0f, rowsHaveOwnHeight: false);
-            commsColumn.offsetMin = Vector2.zero;
-            commsColumn.offsetMax = new Vector2(-10f, 0f);
-            var commsScroll = commsViewport.GetComponent<ScrollRect>();
-            var commsTrack = CreatePanel(commsViewport.transform, "CommsScrollbar", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-7f, 0f), Vector2.zero, new Color(0.08f, 0.14f, 0.20f, 0.92f));
-            TacSimScroll.AddBar(commsScroll, commsTrack, CreatePanel(commsTrack.transform, "Handle", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.28f, 0.72f, 0.92f, 0.95f)));
-            commsScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
-            var newBelowBtn = CreateButton(commsViewport.transform, "new lines below", new Color(0.14f, 0.38f, 0.48f), null);
-            SetRect(newBelowBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-124f, 0f), new Vector2(-10f, 18f));
-            newBelowBtn.GetComponentInChildren<Text>().fontSize = 10;
-            CommsLog = new TacSimCommsLog(commsScroll, commsColumn, _uiFont, newBelowBtn);
-
-            _offerSlot = TacSimBarParts.Box(commsPanel.transform, "OfferSlot");
-            SetRect(_offerSlot, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, OfferFoot), new Vector2(-10f, OfferFoot));
-            BuildOffers(_offerSlot);
-
-            // Quick-Comms Prefix Bar (`SAY` | `POSE` | `PAGE` | `CTRL+K`)
-            var prefixBar = CreatePanel(commsPanel.transform, "QuickCommsPrefixBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 41f), new Vector2(-10f, 60f), Color.clear);
-            var pfHlg = prefixBar.AddComponent<HorizontalLayoutGroup>();
-            pfHlg.spacing = 4f;
-            pfHlg.childControlWidth = true;
-            pfHlg.childControlHeight = true;
-            pfHlg.childForceExpandWidth = true;
-            AddCommsPrefixChip(prefixBar.transform, "SAY", () => PrefillChatInput("say "));
-            AddCommsPrefixChip(prefixBar.transform, "POSE", () => PrefillChatInput(":"));
-            AddCommsPrefixChip(prefixBar.transform, "PAGE", () => PrefillChatInput("page "));
-            AddCommsPrefixChip(prefixBar.transform, "CTRL+K", () => CommandPalette?.SetOpen(true));
-
-            _chatInput = CreateInputField(commsPanel.transform, "Enter command (+coop, look, say hi)...", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-78f, 38f));
-            TacSimFonts.WearCode(_chatInput);
+            _commsSearchInput.onValueChanged.AddListener(typed =>
+            {
+                if (!_commsSearchInput.wasCanceled || _commsSearchInput.isFocused) _searchWords = typed;
+                SetCommsSearchQuery(typed);
+            });
+            _commsSearchInput.onEndEdit.AddListener(_ =>
+            {
+                if (_commsSearchInput.wasCanceled) _commsSearchInput.text = _searchWords;
+            });
             _chatInput.onSubmit.AddListener(_ => SubmitChatInput());
             _chatInput.onValueChanged.AddListener(HandleChatInputValueChanged);
+            _chatInput.onEndEdit.AddListener(_ => LeaveChatInput());
 
-            var sendBtn = CreateButton(commsPanel.transform, "SEND", new Color(0.14f, 0.44f, 0.52f), SubmitChatInput);
-            SetRect(sendBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-72f, 8f), new Vector2(-10f, 38f));
+            BuildOffers(_log.OfferSlot);
+            RefreshChatTabHighlights();
+            RefreshCommsToolbarVisuals();
+            ShowInputMode();
+            LayOutChat();
         }
 
         partial void ResetLog()
         {
             _seenBacklogSeqs.Clear();
-            _oldestNarrativeBacklogSeq = null;
-            _hasMoreNarrativeBacklog = true;
+            HasMoreNarrativeBacklog = true;
+            _askedForOlderAt = null;
             _commsSearchQuery = string.Empty;
-            if (_commsSearchInput != null) _commsSearchInput.SetTextWithoutNotify(string.Empty);
-            if (_commsSearchRow != null) _commsSearchRow.SetActive(false);
-            UpdateCommsViewportInsets();
-            _commandHistoryCursor = _commandHistory.Count;
+            _searchWords = string.Empty;
             for (int i = 0; i < _chatTabUnread.Length; i++) _chatTabUnread[i] = false;
             ActiveChatTab = ChatLogTab.All;
-            RefreshChatTabHighlights();
+            // Another character says other things to other people.
+            _commandHistory.Clear();
+            _commandHistoryCursor = 0;
+            _draft = default;
+            _lastPaged = null;
+            _chatFocusArmedPrefix = null;
             CommsLog?.Clear();
-            if (_chatInput != null) _chatInput.text = string.Empty;
+            if (_log == null) return;
+            _commsSearchInput.SetTextWithoutNotify(string.Empty);
+            _log.SearchRow.gameObject.SetActive(false);
+            WriteInput(LogInputMode.Command, null, string.Empty);
+            RefreshChatTabHighlights();
+            RefreshCommsToolbarVisuals();
+            LayOutChat();
         }
 
+        // ---- The line that the player writes ------------------------------------------------------------------
+
+        /// <summary>The line as it would go out now, with what the mode puts before the words.</summary>
+        internal string LineInTheField => _chatInput == null ? string.Empty
+            : TacSimInputMode.Lit(InputMode, _chatInput.text) == LogInputMode.Command ? _chatInput.text
+            : TacSimInputMode.Before(InputMode, PagesTo) + _chatInput.text;
+
+        private IEnumerable<string> ChannelWords => SocialModal?.ChannelWords;
+
+        /// <summary>
+        /// Puts a line in the field, and sends nothing. The mode goes with it: `page Bob=` is a page to Bob, and an order to a unit
+        /// is a command, whatever the player said before. Words that have to go for it are in the history.
+        /// </summary>
         public void PrefillChatInput(string prefixText)
         {
             if (_chatInput == null) return;
+            // The clean view hides the field, but not every window that writes in it.
+            if (_isCinematicHudActive) DisplayOptions?.ToggleCinematicHudMode();
             string value = prefixText ?? string.Empty;
-            if (value.Length == 1 && (value[0] == '+' || value[0] == '/' || value[0] == '@'))
-            {
-                _chatFocusArmedFrame = Time.frameCount;
-                _chatFocusArmedPrefix = value;
-            }
-            else
-            {
-                _chatFocusArmedPrefix = null;
-            }
-            _chatInput.SetTextWithoutNotify(value);
+            string typed = _chatInput.text.Trim();
+            if (typed.Length > 1 && value.IndexOf(typed, StringComparison.Ordinal) < 0) RecordCommandHistory(TacSimInputMode.LineOf(InputMode, PagesTo, typed, ChannelWords));
+            bool begins = value.Length == 1 && (value[0] == '+' || value[0] == '/' || value[0] == '@');
+            _chatFocusArmedPrefix = begins ? value : null;
+            if (begins) _chatFocusArmedFrame = Time.frameCount;
+            var (mode, to, words) = TacSimInputMode.Of(value, InputMode, PagesTo, ChannelWords);
+            WriteInput(mode, to, words);
+            FocusChatInput();
+        }
+
+        /// <summary>Puts the cursor behind the words that stand in the field.</summary>
+        private void FocusChatInput()
+        {
             _chatInput.Select();
             _chatInput.ActivateInputField();
             MoveChatCaretToEnd();
             // Unity's InputField defers ActivateInputFieldInternal() -> SelectAll() to LateUpdate on the next frame;
-            // re-apply MoveChatCaretToEnd() in LateUpdate for 2 frames so typing appends instead of overwriting "say ".
+            // re-apply MoveChatCaretToEnd() in LateUpdate for 2 frames so typing appends instead of overwriting the words.
             _pendingChatCaretToEndFrames = 2;
-            HandleInputComposingEdited(value, isNpcSayBox: false);
+            HandleInputComposingEdited(_chatInput.text, isNpcSayBox: false);
+        }
+
+        private void WriteInput(LogInputMode mode, string to, string words)
+        {
+            InputMode = mode;
+            PagesTo = to;
+            _chatWords = words ?? string.Empty;
+            _chatInput.SetTextWithoutNotify(_chatWords);
+            ShowInputMode();
+        }
+
+        private void ShowInputMode() => _log.ShowMode(TacSimInputMode.Lit(InputMode, _chatInput.text), PagesTo);
+
+        /// <summary>The words stay. A page goes to the last one who got one; a second press on Page asks for another name.</summary>
+        private void PressInputMode(LogInputMode mode)
+        {
+            string to = mode != LogInputMode.Page ? PagesTo : InputMode == LogInputMode.Page && !string.IsNullOrEmpty(PagesTo) ? null : PagesTo ?? _lastPaged;
+            WriteInput(mode, to, _chatInput.text);
+            FocusChatInput();
+        }
+
+        /// <summary>
+        /// The player leaves the field. After Esc the engine puts the words back that stood there when they came, so what they wrote
+        /// since is written again.
+        /// </summary>
+        private void LeaveChatInput()
+        {
+            if (_chatInput.wasCanceled && _chatInput.text != _chatWords)
+            {
+                _chatInput.SetTextWithoutNotify(_chatWords);
+                ShowInputMode();
+            }
+            SetComposingState(false);
         }
 
         private static string PrimaryObjectName(string raw)
@@ -279,21 +275,10 @@ namespace TacSim.UI
 
         public void PrefillAddressToNpc(string npcName)
         {
-            string current = _chatInput != null ? _chatInput.text : string.Empty;
-            string next = ApplyNpcAddressPrefill(current, npcName);
+            // A pose and a page are no words that one says to this person.
+            bool keeps = InputMode == LogInputMode.Command || InputMode == LogInputMode.Say;
+            string next = ApplyNpcAddressPrefill(keeps ? LineInTheField : string.Empty, npcName);
             PrefillChatInput(next);
-        }
-
-        /// <summary>Puts a command in the input line and sends nothing (Q-53-6). What was typed there goes to the history.</summary>
-        private void FillChatInput(string command)
-        {
-            if (_chatInput == null) return;
-            string typed = _chatInput.text.Trim();
-            if (!string.Equals(typed, command, StringComparison.Ordinal))
-                RecordCommandHistory(typed);
-            // The cinematic view hides the input line, but not the offers in an open talk window.
-            if (_isCinematicHudActive) DisplayOptions?.ToggleCinematicHudMode();
-            PrefillChatInput(command);
         }
 
         /// <summary>The chat is on the screen, and no field but its own has the keys.</summary>
@@ -319,6 +304,8 @@ namespace TacSim.UI
 
         private void HandleChatInputValueChanged(string val)
         {
+            // While the engine puts the old words back, those of the player are not these.
+            if (!_chatInput.wasCanceled || _chatInput.isFocused) _chatWords = val;
             if (!string.IsNullOrEmpty(_chatFocusArmedPrefix) && _chatFocusArmedPrefix.Length == 1)
             {
                 if (Time.frameCount <= _chatFocusArmedFrame + 1 &&
@@ -326,7 +313,7 @@ namespace TacSim.UI
                 {
                     string single = _chatFocusArmedPrefix;
                     _chatFocusArmedPrefix = null;
-                    _chatInput.SetTextWithoutNotify(single);
+                    WriteInput(InputMode, PagesTo, single);
                     MoveChatCaretToEnd();
                     HandleInputComposingEdited(single, isNpcSayBox: false);
                     return;
@@ -334,6 +321,7 @@ namespace TacSim.UI
                 if (Time.frameCount > _chatFocusArmedFrame + 1 || !string.Equals(val, _chatFocusArmedPrefix, StringComparison.Ordinal))
                     _chatFocusArmedPrefix = null;
             }
+            ShowInputMode();
             HandleInputComposingEdited(val, isNpcSayBox: false);
         }
 
@@ -348,7 +336,8 @@ namespace TacSim.UI
                 return false;
             if (_loginPanel != null && _loginPanel.activeSelf)
                 return false;
-            if (_hudRoot != null && !_hudRoot.activeSelf)
+            // Neither during the sign-in nor in the clean view.
+            if (_hudRoot != null && !_hudRoot.activeSelf || !_commsPanelRect.gameObject.activeSelf)
                 return false;
             if (CommandPalette != null && CommandPalette.IsOpen)
                 return false;
@@ -379,7 +368,7 @@ namespace TacSim.UI
 
             if (enterKeyDown && !_windowFieldHadKeys)
             {
-                PrefillChatInput(_chatInput.text);
+                FocusChatInput();
                 return true;
             }
 
@@ -391,9 +380,7 @@ namespace TacSim.UI
             if (isNpcSayBox && (!string.IsNullOrEmpty(_modalCommandPrefix) || _activeServerRequest != null))
                 return;
 
-            string trimmed = rawValue != null ? rawValue.TrimStart() : string.Empty;
-            bool shouldCompose = !string.IsNullOrEmpty(trimmed) &&
-                (isNpcSayBox || (trimmed[0] != '+' && trimmed[0] != '@' && trimmed[0] != '/'));
+            bool shouldCompose = isNpcSayBox ? !string.IsNullOrWhiteSpace(rawValue) : TacSimInputMode.Composes(InputMode, rawValue, ChannelWords);
 
             if (shouldCompose)
             {
@@ -415,13 +402,15 @@ namespace TacSim.UI
 
         private void SubmitChatInput()
         {
-            if (_chatInput == null || string.IsNullOrWhiteSpace(_chatInput.text)) return;
-            string line = _chatInput.text.Trim();
+            // While nothing can be sent, the words stay, and the panel says why.
+            if (_chatInput == null || string.IsNullOrWhiteSpace(_chatInput.text) || WhyNothingGoes != null) return;
+            string line = TacSimInputMode.LineOf(InputMode, PagesTo, _chatInput.text, ChannelWords);
             RecordCommandHistory(line);
-            _chatInput.text = string.Empty;
+            _lastPaged = TacSimInputMode.PagedIn(line) ?? _lastPaged;
+            WriteInput(InputMode, InputMode == LogInputMode.Page ? PagesTo ?? TacSimInputMode.PagedIn(line) : PagesTo, string.Empty);
             SetComposingState(false);
             // A command and its answer stand in the tab System, and elsewhere the player would see neither.
-            if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != ChatLogTab.System && !TacSimTypedLine.IsSpeech(line, SocialModal?.ChannelWords))
+            if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != ChatLogTab.System && !TacSimTypedLine.IsSpeech(line, ChannelWords))
                 ShowWholeLog();
             // What the player typed is no press of a button.
             TacSimSecondPress.LetGo(line);
@@ -437,13 +426,12 @@ namespace TacSim.UI
         {
             var result = new List<string>();
             if (maxCount <= 0) return result;
-            foreach (var (_, line) in CommsLog.Lines.Skip(Math.Max(0, CommsLog.Lines.Count - maxCount)))
+            foreach (var (line, shown) in CommsLog.Lines.Skip(Math.Max(0, CommsLog.Lines.Count - maxCount)))
             {
-                string raw = line ?? string.Empty;
                 // Strip Unity rich-text tags so server-queued log excerpts stay clean plain text
-                string plain = System.Text.RegularExpressions.Regex.Replace(raw, "<[^>]+>", string.Empty).Trim();
+                string plain = System.Text.RegularExpressions.Regex.Replace(shown ?? string.Empty, "<[^>]+>", string.Empty).Trim();
                 if (!string.IsNullOrEmpty(plain))
-                    result.Add(plain);
+                    result.Add($"{line.Clock} {plain}".Trim());
             }
             return result;
         }
@@ -458,14 +446,21 @@ namespace TacSim.UI
             _commandHistoryCursor = _commandHistory.Count;
         }
 
+        /// <summary>An earlier line comes back in the mode that it belongs to. Behind the last one is what the player had begun.</summary>
         public string RecallCommandHistory(int delta)
         {
             if (_commandHistory.Count == 0) return string.Empty;
+            int before = _commandHistoryCursor;
             _commandHistoryCursor = Mathf.Clamp(_commandHistoryCursor + delta, 0, _commandHistory.Count);
-            string recalled = _commandHistoryCursor < _commandHistory.Count ? _commandHistory[_commandHistoryCursor] : string.Empty;
-            if (_chatInput != null)
-                _chatInput.text = recalled;
-            return recalled;
+            bool isDraft = _commandHistoryCursor == _commandHistory.Count;
+            string recalled = isDraft ? string.Empty : _commandHistory[_commandHistoryCursor];
+            if (_chatInput == null || _commandHistoryCursor == before) return recalled;
+            if (before == _commandHistory.Count) _draft = (InputMode, PagesTo, _chatInput.text);
+            var (mode, to, words) = isDraft ? _draft : TacSimInputMode.Of(recalled, _draft.mode, _draft.to, ChannelWords);
+            WriteInput(mode, to, words);
+            _pendingChatCaretToEndFrames = 2;
+            HandleInputComposingEdited(words, isNpcSayBox: false);
+            return isDraft ? words ?? string.Empty : recalled;
         }
 
         public void SelectChatLogTab(ChatLogTab tab)
@@ -491,35 +486,48 @@ namespace TacSim.UI
 
         public void ToggleCommsExpanded()
         {
-            _commsExpanded = !_commsExpanded;
+            if (OnFoot) _openOnFoot = !_openOnFoot;
+            else _openAtControls = !_openAtControls;
             LayOutChat();
-            if (_commsExpandLabel != null)
-                _commsExpandLabel.text = _commsExpanded ? "v" : "^";
         }
 
-        private void LayOutChat()
+        /// <summary>Puts the log in its place and follows what no event tells: where the player is, the connection, and the size of the screen.</summary>
+        internal void LayOutChat()
         {
-            if (_commsPanelRect != null)
-                _commsPanelRect.offsetMax = new Vector2(436f, _commsExpanded ? 430f : Room.ChatTop(_hudRoot.GetComponent<RectTransform>().rect.height));
+            if (_log == null) return;
+            float height = _hudRoot.GetComponent<RectTransform>().rect.height;
+            // Nothing has laid out the canvas yet, or there is no engine to do it.
+            if (height < 1f) height = TacSimScreenFit.BoardHeight;
+            const float foot = TacSimFrameLayout.BottomMargin;
+            // On foot the open log begins under the map, also where there is none, so that it does not jump from room to room.
+            float low = foot + TacSimFrameLayout.LogCollapsed;
+            float top = OnFoot ? _openOnFoot ? Mathf.Max(low, height - TacSimFrameLayout.LogTop) : low
+                : _openAtControls ? foot + OpenAtControls : Room?.ChatTop(height) ?? low;
+            _log.ShowSize(IsLogOpen);
+            _log.ShowTrouble(WhyTheLineStays());
+            CommsLog.Rows.CanAsk = WhyNothingGoes == null;
+            CommsLog.InRoom = OnFoot;
+            FollowOlder();
+            CommsLog.BottomRose(_log.LayOut(top, _offersHeight, CommsLog.SaysNewBelow));
+            CommsLog.Follow();
         }
 
-        private void AddCommsPrefixChip(Transform parent, string label, Action onClick)
+        /// <summary>Why nothing can be sent, with what the connection does about it, or null.</summary>
+        private string WhyTheLineStays()
         {
-            var btn = CreateButton(parent, label, new Color(0.09f, 0.17f, 0.25f, 0.94f), onClick);
-            var txt = btn.GetComponentInChildren<Text>();
-            if (txt != null) txt.fontSize = 10;
-        }
-
-        private void RefreshChatTabHighlights()
-        {
-            for (int i = 0; i < _chatTabImages.Count; i++)
+            if (WhyNothingGoes == null) return null;
+            const string until = "Nothing can be sent until then.";
+            double wait = _boundWs.SecondsToNextTry;
+            return _boundWs.State switch
             {
-                if (_chatTabImages[i] == null) continue;
-                bool active = i == (int)ActiveChatTab;
-                _chatTabImages[i].color = active ? new Color(0.20f, 0.56f, 0.74f, 1f) : new Color(0.09f, 0.16f, 0.24f, 0.92f);
-                _chatTabDots[i].enabled = !active && i < _chatTabUnread.Length && _chatTabUnread[i];
-            }
+                MushWsConnectionState.Reconnecting when wait > 0.0 => $"Reconnecting. Next try in {Math.Ceiling(wait):0} s. {until}",
+                MushWsConnectionState.Reconnecting => $"Reconnecting. Trying now. {until}",
+                MushWsConnectionState.Connecting => "Connecting. Nothing can be sent yet.",
+                _ => "Not connected. Nothing can be sent.",
+            };
         }
+
+        private void RefreshChatTabHighlights() => _log?.ShowTabs(ActiveChatTab, HasUnread);
 
         public static string StripUnityRichTextTags(string richLine)
         {
@@ -546,29 +554,27 @@ namespace TacSim.UI
 
         public void ToggleCommsSearch()
         {
-            if (_commsSearchRow == null) return;
-            bool next = !_commsSearchRow.activeSelf;
-            _commsSearchRow.SetActive(next);
-            UpdateCommsViewportInsets();
-            RefreshCommsToolbarVisuals();
-            if (next && _commsSearchInput != null)
+            if (_log == null) return;
+            bool next = !IsCommsSearchOpen;
+            _log.SearchRow.gameObject.SetActive(next);
+            if (next)
             {
                 _commsSearchInput.Select();
                 _commsSearchInput.ActivateInputField();
             }
-            else if (!next)
+            else
             {
-                if (_commsSearchInput != null)
-                {
-                    _commsSearchInput.SetTextWithoutNotify(string.Empty);
-                    _commsSearchInput.DeactivateInputField();
-                }
-                if (!string.IsNullOrEmpty(_commsSearchQuery))
+                _searchWords = string.Empty;
+                _commsSearchInput.SetTextWithoutNotify(string.Empty);
+                _commsSearchInput.DeactivateInputField();
+                if (_commsSearchQuery.Length > 0)
                 {
                     _commsSearchQuery = string.Empty;
                     RebuildVisibleCommsLog();
                 }
             }
+            RefreshCommsToolbarVisuals();
+            LayOutChat();
         }
 
         public void SetCommsSearchQuery(string query)
@@ -585,14 +591,27 @@ namespace TacSim.UI
                 PlayerPrefs.SetInt(PrefShowCommsTimestamps, show ? 1 : 0);
                 PlayerPrefs.Save();
             }
+            if (CommsLog == null) return;
+            CommsLog.WithTimes = show;
             RefreshCommsToolbarVisuals();
         }
 
         public void RequestEarlierNarrativeBacklog()
         {
-            if (!_hasMoreNarrativeBacklog && _oldestNarrativeBacklogSeq.HasValue)
-                return;
-            OnNarrativeBacklogRequested?.Invoke(_oldestNarrativeBacklogSeq);
+            if (!HasMoreNarrativeBacklog || _askedForOlderAt is float at && Time.unscaledTime - at < OlderAnswerSeconds) return;
+            _askedForOlderAt = Time.unscaledTime;
+            FollowOlder();
+            // Without a number the server would send its newest lines, which stand in the log already.
+            OnNarrativeBacklogRequested?.Invoke(OldestNarrativeBacklogSeq);
+        }
+
+        /// <summary>What the button over the lines says. Only speech can be fetched, so it stands in the tabs that have some.</summary>
+        private void FollowOlder()
+        {
+            var state = !HasMoreNarrativeBacklog || ActiveChatTab == ChatLogTab.Combat || ActiveChatTab == ChatLogTab.System ? TacSimOlderLines.None
+                : _askedForOlderAt is not float at ? TacSimOlderLines.More
+                : Time.unscaledTime - at < OlderAnswerSeconds ? TacSimOlderLines.Loading : TacSimOlderLines.NoAnswer;
+            if (CommsLog.Rows.Older != state) CommsLog.Rows.ShowOlder(state);
         }
 
         public void ApplyNarrativeBacklog(JsonNode data)
@@ -601,7 +620,8 @@ namespace TacSim.UI
             var backlog = data["backlog"];
             if (backlog == null || !backlog.IsObject) return;
 
-            _hasMoreNarrativeBacklog = backlog.Bool("more", false);
+            HasMoreNarrativeBacklog = backlog.Bool("more", false);
+            _askedForOlderAt = null;
             var linesArr = backlog["lines"].AsArray();
             var prepended = new List<TacSimLogLine>();
 
@@ -615,10 +635,8 @@ namespace TacSim.UI
                     ulong seq = item.ULong("seq", 0);
                     if (seq > 0)
                     {
-                        if (!_oldestNarrativeBacklogSeq.HasValue || seq < _oldestNarrativeBacklogSeq.Value)
-                            _oldestNarrativeBacklogSeq = seq;
-                        if (!_seenBacklogSeqs.Add(seq))
-                            continue;
+                        if (CommsLog.HasSeq(seq) || prepended.Exists(one => one.Seq == seq)) continue;
+                        _seenBacklogSeqs.Add(seq);
                     }
 
                     string kind = item.Str("kind", "emit");
@@ -629,40 +647,33 @@ namespace TacSim.UI
                         rich = MushProtocol.EscapeUnityRichText(MushProtocol.FlattenRichText(item["text"]));
                     if (string.IsNullOrEmpty(rich)) continue;
 
-                    prepended.Add(TacSimLogLine.Narrative(kind, speaker, MushProtocol.FlattenRichText(item["text"]), rich, item.Long("ts", -1)).Older());
+                    prepended.Add(TacSimLogLine.Narrative(kind, speaker, MushProtocol.FlattenRichText(item["text"]), rich, item.Long("ts", -1)).Older().Numbered(seq));
                 }
             }
 
-            if (prepended.Count > 0) CommsLog.Prepend(prepended, ShowCommsTimestamps);
-            RefreshCommsToolbarVisuals();
+            if (prepended.Count > 0) CommsLog.Prepend(prepended);
+            FollowOlder();
             RefreshCommsSearchCount();
-        }
-
-        private void UpdateCommsViewportInsets()
-        {
-            if (_commsViewportRect == null) return;
-            float topInset = IsCommsSearchOpen ? -56f : -32f;
-            _commsViewportRect.offsetMax = new Vector2(-12f, topInset);
         }
 
         private void RefreshCommsToolbarVisuals()
         {
-            if (_commsFindBtnImg != null)
-                _commsFindBtnImg.color = IsCommsSearchOpen ? new Color(0.20f, 0.56f, 0.74f, 1f) : new Color(0.12f, 0.24f, 0.34f, 0.94f);
-            if (_commsTimeBtnImg != null)
-                _commsTimeBtnImg.color = ShowCommsTimestamps ? new Color(0.20f, 0.56f, 0.74f, 1f) : new Color(0.12f, 0.24f, 0.34f, 0.94f);
-            if (_commsHistoryBtn != null)
-                _commsHistoryBtn.interactable = _hasMoreNarrativeBacklog || !_oldestNarrativeBacklogSeq.HasValue;
+            if (_log == null) return;
+            int all = CommsSearchQuery.Length > 0 ? CommsLog.LinesInTab : 0;
+            _log.ShowSearch(IsCommsSearchOpen, CommsSearchQuery.Length > 0 ? $"{CommsLog.Matches} of {all} line{(all == 1 ? string.Empty : "s")}" : string.Empty, ShowCommsTimestamps);
         }
 
         private void RebuildVisibleCommsLog()
         {
             CommsLog.Show(ActiveChatTab, CommsSearchQuery);
+            FollowOlder();
             RefreshCommsSearchCount();
         }
 
-        private void RefreshCommsSearchCount() =>
-            _commsSearchCountText.text = CommsSearchQuery.Length > 0 ? $"{CommsLog.Matches}/{CommsLog.LinesInTab}" : string.Empty;
+        private void RefreshCommsSearchCount()
+        {
+            if (IsCommsSearchOpen || CommsSearchQuery.Length > 0) RefreshCommsToolbarVisuals();
+        }
 
         public string ChatLogSnapshot => string.Join("\n", CommsLog.Lines.Select(one => one.shown));
 
@@ -672,7 +683,8 @@ namespace TacSim.UI
         public void AppendLogLine(in TacSimLogLine line)
         {
             if (string.IsNullOrWhiteSpace(line.Markup)) return;
-            CommsLog.Append(line, ShowCommsTimestamps);
+            // What the log had to drop can be fetched again.
+            if (CommsLog.Append(line) && !HasMoreNarrativeBacklog) HasMoreNarrativeBacklog = true;
 
             // What the player sent is no news to them.
             if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != line.Tab && line.Source != LogSource.Command)

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
+using TacSim.Core;
 using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
@@ -90,6 +91,9 @@ namespace TacSim.Tests
         [Test]
         public void TheMapGoesToTheColumnWhenAWindowCoversItsCorner_AndComesBack() => With("trade-exchange", (stage, room) =>
         {
+            // On foot the open log begins where this map would end. At the helm both have their place.
+            stage.Hud.Stage = TacSimActiveStage.ShipHelmSeated;
+            stage.Hud.LayOutChat();
             var map = room.Named("TacticalMinimap");
             room.Arrange(Smallest, false);
             Assert.IsTrue(stage.Hud.Minimap.IsBesideWindow);
@@ -117,7 +121,7 @@ namespace TacSim.Tests
         [Test]
         public void TheMapStepsBackWhenTheColumnHasNoRoom() => With("trade-exchange", (stage, room) =>
         {
-            room.Named("CommsDrawer").offsetMax = new Vector2(436f, 700f);
+            room.Named("CommsDrawer").offsetMax = new Vector2(TacSimFrameLayout.ColumnRight, 700f);
             room.Arrange(Smallest, false);
             Assert.IsFalse(stage.Hud.Minimap.IsBesideWindow);
             Assert.IsFalse(Seen(room.Named("TacticalMinimap")));

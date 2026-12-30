@@ -20,7 +20,7 @@ namespace TacSim.UI
         public static bool IsCommand(string typed)
         {
             typed = (typed ?? string.Empty).TrimStart();
-            return typed.Length > 0 && "+@/".IndexOf(typed[0]) >= 0;
+            return typed.Length > 0 && "/@+".IndexOf(typed[0]) >= 0;
         }
 
         /// <summary>The mode that the line in the field really has.</summary>

@@ -5949,10 +5949,10 @@ namespace TacSim.Tests
                 var allTr = rootGo.GetComponentsInChildren<UnityEngine.Transform>(true);
                 for (int i = 0; i < allTr.Length; i++)
                 {
-                    if (allTr[i].name == "QuickCommsPrefixBar") { prefixBar = allTr[i]; break; }
+                    if (allTr[i].name == "LogModes") { prefixBar = allTr[i]; break; }
                 }
-                Assert.IsNotNull(prefixBar, "CommsDrawer must build QuickCommsPrefixBar");
-                Assert.AreEqual(4, prefixBar.childCount, "Expected SAY / POSE / PAGE / CTRL+K prefix pills");
+                Assert.IsNotNull(prefixBar, "CommsDrawer must build LogModes");
+                Assert.AreEqual(5, prefixBar.childCount, "Expected Command / Say / Pose / Page and the palette");
             }
             finally
             {
@@ -26254,11 +26254,11 @@ namespace TacSim.Tests
 
                 // 2. SAY prefill places caret at end without selecting text
                 hud.ShowLoginOverlay(false);
-                hud.PrefillChatInput("say ");
+                hud.PrefillChatInput("say Rook");
                 UnityEngine.UI.InputField chatInput = null;
                 foreach (var inp in rootGo.GetComponentsInChildren<UnityEngine.UI.InputField>(true))
                 {
-                    if (inp.text == "say ") { chatInput = inp; break; }
+                    if (inp.text == "Rook") { chatInput = inp; break; }
                 }
                 Assert.IsNotNull(chatInput);
                 Assert.AreEqual(4, chatInput.caretPosition);
