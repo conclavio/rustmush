@@ -182,9 +182,11 @@ export class PortFeedStore {
           old: v.state === "data" ? v.old : false,
           trouble:
             v.state === "refused"
-              ? v.message
+              ? v.text
               : v.state === "data" && v.trouble
-                ? v.trouble.message
+                ? v.trouble.state === "refused"
+                  ? v.trouble.text
+                  : v.trouble.state
                 : undefined,
           data: v.state === "data" ? v.data : undefined,
           frame: v.state === "data" ? v.frame : undefined,

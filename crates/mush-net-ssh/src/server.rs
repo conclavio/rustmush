@@ -5252,10 +5252,7 @@ mod tests {
 
     #[tokio::test]
     async fn tui_snapshot_side_channel_exec_exports_panels_without_disrupting_primary_tui() {
-        let dir = std::env::temp_dir().join(format!(
-            "mush_tui_snap_test_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("mush_tui_snap_test_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let key_path = dir.join("host_ed25519");
 
@@ -5282,10 +5279,7 @@ mod tests {
         let mut session = russh::client::connect(client_cfg, addr, AcceptAnyServerKey)
             .await
             .unwrap();
-        let authed = session
-            .authenticate_password("alice", "pw")
-            .await
-            .unwrap();
+        let authed = session.authenticate_password("alice", "pw").await.unwrap();
         assert!(authed.success(), "password auth should succeed");
 
         // 1. Open primary interactive shell channel and enter @tui
@@ -5299,7 +5293,10 @@ mod tests {
         // Wait until character connects and initial events arrive, then switch into @tui
         let wait_conn = tokio::time::Instant::now() + Duration::from_secs(5);
         while hooks.tx.lock().unwrap().is_none() {
-            assert!(tokio::time::Instant::now() < wait_conn, "character never connected");
+            assert!(
+                tokio::time::Instant::now() < wait_conn,
+                "character never connected"
+            );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         tokio::time::sleep(Duration::from_millis(80)).await;
@@ -5357,7 +5354,10 @@ mod tests {
         assert_eq!(snap["client"], "terminal");
         assert_eq!(snap["mode"], "tui");
         assert_eq!(snap["hud"]["locationText"], "Port Watch Arrivals");
-        assert_eq!(snap["panels"]["connection"]["activeCharacterName"], "Kestrel");
+        assert_eq!(
+            snap["panels"]["connection"]["activeCharacterName"],
+            "Kestrel"
+        );
         assert_eq!(
             snap["panels"]["advertisedPanels"],
             serde_json::json!(["port.trade", "tacsim.quests"])

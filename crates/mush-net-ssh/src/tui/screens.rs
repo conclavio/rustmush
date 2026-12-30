@@ -141,8 +141,7 @@ fn take_the_pictures() {
                 let mut stage = Stage::open(capture, width, height);
                 let painted = stage.paint();
                 let picture = stage.picture();
-                let state = include_studio_state
-                    .then(|| stage.server.app.export_studio_snapshot());
+                let state = include_studio_state.then(|| stage.server.app.export_studio_snapshot());
                 (painted, picture, state)
             };
             match catch_unwind(AssertUnwindSafe(open)) {

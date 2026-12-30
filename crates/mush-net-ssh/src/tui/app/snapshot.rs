@@ -65,17 +65,16 @@ impl TuiApp {
     pub fn export_studio_snapshot(&self) -> Value {
         let active_screen = self.screen();
         let mut modals: Vec<Value> = Vec::new();
-        let push_modal =
-            |list: &mut Vec<Value>, id: &str, name: &str, tab: Option<&str>| {
-                let mut m = Map::new();
-                m.insert("id".to_owned(), json!(id));
-                m.insert("displayName".to_owned(), json!(name));
-                m.insert("isOpen".to_owned(), json!(true));
-                if let Some(t) = tab {
-                    m.insert("activeTab".to_owned(), json!(t));
-                }
-                list.push(Value::Object(m));
-            };
+        let push_modal = |list: &mut Vec<Value>, id: &str, name: &str, tab: Option<&str>| {
+            let mut m = Map::new();
+            m.insert("id".to_owned(), json!(id));
+            m.insert("displayName".to_owned(), json!(name));
+            m.insert("isOpen".to_owned(), json!(true));
+            if let Some(t) = tab {
+                m.insert("activeTab".to_owned(), json!(t));
+            }
+            list.push(Value::Object(m));
+        };
 
         if self.quests_overlay.open {
             let tab = format!("{:?}", self.quests_overlay.tab);
