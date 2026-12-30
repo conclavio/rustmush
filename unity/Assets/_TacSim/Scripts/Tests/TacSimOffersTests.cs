@@ -38,17 +38,30 @@ namespace TacSim.Tests
                 Assert.AreEqual(button.Bool("twice"), made.Twice, name);
                 Assert.AreEqual(button.Bool("disabled"), !made.Gate.Interactable, name);
                 Assert.AreEqual(button.Str("reason", null), made.Gate.Reason, name);
+                var parts = button["parts"];
+                Assert.AreEqual(
+                    (parts.Str("act"), parts.Str("kind"), parts.Str("subject"), parts.Str("detail"), parts.Str("figure", null), parts.Str("money", "none")),
+                    (made.Act, made.Kind, made.Subject, made.Detail, made.Figure, made.Money.ToString().ToLowerInvariant()), name);
+                // What stands on the button is the server's figure, written as money is on a button.
+                Assert.AreEqual(made.Figure == null || made.Figure == TacSimFeedWords.Unknown ? made.Figure
+                    : (made.Money == TacSimOfferMoney.In ? "+" : string.Empty) + made.Figure.Replace(".00cr", " cr"), made.FigureShown, name);
             }
         }
     }
 
-    /// <summary>The bar with the offers, against the recorded server.</summary>
+    /// <summary>The offers in the log, against the recorded server.</summary>
     public sealed partial class TacSimPortFeedTests
     {
         private const string Fare = "+passage/accept #805=30000.991.979a736e4e1bb0d6c95606dc";
         private const string HireRook = "+sortie/hire #803=ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23";
         private const string FareLabel = "Accept Passage: Nadia Okafor-Sato (300.00cr)";
         private const string RookLabel = "Hire Rook Adeyemi (10.00cr an IC day)";
+        // The envelopes of the recorded server say the first second of 1970, a minute goes by, and the fare ends at second 991. Every letter is 8 wide
+        // here, so the row is cut in the log, where it is whole on the screen.
+        private const string FareRow = "Passage · Nadia Okafor-Sa… | to Stickney… · 15 min left | Accept +300 cr";
+        private const string FareWhole = "Passage · Nadia Okafor-Sato | to Stickney Yards · 15 min left | ";
+        private const string RookRow = "Hire · Rook Adeyemi | 10.00cr an IC day | Hire";
+        private const string RookDeed = "Press again to send: Hire Rook Adeyemi for 10.00cr an IC day";
 
         /// <summary>The offers of the server's sample whose ids start with one of <paramref name="ids"/>.</summary>
         private void Offer(params string[] ids)
@@ -70,6 +83,8 @@ namespace TacSim.Tests
         {
             OpenClient();
             _server.Frames["port.jobs"] = Sample("port_jobs_crew.json");
+            _coord.Hud.BindWsClient(_server.Client);
+            _coord.Hud.ShowLog();
             _sent.Clear();
         }
 
@@ -91,12 +106,13 @@ namespace TacSim.Tests
             var rows = frame["offers"]["rows"].AsArray();
             foreach (var offer in _coord.Hud.ChatOffersForTests)
                 Assert.AreEqual(rows.Find(row => row.Str("id") == offer.Id).Str("command"), offer.Command);
-            CollectionAssert.AreEqual(new[] { FareLabel, "Accept Quest: Ma's Connections" }, OfferTexts);
+            CollectionAssert.AreEqual(new[] { FareRow, "Quest · Ma's Connections | from Ma Okafor · 15 min left | Accept" }, OfferTexts);
             CollectionAssert.IsEmpty(_sent);
 
-            // The two that are shown go, and the next ones come up.
+            // All that stand go, and not only the two that are shown.
             _coord.Hud.DismissChatOffersForTests();
-            CollectionAssert.AreEqual(new[] { RookLabel, "Hire Sana Okonkwo (20.00cr an IC day)" }, OfferTexts);
+            CollectionAssert.IsEmpty(OfferTexts);
+            Assert.IsFalse(_coord.Hud.IsChatOfferBarVisible);
         }
 
         [Test]
@@ -106,7 +122,7 @@ namespace TacSim.Tests
             Offer("hire_crew:#803");
             CollectionAssert.IsEmpty(OfferTexts);
             _server.Pass(AnsweredMs);
-            CollectionAssert.AreEqual(new[] { RookLabel }, OfferTexts);
+            CollectionAssert.AreEqual(new[] { RookRow }, OfferTexts);
             _server.Asked.Clear();
             Offer("hire_crew:#803", "hire_crew:#804");
             _server.Pass(AnsweredMs);
@@ -122,26 +138,32 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             Assert.IsTrue(_coord.Hud.ClickChatOfferForTests(0));
             CollectionAssert.AreEqual(new[] { Fare }, _sent);
+            CollectionAssert.AreEqual(new[] { FareWhole + "Sent", RookRow }, OfferTexts);
+            Assert.IsFalse(_coord.Hud.ClickChatOfferForTests(0), "a double click sends it once");
             _coord.Hud.SelectChatLogTab(ChatLogTab.Combat);
             _coord.Hud.ToggleCommsSearch();
             _coord.Hud.SetCommsSearchQuery("nothing has these words");
+            string log = _coord.Hud.ChatLogSnapshot;
             Assert.IsTrue(_coord.Hud.ClickChatOfferForTests(1));
             Assert.AreEqual(1, _sent.Count);
-            StringAssert.Contains("Press again to send", _coord.Hud.CommsLog.Shown, "the question is seen from any tab and through a search");
-            Assert.IsFalse(_coord.Hud.IsCommsSearchOpen);
-            // The button has no room for all of it.
-            StringAssert.Contains($"Press again to send: Hire Rook Adeyemi for 10.00cr an IC day ({HireRook})", _coord.Hud.ChatLogSnapshot);
-            CollectionAssert.AreEqual(new[] { FareLabel, "CONFIRM: Hire Rook Adeyemi for 10.00cr an IC day" }, OfferTexts);
+            // The question stands in the row, whole, so the player's tab and search stay.
+            CollectionAssert.AreEqual(new[] { FareWhole + "Sent", $"Hire · Rook Adeyemi | 10.00cr an IC day | Confirm | {RookDeed}" }, OfferTexts);
+            Assert.AreEqual(log, _coord.Hud.ChatLogSnapshot);
+            Assert.AreEqual((ChatLogTab.Combat, true), (_coord.Hud.ActiveChatTab, _coord.Hud.IsCommsSearchOpen));
             Assert.IsTrue(_coord.Hud.ClickChatOfferForTests(1));
             CollectionAssert.AreEqual(new[] { Fare, HireRook }, _sent);
 
-            // An offer that is gone from the list is gone from the screen, and so is its first press.
-            _coord.Hud.ClickChatOfferForTests(1);
+            // An offer that is gone from the list is gone from the screen, and so are its first press and that it was sent.
             Offer("accept_fare");
-            CollectionAssert.AreEqual(new[] { FareLabel }, OfferTexts);
+            CollectionAssert.AreEqual(new[] { FareWhole + "Sent" }, OfferTexts);
             Offer("hire_crew:#803");
             _server.Pass(AnsweredMs);
-            CollectionAssert.AreEqual(new[] { RookLabel }, OfferTexts);
+            CollectionAssert.AreEqual(new[] { RookRow }, OfferTexts);
+            _coord.Hud.ClickChatOfferForTests(0);
+            Offer("accept_fare");
+            Offer("accept_fare", "hire_crew:#803");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { FareRow, RookRow }, OfferTexts);
         }
 
         [Test]
@@ -153,14 +175,10 @@ namespace TacSim.Tests
             row["take_blocked_text"] = JsonNode.FromString("You have a survey already.");
             Offer("accept_survey");
             _server.Pass(AnsweredMs);
-            CollectionAssert.AreEqual(new[] { "Take Survey ahuna-a (500.00cr): You have a survey already." }, OfferTexts);
-            Assert.IsFalse(_coord.Hud.ChatLogSnapshot.Contains("You have a survey already."));
-            _coord.Hud.SelectChatLogTab(ChatLogTab.Local);
-            _coord.Hud.ClickChatOfferForTests(0);
-            _coord.Hud.ClickChatOfferForTests(0);
+            CollectionAssert.AreEqual(new[] { "Survey · ahuna-a | Ahuna Flank,… · 15 min left | Take +500 cr | You have a survey already." }, OfferTexts);
+            Assert.IsFalse(_coord.Hud.ClickChatOfferForTests(0));
             CollectionAssert.IsEmpty(_sent);
-            StringAssert.Contains("You have a survey already.", _coord.Hud.CommsLog.Shown, "the reason is seen from any tab");
-            StringAssert.Contains("Take Survey ahuna-a (500.00cr): You have a survey already.", _coord.Hud.ChatLogSnapshot);
+            Assert.IsFalse(_coord.Hud.ChatLogSnapshot.Contains("You have a survey already."), "the reason stands in the row");
         }
 
         [Test]
@@ -171,7 +189,7 @@ namespace TacSim.Tests
             Offer("accept_fare", "hire_crew:#803");
             _server.Take("#8");
             _server.Pass(AnsweredMs);
-            CollectionAssert.AreEqual(new[] { FareLabel, RookLabel }, OfferTexts);
+            CollectionAssert.AreEqual(new[] { FareRow, RookRow }, OfferTexts);
         }
 
         /// <summary>The first press is over with its offer, and the row of the old price gives the new one no button.</summary>
@@ -197,11 +215,11 @@ namespace TacSim.Tests
             OfferCore(9_000, "90.00cr");
             _server.Pass(AnsweredMs);
             _coord.Hud.ClickChatOfferForTests(0);
-            CollectionAssert.AreEqual(new[] { "CONFIRM: Buy core #902 from Ann for 90.00cr" }, OfferTexts);
+            CollectionAssert.AreEqual(new[] { "Core · #902 | from Ann | Confirm 90 cr | Press again to send: Buy core #902 from Ann for 90.00cr" }, OfferTexts);
             OfferCore(900_000, "9,000.00cr");
             CollectionAssert.IsEmpty(OfferTexts);
             _server.Pass(AnsweredMs);
-            CollectionAssert.AreEqual(new[] { "Buy Core #902 (9,000.00cr)" }, OfferTexts);
+            CollectionAssert.AreEqual(new[] { "Core · #902 | from Ann | Buy 9,000 cr" }, OfferTexts);
             _coord.Hud.ClickChatOfferForTests(0);
             CollectionAssert.IsEmpty(_sent);
         }
@@ -223,7 +241,7 @@ namespace TacSim.Tests
             var row = frame["offers"]["rows"][0];
             row["id"] = JsonNode.FromString("accept_fare:#805.1200.30000");
             Push(frame);
-            CollectionAssert.AreEqual(new[] { FareLabel }, OfferTexts);
+            CollectionAssert.AreEqual(new[] { FareRow }, OfferTexts);
         }
 
         [Test]
@@ -344,8 +362,12 @@ namespace TacSim.Tests
             Offer("accept_fare", "hire_crew:#803");
             _server.Pass(AnsweredMs);
             Assert.AreEqual(1, _coord.Hud.VisibleModalOfferCount);
+            CollectionAssert.AreEqual(new[] { FareWhole + "Accept +300 cr" }, _coord.Hud.ModalOfferTextsForTests);
             Assert.IsTrue(_coord.Hud.TriggerModalOfferButtonForTests(0));
             CollectionAssert.AreEqual(new[] { Fare }, _sent);
+            // One desk knows of both places.
+            CollectionAssert.AreEqual(new[] { FareWhole + "Sent", RookRow }, OfferTexts);
+            Assert.IsFalse(_coord.Hud.ClickChatOfferForTests(0));
         }
     }
 }
