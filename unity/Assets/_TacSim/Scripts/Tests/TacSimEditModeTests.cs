@@ -23674,7 +23674,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Wave166_ArrivalWelcomeDockedHandoffAndAirlockToBridge()
+        public void Wave166_DockedHandoffAndAirlockToBridge()
         {
             var rootGo = new UnityEngine.GameObject("Wave166Root");
             try
@@ -23685,38 +23685,7 @@ namespace TacSim.Tests
                 var sent = new System.Collections.Generic.List<string>();
                 coord.OnCommandDispatched += cmd => sent.Add(cmd);
 
-                // 1. Cold arrival in room.c03_arrivals with 0 active/completed quests and Maren offer -> ArrivalWelcomeCard visible
-                coord.Hud.RefreshContextualQuickActions("room.c03_arrivals", isSeatedAtHelm: false);
-                coord.Hud.QuestJournal.ApplyMarks("", MushProtocol.ParseQuestMarkers(JsonNode.Parse(@"[{
-                        ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"",
-                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""title"": ""Charter a Hull""
-                    }]")));
-                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""active"": [],
-                    ""available"": [{
-                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
-                        ""title"": ""Charter a Hull"",
-                        ""giver_id"": ""#11"", ""giver_name"": ""Maren Halvorsen"", ""giver_here"": true
-                    }],
-                    ""completed"": []
-                }")));
-                Assert.IsTrue(coord.Hud.IsArrivalWelcomeVisibleForTests, "Cold arrival in Ceres Arrivals with Maren offer must show welcome card");
-
-                // Leaving Arrivals hides the welcome card automatically
-                coord.Hud.RefreshContextualQuickActions("room.c04_concourse", isSeatedAtHelm: false);
-                Assert.IsFalse(coord.Hud.IsArrivalWelcomeVisibleForTests, "Leaving Arrivals must hide the cold-arrival welcome card");
-
-                // Returning to Arrivals restores it, and clicking START TOUR opens Maren's quest dialog and dismisses the card
-                coord.Hud.RefreshContextualQuickActions("room.c03_arrivals", isSeatedAtHelm: false);
-                Assert.IsTrue(coord.Hud.IsArrivalWelcomeVisibleForTests);
-                coord.Hud.TriggerArrivalWelcomeStartForTests();
-                Assert.IsFalse(coord.Hud.IsArrivalWelcomeVisibleForTests);
-                Assert.IsTrue(coord.Hud.QuestJournal.IsQuestDialogOpen, "Clicking START TOUR must open Maren's quest dialog");
-                coord.Hud.QuestJournal.CloseQuestDialog();
-
-                // 2. Post-transit under_way -> docked transition activates RecentArrivalPort & STEP ASHORE handoff strip
+                // 1. Post-transit under_way -> docked transition activates RecentArrivalPort & STEP ASHORE handoff strip
                 coord.TradeState.StandAboard("#77", docked: false, settledPad: false, port: string.Empty);
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
@@ -23746,7 +23715,7 @@ namespace TacSim.Tests
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 21f);
                 Assert.IsFalse(coord.Hud.IsHelmArrivalHandoffVisible);
 
-                // 3. Standing in interior:airlock offers 1-click Go to Bridge, which plots the way there
+                // 2. Standing in interior:airlock offers 1-click Go to Bridge, which plots the way there
                 sent.Clear();
                 coord.ShipInterior.BuildInterior(null, "tacsim.unit.dray");
                 coord.Hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);

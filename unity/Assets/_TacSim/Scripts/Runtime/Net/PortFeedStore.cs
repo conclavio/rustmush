@@ -74,11 +74,15 @@ namespace TacSim.Net
     /// </summary>
     public readonly struct PortGateButton
     {
+        public const string NotSaid = "The server did not say whether you can.";
+
         /// <summary>Whether to draw it. The act is not for this player when the server sent `null`.</summary>
         public readonly bool Offered;
         public readonly bool Interactable;
         /// <summary>The server's reason, in the words of the command, or null. Plain text.</summary>
         public readonly string Reason;
+        /// <summary>The server did not say. That is neither yes nor no, and it looks like neither.</summary>
+        public bool IsUnknown => Offered && !Interactable && Reason == NotSaid;
 
         internal PortGateButton(bool offered, bool interactable, string reason)
         {
@@ -94,7 +98,7 @@ namespace TacSim.Net
         public static PortGateButton From(JsonNode row, string gate)
         {
             if (!row.ContainsKey(gate))
-                return new PortGateButton(true, false, "The server did not say whether you can.");
+                return new PortGateButton(true, false, NotSaid);
             var allowed = row[gate];
             if (allowed.IsNull) return new PortGateButton(false, false, null);
             return allowed.AsBool()

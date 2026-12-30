@@ -78,21 +78,25 @@ namespace TacSim.UI
         }
 
         /// <summary>The cap of a key. Its width goes by its letters.</summary>
-        internal static RectTransform Cap(Transform parent, Font font, string key, out float width)
+        /// <param name="size">Its height, and its least width: 22 beside a word, 34 in a prompt.</param>
+        /// <param name="ink">For the line and the letters, where the key says more than its name: amber for the quest, red when it is blocked.</param>
+        internal static RectTransform Cap(Transform parent, Font font, string key, out float width, float size = 22f, Color? ink = null)
         {
             var cap = Box(parent, "Cap");
             var fill = cap.gameObject.AddComponent<Image>();
             TacSimUiTheme.ApplySlotChrome(fill, CapFill);
             fill.raycastTarget = false;
-            var letters = Word(cap, font, key, 11, FontStyle.Bold, TextAnchor.MiddleCenter, Bright);
+            if (ink is { } line) fill.GetComponent<TacSimChrome>().Wear(new TacSimSkin(TacSimSkin.Button.Fill, line));
+            var letters = Word(cap, font, key, size < 30f ? 11 : 15, FontStyle.Bold, TextAnchor.MiddleCenter, ink ?? Bright);
             TacSimFonts.Wear(letters, TacSimFace.Readout);
             Place(letters.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            width = Mathf.Max(22f, Mathf.Ceil(letters.preferredWidth) + 10f);
+            width = Mathf.Max(size, Mathf.Ceil(letters.preferredWidth) + 10f);
             return cap;
         }
 
         /// <summary>The shapes beside a word. Each state has its own, so that nobody has to go by the color.</summary>
-        internal enum Shape { Dot, Ring, DashedRing, Square, Cross }
+        /// <remarks>Plex has neither the glass of the search nor the two chevrons.</remarks>
+        internal enum Shape { Dot, Ring, DashedRing, Square, Cross, Diamond, Glass, ChevronsUp, ChevronsDown }
 
         private const int ShapeSize = 24;
         private static readonly Dictionary<Shape, Sprite> Shapes = new Dictionary<Shape, Sprite>();
@@ -124,6 +128,21 @@ namespace TacSim.UI
             return inside / 16f;
         }
 
+        /// <summary>Half of the width of a line in a shape.</summary>
+        private const float Stroke = 0.115f;
+
+        /// <summary>One that points up, with its middle above that of the shape.</summary>
+        private static bool HasChevron(float x, float y) => Near(Mathf.Abs(x), y, 0f, 0.53f, 0.5f, 0.03f) <= Stroke;
+
+        /// <summary>How far the point is from the line between two others.</summary>
+        private static float Near(float x, float y, float fromX, float fromY, float toX, float toY)
+        {
+            float wayX = toX - fromX, wayY = toY - fromY, whole = wayX * wayX + wayY * wayY;
+            float at = whole > 0f ? Mathf.Clamp01(((x - fromX) * wayX + (y - fromY) * wayY) / whole) : 0f;
+            float dx = x - fromX - at * wayX, dy = y - fromY - at * wayY;
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+
         /// <summary>Whether the shape has this point. The middle is 0, and the edges are at 1.</summary>
         private static bool Has(Shape shape, float x, float y)
         {
@@ -136,6 +155,10 @@ namespace TacSim.UI
                     // Four dashes with a gap between them as wide as half a dash.
                     float turn = Mathf.Atan2(y, x) / (Mathf.PI * 0.5f) + 4f;
                     return far <= 0.96f && far >= 0.50f && turn - Mathf.Floor(turn) < 0.64f;
+                case Shape.Diamond: return Mathf.Abs(x) + Mathf.Abs(y) <= 0.94f;
+                case Shape.Glass: return Mathf.Abs(Near(x, y, -0.125f, 0.125f, -0.125f, 0.125f) - 0.56f) <= Stroke || Near(x, y, 0.31f, -0.31f, 0.75f, -0.75f) <= Stroke;
+                case Shape.ChevronsUp: return HasChevron(x, y) || HasChevron(x, y + 0.5625f);
+                case Shape.ChevronsDown: return HasChevron(x, -y) || HasChevron(x, -y + 0.5625f);
                 case Shape.Square: return Mathf.Max(Mathf.Abs(x), Mathf.Abs(y)) <= 0.78f;
                 default: return Mathf.Max(Mathf.Abs(x), Mathf.Abs(y)) <= 0.86f && Mathf.Min(Mathf.Abs(x - y), Mathf.Abs(x + y)) <= 0.34f;
             }

@@ -207,6 +207,15 @@ namespace TacSim.Net
 
         /// <summary>When the server sent the frame that is read now, by its own clock.</summary>
         public long FrameSentMs { get; private set; }
+        /// <summary>The number of that frame, or 0 for one that has none.</summary>
+        public ulong FrameSeq { get; private set; }
+
+        /// <summary>
+        /// The time of the server in seconds since 1970, or null before its first frame. A frame that was long on its way tells an
+        /// earlier time, so the one that is furthest ahead of the client's own clock counts.
+        /// </summary>
+        public double? ServerNow => _serverAhead is double ahead ? Time.unscaledTime + ahead : (double?)null;
+        private double? _serverAhead;
         /// <summary>The time of the game, from the header of a frame, and when the server sent that frame.</summary>
         public event Action<double, long> OnGameTimeReceived;
         public event Action<MushRoomView> OnRoomReceived;
@@ -390,6 +399,8 @@ namespace TacSim.Net
                     PortFeeds.Clear();
                     Offers.Clear();
                     TacSimIcRate.Clear();
+                    FrameSeq = 0;
+                    _serverAhead = null;
                 }
 
                 await OpenSocketInternalAsync(isReconnect: !resetResume && _lastSeq > 0);
@@ -843,6 +854,8 @@ namespace TacSim.Net
         {
             if (env == null) return;
             FrameSentMs = env.TimestampMs;
+            FrameSeq = env.Seq;
+            if (env.TimestampMs > 0) _serverAhead = Math.Max(_serverAhead ?? double.MinValue, env.TimestampMs / 1000.0 - Time.unscaledTime);
             DispatchEvent(env.EventType, env.Data, env.PongAlreadySent);
         }
 

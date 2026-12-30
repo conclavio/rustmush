@@ -63,9 +63,10 @@ namespace TacSim.UI
         /// <summary>What steps back when a window would cover a piece of it.</summary>
         internal static readonly string[] PartNames =
         {
-            "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", KeyPrompt, "ArrivalWelcomeCard", "StatusStrip",
+            "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", KeyPrompt, "StatusStrip",
             "ActiveRpSceneBanner", "RoomQuestActionBanner", Wayfinder, "PinnedObjectiveTracker", Map, "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
+            "PlaceHeader", "DeckMap", "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",
         };
 
         /// <summary>
@@ -76,6 +77,7 @@ namespace TacSim.UI
         {
             "StatusStrip", "ActiveRpSceneBanner", "RoomQuestActionBanner", "ArenaArmorSchematic", "ArenaTargetInspectCard",
             "ArenaCombatFeedPanel", "ArenaCompassTape", "DockStatusLine", "DockDampButton", "DockAssistButton", "DockAbortButton", "DockBrakeButton",
+            "UpdateChip",
         };
 
         private static readonly string[] CardNames =
@@ -108,6 +110,10 @@ namespace TacSim.UI
 
         /// <summary>Whether the game answered while the window is open that is open now.</summary>
         public bool Answered { get; set; }
+
+        /// <summary>How far down from the upper edge the lowest banner in the middle reaches, or the line with the figures of the ship.</summary>
+        internal float MiddleFoot { get; private set; } = UnderFigures;
+        private const float UnderFigures = 114f;
 
         /// <summary>Whether the contacts of a fight have no row to show.</summary>
         public bool NoContacts { get; set; }
@@ -169,18 +175,22 @@ namespace TacSim.UI
             bool isOpen = open.Count > 0;
             if (_shield.activeSelf != isOpen) _shield.SetActive(isOpen);
             // The banners have a row each, under the figures of the ship: the offer of a quest, the way that is shown, and the scene.
-            float top = Shown("RoomQuestActionBanner") ? -154f : -114f;
+            bool quest = Shown("RoomQuestActionBanner");
+            float top = quest ? -154f : -UnderFigures;
+            MiddleFoot = quest ? 150f : UnderFigures;
             if (Named(Wayfinder) is { } way && Shown(Wayfinder))
             {
                 var (from, to) = Between(Made(way).width, BesideFrames, screen.x - BesideClock, screen.x);
                 way.offsetMin = new Vector2(from - screen.x * 0.5f, top - 34f);
                 way.offsetMax = new Vector2(to - screen.x * 0.5f, top);
+                MiddleFoot = 34f - top;
                 top -= 38f;
             }
             if (Named("ActiveRpSceneBanner") is { } scene)
             {
                 scene.offsetMin = new Vector2(scene.offsetMin.x, top - 34f);
                 scene.offsetMax = new Vector2(scene.offsetMax.x, top);
+                if (Shown("ActiveRpSceneBanner")) MiddleFoot = 34f - top;
             }
 
             FitMiddle(screen, Shown("ActiveRpSceneBanner") ? 54f - top : 0f);

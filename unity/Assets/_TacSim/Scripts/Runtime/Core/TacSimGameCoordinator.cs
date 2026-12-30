@@ -1272,7 +1272,10 @@ namespace TacSim.Core
                     _lastBadgeState = _ws.State;
                     Hud.SetConnectionBadge(_ws.State);
                     if (!_ws.IsConnected)
+                    {
                         StopBatchQueues("The connection was lost.");
+                        TacSimSecondPress.DropWaiting();
+                    }
                 }
             }
             TickBatchQueues(Time.unscaledTime);
@@ -1665,6 +1668,7 @@ namespace TacSim.Core
         {
             if (Hud == null) return;
             TacSimActiveStage stage = overrideStage ?? ActiveStage;
+            Hud.Stage = stage;
 
             // Update corner tactical minimap (self-throttled inside SyncMinimap)
             if (Hud.Minimap != null)

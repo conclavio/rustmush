@@ -67,7 +67,7 @@ namespace TacSim.Tests
         [Test]
         public void TheWindowsStandAboveTheScene_TheQuestAndTheChat() => With("main-log", (_, room) =>
         {
-            int highest = TacSimWindowRoom.PartNames.Select(room.Named).Where(part => part.parent == room.Windows.First().parent).Max(part => part.GetSiblingIndex());
+            int highest = TacSimWindowRoom.PartNames.Select(room.Named).Where(part => part != null && part.parent == room.Windows.First().parent).Max(part => part.GetSiblingIndex());
             foreach (var window in room.Windows) Assert.Greater(window.GetSiblingIndex(), highest, window.name);
         });
 

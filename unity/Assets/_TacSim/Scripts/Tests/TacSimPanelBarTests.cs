@@ -104,11 +104,11 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheFiveShapesAreFiveShapes()
+        public void TheNineShapesAreNineShapes()
         {
             string Drawn(TacSimBarParts.Shape shape) => string.Concat(Enumerable.Range(0, 24 * 24).Select(at => TacSimBarParts.Covered(shape, at % 24, at / 24) > 0.5f ? '#' : '.'));
             var shapes = Enum.GetValues(typeof(TacSimBarParts.Shape)).Cast<TacSimBarParts.Shape>().ToDictionary(shape => shape, Drawn);
-            Assert.AreEqual(5, shapes.Values.Distinct().Count());
+            Assert.AreEqual(9, shapes.Values.Distinct().Count());
             char Middle(TacSimBarParts.Shape shape) => shapes[shape][12 * 24 + 12];
             Assert.AreEqual('#', Middle(TacSimBarParts.Shape.Dot));
             Assert.AreEqual('.', Middle(TacSimBarParts.Shape.Ring));

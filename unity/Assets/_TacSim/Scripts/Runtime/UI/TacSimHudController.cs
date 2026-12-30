@@ -473,20 +473,6 @@ namespace TacSim.UI
         public bool HasHelmTransitFlipMarker => _helmTransitFlipMarkerImg != null;
         public bool IsHelmPreflightLowFuelWarning { get; private set; }
 
-        // Cold-arrival orientation welcome banner (Ceres Freeport Arrivals only, 0 active & 0 completed quests)
-        private GameObject _arrivalWelcomeCard;
-        private Button _arrivalWelcomeStartBtn;
-        private bool _arrivalWelcomeDismissed;
-        private string _arrivalWelcomeNpcId = string.Empty;
-        private string _arrivalWelcomeQuestKey = string.Empty;
-        public bool IsArrivalWelcomeVisibleForTests => _arrivalWelcomeCard != null && _arrivalWelcomeCard.activeSelf;
-        public void TriggerArrivalWelcomeStartForTests() => HandleArrivalWelcomeStartClicked();
-        public void DismissArrivalWelcomeForTests()
-        {
-            _arrivalWelcomeDismissed = true;
-            if (_arrivalWelcomeCard != null) _arrivalWelcomeCard.SetActive(false);
-        }
-
         public string CurrentChatInputTextForTests => _chatInput != null ? _chatInput.text : string.Empty;
 
         // Slice 1C: Visual Commodity Exchange, Dual Hold Bars & Sailing Plan Terminal
@@ -1550,23 +1536,6 @@ namespace TacSim.UI
 
             BuildTargetFrame(_hudRoot.transform);
             BuildPrompt();
-
-            // 2b. Cold-Arrival Welcome Banner (Ceres Arrivals, fresh pilot with 0 active/completed quests)
-            // Anchored strictly right of CommsDrawer (`x = 452`) and left of PinnedObjectiveTracker (`x = -244`) so never hidden beneath chat!
-            _arrivalWelcomeCard = CreatePanel(_hudRoot.transform, "ArrivalWelcomeCard", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 100f), new Vector2(-244f, 164f), new Color(0.04f, 0.11f, 0.17f, 0.95f));
-            var awText = CreateText(_arrivalWelcomeCard.transform, $"<b>WELCOME TO CERES FREEPORT</b>\nStart the optional {TacSimQuestJournal.TourSteps}-step Guided Tour with Maren Halvorsen, or explore freely.", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.95f, 1f));
-            awText.supportRichText = true;
-            awText.resizeTextForBestFit = true;
-            awText.resizeTextMinSize = 10;
-            awText.resizeTextMaxSize = 12;
-            SetRect(awText.rectTransform, new Vector2(0f, 0f), new Vector2(0.62f, 1f), new Vector2(12f, 4f), new Vector2(-6f, -4f));
-            _arrivalWelcomeStartBtn = CreateButton(_arrivalWelcomeCard.transform, "START TOUR", new Color(0.14f, 0.54f, 0.34f), HandleArrivalWelcomeStartClicked);
-            SetRect(_arrivalWelcomeStartBtn.GetComponent<RectTransform>(), new Vector2(0.63f, 0.16f), new Vector2(0.83f, 0.84f), Vector2.zero, Vector2.zero);
-            ConfigureTopStripButtonLabel(_arrivalWelcomeStartBtn);
-            var awDismissBtn = CreateButton(_arrivalWelcomeCard.transform, "DISMISS", new Color(0.20f, 0.26f, 0.34f), DismissArrivalWelcomeForTests);
-            SetRect(awDismissBtn.GetComponent<RectTransform>(), new Vector2(0.84f, 0.16f), new Vector2(0.98f, 0.84f), Vector2.zero, Vector2.zero);
-            ConfigureTopStripButtonLabel(awDismissBtn);
-            _arrivalWelcomeCard.SetActive(false);
 
             BuildQuickBar();
 
@@ -3430,61 +3399,6 @@ namespace TacSim.UI
                 if (_roomQuestBannerBtn != null)
                     _roomQuestBannerBtn.gameObject.SetActive(false);
             }
-            RefreshArrivalWelcomeCard();
-        }
-
-        private void HandleArrivalWelcomeStartClicked()
-        {
-            _arrivalWelcomeDismissed = true;
-            if (_arrivalWelcomeCard != null) _arrivalWelcomeCard.SetActive(false);
-            if (QuestJournal == null) return;
-            if (!string.IsNullOrEmpty(_arrivalWelcomeNpcId))
-                QuestJournal.OpenNpcQuestDialog(_arrivalWelcomeNpcId);
-            else if (!string.IsNullOrEmpty(_arrivalWelcomeQuestKey))
-                QuestJournal.OpenQuestDialogByKey(_arrivalWelcomeQuestKey);
-            else
-                QuestJournal.ToggleOpen();
-        }
-
-        private void RefreshArrivalWelcomeCard()
-        {
-            if (_arrivalWelcomeCard == null) return;
-            if (_isCinematicHudActive || _arrivalWelcomeDismissed || QuestJournal == null)
-            {
-                _arrivalWelcomeCard.SetActive(false);
-                return;
-            }
-            bool inArrivals = string.Equals(_lastQuickActionKey, "room.c03_arrivals", StringComparison.OrdinalIgnoreCase);
-            if (!inArrivals || QuestJournal.ActiveQuestCount > 0 || QuestJournal.CompletedQuestCount > 0)
-            {
-                _arrivalWelcomeCard.SetActive(false);
-                return;
-            }
-
-            _arrivalWelcomeNpcId = string.Empty;
-            _arrivalWelcomeQuestKey = string.Empty;
-            if (QuestJournal.TryGetTopRoomQuestAction(out _, out _, out _, out string npcId, out string questKey, out bool isTurnIn) && !isTurnIn)
-            {
-                _arrivalWelcomeNpcId = npcId ?? string.Empty;
-                _arrivalWelcomeQuestKey = questKey ?? string.Empty;
-            }
-            else if (QuestJournal.LatestPanel?.Available != null)
-            {
-                for (int i = 0; i < QuestJournal.LatestPanel.Available.Count; i++)
-                {
-                    var av = QuestJournal.LatestPanel.Available[i];
-                    if (av == null) continue;
-                    if (!string.IsNullOrEmpty(av.AcceptCmd) || (!string.IsNullOrEmpty(av.Key) && av.Key.IndexOf("guide_01", StringComparison.OrdinalIgnoreCase) >= 0))
-                    {
-                        _arrivalWelcomeNpcId = av.GiverId ?? string.Empty;
-                        _arrivalWelcomeQuestKey = av.Key ?? string.Empty;
-                        break;
-                    }
-                }
-            }
-
-            bool hasOffer = !string.IsNullOrEmpty(_arrivalWelcomeNpcId) || !string.IsNullOrEmpty(_arrivalWelcomeQuestKey);
-            _arrivalWelcomeCard.SetActive(hasOffer);
         }
 
         /// <summary>
@@ -3976,6 +3890,19 @@ namespace TacSim.UI
         {
             PanelBar?.ShowConnection(state);
         }
+
+        /// <summary>
+        /// Why nothing can be sent now, or null. Every act that sends is off then and says this. A client that never tried to connect
+        /// counts as connected.
+        /// </summary>
+        internal string WhyNothingGoes => _boundWs == null || _boundWs.CanEnqueueOutbound ? null
+            : _boundWs.State == MushWsConnectionState.Reconnecting ? "Reconnecting. Nothing can be sent now."
+            : "Not connected. Nothing can be sent now.";
+
+        /// <summary>Where the player is, as the game tells it in each frame.</summary>
+        internal TacSimActiveStage Stage { get; set; }
+        /// <summary>The player walks, ashore or aboard. The parts of the frame that belong to the walk go by this alone.</summary>
+        internal bool OnFoot => Stage == TacSimActiveStage.StationWalk || Stage == TacSimActiveStage.ShipInteriorWalk;
 
         private static void DestroySafe(UnityEngine.Object obj)
         {

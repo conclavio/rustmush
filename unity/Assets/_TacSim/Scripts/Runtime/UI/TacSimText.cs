@@ -63,6 +63,12 @@ namespace TacSim.UI
             SetLayoutDirty();
         }
 
+        /// <summary>
+        /// Puts its first letter on a whole pixel, as every text with a slack is. The engine itself leaves one whose box is an odd number
+        /// of pixels high between two of them, and it looks blurred.
+        /// </summary>
+        internal bool OnPixels { get; set; }
+
         private bool IsPlain => _tracking <= 0f && _lineSlack <= 0f;
 
         /// <summary>In whole pixels, or the letters would be blurred.</summary>
@@ -118,7 +124,7 @@ namespace TacSim.UI
 
         protected override void OnPopulateMesh(VertexHelper toFill)
         {
-            if (font == null || IsPlain)
+            if (font == null || IsPlain && !OnPixels)
             {
                 base.OnPopulateMesh(toFill);
                 return;

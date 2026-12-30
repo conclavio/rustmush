@@ -52,6 +52,37 @@ namespace TacSim.UI
         private int _chatFocusArmedFrame = -10;
         private string _chatFocusArmedPrefix;
 
+        /// <summary>What is offered to the player stands here, between the lines and the input.</summary>
+        private RectTransform _offerSlot;
+        private const float OfferFoot = 62f;
+        /// <summary>The foot of the lines while nothing is offered, and the least that stays of them.</summary>
+        private const float LinesFoot = 64f, FewestLines = 84f;
+
+        /// <summary>Whether the player has made the log high.</summary>
+        internal bool IsLogOpen => _commsExpanded;
+
+        /// <summary>Makes the log high, for what has no room in the low one.</summary>
+        internal void ShowLog()
+        {
+            if (!IsLogOpen) ToggleCommsExpanded();
+        }
+
+        /// <summary>How high the offers can be, so that some lines of the log stay over them.</summary>
+        internal float OfferRoom => _commsPanelRect == null ? 0f
+            : Mathf.Max(0f, _commsPanelRect.offsetMax.y - _commsPanelRect.offsetMin.y + _commsViewportRect.offsetMax.y - LinesFoot - FewestLines);
+
+        /// <summary>Gives the offers this height, and the lines the rest. The offers call it, also with 0.</summary>
+        internal void SetOfferHeight(float h)
+        {
+            if (_offerSlot != null) _offerSlot.offsetMax = new Vector2(_offerSlot.offsetMax.x, OfferFoot + h);
+            if (_commsViewportRect == null) return;
+            Vector2 offMin = _commsViewportRect.offsetMin;
+            float rose = LinesFoot + h - offMin.y;
+            offMin.y = LinesFoot + h;
+            _commsViewportRect.offsetMin = offMin;
+            CommsLog?.BottomRose(rose);
+        }
+
         private void BuildLog()
         {
             _chatTabImages.Clear();
@@ -135,7 +166,9 @@ namespace TacSim.UI
             newBelowBtn.GetComponentInChildren<Text>().fontSize = 10;
             CommsLog = new TacSimCommsLog(commsScroll, commsColumn, _uiFont, newBelowBtn);
 
-            BuildOffers(_commsPanelRect);
+            _offerSlot = TacSimBarParts.Box(commsPanel.transform, "OfferSlot");
+            SetRect(_offerSlot, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, OfferFoot), new Vector2(-10f, OfferFoot));
+            BuildOffers(_offerSlot);
 
             // Quick-Comms Prefix Bar (`SAY` | `POSE` | `PAGE` | `CTRL+K`)
             var prefixBar = CreatePanel(commsPanel.transform, "QuickCommsPrefixBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 41f), new Vector2(-10f, 60f), Color.clear);
@@ -261,20 +294,6 @@ namespace TacSim.UI
             // The cinematic view hides the input line, but not the offers in an open talk window.
             if (_isCinematicHudActive) DisplayOptions?.ToggleCinematicHudMode();
             PrefillChatInput(command);
-        }
-
-        private void RefreshCommsBottomBarLayout()
-        {
-            bool showOffer = _chatOfferRow != null && _chatOfferRow.activeSelf;
-            if (_commsViewportRect != null)
-            {
-                Vector2 offMin = _commsViewportRect.offsetMin;
-                float bottom = showOffer ? 90f : 64f;
-                float rose = bottom - offMin.y;
-                offMin.y = bottom;
-                _commsViewportRect.offsetMin = offMin;
-                CommsLog?.BottomRose(rose);
-            }
         }
 
         /// <summary>The chat is on the screen, and no field but its own has the keys.</summary>

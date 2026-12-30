@@ -3218,13 +3218,15 @@ namespace TacSim.UI
             // What the second press confirms beside the command. A change of it asks again.
             string Names() => names != null ? names() : label;
             Text lblRef = null;
+            Button btn = null;
             bool onCard = (_jobCardsRoot != null && parent.IsChildOf(_jobCardsRoot)) ||
                           (_industryOrderCardsRoot != null && parent.IsChildOf(_industryOrderCardsRoot));
             void Show(bool armed)
             {
                 if (lblRef != null) lblRef.text = armed ? confirmLabel : label;
+                TacSimKitLook.Dress(btn, armed, false, () => _twice.TimeLeft);
             }
-            var btn = CreateButton(parent, label, bg, () =>
+            btn = CreateButton(parent, label, bg, () =>
             {
                 string cmd = sends();
                 if (WaitsForRun()) return;

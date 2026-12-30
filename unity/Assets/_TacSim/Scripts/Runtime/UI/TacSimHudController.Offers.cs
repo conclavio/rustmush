@@ -48,7 +48,7 @@ namespace TacSim.UI
         private void BuildOffers(RectTransform slot)
         {
             // Chat Offer Bar (auto-hidden when no actionable offer is present)
-            _chatOfferRow = CreatePanel(slot, "ChatOfferActionBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 62f), new Vector2(-10f, 86f), new Color(0.04f, 0.16f, 0.15f, 0.95f));
+            _chatOfferRow = CreatePanel(slot, "ChatOfferActionBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f), new Vector2(0f, 24f), new Color(0.04f, 0.16f, 0.15f, 0.95f));
             var offerHlg = _chatOfferRow.AddComponent<HorizontalLayoutGroup>();
             offerHlg.spacing = 4f;
             offerHlg.padding = new RectOffset(5, 4, 2, 2);
@@ -227,7 +227,7 @@ namespace TacSim.UI
             bool show = visibleCount > 0;
             _chatOfferRow.SetActive(show);
             DrawOffers(_chatOfferButtons, _activeChatOffers.Take(MaxChatOfferChips).ToList(), _chatOfferTag, _activeChatOffers.Count - visibleCount);
-            RefreshCommsBottomBarLayout();
+            SetOfferHeight(show ? 26f : 0f);
             RefreshModalOfferRow();
         }
     }

@@ -214,6 +214,14 @@ namespace TacSim.UI
             SyncStrip();
         }
 
+        /// <summary>
+        /// Where the line with the figures and the bar begin, for what stands to the left of them: from the right edge of the screen, so
+        /// it is less than 0. The line has a place also while it is hidden (<see cref="IsStripShown"/>).
+        /// </summary>
+        internal float StripLeft => _strip.offsetMin.x;
+        internal float BarLeft => _bar.offsetMin.x;
+        internal bool IsStripShown => _strip.gameObject.activeSelf;
+
         private bool HasFigures { get; set; }
         public string ShipLine => string.Join(" ", _figures.Where(one => one.gameObject.activeSelf).Select(one => one.text));
 

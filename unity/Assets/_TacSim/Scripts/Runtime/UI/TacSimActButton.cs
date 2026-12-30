@@ -54,7 +54,9 @@ namespace TacSim.UI
             _button.gameObject.SetActive(offered);
             if (!offered) return;
             _button.interactable = act.IsOn && !isOut;
-            _label.text = isOut ? "SENT" : act.IsOn && _twice.IsArmed(act.Command, act.Names) ? $"CONFIRM {act.Label}" : act.Label;
+            bool armed = !isOut && act.IsOn && _twice.IsArmed(act.Command, act.Names);
+            _label.text = isOut ? "SENT" : armed ? $"CONFIRM {act.Label}" : act.Label;
+            TacSimKitLook.Dress(_button, armed, isOut, () => _twice.TimeLeft);
         }
 
         /// <param name="changed">Draws the window again, for <see cref="Line"/>.</param>

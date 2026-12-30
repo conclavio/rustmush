@@ -27,6 +27,9 @@ namespace TacSim.UI
         private readonly List<string> _quickSlotLabels = new List<string>();
         private readonly List<Button> _quickSlotButtons = new List<Button>();
 
+        /// <summary>How far up from the lower edge of the screen the bar reaches, for what stands over it.</summary>
+        internal float QuickBarTop => 88f;
+
         private enum QuickActionTone { Default, Quest, Ready, Warn, Recover }
 
         /// <summary>The color of an act that a quest asks for, in the action bar and in a talk window.</summary>
@@ -714,7 +717,6 @@ namespace TacSim.UI
                 SetQuestDeskRoom(string.Empty);
                 if (_interactBanner != null)
                     _interactBanner.SetActive(false);
-                RefreshArrivalWelcomeCard();
                 SyncHelmBarMode();
                 bool hasStepAshoreNow = !needsRigRecoveryNow && !originRestockBlockedNow && stepAshoreReasonNow != DockedStepAshoreReason.None;
                 bool sailQ = !needsRigRecoveryNow && !originRestockBlockedNow && !hasStepAshoreNow && (questWantsSailing || questWantsMining || oreHoldReadyNow);
@@ -1069,7 +1071,6 @@ namespace TacSim.UI
                 ? deskNeed.CommoditySlug
                 : string.Empty;
             SetQuestDeskRoom(questSlot >= 0 ? roomOrModeKey : string.Empty, questGood);
-            RefreshArrivalWelcomeCard();
         }
 
         /// <param name="rigOrder">The order of a rig that it gives, if it gives one.</param>

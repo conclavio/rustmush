@@ -7,66 +7,6 @@ using TacSim.Net;
 
 namespace TacSim.UI
 {
-    /// <summary>A button of a row, with the command that it sends.</summary>
-    internal sealed class TacSimAct
-    {
-        public string Label;
-        /// <summary>False when the act is not for this player: then there is no button.</summary>
-        public bool Offered = true;
-        /// <summary>Why the button is off, or null. Plain text.</summary>
-        public string Reason;
-        /// <summary>Null while the button is off.</summary>
-        public string Command;
-        /// <summary>
-        /// What an act does that ends or spends something. It takes a second press and goes out once. Null for another.
-        /// </summary>
-        public string Names;
-        /// <summary>For a button of the window alone, which sends nothing.</summary>
-        public Action Local;
-
-        public bool IsOn => Command != null || Local != null;
-
-        public static TacSimAct From(string label, PortGateButton gate, string command, string names = null)
-        {
-            string reason = gate.Reason;
-            if (gate.Interactable && string.IsNullOrEmpty(command)) reason = "The server did not say which one it is.";
-            bool on = gate.Interactable && !string.IsNullOrEmpty(command);
-            return new TacSimAct { Label = label, Offered = gate.Offered, Reason = reason, Command = on ? command : null, Names = names };
-        }
-
-        /// <summary>One that has no gate: the server answers it.</summary>
-        public static TacSimAct Free(string label, string command) => string.IsNullOrEmpty(command)
-            ? Off(label, "The server did not say which one it is.")
-            : new TacSimAct { Label = label, Command = command };
-
-        public static TacSimAct Off(string label, string reason) => new TacSimAct { Label = label, Reason = reason };
-
-        /// <summary>An act of a desk.</summary>
-        public static TacSimAct Of(TacSimBayAct act) => From(act.Label.ToUpperInvariant(), act.Gate, act.Command, act.Twice ? act.Names : null);
-    }
-
-    /// <summary>A row of a list: its words, which are rich text, and its buttons.</summary>
-    internal sealed class TacSimActCard
-    {
-        public string Text;
-        public readonly List<TacSimAct> Acts = new List<TacSimAct>();
-        /// <summary>Buttons of the window that belong to it and stand somewhere else. Their reasons stand here too.</summary>
-        public readonly List<TacSimAct> Elsewhere = new List<TacSimAct>();
-
-        public TacSimActCard(string text, params TacSimAct[] acts)
-        {
-            Text = text;
-            Acts.AddRange(acts.Where(act => act.Offered));
-        }
-
-        /// <summary>Why buttons are off, each reason once, after the names of its buttons. Plain text.</summary>
-        public List<string> WhyOff() => Acts.Concat(Elsewhere)
-            .Where(act => act.Offered && !act.IsOn && !string.IsNullOrEmpty(act.Reason))
-            .GroupBy(act => act.Reason)
-            .Select(same => $"{string.Join(", ", same.Select(act => act.Label).Distinct())}: {same.Key}")
-            .ToList();
-    }
-
     /// <summary>
     /// What the windows show of the parties, the fields, the rigs and the billets (doc 53 unit CL.38a), from `party` and
     /// `port.operations`, and of the homes (CL.56), from `home`. The server decides what a player may do. **The name of a party and the role of a member are words
@@ -78,7 +18,7 @@ namespace TacSim.UI
         public const string PartyFeed = "party";
         public const string HomeFeed = "home";
         public const string OperationsFeed = "port.operations";
-        private const string NotSaid = "The server did not say whether you can.";
+        private const string NotSaid = PortGateButton.NotSaid;
 
         private static string Esc(string text) => MushProtocol.EscapeUnityRichText(text ?? string.Empty);
         private static string Of(JsonNode row, string key, string whenNull = "none") => TacSimFeedWords.Of(row, key, whenNull);
