@@ -13,6 +13,8 @@ namespace TacSim.UI
     {
         /// <summary>How long an act is taken to be on its way that waits for no section and whose end nobody tells.</summary>
         public const float SentSeconds = 5f;
+        /// <summary>How long after its rows moved the desk takes no press for another act.</summary>
+        internal const float HoldSeconds = 0.5f;
 
         private sealed class Out
         {
@@ -29,6 +31,8 @@ namespace TacSim.UI
         private readonly Func<PortSectionView> _view;
         private readonly List<Out> _out = new List<Out>();
         private string _toldWhy;
+        private string _heldId;
+        private float _heldUntil = float.MinValue;
 
         /// <param name="send">Sends the line or the lines of an act, and asks again for what it changes. It is called in the frame of the press.</param>
         /// <param name="whyNot">Why nothing can be sent now, or null: `() => hud.WhyNothingGoes`.</param>
@@ -66,7 +70,8 @@ namespace TacSim.UI
         public void Press(TacSimAct act)
         {
             if (!CanGo(act) || IsOut(act)) return;
-            if (act.Names != null && !_twice.Press(Sends(act), Asks(act), _ => OnChanged?.Invoke())) return;
+            if (IsHeld && act.Id != null && act.Id != _heldId) return;
+            if (act.Names != null && !_twice.Press(Sends(act), Asks(act), _ => RowsMove(act.Id))) return;
             var goes = GoesOnce(act) ? new Out { Id = act.Id, Command = Sends(act), Until = _view == null ? Time.unscaledTime + SentSeconds : float.MaxValue } : null;
             // Before it is sent: what answers at once may say already that it was read.
             if (goes != null) _out.Add(goes);
@@ -78,6 +83,18 @@ namespace TacSim.UI
                 goes.Read = new TacSimSentWords((_, _) => new List<string>());
                 goes.Read.Send(act.Command ?? goes.Command, _view(), () => { });
             }
+            OnChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Rows have just moved: the line of an act came or went, or its row did. For a moment only the act that moved them can be
+        /// pressed, since the button of another one can lie under the mouse now, and the second click of two would go to it.
+        /// </summary>
+        public bool IsHeld => Time.unscaledTime < _heldUntil;
+
+        private void RowsMove(string id)
+        {
+            if (id != null) (_heldId, _heldUntil) = (id, Time.unscaledTime + HoldSeconds);
             OnChanged?.Invoke();
         }
 
@@ -114,7 +131,10 @@ namespace TacSim.UI
         public void WasRead() => Free(_out.RemoveAll(_ => true));
 
         /// <summary>The same for the act with this number, such as an offer that is over.</summary>
-        public void WasRead(string id) => Free(_out.RemoveAll(one => one.Id == id));
+        public void WasRead(string id)
+        {
+            if (_out.RemoveAll(one => one.Id == id) > 0) RowsMove(id);
+        }
 
         private void Free(int count)
         {
@@ -129,6 +149,7 @@ namespace TacSim.UI
         {
             Disarm();
             WasRead();
+            _heldUntil = float.MinValue;
         }
     }
 }

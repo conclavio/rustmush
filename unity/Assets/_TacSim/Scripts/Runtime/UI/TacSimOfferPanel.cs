@@ -56,7 +56,11 @@ namespace TacSim.UI
 
             _block = Whole("OfferBlock");
             _head = Label(_block);
-            _hide = TacSimBarParts.Flat(_block, "OffersHide", () => hide(Standing.Select(offer => offer.Id).ToList()));
+            _hide = TacSimBarParts.Flat(_block, "OffersHide", () =>
+            {
+                // It moves with the rows, and what it hides does not come back.
+                if (!desk.IsHeld) hide(Standing.Select(offer => offer.Id).ToList());
+            });
             var word = TacSimBarParts.Word(_hide.transform, font, "Hide", 12, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.TextMuted);
             var cross = TacSimBarParts.Word(_hide.transform, font, "×", 15, FontStyle.Normal, TextAnchor.MiddleRight, TacSimPalette.TextMuted);
             _hideWidth = 6f + Mathf.Ceil(word.preferredWidth) + 6f + Mathf.Ceil(cross.preferredWidth) + 6f;

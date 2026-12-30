@@ -100,12 +100,15 @@ from before the oldest that the log still has. While the player reads further up
   the player is writing only in Say and Pose.
 - **Without a connection** the words stay in the field, and the box says when the next try is. Esc leaves the field and
   keeps the words too.
+- **The Enter that sends a line leaves the field**, so W, A, S and D walk again, and the next Enter opens it. When the field
+  gets the keys, the cursor stands behind the words and none is selected (`TacSimLineField`).
 
 **The offers** (`TacSimOfferPanel`) stand between the lines of the log and the input: two of them, and a pill that opens the
 others in place. While the log is low there is one line without an act. Hide takes all of them away until their terms
 change, and declines nothing. A mark tells a passenger (`$`), a quest (`!`), a person for hire (`#`) and any other offer (a
 dot). Each says how long it still stands, in the player's real time and in whole units rounded down. The window of a talk has
-the offers of that person as the same rows.
+the offers of that person as the same rows. The rows move when the line of an offer comes or goes. For half a second after
+that no other offer takes a press, and neither does Hide (`TacSimKitDesk.IsHeld`).
 
 **On foot the left column begins with the place** (`TacSimPlaceHeader`): port and deck, or class, mark and berth of the ship,
 then its name, then the player's own time with the time of the game beside it. Under it stands **the map of the deck**
