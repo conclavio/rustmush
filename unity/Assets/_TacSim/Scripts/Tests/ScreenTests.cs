@@ -125,5 +125,42 @@ namespace TacSim.Tests
             }
             CollectionAssert.AreEqual(new[] { "PlayerPrefs.cs" }, FilesOfTheClientWith("UnityEngine.PlayerPrefs"));
         }
+
+        [Test]
+        public void ScreenStateExporter_ExportsHudModalsAndPanelsForStudio()
+        {
+            var picture = Pictures.First(one => one.Id == "trade-exchange");
+            using var stage = new ScreenStage(picture);
+            stage.Pass(ScreenStage.SettleMs);
+            foreach (var way in picture.Go)
+            {
+                way(stage);
+                stage.Pass(ScreenStage.SettleMs);
+            }
+
+            var exported = ScreenStateExporter.Export(stage, picture, 1920, 1080, modelsImported: true);
+            Assert.AreEqual(1L, exported["schemaVersion"].AsLong());
+            Assert.AreEqual("trade-exchange", exported["catalog"].Str("screenId"));
+            Assert.AreEqual("trade Exchange", exported["catalog"].Str("openAt"));
+            Assert.IsTrue(exported["hud"]["modals"].AsArray().Any(m => m.Str("id") == "trade_terminal" && m.Bool("isOpen")));
+            Assert.IsTrue(exported["panels"]["portFeeds"].AsArray().Count > 0);
+            Assert.AreEqual("Recorded", exported["panels"]["connection"].Str("connectedServer"));
+        }
+
+        [Test]
+        public void ScreenRun_ParseSizes_SupportsSingleMultipleAndFallback()
+        {
+            var single = ScreenRun.ParseSizes("2560x1440");
+            Assert.AreEqual(1, single.Length);
+            Assert.AreEqual((2560, 1440), single[0]);
+
+            var multi = ScreenRun.ParseSizes("1920x1080,1280x720");
+            Assert.AreEqual(2, multi.Length);
+            Assert.AreEqual((1920, 1080), multi[0]);
+            Assert.AreEqual((1280, 720), multi[1]);
+
+            var fallback = ScreenRun.ParseSizes("invalid");
+            CollectionAssert.AreEqual(ScreenRun.Sizes, fallback);
+        }
     }
 }
