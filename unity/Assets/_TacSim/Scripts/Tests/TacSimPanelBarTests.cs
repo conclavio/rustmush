@@ -332,7 +332,7 @@ namespace TacSim.Tests
             int left = 0;
             stage.Hud.OnLeaveRequested += _ => left++;
             StringAssert.Contains("Confirm quit", stage.Words);
-            float Bar() => Part(stage, "TimeLeft").offsetMax.x - Part(stage, "TimeLeft").offsetMin.x;
+            float Bar() => stage.Hud.PanelBar.Menu.TimeLeft;
             float whole = Bar();
             Time.frameCount += (int)(TacSimSecondPress.WindowSeconds * 0.5f / TacSim.Time.PictureFrame);
             Frame(stage);
@@ -346,6 +346,21 @@ namespace TacSim.Tests
             stage.PressNamed("Nav_Menu");
             stage.PressNamed("Menu_Quit");
             Assert.AreEqual(0, left, "each was a first press");
+        });
+
+        [Test]
+        public void OnlyTheRowThatClosesTheGameIsRedWhileItWaits() => With("main-log", stage =>
+        {
+            stage.PressNamed("Nav_Menu");
+            TacSimSkin Skin(string row)
+            {
+                stage.PressNamed(row);
+                var box = Part(stage, row).GetComponentsInChildren<TacSimChrome>().Single(one => one.name == "Armed");
+                return box.SkinFor(box.GetComponent<Image>().color, 276f, 40f);
+            }
+            Assert.AreEqual(TacSimPalette.Text, Skin("Menu_ChangeCharacter").Fill);
+            Assert.AreEqual(TacSimPalette.Red, Skin("Menu_Quit").Fill);
+            Assert.AreEqual(1, stage.Hud.GetComponentsInChildren<TacSimChrome>().Count(one => one.name == "Armed"), "only one waits");
         });
 
         // ---- The way out ------------------------------------------------------------------------------------

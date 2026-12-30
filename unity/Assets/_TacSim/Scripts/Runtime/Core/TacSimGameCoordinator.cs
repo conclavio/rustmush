@@ -1165,13 +1165,13 @@ namespace TacSim.Core
                 SetNextPeople(new List<MushRoomView>());
                 RequestLiveSheetHydration();
                 RequestLiveVitalsAndUnitHydration();
+                AskForUpdateAgain();
             };
             _ws.OnWhoReceived += list => Hud?.SocialModal?.ApplyWhoEntries(list);
             _ws.OnMailNoticeReceived += unread =>
             {
                 Hud?.SocialModal?.ApplyMailNotice(unread);
-                if (unread > 0)
-                    Hud?.FloatingCallouts?.ShowCallout($"IC MAIL: {unread} UNREAD [O]", new Color(1f, 0.86f, 0.36f, 1f), 2.2f);
+                Hud?.ShowMailNotice(unread);
             };
             _ws.OnGameTimeReceived += (ic, sentMs) => TradeState?.Rigs.Clock.Read(ic, sentMs);
             _ws.OnRoomReceived += HandleServerRoomView;

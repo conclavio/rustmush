@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -13,6 +15,12 @@ using Debug = UnityEngine.Debug;
 
 namespace TacSim.Net
 {
+    /// <summary>What an update of the client does now.</summary>
+    public enum ClientUpdateStep { Downloading, Verifying, Unpacking, Restarting }
+
+    /// <summary>How it ended. Only <see cref="Failed"/> is a failure: a browser has the download then, where the client cannot take its own place.</summary>
+    public enum ClientUpdateEnd { Restarts, OpenedInBrowser, Failed }
+
     public sealed class ClientReleaseEntry
     {
         public string Target = string.Empty;
@@ -25,6 +33,17 @@ namespace TacSim.Net
         public string Sha256 = string.Empty;
         public string UnityVersion = string.Empty;
         public string BuiltAtUtc = string.Empty;
+
+        /// <summary>`84 MB`, or nothing when the server did not say.</summary>
+        public string SizeWords => SizeBytes <= 0 ? string.Empty
+            : $"{Math.Max(1.0, Math.Round(SizeBytes / (1024.0 * 1024.0))).ToString("0", CultureInfo.InvariantCulture)} MB";
+
+        /// <summary>`Dec 29`, the day of the build in UTC, or nothing when the server did not say.</summary>
+        public string BuiltOn => DateTimeOffset.TryParse(BuiltAtUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+            ? at.UtcDateTime.ToString("MMM d", CultureInfo.InvariantCulture) : string.Empty;
+
+        /// <summary>`84 MB · built Dec 29`. There are no versions, and nobody knows a commit.</summary>
+        public string About => string.Join(" · ", new[] { SizeWords, BuiltOn.Length > 0 ? $"built {BuiltOn}" : string.Empty }.Where(one => one.Length > 0));
     }
 
     public sealed class ClientUpdateCheckResult
@@ -45,13 +64,7 @@ namespace TacSim.Net
             if (LatestEntry == null)
                 return "No standalone client archives are published on this server.";
             if (HasUpdateAvailable)
-            {
-                string mb = LatestEntry.SizeBytes > 0
-                    ? $" ({LatestEntry.SizeBytes / (1024.0 * 1024.0):0.0} MB)"
-                    : string.Empty;
-                string fromLabel = string.IsNullOrEmpty(LocalCommit) ? "old" : LocalCommit;
-                return $"Update available: {fromLabel} → {RemoteCommit}{mb}";
-            }
+                return LatestEntry.About.Length > 0 ? $"Update available: {LatestEntry.About}" : "Update available";
             if (IsDevBuild)
                 return $"Dev build — latest published release is {RemoteCommit}.";
             return $"Up to date ({LocalCommit}).";
@@ -300,26 +313,41 @@ namespace TacSim.Net
             }
         }
 
-        public static async Task<(bool startedSwap, string message)> DownloadAndApplyUpdateAsync(
+        private static bool? _canSwapItself;
+
+        /// <summary>
+        /// Whether this client can put the new one in its own place: the one for Windows, in a folder that it may write to. Elsewhere
+        /// the download opens in the browser. It is asked in each frame, so the answer is kept.
+        /// </summary>
+        public static bool CanSwapItself => _canSwapItself ??= RunsOnItsOwn && ResolveStandaloneInstallDirectory() is { Length: > 0 } folder && CanWriteToDirectory(folder);
+
+        /// <summary>A built client for Windows, and not the editor.</summary>
+        private static bool RunsOnItsOwn => !Application.isEditor && RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+
+        /// <summary>
+        /// Loads the update down, checks it and unpacks it beside the client. With <see cref="ClientUpdateEnd.Restarts"/> all of it is
+        /// ready, and <c>restart</c> starts what takes the files over: the caller leaves the game first and closes the client after it.
+        /// </summary>
+        public static async Task<(ClientUpdateEnd end, string words, Action restart)> DownloadAndApplyUpdateAsync(
             ClientReleaseEntry entry,
             string serverBaseUrl,
-            Action<float, string> onProgress)
+            Action<ClientUpdateStep, float, string> onProgress)
         {
             if (entry == null || string.IsNullOrWhiteSpace(entry.DownloadUrl))
-                return (false, "No valid update archive URL available.");
+                return (ClientUpdateEnd.Failed, "No valid update archive URL available.", null);
 
             // In Unity Editor or non-Windows platforms, open the validated download link cleanly in the browser.
-            if (Application.isEditor || !RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            if (!RunsOnItsOwn)
             {
                 Application.OpenURL(entry.DownloadUrl);
-                return (false, $"Opened {entry.Filename} in your browser (in-place auto-swap runs in Windows standalone builds).");
+                return (ClientUpdateEnd.OpenedInBrowser, "The download is open in your browser.", null);
             }
 
             string installDir = ResolveStandaloneInstallDirectory();
             if (string.IsNullOrEmpty(installDir) || !CanWriteToDirectory(installDir))
             {
                 Application.OpenURL(entry.DownloadUrl);
-                return (false, "Install folder is read-only — opened the download link in your browser instead.");
+                return (ClientUpdateEnd.OpenedInBrowser, "The client may not write to its own folder, so the download is open in your browser.", null);
             }
 
             string stagingDir = Path.Combine(installDir, "_update_staging_" + (string.IsNullOrEmpty(entry.Commit) ? "latest" : entry.Commit));
@@ -332,7 +360,7 @@ namespace TacSim.Net
                     Directory.Delete(stagingDir, recursive: true);
                 Directory.CreateDirectory(stagingDir);
 
-                onProgress?.Invoke(0.02f, $"Downloading {entry.Filename}...");
+                onProgress?.Invoke(ClientUpdateStep.Downloading, 0f, "Downloading update...");
 
                 using (var req = new UnityWebRequest(entry.DownloadUrl, UnityWebRequest.kHttpVerbGET))
                 {
@@ -350,26 +378,26 @@ namespace TacSim.Net
                         string status = totMb > 0.1
                             ? $"Downloading update... {Mathf.RoundToInt(p * 100f)}% ({dlMb:0.0} / {totMb:0.0} MB)"
                             : $"Downloading update... {dlMb:0.0} MB";
-                        onProgress?.Invoke(p * 0.80f, status);
+                        onProgress?.Invoke(ClientUpdateStep.Downloading, p, status);
                         await Task.Delay(120);
                     }
 
                     if (req.result != UnityWebRequest.Result.Success)
-                        return (false, $"Download failed ({req.responseCode}): {MushAuthClient.RedactSensitiveTokens(req.error)}");
+                        return (ClientUpdateEnd.Failed, $"Download failed ({req.responseCode}): {MushAuthClient.RedactSensitiveTokens(req.error)}", null);
                 }
 
                 if (!string.IsNullOrWhiteSpace(entry.Sha256))
                 {
-                    onProgress?.Invoke(0.84f, "Verifying SHA-256 checksum...");
+                    onProgress?.Invoke(ClientUpdateStep.Verifying, 1f, "Verifying SHA-256 checksum...");
                     bool validHash = await Task.Run(() => VerifySha256Matches(zipPath, entry.Sha256));
                     if (!validHash)
                     {
                         TryDeleteDirectoryQuiet(stagingDir);
-                        return (false, "SHA-256 checksum mismatch — aborted update for safety.");
+                        return (ClientUpdateEnd.Failed, "SHA-256 checksum mismatch — aborted update for safety.", null);
                     }
                 }
 
-                onProgress?.Invoke(0.90f, "Extracting update archive...");
+                onProgress?.Invoke(ClientUpdateStep.Unpacking, 1f, "Unpacking the update...");
                 await Task.Run(() => ExtractZipSafely(zipPath, extractDir));
 
                 string exePath = ResolveCurrentWindowsExecutablePath(installDir);
@@ -377,24 +405,22 @@ namespace TacSim.Net
                 {
                     TryDeleteDirectoryQuiet(stagingDir);
                     Application.OpenURL(entry.DownloadUrl);
-                    return (false, "Could not locate client executable — opened download in browser.");
+                    return (ClientUpdateEnd.OpenedInBrowser, "The client did not find its own program, so the download is open in your browser.", null);
                 }
 
-                onProgress?.Invoke(0.98f, "Launching updater and restarting client...");
-                SpawnWindowsSwapScriptAndQuit(
+                return (ClientUpdateEnd.Restarts, "Restarting the game...", () => SpawnWindowsSwapScript(
                     Process.GetCurrentProcess().Id,
                     extractDir,
                     installDir,
                     stagingDir,
                     exePath,
-                    MushAuthClient.SanitizeUrlForDisplayOrStorage(serverBaseUrl));
-                return (true, "Applying update and relaunching...");
+                    MushAuthClient.SanitizeUrlForDisplayOrStorage(serverBaseUrl)));
             }
             catch (Exception ex)
             {
                 TryDeleteDirectoryQuiet(stagingDir);
                 Debug.LogWarning($"[TacSimClientUpdater] Update failed: {ex.Message}");
-                return (false, $"Update failed: {MushAuthClient.RedactSensitiveTokens(ex.Message)}");
+                return (ClientUpdateEnd.Failed, MushAuthClient.RedactSensitiveTokens(ex.Message), null);
             }
         }
 
@@ -463,7 +489,8 @@ namespace TacSim.Net
             catch { }
         }
 
-        private static void SpawnWindowsSwapScriptAndQuit(
+        /// <summary>Starts what waits for this client to close, copies the new files over it and starts it again. It waits for 30 seconds.</summary>
+        private static void SpawnWindowsSwapScript(
             int currentPid,
             string extractedDir,
             string installDir,
@@ -511,7 +538,6 @@ namespace TacSim.Net
                 WorkingDirectory = Path.GetTempPath()
             };
             Process.Start(psi);
-            Application.Quit();
         }
 
         private static string EscapePsSingleQuote(string s) => (s ?? string.Empty).Replace("'", "''");

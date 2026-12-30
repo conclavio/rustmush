@@ -67,7 +67,7 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "main-key-help", At = "keys", Words = "CONTROLS, KEYBINDS & CUSTOM MACROS", Go = Ways(Named("Nav_Help")) },
             new ScreenPicture
             {
-                Id = "main-toasts", At = "StationWalk", Words = "IC MAIL: 3 UNREAD", Settle = 10,
+                Id = "main-toasts", At = "StationWalk", Words = "Mail: 3 unread", Settle = 10,
                 Go = Ways(stage => stage.Tell("mail_notice", JsonNode.Parse(@"{""unread"":3}"))),
             },
             new ScreenPicture { Id = "main-ask-confirm", At = "detail", Words = "Seal the outcome of this scene?", Go = Ways(stage => stage.Ask("confirm", "Seal the outcome of this scene?")) },
@@ -77,7 +77,7 @@ namespace TacSim.Tests
                 Id = "main-disconnected", At = "login", Words = "Somebody signed in with this character elsewhere.",
                 Go = Ways(stage => stage.Tell("disconnect", JsonNode.Parse(@"{""reason"":[{""text"":""Somebody signed in with this character elsewhere.""}]}"))),
             },
-            new ScreenPicture { Id = "main-3d-station", At = "StationWalk", Words = "[F9] RESTORE HUD", Go = Ways(stage => stage.Hud.DisplayOptions.ToggleCinematicHudMode()) },
+            new ScreenPicture { Id = "main-3d-station", At = "StationWalk", Words = "Restore HUD", Go = Ways(stage => stage.Hud.DisplayOptions.ToggleCinematicHudMode()) },
             new ScreenPicture { Id = "esc-menu", At = "menu", Words = "The menu pauses nothing.", Go = Ways(Named("Nav_Menu")) },
             new ScreenPicture
             {

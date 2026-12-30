@@ -23022,7 +23022,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("https://dev1.conclav.io/downloads/clients/RustMUSH_TacSim-windows-x64-99aa11bb2.zip", updNew.LatestEntry.DownloadUrl);
                 coord.Hud.ShowClientUpdateAvailable(updNew);
                 Assert.IsTrue(coord.Hud.IsUpdateBannerVisibleForTests);
-                StringAssert.Contains("99aa11bb2", coord.Hud.UpdateBannerTextForTests);
+                StringAssert.Contains("229 MB", coord.Hud.UpdateBannerTextForTests);
 
                 var sameInfo = TacSimBuildInfo.Parse(@"{""commit"":""99aa11bb2"",""target"":""windows-x64"",""version"":""0.1.0""}");
                 var updSame = TacSimClientUpdater.EvaluateDownloadsJson("https://dev1.conclav.io", downloadsJson, sameInfo);

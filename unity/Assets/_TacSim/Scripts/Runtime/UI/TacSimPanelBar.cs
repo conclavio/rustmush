@@ -137,6 +137,9 @@ namespace TacSim.UI
 
         public string ConnectionWord => _state.text;
         internal Sprite ConnectionMark => _mark.sprite;
+        internal Color ConnectionColor => _mark.color;
+        /// <summary>The canvas of the bar and the menu, for a small panel that hangs from the line under it.</summary>
+        internal Transform Layer => _bar.parent;
         internal bool HasCap(string name) => One(name).Cap.gameObject.activeSelf;
         internal string BadgeOf(string name) => One(name).Badge.gameObject.activeSelf ? One(name).BadgeText.text : string.Empty;
         /// <summary>Whether a quest asks for something: an offer here, a step, or a quest to hand in.</summary>
