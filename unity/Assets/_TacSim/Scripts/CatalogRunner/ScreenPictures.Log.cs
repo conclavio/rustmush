@@ -1,3 +1,4 @@
+#if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.UI;
@@ -59,9 +60,10 @@ namespace TacSim.Tests
         {
             stage.Hud.BindWsClient(stage.Server.Client);
             // Long enough that the client tries nothing before the picture is taken: a picture never asks the network.
-            TacSimLogPanelTests.SetConnection(stage, MushWsConnectionState.Reconnecting, 40.0);
+            stage.SetConnection(MushWsConnectionState.Reconnecting, 40.0);
             stage.Hud.SetConnectionBadge(MushWsConnectionState.Reconnecting);
             stage.Hud.LayOutChat();
         }
     }
 }
+#endif

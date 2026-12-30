@@ -1,3 +1,4 @@
+#if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 using System;
 using TacSim.UI;
 using UnityEngine;
@@ -149,3 +150,4 @@ namespace TacSim.Tests
         }
     }
 }
+#endif

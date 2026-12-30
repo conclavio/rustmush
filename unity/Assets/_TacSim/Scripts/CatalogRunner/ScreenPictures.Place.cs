@@ -1,3 +1,4 @@
+#if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 using TacSim.Core;
 
 namespace TacSim.Tests
@@ -26,3 +27,4 @@ namespace TacSim.Tests
         };
     }
 }
+#endif

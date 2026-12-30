@@ -57,6 +57,17 @@ namespace TacSim.Tests
         /// <summary>CI's stand-in for the engine then treats what was destroyed as the engine does.</summary>
         internal static void GoneIsNull(bool on) => typeof(Object).GetField("GoneIsNull")?.SetValue(null, on);
 
+        /// <summary>The recorded server never loses a client, so the client is told that it did.</summary>
+        internal void SetConnection(MushWsConnectionState state, double nextTryIn)
+        {
+            var ws = Server.Client;
+            typeof(MushWsClient).GetProperty("State").SetValue(ws, state);
+            typeof(MushWsClient).GetField("_isConnected", Hidden).SetValue(ws, state == MushWsConnectionState.Online);
+            typeof(MushWsClient).GetField("_hasAttemptedConnect", Hidden).SetValue(ws, true);
+            var clock = (double)typeof(MushWsClient).GetMethod("MonotonicSeconds", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+            typeof(MushWsClient).GetField("_nextReconnectAtMonotonicSec", Hidden).SetValue(ws, nextTryIn > 0.0 ? clock + nextTryIn : 0.0);
+        }
+
         public ScreenStage(ScreenPicture picture)
         {
             GoneIsNull(true);

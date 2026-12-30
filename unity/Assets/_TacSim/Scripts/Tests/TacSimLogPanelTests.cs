@@ -60,19 +60,8 @@ namespace TacSim.Tests
 
         private static void Connection(ScreenStage stage, MushWsConnectionState state, double nextTryIn = 0.0)
         {
-            SetConnection(stage, state, nextTryIn);
+            stage.SetConnection(state, nextTryIn);
             Frame(stage);
-        }
-
-        /// <summary>The recorded server never loses a client, so the client is told that it did.</summary>
-        internal static void SetConnection(ScreenStage stage, MushWsConnectionState state, double nextTryIn)
-        {
-            var ws = stage.Server.Client;
-            typeof(MushWsClient).GetProperty("State").SetValue(ws, state);
-            typeof(MushWsClient).GetField("_isConnected", Hidden).SetValue(ws, state == MushWsConnectionState.Online);
-            typeof(MushWsClient).GetField("_hasAttemptedConnect", Hidden).SetValue(ws, true);
-            var clock = (double)typeof(MushWsClient).GetMethod("MonotonicSeconds", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
-            typeof(MushWsClient).GetField("_nextReconnectAtMonotonicSec", Hidden).SetValue(ws, nextTryIn > 0.0 ? clock + nextTryIn : 0.0);
         }
 
         // ---- Where it stands ----------------------------------------------------------------------------------

@@ -1,3 +1,4 @@
+#if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
 namespace TacSim.Tests
 {
     /// <summary>The pictures of the parts that all windows are made of.</summary>
@@ -10,3 +11,4 @@ namespace TacSim.Tests
         };
     }
 }
+#endif
