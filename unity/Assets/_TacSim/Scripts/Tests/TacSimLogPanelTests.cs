@@ -270,8 +270,12 @@ namespace TacSim.Tests
             Enter(stage, "again");
             hud.PrefillChatInput("page Margit Søndergaard-Achebe=");
             StringAssert.StartsWith("Page to Margit", Says(stage, "LogLead"));
-            Enter(stage, "hello");
-            CollectionAssert.AreEqual(new[] { "page Dee=hi", "page Dee=are you there", "page Bob=hello", "page Bob=again", "page Margit Søndergaard-Achebe=hello" }, sent);
+            Enter(stage, ":waves");
+            CollectionAssert.AreEqual(new[] { "page Dee=hi", "page Dee=are you there", "page Bob=hello", "page Bob=again", "page Margit Søndergaard-Achebe=:waves" }, sent);
+            stage.PressNamed("LogMode_Command");
+            Enter(stage, "page Dee=and you");
+            stage.PressNamed("LogMode_Page");
+            Assert.AreEqual("Page to Dee", Says(stage, "LogLead"), "the last one, also after a page that was a command");
         });
 
         [Test]

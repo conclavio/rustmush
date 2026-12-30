@@ -49,6 +49,8 @@ namespace TacSim.UI
         internal LogInputMode InputMode { get; private set; }
         /// <summary>Who gets the pages while the mode is <see cref="LogInputMode.Page"/>, or nobody yet.</summary>
         internal string PagesTo { get; private set; }
+        /// <summary>The person whom a press put before the words, as in `Rook Adeyemi, `. The next press puts another one in that place.</summary>
+        private string _addressed;
         private string _lastPaged;
         /// <summary>The words in the field, for when Esc puts back those from before.</summary>
         private string _chatWords = string.Empty, _searchWords = string.Empty;
@@ -145,6 +147,7 @@ namespace TacSim.UI
             _chatFocusArmedPrefix = null;
             CommsLog?.Clear();
             if (_log == null) return;
+            _addressed = null;
             _commsSearchInput.SetTextWithoutNotify(string.Empty);
             _log.SearchRow.gameObject.SetActive(false);
             WriteInput(LogInputMode.Command, null, string.Empty);
@@ -181,6 +184,9 @@ namespace TacSim.UI
             WriteInput(mode, to, words);
             FocusChatInput();
         }
+            // `say Rook Adeyemi, ` is a name, and the words after it are still to come.
+            string said = words.TrimEnd();
+            _addressed = mode == LogInputMode.Say && said.EndsWith(",", StringComparison.Ordinal) ? said.Substring(0, said.Length - 1) : null;
 
         /// <summary>Puts the cursor behind the words that stand in the field.</summary>
         private void FocusChatInput()
@@ -238,7 +244,8 @@ namespace TacSim.UI
         /// Wave 213: Builds or cleanly swaps a `say &lt;Npc&gt;, ...` chat line without losing already-typed speech.
         /// It has the full name: only by that does the server tell that the person left while the player typed.
         /// </summary>
-        public static string ApplyNpcAddressPrefill(string currentInput, string targetName)
+        /// <param name="addressed">Who stands before the words already. A comma alone tells of no name: "Hi, can you help me".</param>
+        public static string ApplyNpcAddressPrefill(string currentInput, string targetName, string addressed = null)
         {
             string addr = PrimaryObjectName(targetName);
             if (string.IsNullOrEmpty(addr)) return "say ";
@@ -251,16 +258,10 @@ namespace TacSim.UI
             if (trimmed.StartsWith("say ", StringComparison.OrdinalIgnoreCase))
             {
                 string afterSay = trimmed.Substring(4).TrimStart();
-                if (string.IsNullOrEmpty(afterSay))
-                    return prefix;
-                int sep = afterSay.IndexOfAny(new[] { ',', ':' });
-                // A name can have a nickname in quotes; a separator inside quoted speech ends no name.
-                if (sep > 0 && sep <= 64 && afterSay[0] != '"' && afterSay.Substring(0, sep).Split('"').Length % 2 == 1)
-                {
-                    string remainder = afterSay.Substring(sep + 1).TrimStart();
-                    return string.IsNullOrEmpty(remainder) ? prefix : $"{prefix}{remainder}";
-                }
-                return $"{prefix}{afterSay}";
+                foreach (string name in new[] { addressed, addr })
+                    if (!string.IsNullOrEmpty(name) && afterSay.StartsWith($"{name},", StringComparison.Ordinal))
+                        return prefix + afterSay.Substring(name.Length + 1).TrimStart();
+                return prefix + afterSay;
             }
 
             if (trimmed.StartsWith("+", StringComparison.Ordinal) ||
@@ -277,8 +278,8 @@ namespace TacSim.UI
         {
             // A pose and a page are no words that one says to this person.
             bool keeps = InputMode == LogInputMode.Command || InputMode == LogInputMode.Say;
-            string next = ApplyNpcAddressPrefill(keeps ? LineInTheField : string.Empty, npcName);
-            PrefillChatInput(next);
+            PrefillChatInput(ApplyNpcAddressPrefill(keeps ? LineInTheField : string.Empty, npcName, _addressed));
+            _addressed = PrimaryObjectName(npcName);
         }
 
         /// <summary>The chat is on the screen, and no field but its own has the keys.</summary>
@@ -407,7 +408,8 @@ namespace TacSim.UI
             string line = TacSimInputMode.LineOf(InputMode, PagesTo, _chatInput.text, ChannelWords);
             RecordCommandHistory(line);
             _lastPaged = TacSimInputMode.PagedIn(line) ?? _lastPaged;
-            WriteInput(InputMode, InputMode == LogInputMode.Page ? PagesTo ?? TacSimInputMode.PagedIn(line) : PagesTo, string.Empty);
+            // Also a page that was written as a command: Page goes on with the one who got the last one.
+            WriteInput(InputMode, TacSimInputMode.PagedIn(line) ?? PagesTo, string.Empty);
             SetComposingState(false);
             // A command and its answer stand in the tab System, and elsewhere the player would see neither.
             if (ActiveChatTab != ChatLogTab.All && ActiveChatTab != ChatLogTab.System && !TacSimTypedLine.IsSpeech(line, ChannelWords))

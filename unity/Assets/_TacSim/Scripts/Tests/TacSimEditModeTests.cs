@@ -27368,7 +27368,7 @@ namespace TacSim.Tests
                 // Smart prefix swap preserves already-typed question
                 Assert.AreEqual(
                     "say Margit Søndergaard-Achebe, how do I sell ore?",
-                    TacSim.UI.TacSimHudController.ApplyNpcAddressPrefill("say Yusra \"Ma\" Petrossian, how do I sell ore?", "Margit Søndergaard-Achebe"));
+                    TacSim.UI.TacSimHudController.ApplyNpcAddressPrefill("say Yusra \"Ma\" Petrossian, how do I sell ore?", "Margit Søndergaard-Achebe", "Yusra \"Ma\" Petrossian"));
                 Assert.AreEqual(
                     "say Rosalind Qureshi-Mbeki, ",
                     TacSim.UI.TacSimHudController.ApplyNpcAddressPrefill("+market/list", "Rosalind Qureshi-Mbeki"));
@@ -27384,6 +27384,22 @@ namespace TacSim.Tests
                 hud.PrefillChatInput("say Rosalind, check the board?");
                 hud.PrefillAddressToNpc("Margit Søndergaard-Achebe");
                 Assert.AreEqual("say Margit Søndergaard-Achebe, check the board?", hud.CurrentChatInputTextForTests);
+                // The list of who is here puts the name there without a call of its own.
+                hud.PrefillChatInput("say Rook Adeyemi, ");
+                hud.PrefillAddressToNpc("Margit Søndergaard-Achebe");
+                hud.PrefillAddressToNpc("Margit Søndergaard-Achebe");
+                Assert.AreEqual("say Margit Søndergaard-Achebe, ", hud.CurrentChatInputTextForTests);
+                // A comma of the player ends no name, also where they wrote the command.
+                foreach (var (mode, typed) in new[] { ("say ", "Hi, can you help me"), (string.Empty, "say Hi, can you help me") })
+                {
+                    hud.ChatInputForTests.text = string.Empty;
+                    hud.PrefillChatInput(mode.Length > 0 ? mode : "goto n");
+                    hud.ChatInputForTests.text = typed;
+                    hud.PrefillAddressToNpc("Rook Adeyemi");
+                    Assert.AreEqual("say Rook Adeyemi, Hi, can you help me", hud.CurrentChatInputTextForTests);
+                    hud.PrefillAddressToNpc("Margit Søndergaard-Achebe");
+                    Assert.AreEqual("say Margit Søndergaard-Achebe, Hi, can you help me", hud.CurrentChatInputTextForTests);
+                }
             }
             finally
             {
