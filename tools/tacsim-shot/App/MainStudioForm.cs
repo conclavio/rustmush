@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using TacSimShot.Capture;
+using TacSimShot.Catalog;
 using TacSimShot.Models;
 using TacSimShot.Png;
 using TacSimShot.Session;
@@ -82,6 +83,7 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnClearRegion;
     private readonly Button _btnRecord;
     private readonly Button _btnUndo;
+    private readonly Button _btnCatalog;
     private readonly CheckBox _chkAutoCopy;
 
     // UI Controls — Left Filmstrip
@@ -314,7 +316,18 @@ public sealed class MainStudioForm : Form
         _btnUndo = DarkTheme.MakeButton("Undo");
         _btnUndo.Click += (_, _) => TriggerUndo();
 
-        captureBar.Controls.AddRange([_btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo]);
+        var sepCatalog = new Panel
+        {
+            Width = 1,
+            Height = 24,
+            BackColor = DarkTheme.Border,
+            Margin = new Padding(10, 5, 10, 0)
+        };
+
+        _btnCatalog = DarkTheme.MakeButton("▤ Screen Catalog...");
+        _btnCatalog.Click += (_, _) => OpenCatalogCaptureDialog();
+
+        captureBar.Controls.AddRange([_btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo, sepCatalog, _btnCatalog]);
 
         var clipPanel = new FlowLayoutPanel
         {
@@ -593,6 +606,7 @@ public sealed class MainStudioForm : Form
         trayMenu.Items.Add("Show Studio Window", null, (_, _) => RestoreWindow());
         trayMenu.Items.Add("Capture Now", null, (_, _) => TriggerCapture());
         trayMenu.Items.Add("Select Region...", null, (_, _) => OpenRegionSelector());
+        trayMenu.Items.Add("Capture Screen Catalog...", null, (_, _) => OpenCatalogCaptureDialog());
         trayMenu.Items.Add("Record / Stop Video", null, (_, _) => ToggleVideoRecording());
         trayMenu.Items.Add("Undo Last Capture", null, (_, _) => TriggerUndo());
         trayMenu.Items.Add(new ToolStripSeparator());
@@ -814,6 +828,58 @@ public sealed class MainStudioForm : Form
         }
     }
 
+    private void OpenCatalogCaptureDialog()
+    {
+        if (_activeRecorder != null || _startingVideo || _stoppingVideo)
+        {
+            SetStatus("Stop video recording before launching a screen catalog sweep.", isError: true);
+            return;
+        }
+
+        if (!_inspector.SaveUnsavedText()) return;
+
+        IReadOnlyList<IScreenCatalogRunner> runners = [new UnityEditorCatalogRunner()];
+        using var dlg = new CatalogCaptureDialog(
+            sessionManager: _sessionManager,
+            currentStore: _store,
+            initialRepoRoot: _settings.RepoRootPath,
+            defaultEnableOcr: _settings.EnableOcr,
+            runners: runners,
+            onTargetSessionReady: target =>
+            {
+                if (!string.Equals(target.OutputDirectory, _store.OutputDirectory, StringComparison.OrdinalIgnoreCase))
+                    SwitchToStore(target);
+            },
+            onShotIngested: (target, shot) =>
+            {
+                if (IsDisposed) return;
+                RefreshSessionDropdown();
+                if (string.Equals(target.OutputDirectory, _store.OutputDirectory, StringComparison.OrdinalIgnoreCase))
+                {
+                    RebuildFilmstrip(
+                        preserveSelection: !_settings.FollowLatestShot,
+                        selectSequence: _settings.FollowLatestShot ? shot.Meta.Sequence : null);
+                }
+                SetStatus($"Catalog #{shot.Meta.Sequence:D3}: {shot.Meta.FileName} ({shot.Meta.PanelFeedKeys.Count} panels, {shot.Meta.Diagnostics.OcrLineCount} OCR lines).");
+            });
+
+        dlg.ShowDialog(this);
+
+        if (!string.IsNullOrWhiteSpace(dlg.SelectedRepoRoot) &&
+            !string.Equals(dlg.SelectedRepoRoot, _saved.RepoRootPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _settings.RepoRootPath = _saved.RepoRootPath = dlg.SelectedRepoRoot;
+            SaveSettings();
+        }
+
+        if (dlg.LastSummary is { } summary)
+        {
+            SetStatus($"Catalog sweep complete: {summary.Captured} captured, {summary.Failed} failed in {summary.ElapsedMs / 1000.0:0.0}s.");
+            RefreshSessionDropdown();
+            RebuildFilmstrip(preserveSelection: true);
+        }
+    }
+
     private void ClearActiveRegion()
     {
         if (_activeRecorder != null) return;
@@ -1016,6 +1082,7 @@ public sealed class MainStudioForm : Form
         _btnSelectRegion.Enabled = false;
         _btnClearRegion.Enabled = false;
         _btnUndo.Enabled = false;
+        _btnCatalog.Enabled = false;
         _cmbSessions.Enabled = false;
         _btnNewSession.Enabled = false;
 
@@ -1067,6 +1134,7 @@ public sealed class MainStudioForm : Form
                 _btnSelectRegion.Enabled = true;
                 _btnClearRegion.Enabled = true;
                 _btnUndo.Enabled = true;
+                _btnCatalog.Enabled = true;
                 _cmbSessions.Enabled = true;
                 _btnNewSession.Enabled = true;
                 UpdateCaptureModeButtons();
@@ -1130,6 +1198,7 @@ public sealed class MainStudioForm : Form
             _btnSelectRegion.Enabled = true;
             _btnClearRegion.Enabled = true;
             _btnUndo.Enabled = true;
+            _btnCatalog.Enabled = true;
             _cmbSessions.Enabled = true;
             _btnNewSession.Enabled = true;
             UpdateCaptureModeButtons();
