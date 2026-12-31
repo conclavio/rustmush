@@ -74,8 +74,8 @@ closes it when it is on top. The options close when another window opens. The ca
 characters have a Quit button of their own, with one press. A talk, a question, the Co-op desk, a quest and the Journal are
 [side panels](#talks-questions-and-quests), which stop nothing while the player walks.
 
-**Esc** leaves the input line or the field of a window, then closes the window on top, then ends a walk or drops the target, and only then opens
-the menu (`TacSimEscMenu`). The menu pauses nothing. "Change character" and "Quit" take a second press, send `QUIT`, and
+**Esc** leaves the input line, or a field of a side panel or of the Exchange, then closes the window on top, then ends a walk or drops the
+target, and only then opens the menu (`TacSimEscMenu`). In every other window it closes the window at once, also while a field has the keys. The menu pauses nothing. "Change character" and "Quit" take a second press, send `QUIT`, and
 wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the server
 then keeps the character in the world for some minutes, as after a lost connection.
 
@@ -295,8 +295,9 @@ at another port, the head shows the locker here when it is open, and else says t
 - **The five tabs** are the Exchange, the price history, jobs and crew, works and shipyard, and the sailing plan. The code of the three in
   the middle is in `TacSimEconomyPanels`.
 - **Another window over the terminal hides it whole**, and Esc brings it back. A run of trades goes on meanwhile.
-- **Esc** leaves a field, then closes the list of the shops or the help page, then the window. Closing the window in any way stops a run
-  of trades. The keys 1 to 9 pick nothing here.
+- **Esc** leaves a field of the Exchange, then closes the list of the shops or the help page, then the window. A field on another tab,
+  such as an hour of the sailing plan, does not hold it back: Esc closes the window at once. Closing the window in any way stops a run of
+  trades. The keys 1 to 9 pick nothing here.
 - **`Help`** puts the page of the open tab in place of the tab (`TacSimTerminalHelp`), and a second press or `Close help` brings the tab
   back. After five seconds without an answer it says so and offers `Try again`. A page that comes after the player closed it stays
   in the log.
@@ -323,7 +324,8 @@ each good stand its seller, what the player holds of it, and what every other po
 - **The figure on `Sell` is what the player gets**, after the port's part and the Co-op's share. It is in whole credits wherever
   something is taken off the price.
 - **What a buyer takes now** stands beside what was wanted: `5,166 of 5,400 t`.
-- **`You hold`** also counts goods in the locker here and aboard a ship at another port, and says where they are.
+- **`You hold`** in Wanted is what a sale here takes from. With nothing there it shows what lies aboard a ship that is not here, or else
+  what is in the locker, and says where. In For sale the line under the good names each of these places.
 - **Without a ship here a purchase needs a locker.** The line over the table opens one with one press and says what it costs.
 - **What the server says against a trade** stands whole under its row, and against the supplies over their button, until the next press.
   The log has it too. While two trades are out no row claims such a line, since it does not say which one it is about.

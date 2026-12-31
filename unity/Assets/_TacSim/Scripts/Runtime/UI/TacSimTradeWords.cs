@@ -19,7 +19,7 @@ namespace TacSim.UI
             return words.Substring(0, words.LastIndexOf(' '));
         }
 
-        /// <summary>Thousands: tonnes of kilograms, and cubic metres of liters. Less than one of them has a decimal, and is never 0.</summary>
+        /// <summary>Thousands: tonnes of kilograms, and cubic meters of liters. Less than one of them has a decimal, and is never 0.</summary>
         internal static string Thousands(long thousandths) => thousandths <= 0L ? "0"
             : thousandths < 1000L ? Math.Min(0.9, Math.Max(0.1, thousandths / 1000.0)).ToString("0.0", CultureInfo.InvariantCulture) : Count(thousandths / 1000L);
 

@@ -149,6 +149,31 @@ namespace TacSim.Tests
             Assert.AreEqual("Sell 1|Sell all", Buttons(stage, "volatiles"), "the board and the hold were read again");
         });
 
+        /// <summary>The line says `all` whatever the amount is, and the button has no price. So what it sells is told by the amount alone.</summary>
+        [TestCase(60, 20, 60, 40, "Sell 20", "Sell 40")]
+        [TestCase(10, 400, 18, 400, "Sell all", "Sell all")]
+        public void WhenTheAmountChangesWhileTheMouseIsDownNothingGoes(int held, int takes, int heldThen, int takesThen, string read, string readsThen) => InHold(stage =>
+        {
+            JsonNode Lot(int tonnes, int wanted) => FullHoldFeed.Held("volatiles", tonnes, 10_000, FullHoldFeed.Bid(31, 9_700, wanted));
+            void Clicks(Action meanwhile)
+            {
+                var button = Button(stage, "volatiles", true).Button;
+                var touch = button.GetComponent<TacSimKitTouch>();
+                touch.OnPointerDown(null);
+                meanwhile?.Invoke();
+                touch.OnPointerUp(null);
+                button.onClick.Invoke();
+                stage.Server.Pass(1);
+            }
+            HoldIsNow(stage, Lot(held, takes));
+            Assert.AreEqual($"Sell 1|{read}", Buttons(stage, "volatiles"));
+            Clicks(() => HoldIsNow(stage, Lot(heldThen, takesThen)));
+            Assert.AreEqual($"Sell 1|{readsThen}", Buttons(stage, "volatiles"));
+            CollectionAssert.IsEmpty(Sales(stage));
+            Clicks(() => HoldIsNow(stage, Lot(heldThen, takesThen)));
+            CollectionAssert.AreEqual(new[] { Ice }, Sales(stage), "an answer that says the same stops no sale");
+        });
+
         [Test]
         public void ALotThatWantedHasSoldInPartGoesOutFromNoOtherWindow() => InHold(stage =>
         {

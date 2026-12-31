@@ -1254,7 +1254,7 @@ fn the_clients_shared_sums_follow_the_servers_rules() {
             "{name}"
         );
         assert_eq!(signed(case, "/expected_duty_ref_minor"), catalog, "{name}");
-        // The feed gives a lot aboard the price of the catalog, which is not always that of the programme.
+        // The feed gives a lot aboard the price of the catalog, which is not always that of the program.
         if let Some(lot) = at(case, "/hold_lot_reference_minor").as_i64() {
             assert_eq!(lot, catalog, "{name}");
         }

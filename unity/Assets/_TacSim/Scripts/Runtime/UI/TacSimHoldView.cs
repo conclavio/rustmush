@@ -406,7 +406,8 @@ namespace TacSim.UI
             bool isOut = _drawnRun == null && acts.Exists(act => act.IsOut || _desk.IsOut(act));
             foreach (var act in acts)
             {
-                (act.Price, act.IsOut) = (null, isOut);
+                // No button shows it, but the click asks whether it is still what the button read (`TacSimKitButton.AimOf`).
+                (act.Total, act.Price, act.IsOut) = (act.Price, null, isOut);
                 if (row.BlockedText != null) act.Command = null;
                 // While the hold is sold the foot says that it waits, and that it goes on by itself.
                 if (_drawnRun == null || !row.Waits) act.Reason = row.BlockedText;

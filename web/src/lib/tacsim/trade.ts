@@ -2284,7 +2284,7 @@ export function resolveGoodReferencePriceMinor(
   // 1. The programme's fixed price.
   const fixed = COOP_FIXED_REFERENCE_MINOR[slug];
   if (typeof fixed === "number" && fixed > 0) return fixed;
-  // 2. The ask of the house that the programme names. The lot carries the catalog's price, which is another one for some goods.
+  // 2. The ask of the house that the program names. The lot carries the catalog's price, which is another one for some goods.
   const named = COOP_REFERENCE_MINOR[slug];
   if (typeof named === "number" && named > 0) return named;
   // 3. The catalog's price, on a lot or built in.
