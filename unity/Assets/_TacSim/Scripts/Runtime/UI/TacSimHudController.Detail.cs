@@ -137,6 +137,9 @@ namespace TacSim.UI
             return act;
         }
 
+        /// <summary>Whether the player can sign a charter for a ship.</summary>
+        internal bool CanEnrollShip => TacSimCoopTerms.CanEnroll(_boundTradeState?.Charter.Coop ?? PortSectionView.Loading, !string.IsNullOrEmpty(_boundTradeState?.ShipHullId));
+
         /// <summary>Puts the license and the lease into these acts.</summary>
         internal void AddLicenseAndRig(TacSimTalkGroups groups, bool rig) => groups.AddLicenseAndRig(
             () => _boundTradeState?.Charter.License ?? PortSectionView.Loading, () => RigOffers.View("rigs"), RigTermEnded, rig,

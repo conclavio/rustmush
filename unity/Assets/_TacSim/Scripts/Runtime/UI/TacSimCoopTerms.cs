@@ -91,6 +91,16 @@ namespace TacSim.UI
             return offer.Data != null ? TacSimCoopStand.Offer : offer.State == PortSectionState.NotHere ? TacSimCoopStand.NoProgram : TacSimCoopStand.NotRead;
         }
 
+        /// <summary>
+        /// Whether a button that only says "Enroll a ship" makes sense: not with a ship, unless the server has said that there is no charter
+        /// or that it has ended. An answer from before the ship came or went does not count.
+        /// </summary>
+        internal static bool CanEnroll(PortSectionView coop, bool hasShip)
+        {
+            if (coop.Old || coop.State == PortSectionState.Loading) return !hasShip;
+            return coop.Data != null ? StandOf(coop, PortSectionView.Loading) == TacSimCoopStand.OfferAgain : coop.State == PortSectionState.NotHere || !hasShip;
+        }
+
         /// <param name="name">The name that the player wrote for the ship.</param>
         /// <param name="isQuest">The next step of the tracked quest is to sign here.</param>
         internal static TacSimCoopCard Card(PortSectionView coop, PortSectionView offer, string name, bool isQuest, TacSimCoopPlace at)

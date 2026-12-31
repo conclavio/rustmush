@@ -285,6 +285,24 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheOpenDeskOfTheCoopIsNotOpenedAgain()
+        {
+            Shows(Ceres, Registry, Ilse);
+            StandsBefore("Registry & Co-op Desk");
+            Player.PressUse();
+            Assert.IsTrue(Hud.CoopPanel.IsOpen);
+            void Frame() => typeof(TacSimHudController).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(Hud, null);
+            Frame();
+            Assert.AreEqual("F Talk to Ilse Oduya-Brandt", Prompt);
+            var page = Hud.CoopPanel.Page;
+            Player.PressUse();
+            Assert.AreSame(page, Hud.CoopPanel.Page);
+            Hud.TryCloseTopmostModal();
+            Frame();
+            Assert.AreEqual("E Registry & Co-op Desk | F Talk to Ilse Oduya-Brandt", Prompt);
+        }
+
+        [Test]
         public void WithoutAShipIlseStillOffersToEnroll()
         {
             Shows(Ceres, Registry, Ilse);

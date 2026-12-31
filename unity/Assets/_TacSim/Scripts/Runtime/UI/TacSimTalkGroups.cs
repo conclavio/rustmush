@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using TacSim.Core;
 using TacSim.Net;
@@ -50,11 +49,7 @@ namespace TacSim.UI
         {
             string status = view.Data?.Str("status");
             string label = status == "in_force" || status == "grace" ? "Extend the prospecting license" : "Buy a prospecting license";
-            if (view.Data != null && view.Data["term_ic_days"].IsNumber)
-            {
-                string days = (view.Data.Long("term_ic_days") / TacSimIcRate.Now).ToString("0.#", CultureInfo.InvariantCulture);
-                label += $", {days} {(days == "1" ? "day" : "days")}";
-            }
+            if (view.Data != null && view.Data["term_ic_days"].IsNumber) label += $", {TacSimPortActs.OwnDays(view.Data.Long("term_ic_days"))}";
             return TacSimPortActs.License(view, label);
         }
 
@@ -87,6 +82,8 @@ namespace TacSim.UI
         public int FuelNeeded, StoresNeeded;
         /// <summary>Asks for the board again, after a trade went out.</summary>
         public Action Ask;
+        /// <summary>The name of the player, so that nobody is offered what they sell themselves. Null while it is not known.</summary>
+        public string Player;
 
         internal const string OneIsOut = "A trade is on its way. The amounts follow when it is done.";
 
@@ -100,7 +97,7 @@ namespace TacSim.UI
             // The server takes one act of a player at a time, and what is left to trade is not known before the board was read again.
             if (groups.Counter.Count == 0 || Trade.TradesOut.Length == 0) return;
             groups.CounterNote = OneIsOut;
-            foreach (var act in groups.Counter) act.Command = null;
+            foreach (var act in groups.Counter) act.Command = act.Reason = null;
         }
 
         private IEnumerable<TacSimAct> Sales()
@@ -117,26 +114,40 @@ namespace TacSim.UI
             foreach (string slug in goods.Where(slug => slug.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (made == Most) yield break;
-                int held = Trade.GetHoldCommodityQuantity(slug);
-                var bid = held > 0 ? TacSimGameCoordinator.FindBestVendorBidListing(Rows, slug) : null;
-                if (bid == null) continue;
-                // Parts sell one at a time, whatever the line says.
-                int amount = TacSimTradeAndShipState.IsPartGood(bid.GoodCode) ? 1 : Mathf.Min(held, bid.Quantity);
-                string what = AmountOf(bid, slug, amount), price = TacSimKitWords.Credits(bid.UnitPriceMinor * amount);
+                var sale = TacSimSale.Of(Trade, slug, Rows);
+                if (sale == null) continue;
+                var row = sale.OnBoard ?? sale.Bid;
+                string what = AmountOf(row, slug, sale.Units);
                 made++;
-                yield return Made($"sell:{bid.ListingId}", $"Sell {what}", "+" + price, IsQuest(slug) && QuestSells, isIncome: true,
-                    $"sells {what} at {PlaceOf(bid)} for {price}", TacSimTradeAndShipState.SellCommandFor(bid, amount, false));
+                var act = Made($"sell:{sale.Bid.ListingId}", $"Sell {what}", "+" + Gets(sale), IsQuest(slug) && QuestSells, isIncome: true,
+                    $"sells {what} {(row.IsPersonal && !string.IsNullOrEmpty(row.VendorName) ? $"to {row.VendorName}" : $"at {PlaceOf(row)}")} for {TacSimKitWords.Credits(sale.GrossMinor)}{Taken(sale)}",
+                    TacSimTradeAndShipState.SellCommandFor(sale.Bid, sale.Units, false));
+                if (sale.BlockedText != null) (act.Command, act.Reason) = (null, sale.BlockedText);
+                yield return act;
             }
+        }
+
+        /// <summary>What the player gets: to the part of a credit where nothing is taken off it, and else in whole credits.</summary>
+        internal static string Gets(TacSimSale sale) => TacSimKitWords.Credits(sale.IsEstimate && sale.NetMinor >= 100L ? sale.NetMinor / 100L * 100L : sale.NetMinor);
+
+        /// <summary>`, of which you get about 8,092 cr after what the port takes`, or nothing.</summary>
+        internal static string Taken(TacSimSale sale)
+        {
+            if (!sale.IsEstimate) return string.Empty;
+            string who = sale.PortTakesMinor == 0L ? "the Co-op's share" : sale.CoopTakesMinor == 0L ? "what the port takes" : "what the port and the Co-op take";
+            return $", of which you get about {Gets(sale)} after {who}";
         }
 
         private IEnumerable<TacSimAct> Purchases()
         {
             long reserve = Trade.EstimateRouteSupplyReserveMinor(FuelNeeded, StoresNeeded);
+            // Nobody can buy what they sell themselves.
+            var rows = string.IsNullOrEmpty(Player) ? Rows : Rows.FindAll(row => row != null && !(row.IsPersonal && string.Equals(row.VendorName, Player, StringComparison.OrdinalIgnoreCase)));
             int made = 0;
             foreach (string slug in new[] { QuestGood }.Concat(Goods).Where(slug => !string.IsNullOrEmpty(slug)).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (made == Most) yield break;
-                var ask = TacSimGameCoordinator.FindBestVendorAskListing(Rows, slug, null);
+                var ask = TacSimGameCoordinator.FindBestVendorAskListing(rows, slug, null);
                 if (ask == null) continue;
                 bool forQuest = IsQuest(slug) && QuestAmount > 0;
                 int amount = Trade.ComputeFuelSafeVendorQuickBuyQty(ask, slug, Wanted(slug, forQuest), forQuest, reserve, out bool isTopUp, out bool isFull, out bool keepsFuel);
@@ -144,7 +155,7 @@ namespace TacSim.UI
                 string what = AmountOf(ask, slug, amount), price = TacSimKitWords.Credits(ask.UnitPriceMinor * amount);
                 made++;
                 yield return Made($"buy:{ask.ListingId}", $"{(isTopUp && !IsQuest(slug) ? "Top up" : "Buy")} {what}", price, IsQuest(slug), isIncome: false,
-                    $"buys {what} at {PlaceOf(ask)} for {price}{(keepsFuel ? ", with the fuel for the trip reserved" : string.Empty)}",
+                    $"buys {what} {(ask.IsPersonal && !string.IsNullOrEmpty(ask.VendorName) ? $"from {ask.VendorName}" : $"at {PlaceOf(ask)}")} for {price}{(keepsFuel ? ", with the fuel for the trip reserved" : string.Empty)}",
                     Trade.FormatOneClickAtomicBuyCommand(ask.ListingId, amount, ask.UnitPriceMinor));
             }
         }

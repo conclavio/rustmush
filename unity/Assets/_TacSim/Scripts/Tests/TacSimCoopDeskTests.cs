@@ -308,6 +308,39 @@ namespace TacSim.Tests
             Assert.AreEqual((false, string.Empty), (Desk(stage).IsOpen, Desk(stage).Name));
         });
 
+        private static string[] QuickActs(ScreenStage stage) =>
+            Enumerable.Range(0, 9).Select(at => stage.Hud.GetQuickActionLabelForTests(at)).Where(label => !string.IsNullOrEmpty(label)).ToArray();
+
+        [Test]
+        public void TheBarOffersAShipToThoseWhoCanSign_AndToNobodyElse()
+        {
+            With("coop-signed", stage =>
+            {
+                CollectionAssert.IsNotEmpty(QuickActs(stage));
+                Assert.IsFalse(QuickActs(stage).Any(label => label.Contains("Enroll a ship")), string.Join(", ", QuickActs(stage)));
+                // The charter ends while the player stands here.
+                stage.Server.Frames["port.finance"]["coop"]["status"] = JsonNode.FromString("revoked");
+                stage.Server.Change("port.finance/coop");
+                stage.Pass(ScreenStage.SettleMs);
+                Assert.IsTrue(QuickActs(stage).Any(label => label.Contains("Enroll a ship")), string.Join(", ", QuickActs(stage)));
+            });
+            With("coop-sign-on", stage => Assert.IsTrue(QuickActs(stage).Any(label => label.Contains("Enroll a ship")), string.Join(", ", QuickActs(stage))));
+        }
+
+        [TestCase(null, false, true)]
+        [TestCase(null, true, true)]
+        [TestCase(@"{""status"":""active"",""in_force"":true}", true, false)]
+        [TestCase(@"{""status"":""graduated""}", true, false)]
+        [TestCase(@"{""status"":""revoked""}", false, true)]
+        public void WhoHasACharterDoesNotSignAnother(string coop, bool hasShip, bool can)
+        {
+            var view = Here(coop == null ? null : Of("coop", coop));
+            Assert.AreEqual(can, TacSimCoopTerms.CanEnroll(view, hasShip));
+            // Neither an old answer nor none tells of a ship that has come since.
+            Assert.AreEqual(!hasShip, TacSimCoopTerms.CanEnroll(view.AsOld(0, null), hasShip));
+            Assert.AreEqual(!hasShip, TacSimCoopTerms.CanEnroll(PortSectionView.Loading, hasShip));
+        }
+
         [Test]
         public void ANewCharterTurnsThePageByItself() => With("coop-sign-on", stage =>
         {

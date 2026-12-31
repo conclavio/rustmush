@@ -4172,7 +4172,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("License: not read yet", hud.Overlays.OrbitalCollarSnapshot);
 
                 Read(@"{""status"":""unlicensed"",""authorized"":false,""remaining_ic_secs"":null}");
-                string pays = $"pays {trade.Charter.License.Data.Str("fee_text")} for {trade.Charter.License.Data.Str("term_ic_days")} IC days of the prospecting license";
+                string pays = $"pays {trade.Charter.License.Data.Str("fee_text")} for 7 days (168 game days) of the prospecting license";
                 Assert.AreEqual("BUY LICENSE", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
                 Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests());
                 Assert.IsTrue(hud.SolarMap.IsClusterLicenseArmed);

@@ -24,7 +24,6 @@ namespace TacSim.UI
         /// <summary>The lists of the treasury, in the order in which they show.</summary>
         public static readonly string[] Lists = { "accounts", "approvals", "holds", "obligations", "contracts" };
         private const string Unknown = TacSimFeedWords.Unknown;
-        private const long Day = 86_400;
         /// <summary>The server looks for what has run out every half minute, so the answer is new one minute after.</summary>
         private const double PassedSeconds = 60;
         /// <summary>The most lots that one merge takes.</summary>
@@ -228,15 +227,15 @@ namespace TacSim.UI
 
         // ---- The prospecting license --------------------------------------------------------------------
 
-        /// <summary>`none`, `in force, 24 IC days left`.</summary>
+        /// <summary>`none`, `in force, 6 d 23 h left (167 game days)`: the player's own time first.</summary>
         public static string LicenseWords(JsonNode row)
         {
             if (IsTrue(row, "record_unreadable")) return "cannot be read";
-            string days = $"{(row["remaining_ic_secs"].IsNumber ? (row.Long("remaining_ic_secs") / Day).ToString(CultureInfo.InvariantCulture) : Unknown)} IC days left";
+            string left = row["remaining_ic_secs"].IsNumber ? TacSimPortActs.Left(Math.Max(0L, row.Long("remaining_ic_secs"))) : $"an {Unknown} time left";
             switch (row.Str("status"))
             {
-                case "in_force": return $"in force, {days}";
-                case "grace": return $"it has ended, and its grace has {days}";
+                case "in_force": return $"in force, {left}";
+                case "grace": return $"it has ended, and its grace has {left}";
                 case "unlicensed": return "none";
                 case "lapsed": return "lapsed";
                 case "suspended": return "suspended";
@@ -255,7 +254,7 @@ namespace TacSim.UI
         /// <summary>The reader's license, which is `license` of `port.operations`.</summary>
         public static TacSimActCard LicenseCard(JsonNode row) => Card(
             $"Prospecting license: {LicenseWords(row)}",
-            new[] { $"It costs {Plain(row, "fee_text")} for {Plain(row, "term_ic_days")} IC days, and has a grace of {Plain(row, "grace_ic_days")} IC days after them." },
+            new[] { $"It costs {Plain(row, "fee_text")} for {TacSimPortActs.Term(row["term_ic_days"])}, and has a grace of {TacSimPortActs.Term(row["grace_ic_days"])} after them." },
             new[] { LicenseAct(row) });
 
         public static TacSimAct LicenseAct(JsonNode row)
@@ -263,7 +262,7 @@ namespace TacSim.UI
             string status = row.Str("status");
             return Ends(status == "in_force" || status == "grace" ? "EXTEND LICENSE" : "BUY LICENSE",
                 PortGateButton.From(row, "can_buy"), BuyLicense,
-                $"pays {Plain(row, "fee_text")} for {Plain(row, "term_ic_days")} IC days of the prospecting license",
+                $"pays {Plain(row, "fee_text")} for {TacSimPortActs.Term(row["term_ic_days"])} of the prospecting license",
                 IsText(row, "fee_text") && row["term_ic_days"].IsNumber);
         }
 

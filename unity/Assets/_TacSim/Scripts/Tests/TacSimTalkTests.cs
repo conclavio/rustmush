@@ -442,9 +442,10 @@ namespace TacSim.Tests
                 new TacSimCounter { Trade = trade, Rows = rows, QuestGood = quest, QuestSells = quest.Length > 0 }.AddTo(groups);
                 return groups;
             }
-            CollectionAssert.AreEqual(new[] { "Sell 30 t metal concentrate +8,400 cr +market/sell 5=30", "Sell 1 light plant +3,000 cr +market/sell 6=1" }, Of("").Counter.Select(act => $"{act.Label} {act.Price} {act.Command}"));
+            CollectionAssert.AreEqual(new[] { "Sell 30 t metal concentrate +7,800 cr +market/sell 5=30", "Sell 1 light plant +3,000 cr +market/sell 6=1" }, Of("").Counter.Select(act => $"{act.Label} {act.Price} {act.Command}"));
             Assert.IsTrue(Of("").Counter.All(act => act.IsIncome && act.Kind == TacSimKitKind.Normal));
-            Assert.AreEqual("sells 30 t metal concentrate at Ice and fuel for 8,400 cr", Of("").Counter[0].Names);
+            // The Salt Moth is on a charter.
+            Assert.AreEqual("sells 30 t metal concentrate at Ice and fuel for 8,400 cr, of which you get about 7,800 cr after the Co-op's share", Of("").Counter[0].Names);
             var first = Of("volatiles").Counter[0];
             Assert.AreEqual(("Sell 4 t water ice", TacSimKitKind.Quest), (first.Label, first.Kind), "what the quest wants comes first");
         });
@@ -491,6 +492,25 @@ namespace TacSim.Tests
             StringAssert.Contains("is it cold there?", words);
             Assert.AreEqual((false, false, true), (Press(stage, "Ask about survey work"), Press(stage, "reaction mass"), stage.Hud.DetailModalButton("Open shop: Ice and fuel").interactable));
         });
+
+        /// <summary>They stand behind the counters of the hall, whose keepers are not there. The prompt names them at the desk, but the shop is not theirs.</summary>
+        [TestCase("person-long-talk")]
+        [TestCase("person-crew")]
+        public void OnlyTheKeeperHasTheShop(string picture) => With(picture, stage =>
+        {
+            Assert.IsTrue(stage.Game.StationWorld.GetActiveRoomTargetables().Any(who => who.kind == InteractableKind.NpcActor && who.Desks.Count > 0), "nobody stands at a desk");
+            StringAssert.DoesNotContain("Open shop", Words(stage));
+        });
+
+        [TestCase(@"{""status"":""in_force"",""remaining_ic_secs"":8640000}", "in force, 4 d 4 h left (100 game days)")]
+        [TestCase(@"{""status"":""grace"",""remaining_ic_secs"":86400}", "it has ended, and its grace has 1 h 00 min left (1 game day)")]
+        [TestCase(@"{""status"":""in_force"",""remaining_ic_secs"":7200}", "in force, 5 min left (2 game hours)")]
+        [TestCase(@"{""status"":""grace"",""remaining_ic_secs"":null}", "it has ended, and its grace has an unknown time left")]
+        public void TheTimeOfALicenseIsInBothClocks(string row, string says) => Assert.AreEqual(says, TacSimTreasury.LicenseWords(JsonNode.Parse(row)));
+
+        [Test]
+        public void TheLicenseSaysTheTimeOfThePlayerFirst() => With("person-keeper", stage =>
+            StringAssert.IsMatch(@"License: in force, \d d \d+ h left \(1\d\d game days\)", Words(stage)));
 
         [Test]
         public void ThePersonLeaves_AndTheTalkEnds_AlsoWithARoomOfItsOwn() => With("person-keeper", stage =>
@@ -606,6 +626,44 @@ namespace TacSim.Tests
             Assert.IsTrue(Press(stage, "Turn in"));
             Assert.AreEqual((false, true), (stage.Hud.IsDetailModalOpen, stage.Hud.QuestJournal.IsQuestDialogOpen));
             StringAssert.DoesNotContain("+quest/finish", string.Join("\n", stage.Server.Commands));
+        });
+
+        /// <summary>The player has this quest in hand, and uses the bay.</summary>
+        private static void OpensTheBay(ScreenStage stage, string key, string title, string steps)
+        {
+            stage.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse($@"{{""schema"":1,""available"":[],""completed"":[],""active"":[{{""key"":""{key}"",
+                ""title"":""{title}"",""next_room_entry"":""room.c07_exchange"",""checkpoints"":[{steps}]}}]}}")));
+            var bay = new GameObject("Bay").AddComponent<WorldInteractable>();
+            bay.kind = InteractableKind.VehicleBayRig;
+            stage.Game.TriggerWorldInteractableForTests(bay);
+            UnityEngine.Object.DestroyImmediate(bay.gameObject);
+            Assert.AreEqual("Vehicle bay", Panel(stage).TitleText.text);
+        }
+
+        [Test]
+        public void WhatIsShortBeforeTheFlightIsBoughtAtTheExchange_AndNoListGoesToTheLog() => With("main-log", stage =>
+        {
+            OpensTheBay(stage, PeopleRig.Mining, "Scan, Sound, and Mine a Landing Site", @"{""id"":""scan_landing_site"",""title"":""Complete a surface scan"",""instructions"":""Run +tv/1 scan go."",""checked"":false,""live_ready"":false},
+                {""id"":""mine_carbon_ore"",""title"":""Mine 1t carbon_ore"",""instructions"":""Run +tv/1 mine go."",""checked"":false,""live_ready"":false}");
+            Assert.IsTrue(stage.Hud.QuestJournal.TryGetStowageAwareSuggestedCommand(stage.Hud.QuestJournal.GetTrackedActiveQuest(), out _, out string lists));
+            Assert.AreEqual("+market/list", lists, "the sample is short of nothing");
+            StringAssert.DoesNotContain("(+market", Words(stage));
+            string next = Panel(stage).FootPane.Column.Labeled().First().Label;
+            Assert.AreEqual(("Buy provisions at Co-op Chandlery", TacSimKitKind.Quest), (next, Kit(stage, next).Kind));
+            Assert.IsTrue(Press(stage, "Buy provisions"));
+            stage.Pass(50);
+            Assert.AreEqual((false, true), (stage.Hud.IsDetailModalOpen, stage.Hud.IsTradePanelOpen));
+            CollectionAssert.DoesNotContain(stage.Server.Commands, lists);
+        });
+
+        [TestCase(TacSimQuestJournal.LicenseStep, "the prospecting license, 7 days", "Lease a surface rig")]
+        [TestCase(TacSimQuestJournal.RigStep, "Lease a surface rig", "the prospecting license, 7 days")]
+        public void TheLicenseAndTheRigOfTheQuestStandInTheBayOnce(string kind, string next, string other) => With("thing-acts", stage =>
+        {
+            OpensTheBay(stage, QuestFrames.KeyOf(QuestFrames.Tour, QuestFrames.FitOut), "Fit Out for the Surface",
+                $@"{{""id"":""fit_out"",""title"":""Fit out"",""instructions"":"""",""checked"":false,""live_ready"":false,""objective"":{{""kind"":""{kind}""}}}}");
+            Assert.AreEqual((TacSimKitKind.Quest, TacSimKitKind.Normal), (Kit(stage, next).Kind, Kit(stage, other).Kind));
+            Assert.AreEqual(1, Panel(stage).FootPane.Column.Labeled().Count(act => act.Button.GetComponent<TacSimKitTouch>().On.Kind == TacSimKitKind.Quest));
         });
 
         [Test]

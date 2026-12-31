@@ -20206,8 +20206,8 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
                 hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
-                Assert.AreEqual("[!] Clear the hold", hud.GetQuickActionLabelForTests(2));
-                Assert.AreEqual((TacSim.UI.TacSimQuickTone.Warn, true), (hud.QuickSlots[2].Tone, hud.QuickSlots[2].IsQuest));
+                Assert.AreEqual("[!] Clear the hold", hud.GetQuickActionLabelForTests(1));
+                Assert.AreEqual((TacSim.UI.TacSimQuickTone.Warn, true), (hud.QuickSlots[1].Tone, hud.QuickSlots[1].IsQuest));
 
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
@@ -20221,8 +20221,8 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                Assert.AreEqual("[Q] Co-op yard", hud.GetQuickActionLabelForTests(2));
-                Assert.AreEqual((TacSim.UI.TacSimQuickTone.Ready, true), (hud.QuickSlots[2].Tone, hud.QuickSlots[2].IsQuest));
+                Assert.AreEqual("[Q] Co-op yard", hud.GetQuickActionLabelForTests(1));
+                Assert.AreEqual((TacSim.UI.TacSimQuickTone.Ready, true), (hud.QuickSlots[1].Tone, hud.QuickSlots[1].IsQuest));
             }
             finally
             {
@@ -24386,7 +24386,7 @@ namespace TacSim.Tests
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 10, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""metal_concentrate"", ""label"": ""Metal Concentrate"", ""qty"": 30 }
+                                { ""good"": ""metal_concentrate"", ""label"": ""Metal Concentrate"", ""qty"": 30, ""movable_qty"": 30 }
                             ]
                         }
                     }
