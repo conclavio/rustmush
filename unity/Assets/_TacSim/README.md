@@ -44,7 +44,7 @@ Every text gets its face from `TacSimFonts.cs`. A weight is a file of its own, s
 |---|---|---|
 | **3rd-Person Station / Ship** | `WASD` + `Shift` | Camera-relative walk / sprint across doorways & stairs |
 | **Camera Orbit** | `Right Mouse Drag` / `Scroll` | Orbit camera / adjust zoom |
-| **Talk Across a Desk** | `F` | Talk to who stands behind the desk that `E` opens. When they have a quest for you, `E` talks to them, and their window opens the desk |
+| **Talk Across a Desk** | `F` | Talk to a person, also to who stands behind the desk that `E` opens. When they have a quest for you, `E` opens its page, which has a button for the desk |
 | **Diegetic Interact** | `E` or `Left Click` | Talk to NPCs, use Co-op / Exchange / Simulator Console desks, cycle Airlock, board Sim Pod, or take Bridge Helm |
 | **60 Hz 6-DOF Bow Docking** | `WASD`, `R/F`, `Arrows`, `Q/E` | Lateral RCS, Closure pulse, Pitch/Yaw/Roll trim (`X` Dampeners, `G` Guidance Assist, `Backspace` Abort) |
 | **Surface Rover & Sim Arena** | `WASD`, `LMB`, `Space`, `RMB` | Sticky cruise throttle & hull steering, click-to-lock/drive, fire weapons, turret/cupola camera |

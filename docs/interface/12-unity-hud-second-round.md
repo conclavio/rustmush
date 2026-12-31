@@ -133,6 +133,8 @@ Nothing here holds up the next cuts.
 | The chart from the port ahead while under way | Chart | S |
 | Offers that wait in other rooms, and a site on the survey and mining objectives | Tour, quests | M |
 | Source, place and meaning of silence on a question | Questions | S |
+| That a question was answered elsewhere, and the open questions after a new sign-in | Questions | S |
+| The role of the people of a quest and of those aboard, and roles that are cut at 93 letters | Talks, prompt | S |
 
 ## 6. Order of work
 
@@ -142,13 +144,13 @@ Nothing here holds up the next cuts.
 | 2 | Palette, flat look, IBM Plex | M + M | written |
 | 3 | Typed log lines, panel bar and Esc menu, windows beside the left column | M + M + M | written |
 | 4 | Kit of buttons and lists, left column, deck map, offers, target frame, talk prompt | XL | written |
-| 5 | Side panel: talks, offers, questions, tracker, Journal, Co-op desk | XL | ready |
+| 5 | Side panel: talks, offers, questions, tracker, Journal, Co-op desk | XL | written |
 | 6 | Terminal shell, Exchange, Spreads | L + L | ready |
 | 7 | Chart and belts | L | after 4 and the drawing of §4 |
 | 8 | Sailing: departure and plan. The runs list without its money columns | L + L | after 6 and the drawing of §4 |
 | 9 | Works, Dossier, simulator, helm, rig, combat | XL | after batches 3 to 5 |
 
-## 7. What cuts 2 to 4 leave for the later ones
+## 7. What cuts 2 to 5 leave for the later ones
 
 - **Colors.** The windows still write their old colors into the code. `TacSimSkin` gives each one its role when it is drawn. A cut that
   rebuilds a window writes `TacSimPalette` roles itself. Gold that never meant a quest, such as "4x DRONES", stays a dim amber until then.
@@ -163,6 +165,76 @@ Nothing here holds up the next cuts.
   names of the data. Rooms for the staff are left out of the map.
 - **The list of the kit** is built and has a picture (`kit-lists`), but no window uses it yet. The first one comes in cut 6. The
   time that is left of an offer is in Unity only.
-- **The tracker** has its old look, and no badge for the step, until cut 5.
+- **The Journal** has no page for a filed plan nor for a charter. Their rows open the desks that have the acts. The buyout and
+  the hand-back of a ship stay in the sheet until the board of the Dossier.
+- **The vehicle bay, the hold and the crew quarters** have the plain form of the side panel, with all their acts and no board of
+  their own. The jobs board, the haul board and the escort jobs are still in the trade terminal.
+- **The sum of a sale.** The counter of a talk shows what the player gets. The trade terminal and the quick act `Sell ashore` still
+  show the sum before the port's part and the Co-op's share. Cut 6 takes the rule of the counter (`TacSimSale`).
+- **The other two clients.** On the web and in the terminal Esc still answers a question. They say `0/5 collected` where Unity says
+  `0 of 5 runs collected`, and days of the game first.
+- **The words of the content.** The instructions of a step still name commands to type, such as `+license/buy`. The client shows
+  them whole, beside a button that does the same.
 - **The helm strip** has the new words and its old look, until the board of the helm.
 - **The fight.** The small buttons of the lock card still break inside a word. The Combat board replaces that card.
+
+## 8. Cut 5 as it is built
+
+One side panel has the talks, things and small desks, the questions, the Co-op desk, the pages of the quests and the Journal.
+What it does is in [07](07-unity-client.md#talks-questions-and-quests). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| Detail-shopkeeper, Detail-states | `person-*`, `detail-note`, `thing-acts`, `main-offers-talk` |
+| Detail-questions | `main-ask-*` |
+| Offer-tour, Offer-states, Quest | `quests-offer`, `quests-offer-optional`, `quests-in-hand`, `quests-checking`, `quests-refused`, `quests-ready`, `quests-recover-rig`, `quests-complete`, `quests-long` |
+| Offer-tracker, Main | `main-tracker-*`, `quests-tracker-works`, `main-map-steps` |
+| Journal | `quests-log`, `quests-log-plan`, `quests-log-here`, `quests-log-completed` |
+| Coop | `coop-sign-on*`, `coop-signed` |
+| The panel alone | `kit-panel`, `kit-panel-place` |
+
+### What differs from the boards
+
+This comes on top of §3. The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| All with an act | The deed and the refusal under the button | Over the row of the button. Only a reason why it is off stands under it | The button would jump away from the pointer |
+| Questions | Confirm and Decline, Submit | `Yes` and `No`, `Send` | Confirm is the word of the second press, and the other clients say yes and no |
+| Questions | The panel opens by itself when no other is open | Never | Decision 1 of §2 |
+| Questions | `12 m 40 s left of 15 m` | `12 min left`, and a bar | The feed has the end and not the length |
+| Co-op desk | A box with "Sign the charter" and "Not yet" | The one button, which reads Confirm | One look for every second press |
+| Co-op desk, signed | Board | `Walk to your ship`. `Board` only in the gallery | The server takes nobody aboard from this room |
+| Quest | Wayfinder, and "Verify and turn in · 1 of 4 met" that is off | `Show route`, and `Verify and turn in` only when a check helps | A large button that does nothing says nothing |
+| Quest | The room where the player stands is a link | Plain words, `you are here` | It would lead nowhere |
+| Quest | No sign that a step opens | A small chevron behind the place, where the right end has a price or an act | Nobody would know |
+| Quest | "turn in to her here" | `Turn in here`, or `Turn in to:` with the name | No label says he or she |
+| Journal | The plan and the charter under rooms | A group of their own, `Plan and charter` | They run anywhere, and no feed gives them a room |
+| Offer-tracker, fourth card | The head and the ticks of the tour over an optional quest | The head `Quest` and how many of its steps are recorded, without ticks | The ticks made it look like step 7 of the tour |
+| Offer-tracker, tour finished | Dov's quest under the card | Only what this room offers | §3 |
+| Tracker | No way to make it small | A button for it stays | The player has it today |
+| Map of the deck | A number on the license step | None | It can be got anywhere |
+
+And what no board has: the scene that the player is in is a pill in the middle of the view. The banner of the quests is gone.
+What it said stands on the page of the quest, in the tracker, or in a line that fades.
+
+### What holds for the next boards
+
+1. **On foot the world goes on beside a panel.** Walking, E, F, the keys 1 to 9 and the strip of figures stay live, so a board
+   draws them. In every other mode the panel holds the keys.
+2. **The panel always has its full height**, also with few words. Its head and foot stand. Of a talk at least 144 is left for
+   what is said, as the board has it and not 200 as in §3, and the acts scroll.
+3. **The middle is narrower beside a panel.** The quick bar may take three rows at 1600 there.
+4. **A panel does not close a terminal.** The terminal steps back, and Esc brings it back.
+5. **F always talks, and E opens the quest** when the person has one.
+6. **One act is amber on a page**, the next step of the quest. Each page has a way on, or says what is waited for.
+7. **The tracker accepts nothing and hands nothing in.** It opens the page, where the terms, the closing words and the refusals
+   stand.
+8. **`Ready` and `Recorded` are the two words for a step.** The line over the title says the state of the quest, so that no state goes by
+   its color alone.
+9. **The player's own time stands first**, and the time of the game behind it in brackets: `6 d 23 h left (167 game days)`. A
+   sentence of the server stays as it is.
+10. **A figure says what it counts**: `0 of 5 runs collected`, `0 of 16 t sold`.
+11. **A sale shows what the player gets**, and says what the port and the Co-op take off.
+12. **An act that cannot work is not there**, or it is off with its reason: no `Enroll a ship` with a charter in force, no
+    `Open shop` at a person who keeps none.
