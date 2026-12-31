@@ -258,7 +258,8 @@ namespace TacSim.UI
                 if (look.Words == null) Write(string.Empty);
                 look.OnEnter?.Invoke(words);
             }
-            if (look.KeepsKeys && _look.KeepsKeys && Root.gameObject.activeInHierarchy) Focus();
+            // Enter on an empty field leaves it, but not the one that is still held down after a line went out.
+            if ((words.Length > 0 || again) && look.KeepsKeys && _look.KeepsKeys && Root.gameObject.activeInHierarchy) Focus();
         }
 
         /// <summary>Gives it the keys, with the cursor behind the words.</summary>

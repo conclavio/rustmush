@@ -88,6 +88,7 @@ namespace TacSim.UI
         public string Line { get; private set; } = string.Empty;
         /// <summary>What it reads now, with the whole name and the price. Empty when there is no button.</summary>
         public string Says { get; private set; } = string.Empty;
+        internal TacSimKitKind Kind => _act?.Kind ?? TacSimKitKind.Normal;
         /// <summary>The whole name of its act, also while it waits or is cut.</summary>
         internal string Label => _act != null && _act.Offered ? _act.Label ?? string.Empty : string.Empty;
         /// <summary>The width with the whole name.</summary>
@@ -212,7 +213,7 @@ namespace TacSim.UI
             float left = State != TacSimKitState.Armed ? 0f : _posed?.timeLeft ?? _desk.TimeLeft;
             _chrome.Wear(skin, dashed, left, TacSimKitLook.Bar(skin), _focused);
             _label.color = words;
-            _price.color = words;
+            _price.color = _act.IsIncome && State == TacSimKitState.Rest && skin.Fill.a < 0.5f ? TacSimPalette.Green : words;
             _rule.color = TacSimKitLook.PriceRule(_act.Kind, State);
         }
 

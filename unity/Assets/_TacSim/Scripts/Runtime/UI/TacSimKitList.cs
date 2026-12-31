@@ -80,16 +80,19 @@ namespace TacSim.UI
         private readonly Font _font;
         private readonly TacSimKitDesk _desk;
         private readonly TacSimKitRowForm _form;
+        private readonly bool _deedOver;
         private readonly List<View> _views = new List<View>();
         private View[] _shown = Array.Empty<View>();
 
         /// <param name="into">The rows start at its upper left corner. They set no size on it.</param>
-        public TacSimKitRows(RectTransform into, Font font, TacSimKitDesk desk, TacSimKitRowForm form = TacSimKitRowForm.List)
+        /// <param name="deedOver">What a second press does stands over its row and not under it: for rows that grow up from their lower edge, so that the button stays under the mouse.</param>
+        public TacSimKitRows(RectTransform into, Font font, TacSimKitDesk desk, TacSimKitRowForm form = TacSimKitRowForm.List, bool deedOver = false)
         {
             _into = into;
             _font = font;
             _desk = desk;
             _form = form;
+            _deedOver = deedOver;
         }
 
         private bool IsCard => _form == TacSimKitRowForm.Card;
@@ -195,6 +198,12 @@ namespace TacSim.UI
 
             view.Act.Show(row.Act);
             bool acts = row.Act != null && row.Act.Offered;
+            string says = acts && view.Act.Line != _desk.WhyNot ? view.Act.Line : string.Empty;
+            bool isDeed = view.Act.State == TacSimKitState.Armed;
+            float at = IsCard ? left : pad;
+            float under = view.Under.Show(says, isDeed ? TacSimKitLine.Tone.Deed : TacSimKitLine.Tone.Reason, width - at - pad);
+            // How far down the row itself begins.
+            float over = _deedOver && isDeed && under > 0f ? under + UnderCard : 0f;
             float actAt = right, act = 0f;
             if (acts)
             {
@@ -225,21 +234,23 @@ namespace TacSim.UI
 
             float words = lines * NameLine + (second.Length > 0 ? SecondLine : 0f);
             float height = IsCard ? CardRow : Mathf.Max(ListRow, words + 11f);
-            float top = Mathf.Floor((height - words) / 2f);
+            float top = over + Mathf.Floor((height - words) / 2f);
             TacSimKitWords.Stand(view.Name.rectTransform, left, top, room, lines * NameLine);
             TacSimKitWords.Stand(view.Second.rectTransform, left, top + lines * NameLine, room, SecondLine);
-            TacSimKitWords.Stand(view.Figure.rectTransform, figureAt, Mathf.Floor((height - NameLine) / 2f), figure, NameLine);
+            TacSimKitWords.Stand(view.Figure.rectTransform, figureAt, over + Mathf.Floor((height - NameLine) / 2f), figure, NameLine);
             TacSimMarkBox.Show(view.Mark, row.Mark);
-            view.Mark.anchoredPosition = new Vector2(pad, -Mathf.Floor((height - TacSimMarkBox.Size) / 2f));
-            if (acts) view.Act.Root.anchoredPosition = new Vector2(actAt, -Mathf.Floor((height - view.Act.Root.sizeDelta.y) / 2f));
+            view.Mark.anchoredPosition = new Vector2(pad, -over - Mathf.Floor((height - TacSimMarkBox.Size) / 2f));
+            if (acts) view.Act.Root.anchoredPosition = new Vector2(actAt, -over - Mathf.Floor((height - view.Act.Root.sizeDelta.y) / 2f));
             TacSimKitWords.Stand(view.Rule.rectTransform, 0f, 0f, width, 1f);
             view.Open.gameObject.SetActive(row.Open != null);
-            TacSimKitWords.Stand((RectTransform)view.Open.transform, 0f, 0f, width, height);
+            TacSimKitWords.Stand((RectTransform)view.Open.transform, 0f, over, width, height);
 
-            string says = acts && view.Act.Line != _desk.WhyNot ? view.Act.Line : string.Empty;
-            float at = IsCard ? left : pad;
-            float under = view.Under.Show(says, view.Act.State == TacSimKitState.Armed ? TacSimKitLine.Tone.Deed : TacSimKitLine.Tone.Reason, width - at - pad);
             if (under == 0f) return height;
+            if (over > 0f)
+            {
+                view.Under.Root.anchoredPosition = new Vector2(at, 0f);
+                return over + height;
+            }
             view.Under.Root.anchoredPosition = new Vector2(at, -height - (IsCard ? UnderCard : 0f));
             return height + under + (IsCard ? UnderCard : UnderList);
         }
