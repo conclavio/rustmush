@@ -34,6 +34,10 @@ internal static class Program
         bool debugServerBuild = false;
         bool captureW11Term = false;
         int? w11TermPaneId = null;
+        string? waitTuiPointer = null;
+        string? waitTuiEquals = null;
+        string? waitTuiEqualsJson = null;
+        int? waitTuiTimeoutSeconds = null;
         string? catalogOnly = null;
         string? catalogSizes = null;
         string? catalogRunnerMode = null;
@@ -105,6 +109,26 @@ internal static class Program
                         return 2;
                     }
                     w11TermPaneId = paneNum;
+                    break;
+                case "--wait-tui-pointer":
+                    if (!TryNextArg(args, ref i, a, out waitTuiPointer)) return 2;
+                    break;
+                case "--wait-tui-equals":
+                    if (!TryNextArg(args, ref i, a, out waitTuiEquals)) return 2;
+                    break;
+                case "--wait-tui-equals-json":
+                    if (!TryNextArg(args, ref i, a, out waitTuiEqualsJson)) return 2;
+                    break;
+                case "--wait-tui-timeout":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!int.TryParse(value, out int waitSec) ||
+                        waitSec < W11TermTuiWaitSpec.MinTimeoutSeconds ||
+                        waitSec > W11TermTuiWaitSpec.MaxTimeoutSeconds)
+                    {
+                        Console.Error.WriteLine($"Invalid --wait-tui-timeout '{value}': expected integer {W11TermTuiWaitSpec.MinTimeoutSeconds}..{W11TermTuiWaitSpec.MaxTimeoutSeconds}.");
+                        return 2;
+                    }
+                    waitTuiTimeoutSeconds = waitSec;
                     break;
                 case "--target":
                     if (!TryNextArg(args, ref i, a, out value)) return 2;
@@ -282,6 +306,44 @@ internal static class Program
             return 2;
         }
 
+        W11TermTuiWaitSpec? w11TermWaitSpec = null;
+        bool hasAnyWaitFlag = waitTuiPointer != null || waitTuiEquals != null || waitTuiEqualsJson != null || waitTuiTimeoutSeconds.HasValue;
+        if (hasAnyWaitFlag)
+        {
+            if (!captureW11Term)
+            {
+                Console.Error.WriteLine("--wait-tui-* options require --capture-w11term.");
+                return 2;
+            }
+            if (string.IsNullOrEmpty(waitTuiPointer))
+            {
+                Console.Error.WriteLine("--wait-tui-* requires --wait-tui-pointer </PATH>.");
+                return 2;
+            }
+            if (waitTuiEquals != null && waitTuiEqualsJson != null)
+            {
+                Console.Error.WriteLine("Specify either --wait-tui-equals or --wait-tui-equals-json, not both.");
+                return 2;
+            }
+            if (waitTuiEquals == null && waitTuiEqualsJson == null)
+            {
+                Console.Error.WriteLine("--wait-tui-pointer requires --wait-tui-equals <TEXT> or --wait-tui-equals-json <SCALAR>.");
+                return 2;
+            }
+            try
+            {
+                int timeoutSec = waitTuiTimeoutSeconds ?? 30;
+                w11TermWaitSpec = waitTuiEquals != null
+                    ? W11TermTuiWaitSpec.FromString(waitTuiPointer, waitTuiEquals, timeoutSec)
+                    : W11TermTuiWaitSpec.FromJsonScalar(waitTuiPointer, waitTuiEqualsJson!, timeoutSec);
+            }
+            catch (ArgumentException ex)
+            {
+                Console.Error.WriteLine($"Invalid --wait-tui-* option: {ex.Message}");
+                return 2;
+            }
+        }
+
         try
         {
             if (!string.IsNullOrWhiteSpace(exportGifSrc) && !string.IsNullOrWhiteSpace(exportGifOut))
@@ -291,7 +353,7 @@ internal static class Program
                 return 0;
             }
 
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, exportPackOut);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, exportPackOut);
         }
         catch (Exception ex)
         {
@@ -300,7 +362,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, string? exportPackOut)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, string? exportPackOut)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -364,7 +426,7 @@ internal static class Program
             SessionStore store = !string.IsNullOrWhiteSpace(sessionName)
                 ? mgr.OpenSession(sessionName)
                 : new SessionStore(rootDir, Path.GetFileName(rootDir));
-            return RunCaptureW11TermCli(store, settings, w11TermPaneId, cliRegion);
+            return RunCaptureW11TermCli(store, settings, w11TermPaneId, w11TermWaitSpec, cliRegion);
         }
 
         if (runCatalog)
@@ -604,15 +666,26 @@ internal static class Program
         }
     }
 
-    private static int RunCaptureW11TermCli(SessionStore store, AppSettings settings, int? paneId, CaptureRegion? region)
+    private static int RunCaptureW11TermCli(
+        SessionStore store,
+        AppSettings settings,
+        int? paneId,
+        W11TermTuiWaitSpec? waitSpec,
+        CaptureRegion? region)
     {
         try
         {
+            if (waitSpec != null)
+            {
+                string expected = waitSpec.EqualsValue == null ? "null" : waitSpec.EqualsValue.ToJsonString();
+                Console.WriteLine($"Waiting for RustMUSH TUI {waitSpec.Pointer} == {expected} (timeout {waitSpec.TimeoutSeconds}s)...");
+            }
             var shot = W11TermClient.CapturePaneAsync(
                 store,
                 preferredPaneId: paneId,
                 region: region,
-                enableOcr: settings.EnableOcr).GetAwaiter().GetResult();
+                enableOcr: settings.EnableOcr,
+                waitForTui: waitSpec).GetAwaiter().GetResult();
             var m = shot.Meta;
             Console.WriteLine($"Saved w11term #{m.Sequence:D3}: {shot.FilePath}");
             Console.WriteLine($"  Title  : {m.InferredTitle}");
@@ -1048,6 +1121,10 @@ OPTIONS:
   --repo <dir>           Repository / worktree root containing docs/interface/screens.json (auto-detected if omitted)
   --capture-w11term      Capture the active (or --pane <id>) w11term pane directly via Named Pipe v1
   --pane <id>            Specific w11term pane ID to capture with --capture-w11term
+  --wait-tui-pointer <p> Wait for a RustMUSH TUI snapshot JSON Pointer (e.g. /hud/roomId) before capturing
+  --wait-tui-equals <s>  Expected literal text value for --wait-tui-pointer
+  --wait-tui-equals-json <v> Expected JSON scalar (number, bool, string, or null) for --wait-tui-pointer
+  --wait-tui-timeout <s> Wait timeout in seconds for --wait-tui-pointer (1..3600, default: 30)
   --target <source>      Manual capture target for Studio: unity (default), w11term, edge, or auto
   --web-bridge-port <p>  Loopback HTTP port for Microsoft Edge bookmarklet bridge (default: 47832)
   --undo-hotkey <chord>  Global undo-last-shot hotkey (default: Ctrl+Shift+Back, or 'none')

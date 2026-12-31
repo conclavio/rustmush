@@ -27,6 +27,81 @@ public static class DarkTheme
     public static readonly Font TitleFont = new("Segoe UI Semibold", 11.5f, FontStyle.Bold);
     public static readonly Font MonoFont = new("Consolas", 9.25f, FontStyle.Regular);
 
+    public static double DpiScale(Control? c) =>
+        Math.Max(1.0, ((c?.DeviceDpi ?? 96) > 0 ? (c?.DeviceDpi ?? 96) : 96) / 96.0);
+
+    public static int S(Control? c, int px) => (int)Math.Round(px * DpiScale(c));
+
+    /// <summary>
+    /// Sizes a dialog cleanly for the active monitor's DPI without ever stretching across
+    /// super-ultrawide screens (e.g. 7680px), optionally measuring <paramref name="measureRoot"/>
+    /// at the capped width so all rows and action buttons remain visible at 125%–200% scaling.
+    /// </summary>
+    public static void FitAndCenterDialog(
+        Form form,
+        int logicalWidth,
+        int logicalHeight,
+        int minLogicalWidth = 0,
+        int minLogicalHeight = 0,
+        Control? measureRoot = null,
+        int extraLogicalHeight = 0)
+    {
+        Rectangle area = (form.Owner != null ? Screen.FromControl(form.Owner) : Screen.FromControl(form)).WorkingArea;
+        int margin = S(form, 40);
+        int maxW = Math.Max(S(form, 420), area.Width - margin);
+        int maxH = Math.Max(S(form, 340), area.Height - margin);
+
+        // Strictly honor logicalWidth * DPI scale so wide/ultrawide displays never blow dialogs up.
+        int targetW = Math.Min(maxW, S(form, logicalWidth));
+        int targetH = S(form, logicalHeight);
+
+        if (measureRoot != null)
+        {
+            form.ClientSize = new Size(targetW, Math.Min(maxH, targetH));
+            measureRoot.PerformLayout();
+            int prefH = measureRoot.GetPreferredSize(new Size(targetW, 0)).Height + S(form, extraLogicalHeight);
+            targetH = Math.Max(targetH, prefH);
+        }
+
+        targetH = Math.Min(maxH, targetH);
+
+        if (form.FormBorderStyle is FormBorderStyle.Sizable or FormBorderStyle.SizableToolWindow)
+        {
+            int minW = Math.Min(maxW, S(form, minLogicalWidth > 0 ? minLogicalWidth : Math.Min(logicalWidth, 720)));
+            int minH = Math.Min(maxH, S(form, minLogicalHeight > 0 ? minLogicalHeight : Math.Min(logicalHeight, 480)));
+            form.MinimumSize = new Size(Math.Min(minW, targetW), Math.Min(minH, targetH));
+        }
+
+        form.ClientSize = new Size(targetW, targetH);
+
+        int left = form.Owner != null
+            ? form.Owner.Left + (form.Owner.Width - form.Width) / 2
+            : area.Left + (area.Width - form.Width) / 2;
+        int top = form.Owner != null
+            ? form.Owner.Top + (form.Owner.Height - form.Height) / 2
+            : area.Top + (area.Height - form.Height) / 2;
+
+        form.Location = new Point(
+            Math.Clamp(left, area.Left, Math.Max(area.Left, area.Right - form.Width)),
+            Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - form.Height)));
+    }
+
+    public static Button MakeScaledButton(
+        Control dpiHost,
+        string text,
+        bool primary = false,
+        bool danger = false,
+        int minLogicalWidth = 0,
+        int minLogicalHeight = 32,
+        int padX = 10,
+        int padY = 4)
+    {
+        var btn = MakeButton(text, primary: primary, danger: danger, width: 0);
+        btn.MinimumSize = new Size(minLogicalWidth > 0 ? S(dpiHost, minLogicalWidth) : 0, S(dpiHost, minLogicalHeight));
+        btn.Padding = new Padding(S(dpiHost, padX), S(dpiHost, padY), S(dpiHost, padX), S(dpiHost, padY));
+        return btn;
+    }
+
     public static void EnableDarkTitleBar(Form form)
     {
         if (!form.IsHandleCreated) return;

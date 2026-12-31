@@ -11,11 +11,14 @@ namespace TacSimShot.App;
 /// </summary>
 public sealed class WebBookmarkletDialog : Form
 {
+    private readonly TableLayoutPanel _root;
     private readonly WebBridgeServer _bridge;
     private readonly Action _captureEdgeNow;
     private readonly Action<string>? _onTokenRotated;
     private readonly TextBox _txtBookmarklet;
     private readonly Label _lblFeedback;
+
+    private int S(int px) => DarkTheme.S(this, px);
 
     public WebBookmarkletDialog(WebBridgeServer bridge, Action captureEdgeNow, Action<string>? onTokenRotated = null)
     {
@@ -24,7 +27,7 @@ public sealed class WebBookmarkletDialog : Form
         _onTokenRotated = onTokenRotated;
 
         Text = "TacSim Shot — Microsoft Edge Web Bridge & Bookmarklet";
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        FormBorderStyle = FormBorderStyle.Sizable;
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -32,21 +35,22 @@ public sealed class WebBookmarkletDialog : Form
         BackColor = DarkTheme.Bg;
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(680, 440);
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(S(760), S(480));
 
-        var root = new TableLayoutPanel
+        _root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(16),
+            Padding = new Padding(S(16)),
             ColumnCount = 1,
             RowCount = 5
         };
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         // 0. Status banner
         var statusPanel = new Panel
@@ -54,8 +58,8 @@ public sealed class WebBookmarkletDialog : Form
             Dock = DockStyle.Fill,
             AutoSize = true,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(12, 10, 12, 10),
-            Margin = new Padding(0, 0, 0, 12)
+            Padding = new Padding(S(12), S(10), S(12), S(10)),
+            Margin = new Padding(0, 0, 0, S(12))
         };
         statusPanel.Paint += (_, e) =>
         {
@@ -65,6 +69,7 @@ public sealed class WebBookmarkletDialog : Form
         var lblStatus = new Label
         {
             AutoSize = true,
+            UseMnemonic = false,
             Font = DarkTheme.UiFontBold,
             ForeColor = _bridge.IsListening ? DarkTheme.Success : DarkTheme.Danger,
             Text = _bridge.IsListening
@@ -77,10 +82,11 @@ public sealed class WebBookmarkletDialog : Form
         var lblGuide = new Label
         {
             AutoSize = true,
-            MaximumSize = new Size(640, 0),
+            UseMnemonic = false,
+            MaximumSize = new Size(S(700), 0),
             ForeColor = DarkTheme.Text,
             Font = DarkTheme.UiFont,
-            Margin = new Padding(2, 0, 2, 12),
+            Margin = new Padding(S(2), 0, S(2), S(12)),
             Text =
                 "1. Click 'Open Drag-to-Favorites Page in Edge' below and drag the 📸 TacSim Shot button onto your Edge Favorites Bar (Ctrl+Shift+B).\n" +
                 "2. Whenever you are viewing the RustMUSH web client in Edge, click that favorite to capture native-DPI viewport pixels + live Svelte HUD & panel feeds (window.__tacsimShotSnapshot) straight into your active Studio session.\n" +
@@ -92,8 +98,9 @@ public sealed class WebBookmarkletDialog : Form
         {
             Dock = DockStyle.Fill,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(10),
-            Margin = new Padding(0, 0, 0, 10)
+            Padding = new Padding(S(10)),
+            Margin = new Padding(0, 0, 0, S(10)),
+            MinimumSize = new Size(0, S(110))
         };
         uriBox.Paint += (_, e) =>
         {
@@ -106,10 +113,11 @@ public sealed class WebBookmarkletDialog : Form
         uriLayout.Controls.Add(new Label
         {
             Text = "BOOKMARKLET URL (for manual Edge Favorite creation)",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Accent,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(0, 0, 0, 6)
+            Margin = new Padding(0, 0, 0, S(6))
         }, 0, 0);
 
         _txtBookmarklet = new TextBox
@@ -131,9 +139,10 @@ public sealed class WebBookmarkletDialog : Form
         _lblFeedback = new Label
         {
             AutoSize = true,
+            UseMnemonic = false,
             ForeColor = DarkTheme.Accent,
             Font = DarkTheme.SmallBold,
-            Margin = new Padding(2, 0, 2, 8),
+            Margin = new Padding(S(2), 0, S(2), S(8)),
             Text = "Loopback bridge never reads auth tokens, passwords, or session secrets."
         };
 
@@ -143,15 +152,15 @@ public sealed class WebBookmarkletDialog : Form
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
             AutoSize = true,
-            WrapContents = false,
+            WrapContents = true,
             Margin = new Padding(0)
         };
 
-        var btnOpenEdge = DarkTheme.MakeButton("Open Drag-to-Favorites Page in Edge", primary: true);
+        var btnOpenEdge = DarkTheme.MakeScaledButton(this, "Open Drag-to-Favorites Page in Edge", primary: true);
         btnOpenEdge.Enabled = _bridge.IsListening;
         btnOpenEdge.Click += (_, _) => OpenInstallPageInEdge();
 
-        var btnCopy = DarkTheme.MakeButton("Copy Bookmarklet URL");
+        var btnCopy = DarkTheme.MakeScaledButton(this, "Copy Bookmarklet URL");
         btnCopy.Click += (_, _) =>
         {
             try
@@ -167,7 +176,7 @@ public sealed class WebBookmarkletDialog : Form
             }
         };
 
-        var btnRotate = DarkTheme.MakeButton("Rotate Token");
+        var btnRotate = DarkTheme.MakeScaledButton(this, "Rotate Token");
         btnRotate.Click += (_, _) =>
         {
             string fresh = _bridge.RotateToken();
@@ -177,25 +186,25 @@ public sealed class WebBookmarkletDialog : Form
             _lblFeedback.Text = "Generated new bridge token. Update your Edge Favorite URL with the new bookmarklet.";
         };
 
-        var btnCaptureNow = DarkTheme.MakeButton("Capture Edge Now");
+        var btnCaptureNow = DarkTheme.MakeScaledButton(this, "Capture Edge Now");
         btnCaptureNow.Click += (_, _) =>
         {
             Close();
             _captureEdgeNow();
         };
 
-        var btnClose = DarkTheme.MakeButton("Close", width: 84);
+        var btnClose = DarkTheme.MakeScaledButton(this, "Close", minLogicalWidth: 88);
         btnClose.Click += (_, _) => Close();
 
         btnBar.Controls.AddRange([btnOpenEdge, btnCopy, btnRotate, btnCaptureNow, btnClose]);
 
-        root.Controls.Add(statusPanel, 0, 0);
-        root.Controls.Add(lblGuide, 0, 1);
-        root.Controls.Add(uriBox, 0, 2);
-        root.Controls.Add(_lblFeedback, 0, 3);
-        root.Controls.Add(btnBar, 0, 4);
+        _root.Controls.Add(statusPanel, 0, 0);
+        _root.Controls.Add(lblGuide, 0, 1);
+        _root.Controls.Add(uriBox, 0, 2);
+        _root.Controls.Add(_lblFeedback, 0, 3);
+        _root.Controls.Add(btnBar, 0, 4);
 
-        Controls.Add(root);
+        Controls.Add(_root);
         CancelButton = btnClose;
     }
 
@@ -203,6 +212,19 @@ public sealed class WebBookmarkletDialog : Form
     {
         base.OnHandleCreated(e);
         DarkTheme.EnableDarkTitleBar(this);
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        DarkTheme.FitAndCenterDialog(
+            this,
+            logicalWidth: 760,
+            logicalHeight: 490,
+            minLogicalWidth: 640,
+            minLogicalHeight: 420,
+            measureRoot: _root,
+            extraLogicalHeight: 40);
     }
 
     private void OpenInstallPageInEdge()
