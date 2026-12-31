@@ -95,6 +95,8 @@
   { "id": "mail-inbox", "title": "The inbox", "group": "Mail and channels", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "mail-sent", "title": "The sent folder", "group": "Mail and channels", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "mail-compose", "title": "A letter that is being written", "group": "Mail and channels", "clients": { "web": true, "terminal": "the terminal writes a letter on the input line", "unity": true } },
+  { "id": "mail-on-its-way", "title": "A letter that was sent, before the game has it", "group": "Mail and channels", "clients": { "web": "only Unity has a picture of this state", "terminal": "only Unity has a picture of this state", "unity": true } },
+  { "id": "mail-not-sent", "title": "A letter that cannot go out, with the reason", "group": "Mail and channels", "clients": { "web": "only Unity has a picture of this state", "terminal": "only Unity has a picture of this state", "unity": true } },
   { "id": "channels-list", "title": "The channels, with one open", "group": "Mail and channels", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "who-list", "title": "Who is on", "group": "Mail and channels", "clients": { "web": "part of main-log here", "terminal": true, "unity": true } },
   { "id": "avatar-hair", "title": "The avatar: hair and face", "group": "Avatar", "clients": { "web": true, "terminal": true, "unity": true } },
