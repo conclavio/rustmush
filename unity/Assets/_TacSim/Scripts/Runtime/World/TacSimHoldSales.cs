@@ -66,7 +66,7 @@ namespace TacSim.World
     internal static class TacSimHoldSales
     {
         /// <summary>Whether goods are sold out of this hold now: the player stands at the market where the ship lies, and she is not cleared to leave.</summary>
-        internal static bool SellsNow(TacSimTradeAndShipState trade) => trade.IsShipDockedHere && !trade.HasActiveVoyage;
+        internal static bool SellsNow(TacSimTradeAndShipState trade) => trade.IsShipDockedHere && !trade.IsClearedToLeave;
 
         /// <summary>A row for each lot, in the order of the server.</summary>
         /// <param name="wants">What the quests want of the hold (<see cref="TacSimQuestJournal.CargoOfTheQuests"/>), or null.</param>

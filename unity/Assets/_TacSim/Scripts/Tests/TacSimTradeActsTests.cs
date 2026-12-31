@@ -20,11 +20,11 @@ namespace TacSim.Tests
         private static string Lot(string good, int qty, string unit = "t") => $@"{{""good"":""{good}"",""label"":""{good}"",""unit"":""{unit}"",""qty"":{qty},""movable_qty"":{qty}}}";
 
         /// <summary>At Ceres with 15,800 cr. The hold has room for 80 t, and the tank for 75 t.</summary>
-        private static TacSimTradeAndShipState Port(string rows, string lots = "", string port = "ceres_port", string locker = null, long money = 1_580_000, int cargo = 20_000, bool charter = false)
+        private static TacSimTradeAndShipState Port(string rows, string lots = "", string port = "ceres_port", string locker = null, long money = 1_580_000, int cargo = 20_000, bool charter = false, bool cleared = false)
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{""enabled"":true,""venue"":""ceres"",""port_name"":""Ceres Freeport"",""balance_minor"":{money},""next_after"":null,""listings"":[{rows}]{(locker == null ? "" : $@",""locker"":{locker}")},
-                ""ship"":{(port == null ? "null" : $@"{{""hull_id"":""#412"",""docked"":true,""berth_state"":""docked"",""port"":""{port}"",""voyage"":null,""stowage"":{{""charter_locked"":{(charter ? "true" : "false")},
+                ""ship"":{(port == null ? "null" : $@"{{""hull_id"":""#412"",""docked"":true,""berth_state"":""docked"",""port"":""{port}"",""voyage"":{(cleared ? @"{""status"":""departing"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}" : "null")},""stowage"":{{""charter_locked"":{(charter ? "true" : "false")},
                 ""cargo_kg"":{cargo},""cargo_limit_kg"":100000,""cargo_l"":10000,""cargo_limit_l"":120000,""tank_kg"":5000,""tank_limit_kg"":80000,""stores_days"":0,""stores_limit_days"":120,""items"":[{lots}],""supplies"":[]}}}}")}}}"));
             return trade;
         }
@@ -85,6 +85,20 @@ namespace TacSim.Tests
             Assert.AreEqual("No ship here | off", Reads(Sell(Port(bid, port: "stickney_port"), 5, false)));
             const string plant = "tacsim.part.plant.light_mk1";
             Assert.AreEqual(("Sell 1", "+market/sell 17=1"), (Sell(Port(Row(17, "bid", plant, "a plant"), Lot(plant, 4, "each")), 3, true) is var one ? one.Label : null, one.Command), "a part goes alone");
+        }
+
+        [Test]
+        public void AShipThatIsClearedToLeaveNeitherLoadsNorSells()
+        {
+            const string fittings = "industrial_parts";
+            string rows = string.Join(",", Row(65), Row(8, good: "hull.dray", label: "Dray", qty: 1, more: @",""supply_kind"":""asset"""), Row(17, "bid", fittings, "yard fittings", 60, 60_000));
+            var trade = Port(rows, Lot(fittings, 20), cleared: true);
+            Assert.AreEqual("Cleared to leave | off", Reads(Buy(trade, 5)));
+            Assert.AreEqual("Buy 1 | 40 cr | on", Reads(Buy(trade, 1, 1)), "a hull passes by title");
+            Assert.AreEqual("Cleared to leave | off", Reads(TacSimTradeActs.Sell(trade, trade.Listings[2], 20, true, "a:sell")));
+            Assert.IsFalse(TacSimHoldSales.SellsNow(trade), "both views go by one rule");
+            // Another ship of the player says nothing of the locker here.
+            Assert.AreEqual("Buy 5 | 200 cr | on", Reads(Buy(Port(rows, port: "stickney_port", locker: @"{""open"":true,""mass_kg"":3000}", cleared: true), 5)));
         }
 
         [Test]

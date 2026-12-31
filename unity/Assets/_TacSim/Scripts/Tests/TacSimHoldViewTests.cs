@@ -611,6 +611,59 @@ namespace TacSim.Tests
         public void ABulletinThatWasNotReadIsNoPortWithoutBuyers() => With("trade-hold", stage => TradeFrame(stage)["market_bulletins"] = JsonNode.Null, stage =>
             StringAssert.Contains("the bulletin was not read", Row(stage, "water ice")));
 
+        /// <summary>One sale reads the same in every window that the terminal leads to.</summary>
+        [Test]
+        public void TheCargoWindowSaysWhatThePlayerGets_AsTheHoldDoes() => InHold(stage =>
+        {
+            StringAssert.Contains("you get about 11,600 cr", Row(stage, "yard fittings"));
+            stage.Hud.InventoryModal.SetOpen(true);
+            stage.Pass(ScreenStage.SettleMs);
+            var says = stage.Hud.InventoryModal.GetComponentsInChildren<Text>().Select(text => text.text).ToList();
+            CollectionAssert.Contains(says, "SELL 20 (+11600cr)");
+            CollectionAssert.Contains(says, "SELL 10 (+970cr)");
+        });
+
+        /// <summary>The bid of the yard fittings under Wanted: its button, and whether it is on.</summary>
+        private static (string Says, bool IsOn) InWanted(ScreenStage stage)
+        {
+            Moment(stage);
+            return SaleRig.Reads(stage.Hud, 18);
+        }
+
+        [Test]
+        public void WantedAndTheHoldSayTheSameOfAShipThatCannotSell() => InHold(stage =>
+        {
+            stage.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            stage.Hud.ShowShop(null);
+            stage.Hud.Exchange.SetMax();
+            Assert.AreEqual(("Sell all +11,600 cr", true), InWanted(stage));
+            // The sailing plan clears her by itself, while the player stands at the market.
+            JsonNode was = TradeFrame(stage)["ship"]["voyage"];
+            TradeFrame(stage)["ship"]["voyage"] = JsonNode.Parse(@"{""status"":""departing"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}");
+            stage.Server.Change("port.trade/ship");
+            Assert.AreEqual(("Cleared to leave", false), InWanted(stage));
+            SaleRig.Press(stage.Hud, 18);
+            stage.Hud.Exchange.Pick(TacSimTradeView.InHold);
+            Moment(stage);
+            StringAssert.Contains("is cleared to leave, so nothing is sold out of the hold now", Words(stage));
+            Assert.AreEqual("", Buttons(stage, "industrial_parts"));
+            stage.Hud.Exchange.Pick(TacSimTradeView.ForSale);
+            Moment(stage);
+            Assert.AreEqual(("Cleared to leave", false), SaleRig.Reads(stage.Hud, 65));
+            CollectionAssert.IsEmpty(Sales(stage));
+
+            TradeFrame(stage)["ship"]["voyage"] = was;
+            stage.Server.Change("port.trade/ship");
+            stage.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            Assert.AreEqual(("Sell all +11,600 cr", true), InWanted(stage));
+            // No answer of the server says this one, and the window is drawn for it all the same.
+            stage.Game.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
+            stage.Hud.Sale.Follow();
+            Assert.AreEqual(("Hull wrecked", false), SaleRig.Reads(stage.Hud, 18));
+            SaleRig.Press(stage.Hud, 18);
+            CollectionAssert.IsEmpty(Sales(stage));
+        });
+
         [Test]
         public void AWreckSellsNothing_AndTheButtonSaysWhy() => InHold(stage =>
         {

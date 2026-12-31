@@ -120,6 +120,17 @@ namespace TacSim.Tests
             Assert.AreEqual(("isidis", "isidis"), (stage.Hud.Trade.PickedTrip, stage.Hud.Trade.SelectedDestinationPort));
         }
 
+        [Test]
+        public void AShipThatIsClearedToLeaveTakesNoSupplies() => With(stage =>
+        {
+            stage.Feed();
+            stage.Trade.PickTrip("stickney");
+            Assert.IsNotNull(TacSimTradeTrip.Of(stage.Hud).TopUp);
+            stage.Voyage = @"{""status"":""departing"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}";
+            stage.Feed();
+            Assert.AreEqual(("stickney", (TacSimAct)null), (TacSimTradeTrip.Of(stage.Hud).Port, TacSimTradeTrip.Of(stage.Hud).TopUp));
+        });
+
         // ---- The supplies -------------------------------------------------------------------------------------
 
         [Test]

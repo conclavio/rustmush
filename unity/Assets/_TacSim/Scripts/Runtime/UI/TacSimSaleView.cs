@@ -48,6 +48,8 @@ namespace TacSim.UI
         private int _noticesUsed;
         private bool _isShown;
         private bool _drawn;
+        /// <summary>Why nothing could be sold out of the ship at the last draw.</summary>
+        private string _drawnStop;
         private (TacSimTradeView View, string Shop, string Search)? _at;
         private TacSimSaleBoard _board;
         private ulong? _typingFor;
@@ -87,6 +89,7 @@ namespace TacSim.UI
             _fieldFade = _field.Root.gameObject.AddComponent<CanvasGroup>();
             _field.Input.onEndEdit.AddListener(_ => TakeTyped());
             HideField();
+            _root.gameObject.AddComponent<TacSimKitListFrame>().On = Follow;
             // After the list, which draws its rows at the same time and holds the presses for that.
             _desk.OnChanged += () =>
             {
@@ -110,6 +113,12 @@ namespace TacSim.UI
             if (lines == AshoreLine) _hud.StepAshoreToTrade();
             else if (lines == LockerLine) _hud.SendCommand(lines);
             else _hud.SendTrade(lines);
+        }
+
+        /// <summary>In each frame while it is on the screen: a hull can be wrecked without an answer that draws the window.</summary>
+        internal void Follow()
+        {
+            if (_isShown && _drawn && _drawnStop != _hud.ShipStop && _hud.Terminal.IsOpen) _hud.DrawTerminal();
         }
 
         internal TacSimKitList List => _list;
@@ -153,6 +162,7 @@ namespace TacSim.UI
             var trade = _hud.Trade;
             if (trade == null) return;
             _drawn = true;
+            _drawnStop = _hud.ShipStop;
             _words.Clear();
             _noticesUsed = 0;
             (_acts, _actsBefore) = (_actsBefore, _acts);

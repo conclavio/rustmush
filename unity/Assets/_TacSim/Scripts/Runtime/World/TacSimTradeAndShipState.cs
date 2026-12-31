@@ -1225,6 +1225,9 @@ namespace TacSim.World
             !string.IsNullOrEmpty(ShipDockedPort) &&
             ResolveCanonicalVenuePortId(ShipDockedPort) == ResolveCanonicalVenuePortId(ActiveVenue);
 
+        /// <summary>The ship lies here and is cleared to leave. The server takes nothing into the hold and nothing out of it then (`HOLD_CLEARED`).</summary>
+        internal bool IsClearedToLeave => IsShipDockedHere && HasActiveVoyage;
+
         /// <summary>The player is at a port without the feed's ship, so goods go to the locker there. Aboard there is no venue.</summary>
         public bool IsShipElsewhere => ActiveVenue.Length > 0 && !IsShipDockedHere;
 

@@ -24,6 +24,8 @@ namespace TacSim.UI
         public TacSimTradeTrip Trip;
         /// <summary>What the server said against the last trade of an act, by its id, or null.</summary>
         public Func<string, string> Refused = _ => null;
+        /// <summary>Why the state of the ship lets nobody sell out of it now, in a word for a button, or null.</summary>
+        public string Stop;
         /// <summary>Lists the rows of one shop.</summary>
         public Action<string> OpenShop = _ => { };
     }
@@ -276,16 +278,16 @@ namespace TacSim.UI
             if (held <= 0) return made;
             var (amount, all, box) = AmountOf(trade, row, ask);
             string id = $"#{row.ListingId}:sell";
-            var act = SaleOf(trade, row, amount, all, id, here, going);
+            var act = SaleOf(trade, row, amount, all, id, here, going, ask.Stop);
             int most = TacSimTradeActs.Most(trade, row);
             made.Acts = new[] { act };
             made.Part = box ? new TacSimSaleAmountOf(row.ListingId, amount, most) : (object)null;
-            made.Widest = new[] { TacSimTradeActs.Sell(trade, row, most, all: false, id), TacSimTradeActs.Sell(trade, row, most, all: true, id), SaleOf(trade, row, most, all: false, id, here, going) };
+            made.Widest = new[] { TacSimTradeActs.Sell(trade, row, most, all: false, id), TacSimTradeActs.Sell(trade, row, most, all: true, id), SaleOf(trade, row, most, all: false, id, here, going, ask.Stop) };
             return WithRefusal(made, act, ask);
         }
 
         /// <summary>The sale into a bid. What the server says against such a sale now stands under the row, and for what lies here and cannot be sold the button has a word.</summary>
-        private static TacSimAct SaleOf(TacSimTradeAndShipState trade, MarketListingRow row, int amount, bool all, string id, int here, int going)
+        private static TacSimAct SaleOf(TacSimTradeAndShipState trade, MarketListingRow row, int amount, bool all, string id, int here, int going, string stop)
         {
             var act = TacSimTradeActs.Sell(trade, row, amount, all, id);
             if (row.UnitPriceMinor <= 0L)
@@ -297,6 +299,11 @@ namespace TacSim.UI
             if (free <= 0)
             {
                 (act.Label, act.Price, act.Command) = (here == 0 ? "No ship here" : going >= here ? "Sold already" : "Sealed lot", null, null);
+                return act;
+            }
+            if (stop != null && trade.IsShipDockedHere)
+            {
+                (act.Label, act.Price, act.Command) = (stop, null, null);
                 return act;
             }
             string good = TacSimTradeAndShipState.CanonicalCargoGoodSlug(CodeOf(row));

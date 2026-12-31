@@ -12,6 +12,8 @@ namespace TacSim.UI
     internal static class TacSimTradeActs
     {
         private const string BuyWord = "+market/buy", SellWord = "+market/sell";
+        /// <summary>Why the hold neither takes nor gives goods, for a button.</summary>
+        internal const string Cleared = "Cleared to leave";
 
         /// <summary>Whether a line is a purchase or a sale on the board of a port.</summary>
         internal static bool IsTrade(string line) => line != null && (line.StartsWith(BuyWord + " ", StringComparison.Ordinal) || line.StartsWith(SellWord + " ", StringComparison.Ordinal));
@@ -82,6 +84,7 @@ namespace TacSim.UI
             if (row.Quantity <= 0) return "Sold out";
             // A hull passes by title.
             if (row.IsAsset) return null;
+            if (trade.IsClearedToLeave) return Cleared;
             if (trade.CanTakeGoodsHere == false) return "No locker";
             if (!(RoomHere(trade, row) is { } room) || room >= amount) return null;
             if (room == 0 && !trade.IsShipDockedHere) return "Locker full";
@@ -109,7 +112,7 @@ namespace TacSim.UI
                 (act.Label, act.IsUnknown) = ("Unknown", true);
                 return act;
             }
-            string why = !bid.IsFunded ? "Unfunded" : free == null ? "No ship here" : bid.Quantity <= 0 ? "Takes no more" : null;
+            string why = !bid.IsFunded ? "Unfunded" : free == null ? "No ship here" : bid.Quantity <= 0 ? "Takes no more" : trade.IsClearedToLeave ? Cleared : null;
             if (why != null)
             {
                 act.Label = why;
