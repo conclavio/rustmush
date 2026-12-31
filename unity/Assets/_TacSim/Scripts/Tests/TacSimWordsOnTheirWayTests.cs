@@ -236,6 +236,75 @@ namespace TacSim.Tests
             Assert.AreEqual("||", Letter);
         }
 
+        /// <summary>Another character plays for a while and never opens the mail, or nobody does. In neither case does the same letter stand there as one that was never sent.</summary>
+        [TestCase("#8")]
+        [TestCase(null)]
+        public void ALetterThatMayHaveGoneOutIsNeverANewOneAfterAVisitToAnotherCharacter(string visit)
+        {
+            WriteLetter();
+            SendLetter();
+            _server.Pass(AnsweredMs);
+            _server.Silent = true;
+            _server.Pass(GatherMs + 2 * AnswerMs);
+            Assert.AreEqual("CHECK SENT", Form.Label);
+            Squad.SetOpen(false);
+            _server.Silent = false;
+            // The letter did go out.
+            SentFolderHas(new long[] { 3, 5, 9 });
+            if (visit != null)
+            {
+                _server.Take(visit);
+                _server.Pass(AnsweredMs);
+            }
+            else
+            {
+                Squad.ResetSessionState();
+                _server.Deliver("session_info", @"{""character"":null,""account"":""ann"",""connections"":1}");
+                _server.Change("mail");
+                _server.Pass(AnsweredMs);
+                Assert.IsNull(_server.Client.ActiveCharacter);
+            }
+            _server.Take("#7");
+            _server.Pass(AnsweredMs);
+            Squad.SetOpen(true, SocialModalTab.Mail);
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(visit != null ? "||" : "Kira||", Letter);
+            SendLetter();
+            _server.Pass(LetterWentMs);
+            CollectionAssert.AreEqual(new[] { LetterLine }, _sent);
+        }
+
+        /// <summary>A request, a reply and a proposal of one character are not those of the next one.</summary>
+        [Test]
+        public void TheWorldWindowKeepsTheWordsOfOneCharacterFromTheNext()
+        {
+            OpenClient();
+            var world = _coord.Hud.SceneIntelModal;
+            world.SetOpen(true);
+            _server.Pass(AnsweredMs);
+            var boxes = _coord.Hud.Room.Named("SceneAndSignalIntelModal").GetComponentsInChildren<InputField>(true);
+            Assert.Greater(boxes.Length, 6);
+            void Write()
+            {
+                foreach (var box in boxes) box.text = "mine";
+            }
+            Write();
+            _coord.Hud.ResetSessionState();
+            _server.Take("#7");
+            _server.Pass(AnsweredMs);
+            world.SetOpen(true);
+            Assert.AreEqual("mine", world.BuildProseInputForTests.text, "the same character is back");
+            // Another one plays, and the first one is back before anybody opens the window.
+            foreach (string next in new[] { "#8", "#7" })
+            {
+                Write();
+                _coord.Hud.ResetSessionState();
+                _server.Take(next);
+                _server.Pass(AnsweredMs);
+                CollectionAssert.IsEmpty(boxes.Where(box => box.text.Length > 0).Select(box => box.name), next);
+            }
+        }
+
         // ---- The channels -------------------------------------------------------------------------------------
 
         private static JsonNode ChannelsOf(string name, string alias = "tr", bool ic = false) =>

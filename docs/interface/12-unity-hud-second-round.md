@@ -180,8 +180,10 @@ Nothing here holds up the next cuts.
   at the money either. They go with cut 8. The advisors of the works reckon a way home with the whole price of the first sale.
 - **The other two clients** say `0/5 collected` where Unity says `0 of 5 runs collected`, and days of the game first. They still mark
   the bid of a quest while the ship is elsewhere or cleared to leave, though nothing can be sold then. These rules are the same in all
-  three: the sale of the whole hold leaves aboard parts, munitions, kits and what a quest wants elsewhere, Esc answers no question, and
-  a row of a person is for no quest.
+  three: the sale of the whole hold leaves aboard parts, munitions, kits, what a quest wants elsewhere and what it sells here while a
+  person bids the most for it, Esc answers no question, and a row of a person is for no quest. One thing is not the same there: the own
+  button of that last lot sells to the best house in Unity, and to the person in the other two, which say beside it that the sale does
+  not count.
 - **The words of the content.** The instructions of a step still name commands to type, such as `+license/buy`. The client shows
   them whole, beside a button that does the same.
 - **The helm strip** has the new words and its old look, until the board of the helm.

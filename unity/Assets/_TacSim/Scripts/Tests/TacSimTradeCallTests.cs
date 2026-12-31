@@ -949,7 +949,7 @@ namespace TacSim.Tests
 
             var row = InHold(stage, "metals");
             Assert.AreEqual((TacSimHoldNote.SellsHere, 12UL, 13UL, 1_680_000L), (row.Quest, row.Bid.ListingId, row.PaysMore.ListingId, row.NetMinor));
-            Assert.IsTrue(row.InSellAll);
+            Assert.IsFalse(row.InSellAll, "the run would go into the best bid, and that sale does not count");
             StringAssert.Contains("the quest sells it here · a person pays 300 cr, and that does not count", stage.Hud.HoldView.Words);
             Time.unscaledTime += 0.6f;
             stage.Hud.HoldView.ButtonOf("metals", all: true).Button.onClick.Invoke();
@@ -958,6 +958,43 @@ namespace TacSim.Tests
             // Without a quest for them the goods bring what they bring.
             stage.Quests();
             Assert.AreEqual((13UL, (MarketListingRow)null), (InHold(stage, "metals").Bid.ListingId, InHold(stage, "metals").PaysMore));
+        });
+
+        /// <summary>The words before the sale of the whole hold are true after it: it sells all that it names, and leaves what the person bids for.</summary>
+        [TestCase("person", 2)]
+        [TestCase("house", 3)]
+        public void TheSaleOfTheHoldLeavesTheGoodsOfTheQuestToTheirOwnButton_WhereAPersonBidsMost(string best, int lots) => With(stage =>
+        {
+            (stage.Venue, stage.ShipPort) = ("stickney", "stickney_port");
+            stage.Listings = $"{TradeCallStage.Bid(12, "metals", 280, party: "house")},{TradeCallStage.Bid(13, "metals", 300, party: best)},{TradeCallStage.Bid(14, "carbon_ore", 50)},{TradeCallStage.Bid(15, "volatiles", 60)}";
+            (stage.Items, stage.Cargo) = ($"{TradeCallStage.Lot("metals", "metal concentrate", 60, bid: 300, listing: 13, party: best)},{TradeCallStage.Lot("carbon_ore", "carbon ore, run-of-mine", 2, bid: 50, listing: 14)},{TradeCallStage.Lot("volatiles", "water ice", 4, bid: 60, listing: 15)}", 66);
+            stage.Feed();
+            HasQuest(stage, Step("trade", "metals", 60, Run, Selling));
+            stage.Open(TacSimTradeView.InHold);
+            var all = stage.Hud.HoldView.SellAll;
+            StringAssert.StartsWith($"Sell all {lots} lots", all.Label);
+            for (int press = 0; press < 2; press++)
+            {
+                Time.unscaledTime += 1f;
+                all.Button.onClick.Invoke();
+                if (press == 0) Assert.AreEqual(best == "person", TacSimHoldSales.Deed(stage.Hud.HoldView.Rows).EndsWith("The metal concentrate stays aboard."));
+            }
+            string[] ofTheRun = { "+market/sell 13=all", "+market/sell 14=all", "+market/sell 15=all" };
+            CollectionAssert.AreEqual(ofTheRun.Skip(3 - lots), stage.Hud.BatchQueue.CommandsForTests);
+            Assert.AreEqual(best == "person", stage.Hud.QuestJournal.CargoToKeep().Contains("metals"));
+        });
+
+        /// <summary>The refit wants the hold empty, and another quest sells the metals here. The bid of the house brings both on.</summary>
+        [Test]
+        public void TheRefitMarksTheBidOfTheHouse_AlsoWhereAPersonPaysMore() => With(stage =>
+        {
+            (stage.Venue, stage.ShipPort) = ("stickney", "stickney_port");
+            stage.Listings = $"{TradeCallStage.Bid(12, "metals", 280, party: "house")},{TradeCallStage.Bid(13, "metals", 300, party: "person")}";
+            (stage.Items, stage.Cargo) = (TradeCallStage.Lot("metals", "metal concentrate", 60, bid: 300, listing: 13, party: "person"), 60);
+            stage.Feed();
+            stage.Quests(TradeCallStage.Quest(TradeCallStage.Refit), TradeCallStage.Quest(Step("trade", "metals", 60, Run, Selling), title: "The run", key: "b/quest.run"));
+            stage.Open(TacSimTradeView.Wanted);
+            Assert.AreEqual(1, MarkedBids(stage));
         });
 
         [Test]

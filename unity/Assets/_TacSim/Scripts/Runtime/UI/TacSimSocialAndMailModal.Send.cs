@@ -105,8 +105,10 @@ namespace TacSim.UI
         /// </summary>
         private void FollowLetter()
         {
-            if (_letterStep == LetterStep.None) return;
-            if (_ws?.ActiveCharacter?.Id != _letterOfWhom)
+            KeepWordsOfOneCharacter();
+            // While nobody plays it waits with its words, and the button goes on to look for it when the character is back.
+            if (_letterStep == LetterStep.None || _ws?.ActiveCharacter == null) return;
+            if (_ws.ActiveCharacter.Id != _letterOfWhom)
             {
                 ForgetLetter();
                 return;
@@ -271,25 +273,19 @@ namespace TacSim.UI
 
         // ---- Another character --------------------------------------------------------------------------------
 
-        private string _wordsOfWhom;
+        private readonly TacSimWordsOfOneCharacter _words = new TacSimWordsOfOneCharacter();
 
         /// <summary>
-        /// The words in the boxes of the window outlive the end of a session, because the same character can come back. Another one does not
-        /// find them, and cannot send them as their own.
+        /// The words go together with what is known of their way, and as soon as another character plays. If the way were forgotten alone, a
+        /// letter that may have gone out would stand there as a new one when the first character is back.
         /// </summary>
         private void KeepWordsOfOneCharacter()
         {
-            string now = _ws?.ActiveCharacter?.Id;
-            if (now == null || now == _wordsOfWhom) return;
-            if (_wordsOfWhom != null)
-            {
-                ForgetLetter();
-                _sentChannelLine.Forget();
-                _sentJoin.Forget();
-                ShowChannelButtons();
-                foreach (var box in _modalRoot.GetComponentsInChildren<InputField>(true)) box.text = string.Empty;
-            }
-            _wordsOfWhom = now;
+            if (_modalRoot == null || !_words.Follow(_ws?.ActiveCharacter?.Id, _modalRoot)) return;
+            ForgetLetter();
+            _sentChannelLine.Forget();
+            _sentJoin.Forget();
+            ShowChannelButtons();
         }
     }
 }

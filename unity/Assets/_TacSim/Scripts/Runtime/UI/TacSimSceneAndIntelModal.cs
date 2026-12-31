@@ -435,6 +435,7 @@ namespace TacSim.UI
             {
                 _localCharId = _ws.ActiveCharacter.Id ?? string.Empty;
                 _localCharName = _ws.ActiveCharacter.Name ?? string.Empty;
+                KeepWordsOfOneCharacter();
             }
             var scene = _sceneFeed.View(PortFeedStore.WholeFrame);
             if (!ReferenceEquals(scene, _sceneSeen))
@@ -1519,6 +1520,7 @@ namespace TacSim.UI
             _modalRoot.SetActive(open);
             if (open)
             {
+                KeepWordsOfOneCharacter();
                 _modalRoot.transform.SetAsLastSibling();
                 SelectTab(IsArenaSignalModeActive ? SceneIntelTab.SignalContacts : ActiveTab);
             }
@@ -1526,6 +1528,14 @@ namespace TacSim.UI
             {
                 ShowFeeds();
             }
+        }
+
+        private readonly TacSimWordsOfOneCharacter _words = new TacSimWordsOfOneCharacter();
+
+        /// <summary>A request, a reply or a proposal of one character never goes out as that of another.</summary>
+        private void KeepWordsOfOneCharacter()
+        {
+            if (_modalRoot != null) _words.Follow(_ws?.ActiveCharacter?.Id, _modalRoot);
         }
 
         public void ToggleOpen()

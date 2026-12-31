@@ -110,7 +110,7 @@ namespace TacSim.UI
             if (QuestJournal.TryGetRefitHoldReadiness(trade, out var refit))
             {
                 // What another quest wants later is no sale to make for this one.
-                var keeps = QuestJournal.CargoToKeep();
+                var keeps = QuestJournal.CargoToKeep(toAnyBuyer: false);
                 return row => IsRefitClearBid(row, refit) && !keeps.Contains(TacSimTradeAndShipState.CanonicalCargoGoodSlug(row.GoodCode));
             }
             return IsSupply;

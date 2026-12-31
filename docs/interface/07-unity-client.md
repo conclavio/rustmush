@@ -97,7 +97,8 @@ Without a connection nothing goes out, and the window says so.
   is on its way is enough, because the line itself comes later. A new channel stays in its boxes until it is in the list. A line
   with the tag `error` is a refusal. After five seconds without an answer, sending the same again takes a second press.
 - **A note, an order, a guest and the names for a party** stay until their feed has them (`TacSimSentWords`).
-- The words outlive the end of a session. They are gone when another character opens the window.
+- The words outlive the end of a session. They are gone as soon as another character plays, together with what is known of their
+  way. The World window (requests, replies, proposals) empties its boxes by the same rule (`TacSimWordsOfOneCharacter`).
 
 **The tabs of the log** go by the type of a line (`TacSimLogLine`) and never by its words. LOCAL has the room and what is
 said in it, COMMS has pages, channels and mail, COMBAT has the fight and the controls, and SYSTEM has the commands and what the
@@ -358,7 +359,8 @@ no rows here: the head and the cargo window have them.
   quest wants elsewhere or for the works, finds, parts, munitions and kits stay aboard, and each has a button of its own.
 - **The lots go one after another.** When the window closes, the rest stays aboard.
 - **Goods that a quest sells here** bring what the best buyer pays whose purchase counts. When a person pays more, the note under the good says
-  how much, and that it does not count. Where only a person buys, the row has that bid, and `Sell all` leaves the lot.
+  how much, and that it does not count, and `Sell all` leaves the lot: a run sells into the best bid. Its own button sells to the house.
+  Where only a person buys, the row has that bid, and `Sell all` leaves the lot too.
 - **A ship that is cleared to leave** neither loads nor sells, and the three views say so. That goes for fuel and stores too, also with an open
   locker: while the ship lies here, the server takes goods for its hold. A shopkeeper has the same acts off, with the reason.
 - `Cargo and locker` opens the cargo window over the terminal. Its `SELL` says what the player gets. Its other sums are still before the

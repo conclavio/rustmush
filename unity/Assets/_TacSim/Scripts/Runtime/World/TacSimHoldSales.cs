@@ -81,7 +81,7 @@ namespace TacSim.World
             if (trade == null) return rows;
             bool sells = SellsNow(trade);
             string lies = TacSimTradeAndShipState.VenueNamed(trade.ShipDockedPort, out _);
-            var stays = new HashSet<HoldCargoLot>(TacSimHoldStays.Of(trade, keeps ?? TacSimHoldStays.KeptOf(wants)).Select(one => one.Lot));
+            var stays = new HashSet<HoldCargoLot>(TacSimHoldStays.Of(trade, keeps ?? TacSimHoldStays.KeptOf(wants, trade)).Select(one => one.Lot));
             var inRun = new HashSet<ulong>();
             foreach (var lot in trade.CargoLots)
             {
