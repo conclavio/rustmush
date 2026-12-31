@@ -242,12 +242,13 @@ namespace TacSim.UI
             if (!TryGetPortToBuyAt(quest, out string port) || string.IsNullOrEmpty(port))
             {
                 port = string.Empty;
+                // What is to be bought or cleared at this port comes before the flight.
+                bool toFetch = TryGetStowageObjectiveRoom(quest, out _);
+                if (toFetch && WayTo(to).IsHere) return Opens(id + ":shop", "Open shop", OpenTrade, TacSimKitKind.Way);
                 // The tracker knows the locks and the gallery on the way there.
                 if (quest.Key == TrackedQuestKey && _card?.Main is { } main && (main.Id == "way" && HasRoute || main.Id.StartsWith("way:", StringComparison.Ordinal) || main.Id.StartsWith("sail:", StringComparison.Ordinal)))
                     return Leaves(id, main);
-                // What is to be bought or cleared at this port comes before the flight.
-                if (TryGetStowageObjectiveRoom(quest, out _) && WayTo(to).OtherPort.Length == 0 && (WayTo(to).IsHere || LeadsTo(to)))
-                    return WayTo(to).IsHere ? Opens(id + ":shop", "Open shop", OpenTrade, TacSimKitKind.Way) : ShowsRoute(id + ":route", quest.Key, to, isNext: true, TacSimKitKind.Way);
+                if (toFetch && LeadsTo(to)) return ShowsRoute(id + ":route", quest.Key, to, isNext: true, TacSimKitKind.Way);
                 // A landing site is no room, and the server names the one where its step is recorded. A fare is paid where the passenger wants to go.
                 if (step?.Objective?.Kind is "survey" or "surface_mine" or "paid_passage" && !IsQuestAtDestinationPort(quest) && TryGetDestinationPortForQuest(quest, out var bound)) port = bound.PortId;
                 else if (WayTo(to).OtherPort.Length > 0) port = InferStationPortFromRoomEntry(to) ?? string.Empty;

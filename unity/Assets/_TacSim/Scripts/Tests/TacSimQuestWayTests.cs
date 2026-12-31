@@ -352,6 +352,55 @@ namespace TacSim.Tests
             Assert.AreEqual(("stickney", true), (stage.Game.TradeState.SelectedDestinationPort, stage.Open.StartsWith("trade Sailing", StringComparison.Ordinal)));
         });
 
+        /// <summary>What the flight lacks is sold at this port, also for a quest that is not on the HUD.</summary>
+        [Test]
+        public void WhatTheFlightLacksComesFirst() => Client((stage, journal) =>
+        {
+            var it = CaseOf(Stands.AtAnotherPort, QuestFrames.Tour, Haul, 1, false, "sell goods");
+            Stand(stage, Stands.AtAnotherPort, it);
+            Ship(stage, "ceres", "docked", "metals", 60, stores: 0);
+            stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { it.Row, QuestFrames.InHand(QuestFrames.First, QuestFrames.Table, 0) }, null, QuestFrames.TourUpTo(6));
+            journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(stage.Server.Frames["tacsim.quests"]));
+            journal.TrackQuest(QuestFrames.KeyOf(QuestFrames.First, QuestFrames.Table));
+            Frame.Invoke(stage.Game, null);
+            CollectionAssert.AreEqual(new[] { "Track on HUD", "Show route", "Abandon quest" }, Foot(Open(stage, journal, it.Key)));
+            Assert.IsTrue(journal.QuestPanel.Press("Show route"));
+            Assert.AreEqual((Chandlery, it.Key), (stage.Game.Wayfinder.TargetId, journal.TrackedQuestKey));
+            stage.StandIn(Ceres, Chandlery);
+            Frame.Invoke(stage.Game, null);
+            CollectionAssert.AreEqual(new[] { "Open shop", "Abandon quest" }, Foot(Open(stage, journal, it.Key)));
+
+            // Before the flight to a landing site too, and nobody sails there without stores.
+            string mining = QuestFrames.KeyOf(QuestFrames.Tour, QuestFrames.Mining);
+            stage.StandIn(Ceres, Exchange);
+            stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { Said(QuestFrames.Tour, QuestFrames.Mining, 0, false, Exchange, null), QuestFrames.InHand(QuestFrames.First, QuestFrames.Table, 0) }, null, QuestFrames.TourUpTo(3));
+            journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(stage.Server.Frames["tacsim.quests"]));
+            Tracks(stage, journal, QuestFrames.KeyOf(QuestFrames.First, QuestFrames.Table));
+            CollectionAssert.AreEqual(new[] { "Track on HUD", "Show route", "Abandon quest" }, Foot(Open(stage, journal, mining)));
+            Ship(stage, "ceres", "docked");
+            CollectionAssert.AreEqual(new[] { "Track on HUD", "Sail to Ahuna Flank", "Abandon quest" }, Foot(Open(stage, journal, mining)));
+        });
+
+        /// <summary>The player is still aboard at the port where the goods of the run are bought, so the way begins at the lock.</summary>
+        [Test]
+        public void ARunThatBeginsHereLeadsAshore() => Client((stage, journal) =>
+        {
+            Aboard(stage, "docked", "stickney");
+            Ship(stage, "stickney", "docked", aboard: true);
+            var row = Said(QuestFrames.Tour, QuestFrames.Return, 0, false, string.Empty, "buy");
+            stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(new[] { row }, null, QuestFrames.TourUpTo(7));
+            journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(stage.Server.Frames["tacsim.quests"]));
+            Frame.Invoke(stage.Game, null);
+            CollectionAssert.Contains(Foot(Open(stage, journal, row.Str("key"))), "Show route");
+            Assert.IsTrue(journal.QuestPanel.Press("Show route"));
+            Assert.AreEqual("airlock", stage.Game.Wayfinder.TargetId);
+        });
+
+        /// <summary>The scan can be recorded, and the sounding is made with the ship.</summary>
+        [Test]
+        public void BesideTheRecordOfOneStepStandsTheWayToTheNext() => Client((stage, journal) =>
+            CollectionAssert.AreEqual(new[] { "Verify and turn in", "Sail to Ahuna Flank", "Abandon quest" }, Foot(Reads(stage, Stands.InTheRoom, QuestFrames.Tour, QuestFrames.Mining, 0, met: true))));
+
         [Test]
         public void ThePageIsDrawnAgainWhenTheTrackerKnowsTheWay() => Client((stage, journal) =>
         {
@@ -389,8 +438,8 @@ namespace TacSim.Tests
             journal.OpenNpcQuestDialog(journal.LatestPanel.Active[0].TurnInId, journal.DialogQuestKey);
             StringAssert.Contains("The next step is done here, in this room. Its instructions say how.", page.Words);
             StringAssert.DoesNotContain("Nothing to do here yet", page.Words);
-            page = Reads(stage, Stands.ElsewhereInThePort, pack, entry, 0);
-            StringAssert.DoesNotContain("is done here", page.Words);
+            foreach (var elsewhere in new[] { Stands.ElsewhereInThePort, Stands.AtAnotherPort })
+                StringAssert.DoesNotContain("is done here", Reads(stage, elsewhere, pack, entry, 0).Words);
         });
 
         /// <summary>A scan and a sounding ask for no ore, and when both are made there is nothing left to fly for.</summary>
@@ -437,6 +486,7 @@ namespace TacSim.Tests
                 return WaysOf(journal, journal.DialogQuestKey).Select(LabelOf).SingleOrDefault();
             }
             Assert.AreEqual("Launch and scan", Act(0, false, Stands.OnThePad));
+            CollectionAssert.DoesNotContain(Foot(journal.QuestPanel), "Launch and scan", "it stands in the row of its step");
             Assert.AreEqual("Sound pockets", Act(1, false, Stands.OnThePadWithTheRigOut), "it asks for no ore, so it needs no map");
             Assert.AreEqual("Recover rig", Act(1, true, Stands.OnThePadWithTheRigOut));
             Assert.AreEqual("Fly home", Act(1, true, Stands.OnThePad));
@@ -477,6 +527,12 @@ namespace TacSim.Tests
             {
                 Assert.IsTrue(page.Press("Show route"));
                 Assert.AreEqual("bay", stage.Game.Wayfinder.TargetId);
+                // In the bay no trail leads there.
+                Aboard(stage, "settled", "ahuna_port", "bay");
+                Frame.Invoke(stage.Game, null);
+                page = Open(stage, journal, journal.TrackedQuestKey);
+                CollectionAssert.DoesNotContain(Foot(page), "Show route");
+                StringAssert.Contains(words, page.Words);
             }
             else if (act.Length == 0) CollectionAssert.Contains(Foot(page), "Open sailing plan");
         });
@@ -592,6 +648,19 @@ namespace TacSim.Tests
             }
             CollectionAssert.AreEquivalent(ofTour ? new[] { "Guided tour complete, 8 of 8. The jobs board has hauls and escorts." }
                 : new[] { "Quest complete, step 2 of 8: Refit the Dray for Surface Mining", "Next, step 3 of 8: Rosalind Qureshi-Mbeki, Exchange Hall" }, News(stage));
+        });
+
+        /// <summary>The next offer of the same person begins with the closing words.</summary>
+        [Test]
+        public void TheClosingWordsOverTheNextOfferSayItToo() => Client((stage, journal) =>
+        {
+            void Quests(JsonNode[] active, JsonNode[] offers, int done) => journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(stage.Server.Frames["tacsim.quests"] = QuestFrames.Frame(active, offers, QuestFrames.TourUpTo(done))));
+            Quests(new[] { QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Refit, 1, isTakerHere: true) }, null, 1);
+            stage.Hud.FloatingCallouts.ResetSessionState();
+            journal.NoteSent(journal.LatestPanel.Active[0].FinishCmd);
+            Quests(null, new[] { QuestFrames.Offer(QuestFrames.Tour, QuestFrames.FitOut) }, 2);
+            Assert.AreEqual((true, QuestFrames.KeyOf(QuestFrames.Tour, QuestFrames.FitOut)), (journal.IsQuestDialogOpen, journal.DialogQuestKey));
+            CollectionAssert.IsEmpty(News(stage));
         });
 
         [Test]
