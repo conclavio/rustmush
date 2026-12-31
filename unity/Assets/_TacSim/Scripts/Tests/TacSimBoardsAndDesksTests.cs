@@ -359,7 +359,10 @@ namespace TacSim.Tests
             Assert.AreEqual((0f, 0f), (replies.anchorMin.y, replies.anchorMax.y), "the server's words keep a strip below");
             Assert.Greater(panel.offsetMin.y, replies.offsetMax.y);
             hud.EconomyPanels.SetProfitAdvisorOpen(false);
-            Assert.AreEqual((0f, 1f), (replies.anchorMin.y, replies.anchorMax.y));
+            var catalog = (RectTransform)panel.parent.Find("IndustryCatalogPanel");
+            Assert.IsTrue(catalog.gameObject.activeSelf && !panel.gameObject.activeSelf);
+            Assert.AreEqual((0f, 1f), (catalog.anchorMin.y, catalog.anchorMax.y), "the list that is left has the height, and not the words");
+            Assert.AreEqual((0f, 0f), (replies.anchorMin.y, replies.anchorMax.y));
         }
 
         private static TacSimTradeAndShipState Boards(string stowage = "") => At("ceres", stowage,

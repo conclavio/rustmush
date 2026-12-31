@@ -301,7 +301,7 @@ namespace TacSim.UI
 
             if (tab == TradeTerminalTab.History || tab == TradeTerminalTab.Jobs || tab == TradeTerminalTab.Industry)
             {
-                EconomyPanels?.ShowTabLog(tab, _tabEchoLines[tab]);
+                EconomyPanels?.ShowTabLog(tab, _tabEchoLines[tab], opens: true);
                 if (tab == TradeTerminalTab.History)
                     EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
                 else if (tab == TradeTerminalTab.Jobs)
@@ -529,7 +529,7 @@ namespace TacSim.UI
         /// <summary>The window has another size. Nothing in a tab reads its own.</summary>
         private void LayOutTerminalTabs()
         {
-            EconomyPanels.BodyHeight = Terminal.BodyHeight;
+            EconomyPanels.SizeTo(Terminal.BodyWidth, Terminal.BodyHeight);
             LayOutSailingOutput();
             if (IsTradePanelOpen) DrawTerminal();
         }

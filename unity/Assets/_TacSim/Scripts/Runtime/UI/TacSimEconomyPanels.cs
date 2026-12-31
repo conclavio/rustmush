@@ -2565,24 +2565,84 @@ namespace TacSim.UI
 
         private static bool IsShown(GameObject tab) => tab != null && tab.activeInHierarchy;
 
-        /// <summary>How high the body of a tab is. The window says it, and what is longer scrolls in its pane.</summary>
-        internal float BodyHeight
+        /// <summary>How large the body of a tab is. The window says it, and what is longer scrolls in its pane.</summary>
+        internal float BodyHeight { get; private set; } = 663f;
+        private float _bodyWidth = 1066f;
+
+        internal void SizeTo(float width, float height)
         {
-            get => _bodyHeight;
-            set
-            {
-                if (_bodyHeight == value) return;
-                _bodyHeight = value;
-                UpdateHistoryVerticalLayout();
-                UpdateJobsVerticalLayout();
-                UpdateIndustryVerticalLayout();
-            }
+            if (_bodyWidth == width && BodyHeight == height) return;
+            (_bodyWidth, BodyHeight) = (width, height);
+            UpdateHistoryVerticalLayout();
+            UpdateJobsVerticalLayout();
+            UpdateIndustryVerticalLayout();
         }
-        private float _bodyHeight = 663f;
-        /// <summary>The strip for the server's words at the foot of a tab whose pane takes the rest.</summary>
-        private const float ReplyHeight = 72f;
-        /// <summary>The same below lists that have little room themselves.</summary>
-        private const float ShortReplyHeight = 40f;
+
+        /// <summary>
+        /// The box for the server's words at the foot of a tab: two lines at least, and on Jobs three, since the answer to a first press there
+        /// (what a retrieval would cost) comes while the box may not grow. It is as high as its words, up to a fifth of the tab, and scrolls
+        /// from there on. The lists have all the rest.
+        /// </summary>
+        internal const float LeastReply = 40f, LeastJobsReply = 56f, MostReply = 0.2f;
+        /// <summary>Between the box and the list over it.</summary>
+        private const float OverReply = 4f;
+        private readonly Dictionary<Text, float> _replyHeights = new Dictionary<Text, float>();
+        private readonly Dictionary<Text, (string Words, float Width, float Scale, float Height)> _replyMeasured = new Dictionary<Text, (string, float, float, float)>();
+
+        /// <summary>
+        /// How high the box for the server's words is now. A row never moves under the mouse for it: the box takes its room from the lower end
+        /// of the list over it, it stays as it is while a first press waits, and it gives back no more than that list can take without
+        /// scrolling its rows down.
+        /// </summary>
+        private float ReplyHeight(Text says, float least, GameObject over)
+        {
+            if (says == null) return least;
+            float most = Mathf.Max(least, Mathf.Floor(BodyHeight * MostReply));
+            float now = Mathf.Clamp(_replyHeights.TryGetValue(says, out float was) ? was : least, least, most);
+            if (!_twice.Waits)
+            {
+                float needs = Mathf.Clamp(WordsHeight(says) + 8f, least, most);
+                now = needs >= now ? needs : Mathf.Max(needs, now - RoomBelow(over));
+            }
+            return _replyHeights[says] = now;
+        }
+
+        private float WordsHeight(Text says)
+        {
+            // The words stand 12 from both ends of their box (`MakeScrolling`).
+            float width = _bodyWidth - 24f, scale = says.pixelsPerUnit;
+            if (_replyMeasured.TryGetValue(says, out var last) && last.Words == says.text && last.Width == width && last.Scale == scale) return last.Height;
+            string words = says.text;
+            float height = says is TacSimText ours ? ours.Measure(ours.Drawn, says.fontSize, width).y : 0f;
+            if (height <= 1f)
+            {
+                // Without an engine nothing tells the height.
+                height = TacSimKitWords.Lines(says, TacSimButtonWords.Plain(words), width) * says.fontSize * TacSimFonts.BuiltInLine;
+                says.text = words;
+            }
+            _replyMeasured[says] = (words, width, scale, height);
+            return height;
+        }
+
+        /// <summary>How much higher the list in this panel can get before its rows move down. One that stands at its start never moves them.</summary>
+        private static float RoomBelow(GameObject panel)
+        {
+            var scroll = panel != null ? panel.GetComponentInChildren<ScrollRect>() : null;
+            if (scroll == null || scroll.content.anchoredPosition.y <= 0.5f) return float.MaxValue;
+            return Mathf.Max(0f, scroll.content.rect.height - scroll.viewport.rect.height - scroll.content.anchoredPosition.y);
+        }
+
+        /// <summary>Gives a list all the height from <paramref name="top"/> down to the box for the server's words.</summary>
+        private static void Stretch(GameObject list, float top, float reply) =>
+            SetRect(list.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(0f, reply + OverReply), new Vector2(0f, top));
+
+        /// <summary>Puts the box at the foot of the tab, or lets it have all the room under <paramref name="top"/> when there is no list.</summary>
+        private static void PlaceReply(RectTransform box, bool hasList, float height, float top)
+        {
+            if (box == null) return;
+            if (hasList) SetRect(box, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, height));
+            else SetRect(box, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, top - 2f));
+        }
 
         private void UpdateHistoryVerticalLayout()
         {
@@ -2620,25 +2680,17 @@ namespace TacSim.UI
             }
             foreach (var desk in new[] { _lotInspectorPanel, _treasuryDeskPanel, _assetsPanel, _vaultsPanel })
                 if (desk != null) TacSimWindowRoom.StepBack(desk, desk != front);
-            if (front != null)
-            {
-                SetRect(front.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, ReplyHeight + 4f - BodyHeight), new Vector2(0f, y));
-                y = ReplyHeight + 2f - BodyHeight;
-            }
+            bool books = front == null && _bookCardsPanel != null && _bookCardsPanel.activeSelf;
+            float reply = ReplyHeight(_historyOutputText, LeastReply, front != null ? front : books ? _bookCardsPanel : null);
+            if (front != null) Stretch(front, y, reply);
             if (front == null && !writes && _historyQuestBanner != null && _historyQuestBanner.activeSelf)
             {
                 var rt = _historyQuestBanner.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
                 y -= 42f;
             }
-            if (front == null && _bookCardsPanel != null && _bookCardsPanel.activeSelf)
-            {
-                float height = Mathf.Clamp(BodyHeight + y - ShortReplyHeight - 6f, 0f, 132f);
-                SetRect(_bookCardsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - height), new Vector2(0f, y));
-                y -= height + 4f;
-            }
-            if (_historyViewportRect != null)
-                _historyViewportRect.offsetMax = new Vector2(0f, y - 2f);
+            if (books) Stretch(_bookCardsPanel, y, reply);
+            PlaceReply(_historyViewportRect, front != null || books, reply, y);
         }
 
         private void UpdateJobsVerticalLayout()
@@ -2656,14 +2708,10 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
                 y -= 42f;
             }
-            if (_jobCardsPanel != null && _jobCardsPanel.activeSelf)
-            {
-                var rt = _jobCardsPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, Vector2.zero, Vector2.one, new Vector2(0f, ReplyHeight + 4f), new Vector2(0f, y));
-                if (_jobsViewportRect != null) SetRect(_jobsViewportRect, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, ReplyHeight));
-                return;
-            }
-            if (_jobsViewportRect != null) SetRect(_jobsViewportRect, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, y - 2f));
+            bool jobs = _jobCardsPanel != null && _jobCardsPanel.activeSelf;
+            float reply = ReplyHeight(_jobsOutputText, LeastJobsReply, jobs ? _jobCardsPanel : null);
+            if (jobs) Stretch(_jobCardsPanel, y, reply);
+            PlaceReply(_jobsViewportRect, jobs, reply, y);
         }
 
         public void RefreshJobsHaulReadiness(TacSimTradeAndShipState tradeState = null)
@@ -2973,33 +3021,21 @@ namespace TacSim.UI
             // The operations take the height down to the server's words, and the lists of the works wait behind them.
             foreach (var list in new[] { _industryOrderCardsPanel, _industryCatalogPanel })
                 if (list != null) TacSimWindowRoom.StepBack(list, IsOperationsOpen);
-            if (IsOperationsOpen)
-            {
-                SetRect(_operationsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, ReplyHeight + 4f - BodyHeight), new Vector2(0f, y));
-                y = ReplyHeight + 2f - BodyHeight;
-            }
-            // The advisor has hundreds of cards, so it takes all the height that is left, over a strip for the server's words.
-            bool advisorFills = !IsOperationsOpen && _profitAdvisorOpen && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
-            bool orders = !IsOperationsOpen && !advisorFills && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
+            bool orders = !IsOperationsOpen && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
             bool catalog = !IsOperationsOpen && _industryCatalogPanel != null && _industryCatalogPanel.activeSelf;
-            float half = orders && catalog ? Mathf.Min(158f, (BodyHeight + y - ShortReplyHeight - 2f) * 0.5f) : 158f;
-            if (orders)
+            // The advisor has hundreds of cards, so its list is the lower and the larger one.
+            var (upper, lower) = _profitAdvisorOpen ? (_industryCatalogPanel, _industryOrderCardsPanel) : (_industryOrderCardsPanel, _industryCatalogPanel);
+            var last = IsOperationsOpen ? _operationsPanel : orders && catalog ? lower : catalog ? _industryCatalogPanel : orders ? _industryOrderCardsPanel : null;
+            float reply = ReplyHeight(_industryOutputText, LeastReply, last);
+            // Where the lower one begins does not go by the words, or its rows would move with each answer.
+            if (orders && catalog)
             {
-                SetRect(_industryOrderCardsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - half + 6f), new Vector2(0f, y - 2f));
-                y -= half;
+                float high = Mathf.Floor((BodyHeight + y - LeastReply - OverReply) * (_profitAdvisorOpen ? 0.35f : 0.5f));
+                SetRect(upper.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - high + 4f), new Vector2(0f, y - 2f));
+                y -= high;
             }
-            if (catalog)
-            {
-                SetRect(_industryCatalogPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - half + 6f), new Vector2(0f, y - 2f));
-                y -= half;
-            }
-            if (advisorFills)
-                SetRect(_industryOrderCardsPanel.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(0f, ReplyHeight + 4f), new Vector2(0f, y - 2f));
-            if (_industryViewportRect != null)
-            {
-                if (advisorFills) SetRect(_industryViewportRect, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, ReplyHeight));
-                else SetRect(_industryViewportRect, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, y - 2f));
-            }
+            if (last != null) Stretch(last, IsOperationsOpen ? y : y - 2f, reply);
+            PlaceReply(_industryViewportRect, last != null, reply, y);
         }
 
         private void UpdateQuoteMaxButton()
@@ -3166,23 +3202,28 @@ namespace TacSim.UI
         }
 
         /// <summary>Shows the lines of the tab's log at the foot of the tab. Nothing is read from them.</summary>
-        public void ShowTabLog(TradeTerminalTab tab, IReadOnlyList<string> log)
+        /// <param name="opens">The player has just opened the tab: nothing of it was on the screen, so the box for the words can take any height.</param>
+        public void ShowTabLog(TradeTerminalTab tab, IReadOnlyList<string> log, bool opens = false)
         {
+            if (opens) _replyHeights.Clear();
             string joined = log.Count > 0 ? string.Join("\n", log) : "Ready.";
 
             if (tab == TradeTerminalTab.History)
             {
                 if (_historyOutputText != null) _historyOutputText.text = joined;
+                UpdateHistoryVerticalLayout();
             }
             else if (tab == TradeTerminalTab.Jobs)
             {
                 if (_jobsOutputText != null) _jobsOutputText.text = joined;
+                UpdateJobsVerticalLayout();
                 ShowPreviewOfCard(_jobsOutputText, _jobsViewportRect);
             }
             else if (tab == TradeTerminalTab.Industry)
             {
                 RebuildIndustryOrderCards(onlyIfChanged: true);
                 if (_industryOutputText != null) _industryOutputText.text = joined;
+                UpdateIndustryVerticalLayout();
                 ShowPreviewOfCard(_industryOutputText, _industryViewportRect);
             }
         }
