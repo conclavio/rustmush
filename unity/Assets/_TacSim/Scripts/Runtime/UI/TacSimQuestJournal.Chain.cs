@@ -24,7 +24,6 @@ namespace TacSim.UI
             _buysForQuest = panel.Active.Any(q => q.Checkpoints.Any(cp => !cp.Checked && !cp.LiveReady && cp.Progress == null &&
                 TryExtractTradeNeedFromCheckpoint(q.Title, cp, out var need) && need.WantsBuy && !need.WantsSell));
             MarkRigOut(panel);
-            _twice.Disarm();
 
             // Detect genuine server-side quest transitions after initial login hydration
             // so celebration callouts and chimes never spam on reconnect.

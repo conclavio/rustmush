@@ -118,7 +118,6 @@ namespace TacSim.UI
         internal float Height { get; private set; }
         /// <summary>How many of the steps stand there. They go first where there is no room.</summary>
         internal int StepsShown { get; private set; }
-        internal string MainLabel => MainNow?.Label ?? string.Empty;
         internal Button MainButton => MainNow?.Button;
         /// <summary>For the tests: counts lines with the letters of the real font.</summary>
         internal TacSimLinesOf LinesOf { get; set; }

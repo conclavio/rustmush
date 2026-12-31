@@ -29,7 +29,7 @@ namespace TacSim.UI
                 _accepted = line.Substring(Accept.Length).Split('=')[0].Trim();
         }
 
-        public void Follow(PortFeedStore feeds) => _feed.Follow(_accepted != null || _hud.TalksTo != null, feeds);
+        public void Follow(PortFeedStore feeds) => _feed.Follow(_accepted != null || _hud.OpenTalkName != null, feeds);
 
         /// <summary>Tells the player what comes next, once the fare that they accepted is held.</summary>
         public void Read()

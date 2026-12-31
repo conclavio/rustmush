@@ -393,8 +393,8 @@ namespace TacSim.Core
             if (journal.TryGetPadAct(out var pad))
             {
                 if (pad.Command.Length > 0)
-                    groups.Next = Hud.UnlessTheRigIsBusy(pad.AtHelm ? Goes("bay:pad", pad.Label, () => ExecutePlayerCommand("action:goto_bridge"), TacSimKitKind.Quest)
-                        : QuestOrder("bay:pad", pad.Label, pad.Command, closes: true), pad.Command);
+                    groups.Next = Hud.UnlessTheRigIsBusy(pad.AtHelm ? Goes("bay:pad", pad.Said, () => ExecutePlayerCommand("action:goto_bridge"), TacSimKitKind.Quest)
+                        : QuestOrder("bay:pad", pad.Said, pad.Command, closes: true), pad.Command);
                 groups.Pairs.Add(GroundChart());
                 return;
             }

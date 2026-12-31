@@ -85,7 +85,6 @@ namespace TacSim.UI
         /// <summary>The person of the open talk, or null.</summary>
         internal string OpenTalkName => IsDetailModalOpen && Talks.Talk is { PersonName: { Length: > 0 } name } ? name : null;
         internal string OpenTalkId => IsDetailModalOpen ? Talks.Talk?.PersonId : null;
-        internal string TalksTo => OpenTalkName;
 
         /// <summary>All that stands in the panel, a line each, plain.</summary>
         public string DetailModalBodySnapshot => _modalBodyText != null ? _modalBodyText.text : string.Empty;

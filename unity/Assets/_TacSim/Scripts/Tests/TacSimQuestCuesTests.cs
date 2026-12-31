@@ -187,8 +187,6 @@ namespace TacSim.Tests
             Assert.IsTrue(TalkButtons.Any(label => label.StartsWith(offer)), string.Join("\n", TalkButtons));
         }
 
-        private string Badge => Journal.TryGetCheckpointLiveBadge(Journal.LatestPanel.Active[0].Checkpoints[0], out string says, out _) ? says : string.Empty;
-
         [Test]
         public void GoodsWhosePaymentIsOpenAreNotStowedYet()
         {
@@ -199,13 +197,14 @@ namespace TacSim.Tests
             Rows("my_orders", order);
             Follow();
             HasFuel(66);
-            StringAssert.Contains("Paid, settling...", Badge);
+            Journal.OpenQuestDialogByKey(Journal.LatestPanel.Active[0].Key);
+            StringAssert.Contains("Paid, settling...", Journal.DialogBodySnapshot);
 
             order["state"] = JsonNode.FromString("settled");
             Rows("my_orders", order);
             _server.Change(Orders);
             Follow();
-            StringAssert.Contains("[STOWED]", Badge);
+            StringAssert.Contains("aboard, not recorded yet", Journal.DialogBodySnapshot);
             StringAssert.Contains("aboard, the purchase is not recorded yet", Journal.TrackerDetailSnapshot);
             CollectionAssert.IsEmpty(_sent);
         }

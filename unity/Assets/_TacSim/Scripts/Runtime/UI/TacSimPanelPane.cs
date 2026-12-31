@@ -19,7 +19,6 @@ namespace TacSim.UI
         private const float Air = 12f;
 
         private readonly RectTransform _view, _content, _hung;
-        private readonly ScrollRect _scroll;
         private readonly Image _fade;
         private readonly bool _growsUp;
         private readonly Dictionary<string, (float Top, float Left, float Right)> _places = new Dictionary<string, (float Top, float Left, float Right)>();
@@ -41,7 +40,7 @@ namespace TacSim.UI
             _view.gameObject.AddComponent<GraphicRaycaster>();
             _content = TacSimBarParts.Box(_view, "Content");
             _content.anchorMin = _content.anchorMax = _content.pivot = Vector2.up;
-            _scroll = TacSimKitScroll.Make(_view, _content);
+            TacSimKitScroll.Make(_view, _content);
             _hung = TacSimBarParts.Box(_content, "Hung");
             _hung.anchorMin = _hung.anchorMax = _hung.pivot = Vector2.up;
             Column = new TacSimPanelColumn(_hung, font, desk, growsUp);

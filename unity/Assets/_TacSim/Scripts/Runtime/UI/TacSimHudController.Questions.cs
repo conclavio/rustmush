@@ -20,7 +20,6 @@ namespace TacSim.UI
 
         internal TacSimQuestions Questions { get; private set; }
         internal TacSimQuestionCard QuestionCard => _questionCard;
-        internal TacSimQuestionPage QuestionPage => _questionPage;
         internal MushServerRequest AskedNow => _activeServerRequest;
 
         /// <summary>Sends an answer, and says whether it went out. The game sets it.</summary>

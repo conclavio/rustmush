@@ -220,7 +220,7 @@ namespace TacSim.UI
             y += title.LayOut(left, y, room, linesOf);
 
             string line = MushProtocol.EscapeUnityRichText(row.Line ?? string.Empty), where = MushProtocol.EscapeUnityRichText(row.Where ?? string.Empty);
-            if (where.Length > 0) line += $"<color={Muted}>{(line.Length > 0 ? " · " : string.Empty)}{where}</color>";
+            if (where.Length > 0) line += $"<color={TacSimLogLine.MutedHex}>{(line.Length > 0 ? " · " : string.Empty)}{where}</color>";
             On(view.Line.Text, line.Length > 0);
             if (line.Length > 0)
             {
@@ -289,10 +289,6 @@ namespace TacSim.UI
             TacSimJournalTone.Trouble => TacSimPalette.Red,
             _ => TacSimPalette.TextMuted,
         };
-
-        private static readonly string Muted = Hex(TacSimPalette.TextMuted);
-
-        private static string Hex(Color32 color) => $"#{color.r:X2}{color.g:X2}{color.b:X2}";
 
         private static void On(Component part, bool isOn)
         {

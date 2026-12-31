@@ -91,7 +91,7 @@ namespace TacSim.UI
             if (way.OtherPort.Length > 0) return (name.Contains(way.OtherPort) ? name : $"{name}, {way.OtherPort}", string.Empty, false);
             // The way to the room where the player stands leads nowhere.
             if (way.IsHere) return (name, "· you are here", false);
-            string note = IsAlsoHere(step.Of) ? "· and here" : way.Rooms is int rooms ? $"· {rooms} {(rooms == 1 ? "room" : "rooms")} away" : string.Empty;
+            string note = IsAlsoHere(step.Of) ? "· and here" : way.Rooms is int rooms ? $"· {RoomsAway(rooms)} away" : string.Empty;
             return (name, note, LeadsTo(entry));
         }
 
@@ -196,7 +196,7 @@ namespace TacSim.UI
             if (pad.Command.Length == 0) return null;
             // The order to fly home is given at the helm.
             if (pad.AtHelm && quest.Key == TrackedQuestKey && !IsTrackerRouteSuppressed(TrackerRouteCommand)) return Opens(id + ":helm", "Go to the helm", TrackerRouteCommand);
-            return new TacSimAct { Id = $"{id}:{pad.Step}", Label = pad.Label, Command = pad.Command, GoesOnce = true };
+            return new TacSimAct { Id = $"{id}:{pad.Step}", Label = pad.Said, Command = pad.Command, GoesOnce = true };
         }
 
         /// <summary>An act that pays. Its price stands beside it, and it is on its way until its section has been read again.</summary>

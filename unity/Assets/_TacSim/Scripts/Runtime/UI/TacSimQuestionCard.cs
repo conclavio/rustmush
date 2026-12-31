@@ -90,7 +90,6 @@ namespace TacSim.UI
             _root.gameObject.SetActive(false);
         }
 
-        internal Button AnswerButton => _answer.Button;
         internal bool IsShown => _root.gameObject.activeSelf;
         internal bool IsLow { get; private set; }
 

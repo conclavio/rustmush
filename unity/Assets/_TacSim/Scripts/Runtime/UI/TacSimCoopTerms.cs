@@ -221,7 +221,7 @@ namespace TacSim.UI
             if (at.HullHere != null && at.HullHere == coop.Str("hull_id"))
             {
                 if (at.IsAtBerths) card.Ship.Add(new TacSimAct { Id = "coop:board", Label = $"Board the {ship}", Command = "+ship/board" });
-                else if (at.Walk != null) card.Ship.Add(new TacSimAct { Id = "coop:walk", Label = $"Walk to your ship · {at.Rooms} {(at.Rooms == 1 ? "room" : "rooms")}", Command = at.Walk });
+                else if (at.Walk != null) card.Ship.Add(new TacSimAct { Id = "coop:walk", Label = $"Walk to your ship · {TacSimQuestJournal.RoomsAway(at.Rooms)}", Command = at.Walk });
             }
         }
 

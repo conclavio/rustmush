@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using TacSim.World;
 
@@ -35,6 +36,10 @@ namespace TacSim.UI
 
         /// <summary>It is given at the helm. A rig takes its orders from anywhere aboard.</summary>
         public bool AtHelm => Step == TacSimPadStep.FlyHome;
+        /// <summary>The label as the side panels and the tracker write it. The older windows write it like a title.</summary>
+        public string Said => string.Join(" ", Label.Split(' ').Select((word, at) => at > 0 && Array.IndexOf(TitleWords, word) >= 0 ? word.ToLowerInvariant() : word));
+        // The names of ores and pockets keep their letters.
+        private static readonly string[] TitleWords = { "Scan", "Site", "Pockets", "Home", "Rig", "On", "Sound", "A" };
         /// <summary>For one line of text.</summary>
         public string Words => Command.Length > 0 && Line.Length == 0 ? $"Next: {Label} ({Command})" : Line;
     }

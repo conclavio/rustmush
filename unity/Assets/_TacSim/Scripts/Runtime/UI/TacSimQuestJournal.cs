@@ -434,12 +434,9 @@ namespace TacSim.UI
         /// </summary>
         public event Action<string, string> OnQuestMilestoneReached;
 
-        private const string QuestsTitle = "QUESTS & FAVORS";
         internal const string CargoMissing = "[CARGO MISSING]";
 
         private Font _font;
-        /// <summary>The second press of ABANDON and DECLINE, in the journal and in the talk window.</summary>
-        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private bool _hasHydratedPanel;
         private TacSimTradeAndShipState _boundTradeState;
         private SpaceFlightController _boundSpaceStage;
@@ -496,13 +493,6 @@ namespace TacSim.UI
             MarkRigOut(LatestPanel);
             SyncStructuredTrackerCard();
             TellPadAct();
-        }
-
-        /// <summary>This button brings the rig home when the quest wants that, and waits while the rig is at work.</summary>
-        private void WatchRecover(Button button, Func<MushActiveQuest> quest)
-        {
-            var rigs = GetComponent<TacSimRigProgress>();
-            if (rigs != null) rigs.Watch(button, () => quest() is { } one && QuestNeedsRigRecovery(one) ? TacSimRecoverRig.Command : string.Empty);
         }
 
         /// <summary>The act on the pad that every window has drawn.</summary>
@@ -1488,110 +1478,6 @@ namespace TacSim.UI
                 kind = NpcQuestQuickActionKind.SailPlan;
                 destPortId = dest.PortId;
                 destPortLabel = !string.IsNullOrEmpty(dest.PortLabel) ? dest.PortLabel : dest.PortId;
-                return true;
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// What the client sees aboard for a step that the server has not recorded. It never has the mark or the green of one that
-        /// is done.
-        /// </summary>
-        public bool TryGetCheckpointLiveBadge(
-            MushQuestCheckpoint cp,
-            out string badge,
-            out string colorHex)
-        {
-            badge = string.Empty;
-            colorHex = "#FFDD55";
-            if (cp == null || cp.Checked || cp.LiveReady) return false;
-            string count = TacSimQuestProgress.Count(cp);
-            if (count.Length > 0)
-            {
-                // The server counts what is done. Only where to go on is the client's to add.
-                bool trades = TryExtractTradeNeedFromCheckpoint(string.Empty, cp, out var counted) && cp.Progress.Pending == 0 && _boundTradeState != null;
-                bool isLoaded = trades && cp.Progress.Stage == "sell" && _boundTradeState.GetHoldCommodityQuantity(counted.CommoditySlug) >= counted.TargetQuantity;
-                badge = trades && SellsHere(cp, counted) ? $"{count} [SELL HERE]" : isLoaded ? $"{count} [LOADED -> SAIL]" : count;
-                return true;
-            }
-            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId)) return false;
-
-            string idLow = (cp.Id ?? string.Empty).ToLowerInvariant();
-            string titleLow = (cp.Title ?? string.Empty).ToLowerInvariant();
-            string instrLow = (cp.Instructions ?? string.Empty).ToLowerInvariant();
-            string textLow = $"{idLow} {titleLow} {instrLow}";
-
-            if (idLow.Contains("refit_dray", StringComparison.Ordinal) ||
-                textLow.Contains("+coop/refit", StringComparison.Ordinal))
-            {
-                bool cargoEmpty = _boundTradeState.HoldMassTonnes <= 0;
-                if (cargoEmpty && _boundTradeState.CargoLots != null)
-                {
-                    for (int i = 0; i < _boundTradeState.CargoLots.Count; i++)
-                    {
-                        if (_boundTradeState.CargoLots[i] != null && _boundTradeState.CargoLots[i].Quantity > 0)
-                        {
-                            cargoEmpty = false;
-                            break;
-                        }
-                    }
-                }
-                if (cargoEmpty)
-                {
-                    badge = "[HOLD CLEAR]";
-                }
-                else
-                {
-                    badge = "[CLEAR HOLD]";
-                    colorHex = "#FF7777";
-                }
-                return true;
-            }
-
-            if (idLow.StartsWith("mine_", StringComparison.Ordinal) ||
-                titleLow.StartsWith("mine ", StringComparison.Ordinal))
-            {
-                string oreSlug = "carbon_ore";
-                if (textLow.Contains("rare_earths", StringComparison.Ordinal) || textLow.Contains("rare earths", StringComparison.Ordinal))
-                    oreSlug = "rare_earths";
-                else if (textLow.Contains("metals", StringComparison.Ordinal))
-                    oreSlug = "metals";
-                else if (textLow.Contains("volatiles", StringComparison.Ordinal) || textLow.Contains("water_ice", StringComparison.Ordinal))
-                    oreSlug = "volatiles";
-                int haveOre = _boundTradeState.GetHoldCommodityQuantity(oreSlug);
-                int targetOre = ExtractLeadingPositiveInt(cp.Title);
-                if (targetOre <= 0) targetOre = ExtractLeadingPositiveInt(cp.Instructions);
-                if (targetOre <= 0) targetOre = 1;
-                if (haveOre >= targetOre)
-                {
-                    badge = "[STOWED]";
-                    return true;
-                }
-                return false;
-            }
-
-            if (!TryExtractTradeNeedFromCheckpoint(string.Empty, cp, out var need))
-                return false;
-            int target = Mathf.Max(1, need.TargetQuantity);
-            int have = _boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug);
-            string unit = need.CommoditySlug == "propellant"
-                ? "t"
-                : (need.CommoditySlug == "provisions" ? "d" : "u");
-            // The goods come aboard before the payment settles, and the step is met only after that.
-            if (have >= target && need.WantsBuy && !need.WantsSell && TacSimMarketBooks.SettlingGoods(_orders.Data).Contains(need.CommoditySlug))
-            {
-                badge = "Paid, settling...";
-                return true;
-            }
-            bool sellsHere = SellsHere(cp, need);
-            if (have >= target || sellsHere)
-            {
-                badge = sellsHere ? "[SELL HERE]" : need.WantsBuy && need.WantsSell ? "[LOADED -> SAIL]" : "[STOWED]";
-                return true;
-            }
-            if (have > 0)
-            {
-                badge = $"[{have}/{target}{unit}]";
                 return true;
             }
             return false;
@@ -2844,7 +2730,6 @@ namespace TacSim.UI
             TrackedQuestKey = string.Empty;
             DialogNpcId = string.Empty;
             DialogQuestKey = string.Empty;
-            _twice.Disarm();
             _pendingAutoFinishQuestKey = string.Empty;
             _pendingAutoFinishStepsRemaining = 0;
             _pendingChainNpcId = string.Empty;
@@ -3396,63 +3281,6 @@ namespace TacSim.UI
             for (int i = 0; i < LatestPanel.Available.Count; i++)
                 if (LatestPanel.Available[i].Key == key) return LatestPanel.Available[i];
             return null;
-        }
-
-        private GameObject CreatePanel(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color bg)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            SetRect(go.GetComponent<RectTransform>(), aMin, aMax, oMin, oMax);
-            var img = go.GetComponent<Image>();
-            TacSimUiTheme.ApplyPanelChrome(img, bg);
-            return go;
-        }
-
-        private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
-        {
-            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
-            t.supportRichText = false;
-            t.raycastTarget = false;
-            return t;
-        }
-
-        private Button CreateButton(Transform parent, string label, Color bg, Action onClick)
-        {
-            return CreateLabeledButton(parent, label, bg, onClick, out _);
-        }
-
-        private Button CreateLabeledButton(Transform parent, string label, Color bg, Action onClick, out Text labelTxt)
-        {
-            var go = new GameObject("Btn_" + label, typeof(RectTransform), typeof(Image), typeof(Button));
-            go.transform.SetParent(parent, false);
-            var img = go.GetComponent<Image>();
-            var btn = go.GetComponent<Button>();
-            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: false);
-            btn.onClick.AddListener(() => onClick?.Invoke());
-            labelTxt = CreateText(go.transform, label, 11, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
-            SetRect(labelTxt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f));
-            return btn;
-        }
-
-        private Button CreateSmallButton(Transform parent, string label, Color bg, Action onClick, out Text labelTxt)
-        {
-            var go = new GameObject("Btn_" + label, typeof(RectTransform), typeof(Image), typeof(Button));
-            go.transform.SetParent(parent, false);
-            var img = go.GetComponent<Image>();
-            var btn = go.GetComponent<Button>();
-            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: false);
-            btn.onClick.AddListener(() => onClick?.Invoke());
-            labelTxt = CreateText(go.transform, label, 10, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
-            SetRect(labelTxt.rectTransform, Vector2.zero, Vector2.one, new Vector2(2f, 1f), new Vector2(-2f, -1f));
-            return btn;
-        }
-
-        private static void SetRect(RectTransform rt, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
-        {
-            rt.anchorMin = aMin;
-            rt.anchorMax = aMax;
-            rt.offsetMin = oMin;
-            rt.offsetMax = oMax;
         }
     }
 }

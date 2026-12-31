@@ -107,9 +107,6 @@ namespace TacSim.Tests
         {
             HasQuests(Quest(Reading, "optional", string.Empty, Step("A step", Exchange,
                 $@"{{""kind"":""{kind}"",""market"":""ceres"",""origin"":""stickney"",""destination"":""ceres"",""commodity"":""metals"",""recipe"":""metals"",""quantity"":20,""runs"":20}}", Count(have, 20, pending, stage))));
-            var step = Journal.LatestPanel.Active[0].Checkpoints[0];
-            Assert.IsTrue(Journal.TryGetCheckpointLiveBadge(step, out string badge, out _));
-            Assert.AreEqual(words, badge);
             StringAssert.Contains(words, Card);
         }
 
@@ -165,17 +162,6 @@ namespace TacSim.Tests
             HasQuests(Quest(Reading, "optional", string.Empty, Step("Buy", Exchange, @"{""kind"":""market_purchase"",""market"":""ceres"",""commodity"":""metals"",""quantity"":60}", Count(10, 60, 20, null))));
             Assert.IsTrue(Journal.TryGetActiveTradeNeed(out var need));
             Assert.AreEqual(30, need.StillNeeded(Trade));
-        }
-
-        [TestCase(20, "0/20 sold [LOADED -> SAIL]")]
-        [TestCase(19, "0/20 sold")]
-        public void ALoadForAnotherPort_IsReadyToSailWhenItIsWhole(int aboard, string words)
-        {
-            HasAboard("metals", aboard);
-            HasQuests(Quest(Reading, "optional", string.Empty, Step("Haul", "room.p07_receiving",
-                @"{""kind"":""trade"",""origin"":""ceres"",""destination"":""stickney"",""commodity"":""metals"",""quantity"":20}", Count(0, 20, 0, "sell"))));
-            Assert.IsTrue(Journal.TryGetCheckpointLiveBadge(Journal.LatestPanel.Active[0].Checkpoints[0], out string badge, out _));
-            Assert.AreEqual(words, badge);
         }
 
         // ---- Every counter where the goods can be sold ----

@@ -476,11 +476,6 @@ namespace TacSim.UI
             },
         };
 
-        /// <summary>The labels of the rule of the pad are written like a title. The card has none of those.</summary>
-        private static string Sentence(string label) => string.Join(" ", label.Split(' ').Select((word, at) =>
-            at > 0 && Array.IndexOf(TitleWords, word) >= 0 ? word.ToLowerInvariant() : word));
-        private static readonly string[] TitleWords = { "Scan", "Site", "Pockets", "Home", "Rig", "On", "Sound", "A" };
-
         private TacSimAct MainOf(MushActiveQuest quest, TacSimTrackerCard card, bool rigFirst, bool onPad, TacSimPadAct pad, string entry)
         {
             string id = card.Subject;
@@ -490,8 +485,8 @@ namespace TacSim.UI
                 if (pad.Command.Length == 0) return opens;
                 if (pad.AtHelm && RouteAct() is { } toTheHelm) return toTheHelm;
                 return pad.Step == TacSimPadStep.Recover ? Recovers(pad.Command)
-                    : pad.AtHelm ? new TacSimAct { Id = $"{id}:{pad.Step}", Label = Sentence(pad.Label), Kind = TacSimKitKind.Way, Command = pad.Command, GoesOnce = true }
-                    : OrdersRig($"{id}:{pad.Step}", Sentence(pad.Label), pad.Command, TacSimKitKind.Way);
+                    : pad.AtHelm ? new TacSimAct { Id = $"{id}:{pad.Step}", Label = pad.Said, Kind = TacSimKitKind.Way, Command = pad.Command, GoesOnce = true }
+                    : OrdersRig($"{id}:{pad.Step}", pad.Said, pad.Command, TacSimKitKind.Way);
             }
             if (rigFirst) return RouteAct() ?? Recovers(TacSimRecoverRig.Command);
             if (quest.CanFinishNow)
