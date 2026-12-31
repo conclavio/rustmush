@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using TacSim.Net;
 using TacSim.World;
 using UnityEngine;
 
@@ -22,11 +23,29 @@ namespace TacSim.UI
         }
 
         /// <summary>What the open quest needs of the open shop, and else of the port.</summary>
-        private bool TryResolveShopNeed(out QuestTradeNeed need, out List<QuestTradeNeed> all)
+        internal bool TryResolveShopNeed(out QuestTradeNeed need, out List<QuestTradeNeed> all) => TryResolveNeedIn(_boundTradeState?.OpenShop?.Id, out need, out all);
+
+        /// <summary>
+        /// The same with a shop. What another quest trades waits while the tracked one has an act of its own here, so that the band over the
+        /// board and the marks in it are about one quest.
+        /// </summary>
+        private bool TryResolveNeedIn(string shopId, out QuestTradeNeed need, out List<QuestTradeNeed> all)
+        {
+            (need, all) = (default, null);
+            if (QuestJournal == null || !QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var found, out var others, shopId)) return false;
+            var tracked = QuestJournal.GetTrackedActiveQuest();
+            if (tracked != null && found.QuestTitle != tracked.Title &&
+                (tracked.CanFinishNow || tracked.ReadyToFinish || QuestJournal.TryGetRefitHoldReadiness(_boundTradeState, out _) || TryResolveRestock(tracked, out _) || QuestJournal.IsQuestRigRecoveryRequired(tracked)))
+                return false;
+            (need, all) = (found, others);
+            return true;
+        }
+
+        /// <summary>What a quest that goes to a landing site still needs aboard for the flight, before anything is mined.</summary>
+        internal bool TryResolveRestock(MushActiveQuest quest, out QuestTradeNeed need)
         {
             need = default;
-            all = null;
-            return QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out need, out all, _boundTradeState?.OpenShop?.Id);
+            return quest != null && TacSimQuestJournal.TryGetSurfaceMiningStatusForQuest(quest, out var mining) && !mining.MineDone && QuestJournal.TryGetOriginPortRestockNeed(quest, out need);
         }
 
         /// <summary>
@@ -38,7 +57,7 @@ namespace TacSim.UI
         {
             var trade = _boundTradeState;
             if (QuestJournal == null) return row => false;
-            if (QuestJournal.TryResolveContextualTradeNeed(trade, out var need, out _, shopId))
+            if (TryResolveNeedIn(shopId, out var need, out _))
             {
                 bool sails = TryResolveExchangeHaulDestination(need, out _);
                 bool buys = !sails && trade.Listings.Exists(row => !row.IsWantedBid && need.MatchesListing(row, trade));
@@ -47,9 +66,7 @@ namespace TacSim.UI
                     (need.MatchesListing(row, trade) && !(row.IsWantedBid ? sails || buys : isBought));
             }
             if (QuestJournal.TryGetRefitHoldReadiness(trade, out var refit)) return row => IsRefitClearBid(row, refit);
-            var tracked = QuestJournal.GetTrackedActiveQuest();
-            bool restocks = tracked != null && TacSimQuestJournal.TryGetSurfaceMiningStatusForQuest(tracked, out var mining) && !mining.MineDone &&
-                QuestJournal.TryGetOriginPortRestockNeed(tracked, out _);
+            bool restocks = TryResolveRestock(QuestJournal.GetTrackedActiveQuest(), out _);
             return row => IsRestockAsk(row, restocks);
         }
 
@@ -67,14 +84,17 @@ namespace TacSim.UI
             _presetPressedFor = TryResolveShopNeed(out var need, out _) ? NeedKey(need) : null;
         }
 
-        private bool TryResolveExchangeHaulDestination(QuestTradeNeed questNeed, out QuestDestinationHint haulDest)
+        internal bool TryResolveExchangeHaulDestination(QuestTradeNeed questNeed, out QuestDestinationHint haulDest)
         {
             haulDest = default;
             if (_boundTradeState == null || QuestJournal == null) return false;
             if (questNeed.WantsBuy || !questNeed.WantsSell) return false;
             if (_boundTradeState.GetHoldCommodityQuantity(questNeed.CommoditySlug) < Mathf.Max(1, questNeed.TargetQuantity))
                 return false;
-            if (!QuestJournal.TryGetActiveDestinationPort(out haulDest) || string.IsNullOrEmpty(haulDest.PortId))
+            // The step itself says where its goods are sold. An older server names the port in the words of the quest alone.
+            if (questNeed.Step?.Objective?.SalePort is { Length: > 0 } sale)
+                haulDest = new QuestDestinationHint(questNeed.QuestTitle, sale, TacSimTradeAndShipState.FormatArrivalPortDisplayName(sale));
+            else if (!QuestJournal.TryGetActiveDestinationPort(out haulDest) || string.IsNullOrEmpty(haulDest.PortId))
                 return false;
             string curPort = !string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
                 ? _boundTradeState.ActiveVenue
@@ -83,18 +103,6 @@ namespace TacSim.UI
                     : _activePortHint);
             string here = TacSimTradeAndShipState.ResolveCanonicalVenuePortId(curPort);
             return !string.IsNullOrEmpty(here) && here != haulDest.PortId;
-        }
-
-        public bool JumpFromExchangeToQuestSailing()
-        {
-            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-            return ApplyQuestDestinationPort();
-        }
-
-        public void JumpFromExchangeToRefitYard()
-        {
-            SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-            EconomyPanels?.ShowYard();
         }
 
         private bool IsRestockAsk(MarketListingRow row, bool showSailJump)
@@ -143,19 +151,6 @@ namespace TacSim.UI
             return false;
         }
 
-        private void ResolveExchangeRouteNeeds(
-            out string destCode,
-            out string destLabel,
-            out int needFuelT,
-            out int needStoresD)
-        {
-            destCode = BoundPort ?? string.Empty;
-            destLabel = TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
-            var passage = _boundTradeState?.Passages.To(destCode);
-            needFuelT = passage != null ? _boundTradeState.FuelForVoyage(passage) ?? 0 : 0;
-            needStoresD = passage?.StoresNeededDays ?? 0;
-        }
-
         public bool ApplyQuestTradeQuantity()
         {
             if (_boundTradeState == null || QuestJournal == null)
@@ -191,7 +186,7 @@ namespace TacSim.UI
         /// The quest's quantity on this board: what is still to be bought, as far as there is room for it, or where only bids
         /// match, what is to be sold. 0 when nothing fits, and when there is nothing to buy or sell for it here.
         /// </summary>
-        private int QuestQuantityHere(QuestTradeNeed need)
+        internal int QuestQuantityHere(QuestTradeNeed need)
         {
             var rows = _boundTradeState.Listings.FindAll(row => need.MatchesListing(row, _boundTradeState));
             bool sells = rows.Count > 0 && rows.TrueForAll(row => row.IsWantedBid);

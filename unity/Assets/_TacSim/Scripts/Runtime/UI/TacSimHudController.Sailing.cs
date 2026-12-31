@@ -471,7 +471,7 @@ namespace TacSim.UI
         {
             if (!TryResolveSailingQuestDestination(out var hint))
                 return false;
-            SelectDestinationPort(hint.PortId);
+            PickTripTo(hint.PortId);
             RefreshSailingQuestGuidance();
             return true;
         }
@@ -1317,7 +1317,7 @@ namespace TacSim.UI
             for (int i = 0; i < MostPortButtons; i++)
             {
                 int idx = i;
-                var pb = CreateButton(portButtons.transform, string.Empty, new Color(0.14f, 0.26f, 0.38f), () => SelectDestinationPort(SailingPorts[idx].Venue));
+                var pb = CreateButton(portButtons.transform, string.Empty, new Color(0.14f, 0.26f, 0.38f), () => PickTripTo(SailingPorts[idx].Venue));
                 var pbText = pb.GetComponentInChildren<Text>();
                 if (pbText != null)
                 {

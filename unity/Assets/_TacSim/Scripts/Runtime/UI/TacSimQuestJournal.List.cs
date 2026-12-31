@@ -304,7 +304,7 @@ namespace TacSim.UI
             {
                 Id = $"quest:{step.Key}:sail", Label = $"Sail to {place.Port}", Kind = TacSimKitKind.Way, Local = () =>
                 {
-                    _boundTradeState.SelectedDestinationPort = InferStationPortFromRoomEntry(step.GiverRoomEntry);
+                    _boundTradeState.PickTrip(InferStationPortFromRoomEntry(step.GiverRoomEntry));
                     OnCommandRequested?.Invoke("ui:open_sailing");
                 },
             };

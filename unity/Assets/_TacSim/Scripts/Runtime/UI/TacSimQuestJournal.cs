@@ -109,7 +109,8 @@ namespace TacSim.UI
         /// What is in the way of buying the rest, and what the player can sell here to clear it:
         /// `No room: 25 t more to buy, 0 t free. Sell 51 t of metal ore here first (70.00cr/t).` Nothing when it can be bought. Plain text.
         /// </summary>
-        public string InTheWay(TacSimTradeAndShipState trade)
+        /// <param name="keeps">The goods that a quest wants sold elsewhere or put into the works, by their code. None of them is named.</param>
+        public string InTheWay(TacSimTradeAndShipState trade, ICollection<string> keeps = null)
         {
             // What the server counts at another port is not to be bought here.
             if (CountsElsewhere(trade)) return string.Empty;
@@ -131,7 +132,7 @@ namespace TacSim.UI
             if (line.Length == 0) return line;
             string want = CommoditySlug;
             var sale = trade.CargoLots
-                .Where(lot => lot.BidHere != null && lot.SellableQuantity > 0 && NormalizeGoodSlug(lot.GoodId) != want)
+                .Where(lot => lot.BidHere != null && lot.SellableQuantity > 0 && NormalizeGoodSlug(lot.GoodId) != want && keeps?.Contains(TacSimTradeAndShipState.CanonicalCargoGoodSlug(lot.GoodId)) != true)
                 .OrderByDescending(lot => lot.TotalMassKg).FirstOrDefault();
             if (sale == null) return line;
             string its = TacSimFeedWords.UnitWord(sale.Unit);
@@ -1329,7 +1330,15 @@ namespace TacSim.UI
         private string OpenStepIsBlockedBy(MushActiveQuest q)
         {
             var open = q.Checkpoints.Find(cp => !cp.Checked && !cp.LiveReady);
-            return _boundTradeState != null && TryExtractTradeNeedFromCheckpoint(q.Title, open, out var need) ? need.InTheWay(_boundTradeState) : string.Empty;
+            return _boundTradeState != null && TryExtractTradeNeedFromCheckpoint(q.Title, open, out var need) ? need.InTheWay(_boundTradeState, CargoToKeep()) : string.Empty;
+        }
+
+        /// <summary>The goods aboard that an open step of any quest wants sold elsewhere or put into the works, by their code: they are not sold here to make room.</summary>
+        internal ICollection<string> CargoToKeep()
+        {
+            if (_boundTradeState == null) return Array.Empty<string>();
+            string here = _boundTradeState.ActiveVenue.Length > 0 ? _boundTradeState.ActiveVenue : _boundTradeState.PlanningPort;
+            return CargoOfTheQuests(here).Where(good => good.Value.Note != TacSimHoldNote.SellsHere).Select(good => good.Key).ToList();
         }
 
         private bool IsMiningOreStowed(QuestSurfaceMiningStatus status)

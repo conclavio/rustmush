@@ -27,7 +27,7 @@ namespace TacSim.UI
             if (IsSailingPlanBlocked(out _)) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(portId, out string safePort, maxLen: 48))
                 return false;
-            SelectDestinationPort(safePort);
+            PickTripTo(safePort);
             SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
             return true;
         }

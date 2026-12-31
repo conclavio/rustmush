@@ -962,12 +962,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(180000L, opps[0].EstimatedProfitMinor);
                 Assert.AreEqual("stickney", opps[1].DestinationPortId);
                 Assert.AreEqual(15, opps[1].Quantity);
-
-                // Exchange banner surfaces the #1 bulletin run and 1-click Plot -> Luna switches to Sailing Plan + plans route
-                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
-                Assert.IsTrue(hud.TriggerExchangeProfitLoadPlotForTests());
-                Assert.AreEqual((TradeTerminalTab.Sailing, "luna"), (hud.ActiveTradeTab, trade.SelectedDestinationPort));
-
             }
             finally
             {
@@ -1125,40 +1119,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/order stop",
                     TacSimEconomyParsers.FormatSailingOrderLegCommand("stop"));
 
-                // 2. 1-click Queue Full Loop from Daily Bulletin Arbitrage queues buy -> depart -> sell all
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true,
-                    ""venue"": ""ceres"",
-                    ""credits_minor"": 300000,
-                    ""listings"": [
-                        { ""id"": 702, ""side"": ""ask"", ""good"": ""volatiles"", ""good_label"": ""Volatiles & Ice"", ""available_qty"": 20, ""unit_price_minor"": 9000, ""price_text"": ""90.00cr"", ""vendor_name"": ""Occator Ice"" }
-                    ],
-                    ""market_bulletins"": {
-                        ""published_ic_day"": 25,
-                        ""age_ic_hours"": 2,
-                        ""cadence"": ""daily"",
-                        ""by_good"": {
-                            ""volatiles"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 30, ""is_current_port"": false }
-                            ]
-                        }
-                    },
-                    ""ship"": {
-                        ""hull_id"": ""#99"",
-                        ""docked"": true,
-                        ""port"": ""ceres"",
-                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000, ""stores_days"": 40, ""stores_limit_days"": 120, ""items"": [] }
-                    }
-                }"));
-                TacSimSecondPressTests.ReadEmptyPlan(hud);
-                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
-                Assert.IsTrue(hud.TriggerExchangeProfitLoadQueueLoopForTests(includeConsumableFill: true));
+                // 2. A run with fuel and stores: buy, depart, sell all.
                 // Review B-171: Buy leg uses `short=hold` so 0-fill buys pause instead of sailing empty.
                 CollectionAssert.AreEqual(new[]
                 {
-                    "+ship/order buy volatiles 20 short=hold max=95", "+ship/order buy propellant fill short=partial", "+ship/order buy provisions fill short=partial",
-                    "+ship/order depart luna", "+ship/order sell volatiles all short=partial min=162"
-                }, PassageFeed.Checked(emitted));
+                    "+ship/order buy volatiles 20 max=95 short=hold", "+ship/order buy propellant fill short=partial", "+ship/order buy provisions fill short=partial",
+                    "+ship/order depart luna", "+ship/order sell volatiles all min=162 short=partial"
+                }, TacSimEconomyParsers.BuildArbitrageLoopCommands("volatiles", 20, 9000, "luna", 18000, includeConsumableFill: true));
             }
             finally
             {

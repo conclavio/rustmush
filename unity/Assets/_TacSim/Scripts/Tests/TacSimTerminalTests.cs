@@ -60,6 +60,8 @@ namespace TacSim.Tests
         {
             var screen = new Vector2(wide, high);
             var terminal = stage.Hud.Terminal;
+            stage.Hud.Exchange.Call = null;
+            stage.Hud.DrawTerminal();
             Assert.AreEqual((1116f, 802f), (terminal.Width, terminal.Height));
             int sized = 0;
             terminal.OnSized += () => sized++;
@@ -456,6 +458,7 @@ namespace TacSim.Tests
         {
             var exchange = stage.Hud.Exchange;
             var mine = new Sample();
+            exchange.Call = null;
             exchange.Put(mine, TacSimTradeView.InHold, TacSimTradeView.Spreads);
             Assert.IsFalse(mine.IsShown);
             exchange.Pick(TacSimTradeView.InHold);

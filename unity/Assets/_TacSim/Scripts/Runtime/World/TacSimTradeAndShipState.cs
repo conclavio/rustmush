@@ -379,12 +379,27 @@ namespace TacSim.World
         /// some windows set it by themselves, so it does not say that.
         /// </summary>
         internal string PickedTrip { get; private set; }
+        /// <summary>The last port that the quest named, for the pick that was made beside it.</summary>
+        private string _questPort = string.Empty;
 
         /// <summary>The player goes on about a trip to this port, or to none for null.</summary>
         internal void PickTrip(string port)
         {
-            PickedTrip = string.IsNullOrWhiteSpace(port) ? null : port.Trim();
+            PickedTrip = string.IsNullOrWhiteSpace(port) ? null : ResolveCanonicalVenuePortId(port);
             if (PickedTrip != null) SelectedDestinationPort = PickedTrip;
+        }
+
+        /// <summary>
+        /// The pick is over when she lies at that port, and when the quest names another one than before. Call it when the ship or the quests
+        /// have changed.
+        /// </summary>
+        /// <param name="questPort">Where the quest goes on, or null while it names no port. That alone ends nothing.</param>
+        internal void FollowTrip(string questPort)
+        {
+            if (PickedTrip != null && AtBerth && PickedTrip == PlanningPort) PickedTrip = null;
+            if (string.IsNullOrEmpty(questPort) || questPort == _questPort) return;
+            if (_questPort.Length > 0) PickedTrip = null;
+            _questPort = questPort;
         }
 
         /// <summary>A place on the way that the player picked, from `via_options` of `port.passage`. It holds where a route calls there.</summary>
@@ -5759,6 +5774,7 @@ namespace TacSim.World
             Shops = Array.Empty<TacSimShop>();
             OpenShopId = null;
             PickedTrip = null;
+            _questPort = string.Empty;
             HasAuthoritativeStowage = false;
             HoldMassKg = 0L;
             HoldMassLimitKg = 0L;

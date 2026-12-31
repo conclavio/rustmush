@@ -10793,7 +10793,7 @@ namespace TacSim.Tests
 
                 hud.OpenTradeAndSailingModal("CO-OP CHANDLERY", openSailingTab: false);
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible, "Exchange must display the active Quest Trade Need banner");
-                StringAssert.Contains("PROVISIONS", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("buy 10 crew-days of voyage provisions · 0 of 10 crew-days aboard", hud.ExchangeQuestBannerText);
                 Assert.AreEqual(1, hud.HighlightedQuestListingCount, "Exactly the matching provisions ASK row must be highlighted as [QUEST]");
 
                 // 1-click SET QUEST QTY aligns selected trade lot to 10
@@ -13254,7 +13254,7 @@ namespace TacSim.Tests
                     ]
                 }"));
                 hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
-                StringAssert.Contains("PROPELLANT", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("buy 5 t of reaction mass · 0 of 5 t aboard · also 10 crew-days of voyage provisions", hud.ExchangeQuestBannerText);
                 Assert.AreEqual(1, hud.HighlightedQuestListingCount);
                 Assert.IsTrue(hud.ApplyQuestTradeQuantity());
                 Assert.AreEqual(5, trade.SelectedTradeQuantity);
@@ -13270,8 +13270,8 @@ namespace TacSim.Tests
                     ]
                 }"));
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("PROPELLANT", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("10 PROVISIONS [OK]", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("buy 5 t of reaction mass · 0 of 5 t aboard", hud.ExchangeQuestBannerText);
+                StringAssert.DoesNotContain("provisions", hud.ExchangeQuestBannerText);
                 Assert.AreEqual(1, hud.HighlightedQuestListingCount);
                 Assert.IsTrue(hud.QuestJournal.TryGetQuestHoldReadinessSummary(hud.QuestJournal.GetTrackedActiveQuest(), out string holdSummary, out bool holdReady));
                 Assert.IsFalse(holdReady);
@@ -13312,8 +13312,8 @@ namespace TacSim.Tests
                     ]
                 }"));
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("SELL <b>5</b>", hud.ExchangeQuestBannerText);
-                StringAssert.DoesNotContain("BUY / SELL", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("sell 5 t of metal concentrate here · 5 t aboard", hud.ExchangeQuestBannerText);
+                StringAssert.DoesNotContain("buy", hud.ExchangeQuestBannerText);
                 Assert.AreEqual(1, hud.HighlightedQuestListingCount, "Only Standing Bid must be highlighted once quest cargo is loaded in hold");
             }
             finally
@@ -16126,7 +16126,7 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("PORT EXCHANGE", openSailingTab: false);
                 hud.RefreshTradeTerminal();
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
-                StringAssert.Contains("[Step 7/8]", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("buy 5 t of metal concentrate", hud.ExchangeQuestBannerText);
 
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Sailing, autoQuery: false);
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
@@ -16236,10 +16236,10 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
                 Assert.IsTrue(hud.IsExchangeSailJumpVisible, "Origin port with loaded Step 4 ore must show SAIL jump button");
-                Assert.AreEqual("SAIL: STICKNEY", hud.ExchangeSailJumpLabelSnapshot);
-                StringAssert.Contains("Haul → Stickney Yards", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("do not sell here", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("Top up Stores first", hud.ExchangeQuestBannerText);
+                Assert.AreEqual("Sail to Stickney Yards", hud.ExchangeSailJumpLabelSnapshot);
+                StringAssert.Contains("1 t of carbon ore aboard for Stickney Yards.", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("Do not sell it here.", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("The flight lacks 1 crew-day of provisions.", hud.ExchangeQuestBannerText);
 
                 Assert.IsTrue(hud.JumpFromExchangeToQuestSailing());
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Sailing, hud.ActiveTradeTab);
@@ -16266,7 +16266,7 @@ namespace TacSim.Tests
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Exchange, autoQuery: false);
                 hud.RefreshTradeTerminal();
                 Assert.IsFalse(hud.IsExchangeSailJumpVisible, "Haul guard must clear once docked at Stickney Yards");
-                Assert.IsFalse(hud.ExchangeQuestBannerText.Contains("do not sell here"));
+                StringAssert.DoesNotContain("Do not sell it here", hud.ExchangeQuestBannerText);
             }
             finally
             {
@@ -16679,12 +16679,11 @@ namespace TacSim.Tests
                 hud.RefreshTradeTerminal();
 
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
-                StringAssert.Contains("[REFIT PREP] EMPTY HOLD BEFORE REFIT", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("Cargo 2t", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("[Step 2/8]", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("empty the hold first · 2 t left", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("Refit the Dray for Surface Mining", hud.ExchangeQuestBannerText);
                 Assert.AreEqual(1, hud.HighlightedQuestListingCount);
                 Assert.AreEqual(903UL, hud.FirstExchangeListingIdSnapshot, "Matching cargo refit-clear bid must sort ahead of unrelated bids");
-                Assert.IsFalse(hud.IsExchangeSailJumpVisible);
+                Assert.AreEqual("Show what is aboard", hud.ExchangeSailJumpLabelSnapshot);
 
                 // 2. Cargo cleared (provisions & propellant stay) -> [REFIT HOLD CLEAR], and a button that shows the Co-op's yard
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -16709,11 +16708,11 @@ namespace TacSim.Tests
                 hud.RefreshTradeTerminal();
 
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
-                StringAssert.Contains("[REFIT HOLD CLEAR]", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("the hold is empty.", hud.ExchangeQuestBannerText);
                 Assert.IsTrue(hud.IsExchangeSailJumpVisible);
-                StringAssert.Contains("Cargo empty. The Co-op's yard says whether it refits her now.", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("The Co-op's yard says whether it refits the ship now.", hud.ExchangeQuestBannerText);
                 StringAssert.DoesNotContain("Ready for", hud.ExchangeQuestBannerText);
-                Assert.AreEqual("SHOW THE CO-OP YARD", hud.ExchangeSailJumpLabelSnapshot);
+                Assert.AreEqual("Show the Co-op yard", hud.ExchangeSailJumpLabelSnapshot);
                 hud.JumpFromExchangeToRefitYard();
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Industry, hud.ActiveTradeTab);
                 Assert.AreEqual(TacSim.UI.TacSimEconomyParsers.IndustryCatalogCategory.Drydock, hud.EconomyPanels.SelectedIndustryCategory);
@@ -17183,12 +17182,11 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("STICKNEY EXCHANGE", openSailingTab: false);
 
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
-                StringAssert.Contains("[QUEST READY]", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("Jonas Achterberg-Nkemelu", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("ready to turn in to Jonas Achterberg-Nkemelu, Receiving Counter", hud.ExchangeQuestBannerText);
                 Assert.IsTrue(hud.IsExchangeSailJumpVisible);
-                Assert.AreEqual("TURN IN (?)", hud.ExchangeSailJumpLabelSnapshot);
+                Assert.AreEqual("Turn in", hud.ExchangeSailJumpLabelSnapshot);
                 Assert.IsTrue(hud.TriggerExchangeQuestTurnIn());
-                CollectionAssert.AreEqual(new[] { "+quest/finish #77=tok-step3" }, submitted);
+                CollectionAssert.IsEmpty(submitted, "the page of the quest hands it in");
 
                 // 2. Remote-room turn-in (Step 5 bought provisions & propellant -> return to Ilse at Co-op Registry)
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -17214,12 +17212,11 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
 
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
-                StringAssert.Contains("[QUEST READY]", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("Ilse Oduya-Brandt (Co-op Registry)", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("ready to turn in to Ilse Oduya-Brandt, Co-op Registry, Ceres Freeport", hud.ExchangeQuestBannerText);
                 Assert.IsTrue(hud.IsExchangeSailJumpVisible);
-                Assert.AreEqual("WAYFINDER", hud.ExchangeSailJumpLabelSnapshot);
-                Assert.IsTrue(hud.TriggerExchangeQuestWayfinder());
-                Assert.AreEqual("room.c05_registry", wayfinderRoom);
+                Assert.AreEqual("Sail to Ceres Freeport", hud.ExchangeSailJumpLabelSnapshot);
+                Assert.IsFalse(hud.TriggerExchangeQuestWayfinder(), "no way on foot leads to another port");
+                Assert.IsNull(wayfinderRoom);
             }
             finally
             {
@@ -17375,10 +17372,9 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("CO-OP CHANDLERY", openSailingTab: false);
 
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
-                StringAssert.Contains("PROPELLANT", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("Not listed here — try Exchange Hall", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("buy 5 t of reaction mass at the Exchange Hall · 0 of 5 t aboard", hud.ExchangeQuestBannerText);
                 Assert.IsTrue(hud.IsExchangeSailJumpVisible);
-                Assert.AreEqual("WAYFINDER", hud.ExchangeSailJumpLabelSnapshot);
+                Assert.AreEqual("Show the way", hud.ExchangeSailJumpLabelSnapshot);
                 Assert.IsTrue(hud.TriggerExchangeQuestWayfinder());
                 Assert.AreEqual("room.c07_exchange", wayfinderRoom);
 
@@ -17397,7 +17393,7 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("EXCHANGE HALL", openSailingTab: false);
 
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
-                Assert.IsFalse(hud.ExchangeQuestBannerText.Contains("Not listed here"));
+                StringAssert.DoesNotContain("at the Exchange Hall", hud.ExchangeQuestBannerText);
                 Assert.IsFalse(hud.IsExchangeSailJumpVisible);
             }
             finally
@@ -19886,14 +19882,12 @@ namespace TacSim.Tests
                 hud.RefreshTradeTerminal();
 
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
-                StringAssert.Contains("[RECOVER RIG FIRST]", hud.ExchangeQuestBannerText);
-                StringAssert.DoesNotContain("[QUEST READY]", hud.ExchangeQuestBannerText);
-                Assert.AreEqual("RECOVER RIG", hud.ExchangeSailJumpLabelSnapshot);
-                Assert.Greater(hud.ExchangeQuestBannerColorSnapshot.r, 0.28f, "Exchange recover banner should be crimson");
-                Assert.Less(hud.ExchangeQuestBannerColorSnapshot.g, 0.16f, "Exchange recover banner should not be emerald/gold");
+                StringAssert.Contains("the carbon ore is still with the rig", hud.ExchangeQuestBannerText);
+                StringAssert.DoesNotContain("ready to turn in", hud.ExchangeQuestBannerText);
+                Assert.AreEqual("Recover rig", hud.ExchangeSailJumpLabelSnapshot);
                 Assert.IsTrue(hud.TriggerExchangeQuestRecoverRig());
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
-                Assert.IsFalse(hud.IsModalOpen);
+                Assert.IsTrue(hud.IsTradePanelOpen, "the band says how long the rig is at work");
 
                 // Jobs & Industry tabs also suppress premature [QUEST READY] with crimson [RECOVER RIG FIRST]
                 sentCmd = null;
@@ -19938,11 +19932,10 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("[QUEST READY]", hud.ExchangeQuestBannerText);
-                Assert.AreEqual("TURN IN (?)", hud.ExchangeSailJumpLabelSnapshot);
-                Assert.Greater(hud.ExchangeQuestBannerColorSnapshot.g, 0.20f, "Exchange ready banner should be emerald");
+                StringAssert.Contains("ready to turn in to Rosalind Qureshi-Mbeki", hud.ExchangeQuestBannerText);
+                Assert.AreEqual("Turn in", hud.ExchangeSailJumpLabelSnapshot);
                 Assert.IsTrue(hud.TriggerExchangeQuestTurnIn());
-                Assert.AreEqual("+quest/finish #31=tok6", sentCmd);
+                Assert.IsNull(sentCmd);
             }
             finally
             {
@@ -20749,8 +20742,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+market/list", sugCmd);
 
                 hud.OpenTradeAndSailingModal("Ceres Exchange", false);
-                StringAssert.Contains("Top up Stores first", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("Restock at Co-op Chandlery", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("The flight lacks 1 crew-day of provisions.", hud.ExchangeQuestBannerText);
 
                 // 2. At Chandlery with Voyage Provisions ask -> sorts Provisions to top & tags [RESTOCK]
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -21077,8 +21069,7 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("PORT EXCHANGE", openSailingTab: false);
                 hud.RefreshTradeTerminal();
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
-                StringAssert.Contains("[RESTOCK]", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("BUY <b>PROVISIONS</b>", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("buy 10 crew-days of voyage provisions before the flight · 0 of 10 crew-days aboard", hud.ExchangeQuestBannerText);
                 Assert.AreEqual(202UL, hud.FirstExchangeListingIdSnapshot);
                 StringAssert.Contains("[RESTOCK]", hud.FirstExchangeListingTextSnapshot);
                 Assert.IsTrue(hud.ApplyQuestTradeQuantity());
@@ -21909,12 +21900,10 @@ namespace TacSim.Tests
                 // 2. Exchange banner keeps Step 6 trade guidance AND appends [? READY HERE] + 1-click TURN IN (?)
                 hud.OpenTradeAndSailingModal("PORT EXCHANGE", openSailingTab: false);
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("METALS", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("[? READY HERE]", hud.ExchangeQuestBannerText);
-                StringAssert.Contains("Assay Receipt Delivery", hud.ExchangeQuestBannerText);
-                Assert.AreEqual("TURN IN (?)", hud.ExchangeSailJumpLabelSnapshot);
-                Assert.IsTrue(hud.TriggerExchangeQuestTurnIn());
-                Assert.AreEqual("+quest/finish side.ceres_assay_receipt", sent[sent.Count - 1]);
+                StringAssert.Contains("buy 5 t of metal concentrate", hud.ExchangeQuestBannerText);
+                StringAssert.DoesNotContain("Assay Receipt Delivery", hud.ExchangeQuestBannerText);
+                Assert.IsFalse(hud.IsExchangeSailJumpVisible, "one act at a time, and the tracked quest goes first");
+                Assert.IsFalse(hud.TriggerExchangeQuestTurnIn());
 
                 // 3. Jobs & Works tabs surface secondary [QUEST READY] without borrowing tracked quest's [Step 7/8]
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
@@ -23502,9 +23491,6 @@ namespace TacSim.Tests
                 StringAssert.Contains("(Fits:", metalsAsk);
 
                 // 3. Active Step 2 Refit Dray-P with 5t leftover metals -> [REFIT PREP] banner surfaces 1-click SELL 5 METALS (+900cr) while keeping SailJump hidden
-                MarketListingRow soldRow = null;
-                int soldQty = 0;
-                coord.Hud.OnMarketSellRequested += (r, q, _) => { soldRow = r; soldQty = q; };
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -23520,13 +23506,8 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
 
-                Assert.IsFalse(coord.Hud.IsExchangeSailJumpVisible, "Sail/Works jump button stays hidden while hold is not clear");
-                Assert.IsTrue(coord.Hud.IsExchangeRefitClearVisible, "Refit prep banner must surface 1-click SELL LEFTOVER when a matching funded bid exists");
-                StringAssert.Contains("SELL 5 METALS (+900cr)", coord.Hud.ExchangeRefitClearLabelSnapshot);
-                Assert.IsTrue(coord.Hud.TriggerExchangeRefitClearForTests());
-                Assert.IsNotNull(soldRow);
-                Assert.AreEqual(202UL, soldRow.ListingId);
-                Assert.AreEqual(5, soldQty);
+                Assert.AreEqual("Show what is aboard", coord.Hud.ExchangeSailJumpLabelSnapshot);
+                StringAssert.Contains("empty the hold first · 5 t left", coord.Hud.ExchangeQuestBannerText);
             }
             finally
             {
@@ -23720,112 +23701,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Wave171_FuelSafeProfitableCorridorCargoLoaderAndRefitSuppression()
-        {
-            PassageFeed.Need("stickney", 50, 5, 356_451);
-            var rootGo = new UnityEngine.GameObject("Wave171Root");
-            TacSim.Core.TacSimGameCoordinator coord = null;
-            try
-            {
-                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                coord.Hud.ShowLoginOverlay(false);
-                // Ensure shared EditMode scene QuestJournal starts clean regardless of earlier tests
-                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
-                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
-
-                var emitted = new List<string>();
-                coord.Hud.OnCommandSubmitted += emitted.Add;
-
-                // 1. Live sky.chart says Stickney needs 50t fuel, 5d stores; ship has 20t fuel (needs +30t @ 40cr = 1200cr reserve) and 5d stores.
-                //    Player has 5200.00cr liquid -> reserving 1200cr leaves 4000cr -> loads exactly 20t Metals @ 200cr (Est. +1600cr over cost, before fuel)!
-                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
-                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
-                    ""chart"": {
-                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
-                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
-                        ""bodies"": [],
-                        ""routes"": [
-                            {
-                                ""to"": ""Stickney Yards"",
-                                ""venue"": ""stickney"",
-                                ""body"": ""phobos"",
-                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
-                                ""full"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
-                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
-                            }
-                        ]
-                    }
-                }")));
-                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true,
-                    ""venue"": ""ceres"",
-                    ""balance_text"": ""5200.00cr"",
-                    ""credits_minor"": 520000,
-                    ""listings"": [
-                        { ""id"": 42, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Occator"", ""available_qty"": 200, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"", ""funded"": true },
-                        { ""id"": 201, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""vendor_name"": ""Freeport Exchange"", ""available_qty"": 80, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""funded"": true }
-                    ],
-                    ""market_bulletins"": {
-                        ""published_ic_day"": 24, ""age_ic_hours"": 1, ""cadence"": ""daily"",
-                        ""by_good"": {
-                            ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 40, ""is_current_port"": false }
-                            ]
-                        }
-                    },
-                    ""ship"": {
-                        ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"",
-                        ""stowage"": {
-                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
-                            ""cargo_l"": 0, ""cargo_limit_l"": 120000,
-                            ""tank_kg"": 20000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 5, ""stores_limit_days"": 120,
-                            ""items"": []
-                        }
-                    }
-                }"));
-                coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-
-                Assert.IsTrue(coord.Hud.IsExchangeProfitLoadVisible, "Fuel-safe corridor cargo loader must appear when profitable cargo fits");
-                StringAssert.Contains("[BULLETIN TRADE RUN]", coord.Hud.ExchangeProfitLoadTextSnapshot);
-                StringAssert.Contains("20 Metals", coord.Hud.ExchangeProfitLoadTextSnapshot);
-                StringAssert.Contains("Est. +1600cr over cost, before fuel", coord.Hud.ExchangeProfitLoadTextSnapshot);
-                StringAssert.Contains("reserving 1200cr for fuel/stores", coord.Hud.ExchangeProfitLoadTextSnapshot);
-                StringAssert.Contains("LOAD 20 METALS (4000.00cr)", coord.Hud.ExchangeProfitLoadButtonLabelSnapshot);
-
-                Assert.IsTrue(coord.Hud.TriggerExchangeProfitLoadForTests());
-                CollectionAssert.IsEmpty(emitted);
-                Assert.AreEqual("CONFIRM (4000.00cr)", coord.Hud.ExchangeProfitLoadButtonLabelSnapshot);
-                Assert.IsTrue(coord.Hud.TriggerExchangeProfitLoadForTests());
-                CollectionAssert.AreEqual(new[] { "+market/buy #201=20 go max=400000" }, emitted);
-
-                // 2. Step 2 Refit Dray-P suppresses [CORRIDOR CARGO] so players emptying their hold are never tempted to buy cargo
-                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""active"": [{
-                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
-                        ""title"": ""Refit Your Dray into a Prospector"",
-                        ""checkpoints"": [{
-                            ""id"": ""refit_dray_p"",
-                            ""title"": ""Refit your Dray into a Dray-P prospector"",
-                            ""instructions"": ""Empty cargo & provisions, then run +coop/refit prospector."",
-                            ""checked"": false, ""live_ready"": false
-                        }]
-                    }],
-                    ""available"": [], ""completed"": []
-                }")));
-                Assert.IsFalse(coord.Hud.IsExchangeProfitLoadVisible, "Corridor cargo loader must stay hidden during Step 2 refit hold-clear");
-            }
-            finally
-            {
-                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
-                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void Wave172_SellCargoPaydayBannerMatchesFundedBidAndEmitsSellCommand()
         {
             var rootGo = new UnityEngine.GameObject("Wave172Root");
@@ -23899,13 +23774,6 @@ namespace TacSim.Tests
                 StringAssert.Contains("Kasei Metals", coord.Hud.ExchangeSellCargoTextSnapshot);
                 StringAssert.Contains("+8400.00cr", coord.Hud.ExchangeSellCargoTextSnapshot);
                 StringAssert.Contains("SELL 30 t (+8400.00cr)", coord.Hud.ExchangeSellCargoButtonLabelSnapshot);
-
-                // Verify non-overlapping banner stacking when both [SELL CARGO] and [CORRIDOR CARGO] are visible
-                Assert.IsTrue(coord.Hud.IsExchangeProfitLoadVisible, "Corridor cargo loader should also be visible with free hold & credits");
-                Assert.Greater(
-                    coord.Hud.ExchangeSellCargoBannerRectForTests.offsetMin.y,
-                    coord.Hud.ExchangeProfitLoadBannerRectForTests.offsetMax.y,
-                    "[SELL CARGO] banner must sit cleanly above [CORRIDOR CARGO] without vertical overlap");
 
                 Assert.IsTrue(coord.Hud.TriggerExchangeSellCargo());
                 Assert.AreEqual(1, soldCalls.Count);
@@ -24125,7 +23993,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                coord.TradeState.SelectedDestinationPort = "stickney";
+                coord.TradeState.PickTrip("stickney");
 
                 Assert.IsTrue(coord.TradeState.TryComputeRouteSupplyTopUps(50, 5, "Stickney Yards", out var plan));
                 Assert.IsTrue(plan.HasFuel);
@@ -24142,30 +24010,13 @@ namespace TacSim.Tests
                 coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
 
                 Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpVisible, "[ROUTE TOP-UP] banner must appear on Unity Exchange when fuel/stores are short");
-                StringAssert.Contains("[ROUTE TOP-UP]", coord.Hud.ExchangeRouteTopUpTextSnapshot);
-                StringAssert.Contains("Stickney Yards", coord.Hud.ExchangeRouteTopUpTextSnapshot);
-                StringAssert.Contains("Fuel 10/50t (+40t)", coord.Hud.ExchangeRouteTopUpTextSnapshot);
-                StringAssert.Contains("Stores 2/5d (+3d)", coord.Hud.ExchangeRouteTopUpTextSnapshot);
-                Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpAllVisible);
-                StringAssert.Contains("Top Up All (1630.00cr)", coord.Hud.ExchangeRouteTopUpAllLabelSnapshot);
-                Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpFuelVisible);
-                Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpStoresVisible);
+                Assert.AreEqual("Top up for Stickney Yards 1,630 cr", coord.Hud.ExchangeRouteTopUpAllLabelSnapshot);
 
-                // Verify clean 3-tier vertical stacking: [ROUTE TOP-UP] > [SELL CARGO] > [CORRIDOR CARGO]
                 Assert.IsTrue(coord.Hud.IsExchangeSellCargoVisible);
-                Assert.IsTrue(coord.Hud.IsExchangeProfitLoadVisible);
-                Assert.Greater(
-                    coord.Hud.ExchangeRouteTopUpBannerRectForTests.offsetMin.y,
-                    coord.Hud.ExchangeSellCargoBannerRectForTests.offsetMax.y,
-                    "[ROUTE TOP-UP] must sit cleanly above [SELL CARGO] without overlap");
-                Assert.Greater(
-                    coord.Hud.ExchangeSellCargoBannerRectForTests.offsetMin.y,
-                    coord.Hud.ExchangeProfitLoadBannerRectForTests.offsetMax.y,
-                    "[SELL CARGO] must sit cleanly above [CORRIDOR CARGO] without overlap");
 
                 Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
                 CollectionAssert.IsEmpty(emitted);
-                Assert.AreEqual("CONFIRM (1630.00cr)", coord.Hud.ExchangeRouteTopUpAllLabelSnapshot);
+                Assert.AreEqual("Confirm 1,630 cr", coord.Hud.ExchangeRouteTopUpAllLabelSnapshot);
                 Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
                 var run = coord.Hud.BatchQueue;
                 CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" }, run.CommandsForTests);
@@ -24195,10 +24046,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpVisible);
-                Assert.IsFalse(coord.Hud.IsExchangeRouteTopUpAllVisible, "Top Up All must hide when combined cost exceeds liquid credits");
-                Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpFuel());
-                Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpFuel());
-                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
+                var fuel = TacSim.UI.TacSimTradeTrip.Of(coord.Hud).TopUp;
+                Assert.AreEqual(("Fuel for Stickney Yards", "1,600 cr", "+market/buy #42=40 go max=160000"), (fuel.Label, fuel.Price, fuel.Command));
 
                 // 4. Step 2 Refit Dray-P suppresses [ROUTE TOP-UP] so refit hold-clearing stays unconflicted
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{

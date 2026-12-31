@@ -341,7 +341,7 @@ namespace TacSim.Core
                 case TacSimQuestJournal.NpcQuestQuickActionKind.SailPlan:
                     return ($"Sail to {portName}.", Opens("Sail", () =>
                     {
-                        if (TradeState != null) TradeState.SelectedDestinationPort = port;
+                        TradeState?.PickTrip(port);
                         ExecutePlayerCommand("ui:open_sailing");
                     }), $"Sailing plan to {portName}");
                 default:
