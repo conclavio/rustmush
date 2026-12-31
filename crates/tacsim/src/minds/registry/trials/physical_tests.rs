@@ -526,6 +526,27 @@ fn ended(label: &str, mut trial: Trial) -> Result<String, Box<dyn std::error::Er
     ))
 }
 
+/// Run one opened trial in its own stack frame so four `(Trial, PreparedSubject)` temporaries
+/// never share one frame under M7's `large_stack_frames` budget.
+#[inline(never)]
+fn ended_open(
+    label: &str,
+    source: &str,
+    class: RatingClass,
+    cycle: bool,
+) -> Result<String, Box<dyn std::error::Error>> {
+    ended(label, open(source, class, cycle)?.0)
+}
+
+#[inline(never)]
+fn ended_stock(
+    label: &str,
+    source: &str,
+    class: RatingClass,
+) -> Result<String, Box<dyn std::error::Error>> {
+    ended(label, open_stock(source, class)?.0)
+}
+
 /// **Doc 17g C4, item 4: the Registry's trial of a source ends the same on every host.**
 /// D-UM-28's corpus pins what a mind does in a match; nothing pinned what the Registry makes
 /// of a mind, and a rating is filed, priced and bought on it. Four cases of the Duel trial at
@@ -535,10 +556,10 @@ fn ended(label: &str, mut trial: Trial) -> Result<String, Box<dyn std::error::Er
 #[test]
 fn c4_a_registry_trial_ends_the_same_on_every_host() -> TestResult {
     let lines = [
-        ended("stands/I/fixed", open(SOURCE, RatingClass::I, false)?.0)?,
-        ended("stands/I/cycle", open(SOURCE, RatingClass::I, true)?.0)?,
-        ended("closes/I/fixed", open(CLOSES, RatingClass::I, false)?.0)?,
-        ended("stock/II", open_stock(SOURCE, RatingClass::II)?.0)?,
+        ended_open("stands/I/fixed", SOURCE, RatingClass::I, false)?,
+        ended_open("stands/I/cycle", SOURCE, RatingClass::I, true)?,
+        ended_open("closes/I/fixed", CLOSES, RatingClass::I, false)?,
+        ended_stock("stock/II", SOURCE, RatingClass::II)?,
     ];
     for line in &lines {
         eprintln!("C4_TRIAL_PIN {line}");

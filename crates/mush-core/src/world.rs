@@ -905,6 +905,12 @@ impl World {
         std::mem::take(&mut self.dirty)
     }
 
+    /// Number of objects currently marked dirty (diagnostic/telemetry read).
+    #[must_use]
+    pub fn dirty_count(&self) -> usize {
+        self.dirty.len()
+    }
+
     /// Whether authoritative object state has an unflushed legacy mutation.
     /// Used by the engine to keep prepared action-state submissions separate
     /// from the compatibility snapshot lane.

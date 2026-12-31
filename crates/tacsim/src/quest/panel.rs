@@ -33,11 +33,15 @@ use crate::surface::survey::{SurveyKey, SurveyRecord};
 pub const QUESTS_FEED: &str = "tacsim.quests";
 
 const MAX_FINGERPRINT_ACTORS: usize = 8_192;
+const QUEST_PUSH_WAKE_TAG: &str = "tacsim.quest_push";
 
 #[derive(Clone)]
 struct QuestPanelState {
     feed: PanelFeedHandle,
+    wake: mush_core::WakeHandle,
     fingerprints: BTreeMap<ObjId, u64>,
+    pending_push: BTreeSet<ObjId>,
+    push_armed: bool,
     /// Players whose deals or orders changed since the last frame.
     due: BTreeSet<ObjId>,
 }
@@ -55,9 +59,13 @@ pub(crate) fn own_business_changed(w: &mut World, player: ObjId) {
 /// Register the `"tacsim.quests"` panel feed, query handler, and live push observers (`Moved`, `ActionStateChanged`).
 pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     let feed = reg.panel_feed(QUESTS_FEED)?;
+    let wake = reg.on_demand_wake(QUEST_PUSH_WAKE_TAG, Arc::new(flush_pending_pushes))?;
     reg.state(QuestPanelState {
         feed,
+        wake,
         fingerprints: BTreeMap::new(),
+        pending_push: BTreeSet::new(),
+        push_armed: false,
         due: BTreeSet::new(),
     });
     reg.query_handler(QUESTS_FEED, Arc::new(QuestsQuery))?;
@@ -786,13 +794,63 @@ fn push_actor(ctx: &mut Ctx<'_>, actor: ObjId, force: bool, require_active: bool
 pub(crate) fn push_connected_if_changed(ctx: &mut Ctx<'_>) {
     let connected: Vec<ObjId> = ctx.w.connected().collect();
     let connected_set: BTreeSet<ObjId> = connected.iter().copied().collect();
-    if let Some(state) = ctx.w.module_state_mut::<QuestPanelState>() {
+    let pending: BTreeSet<ObjId> = if let Some(state) = ctx.w.module_state_mut::<QuestPanelState>()
+    {
         state
             .fingerprints
             .retain(|id, _| connected_set.contains(id));
-    }
+        // Self-heal `push_armed` in case a caller aborted after arming the
+        // deferred wake, and drain any actors queued for immediate push.
+        state.push_armed = false;
+        std::mem::take(&mut state.pending_push)
+    } else {
+        BTreeSet::new()
+    };
     for actor in connected {
-        push_actor(ctx, actor, false, true);
+        let require_active = !pending.contains(&actor);
+        push_actor(ctx, actor, false, require_active);
+    }
+}
+
+/// Queue an immediate `"tacsim.quests"` panel push for `actor` on the next
+/// world-loop turn under `tacsim`'s module identity (so cross-module callers
+/// such as economy observers still read full `tacsim` typed state cleanly).
+pub(crate) fn request_push(ctx: &mut Ctx<'_>, actor: ObjId) {
+    if !ctx.w.is_connected(actor) {
+        return;
+    }
+    let wake = {
+        let Some(state) = ctx.w.module_state_mut::<QuestPanelState>() else {
+            return;
+        };
+        if state.pending_push.len() >= MAX_FINGERPRINT_ACTORS {
+            return;
+        }
+        state.pending_push.insert(actor);
+        if state.push_armed {
+            None
+        } else {
+            state.push_armed = true;
+            Some(state.wake.clone())
+        }
+    };
+    if let Some(wake) = wake {
+        ctx.schedule_wake(&wake, 0);
+    }
+}
+
+fn flush_pending_pushes(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core::SceneId>) {
+    let actors: Vec<ObjId> = {
+        let Some(state) = ctx.w.module_state_mut::<QuestPanelState>() else {
+            return;
+        };
+        state.push_armed = false;
+        std::mem::take(&mut state.pending_push)
+            .into_iter()
+            .collect()
+    };
+    for actor in actors {
+        push_actor(ctx, actor, false, false);
     }
 }
 
@@ -1376,5 +1434,85 @@ mod tests {
         let cps = payload["active"][0]["checkpoints"].as_array().unwrap();
         assert_eq!(cps[0]["checked"], true);
         assert_eq!(cps[1]["live_ready"], true);
+    }
+
+    #[test]
+    fn quest_push_wake_delivers_panel_without_port_tick() {
+        struct WakeModule;
+        impl mush_core::GameModule for WakeModule {
+            fn name(&self) -> &'static str {
+                crate::NS
+            }
+            fn register(&mut self, reg: &mut Registrar<'_>) -> Result<(), ModError> {
+                super::register(reg)
+            }
+        }
+
+        let mut w = World::new_minimal();
+        let room = w
+            .create(ObjKind::Room, "Exchange Hall", GOD, None)
+            .expect("room");
+        let player = w
+            .create(ObjKind::Player, "Pilot", GOD, Some(room))
+            .expect("player");
+        let comp = mush_core::Engine::compose_modules(
+            mush_core::Registry::new(),
+            vec![Box::new(WakeModule)],
+        )
+        .expect("compose quest panel");
+        let mut engine = mush_core::Engine::from_composition(w, comp);
+        engine.set_now(1_000);
+        let mut out = mush_core::Outbox::new();
+        let mut fx = mush_core::Effects::new();
+        engine.step(
+            mush_core::Inbound::ConnUp {
+                conn: 1,
+                actor: player,
+                caps_structured: true,
+                from_linkdead: false,
+            },
+            &mut out,
+            &mut fx,
+        );
+        let _ = out.take();
+
+        // Seed a stale fingerprint and queue the on-demand wake as `request_push`
+        // does on trade settlement, then fire due timers at the same instant
+        // (0 ms advance, no port_tick).
+        {
+            let state = engine
+                .world
+                .module_state_mut::<QuestPanelState>()
+                .expect("panel state mut");
+            state.fingerprints.insert(player, 0);
+            state.pending_push.insert(player);
+            state.push_armed = true;
+        }
+        let now_ms = engine.world.now().saturating_mul(1_000);
+        engine.sched.insert(
+            now_ms,
+            mush_core::ScheduledKind::ModuleWake {
+                module: crate::NS.into(),
+                tag: QUEST_PUSH_WAKE_TAG.into(),
+            },
+        );
+        engine.fire_due(now_ms, &mut out, &mut fx);
+
+        let pushed = out.events().iter().any(|(_, event)| {
+            matches!(
+                event,
+                OutputEvent::Panel { feed, .. } if feed.as_str() == QUESTS_FEED
+            )
+        });
+        assert!(
+            pushed,
+            "tacsim.quest_push wake must push {QUESTS_FEED} immediately without port_tick"
+        );
+        let state = engine
+            .world
+            .module_state::<QuestPanelState>()
+            .expect("panel state");
+        assert!(!state.push_armed, "push_armed must reset after wake fires");
+        assert!(state.pending_push.is_empty());
     }
 }

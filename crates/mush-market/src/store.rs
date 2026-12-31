@@ -103,6 +103,48 @@ pub fn withdrawn_hold_key(id: ListingId) -> SmolStr {
     SmolStr::new(format!("market:withdrawn:{}", id.0))
 }
 
+/// Histogram upper bounds (ms) for end-to-end merchant trade settlement
+/// latency (`accepted -> settled`), matching
+/// `mush_config::metrics::MARKET_SETTLE_BUCKETS_MS`
+/// (`10`..`500` ms plus `1_000`, `2_500`, `5_000`, `15_000`, `30_000`, `60_000`).
+pub const SETTLE_LATENCY_BUCKETS_MS: [u64; 12] = [
+    10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 15_000, 30_000, 60_000,
+];
+
+/// Aggregate RAM-only merchant settlement latency telemetry (read by
+/// `mush-server` into Prometheus metrics; never authoritative game state).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MarketSettleStats {
+    /// Cumulative histogram buckets matching [`SETTLE_LATENCY_BUCKETS_MS`].
+    pub buckets: [u64; 12],
+    /// Total settled market trades observed since boot.
+    pub count: u64,
+    /// Sum of settlement latencies in milliseconds.
+    pub sum_ms: u64,
+    /// Most recent observed settlement latency in milliseconds.
+    pub last_ms: u64,
+    /// Maximum observed settlement latency since boot in milliseconds.
+    pub max_ms: u64,
+}
+
+impl MarketSettleStats {
+    pub(crate) fn observe(&mut self, ms: u64) {
+        self.count = self.count.saturating_add(1);
+        self.sum_ms = self.sum_ms.saturating_add(ms);
+        self.last_ms = ms;
+        if ms > self.max_ms {
+            self.max_ms = ms;
+        }
+        for (idx, &bound) in SETTLE_LATENCY_BUCKETS_MS.iter().enumerate() {
+            if ms <= bound
+                && let Some(slot) = self.buckets.get_mut(idx)
+            {
+                *slot = slot.saturating_add(1);
+            }
+        }
+    }
+}
+
 /// The in-RAM market slot — the single runtime source of truth.
 #[derive(Clone, Debug, Default)]
 pub struct MarketStore {
@@ -222,9 +264,54 @@ pub struct MarketStore {
     /// Doc 48e (exchange G21; 48d M-01): the lot-hold reconcile's round-robin cursor, the last
     /// listing it visited. RAM only: a reboot starts the lap again from the lowest id.
     pub(crate) lot_reconcile_cursor: Option<crate::ids::ListingId>,
+    /// Phase 0 RAM-only draw-receipt mirror: `ContractId -> world unix sec` populated
+    /// immediately when `WorldEvent::ActionStateChanged` fires for `market_lot_draws`,
+    /// so `MarketFactProvider` (`market.lot.drawn`) flips true on commit without
+    /// waiting up to 60 s for `market.sweep`. Cleared when `Quote::drawn_at` is
+    /// persisted or the contract closes.
+    pub(crate) drawn_mirror: BTreeMap<ContractId, i64>,
+    /// Phase 0 RAM-only trade activation timestamps (monotonic `Instant`) for
+    /// measuring end-to-end settlement latency (`accepted -> settled`). Bounded
+    /// by `MAX_QUOTES`; cleared on settlement or release.
+    pub(crate) active_trade_starts: BTreeMap<ContractId, std::time::Instant>,
+    /// Phase 0 RAM-only aggregate merchant settlement latency histogram.
+    pub(crate) settle_stats: MarketSettleStats,
 }
 
 impl MarketStore {
+    /// Record that a market trade contract was activated now (for latency telemetry).
+    pub(crate) fn note_trade_started(&mut self, contract: ContractId) {
+        if self.active_trade_starts.len() >= crate::record::MAX_QUOTES {
+            let _ = self.active_trade_starts.pop_first();
+        }
+        self.active_trade_starts
+            .insert(contract, std::time::Instant::now());
+    }
+
+    /// Record end-to-end settlement latency for a settled market trade contract.
+    pub(crate) fn observe_trade_settled(
+        &mut self,
+        contract: ContractId,
+        fallback_secs: Option<i64>,
+    ) {
+        let elapsed_ms = if let Some(started) = self.active_trade_starts.remove(&contract) {
+            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+        } else if let Some(secs) = fallback_secs {
+            u64::try_from(secs.max(0))
+                .unwrap_or(0)
+                .saturating_mul(1_000)
+        } else {
+            return;
+        };
+        self.settle_stats.observe(elapsed_ms);
+    }
+
+    /// Current merchant settlement latency telemetry since boot.
+    #[must_use]
+    pub const fn settle_stats(&self) -> MarketSettleStats {
+        self.settle_stats
+    }
+
     /// Record that a `LotOp::Release` was just staged for `id` (P2-MOD-29), lifting the
     /// sweep backoff window and pinning it to the front of `lot::listing_legs`.
     pub(crate) fn note_release_staged(&mut self, id: ListingId, withdrawn: bool) {

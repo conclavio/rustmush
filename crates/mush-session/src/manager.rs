@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -418,6 +418,10 @@ pub struct SessionManager {
     /// world task marks actors sitting in an input context — multi-line
     /// pastes into mail compose must not lose body lines).
     flood_exempt: DashMap<CharKey, ()>,
+    /// O(1) fast-path count of [`Self::flood_exempt`] entries, maintained
+    /// under `flood_exempt`'s per-key shard lock so `check_input_at` avoids
+    /// walking all `DashMap` shards on every single player input line.
+    flood_exempt_count: AtomicUsize,
     next_sess: AtomicU64,
     /// Called synchronously from [`SessionManager::detach`] when a detach
     /// leaves a session **linkdead** (its last connection dropped uncleanly).
@@ -463,6 +467,7 @@ impl SessionManager {
             bare: DashMap::new(),
             by_char: DashMap::new(),
             flood_exempt: DashMap::new(),
+            flood_exempt_count: AtomicUsize::new(0),
             next_sess: AtomicU64::new(1),
             linkdead_hook: Mutex::new(None),
         }
@@ -1404,7 +1409,7 @@ impl SessionManager {
     pub fn check_input_at(&self, conn: ConnId, now: Instant) -> FloodVerdict {
         // Lock discipline: never hold `conns` while touching `sessions` —
         // each map is acquired and released one at a time here.
-        if !self.flood_exempt.is_empty() {
+        if self.flood_exempt_count.load(Ordering::Acquire) != 0 {
             let sess = self.conns.get(&conn).map(|e| e.sess);
             let character = sess.and_then(|s| self.sessions.get(&s).map(|s| s.character));
             if character.is_some_and(|c| self.flood_exempt.contains_key(&c)) {
@@ -1464,7 +1469,8 @@ impl SessionManager {
     /// bypass the throttle.
     #[must_use]
     pub fn is_char_flood_exempt(&self, character: CharKey) -> bool {
-        !self.flood_exempt.is_empty() && self.flood_exempt.contains_key(&character)
+        self.flood_exempt_count.load(Ordering::Acquire) != 0
+            && self.flood_exempt.contains_key(&character)
     }
 
     /// Mark (or clear) a character as flood-exempt: their input lines
@@ -1475,10 +1481,16 @@ impl SessionManager {
     /// body. The flag is keyed by character, so it survives reconnects the
     /// way the input-context stack itself does.
     pub fn set_flood_exempt(&self, character: CharKey, exempt: bool) {
-        if exempt {
-            self.flood_exempt.insert(character, ());
-        } else {
-            self.flood_exempt.remove(&character);
+        match self.flood_exempt.entry(character) {
+            Entry::Vacant(v) if exempt => {
+                v.insert(());
+                self.flood_exempt_count.fetch_add(1, Ordering::Release);
+            }
+            Entry::Occupied(o) if !exempt => {
+                o.remove();
+                self.flood_exempt_count.fetch_sub(1, Ordering::Release);
+            }
+            _ => {}
         }
     }
 
@@ -1994,5 +2006,38 @@ mod tests {
         }
         assert!(ok_count > 0);
         assert_eq!(sessions.check_input_at(conn, now), FloodVerdict::Throttled);
+    }
+
+    #[test]
+    fn flood_exempt_count_tracks_repeated_toggles_accurately() {
+        let sessions = SessionManager::new();
+        let addr = std::net::IpAddr::from([127, 0, 0, 1]);
+        let (tx, _rx) = tokio::sync::mpsc::channel(4);
+        let (_, outcome) = sessions.attach(
+            ConnectionHandle::new(ConnId(1), addr, ansi_caps(), tx),
+            CharKey(10),
+            "alice".to_string(),
+        );
+        assert_eq!(outcome, AttachOutcome::New);
+        assert!(!sessions.is_char_flood_exempt(CharKey(10)));
+
+        // Duplicate enables and disables must never drift the atomic count.
+        sessions.set_flood_exempt(CharKey(10), true);
+        sessions.set_flood_exempt(CharKey(10), true);
+        assert!(sessions.is_char_flood_exempt(CharKey(10)));
+        assert_eq!(sessions.flood_exempt_count.load(Ordering::Acquire), 1);
+
+        sessions.set_flood_exempt(CharKey(11), true);
+        assert_eq!(sessions.flood_exempt_count.load(Ordering::Acquire), 2);
+
+        sessions.set_flood_exempt(CharKey(10), false);
+        sessions.set_flood_exempt(CharKey(10), false);
+        assert!(!sessions.is_char_flood_exempt(CharKey(10)));
+        assert!(sessions.is_char_flood_exempt(CharKey(11)));
+        assert_eq!(sessions.flood_exempt_count.load(Ordering::Acquire), 1);
+
+        sessions.set_flood_exempt(CharKey(11), false);
+        assert!(!sessions.is_char_flood_exempt(CharKey(11)));
+        assert_eq!(sessions.flood_exempt_count.load(Ordering::Acquire), 0);
     }
 }

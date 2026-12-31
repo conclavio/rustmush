@@ -2436,6 +2436,19 @@ pub trait OffLoopSimulationHost: Send + Sync + fmt::Debug {
 pub type GeologyInstaller =
     dyn Fn(&mut World, crate::geology_key::GeologyBoot) -> bool + Send + Sync;
 
+/// Opaque capability handle minted by [`Registrar::on_demand_wake`] for
+/// scheduling one-shot [`ScheduledKind::ModuleWake`](crate::sched::ScheduledKind::ModuleWake)
+/// callbacks via [`Ctx::schedule_wake`].
+///
+/// Only the registering module receives this handle during composition, so
+/// cross-module callers can only wake a handler through the owning module's
+/// own exported API (preserving single-writer authority).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WakeHandle {
+    pub(crate) module: SmolStr,
+    pub(crate) tag: SmolStr,
+}
+
 /// One registered module tick.
 #[derive(Clone)]
 pub struct TickReg {
@@ -2507,6 +2520,10 @@ pub struct ModuleTables {
     /// Owners whose exact Moved descriptor validator was installed by Core.
     moved_observer_factories: BTreeSet<SmolStr>,
     ticks: Vec<TickReg>,
+    /// One-shot on-demand wake handlers keyed by `(module, tag)`, kept
+    /// separate from periodic/scene `ticks` so `module_ticks()` only reports
+    /// recurring schedules.
+    wake_handlers: HashMap<(SmolStr, SmolStr), Arc<dyn TickHandler>>,
     /// Module owner -> what it runs before each step of a skip of the world's clock.
     skip_guards: Vec<(SmolStr, SkipGuard)>,
     panel_feeds: Vec<(SmolStr, SmolStr)>,
@@ -3013,6 +3030,15 @@ impl Registry {
             .ticks
             .iter()
             .find(|t| t.module == module && t.tag == tag)
+    }
+
+    /// The one-shot on-demand wake handler registered by `module` under `tag`.
+    #[must_use]
+    pub fn wake_handler(&self, module: &str, tag: &str) -> Option<Arc<dyn TickHandler>> {
+        self.mods
+            .wake_handlers
+            .get(&(SmolStr::new(module), SmolStr::new(tag)))
+            .map(Arc::clone)
     }
 
     /// All registered module ticks (registration order).
@@ -5062,6 +5088,31 @@ impl<'a> Registrar<'a> {
             handler,
         });
         Ok(())
+    }
+
+    /// Register a one-shot on-demand wake handler and return its opaque
+    /// [`WakeHandle`]. Unlike [`Registrar::tick`], an on-demand wake is never
+    /// armed at boot and never re-arms itself after firing; it fires only when
+    /// scheduled via [`Ctx::schedule_wake`].
+    pub fn on_demand_wake(
+        &mut self,
+        tag: &str,
+        handler: Arc<dyn TickHandler>,
+    ) -> Result<WakeHandle, ModError> {
+        let key = (self.module.clone(), SmolStr::new(tag));
+        if self.reg.tables_mut().wake_handlers.contains_key(&key) {
+            return Err(ModError::Conflict {
+                module: self.module.clone(),
+                what: "wake tag",
+                name: SmolStr::new(tag),
+                owner: self.module.clone(),
+            });
+        }
+        self.reg.tables_mut().wake_handlers.insert(key, handler);
+        Ok(WakeHandle {
+            module: self.module.clone(),
+            tag: SmolStr::new(tag),
+        })
     }
 
     /// Register a hook under an interception point (see [`HookPoint`]).
@@ -7256,6 +7307,20 @@ impl Ctx<'_> {
             module,
             tag: SmolStr::new(tag),
             scene,
+        });
+    }
+
+    /// Schedule a one-shot on-demand wake handler minted by
+    /// [`Registrar::on_demand_wake`] to fire after `delay_ms` milliseconds
+    /// (clamped at `0`). Enqueues no persistence ops, so it may be called from
+    /// RAM-only observers such as [`WorldEvent::ActionStateChanged`].
+    pub fn schedule_wake(&mut self, handle: &WakeHandle, delay_ms: i64) {
+        self.out.defer(Deferred::ScheduleIn {
+            delay_ms: delay_ms.max(0),
+            kind: crate::sched::ScheduledKind::ModuleWake {
+                module: handle.module.clone(),
+                tag: handle.tag.clone(),
+            },
         });
     }
 

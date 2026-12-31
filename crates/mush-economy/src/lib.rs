@@ -282,7 +282,7 @@ pub use escalation::{
     ESCALATION_GC_AFTER_SECS, Escalation, EscalationKind, EscalationSubject, MAX_BOOT_ESCALATIONS,
     MAX_ESCALATION_CONTEXT_BYTES, MAX_RECOMMENDED_COMMANDS, escalation_key,
 };
-pub use sweep::SWEEP_TAG;
+pub use sweep::{FAST_SETTLE_TAG, SWEEP_TAG, notify_fact_changed, request_fast_settle};
 
 // E4b2 — contracts live. E5b adds the lease seam a layered module offers under;
 // E6a step 1 adds the programmatic offer/accept/amend seams a ruleset runs a board on.

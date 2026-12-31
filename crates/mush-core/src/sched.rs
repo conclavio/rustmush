@@ -62,6 +62,16 @@ pub enum ScheduledKind {
         /// Module-defined discriminator, e.g. a zone id.
         tag: SmolStr,
     },
+    /// A one-shot, event-driven module wake scheduled through a
+    /// [`WakeHandle`](crate::module::WakeHandle). Runs as `GOD` without
+    /// re-arming, allowing RAM-only observers (such as `ActionStateChanged`)
+    /// to trigger immediate follow-up work on the next world-loop turn.
+    ModuleWake {
+        /// Registered module id, e.g. `"economy"`.
+        module: SmolStr,
+        /// Module-defined wake tag, e.g. `"economy.fast_settle"`.
+        tag: SmolStr,
+    },
     /// One firing of a per-scene ticker
     /// ([`TickCadence::Scene`](crate::module::TickCadence::Scene)),
     /// started via `Ctx::scene_tick_start`. The engine re-arms it while
@@ -201,6 +211,12 @@ impl Scheduler {
     pub fn next_due(&mut self) -> Option<i64> {
         self.prune_cancelled_head();
         self.heap.peek().map(|Reverse(e)| e.due_ms)
+    }
+
+    /// Peek at the earliest pending entry's kind (diagnostic/telemetry read).
+    pub fn peek_next_kind(&mut self) -> Option<&ScheduledKind> {
+        self.prune_cancelled_head();
+        self.heap.peek().map(|Reverse(e)| &e.kind)
     }
 
     /// Remove and return at most [`MAX_SCHEDULED_FIRES_PER_STEP`] pending

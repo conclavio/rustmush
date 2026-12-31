@@ -40,6 +40,12 @@ pub const WORLD_HEALTH_MAX_AGE_S: i64 = 5;
 /// The final `+Inf` bucket is implicit (`total` minus the sum of these).
 pub const LAG_BUCKETS_MS: [u64; 12] = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000];
 
+/// Merchant-contract settlement latency histogram bucket upper bounds,
+/// milliseconds (aligned with `mush_market::SETTLE_LATENCY_BUCKETS_MS`).
+pub const MARKET_SETTLE_BUCKETS_MS: [u64; 12] = [
+    10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 15_000, 30_000, 60_000,
+];
+
 /// Authoritative-bundle size histogram bucket upper bounds, bytes (H3). The
 /// top bucket is the kernel's `MAX_AUTHORITATIVE_BUNDLE_BYTES` (16 MiB), so a
 /// bundle that lands there is at the cap.
@@ -226,6 +232,12 @@ pub struct Metrics {
     economy_replay_us_per_entry: AtomicI64,
     economy_replay_ms: AtomicI64,
     economy_fetch_ms: AtomicI64,
+    // Merchant settlement latency histogram (accept/sell -> settlement commit).
+    market_settle_buckets: [AtomicU64; 12],
+    market_settle_count: AtomicU64,
+    market_settle_sum_ms: AtomicU64,
+    market_settle_last_ms: AtomicU64,
+    market_settle_max_ms: AtomicU64,
     // J5 (doc 12 section 10): the ledger archive tier.
     ledger_archive_chunks: AtomicI64,
     ledger_archive_purged_chunks: AtomicI64,
@@ -556,6 +568,173 @@ impl Metrics {
             .store(s.last_pass_unix, Ordering::Relaxed);
         self.ledger_archive_last_pass_ok
             .store(i64::from(s.last_pass_ok), Ordering::Relaxed);
+    }
+
+    /// Publish cumulative merchant-contract settlement latency statistics from
+    /// the market store's in-RAM counters.
+    pub fn publish_market_settle(&self, s: MarketSettleSample) {
+        for (dst, val) in self.market_settle_buckets.iter().zip(s.buckets) {
+            dst.store(val, Ordering::Relaxed);
+        }
+        self.market_settle_count.store(s.count, Ordering::Relaxed);
+        self.market_settle_sum_ms.store(s.sum_ms, Ordering::Relaxed);
+        self.market_settle_last_ms
+            .store(s.last_ms, Ordering::Relaxed);
+        self.market_settle_max_ms.store(s.max_ms, Ordering::Relaxed);
+    }
+
+    /// Merge a periodic snapshot of server-owned metrics received over IPC at
+    /// the split gateway without overwriting gateway-owned transport, session,
+    /// pixel, or gateway-side IPC counters.
+    pub fn apply_server_metrics(&self, m: ServerMetricsMirror) {
+        self.commands_total
+            .store(m.commands_total, Ordering::Relaxed);
+        self.command_deferred_total
+            .store(m.command_deferred_total, Ordering::Relaxed);
+        self.command_defer_timed_out_total
+            .store(m.command_defer_timed_out_total, Ordering::Relaxed);
+        self.world_panics_total
+            .store(m.world_panics_total, Ordering::Relaxed);
+        self.loop_lag_last_ms
+            .store(m.loop_lag_last_ms, Ordering::Relaxed);
+        self.loop_lag_max_ms
+            .store(m.loop_lag_max_ms, Ordering::Relaxed);
+        for (dst, val) in self.lag_buckets.iter().zip(m.lag_buckets) {
+            dst.store(val, Ordering::Relaxed);
+        }
+        self.lag_count.store(m.lag_count, Ordering::Relaxed);
+        self.lag_sum_ms.store(m.lag_sum_ms, Ordering::Relaxed);
+        self.world_loop_last_iter_unix
+            .fetch_max(m.world_loop_last_iter_unix, Ordering::Relaxed);
+        self.scheduler_queue_depth
+            .store(m.scheduler_queue_depth, Ordering::Relaxed);
+        self.obj_rooms.store(m.rooms, Ordering::Relaxed);
+        self.obj_exits.store(m.exits, Ordering::Relaxed);
+        self.obj_things.store(m.things, Ordering::Relaxed);
+        self.obj_players.store(m.players, Ordering::Relaxed);
+        self.obj_npcs.store(m.npcs, Ordering::Relaxed);
+        self.set_persistence_state(m.store_read_only, m.integrity_frozen);
+        self.store_write_queue_depth
+            .store(m.store_write_queue_depth, Ordering::Relaxed);
+        self.store_legacy_queue_depth
+            .store(m.store_legacy_queue_depth, Ordering::Relaxed);
+        self.store_authoritative_queue_depth
+            .store(m.store_authoritative_queue_depth, Ordering::Relaxed);
+        self.store_control_queue_depth
+            .store(m.store_control_queue_depth, Ordering::Relaxed);
+        self.store_last_ack_unix
+            .store(m.store_last_ack_unix, Ordering::Relaxed);
+        self.auth_slot_held
+            .store(m.auth_slot_held, Ordering::Relaxed);
+        self.auth_slot_held_since_unix
+            .store(m.auth_slot_held_since_unix, Ordering::Relaxed);
+        self.auth_hold_last_ms
+            .store(m.auth_hold_last_ms, Ordering::Relaxed);
+        self.auth_hold_max_ms
+            .store(m.auth_hold_max_ms, Ordering::Relaxed);
+        for (dst, val) in self.auth_hold_buckets.iter().zip(m.auth_hold_buckets) {
+            dst.store(val, Ordering::Relaxed);
+        }
+        self.auth_hold_count
+            .store(m.auth_hold_count, Ordering::Relaxed);
+        self.auth_hold_sum_ms
+            .store(m.auth_hold_sum_ms, Ordering::Relaxed);
+        self.auth_bytes_last
+            .store(m.auth_bytes_last, Ordering::Relaxed);
+        for (dst, val) in self.auth_bytes_buckets.iter().zip(m.auth_bytes_buckets) {
+            dst.store(val, Ordering::Relaxed);
+        }
+        self.auth_bytes_count
+            .store(m.auth_bytes_count, Ordering::Relaxed);
+        self.auth_bytes_sum
+            .store(m.auth_bytes_sum, Ordering::Relaxed);
+        self.auth_writes_last
+            .store(m.auth_writes_last, Ordering::Relaxed);
+        for (dst, val) in self.auth_writes_buckets.iter().zip(m.auth_writes_buckets) {
+            dst.store(val, Ordering::Relaxed);
+        }
+        self.auth_writes_count
+            .store(m.auth_writes_count, Ordering::Relaxed);
+        self.auth_writes_sum
+            .store(m.auth_writes_sum, Ordering::Relaxed);
+        self.auth_commits_finalized_total
+            .store(m.auth_commits_finalized_total, Ordering::Relaxed);
+        self.auth_commits_refused_total
+            .store(m.auth_commits_refused_total, Ordering::Relaxed);
+        self.auth_commits_integrity_total
+            .store(m.auth_commits_integrity_total, Ordering::Relaxed);
+        self.auth_commits_quarantined_total
+            .store(m.auth_commits_quarantined_total, Ordering::Relaxed);
+        self.npc_active.store(m.npc_active, Ordering::Relaxed);
+        self.npc_thinking.store(m.npc_thinking, Ordering::Relaxed);
+        self.npc_decisions_ready
+            .store(m.npc_decisions_ready, Ordering::Relaxed);
+        self.npc_decisions_leased
+            .store(m.npc_decisions_leased, Ordering::Relaxed);
+        self.npc_decisions_resolving
+            .store(m.npc_decisions_resolving, Ordering::Relaxed);
+        self.economy_journal_entries
+            .store(m.economy_journal_entries, Ordering::Relaxed);
+        self.economy_journal_per_hour
+            .store(m.economy_journal_per_hour, Ordering::Relaxed);
+        self.economy_replay_us_per_entry
+            .store(m.economy_replay_us_per_entry, Ordering::Relaxed);
+        self.economy_replay_ms
+            .store(m.economy_replay_ms, Ordering::Relaxed);
+        self.economy_fetch_ms
+            .store(m.economy_fetch_ms, Ordering::Relaxed);
+        self.publish_market_settle(m.market_settle);
+        self.ledger_archive_chunks
+            .store(m.ledger_archive_chunks, Ordering::Relaxed);
+        self.ledger_archive_purged_chunks
+            .store(m.ledger_archive_purged_chunks, Ordering::Relaxed);
+        self.ledger_resident_bytes
+            .store(m.ledger_resident_bytes, Ordering::Relaxed);
+        self.ledger_archive_last_pass_unix
+            .store(m.ledger_archive_last_pass_unix, Ordering::Relaxed);
+        self.ledger_archive_last_pass_ok
+            .store(m.ledger_archive_last_pass_ok, Ordering::Relaxed);
+        self.ipc_to_gw_overflow_total
+            .store(m.ipc_to_gw_overflow_total, Ordering::Relaxed);
+        self.ipc_reannounce_protocol_violations_total.store(
+            m.ipc_reannounce_protocol_violations_total,
+            Ordering::Relaxed,
+        );
+        self.ipc_retained_claims_reaped_total
+            .store(m.ipc_retained_claims_reaped_total, Ordering::Relaxed);
+        self.coordinator_preflight_deferred_total
+            .store(m.coordinator_preflight_deferred_total, Ordering::Relaxed);
+        self.ipc_queue_high_water_to_gw
+            .store(m.ipc_queue_high_water_to_gw, Ordering::Relaxed);
+        self.ipc_links.store(m.ipc_links, Ordering::Relaxed);
+        self.ipc_links_total
+            .store(m.ipc_links_total, Ordering::Relaxed);
+        self.ipc_duplicate_conn_ids_total
+            .store(m.ipc_duplicate_conn_ids_total, Ordering::Relaxed);
+        self.ipc_link_detached_conns_total
+            .store(m.ipc_link_detached_conns_total, Ordering::Relaxed);
+        self.commit_pending_barrier_refused_total
+            .store(m.commit_pending_barrier_refused_total, Ordering::Relaxed);
+        self.commit_pending_reattach_coalesced_total
+            .store(m.commit_pending_reattach_coalesced_total, Ordering::Relaxed);
+        self.commit_pending_reattach_rejected_total
+            .store(m.commit_pending_reattach_rejected_total, Ordering::Relaxed);
+        self.commit_pending_barriers
+            .store(m.commit_pending_barriers, Ordering::Relaxed);
+        self.commit_pending_reattach_records
+            .store(m.commit_pending_reattach_records, Ordering::Relaxed);
+        self.commit_pending_operational_bytes
+            .store(m.commit_pending_operational_bytes, Ordering::Relaxed);
+        self.commit_pending_sends
+            .store(m.commit_pending_sends, Ordering::Relaxed);
+        self.commit_pending_effects
+            .store(m.commit_pending_effects, Ordering::Relaxed);
+        self.publish_llm(
+            m.llm_enabled,
+            m.llm_globally_disabled,
+            m.llm_features,
+            m.llm_today,
+        );
     }
 
     /// Publish the store write-queue depth (world task on each flush) and the
@@ -945,6 +1124,13 @@ impl Metrics {
             economy_replay_us_per_entry: self.economy_replay_us_per_entry.load(Ordering::Relaxed),
             economy_replay_ms: self.economy_replay_ms.load(Ordering::Relaxed),
             economy_fetch_ms: self.economy_fetch_ms.load(Ordering::Relaxed),
+            market_settle_buckets: std::array::from_fn(|i| {
+                self.market_settle_buckets[i].load(Ordering::Relaxed)
+            }),
+            market_settle_count: self.market_settle_count.load(Ordering::Relaxed),
+            market_settle_sum_ms: self.market_settle_sum_ms.load(Ordering::Relaxed),
+            market_settle_last_ms: self.market_settle_last_ms.load(Ordering::Relaxed),
+            market_settle_max_ms: self.market_settle_max_ms.load(Ordering::Relaxed),
             ledger_archive_chunks: self.ledger_archive_chunks.load(Ordering::Relaxed),
             ledger_archive_purged_chunks: self.ledger_archive_purged_chunks.load(Ordering::Relaxed),
             ledger_resident_bytes: self.ledger_resident_bytes.load(Ordering::Relaxed),
@@ -1060,6 +1246,108 @@ pub struct LedgerArchiveSample {
     pub last_pass_unix: i64,
     /// Whether the last pass finished without a warning.
     pub last_pass_ok: bool,
+}
+
+/// Cumulative merchant-contract settlement latency sample published from
+/// `mush_market::MarketStore`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MarketSettleSample {
+    /// Cumulative bucket counts aligned to [`MARKET_SETTLE_BUCKETS_MS`].
+    pub buckets: [u64; 12],
+    /// Total settled trades observed since boot.
+    pub count: u64,
+    /// Cumulative settlement latency, ms.
+    pub sum_ms: u64,
+    /// Most recent trade settlement latency, ms.
+    pub last_ms: u64,
+    /// Worst trade settlement latency since boot, ms.
+    pub max_ms: u64,
+}
+
+/// Server-owned metrics mirrored across split-mode IPC into `mush-gateway`'s
+/// [`Metrics`] registry (never overwriting gateway-owned transport/session/pixel
+/// counters).
+#[derive(Clone, Debug, Default)]
+pub struct ServerMetricsMirror {
+    pub commands_total: u64,
+    pub command_deferred_total: u64,
+    pub command_defer_timed_out_total: u64,
+    pub world_panics_total: u64,
+    pub loop_lag_last_ms: u64,
+    pub loop_lag_max_ms: u64,
+    pub lag_buckets: [u64; 12],
+    pub lag_count: u64,
+    pub lag_sum_ms: u64,
+    pub world_loop_last_iter_unix: i64,
+    pub scheduler_queue_depth: i64,
+    pub rooms: i64,
+    pub exits: i64,
+    pub things: i64,
+    pub players: i64,
+    pub npcs: i64,
+    pub store_read_only: bool,
+    pub integrity_frozen: bool,
+    pub store_write_queue_depth: i64,
+    pub store_legacy_queue_depth: i64,
+    pub store_authoritative_queue_depth: i64,
+    pub store_control_queue_depth: i64,
+    pub store_last_ack_unix: i64,
+    pub auth_slot_held: bool,
+    pub auth_slot_held_since_unix: i64,
+    pub auth_hold_last_ms: u64,
+    pub auth_hold_max_ms: u64,
+    pub auth_hold_buckets: [u64; 12],
+    pub auth_hold_count: u64,
+    pub auth_hold_sum_ms: u64,
+    pub auth_bytes_last: u64,
+    pub auth_bytes_buckets: [u64; 11],
+    pub auth_bytes_count: u64,
+    pub auth_bytes_sum: u64,
+    pub auth_writes_last: u64,
+    pub auth_writes_buckets: [u64; 11],
+    pub auth_writes_count: u64,
+    pub auth_writes_sum: u64,
+    pub auth_commits_finalized_total: u64,
+    pub auth_commits_refused_total: u64,
+    pub auth_commits_integrity_total: u64,
+    pub auth_commits_quarantined_total: u64,
+    pub npc_active: i64,
+    pub npc_thinking: i64,
+    pub npc_decisions_ready: i64,
+    pub npc_decisions_leased: i64,
+    pub npc_decisions_resolving: i64,
+    pub economy_journal_entries: i64,
+    pub economy_journal_per_hour: i64,
+    pub economy_replay_us_per_entry: i64,
+    pub economy_replay_ms: i64,
+    pub economy_fetch_ms: i64,
+    pub market_settle: MarketSettleSample,
+    pub ledger_archive_chunks: i64,
+    pub ledger_archive_purged_chunks: i64,
+    pub ledger_resident_bytes: i64,
+    pub ledger_archive_last_pass_unix: i64,
+    pub ledger_archive_last_pass_ok: i64,
+    pub ipc_to_gw_overflow_total: u64,
+    pub ipc_reannounce_protocol_violations_total: u64,
+    pub ipc_retained_claims_reaped_total: u64,
+    pub coordinator_preflight_deferred_total: u64,
+    pub ipc_queue_high_water_to_gw: u64,
+    pub ipc_links: u64,
+    pub ipc_links_total: u64,
+    pub ipc_duplicate_conn_ids_total: u64,
+    pub ipc_link_detached_conns_total: u64,
+    pub commit_pending_barrier_refused_total: u64,
+    pub commit_pending_reattach_coalesced_total: u64,
+    pub commit_pending_reattach_rejected_total: u64,
+    pub commit_pending_barriers: u64,
+    pub commit_pending_reattach_records: u64,
+    pub commit_pending_operational_bytes: u64,
+    pub commit_pending_sends: u64,
+    pub commit_pending_effects: u64,
+    pub llm_enabled: bool,
+    pub llm_globally_disabled: bool,
+    pub llm_features: Vec<LlmFeatureStat>,
+    pub llm_today: LlmTodaySpend,
 }
 
 /// A rendered-ready copy of every metric.
@@ -1199,6 +1487,17 @@ pub struct MetricsSnapshot {
     pub economy_replay_ms: i64,
     /// J1 (D-12-3): the last boot's economy namespace fetch, milliseconds.
     pub economy_fetch_ms: i64,
+    /// Cumulative merchant settlement latency bucket counts (aligned to
+    /// [`MARKET_SETTLE_BUCKETS_MS`]).
+    pub market_settle_buckets: [u64; 12],
+    /// Total settled merchant trades observed since boot.
+    pub market_settle_count: u64,
+    /// Cumulative merchant settlement latency, ms.
+    pub market_settle_sum_ms: u64,
+    /// Most recent merchant trade settlement latency, ms.
+    pub market_settle_last_ms: u64,
+    /// Worst merchant trade settlement latency since boot, ms.
+    pub market_settle_max_ms: u64,
     /// J5: chunks the ledger archive holds.
     pub ledger_archive_chunks: i64,
     /// J5: of those, chunks the primary has been purged of.
@@ -1293,6 +1592,17 @@ impl MetricsSnapshot {
         self.auth_hold_sum_ms
             .checked_div(self.auth_hold_count)
             .unwrap_or(0)
+    }
+
+    /// The approximate p99 merchant trade settlement latency (ms).
+    #[must_use]
+    pub fn market_settle_p99_ms(&self) -> u64 {
+        histogram_p99(
+            &MARKET_SETTLE_BUCKETS_MS,
+            &self.market_settle_buckets,
+            self.market_settle_count,
+            self.market_settle_max_ms,
+        )
     }
 
     /// Prometheus text exposition (`text/plain; version=0.0.4`). Only
@@ -1707,6 +2017,31 @@ impl MetricsSnapshot {
             "gauge",
             "The last boot's economy namespace fetch, milliseconds.",
             &[(&[], self.economy_fetch_ms as f64)],
+        );
+
+        // Merchant trade settlement latency (accept/sell -> settlement commit).
+        metric(
+            &mut o,
+            "mush_market_settle_last_ms",
+            "gauge",
+            "Most recent merchant trade settlement latency, milliseconds.",
+            &[(&[], self.market_settle_last_ms as f64)],
+        );
+        metric(
+            &mut o,
+            "mush_market_settle_max_ms",
+            "gauge",
+            "Worst merchant trade settlement latency since boot, milliseconds.",
+            &[(&[], self.market_settle_max_ms as f64)],
+        );
+        write_histogram(
+            &mut o,
+            "mush_market_settle_latency_ms",
+            "Merchant trade settlement latency histogram (accept/sell to settlement), milliseconds.",
+            &MARKET_SETTLE_BUCKETS_MS,
+            &self.market_settle_buckets,
+            self.market_settle_count,
+            self.market_settle_sum_ms,
         );
 
         // The ledger archive tier (J5, doc 12 section 10).
@@ -2714,5 +3049,69 @@ mod tests {
         assert!(!after.llm_enabled);
         assert!(after.llm_globally_disabled);
         assert!(after.llm_features.is_empty());
+    }
+
+    #[test]
+    fn apply_server_metrics_merges_server_fields_without_clobbering_gateway_fields() {
+        let gw = Metrics::new();
+        gw.ssh_connection_opened();
+        gw.web_connection_opened();
+        gw.ipc_frame_shed();
+        gw.observe_ipc_to_server_depth(77);
+        gw.pixel_frame_sent(512);
+        gw.set_server_unreachable(true);
+
+        gw.apply_server_metrics(ServerMetricsMirror {
+            commands_total: 123,
+            loop_lag_last_ms: 9,
+            loop_lag_max_ms: 88,
+            lag_count: 10,
+            lag_sum_ms: 150,
+            world_loop_last_iter_unix: 1_700_000_100,
+            rooms: 55,
+            economy_journal_entries: 900,
+            market_settle: MarketSettleSample {
+                buckets: [0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
+                count: 2,
+                sum_ms: 60,
+                last_ms: 40,
+                max_ms: 40,
+            },
+            ipc_links: 2,
+            llm_enabled: true,
+            ..ServerMetricsMirror::default()
+        });
+
+        let snap = gw.snapshot();
+        // Gateway-owned fields untouched:
+        assert_eq!(snap.ssh_current, 1);
+        assert_eq!(snap.web_current, 1);
+        assert_eq!(snap.ipc_frames_shed_total, 1);
+        assert_eq!(snap.ipc_queue_high_water_to_server, 77);
+        assert_eq!(snap.pixel_frames_total, 1);
+        assert!(snap.server_unreachable);
+        // Server-owned fields mirrored:
+        assert_eq!(snap.commands_total, 123);
+        assert_eq!(snap.loop_lag_max_ms, 88);
+        assert_eq!(snap.rooms, 55);
+        assert_eq!(snap.economy_journal_entries, 900);
+        assert_eq!(snap.market_settle_count, 2);
+        assert_eq!(snap.market_settle_max_ms, 40);
+        assert_eq!(snap.market_settle_p99_ms(), 50);
+        assert_eq!(snap.ipc_links, 2);
+        assert!(snap.llm_enabled);
+
+        let prom = snap.to_prometheus(42);
+        for needle in [
+            "mush_commands_total 123",
+            "mush_market_settle_last_ms 40",
+            "mush_market_settle_max_ms 40",
+            "mush_market_settle_latency_ms_bucket{le=\"25\"} 1",
+            "mush_market_settle_latency_ms_bucket{le=\"50\"} 2",
+            "mush_market_settle_latency_ms_count 2",
+            "mush_market_settle_latency_ms_sum 60",
+        ] {
+            assert!(prom.contains(needle), "missing {needle:?} in:\n{prom}");
+        }
     }
 }

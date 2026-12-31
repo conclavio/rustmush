@@ -66,6 +66,16 @@ impl Arena {
     /// a caller is about to trace. Empty on a field with no wreck.
     #[must_use]
     pub fn wreck_cells(&self, except: [(u16, u16); 2]) -> Vec<(u16, u16)> {
+        if let Some(cached) = self.index.cached_wreck_cells() {
+            if cached.is_empty() {
+                return Vec::new();
+            }
+            return cached
+                .iter()
+                .copied()
+                .filter(|cell| !except.contains(cell))
+                .collect();
+        }
         self.units
             .iter()
             .filter(|unit| unit.limits.wreck)
@@ -79,6 +89,9 @@ impl Arena {
     /// does. Empty on a field with no wreck, so the walk is the terrain's alone.
     #[must_use]
     pub fn mind_wrecks(&self) -> Vec<(u16, u16)> {
+        if let Some(cached) = self.index.cached_wreck_cells() {
+            return cached.to_vec();
+        }
         self.units
             .iter()
             .filter(|unit| unit.limits.wreck)
@@ -123,19 +136,55 @@ impl Arena {
     /// end's own cell is not on the line.
     #[must_use]
     pub fn wreck_on_line(&self, a: (u16, u16), b: (u16, u16)) -> Option<(u16, u16)> {
-        let (lo, hi) = canonical_ends(a, b);
-        let (x0, x1) = (lo.0.min(hi.0), lo.0.max(hi.0));
-        let (y0, y1) = (lo.1.min(hi.1), lo.1.max(hi.1));
-        let near: Vec<(u16, u16)> = self
-            .wreck_cells([a, b])
-            .into_iter()
-            .filter(|&(x, y)| (x0..=x1).contains(&x) && (y0..=y1).contains(&y))
-            .collect();
-        if near.is_empty() {
-            return None;
+        if let Some(cached) = self.index.cached_wreck_cells() {
+            if cached.is_empty() {
+                return None;
+            }
+            return find_wreck_on_line(cached.iter().copied(), a, b);
         }
-        Bresenham::new(lo, hi).find(|cell| *cell != lo && *cell != hi && near.contains(cell))
+        find_wreck_on_line(
+            self.units
+                .iter()
+                .filter(|unit| unit.limits.wreck)
+                .filter_map(|unit| self.definition.terrain.cell_of(&unit.pose)),
+            a,
+            b,
+        )
     }
+}
+
+/// Find the first wreck cell on the interior of `a -> b` without heap
+/// allocation for up to 16 bounding-box candidates (spilling only if >16).
+fn find_wreck_on_line(
+    wrecks: impl Iterator<Item = (u16, u16)>,
+    a: (u16, u16),
+    b: (u16, u16),
+) -> Option<(u16, u16)> {
+    let (lo, hi) = canonical_ends(a, b);
+    let (x0, x1) = (lo.0.min(hi.0), lo.0.max(hi.0));
+    let (y0, y1) = (lo.1.min(hi.1), lo.1.max(hi.1));
+    let mut stack = [(0u16, 0u16); 16];
+    let mut stack_len = 0usize;
+    let mut overflow: Vec<(u16, u16)> = Vec::new();
+    for cell in wrecks {
+        if cell == a || cell == b {
+            continue;
+        }
+        if (x0..=x1).contains(&cell.0) && (y0..=y1).contains(&cell.1) {
+            if let Some(slot) = stack.get_mut(stack_len) {
+                *slot = cell;
+                stack_len += 1;
+            } else {
+                overflow.push(cell);
+            }
+        }
+    }
+    if stack_len == 0 {
+        return None;
+    }
+    let head = stack.get(..stack_len).unwrap_or(&[]);
+    Bresenham::new(lo, hi)
+        .find(|cell| *cell != lo && *cell != hi && (head.contains(cell) || overflow.contains(cell)))
 }
 
 #[cfg(test)]

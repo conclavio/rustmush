@@ -225,6 +225,21 @@ impl InventoryStore {
         self.applied.len()
     }
 
+    /// Incrementally mirror one newly committed applied marker in RAM without
+    /// waiting for the 60 s full-table `inventory.sweep`. Preserves the
+    /// fail-closed `complete` invariant and the newest-[`MAX_APPLIED_MARKERS`]
+    /// sliding window (`P2-MOD-52`).
+    pub(crate) fn record_applied_marker(&mut self, key: SmolStr, marker: AppliedMarker) {
+        if !self.complete {
+            return;
+        }
+        self.applied.insert(key, marker);
+        while self.applied.len() > MAX_APPLIED_MARKERS {
+            let _ = self.applied.pop_first();
+            self.markers_truncated = true;
+        }
+    }
+
     /// The ordinal the next mutating submission of this IC second carries.
     ///
     /// E7c2 fold R1(b): the handler's `key` used to be a *constant* per-verb

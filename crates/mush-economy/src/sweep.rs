@@ -61,6 +61,11 @@ use crate::record::{Account, AccountStatus, ApprovalStatus, EconomicCause, Idemp
 
 /// The registered tick tag.
 pub const SWEEP_TAG: &str = "economy.sweep";
+/// The registered one-shot fast-settlement wake tag.
+pub const FAST_SETTLE_TAG: &str = "economy.fast_settle";
+/// Maximum contracts queued for fast settlement at once (RAM backstop; anything
+/// past this is still picked up by `economy.sweep`).
+const MAX_FAST_SETTLE_QUEUE: usize = 1_024;
 /// The most cadence clocks one fire advances (bounded like every other step).
 const MAX_CADENCES_PER_SWEEP: usize = 64;
 /// The most records of one kind one fire garbage-collects.
@@ -91,10 +96,15 @@ pub(crate) fn sweep(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     let now = ctx.w.now();
     let ic_now = ctx.w.game_now_unix();
     let ratio = i64::from(ctx.w.game_clock().ic_ratio.max(1));
-    let Some(store) = ctx.w.module_state::<EconomyStore>() else {
+    let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
         // No economy in this world: nothing to sweep, and nothing to complain about.
         return;
     };
+    // Self-heal the fast-settle latch on every periodic sweep: if a caller ever
+    // returns `Err` after arming the wake (discarding deferred timers), clearing
+    // the latch and queue here ensures fast settlement resumes cleanly.
+    store.fast_settle_armed = false;
+    store.pending_fast_settle.clear();
     if store.frozen {
         // Level 3 (§4.6): the whole-economy freeze is the one world-stop. Every step
         // below is a no-op — including the sweep stamps, because a sweep that did no
@@ -1582,6 +1592,228 @@ fn stamp_observed_conditions(ctx: &mut Ctx<'_>, now: i64, ic_now: i64) {
             tracing::error!(%error, "economy: legacy contract document refused before publication");
             return;
         }
+    }
+}
+
+/// Queue a specific contract for immediate settlement evaluation on the next
+/// world-loop turn via the economy's one-shot [`FAST_SETTLE_TAG`] wake.
+///
+/// Purely mutates RAM and enqueues no persistence ops, so it is safe to call
+/// from `WorldEvent::ActionStateChanged` observers as well as command paths.
+pub fn request_fast_settle(ctx: &mut Ctx<'_>, id: crate::ids::ContractId) {
+    let should_arm = {
+        let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
+            return;
+        };
+        if store.frozen || store.pending_fast_settle.len() >= MAX_FAST_SETTLE_QUEUE {
+            return;
+        }
+        store.pending_fast_settle.insert(id);
+        if store.fast_settle_armed {
+            false
+        } else {
+            store.fast_settle_armed = true;
+            true
+        }
+    };
+    if should_arm {
+        let wake = ctx
+            .w
+            .module_state::<crate::module::FastSettleWake>()
+            .map(|w| w.0.clone());
+        if let Some(wake) = wake {
+            ctx.schedule_wake(&wake, 0);
+        } else if let Some(store) = ctx.w.module_state_mut::<EconomyStore>() {
+            store.fast_settle_armed = false;
+        }
+    }
+}
+
+/// Notify the economy that an external fact `(provider, kind, id)` just became
+/// true in its RAM mirror (typically from a `WorldEvent::ActionStateChanged`
+/// observer). Any live unmanaged `Active`/`ReadyToSettle` contract naming that
+/// fact is queued for immediate settlement on the next world-loop turn.
+///
+/// Enqueues zero persistence ops; `economy.sweep` remains the recovery backstop.
+pub fn notify_fact_changed(ctx: &mut Ctx<'_>, provider: &str, kind: &str, id: &str) {
+    let matching: Vec<crate::ids::ContractId> = {
+        let Some(store) = ctx.w.module_state::<EconomyStore>() else {
+            return;
+        };
+        if store.frozen {
+            return;
+        }
+        store
+            .snapshot()
+            .live_contracts()
+            .filter(|c| {
+                c.consent.managed.is_none()
+                    && c.pending.is_none()
+                    && matches!(
+                        c.state,
+                        crate::contract::ContractState::Active
+                            | crate::contract::ContractState::ReadyToSettle
+                    )
+                    && c.consent.conditions.iter().any(|cond| match cond {
+                        crate::contract::TypedCondition::Fact { fact } => {
+                            fact.provider.as_str() == provider
+                                && fact.kind.as_str() == kind
+                                && fact.id.as_str() == id
+                        }
+                        _ => false,
+                    })
+            })
+            .map(|c| c.id)
+            .collect()
+    };
+    for cid in matching {
+        request_fast_settle(ctx, cid);
+    }
+}
+
+/// One-shot fast-settlement wake handler: stamps newly-observed conditions and
+/// settles up to [`MAX_CONTRACTS_PER_SWEEP`] queued contracts immediately
+/// without waiting for the 30 s `economy.sweep`.
+pub(crate) fn fast_settle(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
+    let (batch, rearm) = {
+        let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
+            return;
+        };
+        store.fast_settle_armed = false;
+        if store.frozen {
+            store.pending_fast_settle.clear();
+            return;
+        }
+        let mut batch =
+            Vec::with_capacity(store.pending_fast_settle.len().min(MAX_CONTRACTS_PER_SWEEP));
+        while batch.len() < MAX_CONTRACTS_PER_SWEEP {
+            let Some(id) = store.pending_fast_settle.pop_first() else {
+                break;
+            };
+            batch.push(id);
+        }
+        let has_more = !store.pending_fast_settle.is_empty();
+        if has_more {
+            store.fast_settle_armed = true;
+        }
+        (batch, has_more)
+    };
+    if rearm
+        && let Some(wake) = ctx
+            .w
+            .module_state::<crate::module::FastSettleWake>()
+            .map(|w| w.0.clone())
+    {
+        ctx.schedule_wake(&wake, 0);
+    }
+    if batch.is_empty() {
+        return;
+    }
+    let now = ctx.w.now();
+    let ic_now = ctx.w.game_now_unix();
+    // Step 1: stamp newly observed conditions on the queued contracts first,
+    // matching `step_contracts`'s invariant for `After`-anchored facts.
+    let stamped: Vec<crate::contract::EconomicContract> = {
+        let Some(store) = ctx.w.module_state::<EconomyStore>() else {
+            return;
+        };
+        let providers = store.providers();
+        let custody = crate::custody::WorldCustody {
+            w: ctx.w,
+            providers,
+        };
+        let facts = crate::facts::scoped::ContextualWorldFacts {
+            ctx,
+            providers: store.facts(),
+        };
+        let world = api::WorldAuth { w: ctx.w };
+        let gate = store.key_gate();
+        let env = crate::engine::ValidateEnv {
+            keys: &gate,
+            auth: &world,
+            custody: &custody,
+            facts: &facts,
+            now,
+            ic_now,
+            next_hold_id: store.peek_next_hold(),
+            spent: std::collections::BTreeMap::new(),
+        };
+        let snap = store.snapshot();
+        batch
+            .iter()
+            .filter_map(|&id| snap.contract(id))
+            .filter(|c| {
+                c.consent.managed.is_none()
+                    && matches!(
+                        c.state,
+                        crate::contract::ContractState::Active
+                            | crate::contract::ContractState::ReadyToSettle
+                    )
+            })
+            .filter_map(|c| {
+                let mut next = c.clone();
+                crate::contract::stamp_observed(&mut next, snap, &env).then(|| {
+                    next.revision = next.revision.saturating_add(1);
+                    next
+                })
+            })
+            .collect()
+    };
+    for c in stamped {
+        if let Err(error) = api::put_contract(ctx, c) {
+            tracing::error!(%error, "economy: fast-settle condition stamp refused");
+            continue;
+        }
+    }
+    // Step 2: evaluate readiness and settle ready/undecidable contracts.
+    let ready: Vec<crate::ids::ContractId> = {
+        let Some(store) = ctx.w.module_state::<EconomyStore>() else {
+            return;
+        };
+        let providers = store.providers();
+        let custody = crate::custody::WorldCustody {
+            w: ctx.w,
+            providers,
+        };
+        let facts = crate::facts::scoped::ContextualWorldFacts {
+            ctx,
+            providers: store.facts(),
+        };
+        let world = api::WorldAuth { w: ctx.w };
+        let gate = store.key_gate();
+        let env = crate::engine::ValidateEnv {
+            keys: &gate,
+            auth: &world,
+            custody: &custody,
+            facts: &facts,
+            now,
+            ic_now,
+            next_hold_id: store.peek_next_hold(),
+            spent: std::collections::BTreeMap::new(),
+        };
+        let snap = store.snapshot();
+        batch
+            .into_iter()
+            .filter(|&id| {
+                snap.contract(id).is_some_and(|c| {
+                    c.consent.managed.is_none()
+                        && c.pending.is_none()
+                        && matches!(
+                            c.state,
+                            crate::contract::ContractState::Active
+                                | crate::contract::ContractState::ReadyToSettle
+                        )
+                        && matches!(
+                            crate::contract::readiness(c, snap, &env),
+                            crate::contract::Readiness::Ready(_)
+                                | crate::contract::Readiness::Undecidable(_)
+                        )
+                })
+            })
+            .collect()
+    };
+    for id in ready {
+        let _ = crate::contract_live::promote_and_settle(ctx, id, true);
     }
 }
 

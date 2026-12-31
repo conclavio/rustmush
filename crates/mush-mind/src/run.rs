@@ -219,6 +219,7 @@ impl Sandbox {
         let mut scope = SafeScope(Scope::new());
         let ast = &think.compiled.ast;
         let args = think.args;
+        let _profile_guard = guards::ProfileGuard::enter(&think.compiled.guard_profile);
         let called = catch_unwind(AssertUnwindSafe(|| {
             self.engine.call_fn_with_options::<Dynamic>(
                 CallFnOptions::new()

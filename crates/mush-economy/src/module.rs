@@ -500,7 +500,21 @@ pub struct EconomyStore {
     /// suppressed during the current synchronous self-cancel/amend `ContractChanged`
     /// emission. Always empty outside that emission. RAM-only.
     pub(crate) suppressed_notice_orgs: std::collections::BTreeSet<mush_org::OrgId>,
+    /// Phase 0 fast-settlement queue: contracts woken by event-driven fact updates
+    /// (`notify_fact_changed`) or immediately-ready activations (`request_fast_settle`)
+    /// so they settle on the next world-loop turn instead of waiting up to 30 s for
+    /// `economy.sweep`. RAM-only; `economy.sweep` remains the crash-recovery backstop.
+    pub(crate) pending_fast_settle: std::collections::BTreeSet<crate::ids::ContractId>,
+    /// Whether the one-shot `FAST_SETTLE_TAG` wake is currently scheduled in the
+    /// core scheduler (deduplicates bursts of fact notifications into one wake).
+    pub(crate) fast_settle_armed: bool,
 }
+
+/// Immutable module-state slot holding the economy's one-shot fast-settlement
+/// [`mush_core::WakeHandle`]. Kept outside [`EconomyStore`] so `on_world_loaded`
+/// replacing `EconomyStore` never clears it.
+#[derive(Clone, Debug)]
+pub(crate) struct FastSettleWake(pub(crate) mush_core::WakeHandle);
 
 /// P2-MOD-12: sliding window length (seconds) for per-actor/per-target-org external
 /// contract offer rate limiting.
@@ -850,6 +864,8 @@ impl EconomyStore {
             refusals: BTreeMap::new(),
             ext_org_offer_window: BTreeMap::new(),
             suppressed_notice_orgs: std::collections::BTreeSet::new(),
+            pending_fast_settle: std::collections::BTreeSet::new(),
+            fast_settle_armed: false,
         }
     }
 
@@ -2581,6 +2597,11 @@ impl GameModule for EconomyModule {
             )),
             Arc::new(crate::sweep::sweep),
         )?;
+        let fast_settle_wake = reg.on_demand_wake(
+            crate::sweep::FAST_SETTLE_TAG,
+            Arc::new(crate::sweep::fast_settle),
+        )?;
+        reg.state(FastSettleWake(fast_settle_wake));
         crate::commands::register(reg)?;
         Ok(())
     }

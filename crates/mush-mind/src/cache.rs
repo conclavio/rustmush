@@ -74,6 +74,10 @@ pub struct Compiled {
     pub digest: Digest,
     /// The `MIND_ABI` it was compiled under (`rhai=1.26.0;api=N;stock=M`).
     pub abi: &'static str,
+    /// Compile-time provenance profile identifying provably immutable variables
+    /// and `this` write behavior so `on_var` can skip redundant walks with
+    /// zero semantic divergence from base.
+    pub(crate) guard_profile: Arc<crate::guards::AstGuardProfile>,
 }
 
 /// **Why a source did not compile** (D-UM-25: a typo is a seal-time error).
@@ -148,7 +152,13 @@ impl Sandbox {
             return Err(CompileError::NoThink);
         }
         ast.clear_statements();
-        let compiled = Arc::new(Compiled { ast, digest, abi });
+        let guard_profile = crate::guards::AstGuardProfile::analyze(&ast);
+        let compiled = Arc::new(Compiled {
+            ast,
+            digest,
+            abi,
+            guard_profile,
+        });
         let mut asts = self.asts.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(asts.insert(key, compiled))
     }

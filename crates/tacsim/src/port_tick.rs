@@ -2234,6 +2234,7 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     if state.fires == 1 {
         crate::port::voyage::launch_retell(ctx, &state);
     }
+    let fires = state.fires;
     let mut stats = walk(ctx, &mut state);
     if let Some(slot) = ctx.w.module_state_mut::<PortTickState>() {
         *slot = state;
@@ -2243,6 +2244,14 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     // What each person paid for what they hold, in step with the vaults (Q-53-11).
     crate::port::bulletin::settle_costs(ctx);
     stats.elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+    const PORT_TICK_SLOW_US: u64 = 50_000;
+    if stats.elapsed_us >= PORT_TICK_SLOW_US {
+        tracing::warn!(
+            elapsed_us = stats.elapsed_us,
+            fires,
+            "port_tick exceeded 50ms budget"
+        );
+    }
     if let Some(slot) = ctx.w.module_state_mut::<PortTickState>() {
         slot.last_fire = Some(stats);
     }

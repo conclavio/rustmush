@@ -57,13 +57,16 @@ impl FactProvider for MarketFactProvider {
         };
         let quote = QuoteId(quote.parse::<u64>().ok()?);
         let accepted_at = accepted_at.parse::<i64>().ok()?;
-        let q = w.module_state::<MarketStore>()?.quote(quote)?;
+        let store = w.module_state::<MarketStore>()?;
+        let q = store.quote(quote)?;
         let lot = q.lot.as_ref()?;
         // Doc 48e (exchange G2): a hold-backed sale's Consume writes the same receipt.
         if !matches!(lot.kind, PaidKind::Draw | PaidKind::Hold) || lot.accepted_at != accepted_at {
             return None;
         }
-        let at = q.drawn_at?;
+        let at = q
+            .drawn_at
+            .or_else(|| q.contract.and_then(|c| store.drawn_mirror.get(&c).copied()))?;
         let actor = match q.buyer {
             PrincipalId::Object(buyer) => Some(buyer),
             PrincipalId::Organization(_) | PrincipalId::System(_) => None,

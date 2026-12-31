@@ -971,6 +971,7 @@ fn mw20_a_field_of_minds_at_size() {
 fn label_of(kind: &ScheduledKind) -> String {
     match kind {
         ScheduledKind::ModuleTick { module, tag } => format!("{module}:{tag}"),
+        ScheduledKind::ModuleWake { module, tag } => format!("{module}:{tag} (wake)"),
         ScheduledKind::SceneTick { module, tag, .. } => format!("{module}:{tag} (scene)"),
         ScheduledKind::WaitCmd { .. } => "a waited command".to_owned(),
         ScheduledKind::CommandContinuation(_) => "a command continuation".to_owned(),

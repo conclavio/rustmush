@@ -1706,6 +1706,7 @@ fn record_quote(ctx: &mut Ctx<'_>, q: &Quote) {
     if kept {
         finish_trades(ctx.w, actor);
         write_book(ctx, actor);
+        super::panel::request_push(ctx, actor);
     }
 }
 /// Writes the book of `actor` after a change.

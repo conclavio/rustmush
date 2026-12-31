@@ -3980,6 +3980,66 @@ async fn run(
             Wake::BehindDrain => behind.pop_front().map_or(Wake::BehindDrain, Wake::Msg),
             wake => wake,
         };
+        let wake_label: &'static str = match &wake {
+            Wake::Msg(WorldMsg::Inbound(Inbound::Cmd { .. })) => "cmd",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Query { .. })) => "query",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Invoke { .. })) => "invoke",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Apply { .. })) => "apply",
+            Wake::Msg(WorldMsg::Inbound(Inbound::ConnUp { .. })) => "conn_up",
+            Wake::Msg(WorldMsg::Inbound(Inbound::ConnDown { .. })) => "conn_down",
+            Wake::Msg(WorldMsg::Inbound(Inbound::SessionGone { .. })) => "session_gone",
+            Wake::Msg(WorldMsg::Inbound(Inbound::BareUp { .. })) => "bare_up",
+            Wake::Msg(WorldMsg::Inbound(Inbound::BareDown { .. })) => "bare_down",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Composing { .. })) => "composing",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Respond { .. })) => "respond",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Control(_))) => "control",
+            Wake::Msg(_) => "world_msg",
+            Wake::Signal(_) => "signal",
+            Wake::CommitReceipt(PendingReceiptEvent::Owned(_)) => "commit_owned",
+            Wake::CommitReceipt(PendingReceiptEvent::Final(_)) => "commit_final",
+            Wake::Timer => "timer",
+            Wake::WorldClockCheckpoint => "world_clock_checkpoint",
+            Wake::CommandSubmits => "command_submits",
+            Wake::DurableSchedules => "durable_schedules",
+            Wake::DecisionNotification(_) => "decision_notification",
+            Wake::DecisionResult(_) => "decision_result",
+            Wake::DurableDecisions => "durable_decisions",
+            Wake::ArenaEgress(_) => "arena_egress",
+            Wake::Deferred => "deferred",
+            Wake::DeferredBarrier(_) => "deferred_barrier",
+            Wake::DeferExpiry => "defer_expiry",
+            Wake::Behind(_) => "behind",
+            Wake::BehindDrain => "behind_drain",
+            Wake::BehindNotice => "behind_notice",
+            Wake::Shutdown => "shutdown",
+            Wake::ShutdownDeadline => "shutdown_deadline",
+            Wake::Closed => "closed",
+        };
+        let mut wake_detail: SmolStr = match &wake {
+            Wake::Msg(WorldMsg::Inbound(Inbound::Cmd { actor, line, .. })) => {
+                if engine.world.input_depth(*actor) > 0 {
+                    SmolStr::new_static("<input_context>")
+                } else {
+                    let trimmed = line.trim_start();
+                    if trimmed.starts_with('"') {
+                        SmolStr::new_static("say")
+                    } else if trimmed.starts_with(':') {
+                        SmolStr::new_static("pose")
+                    } else if trimmed.starts_with(';') {
+                        SmolStr::new_static("semipose")
+                    } else {
+                        let first = trimmed.split_whitespace().next().unwrap_or("");
+                        let base_verb = first.split('/').next().unwrap_or("");
+                        match engine.registry.lookup(base_verb) {
+                            Ok((spec, _)) => spec.name.clone(),
+                            Err(_) => SmolStr::new_static("<unregistered>"),
+                        }
+                    }
+                }
+            }
+            Wake::Msg(WorldMsg::Inbound(Inbound::Query { name, .. })) => name.clone(),
+            _ => SmolStr::new_static(""),
+        };
         let iteration_start = Instant::now();
         let now_unix = time.unix_s();
         // CommitPending freezes guard-producing truth; boot/recovery and an
@@ -4802,10 +4862,18 @@ async fn run(
                         );
                         guarded!("panel_offers", engine.send_panel_offers(&mut out));
                     } else {
-                        guarded!(
+                        let summary = guarded!(
                             "fire_due",
-                            engine.fire_due(time.unix_ms(), &mut out, &mut fx)
+                            engine.fire_due_timed(time.unix_ms(), &mut out, &mut fx)
                         );
+                        if summary.fired > 0 {
+                            wake_detail = SmolStr::from(format!(
+                                "{} (fired={}, max_ms={})",
+                                summary.slowest_label,
+                                summary.fired,
+                                summary.slowest_us / 1_000
+                            ));
+                        }
                     }
                 }
                 StepOutcome::Continue
@@ -5597,6 +5665,10 @@ async fn run(
             &mut out,
             TypedStateLens::Live(engine.action_state()),
         );
+        let step_ms = u64::try_from(iteration_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let dirty_objs = engine.world.dirty_count();
+        let module_ops = engine.module_ops().len();
+        let mut flush_ms: u64 = 0;
         let mut classified_effects = fx.drain_classified();
         if let Some(pending) = pending_commit.as_mut() {
             debug_assert!(create_completion.is_none());
@@ -5615,7 +5687,8 @@ async fn run(
             pending.sends.extend(classified_sends);
             pending.effects.extend(classified_effects);
         } else {
-            match flush_engine_step(
+            let flush_start = Instant::now();
+            let flush_outcome = flush_engine_step(
                 &mut engine,
                 &writer,
                 &mut serial,
@@ -5626,8 +5699,9 @@ async fn run(
                 &deps.quarantine_spool,
                 &persistence_integrity,
             )
-            .await
-            {
+            .await;
+            flush_ms = u64::try_from(flush_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+            match flush_outcome {
                 FlushOutcome::Clean => {
                     if action_completion.is_some() {
                         fail_action_completion(
@@ -5989,7 +6063,16 @@ async fn run(
         engine.record_loop_lag(lag_ms);
         metrics.observe_loop_lag(lag_ms);
         if lag > LOOP_LAG_WARN {
-            tracing::warn!(lag_ms, "world loop iteration lagged");
+            tracing::warn!(
+                lag_ms,
+                wake = wake_label,
+                detail = %wake_detail,
+                step_ms,
+                flush_ms,
+                dirty_objs,
+                module_ops,
+                "world loop iteration lagged"
+            );
         }
         // E0 retained-seal depth alarm: a table that stays deep means durable
         // acks are not flowing — a wedged store, or a poison seal the writer

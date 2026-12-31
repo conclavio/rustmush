@@ -704,6 +704,20 @@ impl ModuleComposition {
     }
 }
 
+/// Telemetry summary of the most recent [`Engine::fire_due`] batch, used by
+/// the world-loop lag warning to attribute slow timer wakes to the actual
+/// slowest timer entry rather than only the first queued entry.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FireDueSummary {
+    /// Number of scheduled entries dispatched during the batch.
+    pub fired: usize,
+    /// Label of the single slowest dispatched entry (`tick:mod:tag`,
+    /// `wake:mod:tag`, `scene:mod:tag`, `wait_cmd`, etc.).
+    pub slowest_label: SmolStr,
+    /// Wall-clock duration of the slowest dispatched entry in microseconds.
+    pub slowest_us: u64,
+}
+
 /// The sync world engine: world + command registry + scheduler + modules +
 /// connection bookkeeping. The tokio loop in `mushd` owns exactly one of
 /// these.
@@ -4151,6 +4165,18 @@ impl Engine {
     /// [`crate::sched::MAX_SCHEDULED_FIRES_PER_STEP`], the untouched remainder
     /// stays due and is drained by subsequent loop iterations.
     pub fn fire_due(&mut self, now_ms: i64, out: &mut Outbox, fx: &mut Effects) {
+        let _ = self.fire_due_timed(now_ms, out, fx);
+    }
+
+    /// Like [`Engine::fire_due`], returning a [`FireDueSummary`] naming the
+    /// slowest dispatched timer entry and total fired count for lag attribution
+    /// without adding fields to [`Engine`].
+    pub fn fire_due_timed(
+        &mut self,
+        now_ms: i64,
+        out: &mut Outbox,
+        fx: &mut Effects,
+    ) -> FireDueSummary {
         // Doc 18 cut IC8 (IC5's residual): tell the slice's handlers whose
         // authoritative submission is already queued from an earlier drain,
         // so a tick acting as a principal defers rather than drawing the
@@ -4175,11 +4201,31 @@ impl Engine {
         }
         let mut actor_wait_fires: HashMap<ObjId, usize> = HashMap::new();
         let mut deferred_waits: Vec<ScheduledKind> = Vec::new();
+        let mut fired_count: usize = 0;
+        let mut slowest_us: u64 = 0;
+        let mut slowest_label = SmolStr::new_static("");
         for kind in self.sched.pop_due(now_ms) {
             let events_before = out.len();
             let deferred_before = out.deferred().len();
             let dirty_before = self.world.dirty_writes();
             let module_ops_before = self.module_ops.len();
+            let item_label: SmolStr = match &kind {
+                ScheduledKind::ModuleTick { module, tag } => {
+                    SmolStr::from(format!("tick:{module}:{tag}"))
+                }
+                ScheduledKind::ModuleWake { module, tag } => {
+                    SmolStr::from(format!("wake:{module}:{tag}"))
+                }
+                ScheduledKind::SceneTick { module, tag, .. } => {
+                    SmolStr::from(format!("scene:{module}:{tag}"))
+                }
+                ScheduledKind::WaitCmd { .. } => SmolStr::new_static("wait_cmd"),
+                ScheduledKind::CommandContinuation(_) => SmolStr::new_static("continuation"),
+                ScheduledKind::ConnectionCompletion(_) => SmolStr::new_static("conn_completion"),
+                ScheduledKind::Control(name) => SmolStr::from(format!("control:{name}")),
+                ScheduledKind::RequestTimeout { .. } => SmolStr::new_static("request_timeout"),
+            };
+            let item_start = std::time::Instant::now();
             match kind {
                 ScheduledKind::WaitCmd { actor, line } => {
                     // Re-validate: the actor may be gone by the time the
@@ -4238,6 +4284,9 @@ impl Engine {
                 ScheduledKind::ModuleTick { module, tag } => {
                     self.fire_module_tick(module, tag, now_ms, out);
                 }
+                ScheduledKind::ModuleWake { module, tag } => {
+                    self.fire_module_wake(module, tag, out);
+                }
                 ScheduledKind::SceneTick { module, tag, scene } => {
                     self.fire_scene_tick(module, tag, scene, now_ms, out);
                 }
@@ -4264,6 +4313,12 @@ impl Engine {
                     }
                 }
             }
+            let item_us = u64::try_from(item_start.elapsed().as_micros()).unwrap_or(u64::MAX);
+            fired_count = fired_count.saturating_add(1);
+            if fired_count == 1 || item_us > slowest_us {
+                slowest_us = item_us;
+                slowest_label = item_label;
+            }
             // A batched `fire_due` step shares one outbox and one store flush
             // across independent timers. If this item queued no durable write of
             // its own, any `OnAbort` refusal it emitted is synchronous truth
@@ -4289,6 +4344,11 @@ impl Engine {
         self.drain_deferred(out, fx);
         self.typed_actors.clear();
         out.note_pending_authoritative([]);
+        FireDueSummary {
+            fired: fired_count,
+            slowest_label,
+            slowest_us,
+        }
     }
 
     /// Run what `module` does by itself and at nobody's command, as `#1`.
@@ -4331,6 +4391,16 @@ impl Engine {
             now_ms.saturating_add(period),
             ScheduledKind::ModuleTick { module, tag },
         );
+    }
+
+    /// One-shot on-demand module wake: run the registered handler as `GOD`
+    /// without re-arming.
+    fn fire_module_wake(&mut self, module: SmolStr, tag: SmolStr, out: &mut Outbox) {
+        let Some(handler) = self.registry.wake_handler(&module, &tag) else {
+            tracing::debug!(%module, %tag, "module wake with no registration dropped");
+            return;
+        };
+        self.act_as(&module, out, |ctx| handler.tick(ctx, &tag, None));
     }
 
     /// One per-scene tick: runs only while the scene is alive and the tick
