@@ -481,6 +481,7 @@ namespace TacSim.Tests
         public void TheSolarMapBuysSuppliesOnce_AndSaysSo()
         {
             HasEmptyTanks();
+            FullHoldFeed.ClearsFor(_server, "stickney");
             OpenClient();
             Follow();
             var map = _coord.Hud.SolarMap;
@@ -491,23 +492,27 @@ namespace TacSim.Tests
             Follow();
             _sent.Clear();
             string rest = map.InlineFixButtonLabelSnapshot;
-            StringAssert.StartsWith("TOP UP FUEL & STORES", rest);
+            StringAssert.StartsWith("Top up ", rest);
+            ChartRig.Wait();
             map.TriggerInlineTurnaroundFix();
             map.SetOpen(false);
             map.SetOpen(true);
             Assert.AreEqual(rest, map.InlineFixButtonLabelSnapshot, "a press does not outlive the window");
+            ChartRig.Wait();
             map.TriggerInlineTurnaroundFix();
             CollectionAssert.IsEmpty(_sent);
             map.TriggerInlineTurnaroundFix();
-            Assert.AreEqual("SENT", map.InlineFixButtonLabelSnapshot);
+            Assert.AreEqual("Sent", map.InlineFixButtonLabelSnapshot);
             Assert.IsFalse(map.TriggerInlineTurnaroundFix());
             Follow();
             foreach (int landed in new[] { 1, 2 })
             {
-                Assert.AreEqual((landed, "SENT"), (_sent.Count, map.InlineFixButtonLabelSnapshot));
+                Assert.AreEqual((landed, "Sent"), (_sent.Count, map.InlineFixButtonLabelSnapshot));
                 Settles(100 + landed);
             }
             Follow();
+            Time.unscaledTime += TacSimKitDesk.SentSeconds + 1f;
+            map.Desk.Tick();
             Assert.AreEqual((2, rest), (_sent.Count, map.InlineFixButtonLabelSnapshot));
         }
 

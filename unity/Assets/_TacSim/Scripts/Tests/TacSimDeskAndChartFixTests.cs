@@ -76,31 +76,33 @@ namespace TacSim.Tests
             var map = BuildHud(out var trade).SolarMap;
             var sent = new List<string>();
             map.OnCommandRequested += sent.Add;
-            var depart = Part<Button>(map, "_departBtn");
             // Nobody picked a port, so no ship leaves for one (B-338).
-            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
-            Assert.IsFalse(depart.interactable);
-            map.DispatchQueueDepart();
+            Assert.AreEqual("Pick a place first", map.DepartButtonLabelSnapshot);
+            Assert.IsNull(map.ButtonOf(TacSimChartActs.DepartId));
+            ChartRig.Depart(map);
             CollectionAssert.IsEmpty(sent);
             map.SelectBody("phobos");
-            Assert.AreEqual("QUEUE DEPART", map.DepartButtonLabelSnapshot);
+            Assert.AreEqual("Queue depart", map.DepartButtonLabelSnapshot);
             // The server's frame names the port "Stickney Yards" and gives its id beside that.
-            Assert.IsTrue(depart.interactable);
-            depart.onClick.Invoke();
+            Assert.IsTrue(map.IsDepartButtonInteractable);
+            ChartRig.Press(map, TacSimChartActs.DepartId);
+            CollectionAssert.IsEmpty(sent, "the first press says what it does");
+            Assert.AreEqual("Confirm", map.DepartButtonLabelSnapshot);
+            ChartRig.Press(map, TacSimChartActs.DepartId);
             CollectionAssert.AreEqual(new[] { "+ship/order depart stickney" }, sent);
 
             // A belt is no port: no other place near it stands in for it.
             map.SelectOrbitalCluster("ceres_halo");
             Assert.IsNull(map.SelectedPortId);
-            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            Assert.AreEqual("Pick a place first", map.DepartButtonLabelSnapshot);
             Assert.IsFalse(map.IsDepartButtonInteractable);
-            map.DispatchQueueDepart();
+            ChartRig.Depart(map);
             Assert.AreEqual(1, sent.Count);
 
             // The player boards. The server's chart then names another port, but the ship did not move.
             map.ApplyChartFrame(ChartFromStickney());
             Assert.AreEqual("ceres_halo", map.SelectedClusterId);
-            map.DispatchQueueDepart();
+            ChartRig.Depart(map);
             Assert.AreEqual(1, sent.Count);
         }
 
@@ -115,11 +117,10 @@ namespace TacSim.Tests
             trade.SelectedDestinationPort = "stickney";
             trade.Passages.Arrive = "+8h";
             hud.SolarMap.SelectBody("phobos");
-            hud.SolarMap.DispatchPlotCourse();
-            hud.SolarMap.DispatchQueueDepart();
+            ChartRig.Depart(hud.SolarMap);
             hud.GroundChart.SelectSite("stickney", string.Empty);
             hud.GroundChart.DispatchPlanPassage();
-            CollectionAssert.AreEqual(new[] { "+ship/plan stickney arrive=+8h", "+ship/order depart stickney arrive=+8h", "+ship/plan stickney arrive=+8h" }, sent);
+            CollectionAssert.AreEqual(new[] { "+ship/order depart stickney arrive=+8h", "+ship/plan stickney arrive=+8h" }, sent);
         }
 
         /// <summary>The trade feed while the ship is at a port, or under way when no port is given.</summary>
@@ -154,46 +155,49 @@ namespace TacSim.Tests
             var map = BuildHud(out var trade).SolarMap;
             var sent = new List<string>();
             map.OnCommandRequested += sent.Add;
+            ShipFeed(trade, "stickney_port");
             map.ApplyChartFrame(ChartFromStickney());
             // Both Ahuna Flank and Ceres Freeport are on Ceres, and Ahuna Flank is listed first.
             map.SelectBody("ceres");
             StringAssert.Contains("CERES FREEPORT", map.DossierSnapshot.ToUpperInvariant());
-            map.DispatchQueueDepart();
+            ChartRig.Depart(map);
             CollectionAssert.AreEqual(new[] { "+ship/order depart ceres" }, sent);
 
             // The ship arrives, and the player opens the chart again.
             Sail(trade, "ceres_port");
             map.ApplyChartFrame(ChartFromCeres());
-            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            Assert.AreEqual("Pick a place first", map.DepartButtonLabelSnapshot);
             // Neither the body that the ship is at nor a quest that leads to this port names another one.
             map.SelectBody("ceres");
-            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            Assert.AreEqual("Pick a place first", map.DepartButtonLabelSnapshot);
             map.FocusPort("ceres");
-            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
-            map.DispatchQueueDepart();
+            Assert.AreEqual("Pick a place first", map.DepartButtonLabelSnapshot);
+            ChartRig.Depart(map);
             Assert.AreEqual(1, sent.Count);
             map.SelectBody("vesta");
             map.ApplyChartFrame(ChartFromCeres());
-            map.DispatchQueueDepart();
+            ChartRig.Depart(map);
             Assert.AreEqual("+ship/order depart rheasilvia", sent[1]);
+            Assert.AreEqual("Sent", map.DepartButtonLabelSnapshot);
+            Time.unscaledTime += TacSimKitDesk.SentSeconds + 1f;
             // The chart of a player who boards can name another port, but the ship did not move.
             map.ApplyChartFrame(ChartFromStickney());
-            Assert.AreEqual("QUEUE DEPART", map.DepartButtonLabelSnapshot);
+            Assert.AreEqual("Queue depart", map.DepartButtonLabelSnapshot);
             // After the trip a chart that names the same port as before does not bring the pick back.
             Sail(trade, "vesta_port");
             map.ApplyChartFrame(ChartFromStickney());
-            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            Assert.AreEqual("Pick a place first", map.DepartButtonLabelSnapshot);
             map.ApplyChartFrame(ChartFromCeres());
 
             // A quest focuses a port while the chart is still the one from before the trip.
             map.FocusPort("stickney");
             map.ApplyChartFrame(ChartFromStickney());
-            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            Assert.AreEqual("Pick a place first", map.DepartButtonLabelSnapshot);
             map.FocusPort("stickney");
-            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            Assert.AreEqual("Pick a place first", map.DepartButtonLabelSnapshot);
             map.ApplyChartFrame(ChartFromCeres());
-            Assert.AreEqual("QUEUE DEPART", map.DepartButtonLabelSnapshot);
-            map.DispatchQueueDepart();
+            Assert.AreEqual("Queue depart", map.DepartButtonLabelSnapshot);
+            ChartRig.Depart(map);
             Assert.AreEqual("+ship/order depart stickney", sent[2]);
         }
 
@@ -250,27 +254,26 @@ namespace TacSim.Tests
         {
             var map = BuildHud(out var trade).SolarMap;
             map.SelectBody("phobos");
-            var list = Part<Transform>(map, "_routeListRoot");
-            GameObject[] Rows() => Enumerable.Range(0, list.childCount).Select(i => list.GetChild(i).gameObject).ToArray();
+            int Drawn() => map.Drawings;
             void Trade(string voyage) => trade.ApplyPortTradeFeed(JsonNode.Parse(
                 WebFixture("port", "port_trade.json").Replace(@"""voyage"": null", @"""voyage"": " + voyage)));
 
-            var before = Rows();
-            Assert.IsNotEmpty(before);
+            int before = Drawn();
+            Assert.Greater(before, 0);
             Assert.IsFalse(map.IsOpen);
             Trade(@"{ ""status"": ""under_way"", ""destination"": ""stickney"" }");
-            CollectionAssert.AreEqual(before, Rows(), "a closed chart keeps its rows");
+            Assert.AreEqual(before, Drawn(), "a closed chart is not drawn");
             map.SetOpen(true);
-            CollectionAssert.IsEmpty(before.Intersect(Rows()));
-            Assert.AreEqual("UNDER WAY", map.DepartButtonLabelSnapshot);
+            Assert.AreEqual(before + 1, Drawn());
+            Assert.AreEqual("Under way", map.DepartButtonLabelSnapshot);
 
             // Nothing new: the chart opens as it was. While it is open, it follows the trade.
             map.SetOpen(false);
-            before = Rows();
+            before = Drawn();
             map.SetOpen(true);
-            CollectionAssert.AreEqual(before, Rows());
+            Assert.AreEqual(before, Drawn());
             Trade("null");
-            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            Assert.AreEqual("Pick a place first", map.DepartButtonLabelSnapshot);
         }
 
         [Test]

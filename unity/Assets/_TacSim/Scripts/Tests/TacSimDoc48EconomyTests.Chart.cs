@@ -113,13 +113,12 @@ namespace TacSim.Tests
                 hud.SolarMap.SelectBody("phobos", "stickney");
                 Assert.IsFalse(hud.SolarMap.PreflightFuelReady);
                 Assert.IsFalse(hud.SolarMap.PreflightStoresReady);
-                StringAssert.Contains("✗ FUEL 20/50t (+30t)", hud.SolarMap.PreflightDrawerSnapshot);
-                StringAssert.Contains("✗ STORES 2/5d (+3d)", hud.SolarMap.PreflightDrawerSnapshot);
-                StringAssert.Contains("CARGO ~3100cr", hud.SolarMap.PreflightDrawerSnapshot);
+                Assert.AreEqual("Fuel 20 of 50 t · 30 t short | Provisions 2 of 5 crew-days · 3 short | Your cargo there about 3,100 cr", hud.SolarMap.PreflightDrawerSnapshot);
                 Assert.IsTrue(hud.SolarMap.HasInlineTurnaroundFix);
+                ChartRig.Wait();
                 Assert.IsTrue(hud.SolarMap.TriggerInlineTurnaroundFix());
                 Assert.AreEqual(0, mapTurnaroundCmds.Count);
-                Assert.AreEqual("CONFIRM (405.00cr)", hud.SolarMap.InlineFixButtonLabelSnapshot);
+                Assert.AreEqual("Confirm 405 cr", hud.SolarMap.InlineFixButtonLabelSnapshot);
                 Assert.IsTrue(hud.SolarMap.TriggerInlineTurnaroundFix());
                 Assert.AreEqual(2, mapTurnaroundCmds.Count);
                 Assert.AreEqual("+market/buy #501=30 go max=36000", mapTurnaroundCmds[0]);
@@ -203,12 +202,11 @@ namespace TacSim.Tests
                 hud.SolarMap.SelectBody("phobos", "stickney");
 
                 // 1. Stickney pays 3000 + 400 = 3400cr for what cost 2000cr, and Luna 2300cr. No port is called the best.
-                StringAssert.Contains("[~3400cr +1400cr over cost, before fuel]", hud.SolarMap.SidebarRoutesSummarySnapshot);
-                StringAssert.Contains("[~2300cr +300cr over cost, before fuel]", hud.SolarMap.SidebarRoutesSummarySnapshot);
-                StringAssert.Contains("Est. ~3400cr", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("+1400cr over cost, before fuel", hud.SolarMap.DossierSnapshot);
-                StringAssert.DoesNotContain("BEST SELL", hud.SolarMap.SidebarRoutesSummarySnapshot + hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("CARGO ~3400cr (+1400cr over cost, before fuel)", hud.SolarMap.PreflightDrawerSnapshot);
+                // Ore that was mined has cost nothing, so the sum with it has no gain over a cost.
+                StringAssert.Contains("| about | 3,400 cr", ChartRig.Row(hud.SolarMap, "stickney"));
+                StringAssert.Contains("| +300 cr | about 2,300 cr", ChartRig.Row(hud.SolarMap, "luna"));
+                StringAssert.EndsWith("Your cargo there about 3,400 cr", hud.SolarMap.PreflightDrawerSnapshot);
+                StringAssert.DoesNotContain("BEST", hud.SolarMap.DossierSnapshot.ToUpperInvariant());
 
                 // 2. Outbound bulletin arbitrage surfaces Metal Concentrate (+100cr/t, 5t affordable with 1000cr -> est. +500cr)
                 Assert.IsTrue(trade.TryFindBestOutboundArbitrageForPort("stickney", out var arb));
@@ -217,15 +215,13 @@ namespace TacSim.Tests
                 Assert.AreEqual(5, arb.LoadableQty);
                 Assert.AreEqual(50000L, arb.EstTotalProfitMinor);
                 Assert.AreEqual("+market/buy #701=5 go max=100000", arb.AtomicBuyCommand);
-                StringAssert.Contains("Outbound trade:", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("+100cr/t, est. +500cr for 5t, before fuel", hud.SolarMap.DossierSnapshot);
 
-                // 3. Empty hold falls back to showing top outbound trade margin on preflight hold pill & sidebar route
+                // 3. With an empty hold the chart says how many goods gain there by the bulletin, which has no price of Ceres here, and names none
                 trade.CargoLots.Clear();
                 trade.ApplyStowageAmbient(new TacSimStowageAmbient { CargoKg = 0, CargoLimitKg = 100000, CargoL = 0, CargoLimitL = 120000, TankKg = 60000, TankLimitKg = 80000, StoresDays = 20, StoresLimitDays = 120 });
                 hud.SolarMap.SelectBody("phobos", "stickney");
-                StringAssert.Contains("TRADE Metal Concentrate +100cr/t", hud.SolarMap.PreflightDrawerSnapshot);
-                StringAssert.Contains("[+100cr/t Metal Concentrate]", hud.SolarMap.SidebarRoutesSummarySnapshot);
+                StringAssert.EndsWith("| no gain there", ChartRig.Row(hud.SolarMap, "stickney"));
+                StringAssert.DoesNotContain("oncentrate", hud.SolarMap.DossierSnapshot);
             }
             finally
             {

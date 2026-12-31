@@ -5038,11 +5038,11 @@ namespace TacSim.Tests
             var hit = frame.FindNearestPrimaryBody(uvTilted, 1.0f, UnityEngine.Vector2.zero, tiltDeg: 38f, yawDeg: 0f);
             Assert.AreEqual("ceres", hit?.Id);
 
-            // Route dossier formats passage, burn, and 1-year launch window
-            string dossier = frame.BuildBodyAndRouteDossier(frame.FindBody("mars"), frame.Routes[0]);
-            Assert.IsTrue(dossier.Contains("STICKNEY"));
-            Assert.IsTrue(dossier.Contains("1-YEAR LAUNCH WINDOW"));
-            Assert.IsTrue(dossier.Contains("54.0 h"));
+            // The least fuel is on another day than the fastest one
+            var window = frame.FindWindowForPort("stickney");
+            Assert.IsFalse(window.IsTheSameEveryDay);
+            Assert.AreEqual((42, 48, 210), (window.Fastest.OffsetDays, window.Cheapest.OffsetDays, window.Worst.OffsetDays));
+            Assert.AreEqual(17.0, frame.Routes[0].Direct.BurnTonnes);
 
             // HUD SolarMap modal integration + Bridge 3D Holo-Tank solar system projection
             var rootGo = new UnityEngine.GameObject("SolarOrreryHudTest");
@@ -5050,7 +5050,7 @@ namespace TacSim.Tests
             {
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
-                Assert.IsNotNull(hud.SolarMap);
+                Assert.IsNotNull(hud.SolarMap); ChartRig.AtCeres(hud);
 
                 var cmds = new List<string>();
                 hud.SolarMap.OnCommandRequested += cmds.Add;
@@ -5059,11 +5059,9 @@ namespace TacSim.Tests
 
                 hud.SolarMap.SetOpen(true);
                 Assert.IsTrue(hud.SolarMap.IsOpen);
-                hud.SolarMap.DispatchPlotCourse();
                 hud.SolarMap.SelectBody(hud.SolarMap.SelectedBodyId);
-                hud.SolarMap.DispatchQueueDepart();
-                Assert.Contains("+ship/plan stickney", cmds);
-                Assert.Contains("+ship/order depart stickney", cmds);
+                ChartRig.Depart(hud.SolarMap);
+                CollectionAssert.AreEqual(new[] { "+ship/order depart stickney" }, cmds);
 
                 Assert.IsTrue(hud.TryCloseTopmostModal(), "ESC must close Solar System Orrery");
                 Assert.IsFalse(hud.SolarMap.IsOpen);
@@ -10992,12 +10990,9 @@ namespace TacSim.Tests
                 // 2. Solar System Orrery highlights Mars/Stickney with golden objective ring & 1-click focus
                 Assert.AreEqual("stickney", hud.SolarMap.QuestDestinationPortId);
                 Assert.IsTrue(hud.SolarMap.LastOrreryHasQuestDestinationRing, "Solar Orrery must draw golden quest objective ring around destination body");
-                string solarCmd = null;
-                hud.SolarMap.OnCommandRequested += c => solarCmd = c;
                 Assert.IsTrue(hud.SolarMap.FocusQuestDestinationPort());
                 Assert.AreEqual("stickney", hud.SolarMap.SelectedPortId);
-                hud.SolarMap.DispatchPlotCourse();
-                Assert.AreEqual("+ship/plan stickney", solarCmd);
+                StringAssert.Contains("the quest's place", hud.SolarMap.DossierSnapshot);
 
                 // 3. Sailing Plan tab shows golden destination banner, highlights Stickney button, and 1-click selects port
                 tradeState.SelectedDestinationPort = "ceres";
@@ -12854,7 +12849,6 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
                 Assert.IsTrue(hud.SolarMap.GroundChartQuestHighlighted);
-                Assert.AreEqual("GROUND [G]: CARBON", hud.SolarMap.GroundChartButtonLabel);
             }
             finally
             {
@@ -15280,11 +15274,11 @@ namespace TacSim.Tests
                     }
                 }");
 
-                // 1. Without active destination quest -> raw route order preserved (Aitken Highport first)
+                // 1. Without a quest the ports stand by their flight time
                 hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(chartJson));
-                StringAssert.StartsWith("ROUTE: AITKEN HIGHPORT", hud.SolarMap.FirstSidebarRouteLabelSnapshot);
+                string order = string.Join(",", hud.SolarMap.Places.List.Table.Standing.Select(row => row.Key)); StringAssert.StartsWith("luna,stickney,", order);
 
-                // 2. Activate Step 6 heading to Stickney -> Stickney Yards (matched via venue slug) sorts first with [QUEST]
+                // 2. The quest marks its port and moves no row: the head of the column names the order
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -15300,7 +15294,7 @@ namespace TacSim.Tests
                     ""available"": [],
                     ""completed"": []
                 }")));
-                StringAssert.StartsWith("[QUEST] ROUTE: STICKNEY YARDS", hud.SolarMap.FirstSidebarRouteLabelSnapshot);
+                Assert.AreEqual((order, "stickney"), (string.Join(",", hud.SolarMap.Places.List.Table.Standing.Select(row => row.Key)), hud.SolarMap.QuestDestinationPortId));
             }
             finally
             {
@@ -16080,7 +16074,6 @@ namespace TacSim.Tests
                 }")));
                 Assert.AreEqual("ceres", hud.SolarMap.QuestDestinationPortId);
                 Assert.AreEqual("Ceres Freeport", hud.SolarMap.QuestDestinationPortLabel);
-                Assert.AreEqual("QUEST [4/8]: CERES", hud.SolarMap.QuestFocusButtonLabelSnapshot);
                 Assert.IsTrue(hud.SolarMap.FocusQuestDestinationPort());
                 Assert.AreEqual("ceres", hud.SolarMap.SelectedPortId);
             }
@@ -17883,7 +17876,7 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
 
-                // 1. At Ceres with 0 fuel/stores -> dossier shows [CARGO MISSING] and QUEST [7/8]: STICKNEY
+                // 1. At Ceres with an empty tank -> the card of the port says what the quest wants there
                 var ceresFrame = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""chart"": {
                         ""vantage"": { ""port"": ""Ceres Freeport"", ""body"": ""ceres"" },
@@ -17898,12 +17891,12 @@ namespace TacSim.Tests
                         ]
                     }
                 }"));
-                hud.SolarMap.ApplyChartFrame(ceresFrame);
+                hud.SolarMap.ApplyChartFrame(ceresFrame); hud.SolarMap.SelectBody("mars");
                 Assert.IsFalse(hud.SolarMap.IsArrivedAtQuestDestination);
-                Assert.AreEqual("QUEST [7/8]: STICKNEY", hud.SolarMap.QuestFocusButtonLabelSnapshot);
-                StringAssert.Contains("[CARGO MISSING]", hud.SolarMap.DossierSnapshot);
+                Assert.AreEqual("stickney", hud.SolarMap.QuestDestinationPortId);
+                StringAssert.Contains("◆ Metals Down the Corridor · ", hud.SolarMap.DossierSnapshot);
 
-                // 2. Arrived at Stickney Yards -> IsArrivedAtQuestDestination = true, ARRIVED [7/8]: STICKNEY, [QUEST ARRIVED]
+                // 2. Arrived at Stickney Yards -> IsArrivedAtQuestDestination = true, and the card of "here" is that of the quest
                 var stickneyFrame = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""chart"": {
                         ""vantage"": { ""port"": ""Stickney Yards"", ""body"": ""mars"" },
@@ -17920,9 +17913,8 @@ namespace TacSim.Tests
                 }"));
                 hud.SolarMap.ApplyChartFrame(stickneyFrame);
                 Assert.IsTrue(hud.SolarMap.IsArrivedAtQuestDestination);
-                Assert.AreEqual("ARRIVED [7/8]: STICKNEY", hud.SolarMap.QuestFocusButtonLabelSnapshot);
-                StringAssert.Contains("[QUEST ARRIVED] At Stickney Yards", hud.SolarMap.DossierSnapshot);
-                StringAssert.DoesNotContain("SHORT]", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("the quest's place\n◆ Stickney Yards", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("short", hud.SolarMap.DossierSnapshot);
             }
             finally
             {
@@ -18844,9 +18836,9 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.SolarMap.SetOpen(true);
-                hud.SolarMap.ApplyChartFrame(ceresFrame);
+                hud.SolarMap.ApplyChartFrame(ceresFrame); hud.SolarMap.SelectBody("mars");
 
-                // 1. Step 6 with fuel & stores OK but 0/5 metals -> [CARGO MISSING] | metals 0/5!; 5t metals -> [READY TO LEAVE]
+                // 1. The card of the quest's port says what is missing of its load, and then that it is aboard
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
                     ""ship"": {
@@ -18875,8 +18867,8 @@ namespace TacSim.Tests
                     }],
                     ""available"": [], ""completed"": []
                 }")));
-                StringAssert.Contains("[CARGO MISSING]", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("✗ metals 0/5", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("buy 5 t of metal concentrate", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("0 of 5 t aboard", hud.SolarMap.DossierSnapshot);
 
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
@@ -18890,9 +18882,9 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[READY TO LEAVE]", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("5 t of metal concentrate aboard for Stickney Yards", hud.SolarMap.DossierSnapshot);
 
-                // 2. Step 3 post-mine with 0t ore stowed -> [RECOVER RIG FIRST] + RECOVER RIG [4/8] -> +tv/1 recover go
+                // 2. Step 3 post-mine with 0t ore stowed -> the rig comes home first -> +tv/1 recover go
                 var commonsFrame = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""chart"": {
                         ""vantage"": { ""port"": ""Freeport Commons"", ""body"": ""ceres"" },
@@ -18905,7 +18897,7 @@ namespace TacSim.Tests
                         ]
                     }
                 }"));
-                hud.SolarMap.ApplyChartFrame(commonsFrame);
+                hud.SolarMap.ApplyChartFrame(commonsFrame); hud.SolarMap.SelectBody("ceres");
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
                     ""ship"": {
@@ -18933,15 +18925,14 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
                 Assert.IsFalse(hud.SolarMap.IsArrivedAtQuestDestination);
-                Assert.AreEqual("RECOVER RIG [4/8]", hud.SolarMap.QuestFocusButtonLabelSnapshot);
-                StringAssert.Contains("<color=#FF7766><b>[RECOVER RIG FIRST]", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("[Step 4/8]</b></color>", hud.SolarMap.DossierSnapshot);
+                Assert.AreEqual("Recover rig first", hud.SolarMap.DepartButtonLabelSnapshot);
+                StringAssert.Contains("the carbon ore is still with the rig", hud.SolarMap.DossierSnapshot);
                 Assert.IsTrue(hud.SolarMap.FocusQuestDestinationPort());
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
                 Assert.IsFalse(hud.SolarMap.IsOpen, "RECOVER RIG should close Solar Map");
 
-                // 3. Rig recovered (1t carbon_ore stowed) -> emerald [ORE HOLD READY] Return to Ceres Freeport [Step 4/8] + RETURN [4/8]: CERES
-                sentCmd = string.Empty;
+                // 3. Rig recovered (1t carbon_ore stowed) -> the ship can leave for Ceres Freeport
+                hud.QuestJournal.ObserveRigStatus(JsonNode.Parse(RigOut.ToJson().Replace("out", "bay")));
                 hud.SolarMap.SetOpen(true);
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
@@ -18955,8 +18946,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                Assert.AreEqual("RETURN [4/8]: CERES", hud.SolarMap.QuestFocusButtonLabelSnapshot);
-                StringAssert.Contains("<color=#55EE99><b>[ORE HOLD READY] Return to Ceres Freeport [Step 4/8]</b></color>", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("still with the rig", hud.SolarMap.DossierSnapshot);
                 Assert.IsTrue(hud.SolarMap.FocusQuestDestinationPort());
                 Assert.AreEqual("ceres", hud.SolarMap.SelectedPortId);
             }
@@ -20879,7 +20869,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
                 Assert.AreEqual("EXCHANGE", hud.SailingExchangeJumpLabelForTests);
                 StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.SailingQuestBannerText);
-                StringAssert.Contains("Restock provisions at <b>Co-op Chandlery</b> (<b>+market/list</b>)", hud.SolarMap.DossierSnapshot);
+                hud.SolarMap.FocusQuestDestinationPort(); StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot); hud.SolarMap.SetOpen(false);
 
                 // 2. Aboard ship docked at Ceres -> Sailing jump flips to STEP ASHORE (+ship/leave) & Solar Map names Step ashore
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -20900,7 +20890,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
                 hud.SolarMap.SetOpen(true);
-                StringAssert.Contains("Step ashore (<b>+ship/leave</b>) to restock provisions at <b>Co-op Chandlery</b>", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot);
             }
             finally
             {
@@ -21187,8 +21177,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
                 Assert.AreEqual("EXCHANGE", hud.SailingExchangeJumpLabelForTests);
                 StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.SailingQuestBannerText);
-                StringAssert.Contains("[PROVISIONS SHORT]", hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("Restock provisions at <b>Co-op Chandlery</b> (<b>+market/list</b>)", hud.SolarMap.DossierSnapshot);
+                hud.SolarMap.FocusQuestDestinationPort(); StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot); hud.SolarMap.SetOpen(false);
 
                 // 2. Aboard Dray-P docked at Ceres -> Sailing Plan flips to STEP ASHORE (+ship/leave) & Solar Map names Step ashore
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -21209,7 +21198,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
                 Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
                 hud.SolarMap.SetOpen(true);
-                StringAssert.Contains("Step ashore (<b>+ship/leave</b>) to restock provisions at <b>Co-op Chandlery</b>", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("provisions", hud.SolarMap.DossierSnapshot);
 
                 // 3. Provisions stocked -> [READY TO LEAVE] & hides restock jump button
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -21228,7 +21217,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
                 StringAssert.Contains("[READY TO LEAVE]", hud.SailingQuestBannerText);
                 hud.SolarMap.SetOpen(true);
-                StringAssert.Contains("[READY TO LEAVE]", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("provisions", hud.SolarMap.DossierSnapshot);
             }
             finally
             {
@@ -21727,8 +21716,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
                 Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
 
-                StringAssert.Contains("Stow or mine <b>carbon ore</b> (<b>+tv/1 recover go</b> or <b>+chart/ground</b>) before undocking.", hud.SolarMap.DossierSnapshot);
-                StringAssert.DoesNotContain("Buy required quest cargo", hud.SolarMap.DossierSnapshot);
+                hud.SolarMap.FocusPort("stickney"); StringAssert.Contains("carbon ore", hud.SolarMap.DossierSnapshot); hud.SolarMap.SetOpen(false);
+                StringAssert.DoesNotContain("buy ", hud.SolarMap.DossierSnapshot);
 
                 // 2. Once 1t carbon_ore is stowed -> pre-flight OK and suggested command flips to +ship/plan stickney
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -21752,7 +21741,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
                 StringAssert.Contains("[READY TO LEAVE]", hud.SailingQuestBannerText);
                 hud.SolarMap.SetOpen(true);
-                StringAssert.Contains("[READY TO LEAVE]", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("provisions", hud.SolarMap.DossierSnapshot);
             }
             finally
             {
@@ -21825,9 +21814,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("[PROVISIONS SHORT]", hud.SailingQuestBannerText);
                 StringAssert.Contains("Surface pad (no market) — return to Ceres Freeport to restock", hud.SailingQuestBannerText);
 
-                // 3. Solar Sky Chart shows surface pad no-market note instead of Buy required quest cargo
-                StringAssert.Contains("Surface pad has no market — return to <b>Ceres Freeport</b> to restock.", hud.SolarMap.DossierSnapshot);
-                StringAssert.DoesNotContain("Buy required quest cargo", hud.SolarMap.DossierSnapshot);
+                // 3. The solar chart sends nobody to a market from a pad
+                StringAssert.DoesNotContain("buy ", hud.SolarMap.DossierSnapshot);
+                Assert.IsNull(ChartRig.Acts(hud.SolarMap).Supplies);
                 StringAssert.DoesNotContain("Co-op Chandlery", hud.SolarMap.DossierSnapshot);
             }
             finally
@@ -22561,18 +22550,16 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.IsModalOpen, "IsModalOpen must include SolarMap");
                 StringAssert.Contains("Not connected", coord.Hud.SolarMap.DossierSnapshot);
 
-                // 2. The controls of the picture stand over it (`ChartSky_...`), and those of the quest over the ports (`OrreryQuickBar`), so `GROUND [G]:` and `QUEST [7/8]:` never clip.
+                // 2. The controls of the picture stand over it (`ChartSky_...`), and the ports beside it.
                 var overlayField = typeof(TacSim.UI.TacSimSolarSystemMap).GetField("_overlay", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 var overlayGo = overlayField?.GetValue(coord.Hud.SolarMap) as UnityEngine.GameObject;
                 Assert.IsNotNull(overlayGo);
                 var cardTr = overlayGo.transform.Find("SolarSystemMapCard");
                 var skyTr = cardTr?.Find("ChartSky");
                 Assert.IsNotNull(skyTr?.Find("SkyPicture"), "the picture must exist");
-                var quickBarTr = cardTr?.Find("ChartRight")?.Find("AstrogationSidebar")?.Find("OrreryQuickBar");
                 Assert.IsNotNull(skyTr.Find("ChartSky_refresh"), "the refresh stands with the controls of the picture");
-                Assert.IsNotNull(quickBarTr, "Dedicated OrreryQuickBar row must exist for GROUND [G] and QUEST buttons");
                 Assert.AreEqual(7, skyTr.Cast<UnityEngine.Transform>().Count(part => part.name.StartsWith("ChartSky_")), "Over the picture stand only the 6 view controls and the refresh");
-                Assert.AreEqual(2, quickBarTr.childCount, "Quick bar gives full half-pane width to GROUND [G] and QUEST buttons");
+                Assert.IsNotNull(cardTr.Find("ChartRight")?.Find("ChartPlaces")?.Find("PlaceTable"), "The table of the ports must exist");
 
                 // 3. Inject canonical `hello` via ws and verify `sky.chart` is subscribed ONCE (no duplicate burst).
                 var wsField = typeof(TacSimGameCoordinator).GetField("_ws", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
@@ -22612,7 +22599,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(coord.Hud.SolarMap.CurrentFrame, "SolarMap must decode and apply the real blessed sky_chart.json fixture");
                 Assert.GreaterOrEqual(coord.Hud.SolarMap.CurrentFrame.Bodies.Count, 10, "Blessed sky_chart.json contains full solar system bodies");
                 Assert.GreaterOrEqual(coord.Hud.SolarMap.CurrentFrame.Routes.Count, 1, "Blessed sky_chart.json contains corridor routes");
-                Assert.IsFalse(string.IsNullOrEmpty(coord.Hud.SolarMap.FirstSidebarRouteLabelSnapshot), "Sidebar route list must populate");
+                StringAssert.StartsWith("Aitken Highport", coord.Hud.SolarMap.FirstSidebarRouteLabelSnapshot);
                 StringAssert.DoesNotContain("No live", coord.Hud.SolarMap.DossierSnapshot);
             }
             finally
@@ -24313,7 +24300,7 @@ namespace TacSim.Tests
                 }")));
 
                 // 1. Low fuel (20/50t) & low stores (2/5d) carrying 30t Metals + 10t Water Ice ->
-                //    sidebar includes ~4h 08m real, dossier reports [LOW SUPPLIES] AND Cargo payout ~10400cr!
+                //    the row and the card have the flight at the load now, and the card what lacks. Without a bulletin there is no price.
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -24331,17 +24318,11 @@ namespace TacSim.Tests
                 }"));
                 coord.Hud.SolarMap.FocusPort("stickney");
 
-                StringAssert.Contains("~4h 08m real", coord.Hud.SolarMap.FirstSidebarRouteLabelSnapshot);
-                StringAssert.Contains("Real transit:", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("at her load now ~4h 08m real, 50t fuel and 5d stores; with a full hold ~4h 08m real, 45t fuel and 5d stores (1 leg)", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("50t at her load now", coord.Hud.SolarMap.FirstSidebarRouteLabelSnapshot);
-                StringAssert.Contains("[FUEL AND PROVISIONS SHORT]", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("Fuel 20/50 t (30 t short)", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("Provisions 2/5 d (3 d short)", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("Cargo payout:", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~10400cr <color=#CCCCCC>(cost unknown, before fuel)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                Assert.AreEqual("Stickney Yards | 4 h 08 min | 50 t | 4 h 08 min | 45 t | no prices yet", coord.Hud.SolarMap.FirstSidebarRouteLabelSnapshot);
+                StringAssert.Contains("Fuel 20 of 50 t · 30 t short", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("Provisions 2 of 5 crew-days · 3 short", coord.Hud.SolarMap.DossierSnapshot);
 
-                // 2. Top up fuel (55/50t) & stores (10/5d) -> dossier points at +ship/plan
+                // 2. Top up fuel (55/50t) & stores (10/5d) -> nothing lacks
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -24357,10 +24338,8 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[READY TO LEAVE] Fuel 55/50 t · Provisions 10/5 d", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.DoesNotContain("SHIP READY", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.DoesNotContain("✓", coord.Hud.SolarMap.PreflightDrawerSnapshot);
-                StringAssert.Contains("~10400cr <color=#CCCCCC>(cost unknown, before fuel)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                Assert.AreEqual("Fuel 55 of 50 t | Provisions 10 of 5 crew-days", coord.Hud.SolarMap.PreflightDrawerSnapshot);
+                StringAssert.DoesNotContain("short", coord.Hud.SolarMap.DossierSnapshot);
             }
             finally
             {
@@ -27102,16 +27081,8 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Wave215_SolarMapSignalDelayRttCommsClassAndLaunchWindowSavings()
+        public void TheSolarChart_ReadsTheWindowOfAFullHold()
         {
-            Assert.AreEqual("Real-Time Voice", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(0.4));
-            Assert.AreEqual("Delayed Voice", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(24.0));
-            Assert.AreEqual("Async Relay", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(222.0));
-            Assert.AreEqual("Deep-Space Packet", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(1602.0));
-            Assert.AreEqual(
-                "3m 42s one-way · 7m 24s RTT [Async Relay]",
-                TacSim.Space.TacSimSolarChartFrame.FormatSignalDelaySummary(222.0));
-
             var frame = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                 ""chart"": {
                     ""date"": ""2351-05-13"",
@@ -27141,20 +27112,10 @@ namespace TacSim.Tests
                 }
             }"));
             Assert.IsNotNull(frame);
-            string dossier = frame.BuildBodyAndRouteDossier(frame.FindBody("phobos"), frame.Routes[0]);
-            StringAssert.Contains("7m 24s RTT", dossier);
-            StringAssert.Contains("Async Relay", dossier);
-            StringAssert.Contains("At her load now (60 t on Dray): <b>70.0 h</b> | Burn <b>54.0 t</b>", dossier);
-            StringAssert.Contains("With a full hold: <b>80.0 h</b> | Burn <b>61.0 t</b>", dossier);
-            StringAssert.DoesNotContain("mpty", dossier);
-            StringAssert.Contains("LAUNCH WINDOW, WITH A FULL HOLD", dossier);
-            // Without a ship here it is all for a full hold.
-            frame.Vantage.IsAboard = false;
-            dossier = frame.BuildBodyAndRouteDossier(frame.FindBody("phobos"), frame.Routes[0]);
-            StringAssert.Contains("Dray with a full hold: <b>80.0 h</b>", dossier);
-            StringAssert.DoesNotContain("her load", dossier);
-            StringAssert.Contains("Save 11.5t fuel in +42d", dossier);
-            StringAssert.Contains("Save 7.0h transit in +18d", dossier);
+            var window = frame.FindWindowForPort("Stickney Yards");
+            Assert.AreEqual((18, 42), (window.Fastest.OffsetDays, window.Cheapest.OffsetDays));
+            Assert.IsNull(window.Worst);
+            Assert.AreEqual((54.0, 61.0), (frame.Routes[0].Loaded.BurnTonnes, frame.Routes[0].Full.BurnTonnes));
         }
 
         [Test]
@@ -40105,7 +40066,7 @@ namespace TacSim.Tests
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 0 }"));
                 hud.SolarMap.RefreshQuestGuidance();
                 Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
-                Assert.AreEqual("HULL WRECKED", hud.SolarMap.DepartButtonLabelSnapshot);
+                Assert.AreEqual("Hull wrecked", hud.SolarMap.DepartButtonLabelSnapshot);
                 hud.SolarMap.DispatchQueueDepart();
                 Assert.AreEqual(0, solarCmds.Count, "Wrecked hull must block SolarMap DispatchQueueDepart");
 
@@ -40128,7 +40089,7 @@ namespace TacSim.Tests
                 }"));
                 hud.SolarMap.RefreshQuestGuidance();
                 Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
-                Assert.AreEqual("DOCKING ACTIVE", hud.SolarMap.DepartButtonLabelSnapshot);
+                Assert.AreEqual("Docking", hud.SolarMap.DepartButtonLabelSnapshot);
                 hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 6f, space: space);
                 Assert.IsFalse(hud.IsHelmDepartPrimaryInteractable);
                 Assert.AreEqual("DOCKING ACTIVE", hud.HelmDepartPrimaryLabelSnapshot);
@@ -40142,7 +40103,7 @@ namespace TacSim.Tests
                     ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""11.4"" } } }"));
                 hud.SolarMap.RefreshQuestGuidance();
                 Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
-                Assert.AreEqual("UNDER WAY", hud.SolarMap.DepartButtonLabelSnapshot);
+                Assert.AreEqual("Under way", hud.SolarMap.DepartButtonLabelSnapshot);
                 hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
                 Assert.IsFalse(hud.IsSailingUndockInteractable);
                 Assert.AreEqual("Under Way", hud.SailingUndockLabelSnapshot);
@@ -42571,35 +42532,32 @@ namespace TacSim.Tests
                     }
                 }"));
 
-                // 1. Healthy docked at Ceres: Plot Course enabled, dossier advises Step ashore (+ship/leave) to restock
+                // 1. Healthy docked at Ceres: a departure can be filed, and the way to the provisions leads ashore
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
-                solar.ApplyChartFrame(chartCeres);
-                Assert.IsTrue(solar.IsPlotCourseInteractable);
-                StringAssert.Contains("+ship/leave", solar.DossierSnapshot);
+                solar.ApplyChartFrame(chartCeres); solar.SelectBody("phobos");
+                Assert.IsTrue(solar.IsDepartButtonInteractable);
+                Assert.AreEqual("Step ashore to restock", solar.InlineFixButtonLabelSnapshot);
 
-                // 2. Wrecked hull disables Plot Course, blocks DispatchPlotCourse, suppresses +ship/leave & +market/list restock hints, and suppresses [QUEST ARRIVED]
+                // 2. A wrecked hull files nothing and offers no way to restock, and nothing says that the quest has arrived
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 solar.RefreshQuestGuidance();
-                Assert.IsFalse(solar.IsPlotCourseInteractable, "Wrecked hull must disable Plot Course");
-                sent.Clear();
-                solar.DispatchPlotCourse();
-                Assert.AreEqual(0, sent.Count, "DispatchPlotCourse must not emit +ship/plan when hull is wrecked");
-                StringAssert.DoesNotContain("+ship/leave", solar.DossierSnapshot);
-                StringAssert.DoesNotContain("+market/list", solar.DossierSnapshot);
+                Assert.IsFalse(solar.IsDepartButtonInteractable, "Wrecked hull must disable Queue depart");
+                ChartRig.Depart(solar);
+                Assert.AreEqual(0, sent.Count, "Queue depart must send nothing when hull is wrecked");
+                Assert.IsFalse(solar.HasInlineTurnaroundFix);
                 StringAssert.Contains("Hull wrecked", solar.DossierSnapshot);
 
                 solar.ApplyChartFrame(chartStickney);
                 Assert.IsFalse(solar.IsArrivedAtQuestDestination, "Wrecked hull must not report arrived at quest destination");
-                StringAssert.DoesNotContain("[QUEST ARRIVED]", solar.DossierSnapshot);
 
-                // 3. Active 6-DOF docking also disables Plot Course and suppresses [QUEST ARRIVED]
+                // 3. The same while the ship docks
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90 }"));
                 space.StartDockingWithOrders(JsonNode.Parse(@"{
                     ""active"": true, ""session_id"": ""dock.kx.1"", ""target_label"": ""Stickney Cradle"",
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
                 solar.RefreshQuestGuidance();
-                Assert.IsFalse(solar.IsPlotCourseInteractable, "Active docking must disable Plot Course");
+                Assert.AreEqual("Docking", solar.DepartButtonLabelSnapshot);
                 Assert.IsFalse(solar.IsArrivedAtQuestDestination, "Active docking must not report arrived at quest destination");
 
                 // 4. Departing voyage (status='departing') blocks departure, inline turnaround, and [QUEST ARRIVED]
@@ -42614,7 +42572,7 @@ namespace TacSim.Tests
                 }"));
                 solar.ApplyChartFrame(chartStickney);
                 Assert.IsFalse(solar.IsDepartButtonInteractable, "Departing voyage must disable Queue Depart");
-                Assert.AreEqual("UNDER WAY", solar.DepartButtonLabelSnapshot);
+                Assert.AreEqual("Cleared to leave", solar.DepartButtonLabelSnapshot);
                 Assert.IsFalse(solar.IsArrivedAtQuestDestination, "Departing voyage must suppress arrived banner");
                 Assert.IsFalse(solar.HasInlineTurnaroundFix, "Departing voyage must hide inline turnaround fix");
             }
