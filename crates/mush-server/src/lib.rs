@@ -1252,6 +1252,12 @@ fn build_world_metrics_snapshot(metrics: &Metrics) -> mush_ipc::WorldMetricsSnap
     }
 }
 
+/// Maximum already-queued `ToGateway` frames coalesced into one IPC socket
+/// `write_all` + `flush` batch (cuts room/channel broadcast syscalls & flushes).
+const IPC_TO_GW_BATCH_MAX_FRAMES: usize = 64;
+/// Soft byte budget per coalesced `ToGateway` write batch before flushing.
+const IPC_TO_GW_BATCH_MAX_BYTES: usize = 256 * 1024;
+
 async fn writer_loop_after_hello(
     mut w: BoxWrite,
     mut rx: mpsc::Receiver<ToGateway>,
@@ -1264,6 +1270,7 @@ async fn writer_loop_after_hello(
     health_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut metrics_tick = tokio::time::interval(Duration::from_secs(5));
     metrics_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut scratch = Vec::with_capacity(8192);
     loop {
         tokio::select! {
             _ = health_tick.tick() => {
@@ -1292,19 +1299,41 @@ async fn writer_loop_after_hello(
             }
             msg = rx.recv() => match msg {
                 Some(msg) => {
-                    let introduced_at = msg.introduced_at();
-                    let Some(msg) = gate.admit(msg) else {
-                        tracing::debug!(
-                            introduced_at,
-                            link_version = gate.link().effective(),
-                            "frame withheld by the emission gate: the gateway on this link \
-                             predates it"
-                        );
+                    scratch.clear();
+                    let mut encoded_frames = 0_usize;
+                    let mut first = Some(msg);
+                    while encoded_frames < IPC_TO_GW_BATCH_MAX_FRAMES
+                        && scratch.len() < IPC_TO_GW_BATCH_MAX_BYTES
+                    {
+                        let next_msg = match first.take() {
+                            Some(m) => m,
+                            None => match rx.try_recv() {
+                                Ok(m) => m,
+                                Err(_) => break,
+                            },
+                        };
+                        let introduced_at = next_msg.introduced_at();
+                        let Some(admitted) = gate.admit(next_msg) else {
+                            tracing::debug!(
+                                introduced_at,
+                                link_version = gate.link().effective(),
+                                "frame withheld by the emission gate: the gateway on this link \
+                                 predates it"
+                            );
+                            continue;
+                        };
+                        if let Err(e) = mush_ipc::encode_frame_into(&admitted, &mut scratch) {
+                            tracing::warn!(error = %e, "ipc encode failed; boundary down");
+                            return;
+                        }
+                        encoded_frames += 1;
+                    }
+                    if encoded_frames == 0 {
                         continue;
-                    };
-                    if !write_or_teardown(
+                    }
+                    if !write_bytes_or_teardown(
                         &mut w,
-                        &msg,
+                        &scratch,
                         &metrics,
                         write_timeout,
                         "ipc write failed; boundary down",
@@ -1312,6 +1341,9 @@ async fn writer_loop_after_hello(
                     .await
                     {
                         return;
+                    }
+                    if scratch.capacity() > IPC_TO_GW_BATCH_MAX_BYTES * 2 {
+                        scratch = Vec::with_capacity(8192);
                     }
                 }
                 // Every `to_gw_tx` dropped (world gone): clean shutdown.
@@ -1332,6 +1364,34 @@ async fn writer_loop_after_hello(
         mush_ipc::write_frame(&mut w, &ToGateway::Bye),
     )
     .await;
+}
+
+/// Write pre-encoded frame bytes under `write_timeout`. Returns `true` on
+/// success; on a write error or an elapsed timeout it logs a warn (counting
+/// the timeout as an `ipc_write_timeouts_total`) and returns `false` so the
+/// caller tears the boundary down by returning (dropping the socket).
+async fn write_bytes_or_teardown(
+    w: &mut BoxWrite,
+    bytes: &[u8],
+    metrics: &Metrics,
+    write_timeout: Duration,
+    err_context: &str,
+) -> bool {
+    match tokio::time::timeout(write_timeout, mush_ipc::write_bytes(w, bytes)).await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "{err_context}");
+            false
+        }
+        Err(_) => {
+            metrics.ipc_write_timeout();
+            tracing::warn!(
+                timeout_ms = write_timeout.as_millis() as u64,
+                "ipc write timed out; peer wedged, tearing down boundary"
+            );
+            false
+        }
+    }
 }
 
 /// Write one frame under `write_timeout`. Returns `true` on success; on a write

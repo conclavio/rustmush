@@ -129,6 +129,11 @@ pub struct IntelRecord {
 impl IntelRecord {
     /// Validate all text fields and the complete encoded record.
     pub fn validate(&self) -> Result<(), IntelValidationError> {
+        let _ = self.validate_and_measure()?;
+        Ok(())
+    }
+
+    fn validate_and_measure(&self) -> Result<usize, IntelValidationError> {
         if self.subject_name.len() > MAX_INTEL_SUBJECT_NAME_BYTES {
             return Err(IntelValidationError::SubjectNameTooLarge);
         }
@@ -141,10 +146,11 @@ impl IntelRecord {
         if self.provenance.len() > MAX_INTEL_PROVENANCE_BYTES {
             return Err(IntelValidationError::ProvenanceTooLarge);
         }
-        if encoded_record_bytes(self)? > MAX_INTEL_RECORD_BYTES {
+        let bytes = encoded_record_bytes(self)?;
+        if bytes > MAX_INTEL_RECORD_BYTES {
             return Err(IntelValidationError::RecordTooLarge);
         }
-        Ok(())
+        Ok(bytes)
     }
 }
 
@@ -176,13 +182,70 @@ pub fn parse_intel_key_id(id: &str) -> Option<Principal> {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+struct IntelBucket {
+    records: Vec<IntelRecord>,
+    record_bytes: Vec<usize>,
+    total_bytes: usize,
+}
+
+impl IntelBucket {
+    /// Exact compact JSON byte length of `serde_json::to_vec(&self.records)`:
+    /// `[]` (2 bytes) when empty, else `[` + sum(record_bytes) + (n - 1) commas + `]`.
+    fn encoded_doc_bytes(&self) -> usize {
+        if self.records.is_empty() {
+            2
+        } else {
+            2 + self.total_bytes + self.records.len().saturating_sub(1)
+        }
+    }
+
+    fn push_and_bound(&mut self, rec: IntelRecord, bytes: usize) {
+        self.records.push(rec);
+        self.record_bytes.push(bytes);
+        self.total_bytes = self.total_bytes.saturating_add(bytes);
+        self.bound();
+    }
+
+    fn bound(&mut self) {
+        let mut drop_count = self.records.len().saturating_sub(INTEL_CAP);
+        let mut remaining_len = self.records.len().saturating_sub(drop_count);
+        let mut dropped_bytes = 0_usize;
+        for &b in self.record_bytes.iter().take(drop_count) {
+            dropped_bytes = dropped_bytes.saturating_add(b);
+        }
+        let mut remaining_total = self.total_bytes.saturating_sub(dropped_bytes);
+        while remaining_len > 0 {
+            let doc_bytes = 2 + remaining_total + remaining_len.saturating_sub(1);
+            if doc_bytes <= MAX_INTEL_DOCUMENT_BYTES {
+                break;
+            }
+            if let Some(&b) = self.record_bytes.get(drop_count) {
+                remaining_total = remaining_total.saturating_sub(b);
+            }
+            drop_count += 1;
+            remaining_len -= 1;
+        }
+        if drop_count > 0 {
+            self.records.drain(..drop_count);
+            self.record_bytes.drain(..drop_count);
+            self.total_bytes = remaining_total;
+        }
+        debug_assert_eq!(
+            self.encoded_doc_bytes(),
+            serde_json::to_vec(&self.records).map_or(0, |v| v.len()),
+            "incremental intel bucket byte count must match exact compact JSON length"
+        );
+    }
+}
+
 /// The in-RAM intel log for one server: records grouped by principal, bounded
 /// to [`INTEL_CAP`] per principal (oldest dropped). Held in
 /// [`NpcHostState`](crate::runtime::NpcHostState) and mirrored by the persisted
 /// `intel:*` documents; rebuilt from boot data on load.
 #[derive(Clone, Debug, Default)]
 pub struct IntelStore {
-    by_principal: HashMap<Principal, Vec<IntelRecord>>,
+    by_principal: HashMap<Principal, IntelBucket>,
 }
 
 impl IntelStore {
@@ -190,12 +253,11 @@ impl IntelStore {
     /// (oldest dropped). Returns a snapshot of the principal's bounded vec so
     /// the caller can persist the whole doc.
     pub fn file(&mut self, rec: IntelRecord) -> Result<Vec<IntelRecord>, IntelValidationError> {
-        rec.validate()?;
+        let bytes = rec.validate_and_measure()?;
         let principal = rec.principal;
         let bucket = self.by_principal.entry(principal).or_default();
-        bucket.push(rec);
-        bound_bucket(bucket);
-        Ok(bucket.clone())
+        bucket.push_and_bound(rec, bytes);
+        Ok(bucket.records.clone())
     }
 
     /// Load a principal's records from boot data (replacing any present).
@@ -211,12 +273,21 @@ impl IntelStore {
         if records.len() > INTEL_CAP {
             records = records.split_off(records.len() - INTEL_CAP);
         }
+        let mut record_bytes = Vec::with_capacity(records.len());
+        let mut total_bytes = 0_usize;
         for record in &records {
-            record.validate()?;
+            let bytes = record.validate_and_measure()?;
+            record_bytes.push(bytes);
+            total_bytes = total_bytes.saturating_add(bytes);
         }
-        bound_bucket(&mut records);
-        let dropped = original.saturating_sub(records.len());
-        self.by_principal.insert(principal, records);
+        let mut bucket = IntelBucket {
+            records,
+            record_bytes,
+            total_bytes,
+        };
+        bucket.bound();
+        let dropped = original.saturating_sub(bucket.records.len());
+        self.by_principal.insert(principal, bucket);
         Ok(dropped)
     }
 
@@ -224,7 +295,9 @@ impl IntelStore {
     /// newest-first reverse this.
     #[must_use]
     pub fn for_principal(&self, principal: Principal) -> &[IntelRecord] {
-        self.by_principal.get(&principal).map_or(&[], Vec::as_slice)
+        self.by_principal
+            .get(&principal)
+            .map_or(&[], |b| b.records.as_slice())
     }
 
     /// A principal's records about one subject, oldest-first.
@@ -242,14 +315,16 @@ impl IntelStore {
     pub fn filed_by(&self, informant: ObjId) -> usize {
         self.by_principal
             .values()
-            .flat_map(|v| v.iter())
+            .flat_map(|b| b.records.iter())
             .filter(|r| r.informant == informant)
             .count()
     }
 
     /// Clear a principal's records, returning how many were dropped.
     pub fn clear_for(&mut self, principal: Principal) -> usize {
-        self.by_principal.remove(&principal).map_or(0, |v| v.len())
+        self.by_principal
+            .remove(&principal)
+            .map_or(0, |b| b.records.len())
     }
 }
 
@@ -264,19 +339,6 @@ fn encoded_record_bytes(record: &IntelRecord) -> Result<usize, IntelValidationEr
     serde_json::to_vec(record)
         .map(|encoded| encoded.len())
         .map_err(|_| IntelValidationError::RecordTooLarge)
-}
-
-fn bound_bucket(records: &mut Vec<IntelRecord>) {
-    if records.len() > INTEL_CAP {
-        let overflow = records.len() - INTEL_CAP;
-        records.drain(..overflow);
-    }
-    while !records.is_empty()
-        && serde_json::to_vec(records)
-            .map_or(true, |encoded| encoded.len() > MAX_INTEL_DOCUMENT_BYTES)
-    {
-        records.remove(0);
-    }
 }
 
 /// Admit one owned record into a count-bounded newest-record projection.

@@ -3886,6 +3886,29 @@ impl ObjectStore for RedisStore {
         })
     }
 
+    fn tokens_present_batch<'a>(
+        &'a self,
+        hashes: &'a [String],
+    ) -> BoxFuture<'a, Result<Vec<bool>, StoreError>> {
+        Box::pin(async move {
+            if hashes.is_empty() {
+                return Ok(Vec::new());
+            }
+            for hash in hashes {
+                validate_token_hash(hash)?;
+            }
+            let keys: Vec<String> = hashes.iter().map(|h| token_key(h)).collect();
+            let mut present = Vec::with_capacity(keys.len());
+            for chunk in keys.chunks(MGET_PAGE) {
+                let docs: Vec<Option<String>> = self.client.mget(chunk.to_vec()).await?;
+                for doc in docs {
+                    present.push(doc.is_some());
+                }
+            }
+            Ok(present)
+        })
+    }
+
     fn token_touch<'a>(
         &'a self,
         hash: &'a str,

@@ -143,13 +143,20 @@ impl OrgState {
     pub fn scopes_in(&self, org: OrgId) -> impl Iterator<Item = &OrgScope> {
         self.scopes.values().filter(move |s| s.org == org)
     }
-    /// Every membership in an org.
+    /// Every membership in an org (`O(log N + M_org)` via `(OrgId, ObjId)` key range).
     pub fn members_in(&self, org: OrgId) -> impl Iterator<Item = &OrgMembership> {
-        self.memberships.values().filter(move |m| m.org == org)
+        self.memberships
+            .range((org, ObjId(0))..=(org, ObjId(u32::MAX)))
+            .map(|(_, m)| m)
     }
-    /// Every role template in an org.
+    /// Every role template in an org (`O(log N + R_org)` via `roles_by_org`).
     pub fn roles_in(&self, org: OrgId) -> impl Iterator<Item = &OrgRole> {
-        self.roles.values().filter(move |r| r.org == org)
+        self.roles_by_org
+            .get(&org)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.roles.get(id))
+            .filter(move |r| r.org == org)
     }
     /// Every direct grant in an org.
     pub fn grants_in(&self, org: OrgId) -> impl Iterator<Item = &CapabilityGrant> {
@@ -159,9 +166,9 @@ impl OrgState {
     pub fn delegations_in(&self, org: OrgId) -> impl Iterator<Item = &Delegation> {
         self.delegations.values().filter(move |d| d.org == org)
     }
-    /// Every access policy in an org.
+    /// Every access policy in an org (`O(log N + P_org)` via `policies_by_org`).
     pub fn policies_in(&self, org: OrgId) -> impl Iterator<Item = &AccessPolicy> {
-        self.policies.values().filter(move |p| p.org == org)
+        self.policies_of(org)
     }
 
     pub(crate) fn grants_to(&self, grantee: ObjId) -> impl Iterator<Item = &CapabilityGrant> {

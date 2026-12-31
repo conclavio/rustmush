@@ -83,6 +83,14 @@ pub struct ConnDownPost {
 pub fn transmit_and_police(
     sessions: &Arc<SessionManager>,
     sends: Vec<(SendTarget, Arc<OutputEvent>)>,
+    spawn_reaper: impl FnMut(Duration),
+) -> Vec<ConnDownPost> {
+    transmit_and_police_iter(sessions, sends, spawn_reaper)
+}
+
+pub(crate) fn transmit_and_police_iter(
+    sessions: &Arc<SessionManager>,
+    sends: impl IntoIterator<Item = (SendTarget, Arc<OutputEvent>)>,
     mut spawn_reaper: impl FnMut(Duration),
 ) -> Vec<ConnDownPost> {
     let mut slow = Vec::new();
@@ -264,9 +272,30 @@ impl SessionDelivery {
                 None => tracing::debug!(%channel, "relay line with no registry; dropped"),
             }
         }
+        self.transmit_session_sends(sends);
+    }
+
+    /// Fast path for a single `ToGateway::Deliver` frame from the IPC reader,
+    /// avoiding a 1-element `Vec` allocation on relay targets and preserving
+    /// identical slow-client policing.
+    pub fn transmit_one(&self, target: SendTarget, ev: Arc<OutputEvent>) {
+        if let SendTarget::Relay(channel) = target {
+            match &self.controls {
+                Some(c) => c.relay(&channel, ev),
+                None => tracing::debug!(%channel, "relay line with no registry; dropped"),
+            }
+            return;
+        }
+        self.transmit_session_sends(std::iter::once((target, ev)));
+    }
+
+    fn transmit_session_sends(
+        &self,
+        sends: impl IntoIterator<Item = (SendTarget, Arc<OutputEvent>)>,
+    ) {
         let reaper_sessions = Arc::clone(&self.sessions);
         let reaper_boundary = self.boundary.clone();
-        let posts = transmit_and_police(&self.sessions, sends, move |grace| {
+        let posts = transmit_and_police_iter(&self.sessions, sends, move |grace| {
             let boundary = reaper_boundary.clone();
             spawn_linkdead_reaper(Arc::clone(&reaper_sessions), grace, move |actor| {
                 let boundary = boundary.clone();

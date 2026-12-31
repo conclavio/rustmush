@@ -65,12 +65,14 @@ pub enum CellsError {
     Encoding(String),
 }
 
-/// A row-major grid of cells.
+/// A row-major grid of cells with exact per-class counts so terrain-class
+/// queries (`class_mask`) run in O(1) instead of scanning all 65k+ cells.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Cells {
     width: u16,
     height: u16,
     cells: Vec<Cell>,
+    class_counts: [u32; TerrainClass::ALL.len()],
 }
 
 impl Cells {
@@ -86,10 +88,15 @@ impl Cells {
         max_cells: u32,
     ) -> Result<Cells, CellsError> {
         let count = check_size(width, height, max_cells, MAX_TILE_SIDE, MAX_TILE_CELLS)?;
+        let mut class_counts = [0_u32; TerrainClass::ALL.len()];
+        if let Some(slot) = class_counts.get_mut(usize::from(cell.class.code())) {
+            *slot = u32::try_from(count).unwrap_or(u32::MAX);
+        }
         Ok(Cells {
             width,
             height,
             cells: vec![cell; count],
+            class_counts,
         })
     }
 
@@ -107,10 +114,15 @@ impl Cells {
             MAX_COMPOSITE_SIDE,
             MAX_COMPOSITE_CELLS,
         )?;
+        let mut class_counts = [0_u32; TerrainClass::ALL.len()];
+        if let Some(slot) = class_counts.get_mut(usize::from(cell.class.code())) {
+            *slot = u32::try_from(count).unwrap_or(u32::MAX);
+        }
         Ok(Cells {
             width,
             height,
             cells: vec![cell; count],
+            class_counts,
         })
     }
 
@@ -156,6 +168,16 @@ impl Cells {
         match self.index(x, y) {
             Some(i) => match self.cells.get_mut(i) {
                 Some(slot) => {
+                    let old_code = usize::from(slot.class.code());
+                    let new_code = usize::from(cell.class.code());
+                    if old_code != new_code {
+                        if let Some(c) = self.class_counts.get_mut(old_code) {
+                            *c = c.saturating_sub(1);
+                        }
+                        if let Some(c) = self.class_counts.get_mut(new_code) {
+                            *c = c.saturating_add(1);
+                        }
+                    }
                     *slot = cell;
                     true
                 }
@@ -169,11 +191,34 @@ impl Cells {
     pub fn update(&mut self, x: u16, y: u16, f: impl FnOnce(&mut Cell)) -> bool {
         match self.index(x, y).and_then(|i| self.cells.get_mut(i)) {
             Some(slot) => {
+                let old_code = usize::from(slot.class.code());
                 f(slot);
+                let new_code = usize::from(slot.class.code());
+                if old_code != new_code {
+                    if let Some(c) = self.class_counts.get_mut(old_code) {
+                        *c = c.saturating_sub(1);
+                    }
+                    if let Some(c) = self.class_counts.get_mut(new_code) {
+                        *c = c.saturating_add(1);
+                    }
+                }
                 true
             }
             None => false,
         }
+    }
+
+    /// Bitmask of [`TerrainClass`] codes currently present in this grid (bit
+    /// `class.code()` is set iff at least one cell carries `class`).
+    #[must_use]
+    pub fn class_mask(&self) -> u32 {
+        let mut mask = 0_u32;
+        for (code, &count) in self.class_counts.iter().enumerate() {
+            if count > 0 && code < 32 {
+                mask |= 1_u32 << code;
+            }
+        }
+        mask
     }
 
     /// Every cell, row-major from the south-west (cut AP: the path search's once-per-search class
@@ -281,6 +326,7 @@ impl Cells {
         let height = take_u16(&mut cursor)?;
         let count = check_size(width, height, max_cells, side_cap, cells_cap)?;
         let mut cells: Vec<Cell> = Vec::with_capacity(count);
+        let mut class_counts = [0_u32; TerrainClass::ALL.len()];
         while !cursor.is_empty() {
             let n = usize::from(take_u16(&mut cursor)?);
             let class_code = take_u8(&mut cursor)?;
@@ -291,6 +337,9 @@ impl Cells {
             let room = take_u16(&mut cursor)?;
             if n == 0 || cells.len().saturating_add(n) > count {
                 return Err(CellsError::Encoding("runs exceed the grid".into()));
+            }
+            if let Some(slot) = class_counts.get_mut(usize::from(class.code())) {
+                *slot = slot.saturating_add(u32::try_from(n).unwrap_or(u32::MAX));
             }
             cells.extend(std::iter::repeat_n(
                 Cell {
@@ -312,6 +361,7 @@ impl Cells {
             width,
             height,
             cells,
+            class_counts,
         })
     }
 }

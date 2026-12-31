@@ -556,6 +556,7 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
             .filter(|handoff| handoff.speaker == who && handoff.room == room);
         let mut handoff_recipient: Option<(usize, ObjId)> = None;
 
+        let room_index = RoomAddressIndex::build(ctx.w, room, text);
         for npc in targets {
             if npc == who || !ctx.can_perceive(npc, who) {
                 continue;
@@ -581,7 +582,7 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
                 && !ctx.w.in_exclusive_scene(npc)
                 && ctx.can_perceive(who, npc)
                 && ctx.can_perceive(npc, handoff.for_player)
-                && let Some(pos) = address_position_in_room(ctx.w, room, npc, text)
+                && let Some(pos) = room_index.address_position(npc)
             {
                 let better = handoff_recipient
                     .is_none_or(|(best_pos, best_id)| (pos, npc.0) < (best_pos, best_id.0));
@@ -628,6 +629,11 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
             .sys_to_actor(who, "system", format!("{name} is not here."));
     }
 
+    // Precompute unambiguous room address candidates and speech match results
+    // once per `on_said` (`O(R + K)` instead of `O(K * R^2)`).
+    let room_index = absent
+        .is_none()
+        .then(|| RoomAddressIndex::build(ctx.w, room, text));
     // First pass: evaluate which perceivable enabled NPCs in this room are
     // directly addressed or continuing an active conversation with `who`.
     let mut evaluated: Vec<(ObjId, bool, bool, bool)> = Vec::new();
@@ -648,32 +654,24 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
         if !profile.enabled {
             continue;
         }
-        if absent.is_some() {
+        let Some(index) = room_index.as_ref() else {
             evaluated.push((npc, true, false, false));
             continue;
-        }
-        let addresses_self = addresses_in_room(ctx.w, room, npc, text);
+        };
+        let addresses_self = index.is_addressed(npc);
         // A short follow-up belongs to the ongoing exchange unless the player
         // explicitly addresses someone else. Merely referring to another person
         // later in the sentence does not end the conversation.
         let addresses_other = !addresses_self
-            && ctx.w.contents_of(room).iter().copied().any(|other| {
-                other != npc
-                    && other != who
-                    && ctx.w.get(other).is_some_and(|o| {
-                        matches!(o.kind, ObjKind::Npc | ObjKind::Player)
-                            && !o.flags.intersects(Flags::DARK | Flags::GOING)
-                    })
-                    && addresses_in_room(ctx.w, room, other, text)
-                    && ctx.can_perceive(npc, other)
-            });
+            && index
+                .addressed_actors()
+                .any(|other| other != npc && other != who && ctx.can_perceive(npc, other));
         let continuing = ctx
             .state::<NpcHostState>()
             .and_then(|h| h.runtime(npc))
             .and_then(|rt| rt.focus_for(room, now))
             == Some(who);
-        let directed = addresses_self
-            || (!addresses_other && (mentions_in_room(ctx.w, room, npc, text) || continuing));
+        let directed = addresses_self || (!addresses_other && (index.mentions(npc) || continuing));
         let owns_reply = directed && !ctx.w.in_exclusive_scene(npc);
         evaluated.push((npc, addresses_other, directed, owns_reply));
     }
@@ -5199,17 +5197,129 @@ fn match_leading_vocative(
     None
 }
 
-/// Return the earliest byte offset in `text.to_lowercase()` where `text`
-/// explicitly addresses `who` as a vocative (`"Bob, ..."`, `"Bob: ..."`,
-/// `"@Bob ..."`, `"Hey Bob ..."`, `"Bob and Joe, ..."`, or trailing
-/// `"..., Bob?"`), or `None` if `who` is not explicitly addressed.
-fn address_position_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> Option<usize> {
-    let candidates = address_candidates(w, room, who);
-    if candidates.is_empty() {
-        return None;
+/// Precomputed per-room address index for one `on_said` event so evaluating
+/// direct vocatives and mentions across `K` NPCs in a room of `R` occupants
+/// runs in `O(R + K)` instead of `O(K * R^2)`.
+struct RoomAddressIndex {
+    lower_raw: String,
+    candidates: std::collections::HashMap<ObjId, Vec<String>>,
+    addressed: std::collections::HashMap<ObjId, usize>,
+    visible_addressed: Vec<ObjId>,
+}
+
+impl RoomAddressIndex {
+    fn build(w: &World, room: ObjId, text: &str) -> Self {
+        struct ActorTokens {
+            id: ObjId,
+            visible: bool,
+            exact: Vec<String>,
+            partials: Vec<String>,
+        }
+
+        let mut actors: Vec<ActorTokens> = Vec::new();
+        let mut token_claims: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
+
+        for &id in w.contents_of(room) {
+            let Some(obj) = w.get(id) else {
+                continue;
+            };
+            if !matches!(obj.kind, ObjKind::Npc | ObjKind::Player) {
+                continue;
+            }
+            let visible = !obj.flags.intersects(Flags::DARK | Flags::GOING);
+            let primary_name = primary(&obj.name);
+            let mut exact: Vec<String> = Vec::new();
+            let mut push_exact = |raw: &str| {
+                let lower = raw.trim().to_lowercase();
+                if !lower.is_empty() && !exact.contains(&lower) {
+                    exact.push(lower);
+                }
+            };
+            push_exact(primary_name);
+            for alias in &obj.aliases {
+                push_exact(alias);
+            }
+            let partials = partial_name_tokens(primary_name);
+
+            // Only visible actors block another actor's partial name token,
+            // matching `address_candidates`'s `other` visibility filter.
+            if visible {
+                let mut actor_claimed: std::collections::HashSet<&str> =
+                    std::collections::HashSet::new();
+                for tok in exact.iter().chain(partials.iter()) {
+                    if actor_claimed.insert(tok.as_str()) {
+                        *token_claims.entry(tok.clone()).or_insert(0) += 1;
+                    }
+                }
+            }
+            actors.push(ActorTokens {
+                id,
+                visible,
+                exact,
+                partials,
+            });
+        }
+
+        let lower_raw = text.to_lowercase();
+        let lower_trimmed = text.trim().to_lowercase();
+        let mut candidates: std::collections::HashMap<ObjId, Vec<String>> =
+            std::collections::HashMap::with_capacity(actors.len());
+        let mut addressed: std::collections::HashMap<ObjId, usize> =
+            std::collections::HashMap::new();
+        let mut visible_addressed: Vec<ObjId> = Vec::new();
+
+        for actor in actors {
+            let mut cands = actor.exact;
+            let self_claim = usize::from(actor.visible);
+            for tok in actor.partials {
+                if token_claims.get(&tok).copied().unwrap_or(0) == self_claim
+                    && !cands.contains(&tok)
+                {
+                    cands.push(tok);
+                }
+            }
+            if !lower_trimmed.is_empty()
+                && let Some(pos) = address_position_for_candidates(&cands, &lower_trimmed)
+            {
+                addressed.insert(actor.id, pos);
+                if actor.visible {
+                    visible_addressed.push(actor.id);
+                }
+            }
+            candidates.insert(actor.id, cands);
+        }
+
+        Self {
+            lower_raw,
+            candidates,
+            addressed,
+            visible_addressed,
+        }
     }
-    let lower = text.trim().to_lowercase();
-    if lower.is_empty() {
+
+    fn address_position(&self, who: ObjId) -> Option<usize> {
+        self.addressed.get(&who).copied()
+    }
+
+    fn is_addressed(&self, who: ObjId) -> bool {
+        self.addressed.contains_key(&who)
+    }
+
+    fn addressed_actors(&self) -> impl Iterator<Item = ObjId> + '_ {
+        self.visible_addressed.iter().copied()
+    }
+
+    fn mentions(&self, npc: ObjId) -> bool {
+        let Some(cands) = self.candidates.get(&npc) else {
+            return false;
+        };
+        candidates_mention(cands, &self.lower_raw)
+    }
+}
+
+fn address_position_for_candidates(candidates: &[String], lower: &str) -> Option<usize> {
+    if candidates.is_empty() || lower.is_empty() {
         return None;
     }
     let mut best: Option<usize> = None;
@@ -5219,7 +5329,7 @@ fn address_position_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> O
 
     // 1. Leading `@Name` (`@Bob ...`, `@Bob, ...`, `@Bob`).
     if let Some(after_at) = lower.strip_prefix('@') {
-        for cand in &candidates {
+        for cand in candidates {
             if let Some(pos) = match_leading_vocative(after_at, 1, cand, true) {
                 note(pos);
             }
@@ -5227,17 +5337,17 @@ fn address_position_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> O
     }
 
     // 2. Direct leading vocative (`Bob, ...`, `Bob: ...`, `Bob?`, `Bob and Joe, ...`).
-    for cand in &candidates {
-        if let Some(pos) = match_leading_vocative(&lower, 0, cand, false) {
+    for cand in candidates {
+        if let Some(pos) = match_leading_vocative(lower, 0, cand, false) {
             note(pos);
         }
     }
 
     // 3. Leading greeting/attention opener (`Hey Bob, ...`, `Hey Bob ...`,
     //    `Excuse me Rosalind ...`, `Well, Bob, ...`).
-    if let Some((offset, is_greeting)) = strip_leading_opener(&lower) {
+    if let Some((offset, is_greeting)) = strip_leading_opener(lower) {
         let rest = &lower[offset..];
-        for cand in &candidates {
+        for cand in candidates {
             if let Some(pos) = match_leading_vocative(rest, offset, cand, is_greeting) {
                 note(pos);
             }
@@ -5245,7 +5355,7 @@ fn address_position_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> O
         // Allow one stacked opener, e.g. `"Hey, excuse me Rosalind, ..."`.
         if let Some((offset2, is_greeting2)) = strip_leading_opener(rest) {
             let rest2 = &rest[offset2..];
-            for cand in &candidates {
+            for cand in candidates {
                 if let Some(pos) = match_leading_vocative(
                     rest2,
                     offset + offset2,
@@ -5261,8 +5371,8 @@ fn address_position_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> O
     // 4. Trailing vocative (`"How do I dock, Bob?"`, `"Thanks, Rosalind!"`).
     let stripped_end = lower
         .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '?' | '!' | '.' | '"' | '\''));
-    for cand in &candidates {
-        if let Some(before) = stripped_end.strip_suffix(cand) {
+    for cand in candidates {
+        if let Some(before) = stripped_end.strip_suffix(cand.as_str()) {
             let before_trimmed = before.trim_end();
             if before_trimmed.ends_with(',') {
                 note(before.len());
@@ -5273,22 +5383,9 @@ fn address_position_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> O
     best
 }
 
-/// Whether `text` explicitly addresses `who` as a vocative in `room`.
-/// Unlike a name mentioned inside a question, this ends another conversation.
-pub(crate) fn addresses_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> bool {
-    address_position_in_room(w, room, who, text).is_some()
-}
-
-/// Whether `text` mentions any full name, alias, or room-unique name part of
-/// `npc` on word boundaries.
-fn mentions_in_room(w: &World, room: ObjId, npc: ObjId, text: &str) -> bool {
-    let candidates = address_candidates(w, room, npc);
-    if candidates.is_empty() {
-        return false;
-    }
-    let lower = text.to_lowercase();
+fn candidates_mention(candidates: &[String], lower: &str) -> bool {
     candidates.iter().any(|name| {
-        lower.match_indices(name).any(|(start, _)| {
+        lower.match_indices(name.as_str()).any(|(start, _)| {
             let end = start + name.len();
             lower[..start]
                 .chars()
@@ -5300,6 +5397,25 @@ fn mentions_in_room(w: &World, room: ObjId, npc: ObjId, text: &str) -> bool {
                     .is_none_or(|c| !c.is_alphanumeric())
         })
     })
+}
+
+/// Return the earliest byte offset in `text.to_lowercase()` where `text`
+/// explicitly addresses `who` as a vocative (`"Bob, ..."`, `"Bob: ..."`,
+/// `"@Bob ..."`, `"Hey Bob ..."`, `"Bob and Joe, ..."`, or trailing
+/// `"..., Bob?"`), or `None` if `who` is not explicitly addressed.
+fn address_position_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> Option<usize> {
+    let candidates = address_candidates(w, room, who);
+    if candidates.is_empty() {
+        return None;
+    }
+    let lower = text.trim().to_lowercase();
+    address_position_for_candidates(&candidates, &lower)
+}
+
+/// Whether `text` explicitly addresses `who` as a vocative in `room`.
+/// Unlike a name mentioned inside a question, this ends another conversation.
+pub(crate) fn addresses_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> bool {
+    address_position_in_room(w, room, who, text).is_some()
 }
 
 pub(crate) fn display_name(w: &World, id: ObjId) -> String {

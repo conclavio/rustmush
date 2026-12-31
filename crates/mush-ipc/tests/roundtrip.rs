@@ -80,7 +80,7 @@ fn version_is_present_and_travels_in_hello() {
         "service-request custody is a fixed cross-boundary contract"
     );
     assert_eq!(
-        MAX_IN_FLIGHT_LIFECYCLE_OBLIGATIONS, 256,
+        MAX_IN_FLIGHT_LIFECYCLE_OBLIGATIONS, 4_096,
         "connection-lifecycle custody is a fixed cross-boundary contract"
     );
     assert_eq!(MAX_IN_FLIGHT_GATEWAY_INPUTS, 1_024);

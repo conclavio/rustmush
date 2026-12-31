@@ -675,22 +675,15 @@ impl LocomotionCosts {
     }
 
     /// The cheapest passable flat cost among the classes present in `cells`; `None` when no
-    /// cell is passable. One pass over the grid.
+    /// cell is passable. O(CLASS_COUNT) via `Cells::class_mask`.
     #[must_use]
     pub fn cheapest_on(&self, cells: &Cells) -> Option<Cost> {
-        let mut present = [false; CLASS_COUNT];
-        for cell in cells.as_slice() {
-            if let Some(slot) = present.get_mut(usize::from(cell.class.code())) {
-                *slot = true;
-            }
-        }
+        let mask = cells.class_mask();
         TerrainClass::ALL
             .into_iter()
             .filter(|class| {
-                present
-                    .get(usize::from(class.code()))
-                    .copied()
-                    .unwrap_or(false)
+                let code = u32::from(class.code());
+                code < 32 && (mask & (1_u32 << code)) != 0
             })
             .filter_map(|class| self.cost(class))
             .min()
@@ -802,6 +795,49 @@ fn octile_floor(orth: u64, from: (u16, u16), to: (u16, u16)) -> u64 {
 /// therefore steered barely at all. The arena's own search does the same
 /// against its window's cheapest cell (`tacsim::arena::path`'s
 /// `min_move_cost`).
+/// Generation-stamped reusable A* scratch tables so repeated path queries on a
+/// surface avoid allocating and zero-filling ~1 MiB of tables per search.
+#[derive(Default)]
+pub struct PathScratch {
+    epoch: u32,
+    best_stamp: Vec<u32>,
+    best: Vec<u64>,
+    parent: Vec<Option<(u16, u16)>>,
+    closed_stamp: Vec<u32>,
+    open: BinaryHeap<Reverse<(u64, u64, u16, u16)>>,
+}
+
+impl PathScratch {
+    /// Create an empty reusable scratch buffer.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn prepare(&mut self, len: usize) -> u32 {
+        self.open.clear();
+        if self.best_stamp.len() < len {
+            self.best_stamp.resize(len, 0);
+            self.best.resize(len, u64::MAX);
+            self.parent.resize(len, None);
+            self.closed_stamp.resize(len, 0);
+        }
+        let next = self.epoch.wrapping_add(1);
+        if next == 0 {
+            self.best_stamp.fill(0);
+            self.closed_stamp.fill(0);
+            self.epoch = 1;
+        } else {
+            self.epoch = next;
+        }
+        self.epoch
+    }
+}
+
+std::thread_local! {
+    static PATH_SCRATCH: std::cell::RefCell<PathScratch> = std::cell::RefCell::new(PathScratch::new());
+}
+
 #[must_use]
 pub fn path(
     surface: &SurfaceComposite,
@@ -811,6 +847,47 @@ pub fn path(
     locomotion: &str,
     tags: &[&str],
     budget: u32,
+) -> PathOutcome {
+    PATH_SCRATCH.with(|cell| {
+        if let Ok(mut scratch) = cell.try_borrow_mut() {
+            path_with_scratch(
+                surface,
+                table,
+                from,
+                to,
+                locomotion,
+                tags,
+                budget,
+                &mut scratch,
+            )
+        } else {
+            let mut scratch = PathScratch::new();
+            path_with_scratch(
+                surface,
+                table,
+                from,
+                to,
+                locomotion,
+                tags,
+                budget,
+                &mut scratch,
+            )
+        }
+    })
+}
+
+/// Variant of [`path`] accepting caller-owned [`PathScratch`] tables.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn path_with_scratch(
+    surface: &SurfaceComposite,
+    table: &LocomotionTable,
+    from: (u16, u16),
+    to: (u16, u16),
+    locomotion: &str,
+    tags: &[&str],
+    budget: u32,
+    scratch: &mut PathScratch,
 ) -> PathOutcome {
     let w = usize::from(surface.grid.width);
     let h = usize::from(surface.grid.height);
@@ -831,29 +908,37 @@ pub fn path(
         .unwrap_or_else(|_| LocomotionCosts::impassable());
     let orth = u64::from(costs.cheapest_on(&surface.cells).unwrap_or(0));
     let heuristic = |x: u16, y: u16| -> u64 { octile_floor(orth, (x, y), to) };
-    // The search's tables, one slot per cell; every read and write goes
-    // through `get`, so a bad index is a skipped cell, never a panic.
-    let mut best: Vec<u64> = vec![u64::MAX; w * h];
-    let mut parent: Vec<Option<(u16, u16)>> = vec![None; w * h];
-    let mut closed: Vec<bool> = vec![false; w * h];
-    let mut open: BinaryHeap<Reverse<(u64, u64, u16, u16)>> = BinaryHeap::new();
-    if let Some(b) = best.get_mut(idx(from.0, from.1)) {
+    let epoch = scratch.prepare(w * h);
+    let start_i = idx(from.0, from.1);
+    if let (Some(st), Some(b), Some(p)) = (
+        scratch.best_stamp.get_mut(start_i),
+        scratch.best.get_mut(start_i),
+        scratch.parent.get_mut(start_i),
+    ) {
+        *st = epoch;
         *b = 0;
+        *p = None;
     }
-    open.push(Reverse((heuristic(from.0, from.1), 0, from.1, from.0)));
+    scratch
+        .open
+        .push(Reverse((heuristic(from.0, from.1), 0, from.1, from.0)));
     let mut visited = 0u32;
     let _ = start;
-    while let Some(Reverse((_, g, y, x))) = open.pop() {
+    while let Some(Reverse((_, g, y, x))) = scratch.open.pop() {
         let i = idx(x, y);
-        match closed.get_mut(i) {
-            Some(true) | None => continue,
-            Some(c) => *c = true,
+        match scratch.closed_stamp.get_mut(i) {
+            Some(c) if *c == epoch => continue,
+            None => continue,
+            Some(c) => *c = epoch,
         }
         visited += 1;
         if (x, y) == to {
             let mut cells = vec![(x, y)];
             let mut cur = (x, y);
-            while let Some(Some(p)) = parent.get(idx(cur.0, cur.1)).copied() {
+            while let Some(Some(p)) = scratch.parent.get(idx(cur.0, cur.1)).copied() {
+                if scratch.best_stamp.get(idx(cur.0, cur.1)).copied() != Some(epoch) {
+                    break;
+                }
                 cells.push(p);
                 cur = p;
                 if cells.len() > w * h {
@@ -887,7 +972,7 @@ pub fn path(
                 continue;
             };
             let ni = idx(nx, ny);
-            if closed.get(ni).copied().unwrap_or(true) {
+            if scratch.closed_stamp.get(ni).copied().unwrap_or(epoch) == epoch {
                 continue;
             }
             let Some(next) = surface.cells.get(nx, ny) else {
@@ -902,12 +987,18 @@ pub fn path(
                 continue;
             };
             let ng = g + u64::from(step);
-            if let (Some(b), Some(p)) = (best.get_mut(ni), parent.get_mut(ni))
-                && ng < *b
+            if let (Some(st), Some(b), Some(p)) = (
+                scratch.best_stamp.get_mut(ni),
+                scratch.best.get_mut(ni),
+                scratch.parent.get_mut(ni),
+            ) && (*st != epoch || ng < *b)
             {
+                *st = epoch;
                 *b = ng;
                 *p = Some((x, y));
-                open.push(Reverse((ng + heuristic(nx, ny), ng, ny, nx)));
+                scratch
+                    .open
+                    .push(Reverse((ng + heuristic(nx, ny), ng, ny, nx)));
             }
         }
     }
@@ -1577,5 +1668,39 @@ mod tests {
             Err(Impassable::NoLocomotion)
         );
         assert_eq!(LocomotionCosts::impassable().cheapest_on(&s.cells), None);
+    }
+
+    #[test]
+    fn path_scratch_reuse_and_cells_class_mask_remain_exact() {
+        let t = LocomotionTable::shipped();
+        let mut s = open_surface(16, 16);
+        s.cells =
+            crate::cells::Cells::filled(16, 16, cell(TerrainClass::Regolith, 0), 1024).unwrap();
+        let tracked = LocomotionCosts::resolve(t, "tracked", &[]).expect("tracked");
+        assert_eq!(
+            tracked.cheapest_on(&s.cells),
+            tracked.cost(TerrainClass::Regolith)
+        );
+
+        // Setting a cheaper Paved cell updates class_mask; reverting clears it.
+        assert!(s.cells.set(2, 2, cell(TerrainClass::Paved, 0)));
+        assert_eq!(
+            tracked.cheapest_on(&s.cells),
+            tracked.cost(TerrainClass::Paved)
+        );
+        assert!(s.cells.update(2, 2, |c| c.class = TerrainClass::Regolith));
+        assert_eq!(
+            tracked.cheapest_on(&s.cells),
+            tracked.cost(TerrainClass::Regolith)
+        );
+
+        // Reusing one PathScratch across multiple queries matches fresh scratch.
+        let mut scratch = PathScratch::new();
+        for (from, to) in [((0, 0), (15, 15)), ((15, 0), (0, 15)), ((4, 4), (4, 4))] {
+            let mut fresh = PathScratch::new();
+            let reused = path_with_scratch(&s, t, from, to, "tracked", &[], 10_000, &mut scratch);
+            let direct = path_with_scratch(&s, t, from, to, "tracked", &[], 10_000, &mut fresh);
+            assert_eq!(reused, direct);
+        }
     }
 }

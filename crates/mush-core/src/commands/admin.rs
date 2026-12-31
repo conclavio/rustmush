@@ -60,7 +60,11 @@ pub fn is_ignoring(w: &World, listener: ObjId, speaker: ObjId) -> bool {
     if listener == speaker || perm::has_role(w, speaker, Role::Wizard) {
         return false;
     }
-    ignore_list(w, listener).contains(&speaker)
+    let want = u64::from(speaker.0);
+    w.attr(listener, IGNORE_ATTR)
+        .and_then(|a| a.as_json())
+        .and_then(|v| v.as_array())
+        .is_some_and(|arr| arr.iter().any(|v| v.as_u64() == Some(want)))
 }
 
 /// The attributed speaker of a [`OutputEvent::Narrative`] line, parsed from

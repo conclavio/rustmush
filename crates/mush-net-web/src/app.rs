@@ -52,6 +52,9 @@ pub(crate) struct AppState {
     /// The shared metrics registry (from [`WebHooks::metrics`]) read by
     /// `/healthz` and `/metrics`.
     pub metrics: Arc<Metrics>,
+    /// Short-TTL cache for `GET /api/client-downloads` so unauthenticated
+    /// requests never trigger repeated blocking directory scans.
+    pub downloads_cache: Arc<downloads::DownloadsCache>,
 }
 
 /// Builds the complete axum app. Public for tests and embedders; `mushd`
@@ -78,6 +81,7 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
         started: Instant::now(),
         next_conn: Arc::new(AtomicU64::new(first_conn)),
         metrics,
+        downloads_cache: Arc::new(downloads::DownloadsCache::default()),
     };
 
     let auth_routes = Router::new()

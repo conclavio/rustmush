@@ -212,7 +212,7 @@ pub const MAX_IN_FLIGHT_SERVICE_REQUESTS: usize = 256;
 /// Keeping this independent from the configurable input high-water also bounds
 /// the restart [`ToServer::ReAnnounce`] snapshot and the number of teardown
 /// frames that can arrive after a server stops draining.
-pub const MAX_IN_FLIGHT_LIFECYCLE_OBLIGATIONS: usize = 256;
+pub const MAX_IN_FLIGHT_LIFECYCLE_OBLIGATIONS: usize = 4_096;
 
 /// The cross-boundary subset of [`mush_core::Inbound`].
 ///

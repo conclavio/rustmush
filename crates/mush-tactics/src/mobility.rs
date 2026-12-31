@@ -374,8 +374,8 @@ pub enum ModeState {
 /// A unit's multimodal mobility: its available modes and current [`ModeState`].
 /// Fields are private; build via [`new`](Self::new) or `serde` (which enforces
 /// the intrinsic invariants), never by hand.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "ProfileRepr", into = "ProfileRepr")]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "ProfileRepr")]
 pub struct MobilityProfile {
     modes: Vec<MobilityMode>,
     mode: ModeState,
@@ -393,14 +393,24 @@ struct ProfileRepr {
     mode: ModeState,
 }
 
-impl From<MobilityProfile> for ProfileRepr {
-    fn from(p: MobilityProfile) -> ProfileRepr {
-        ProfileRepr {
-            modes: p.modes,
-            mode: p.mode,
+/// Borrowing serialization mirror of [`ProfileRepr`], avoiding deep clones of
+/// every [`MobilityMode`] when serializing units (e.g. arena snapshots).
+#[derive(Serialize)]
+struct ProfileReprRef<'a> {
+    modes: &'a [MobilityMode],
+    mode: &'a ModeState,
+}
+
+impl Serialize for MobilityProfile {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        ProfileReprRef {
+            modes: &self.modes,
+            mode: &self.mode,
         }
+        .serialize(serializer)
     }
 }
+
 impl TryFrom<ProfileRepr> for MobilityProfile {
     type Error = MobilityError;
     fn try_from(r: ProfileRepr) -> Result<MobilityProfile, MobilityError> {

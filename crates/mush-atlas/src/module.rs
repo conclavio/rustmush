@@ -669,7 +669,7 @@ fn parse(data: &ModuleBootData, w: &World) -> Loaded {
                 r.key.clone()
             })
             .map(|(k, r)| {
-                records.portals.insert(k, r);
+                records.insert_portal(k, r);
             }),
             KIND_TILE => keyed(kind, key, value, TileRec::validate, |r: &TileRec| {
                 r.key.clone()

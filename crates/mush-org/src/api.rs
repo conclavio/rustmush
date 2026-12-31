@@ -245,6 +245,18 @@ pub fn authorize_in_world(w: &World, req: &AuthRequest) -> Decision {
     crate::authorize::authorize(store.state(), req, &bridge)
 }
 
+/// Allocation-free, short-circuiting boolean counterpart to
+/// [`authorize_in_world`] for hot callers that only need allow/deny.
+#[must_use]
+pub fn authorize_bool_in_world(w: &World, req: &AuthRequest) -> bool {
+    let Some(store) = w.module_state::<OrgStore>() else {
+        return false;
+    };
+    let providers = store.providers();
+    let bridge = WorldPredicates { w, providers };
+    crate::authorize::authorize_bool(store.state(), req, &bridge)
+}
+
 // ---- the mutation seam ----------------------------------------------------
 
 /// Apply `plan` to the live org state and persist the result. Validation is the
@@ -260,14 +272,19 @@ pub fn submit(
     plan: &OrgMutationPlan,
     action: OrgAction,
 ) -> Result<(), OrgError> {
-    // Validate + compute the post-image against the live state (no mutation yet).
-    let post = {
+    // Validate against live state without cloning for the common 0/1-op plan;
+    // multi-op plans fall back to validating on a cloned post-image so cross-op
+    // invariants remain refuse-whole.
+    let mut post_clone: Option<crate::OrgState> = None;
+    {
         let store = ctx
             .w
             .module_state::<OrgStore>()
             .ok_or_else(|| OrgError::Invalid("org module not loaded".into()))?;
-        plan.apply(store.state())?
-    };
+        if !plan.validate_in_place_eligible(store.state())? {
+            post_clone = Some(plan.apply(store.state())?);
+        }
+    }
     let now = ctx.w.now();
     let actor = ctx.actor;
     let audit_entry = OrgAuditEntry {
@@ -289,9 +306,6 @@ pub fn submit(
             serde_json::to_value(&audit_entry).expect("audit entry serializes"),
         )
         .map_err(|error| OrgError::Invalid(format!("audit append refused: {error}")))?;
-    // Queue projections only after the append is known to be representable. If
-    // installation becomes stale, the caller's output checkpoint discards them.
-    persist_ops(ctx.out, &plan.ops, &post);
     let (audit_op, meta) = {
         let store = ctx
             .w
@@ -301,7 +315,12 @@ pub fn submit(
             .audit
             .apply_prepared(prepared_audit)
             .map_err(|error| OrgError::Invalid(format!("audit append became stale: {error}")))?;
-        store.install_state(post);
+        if let Some(post) = post_clone {
+            store.install_state(post);
+        } else {
+            plan.apply_in_place(store.state_mut())?;
+        }
+        persist_ops(ctx.out, &plan.ops, store.state());
         (audit_op, store.meta_doc())
     };
     push_op(ctx.out, audit_op);

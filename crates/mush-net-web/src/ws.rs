@@ -312,8 +312,8 @@ pub(crate) async fn ws_route(
         });
     }
 
-    match state.hooks.validate_token(&token).await {
-        TokenVerdict::Valid(_) => {}
+    let identity = match state.hooks.validate_token(&token).await {
+        TokenVerdict::Valid(identity) => identity,
         TokenVerdict::Refused => {
             // A refused token is a stale client, not a guess: it goes on the
             // cool-off counter, never on the one that tempbans (module docs).
@@ -338,10 +338,12 @@ pub(crate) async fn ws_route(
             // address either — see `WebHooks::token_refused`.
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
-    }
+    };
 
     let resume = params.resume;
-    ws.on_upgrade(move |socket| handle_socket(state, socket, ip, token, character, resume, slot))
+    ws.on_upgrade(move |socket| {
+        handle_socket(state, socket, ip, token, identity, character, resume, slot)
+    })
 }
 
 /// What to say right after `hello`: nothing (fresh attach), or
@@ -351,11 +353,13 @@ struct Handshake {
     replay: Vec<Arc<Envelope>>,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_socket(
     state: AppState,
     mut socket: WebSocket,
     ip: IpAddr,
     token: String,
+    identity: crate::hooks::TokenIdentity,
     character: u64,
     resume: Option<u64>,
     // Held for its `Drop` only — releases the per-IP connection slot when
@@ -378,7 +382,10 @@ async fn handle_socket(
     };
 
     let handshake = if let Some(last_seq) = resume {
-        match hooks.resume(new_conn(), &token, character, last_seq).await {
+        match hooks
+            .resume_validated(new_conn(), &token, &identity, character, last_seq)
+            .await
+        {
             Ok(ok) => Some(Handshake {
                 replayed: true,
                 replay: ok.replayed,
@@ -387,7 +394,10 @@ async fn handle_socket(
                 // The gap outgrew the ring: fall back to a fresh attach and
                 // tell the client to re-hydrate (fresh snapshots follow
                 // from the game side).
-                match hooks.connect_character(new_conn(), &token, character).await {
+                match hooks
+                    .connect_character_validated(new_conn(), &token, &identity, character)
+                    .await
+                {
                     Ok(_start) => Some(Handshake {
                         replayed: false,
                         replay: Vec::new(),
@@ -412,7 +422,10 @@ async fn handle_socket(
             }
         }
     } else {
-        match hooks.connect_character(new_conn(), &token, character).await {
+        match hooks
+            .connect_character_validated(new_conn(), &token, &identity, character)
+            .await
+        {
             Ok(_start) => None,
             Err(err) => {
                 close_attach_err(&mut socket, err).await;
