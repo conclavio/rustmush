@@ -27,6 +27,9 @@ namespace TacSim.World
         /// <summary>`07:30 (14:30 UTC)`, or `14:30 UTC` for a player whose own time that is.</summary>
         public static string Clock(long utc) => Zone(utc) == 0 ? $"{Hour(utc)} UTC" : $"{Hour(Own(utc))} ({Hour(utc)} UTC)";
 
+        /// <summary>`Tue 5 Jan, 21:30`, for a day further off, in the player's own time alone.</summary>
+        public static string DayAndHour(long utc) => At(Own(utc)).ToString("ddd d MMM, HH:mm", CultureInfo.InvariantCulture);
+
         /// <summary>`today`, `tomorrow` or `in 2 days`.</summary>
         public static string Day(long utc, long nowUtc)
         {

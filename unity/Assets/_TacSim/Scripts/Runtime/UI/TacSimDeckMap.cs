@@ -7,9 +7,25 @@ using UnityEngine.UI;
 
 namespace TacSim.UI
 {
+    /// <summary>A step of the tracked quest that is done in a room.</summary>
+    internal readonly struct DeckStep : IEquatable<DeckStep>
+    {
+        /// <summary>From 1, as in the tracker and on the page of the quest.</summary>
+        internal readonly int Number;
+        internal readonly string Room;
+        /// <summary>It is met, and only has to be recorded.</summary>
+        internal readonly bool IsReady;
+
+        internal DeckStep(int number, string room, bool isReady) => (Number, Room, IsReady) = (number, room ?? string.Empty, isReady);
+
+        public bool Equals(DeckStep other) => Number == other.Number && IsReady == other.IsReady && Room == other.Room;
+        public override bool Equals(object other) => other is DeckStep step && Equals(step);
+        public override int GetHashCode() => (Number, Room, IsReady).GetHashCode();
+    }
+
     /// <summary>
     /// The map of the deck where the player walks: the rooms of a port, or the compartments of a ship. The room of the player has a box
-    /// and says "You", and the room of the quest is amber and has the diamond. A press on a room asks for the way there. It draws anew
+    /// and says "You", and the room of the quest is amber and has the diamond, or the numbers of the steps that are done there. A press on a room asks for the way there. It draws anew
     /// only when something in it has changed.
     /// </summary>
     internal sealed class TacSimDeckMap
@@ -26,7 +42,8 @@ namespace TacSim.UI
         {
             internal string Id;
             internal Button Button;
-            internal Text Name, You, Note;
+            internal Text Name, You, Note, More;
+            internal readonly List<TacSimStepBadge> Badges = new List<TacSimStepBadge>();
             internal Image Quest;
         }
 
@@ -47,6 +64,7 @@ namespace TacSim.UI
         private bool _onShip;
         private string _here = string.Empty;
         private string _quest = string.Empty;
+        private readonly List<DeckStep> _steps = new List<DeckStep>();
         private string _class = string.Empty;
         private int _rigs;
         private string _trouble = string.Empty;
@@ -68,6 +86,7 @@ namespace TacSim.UI
         internal string Elsewhere => _elsewhere.gameObject.activeSelf ? _elsewhere.text : string.Empty;
         internal string Here => _here;
         internal string QuestRoom => _quest;
+        internal IReadOnlyList<DeckStep> Steps => _steps;
         internal DeckPicture Picture => _picture;
 
         internal void Build(Transform hud, Font font)
@@ -159,6 +178,18 @@ namespace TacSim.UI
             Draw();
         }
 
+        /// <summary>The steps of the tracked quest that are done in rooms. A room with one that is open has its number in place of the diamond. It may be told in each frame.</summary>
+        internal void SetSteps(IReadOnlyList<DeckStep> steps)
+        {
+            int count = steps?.Count ?? 0;
+            bool same = count == _steps.Count;
+            for (int i = 0; same && i < count; i++) same = _steps[i].Equals(steps[i]);
+            if (same) return;
+            _steps.Clear();
+            for (int i = 0; i < count; i++) _steps.Add(steps[i]);
+            Draw();
+        }
+
         /// <summary>Whether a press can go anywhere. Without a connection it cannot, and the rooms show nothing under the mouse then.</summary>
         internal void SetPressable(bool on)
         {
@@ -171,6 +202,7 @@ namespace TacSim.UI
         internal void Forget()
         {
             _quest = _class = string.Empty;
+            _steps.Clear();
             _onShip = false;
             _pack = null;
             _hull = null;
@@ -217,7 +249,7 @@ namespace TacSim.UI
             if (!_onShip && _deck.HasValue && _pack.Rooms.TryGetValue(questHere, out var wanted) && wanted.FloorIndex != _deck) away = wanted;
             var stair = away == null ? null : AtlasFloorPlan.StairTo(_pack, _here, away.EntryId);
             DrawHead(away);
-            _lines.Show(_picture, _here, questHere);
+            _lines.Show(_picture, _here, questHere, _steps.Where(step => !step.IsReady).Select(step => step.Room));
 
             while (_rooms.Count < _picture.Cells.Count) _rooms.Add(MakeRoom());
             for (int i = 0; i < _rooms.Count; i++)
@@ -274,12 +306,14 @@ namespace TacSim.UI
             room.You.text = "You";
             room.Note = Word(on, MarkSize, TacSimFace.Place, TacSimPalette.TextMuted, TextAnchor.UpperCenter);
             room.Quest = Mark(on);
+            room.More = Word(on, MarkSize, TacSimFace.Readout, TacSimPalette.TextMuted, TextAnchor.MiddleLeft);
             return room;
         }
 
         private void Draw(Room room, DeckCell cell, string questRoom)
         {
-            bool isHere = cell.Id == _here, isQuest = cell.Id == questRoom;
+            var steps = _steps.FindAll(step => step.Room == cell.Id);
+            bool isHere = cell.Id == _here, hasOpen = steps.Exists(step => !step.IsReady), isQuest = cell.Id == questRoom && !hasOpen, isAmber = isQuest || hasOpen;
             room.Id = cell.Id;
             room.Button.name = RoomPrefix + cell.Id;
             room.Button.interactable = _pressable && !isHere && _trouble != Docking;
@@ -288,7 +322,7 @@ namespace TacSim.UI
 
             TacSimFonts.Wear(room.Name, isHere ? TacSimFace.Title : TacSimFace.Place);
             room.Name.text = string.Join("\n", cell.Lines);
-            room.Name.color = isHere ? TacSimPalette.Text : isQuest ? TacSimPalette.Amber : TacSimPalette.TextMuted;
+            room.Name.color = isHere ? TacSimPalette.Text : isAmber ? TacSimPalette.Amber : TacSimPalette.TextMuted;
             string note = _onShip && cell.Id == "bay" && _rigs > 0 ? _rigs == 1 ? "1 rig" : $"{_rigs} rigs" : string.Empty;
             room.Note.text = note;
             room.You.gameObject.SetActive(isHere);
@@ -296,12 +330,57 @@ namespace TacSim.UI
             room.Note.gameObject.SetActive(note.Length > 0);
 
             float you = isHere ? Mathf.Ceil(room.You.preferredWidth) : 0f;
-            float marks = you + (isHere && isQuest ? TacSimDeckLayout.Gap : 0f) + (isQuest ? Diamond : 0f);
-            var (name, mark) = TacSimDeckLayout.WordsIn(cell, marks, note.Length > 0 ? 1 : 0);
+            float left = you + (isQuest ? (isHere ? TacSimDeckLayout.Gap : 0f) + Diamond : 0f), marks = left, high = TacSimDeckLayout.MarkHeight;
+            var (size, count, more) = (0f, 0, false);
+            if (steps.Count > 0)
+            {
+                float before = left > 0f ? left + TacSimDeckLayout.Gap : 0f;
+                (size, count, more) = TacSimDeckLayout.BadgesIn(cell, before, steps.Count, MoreWidth);
+                if (count > 0)
+                {
+                    left = before;
+                    marks = left + TacSimDeckLayout.BadgesWidth(size, count, more ? steps.Count - count : 0, MoreWidth);
+                    high = Mathf.Max(high, size);
+                }
+            }
+            var (name, mark) = TacSimDeckLayout.WordsIn(cell, marks, note.Length > 0 ? 1 : 0, high);
+            // "You" and the diamond stand in the middle beside the badges.
+            float low = mark.y + (high - TacSimDeckLayout.MarkHeight) * 0.5f;
             TacSimKitWords.Stand(room.Name.rectTransform, name.x, name.y, name.width, name.height);
-            TacSimKitWords.Stand(room.You.rectTransform, mark.x, mark.y, you, mark.height);
-            TacSimKitWords.Stand(room.Quest.rectTransform, mark.xMax - Diamond, mark.y + 2f, Diamond, Diamond);
+            TacSimKitWords.Stand(room.You.rectTransform, mark.x, low, you, TacSimDeckLayout.MarkHeight);
+            TacSimKitWords.Stand(room.Quest.rectTransform, mark.x + you + (isHere ? TacSimDeckLayout.Gap : 0f), low + 2f, Diamond, Diamond);
+            DrawBadges(room, steps, count, more, size, mark.x + left, mark.y + (high - size) * 0.5f);
             TacSimKitWords.Stand(room.Note.rectTransform, 0f, marks > 0f ? mark.yMax : name.yMax, box.width, TacSimDeckLayout.MarkHeight);
+        }
+
+        private void DrawBadges(Room room, List<DeckStep> steps, int count, bool more, float size, float x, float y)
+        {
+            // Where not all of them fit, the open ones stay, in the order of their numbers.
+            var shown = steps.OrderBy(step => step.IsReady).Take(count).OrderBy(step => step.Number).ToList();
+            while (room.Badges.Count < shown.Count) room.Badges.Add(new TacSimStepBadge(room.Button.transform, _font));
+            for (int i = 0; i < room.Badges.Count; i++)
+            {
+                if (i >= shown.Count)
+                {
+                    room.Badges[i].Hide();
+                    continue;
+                }
+                room.Badges[i].Show(shown[i].Number, shown[i].IsReady ? TacSimStepState.Ready : TacSimStepState.Next, x, y, size);
+                x += size + TacSimDeckLayout.Gap;
+            }
+            room.More.gameObject.SetActive(more);
+            if (!more) return;
+            room.More.text = $"+{steps.Count - count}";
+            TacSimKitWords.Stand(room.More.rectTransform, x, y, MoreWidth(steps.Count - count), size);
+        }
+
+        /// <summary>How wide `+2` is. The room of the player has the same letters for it.</summary>
+        private float MoreWidth(int count)
+        {
+            TacSimFonts.Wear(_probe, TacSimFace.Readout);
+            float width = WidthOf($"+{count}");
+            TacSimFonts.Wear(_probe, TacSimFace.Title);
+            return width;
         }
     }
 }

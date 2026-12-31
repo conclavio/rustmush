@@ -571,16 +571,20 @@ namespace TacSim.Tests
                 var journal = _coord.Hud.QuestJournal;
                 journal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.Mining, 0));
                 OpenVehicleBay();
-                var launch = _coord.Hud.DetailModalButton("Launch Down Stern Ramp");
-                var scan = _coord.Hud.DetailModalButton("[Q] Launch and Scan (+tv/1 scan go)");
+                bool IsOn(string label) => _coord.Hud.DetailModalButton(label).interactable;
+                const string launch = "Launch down the stern ramp", scan = "Launch and Scan";
+                Assert.AreEqual((true, true), (IsOn(launch), IsOn(scan)));
                 RigSays(1, "bay", @"{ ""kind"": ""scan"", ""started_ic"": 10000, ""due_ic"": 10900 }");
-                Assert.AreEqual(("off: Scanning, 0:38", "off: Scanning, 0:38"), (Says(launch), Says(scan)));
+                _coord.Hud.Talks.Panel.Redraw();
+                Assert.AreEqual((false, true), (IsOn(launch), _coord.Hud.DetailModalButton(scan) == null), "the quest waits for the rig, too");
+                StringAssert.Contains(_coord.Hud.RigProgress.WhyNot("+tv/1 scan go"), _coord.Hud.DetailModalBodySnapshot);
                 int slot = Enumerable.Range(0, _coord.Hud.QuickActionSlotCount).Single(at => _coord.Hud.GetQuickActionLabelForTests(at) == "Scanning, 0:38");
                 _sent.Clear();
                 Assert.IsFalse(_coord.Hud.TriggerQuickActionSlot(slot), "the bar of the bay");
                 CollectionAssert.IsEmpty(_sent);
                 RigSays(1, "out", "null");
-                Assert.AreEqual("Launch Down Stern Ramp", Says(launch));
+                _coord.Hud.Talks.Panel.Redraw();
+                Assert.IsTrue(IsOn(launch));
 
                 // The ore is mined, and the rig is on its way in.
                 ShipSays("on a pad");
@@ -589,13 +593,14 @@ namespace TacSim.Tests
                 journal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.Mining, 3));
                 Assert.IsTrue(journal.OpenQuestDialogByKey(journal.LatestPanel.Active[0].Key));
                 After(1f);
-                Button Primary(string field) => (Button)typeof(TacSimQuestJournal).GetField(field, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(journal);
-                Assert.AreEqual("RECOVER RIG [!]", Says(Primary("_dlgPrimaryBtn")));
+                Assert.AreEqual("Recover rig", Says(journal.QuestPanel.ButtonOf("Recover rig")));
                 RigSays(1, "out", @"{ ""kind"": ""recover"", ""started_ic"": 10024, ""due_ic"": 10504 }");
-                Assert.AreEqual("off: Coming back to the bay, 0:20", Says(Primary("_dlgPrimaryBtn")));
-                journal.SetOpen(true);
+                journal.QuestPanel.Redraw();
+                Assert.AreEqual("off: Recover rig", Says(journal.QuestPanel.ButtonOf("Recover rig")));
+                StringAssert.Contains("0:20", journal.DialogBodySnapshot, "why it is off");
                 After(1f);
-                Assert.AreEqual("off: Coming back to the bay, 0:19", Says(Primary("_qPrimaryBtn")));
+                journal.QuestPanel.Redraw();
+                StringAssert.Contains("0:19", journal.DialogBodySnapshot, "the time runs");
                 journal.TriggerPrimaryDialogAction();
                 CollectionAssert.DoesNotContain(_sent, "+tv/1 recover go");
             }

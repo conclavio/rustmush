@@ -95,6 +95,16 @@ namespace TacSim.Net
     {
         public AtlasRoomAmbient? Atlas;
         public TacSimRoomAmbient? TacSim;
+        public List<MushObjRef> Contents = [];
+        public HashSet<string> NpcIds = [];
+        public HashSet<string> DormantNpcIds = [];
+        public HashSet<string> PlayerIds = [];
+    }
+
+    internal sealed class MushObjRef
+    {
+        public string? Id;
+        public string? Name;
     }
 
     internal sealed class AtlasRoomAmbient { public string? Entry; }
@@ -137,7 +147,33 @@ namespace TacSim.UI
         public TacSimSocialAndMailModal? SocialModal { get; set; }
         public TacSimPlanDraft? _planDraft;
         public Net.MushServerRequest? _activeServerRequest;
+        public TacSimPanelBar? PanelBar { get; set; }
+        public TacSimSidePanel? QuestionPanel { get; set; }
+        public TacSimSidePanel? CoopPanel { get; set; }
+        public TacSimCommsLog? CommsLog { get; set; }
     }
+
+    internal sealed class TacSimPanelHead { public string? Title, Line; }
+    internal sealed class TacSimPanelPage { public TacSimPanelHead? Head; }
+    internal sealed class TacSimSidePanel
+    {
+        public TacSimPanelPage? Page { get; set; }
+        public UnityEngine.UI.Text? WordsText { get; set; }
+    }
+
+    internal sealed class TacSimPanelBar { public UnityEngine.UI.Text? _state; }
+
+    internal enum LogSource : byte { Note, Command, Room, Way, QuestWay, Speech, Weather, Page, Ooc, Channel, Mail, System, Notice, Fight, Cockpit }
+
+    internal struct TacSimLogLine
+    {
+        public LogSource Source;
+        public string? Topic;
+        public string? Markup;
+        public long AtMs;
+    }
+
+    internal sealed class TacSimCommsLog { public List<(TacSimLogLine line, string shown)> _lines = []; }
 
     internal sealed class TacSimPlanDraft
     {

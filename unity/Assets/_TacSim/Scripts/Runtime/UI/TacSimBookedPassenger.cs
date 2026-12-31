@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Text;
 using TacSim.Core;
 using TacSim.Net;
 using UnityEngine;
@@ -30,7 +29,7 @@ namespace TacSim.UI
                 _accepted = line.Substring(Accept.Length).Split('=')[0].Trim();
         }
 
-        public void Follow(PortFeedStore feeds) => _feed.Follow(_accepted != null || _hud.TalksTo != null, feeds);
+        public void Follow(PortFeedStore feeds) => _feed.Follow(_accepted != null || _hud.OpenTalkName != null, feeds);
 
         /// <summary>Tells the player what comes next, once the fare that they accepted is held.</summary>
         public void Read()
@@ -42,23 +41,19 @@ namespace TacSim.UI
             _hud.FloatingCallouts?.ShowCallout($"Fare agreed. {TacSimJobsDesk.Invite(row).Names} before you leave.", new Color(1f, 0.86f, 0.36f, 1f), 4f);
         }
 
-        /// <summary>The invitation to <paramref name="name"/>, when they are booked, with the server's reason while it is off.</summary>
-        public void AddInvite(string name, Action<TacSimBayAct, bool> add, StringBuilder words)
+        /// <summary>The invitation to this person, when they are booked, with the server's reason while it is off, or null.</summary>
+        public TacSimAct InviteOf(string id, string name)
         {
-            var row = Booked(booked => TacSimHudController.NpcNamesMatch(booked.Str("npc_name"), name));
-            if (row == null) return;
-            var act = TacSimJobsDesk.Invite(row);
-            if (!act.Gate.Offered) return;
-            add(act, act.Gate.Interactable && !_feed.Awaits("passengers"));
-            if (!act.Gate.Interactable && !string.IsNullOrEmpty(act.Gate.Reason))
-                words.Append($"\n<color=#FFDF9E>{MushProtocol.EscapeUnityRichText($"{act.Names}: {act.Gate.Reason}")}</color>");
-        }
-
-        public void Invite(TacSimBayAct act)
-        {
-            _hud.SendCommand(act.Command);
-            _feed.Refresh();
-            _hud.DrawPerson();
+            var row = Booked(booked => !string.IsNullOrEmpty(id) && booked["npc_id"].Kind == JsonKind.String ? booked.Str("npc_id") == id : TacSimHudController.NpcNamesMatch(booked.Str("npc_name"), name));
+            if (row == null) return null;
+            var invites = TacSimJobsDesk.Invite(row);
+            var act = TacSimAct.From(invites.Names, invites.Gate, invites.Command);
+            if (!act.Offered) return null;
+            act.Id = $"invite:{invites.Command}";
+            act.GoesOnce = true;
+            act.Reads = () => _feed.View("passengers");
+            act.After = _feed.Refresh;
+            return act;
         }
 
         private JsonNode Booked(Func<JsonNode, bool> isThem) =>

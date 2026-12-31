@@ -178,6 +178,13 @@ namespace TacSim.Tests
                     Assert.AreEqual((100f, 100f + TacSimTalkPrompt.Height), (rect.offsetMin.y, rect.offsetMax.y));
                     StringAssert.EndsWith("… · 2.2 m", prompt.Line.text, "how far it is stays whole");
                 }
+                // Beside a panel there are 580 units, and long words are cut sooner.
+                prompt.StandBeside(TacSimFrameLayout.PanelWidth, 1600f);
+                var beside = (RectTransform)prompt.Root.transform;
+                Assert.AreEqual(750f, 800f + (beside.offsetMin.x + beside.offsetMax.x) * 0.5f, 0.01f);
+                Assert.LessOrEqual(beside.offsetMax.x - beside.offsetMin.x, 580f);
+                prompt.StandBeside(TacSimFrameLayout.TrackerWidth, 1600f);
+                Assert.AreEqual(850f, 800f + (beside.offsetMin.x + beside.offsetMax.x) * 0.5f, 0.01f);
                 prompt.StandOn(134f);
                 Assert.AreEqual(134f, ((RectTransform)prompt.Root.transform).offsetMin.y, "the quick bar has two rows now");
             }

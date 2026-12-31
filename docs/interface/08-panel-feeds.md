@@ -575,6 +575,8 @@ there. It edits, launches or leaves that other ship, so send none for this row.
   time to spare coasts between the two. It is null before she leaves, and when she flies no plan of her
   own, as after staff sent her off. `ship.voyage` of `port.trade` has the same key.
   `voyage.pending.plan.coast_ic_secs` is how long a filed passage will coast.
+- **`voyage.last_seq`** is how many departures this ship has ever made. It is 0 before the first, it never goes back, and it
+  is null when the record cannot be read.
 - **`voyage.legs`** has every leg of her passage, in order: `to_name` is where it ends, `ic_secs` how long
   it takes, and `is_done` whether she has passed its end. `due_ic` is when she will, so it is null for a
   leg that is done. It moves back while something on the way holds her, as `passage.arrival_ic` does. The
@@ -1833,7 +1835,12 @@ The stake stays the pilot's.
 | `ship_class`, `cargo_limit_kg` | The class and the cargo hold of the ship that is next. Null when none is free |
 | `office_name`, and the keys of the port | Where one signs |
 
-A captain's own terms were frozen when they signed. Take them from `coop`, and never from `coop_offer`.
+A captain's own terms were frozen when they signed. Take them from `coop`, and never from `coop_offer`. The one exception is
+`dormancy_utc_secs`: the Co-op goes by the span that the program has now, also for a charter that is signed.
+- **When a charter ends** is known only while `voyage.last_seq` of its ship in `port.fleet` is 0. Then it is `leased_utc` of
+  `coop` plus `dormancy_utc_secs`. After the first departure no feed says when the last one was, so say the rule and no hour.
+- **Ask for `coop_offer` again** when the player opens the desk and after each `+coop/enroll`, also a refused one, since no hint tells
+  that somebody took a ship.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -2328,6 +2335,15 @@ The steps can be met in any order. `live_ready` of a row says that it is met now
 feed when that changes for any row. A step that is met is recorded by `check_cmd`, in the order of the
 list: one check records every step up to the first that is not met.
 
+**`can_check_now` alone does not say what comes next.** While a later step is open, that one comes first, and one check records
+both of them afterward. The exception is a step that is met in person (`contact`, `observation`, `passenger`): when either
+of the two is one, the check comes first. `next_room_name` and `next_step` go by the same rule.
+
+**A command about a quest has no answer of its own.** The next frame shows what became of it. A refusal is a line with the tag
+`error`, and it does not say which command it belongs to. So take it for the answer only when no other command went out
+at that time. One that can belong to either of two purchases frees neither button: ask for the section of each, which says
+what became of it.
+
 `instructions` of a step, and `next_instructions`, begin with a sentence of the server when the player's ship
 holds goods that they bought for the step before they accepted the quest. Those do not count, and it says how
 many to buy again.
@@ -2580,7 +2596,8 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
   comes without a hint, so a client that waits asks for `ship` again. `handing_over_qty` of the row is how
   much of its `qty` is sold and has not left the hold yet, 0 most of the time. The next sweep of the
   market, within about a minute, asks again for goods that did not leave. So a sale is taken when `qty` less
-  `handing_over_qty` is smaller than before it, and nobody has to sell those goods again.
+  `handing_over_qty` is smaller than before it, and nobody has to sell those goods again. Those goods can still be in
+  `movable_qty`, so take `handing_over_qty` off it before you offer a sale.
 - **What the sales of the hold bring.** `sales` in `stowage` has what the player sold into bids out of that hold, the
   newest 64 by their `id`: `net_minor` is what the player gets for it, after the Co-op's share and the fees. It is
   there as soon as the sale is made, before the money comes. A sale that is given back leaves the list. So the sales of

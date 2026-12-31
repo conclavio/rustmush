@@ -306,34 +306,6 @@ namespace TacSim.Tests
                 ""market_bulletins"": { ""by_good"": { ""industrial_parts"": [{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 20000, ""best_bid_qty"": 50 }] } }"));
         }
 
-        private static MushServerRequest Prompt(ulong id, string kind = "confirm") => MushProtocol.ParseRequest(JsonNode.Parse(
-            $@"{{ ""epoch"": ""ep-1"", ""id"": {id}, ""kind"": ""{kind}"", ""prompt"": ""Prompt {id}?"" }}"));
-
-        [Test]
-        public void B476_APromptThatAnotherWindowReplacesIsCanceled()
-        {
-            var hud = _root.AddComponent<TacSimHudController>();
-            hud.BuildHud();
-            var answers = new List<(ulong, string)>();
-            hud.OnRequestChoiceSubmitted += (r, c) => answers.Add((r.Id, c));
-
-            hud.ShowServerRequestModal(Prompt(77));
-            hud.ShowServerRequestModal(Prompt(78));
-            CollectionAssert.AreEqual(new[] { (77UL, "__cancel__") }, answers);
-            Named("Confirm").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { (77UL, "__cancel__"), (78UL, "true") }, answers);
-
-            // The same prompt sent again is still open.
-            answers.Clear();
-            hud.ShowServerRequestModal(Prompt(79));
-            hud.ShowServerRequestModal(Prompt(79));
-            CollectionAssert.IsEmpty(answers);
-            hud.ShowDetailModal("DOV AKINTOLA", "The chandler looks up.");
-            CollectionAssert.AreEqual(new[] { (79UL, "__cancel__") }, answers);
-            hud.CloseDetailModal();
-            Assert.AreEqual(1, answers.Count);
-        }
-
         [Test]
         public void B477_ADestroyedHudLetsGoOfTheTradeState()
         {

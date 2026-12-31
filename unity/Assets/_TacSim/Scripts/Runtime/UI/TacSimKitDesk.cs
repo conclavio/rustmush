@@ -21,6 +21,7 @@ namespace TacSim.UI
             public string Id;
             public string Command;
             public float Until;
+            public Func<PortSectionView> View;
             /// <summary>For a desk with a section: ends when that has been read again.</summary>
             public TacSimSentWords Read;
         }
@@ -72,16 +73,18 @@ namespace TacSim.UI
             if (!CanGo(act) || IsOut(act)) return;
             if (IsHeld && act.Id != null && act.Id != _heldId && !IsArmed(act)) return;
             if (act.Names != null && !_twice.Press(Sends(act), Asks(act), _ => RowsMove(act.Id))) return;
-            var goes = GoesOnce(act) ? new Out { Id = act.Id, Command = Sends(act), Until = _view == null ? Time.unscaledTime + SentSeconds : float.MaxValue } : null;
+            var view = act.Reads ?? _view;
+            var goes = GoesOnce(act) ? new Out { Id = act.Id, Command = Sends(act), View = view, Until = view == null ? Time.unscaledTime + SentSeconds : float.MaxValue } : null;
             // Before it is sent: what answers at once may say already that it was read.
             if (goes != null) _out.Add(goes);
             if (act.Local != null) act.Local();
             else _send(act.Command);
+            act.After?.Invoke();
             if (goes == null) return;
-            if (_view != null)
+            if (view != null)
             {
                 goes.Read = new TacSimSentWords((_, _) => new List<string>());
-                goes.Read.Send(act.Command ?? goes.Command, _view(), () => { });
+                goes.Read.Send(act.Command ?? goes.Command, view(), () => { });
             }
             OnChanged?.Invoke();
         }
@@ -108,14 +111,14 @@ namespace TacSim.UI
         public bool IsArmed(TacSimAct act) => act != null && act.Names != null && _twice.IsArmed(Sends(act), Asks(act));
 
         /// <summary>Whether the act is on its way: by its number when it has one, else by its command. The other acts stay on.</summary>
-        public bool IsOut(TacSimAct act) => act != null && _out.Exists(one =>
-            (act.Id != null ? one.Id == act.Id : one.Id == null && one.Command == Sends(act)) && StillGoes(one));
+        public bool IsOut(TacSimAct act) => act != null && (act.IsOut || _out.Exists(one =>
+            (act.Id != null ? one.Id == act.Id : one.Id == null && one.Command == Sends(act)) && StillGoes(one)));
 
         private bool StillGoes(Out one)
         {
             if (Time.unscaledTime > one.Until) return false;
             if (one.Read == null) return true;
-            var view = _view();
+            var view = one.View();
             one.Read.Settle(view);
             return one.Read.IsOut(view);
         }

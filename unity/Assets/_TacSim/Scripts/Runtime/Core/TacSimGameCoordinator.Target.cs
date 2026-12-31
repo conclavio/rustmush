@@ -24,6 +24,7 @@ namespace TacSim.Core
             Hud.Around = new TacSimAround
             {
                 Of = AboutOne,
+                IsOpen = IsOpenAlready,
                 Feet = () => Player != null ? Player.transform.position : Vector3.zero,
                 Camera = () => CameraRig != null && CameraRig.ControlledCamera != null ? CameraRig.ControlledCamera : Camera.main,
                 Use = () => Player?.PressUse(),
@@ -250,13 +251,13 @@ namespace TacSim.Core
 
         private void ActsOfPerson(TacSimTargetCard card, WorldInteractable wi, TacSimNearby it)
         {
-            var talk = Near(it, Opens("Talk", () => OpenNpcConversationModal(wi)));
+            var talk = Near(it, Opens("Talk", () => PressTalkTo(wi)));
             var look = LookAt(it.Name);
             if (it.News == null)
             {
                 card.Line = it.About.Length > 0 ? it.About : it.Role ?? string.Empty;
                 string safe = SafeName(it.Name);
-                card.Acts.Add(Near(it, Opens("Talk", () => HandleWorldInteractable(wi))));
+                card.Acts.Add(talk);
                 card.Acts.Add(look);
                 card.Acts.Add(Opens("Say", () =>
                 {
@@ -281,7 +282,7 @@ namespace TacSim.Core
             string giver = !string.IsNullOrEmpty(it.News.NpcId) ? it.News.NpcId : wi.actorId;
             TacSimAct Quest(string label, Action otherwise) => Near(it, Opens(label, () =>
             {
-                if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(giver)) otherwise();
+                if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(giver, it.News.QuestKey)) otherwise();
             }));
 
             if (it.RigFirst != null)
@@ -302,7 +303,7 @@ namespace TacSim.Core
                 card.Acts.Add(look);
                 return;
             }
-            var (need, act) = NextStepWith(Hud.QuestJournal.FindActiveQuestForNpc(giver, it.Name));
+            var (need, act, _) = NextStepWith(Hud.QuestJournal.FindActiveQuestForNpc(giver, it.Name));
             card.Line = $"In hand: {rest}{(need != null ? $". {need}" : string.Empty)}";
             card.Acts.Add(talk);
             if (act != null) card.Acts.Add(act);
@@ -314,33 +315,37 @@ namespace TacSim.Core
         /// What the quest in hand waits for, and the act that opens the desk for it. A desk of the port opens from every room of it.
         /// Null when it waits for nothing that a desk here has.
         /// </summary>
-        private (string Need, TacSimAct Act) NextStepWith(MushActiveQuest quest)
+        /// <returns>What it waits for, the act with the word of the target frame, and what the act does, for a button with more room.</returns>
+        internal (string Need, TacSimAct Act, string Does) NextStepWith(MushActiveQuest quest)
         {
             var journal = Hud.QuestJournal;
-            if (quest == null || quest.CanFinishNow || quest.ReadyToFinish) return (null, null);
+            if (quest == null || quest.CanFinishNow || quest.ReadyToFinish) return default;
             if (journal.TryGetQuestPreflightReadinessSummary(quest, out _, out bool isStocked) && !isStocked && journal.TryGetOriginPortRestockNeed(quest, out var restock))
-                return ($"Buy {restock.CommoditySlug.Replace('_', ' ')}{(restock.RoomName.Length > 0 ? $" at {restock.RoomName}" : string.Empty)}.", OpensDesk("Restock", "ui:open_exchange"));
+            {
+                string buys = $"Buy {restock.CommoditySlug.Replace('_', ' ')}{(restock.RoomName.Length > 0 ? $" at {restock.RoomName}" : string.Empty)}";
+                return ($"{buys}.", OpensDesk("Restock", "ui:open_exchange"), buys);
+            }
             if (journal.TryGetSuggestedCommand(quest, out _, out string next) && next.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase) &&
                 journal.TryGetQuestHoldReadinessSummary(quest, out _, out bool isClear))
-                return isClear ? ("The hold is clear for the refit.", OpensDesk("Refit", "ui:open_yard"))
-                    : ("Clear the hold first: sell the cargo and the stores.", OpensDesk("Exchange", "ui:open_exchange"));
-            if (!journal.TryGetNpcQuestQuickAction(quest, out var kind, out string port, out string portName)) return (null, null);
+                return isClear ? ("The hold is clear for the refit.", OpensDesk("Refit", "ui:open_yard"), "Show the Co-op yard")
+                    : ("Clear the hold first: sell the cargo and the stores.", OpensDesk("Exchange", "ui:open_exchange"), "Clear the hold at the Exchange");
+            if (!journal.TryGetNpcQuestQuickAction(quest, out var kind, out string port, out string portName)) return default;
             switch (kind)
             {
                 case TacSimQuestJournal.NpcQuestQuickActionKind.CoopEnroll:
-                    return ("Enroll a ship at the Co-op desk.", OpensDesk("Enroll", "ui:open_coop_enrol"));
+                    return ("Enroll a ship at the Co-op desk.", OpensDesk("Enroll", "ui:open_coop_enrol"), EnrollStep);
                 case TacSimQuestJournal.NpcQuestQuickActionKind.ExchangeBuy:
-                    return ("Buy the cargo at the Exchange.", OpensDesk("Buy", "ui:open_exchange"));
+                    return ("Buy the cargo at the Exchange.", OpensDesk("Buy", "ui:open_exchange"), "Buy the cargo at the Exchange");
                 case TacSimQuestJournal.NpcQuestQuickActionKind.DestSell:
-                    return ("Sell the cargo at the Exchange.", OpensDesk("Sell", "ui:open_exchange"));
+                    return ("Sell the cargo at the Exchange.", OpensDesk("Sell", "ui:open_exchange"), "Sell the cargo at the Exchange");
                 case TacSimQuestJournal.NpcQuestQuickActionKind.SailPlan:
                     return ($"Sail to {portName}.", Opens("Sail", () =>
                     {
                         if (TradeState != null) TradeState.SelectedDestinationPort = port;
                         ExecutePlayerCommand("ui:open_sailing");
-                    }));
+                    }), $"Sailing plan to {portName}");
                 default:
-                    return (null, null);
+                    return default;
             }
         }
 

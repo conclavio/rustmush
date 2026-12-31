@@ -10,10 +10,13 @@ namespace TacSim.UI
     {
         private readonly PortFeedPane _charter = new PortFeedPane(TacSimMarketBooks.Feed, "coop", "credit");
         private readonly PortFeedPane _license = new PortFeedPane(TacSimTreasury.OperationsFeed, "license");
+        private readonly PortFeedPane _offer = new PortFeedPane(TacSimMarketBooks.Feed, "coop_offer");
         private readonly TacSimAskAgain _again = new TacSimAskAgain();
 
         public PortSectionView Coop => _charter.View("coop");
         public PortSectionView License => _license.View("license");
+        /// <summary>What the Co-op offers, while a page shows it.</summary>
+        public PortSectionView Offer => _offer.View("coop_offer");
         /// <summary>The charter for the planners.</summary>
         public ParsedCoopStatement Statement => TacSimTreasury.StatementOf(Coop, _charter.View("credit"));
 
@@ -23,16 +26,18 @@ namespace TacSim.UI
         /// It may run in every frame. <paramref name="credits"/> is what the player has to spend, or null while nobody has said:
         /// whether they may buy a license goes by that too, and no hint of the license tells of it.
         /// </summary>
-        public void Follow(PortFeedStore feeds, bool charter, bool license, long? credits = null)
+        public void Follow(PortFeedStore feeds, bool charter, bool license, long? credits = null, bool offer = false)
         {
             _charter.Follow(charter, feeds);
             _license.Follow(license, feeds);
+            _offer.Follow(offer, feeds);
             if (license && _again.IsDue(License)) _license.Refresh();
             if (_credits != null && credits != null && credits != _credits) _license.Refresh();
             _credits = credits ?? _credits;
         }
 
         public void AskCharter() => _charter.Refresh();
+        public void AskOffer() => _offer.Refresh();
         public void AskLicense() => _license.Refresh();
     }
 

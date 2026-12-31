@@ -958,21 +958,45 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AWindowThatOpensEndsTheWalk_AndOneThatWasOpenHoldsItBack()
+        public void AWindowThatOpensEndsTheWalk_AndOneThatWasOpenHoldsItBack_ButNotTheJournal()
         {
             Show("room.c01_berth_gallery");
-            _coord.Hud.QuestJournal.SetOpen(true);
+            _coord.Hud.SocialModal.SetOpen(true);
             _coord.ExecutePlayerCommand("ui:walk_to room.c07_exchange");
             Vector3 at = At;
             Run(3f);
             Assert.AreEqual(at.x, At.x);
             Assert.IsTrue(Walks);
-            _coord.Hud.QuestJournal.SetOpen(false);
+            _coord.Hud.SocialModal.SetOpen(false);
             Run(2f);
             Assert.Greater(Vector3.Distance(at, At), 5f);
-            _coord.Hud.QuestJournal.SetOpen(true);
+            _coord.Hud.SocialModal.SetOpen(true);
             Run(0.2f);
             Assert.IsFalse(Walks);
+
+            // The Journal is a side panel, and the player walks on beside it.
+            _coord.Hud.SocialModal.SetOpen(false);
+            _coord.Hud.ShowLoginOverlay(false);
+            _coord.ExecutePlayerCommand("ui:walk_to room.c07_exchange");
+            _coord.Hud.QuestJournal.ToggleOpen();
+            at = At;
+            Run(2f);
+            Assert.IsTrue(_coord.Hud.QuestJournal.IsOpen);
+            Assert.Greater(Vector3.Distance(at, At), 5f);
+        }
+
+        [Test]
+        public void ASidePanelStopsNoWalk()
+        {
+            Show("room.c01_berth_gallery");
+            _coord.Hud.ShowLoginOverlay(false);
+            _coord.Hud.QuestionPanel.Show(() => new TacSim.UI.TacSimPanelPage { Key = "a" });
+            Assert.IsTrue(_coord.Hud.OnFoot);
+            _coord.ExecutePlayerCommand("ui:walk_to room.c07_exchange");
+            Vector3 at = At;
+            Run(2f);
+            Assert.IsTrue(Walks);
+            Assert.Greater(Vector3.Distance(at, At), 5f);
         }
 
         [Test]
@@ -1090,10 +1114,11 @@ namespace TacSim.Tests
             Assert.AreEqual($"Walk to {_coord.ShipInterior.Template.Compartments["airlock"].Name}", _coord.Hud.QuestExitBreadcrumbLabel);
             Show("passage");
             Run(0.2f);
-            Assert.AreEqual("WALK (1 room)", _coord.Hud.QuestJournal.TrackerActionLabelSnapshot);
+            StringAssert.Contains(" · 1 room", _coord.Hud.QuestJournal.TrackerDetailSnapshot);
+            Assert.AreEqual("Show route", _coord.Hud.QuestJournal.TrackerActionLabelSnapshot);
             Show("airlock");
             Run(0.2f);
-            Assert.AreEqual("ASHORE", _coord.Hud.QuestJournal.TrackerActionLabelSnapshot);
+            Assert.AreEqual("Step ashore", _coord.Hud.QuestJournal.TrackerActionLabelSnapshot);
         }
 
         [Test]
@@ -1104,10 +1129,10 @@ namespace TacSim.Tests
             int hops = WayTo("room.c07_exchange").Count;
             Assert.AreEqual("ui:walk_to room.c07_exchange", _coord.Hud.QuestJournal.TrackerRouteCommand);
             Assert.AreEqual("ui:walk_to room.c07_exchange", _coord.Hud.QuestExitBreadcrumbCommand);
-            Assert.AreEqual($"WALK ({hops} rooms)", _coord.Hud.QuestJournal.TrackerActionLabelSnapshot);
+            Assert.AreEqual("Show route", _coord.Hud.QuestJournal.TrackerActionLabelSnapshot);
             string goal = $"-> {_coord.StationWorld.Pack.Rooms["room.c07_exchange"].Name} ({hops} rooms)";
             Assert.AreEqual($"Walk to {_coord.StationWorld.Pack.Rooms["room.c07_exchange"].Name}", _coord.Hud.QuestExitBreadcrumbLabel);
-            StringAssert.Contains(MushProtocol.EscapeUnityRichText(goal), _coord.Hud.QuestJournal.TrackerDetailSnapshot);
+            StringAssert.Contains($"{_coord.StationWorld.Pack.Rooms["room.c07_exchange"].Name} · {hops} rooms", _coord.Hud.QuestJournal.TrackerDetailSnapshot);
             _coord.Hud.CommandPalette.SetOpen(true);
             _coord.Hud.CommandPalette.SetQuery("quest route walk");
             int row = _coord.Hud.CommandPalette.GetFilteredTitlesSnapshot().FindIndex(title => title.Contains(goal));
@@ -1115,6 +1140,11 @@ namespace TacSim.Tests
             StringAssert.EndsWith("on foot", _coord.Hud.CommandPalette.GetFilteredSubtitlesSnapshot()[row]);
             _coord.Hud.CommandPalette.SetOpen(false);
             _coord.Hud.QuestJournal.TriggerTrackerQuickAction();
+            Assert.IsTrue(_coord.Wayfinder.IsQuestTrail);
+            Time.unscaledTime += 0.6f;
+            _coord.Hud.BindWsClient(null);
+            Assert.IsFalse(Walks, "the button only shows the way");
+            _coord.Hud.GetComponentsInChildren<UnityEngine.UI.Button>(true).Single(one => one.name == TacSim.UI.TacSimTrackerPanel.RoomButton).onClick.Invoke();
             Assert.IsTrue(_coord.Wayfinder.IsQuestTrail);
             Assert.AreEqual(2 * hops + 2, _coord.Wayfinder.RenderedPointCount, "from the body through each door to the goal");
             Run(90f, () => !Walks && _server == "room.c07_exchange");

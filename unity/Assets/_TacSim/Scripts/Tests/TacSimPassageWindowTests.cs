@@ -177,12 +177,12 @@ namespace TacSim.Tests
                     { ""id"": ""return_to_ceres"", ""title"": ""Return to Ceres Freeport (+ship/plan ceres)"", ""checked"": false }] }] }")));
             _coord.Hud.QuestJournal.ObserveRigStatus(JsonNode.Parse($@"{{""rig"":{{""slot"":1,""state"":""{rig}""}}}}"));
             OpenVehicleBay();
-            Assert.AreEqual(rig == "out", _coord.Hud.DetailModalButton($"Recover Rig First ({TacSimRecoverRig.Command})") != null);
+            Assert.AreEqual(rig == "out", _coord.Hud.DetailModalButton("Recover rig") != null);
             // The pick on the desk comes after the dialog opened.
             Trade.SelectedDestinationPort = "ceres";
             Trade.Passages.Arrive = "+8h";
             _sent.Clear();
-            Assert.IsTrue(_coord.Hud.TriggerDetailModalButtonContaining("Return to Ceres Freeport"));
+            Assert.IsTrue(PressInPanel("Return to Ceres Freeport"));
             Assert.AreEqual("+ship/plan ceres arrive=+8h", _sent.Single());
         }
 
@@ -209,7 +209,8 @@ namespace TacSim.Tests
                 Follow();
                 StringAssert.Contains(tag, _coord.Hud.SailingOutputSnapshot);
                 StringAssert.Contains(tag, _coord.Hud.SailingQuestBannerText);
-                StringAssert.Contains(tag, _coord.Hud.QuestJournal.TrackerDetailSnapshot);
+                Assert.AreEqual(tag == "[FUEL SHORT]", _coord.Hud.QuestJournal.ShownCard.IsShipShort, _coord.Hud.QuestJournal.TrackerDetailSnapshot);
+                StringAssert.Contains("Isidis Concession", _coord.Hud.QuestJournal.ShownCard.Ship);
             }
             FuelShort(1);
             Follow();

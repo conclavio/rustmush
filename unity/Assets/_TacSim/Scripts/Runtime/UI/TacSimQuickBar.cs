@@ -48,6 +48,8 @@ namespace TacSim.UI
         private const float Pad = 4f, Gap = 2f, Side = 7f, Inside = 6f, Diamond = 7f, CapHeight = 22f;
         private const float WhyHeight = 20f;
         private const int Rows = 2;
+        /// <summary>Beside a side panel the bar has less width, so it may be a row higher there.</summary>
+        private const int RowsBesidePanel = 3;
         /// <summary>How wide a word may be. The next one down is taken until all acts have room in two rows.</summary>
         private static readonly float[] Widest = { 280f, 240f, 200f, 170f, 145f, 120f, 95f };
 
@@ -68,6 +70,7 @@ namespace TacSim.UI
         private readonly List<Entry> _entries = new List<Entry>();
         private readonly Text _why;
         private float _screenWidth;
+        private float _side = TacSimFrameLayout.TrackerWidth;
         private float _height;
 
         internal TacSimQuickBar(Transform hudRoot, Font font)
@@ -128,9 +131,12 @@ namespace TacSim.UI
         }
 
         /// <summary>In each frame: a rig writes on its button what it does, and the window can change its size.</summary>
-        internal void Follow(float screenWidth)
+        /// <param name="side">The width of what stands at the right edge.</param>
+        internal void Follow(float screenWidth, float side = TacSimFrameLayout.TrackerWidth)
         {
-            if (screenWidth >= 1f && screenWidth != _screenWidth || _entries.Exists(one => one.Word.text != one.Says)) LayOut(screenWidth);
+            bool moved = _side != side;
+            _side = side;
+            if (moved || screenWidth >= 1f && screenWidth != _screenWidth || _entries.Exists(one => one.Word.text != one.Says)) LayOut(screenWidth);
             foreach (var one in _entries) Paint(one);
         }
 
@@ -143,14 +149,14 @@ namespace TacSim.UI
         internal void LayOut(float screenWidth)
         {
             _screenWidth = screenWidth >= 1f ? screenWidth : 1600f;
-            float middle = TacSimFrameLayout.MiddleOf(_screenWidth);
+            float middle = TacSimFrameLayout.MiddleOf(_screenWidth, _side);
             float room = 2f * (middle - TacSimFrameLayout.RightAreaLeft) - 2f * Pad;
             var rows = new List<List<Entry>>();
             foreach (float widest in Widest)
             {
                 foreach (var one in _entries) Size(one, Mathf.Min(widest, room - 60f));
                 Fill(rows, room);
-                if (rows.Count <= Rows) break;
+                if (rows.Count <= (_side > TacSimFrameLayout.TrackerWidth ? RowsBesidePanel : Rows)) break;
             }
 
             bool says = _why.text.Length > 0;

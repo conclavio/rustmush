@@ -727,8 +727,7 @@ namespace TacSim.Tests
             return With(scene, "pause_reason", reason == null ? JsonNode.Null : JsonNode.FromString(reason));
         }
 
-        private string Banner() =>
-            _coord.Hud.GetComponentsInChildren<Text>(true).First(t => t.text.Contains("[SCENE #0]")).text;
+        private string Banner() => World.Pill.Words;
 
         /// <summary>The buttons of the scene that are on.</summary>
         private string SceneActs()
@@ -774,7 +773,7 @@ namespace TacSim.Tests
             Look(atTheScene: true);
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEqual(new[] { "scenes {}" }, _server.Asked, "staff would get it");
-            StringAssert.EndsWith("when you last looked</color>", Banner());
+            StringAssert.EndsWith(" · when you last looked", Banner());
             Look(atTheScene: true);
             _server.Pass(AnsweredMs);
             Assert.AreEqual(1, _server.Asked.Count, "the same room says nothing new");
@@ -797,7 +796,7 @@ namespace TacSim.Tests
             _server.Pass(0);
             Assert.AreEqual("NEXT TURN|PAUSE|REWIND|END SCENE", SceneActs());
             StringAssert.StartsWith("<color=#66EECC><b>TURN ORDER PARTICIPANTS</b></color>", World.SceneRosterSnapshot);
-            StringAssert.Contains("YOUR TURN!", Banner());
+            StringAssert.EndsWith(" · your turn", Banner());
         }
 
         [Test]

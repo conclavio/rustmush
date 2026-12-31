@@ -217,6 +217,8 @@ namespace TacSim.UI
         public readonly bool SoundDone;
         public readonly bool HasMineStep;
         public readonly bool MineDone;
+        /// <summary>Nothing is left to do at the landing site. A quest that only scans and sounds is done there without any ore.</summary>
+        internal bool IsSiteDone => HasMineStep ? MineDone : (ScanDone || !HasScanStep) && (SoundDone || !HasSoundStep);
         /// <summary>The ore is mined and a rig is known to be out. Not where the quest can be finished, or its last
         /// steps verified beside the person who takes it in. A step verified elsewhere does not lift this.</summary>
         public readonly bool RecoverRig;
@@ -256,7 +258,7 @@ namespace TacSim.UI
         {
             if (!ScanDone)
                 return "Prep: +license  |  +tv/lease  |  +chart/ground";
-            if (!MineDone)
+            if (!MineDone && !IsSiteDone)
                 return $"Prep: +chart/ground  |  Recover: {TacSimRecoverRig.Command}";
             if (!RecoverRig)
                 return NextStepText;
@@ -420,13 +422,16 @@ namespace TacSim.UI
     /// Powered 100% by live verified `mushd` verbs (`+quest`, `+quest/accept`, `+quest/check`,
     /// `+quest/finish`, `+quest/abandon`).
     /// </summary>
-    public sealed class TacSimQuestJournal : MonoBehaviour
+    public sealed partial class TacSimQuestJournal : MonoBehaviour
     {
         public event Action<string> OnCommandRequested;
         /// <summary>The journal wants its feed again.</summary>
         public event Action OnRefreshRequested;
-        public event Action<string> OnPrefillCommandRequested;
-        public event Action<string> OnWayfinderRoomRequested;
+        /// <summary>
+        /// A way to this room is asked for. With true it is the next place of the tracked quest, which can begin with a flight or a purchase,
+        /// and so with another room. With false the player pressed this room itself, whatever the tracker shows.
+        /// </summary>
+        public event Action<string, bool> OnWayfinderRoomRequested;
         public event Action OnQuestsPanelUpdated;
         /// <summary>
         /// Fires on genuine server state transitions after initial hydration:
@@ -435,72 +440,9 @@ namespace TacSim.UI
         /// </summary>
         public event Action<string, string> OnQuestMilestoneReached;
 
-        private const string QuestsTitle = "QUESTS & FAVORS";
         internal const string CargoMissing = "[CARGO MISSING]";
 
         private Font _font;
-        private GameObject _modalRoot;
-        private Text _bodyText;
-        private Text _tabHintText;
-
-        // Structured Quests sub-tab bar & action controls inside [J] modal
-        private GameObject _questSubBar;
-        private Image _subActiveImg;
-        private Image _subAvailImg;
-        private Image _subDoneImg;
-        private Text _subActiveLbl;
-        private Text _subAvailLbl;
-        private Text _subDoneLbl;
-        private GameObject _questStructActions;
-        private Button _qPrimaryBtn;
-        private Text _qPrimaryLbl;
-        private Button _qPrefillBtn;
-        private Text _qPrefillLbl;
-        private Button _qWayfinderBtn;
-        private Button _qAbandonBtn;
-        private Text _qAbandonLbl;
-        private Button _qNextBtn;
-
-        // WoW-style NPC Quest Dialog Modal
-        private GameObject _questDialogRoot;
-        private Text _dlgCrestText;
-        private Image _dlgCrestBg;
-        private Text _dlgTitleText;
-        private Text _dlgSubtitleText;
-        private Text _dlgBodyText;
-        private Text _dlgRewardText;
-        private Button _dlgPrimaryBtn;
-        private Text _dlgPrimaryLbl;
-        private Button _dlgWayfinderBtn;
-        private Button _dlgAbandonBtn;
-        private Text _dlgAbandonLbl;
-        private Button _dlgCycleBtn;
-        private Text _dlgCycleLbl;
-
-        // Right-edge Collapsible HUD Quest Tracker Card (docked below TacticalMinimap)
-        private GameObject _trackerRoot;
-        private RectTransform _trackerRect;
-        private GameObject _trackerBody;
-        private Text _trackerHeaderText;
-        private Text _trackerDetailText;
-        private Text _trackerCollapseLbl;
-        private Button _trackerActionBtn;
-        private Text _trackerActionLbl;
-        private Button _trackerNavBtn;
-        private Button _trackerCycleBtn;
-        private Button _trackerReadyBtn;
-        private Text _trackerReadyLbl;
-        private bool _trackerCollapsed;
-
-        /// <summary>What the server answered to the last `+quest`. It shows until the panel feed has quests.</summary>
-        private bool _manualPinActive;
-        private int _selectedQuestIndex;
-        /// <summary>The second press of ABANDON and DECLINE, in the journal and in the talk window.</summary>
-        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
-        private string _pendingAutoFinishQuestKey = string.Empty;
-        private int _pendingAutoFinishStepsRemaining;
-        private string _pendingChainNpcId = string.Empty;
-        private string _pendingChainCompletedQuestKey = string.Empty;
         private bool _hasHydratedPanel;
         private TacSimTradeAndShipState _boundTradeState;
         private SpaceFlightController _boundSpaceStage;
@@ -559,13 +501,6 @@ namespace TacSim.UI
             TellPadAct();
         }
 
-        /// <summary>This button brings the rig home when the quest wants that, and waits while the rig is at work.</summary>
-        private void WatchRecover(Button button, Func<MushActiveQuest> quest)
-        {
-            var rigs = GetComponent<TacSimRigProgress>();
-            if (rigs != null) rigs.Watch(button, () => quest() is { } one && QuestNeedsRigRecovery(one) ? TacSimRecoverRig.Command : string.Empty);
-        }
-
         /// <summary>The act on the pad that every window has drawn.</summary>
         private string _padActTold = string.Empty;
 
@@ -613,7 +548,7 @@ namespace TacSim.UI
         }
 
         /// <summary>What comes next, for a window with a line for it.</summary>
-        public string PrepLine(QuestSurfaceMiningStatus mining) => TryGetPadAct(out var act) ? act.Words : mining.FormatPrepHintLine();
+        public string PrepLine(QuestSurfaceMiningStatus mining) => TryGetPadAct(out var act) || !mining.HasMineStep && TryGetSiteAct(GetTrackedActiveQuest(), out act) ? act.Words : mining.FormatPrepHintLine();
 
         private static string HomeOf(MushActiveQuest quest) =>
             InferStationPortFromRoomEntry(quest.Checkpoints.Select(cp => cp.RoomEntry).LastOrDefault(room => !string.IsNullOrEmpty(room))) ?? "ceres";
@@ -646,22 +581,34 @@ namespace TacSim.UI
 
         /// <summary>Opens the window with the two buttons for the license and the lease. Each of them asks for a second press.</summary>
         public const string OpenFitOut = "ui:open_fitout";
-        private const string OpenTrade = "ui:open_exchange";
+        private const string OpenTrade = "ui:open_exchange", OpenCoop = "ui:open_coop_enrol";
 
         /// <summary>
         /// The next step is done in a window of the desk where the player stands: what the button that opens it says, and its
-        /// command. A license can be bought anywhere.
+        /// command. A license can be bought anywhere, and what is to be recorded first has no desk.
         /// </summary>
         private bool DeskHere(MushActiveQuest quest, out string label, out string command)
         {
+            (label, command) = (string.Empty, string.Empty);
             var step = NextStepOf(quest);
-            string kind = step?.Objective?.Kind;
-            (label, command) = kind == TacSimQuestProgress.WorksStep ? ("OPEN WORKS", TacSimQuestProgress.OpenWorks)
-                : (kind == LicenseStep ? "BUY LICENSE" : "LEASE RIG", OpenFitOut);
+            if (step == null || RecordsNext(quest)) return false;
+            string kind = step.Objective?.Kind;
+            (label, command) = kind == TacSimQuestProgress.WorksStep ? ("Open works", TacSimQuestProgress.OpenWorks)
+                : kind == CoopStep ? ("Enroll a ship", OpenCoop)
+                : (kind == LicenseStep ? "Buy license" : "Lease rig", OpenFitOut);
             if (kind == LicenseStep) return true;
-            if (kind == RigStep || kind == TacSimQuestProgress.WorksStep) return IsRoomOf(step, _shownRoomEntry);
-            (label, command) = ("SELL HERE", OpenTrade);
-            return TryGetSaleHere(quest, out var sale) && sale.Progress != null && IsRoomOf(sale, _shownRoomEntry);
+            if (kind == RigStep || kind == CoopStep || kind == TacSimQuestProgress.WorksStep) return IsRoomOf(step, _shownRoomEntry);
+            (label, command) = ("Sell here", OpenTrade);
+            if (TryGetSaleHere(quest, out var sale) && sale.Progress != null && IsRoomOf(sale, _shownRoomEntry)) return true;
+            // What is bought or cleared out of the hold first has its room where the quest goes on now.
+            if (_shownRoomEntry.Length == 0 || NextPlaceOf(quest) != _shownRoomEntry) return false;
+            if (kind == "ship_refit")
+            {
+                (label, command) = TryGetRefitHoldClearingRoom(quest, out _) ? ("Clear the hold", OpenTrade) : ("Open yard", "ui:open_yard");
+                return true;
+            }
+            (label, command) = ("Open shop", OpenTrade);
+            return kind == "market_purchase" || kind == "trade" && TacSimQuestProgress.IsBuying(step) || TryGetOriginPortRestockNeed(quest, out var lacks) && lacks.RoomEntry == _shownRoomEntry;
         }
 
         /// <summary>Whether a step is a run whose goods are to be bought first. The server names the rooms where they are sold after that.</summary>
@@ -690,7 +637,7 @@ namespace TacSim.UI
 
         /// <summary>Where the server leads for this quest, or nothing while there is nothing to go for.</summary>
         private string WayOf(MushActiveQuest quest) =>
-            IsSaleSettling(quest) ? string.Empty : RoomOf(NextStepOf(quest), quest.NextRoomEntry);
+            IsSaleSettling(quest) ? string.Empty : RoomOf(RecordsNext(quest) ? null : NextStepOf(quest), quest.NextRoomEntry);
 
         /// <summary>Whether the desk of this room trades what the tracked quest wants now. Another quest has no mark there.</summary>
         public bool TradesIn(TacSimTradeAndShipState trade, string roomEntry) =>
@@ -796,13 +743,10 @@ namespace TacSim.UI
         private readonly HashSet<string> _seenRecoverRigKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenReadyKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenCheckpointKeys = new HashSet<string>(StringComparer.Ordinal);
-        private readonly HashSet<string> _autoCheckedCheckpointTokens = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenCompletedKeys = new HashSet<string>(StringComparer.Ordinal);
 
         public string LastCompletedNextStepHint { get; private set; } = string.Empty;
         public int LastMilestoneStep { get; private set; }
-        public string PendingAutoFinishQuestKey => _pendingAutoFinishQuestKey;
-
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
             if (_boundTradeState != null)
@@ -835,7 +779,7 @@ namespace TacSim.UI
             if (!_hasHydratedPanel || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                 return;
 
-            List<(string title, int step)> deferredReady = null;
+            List<(string title, int step, string key)> deferredReady = null;
             for (int i = 0; i < LatestPanel.Active.Count; i++)
             {
                 var a = LatestPanel.Active[i];
@@ -852,13 +796,8 @@ namespace TacSim.UI
                     if ((a.ReadyToFinish || a.CanFinishNow) && !_seenReadyKeys.Contains(a.Key))
                     {
                         _seenReadyKeys.Add(a.Key);
-                        string readyLabel = !string.IsNullOrEmpty(a.TurnInName)
-                            ? (!string.IsNullOrEmpty(a.NextRoomName)
-                                ? $"{a.Title} -> {a.TurnInName} ({a.NextRoomName})"
-                                : $"{a.Title} -> {a.TurnInName}")
-                            : a.Title;
-                        deferredReady ??= new List<(string, int)>(2);
-                        deferredReady.Add((readyLabel, GuidedStepNumber(a.Key)));
+                        deferredReady ??= new List<(string, int, string)>(2);
+                        deferredReady.Add((ReadyWords(a), GuidedStepNumber(a.Key), a.Key));
                     }
                 }
             }
@@ -867,13 +806,11 @@ namespace TacSim.UI
                 for (int i = 0; i < deferredReady.Count; i++)
                 {
                     LastMilestoneStep = deferredReady[i].step;
+                    LastMilestoneQuest = deferredReady[i].key;
                     OnQuestMilestoneReached?.Invoke("ready", deferredReady[i].title);
                 }
             }
         }
-
-        public string JournalBodySnapshot => _bodyText != null ? _bodyText.text : string.Empty;
-        public string DialogBodySnapshot => _dlgBodyText != null ? _dlgBodyText.text : string.Empty;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public bool IsQuestDialogOpen => _questDialogRoot != null && _questDialogRoot.activeSelf;
@@ -1064,52 +1001,10 @@ namespace TacSim.UI
             return panel.Available[0];
         }
 
-        /// <summary>
-        /// Counts distinct actionable quests (`turn_in` / `available`) currently present in this room
-        /// across room markers, ready active turn-ins, and room offers.
-        /// </summary>
-        public int CountActionableRoomQuests()
-        {
-            var panel = LatestPanel;
-            if (panel == null) return 0;
-            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < RoomMarkers.Count; i++)
-            {
-                var m = RoomMarkers[i];
-                if (m == null) continue;
-                bool isTurnIn = string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
-                if (isTurnIn ||
-                    string.Equals(m.Marker, "available", StringComparison.OrdinalIgnoreCase))
-                {
-                    keys.Add(!string.IsNullOrEmpty(m.QuestKey) ? m.QuestKey : $"{m.Marker}:{m.NpcId}:{m.QuestTitle}");
-                }
-            }
-            for (int i = 0; i < panel.Active.Count; i++)
-            {
-                var q = panel.Active[i];
-                if (q != null && q.CanFinishNow && !QuestNeedsRigRecovery(q) && !string.IsNullOrEmpty(q.Key))
-                    keys.Add(q.Key);
-            }
-            for (int i = 0; i < panel.Available.Count; i++)
-            {
-                var av = panel.Available[i];
-                if (av != null && !string.IsNullOrEmpty(av.Key))
-                    keys.Add(av.Key);
-            }
-            return keys.Count;
-        }
         public int AvailableQuestCount => LatestPanel?.Available.Count ?? 0;
         public int CompletedQuestCount => LatestPanel?.Completed.Count ?? 0;
 
         public bool HasPinnedObjective => !string.IsNullOrEmpty(PinnedTitle);
-        public bool IsTrackerVisible => _trackerRoot != null && _trackerRoot.activeSelf;
-        public bool IsTrackerCollapsed => _trackerCollapsed;
-        public bool IsTrackerWayfinderVisible => _trackerNavBtn != null && _trackerNavBtn.gameObject.activeSelf;
-        public bool IsTrackerCycleVisible => _trackerCycleBtn != null && _trackerCycleBtn.gameObject.activeSelf;
-        public bool IsJournalPrefillVisible => _qPrefillBtn != null && _qPrefillBtn.gameObject.activeSelf;
-        public bool IsJournalWayfinderVisible => _qWayfinderBtn != null && _qWayfinderBtn.gameObject.activeSelf;
-        public string JournalPrefillLabelSnapshot => _qPrefillLbl != null ? _qPrefillLbl.text : string.Empty;
-        public string JournalPrimaryLabelSnapshot => _qPrimaryLbl != null ? _qPrimaryLbl.text : string.Empty;
         public string GuidedTourProgressSnapshot
         {
             get
@@ -1289,8 +1184,17 @@ namespace TacSim.UI
 
         public bool TryGetQuestHoldReadinessSummary(MushActiveQuest q, out string summary, out bool ready)
         {
+            bool any = TryGetHold(q, out summary, out var said);
+            ready = said.IsReady;
+            return any;
+        }
+
+        /// <summary>What of the goods of a quest is aboard: as one line with a tag, which many places read, and in plain words.</summary>
+        private bool TryGetHold(MushActiveQuest q, out string summary, out TacSimQuestReadiness said)
+        {
             summary = string.Empty;
-            ready = false;
+            said = default;
+            bool ready;
             if (q == null || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                 return false;
 
@@ -1313,6 +1217,8 @@ namespace TacSim.UI
                 string storesTxt = $"Stores {_boundTradeState.StoresCrewDays}d OK";
                 string tag = ready ? "[READY]" : "[REFIT CHECK]";
                 summary = $"{tag} {cargoTxt} | {storesTxt} | Tank {tankT}t OK";
+                said = new TacSimQuestReadiness(ready ? "The hold is clear for the refit"
+                    : $"Clear the hold first{(_boundTradeState.HoldMassTonnes > 0 ? $": {_boundTradeState.HoldMassTonnes} t of cargo aboard" : string.Empty)}", ready);
                 return true;
             }
 
@@ -1324,7 +1230,8 @@ namespace TacSim.UI
             }
             if (qNeeds.Count == 0)
             {
-                if (!TryGetSurfaceMiningStatusForQuest(q, out var qm))
+                // A quest that only scans and sounds asks for no ore.
+                if (!TryGetSurfaceMiningStatusForQuest(q, out var qm) || !qm.HasMineStep)
                     return false;
                 int oreCur = _boundTradeState.GetHoldCommodityQuantity(qm.TargetOreSlug);
                 ready = oreCur >= 1;
@@ -1341,6 +1248,8 @@ namespace TacSim.UI
                 {
                     summary = $"[ORE HOLD] {oreLabel}: {oreCur}/1 t";
                 }
+                string ore = $"{GoodWords(qm.TargetOreSlug)} {oreCur} of 1 t in the hold";
+                said = new TacSimQuestReadiness(!ready && qm.RecoverRig ? $"Recover rig first: {ore}" : TacSimFeedWords.Capital(ore), ready, !ready && qm.RecoverRig);
                 return true;
             }
 
@@ -1370,6 +1279,7 @@ namespace TacSim.UI
             string holdTag = ready ? "[HOLD READY]" : unrecorded ? "[ABOARD]" : "[HOLD]";
             var sb = new StringBuilder(96);
             sb.Append($"{holdTag} {label}: {current}/{target} {unit}");
+            var aboard = new List<(string Goods, string Where)> { AboardWords(need, qNeeds, current, target) };
             if (qNeeds.Count > 1)
             {
                 bool appended = false;
@@ -1388,13 +1298,31 @@ namespace TacSim.UI
                     string exLabel = ex.CommoditySlug.Replace('_', ' ').ToUpperInvariant();
                     sb.Append(appended ? ", " : " | ");
                     appended = true;
+                    aboard.Add(AboardWords(ex, qNeeds, exCur, exTgt));
                     sb.Append(exCur >= exTgt
                         ? $"{exLabel} {exCur}/{exTgt}{exUnit} OK"
                         : $"{exLabel} {exCur}/{exTgt}{exUnit}");
                 }
             }
             summary = sb.ToString();
+            // Goods of the same kind of state stand before the words for it.
+            var words = aboard.Select((one, at) => at + 1 < aboard.Count && aboard[at + 1].Where == one.Where ? one.Goods : $"{one.Goods} {one.Where}");
+            said = new TacSimQuestReadiness(TacSimFeedWords.Capital(string.Join(" · ", words)), ready, isUncounted: unrecorded);
             return true;
+        }
+
+        private static string GoodWords(string good) => (good ?? string.Empty).Replace('_', ' ');
+
+        /// <summary>
+        /// `metals 12 of 60 t` and `aboard`, in the unit of the good. Of a run the server counts what was bought for it, and more can be aboard.
+        /// A whole load whose purchase is still open is no part of anything: it is aboard, and does not count yet.
+        /// </summary>
+        private static (string Goods, string Where) AboardWords(QuestTradeNeed need, List<QuestTradeNeed> open, int have, int target)
+        {
+            string Amount(int much) => TacSimFeedWords.Amount(much, TacSimReference.HasGood(need.CommoditySlug) ? TacSimReference.Text("goods", need.CommoditySlug, "unit") : null);
+            string good = GoodWords(need.CommoditySlug);
+            if (TacSimQuestProgress.IsBuying(need.Step)) return ($"{good} {have} of {Amount(target)}", "bought for this quest");
+            return have >= target && need.IsPurchaseOpenIn(open) ? ($"{good} {Amount(have)}", "aboard, the purchase is not recorded yet") : ($"{good} {have} of {Amount(target)}", "aboard");
         }
 
         /// <summary>What is in the way of the open step, when that is to buy goods, or nothing. Plain text.</summary>
@@ -1414,8 +1342,17 @@ namespace TacSim.UI
 
         public bool TryGetQuestPreflightReadinessSummary(MushActiveQuest q, out string summary, out bool stocked)
         {
+            bool any = TryGetFlight(q, out summary, out var said);
+            stocked = said.IsReady;
+            return any;
+        }
+
+        /// <summary>Whether the ship can fly to where the quest leads: as one line with a tag, which many places read, and in plain words.</summary>
+        private bool TryGetFlight(MushActiveQuest q, out string summary, out TacSimQuestReadiness said)
+        {
             summary = string.Empty;
-            stocked = false;
+            said = default;
+            bool stocked;
             if (q == null || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                 return false;
             if (TryGetSurfaceMiningStatusForQuest(q, out var pm) && pm.MineDone &&
@@ -1440,11 +1377,12 @@ namespace TacSim.UI
             {
                 stocked = true;
                 summary = $"[IN TRANSIT] {_boundTradeState.VoyageLine} | Fuel {fuelT}t | Provisions {provD}d";
+                said = new TacSimQuestReadiness($"{_boundTradeState.VoyageLine} · fuel {fuelT} t · provisions {provD} d", true);
                 return true;
             }
             var passage = _boundTradeState.Passages.To(destPortId);
             bool cargoOk = true;
-            string cargoSeg = string.Empty;
+            string cargoSeg = string.Empty, cargoWords = string.Empty;
             if (TryGetFirstTradeNeedForQuest(q, out var need) &&
                 !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase) &&
@@ -1457,6 +1395,7 @@ namespace TacSim.UI
                     cargoOk = false;
                     string cargoLabel = need.CommoditySlug.Replace('_', ' ');
                     cargoSeg = $"✗ {cargoLabel} {have}/{target}";
+                    cargoWords = $"{cargoLabel} {have} of {TacSimFeedWords.Amount(target, TacSimReference.HasGood(need.CommoditySlug) ? TacSimReference.Text("goods", need.CommoditySlug, "unit") : null)}";
                 }
             }
 
@@ -1464,6 +1403,11 @@ namespace TacSim.UI
             QuestTradeNeed restockNeed = default;
             if (!stocked) TryGetOriginPortRestockNeed(q, out restockNeed);
             summary = DepartureLine(passage, cargoSeg, destLabel, destPortId, restockNeed);
+            // The page and the tracker have the player's own time first, and a count as their steps have it.
+            string line = DepartureLine(passage, cargoWords, destLabel, destPortId, restockNeed, passage.OwnTime);
+            // The tag at the start is the one that the line was made with.
+            string tag = new[] { CargoMissing, passage.Tag }.FirstOrDefault(one => line.StartsWith(one, StringComparison.Ordinal)) ?? string.Empty;
+            said = new TacSimQuestReadiness(line.Substring(tag.Length).TrimStart(), stocked);
             return true;
         }
 
@@ -1556,110 +1500,6 @@ namespace TacSim.UI
             return false;
         }
 
-        /// <summary>
-        /// What the client sees aboard for a step that the server has not recorded. It never has the mark or the green of one that
-        /// is done.
-        /// </summary>
-        public bool TryGetCheckpointLiveBadge(
-            MushQuestCheckpoint cp,
-            out string badge,
-            out string colorHex)
-        {
-            badge = string.Empty;
-            colorHex = "#FFDD55";
-            if (cp == null || cp.Checked || cp.LiveReady) return false;
-            string count = TacSimQuestProgress.Count(cp);
-            if (count.Length > 0)
-            {
-                // The server counts what is done. Only where to go on is the client's to add.
-                bool trades = TryExtractTradeNeedFromCheckpoint(string.Empty, cp, out var counted) && cp.Progress.Pending == 0 && _boundTradeState != null;
-                bool isLoaded = trades && cp.Progress.Stage == "sell" && _boundTradeState.GetHoldCommodityQuantity(counted.CommoditySlug) >= counted.TargetQuantity;
-                badge = trades && SellsHere(cp, counted) ? $"{count} [SELL HERE]" : isLoaded ? $"{count} [LOADED -> SAIL]" : count;
-                return true;
-            }
-            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId)) return false;
-
-            string idLow = (cp.Id ?? string.Empty).ToLowerInvariant();
-            string titleLow = (cp.Title ?? string.Empty).ToLowerInvariant();
-            string instrLow = (cp.Instructions ?? string.Empty).ToLowerInvariant();
-            string textLow = $"{idLow} {titleLow} {instrLow}";
-
-            if (idLow.Contains("refit_dray", StringComparison.Ordinal) ||
-                textLow.Contains("+coop/refit", StringComparison.Ordinal))
-            {
-                bool cargoEmpty = _boundTradeState.HoldMassTonnes <= 0;
-                if (cargoEmpty && _boundTradeState.CargoLots != null)
-                {
-                    for (int i = 0; i < _boundTradeState.CargoLots.Count; i++)
-                    {
-                        if (_boundTradeState.CargoLots[i] != null && _boundTradeState.CargoLots[i].Quantity > 0)
-                        {
-                            cargoEmpty = false;
-                            break;
-                        }
-                    }
-                }
-                if (cargoEmpty)
-                {
-                    badge = "[HOLD CLEAR]";
-                }
-                else
-                {
-                    badge = "[CLEAR HOLD]";
-                    colorHex = "#FF7777";
-                }
-                return true;
-            }
-
-            if (idLow.StartsWith("mine_", StringComparison.Ordinal) ||
-                titleLow.StartsWith("mine ", StringComparison.Ordinal))
-            {
-                string oreSlug = "carbon_ore";
-                if (textLow.Contains("rare_earths", StringComparison.Ordinal) || textLow.Contains("rare earths", StringComparison.Ordinal))
-                    oreSlug = "rare_earths";
-                else if (textLow.Contains("metals", StringComparison.Ordinal))
-                    oreSlug = "metals";
-                else if (textLow.Contains("volatiles", StringComparison.Ordinal) || textLow.Contains("water_ice", StringComparison.Ordinal))
-                    oreSlug = "volatiles";
-                int haveOre = _boundTradeState.GetHoldCommodityQuantity(oreSlug);
-                int targetOre = ExtractLeadingPositiveInt(cp.Title);
-                if (targetOre <= 0) targetOre = ExtractLeadingPositiveInt(cp.Instructions);
-                if (targetOre <= 0) targetOre = 1;
-                if (haveOre >= targetOre)
-                {
-                    badge = "[STOWED]";
-                    return true;
-                }
-                return false;
-            }
-
-            if (!TryExtractTradeNeedFromCheckpoint(string.Empty, cp, out var need))
-                return false;
-            int target = Mathf.Max(1, need.TargetQuantity);
-            int have = _boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug);
-            string unit = need.CommoditySlug == "propellant"
-                ? "t"
-                : (need.CommoditySlug == "provisions" ? "d" : "u");
-            // The goods come aboard before the payment settles, and the step is met only after that.
-            if (have >= target && need.WantsBuy && !need.WantsSell && TacSimMarketBooks.SettlingGoods(_orders.Data).Contains(need.CommoditySlug))
-            {
-                badge = "Paid, settling...";
-                return true;
-            }
-            bool sellsHere = SellsHere(cp, need);
-            if (have >= target || sellsHere)
-            {
-                badge = sellsHere ? "[SELL HERE]" : need.WantsBuy && need.WantsSell ? "[LOADED -> SAIL]" : "[STOWED]";
-                return true;
-            }
-            if (have > 0)
-            {
-                badge = $"[{have}/{target}{unit}]";
-                return true;
-            }
-            return false;
-        }
-
         private readonly PortFeedPane _ordersFeed = new PortFeedPane(TacSimMarketBooks.Feed, "my_orders");
         private PortSectionView _orders = PortSectionView.Loading;
         /// <summary>Whether a quest has something to buy that is not recorded yet.</summary>
@@ -1674,6 +1514,7 @@ namespace TacSim.UI
         {
             _ordersFeed.Follow(_buysForQuest, feeds);
             _worksFeed.Follow(_worksForQuest, feeds);
+            FollowJournal();
             if (!_countsDown || Time.unscaledTime < _nextCountAt) return;
             _nextCountAt = Time.unscaledTime + 1f;
             SyncStructuredTrackerCard();
@@ -1730,7 +1571,7 @@ namespace TacSim.UI
         {
             var active = GetTrackedActiveQuest();
             if (active == null || active.ReadyToFinish || active.CanFinishNow) return false;
-            if (!TryGetSurfaceMiningStatusForQuest(active, out var mining) || mining.MineDone)
+            if (!TryGetSurfaceMiningStatusForQuest(active, out var mining) || mining.IsSiteDone)
                 return false;
             if (TryGetOriginPortRestockNeed(active, out _))
                 return false;
@@ -1784,9 +1625,15 @@ namespace TacSim.UI
             targetCompartment = string.Empty;
             var active = GetTrackedActiveQuest();
             if (active != null && IsSaleSettling(active)) return false;
-            if (TryGetPadAct(active, out var padAct))
+            if (TryGetSiteAct(active, out var padAct))
             {
                 targetCompartment = padAct.AtHelm ? "bridge" : "bay";
+                return true;
+            }
+            // The goods that it sells come out of the ground here.
+            if (settledPad && LacksOre(active) && (WayTo(RigBay).IsHere || WayTo(RigBay).Rooms != null))
+            {
+                targetCompartment = RigBay;
                 return true;
             }
             QuestSurfaceMiningStatus mining = default;
@@ -1795,7 +1642,7 @@ namespace TacSim.UI
             if (!string.IsNullOrWhiteSpace(dockedStation))
             {
                 string dockedTrim = dockedStation.Trim();
-                bool miningBlocking = hasMining && !mining.MineDone;
+                bool miningBlocking = hasMining && !mining.IsSiteDone;
                 if (active != null &&
                     (!miningBlocking || active.ReadyToFinish || active.CanFinishNow))
                 {
@@ -1839,7 +1686,7 @@ namespace TacSim.UI
             }
             if (hasMining)
             {
-                if (!mining.MineDone)
+                if (!mining.IsSiteDone)
                 {
                     if (!string.IsNullOrWhiteSpace(dockedStation) &&
                         _boundTradeState != null &&
@@ -1852,7 +1699,7 @@ namespace TacSim.UI
                     targetCompartment = !string.IsNullOrWhiteSpace(dockedStation) ? "bridge" : "bay";
                     return true;
                 }
-                if (_boundTradeState != null &&
+                if (mining.HasMineStep && _boundTradeState != null &&
                     !string.IsNullOrEmpty(_boundTradeState.ShipHullId) &&
                     !IsMiningOreStowed(mining))
                 {
@@ -1894,249 +1741,17 @@ namespace TacSim.UI
         public string PinnedTitle { get; private set; } = string.Empty;
         public string PinnedDetail { get; private set; } = string.Empty;
 
-
-        public void BuildUi(Transform hudRoot, Font sharedFont)
+        /// <param name="panels">The side panels of the HUD. A journal that stands alone gets a set of its own.</param>
+        /// <param name="whyNot">Why nothing can be sent now, or null.</param>
+        internal void BuildUi(Transform hudRoot, Font sharedFont, TacSimSidePanels panels = null, Func<string> whyNot = null)
         {
             _font = sharedFont != null ? sharedFont : TacSimFonts.Base;
+            Panels = panels ?? new TacSimSidePanels();
+            _whyNot = whyNot;
 
             BuildPinnedTrackerCard(hudRoot);
             BuildJournalModal(hudRoot);
             BuildNpcQuestDialogModal(hudRoot);
-        }
-
-        /// <summary>The height of the card. It has room for eleven lines.</summary>
-        private const float TrackerHeight = 204f;
-        /// <summary>How far down it begins: under the figures of the ship while the player walks, and under the minimap where that has the corner.</summary>
-        private const float TrackerTopOnFoot = 124f, TrackerTopUnderMap = 354f;
-        private float _trackerTop = TrackerTopOnFoot;
-
-        private void BuildPinnedTrackerCard(Transform hudRoot)
-        {
-            _trackerRoot = CreatePanel(
-                hudRoot,
-                "PinnedObjectiveTracker",
-                new Vector2(1f, 1f),
-                new Vector2(1f, 1f),
-                new Vector2(-232f, -_trackerTop - TrackerHeight),
-                new Vector2(-16f, -_trackerTop),
-                new Color(0.03f, 0.06f, 0.11f, 0.94f));
-            _trackerRect = _trackerRoot.GetComponent<RectTransform>();
-
-            var hdrBar = CreatePanel(_trackerRoot.transform, "TrackerHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -28f), Vector2.zero, new Color(0.16f, 0.22f, 0.28f, 0.97f));
-            _trackerHeaderText = CreateText(hdrBar.transform, "OBJECTIVE [J]", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.86f, 0.44f));
-            _trackerHeaderText.resizeTextForBestFit = true;
-            _trackerHeaderText.resizeTextMinSize = 8;
-            _trackerHeaderText.resizeTextMaxSize = 10;
-            SetRect(_trackerHeaderText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-82f, 0f));
-
-            _trackerCycleBtn = CreateSmallButton(hdrBar.transform, "▸", new Color(0.24f, 0.32f, 0.44f), () => CycleTrackedQuest(), out _);
-            SetRect(_trackerCycleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-78f, 3f), new Vector2(-56f, -3f));
-            _trackerCycleBtn.gameObject.SetActive(false);
-
-            var openBtn = CreateSmallButton(hdrBar.transform, "J", new Color(0.16f, 0.38f, 0.50f), () => SetOpen(true), out _);
-            SetRect(openBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-52f, 3f), new Vector2(-30f, -3f));
-
-            var colBtn = CreateSmallButton(hdrBar.transform, "—", new Color(0.16f, 0.26f, 0.38f), ToggleTrackerCollapsed, out _trackerCollapseLbl);
-            SetRect(colBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-26f, 3f), new Vector2(-4f, -3f));
-
-            _trackerBody = CreatePanel(_trackerRoot.transform, "TrackerBody", Vector2.zero, Vector2.one, new Vector2(0f, 0f), new Vector2(0f, -28f), Color.clear);
-            _trackerDetailText = CreateText(_trackerBody.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.95f, 1f));
-            _trackerDetailText.supportRichText = true;
-            _trackerDetailText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _trackerDetailText.verticalOverflow = VerticalWrapMode.Truncate;
-            SetRect(_trackerDetailText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 28f), new Vector2(-10f, -6f));
-
-            _trackerReadyBtn = CreateSmallButton(_trackerBody.transform, "READY", new Color(0.16f, 0.46f, 0.30f), GoHandIn, out _trackerReadyLbl);
-            SetRect(_trackerReadyBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), Vector2.one, new Vector2(6f, -34f), new Vector2(-6f, -4f));
-            _trackerReadyBtn.gameObject.SetActive(false);
-
-            _trackerActionBtn = CreateSmallButton(_trackerBody.transform, "DIALOG", new Color(0.56f, 0.40f, 0.12f), TriggerTrackerQuickAction, out _trackerActionLbl);
-            SetRect(_trackerActionBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(6f, 5f), new Vector2(102f, 24f));
-            _trackerActionBtn.gameObject.SetActive(false);
-
-            _trackerNavBtn = CreateSmallButton(_trackerBody.transform, "NAV", new Color(0.62f, 0.46f, 0.10f), () => TriggerTrackerWayfinder(), out _);
-            SetRect(_trackerNavBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(106f, 5f), new Vector2(148f, 24f));
-            _trackerNavBtn.gameObject.SetActive(false);
-
-            var unpinBtn = CreateSmallButton(_trackerBody.transform, "UNPIN", new Color(0.36f, 0.16f, 0.18f), ClearPinnedObjective, out _);
-            SetRect(unpinBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-62f, 5f), new Vector2(-6f, 24f));
-
-            _trackerRoot.SetActive(false);
-        }
-
-        private void BuildJournalModal(Transform hudRoot)
-        {
-            _modalRoot = CreatePanel(
-                hudRoot,
-                "QuestAndOpsJournalModal",
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(-465f, -305f),
-                new Vector2(465f, 305f),
-                new Color(0.03f, 0.06f, 0.11f, 0.985f));
-
-            CreatePanel(_modalRoot.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(1f, 0.82f, 0.36f, 0.95f));
-
-            var hdr = CreateText(_modalRoot.transform, "QUEST LOG, PASSAGES, SURVEYS & CLAIMS [J]", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.86f, 0.44f));
-            SetRect(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.76f, 1f), new Vector2(18f, -42f), new Vector2(0f, -8f));
-
-            var closeBtn = CreateButton(_modalRoot.transform, "CLOSE [ESC]", new Color(0.46f, 0.16f, 0.18f), () => SetOpen(false));
-            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-118f, -40f), new Vector2(-14f, -10f));
-
-            // Sub-tab bar for structured Quests (Active / Available Here / Completed)
-            _questSubBar = CreatePanel(_modalRoot.transform, "QuestSubTabs", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -78f), new Vector2(-16f, -50f), Color.clear);
-            var shlg = _questSubBar.AddComponent<HorizontalLayoutGroup>();
-            shlg.spacing = 6f;
-            shlg.childControlWidth = true;
-            shlg.childControlHeight = true;
-            shlg.childForceExpandWidth = true;
-
-            var bAct = CreateLabeledButton(_questSubBar.transform, "ACTIVE (0)", new Color(0.48f, 0.36f, 0.14f), () => SelectQuestSubTab("active"), out _subActiveLbl);
-            _subActiveImg = bAct.GetComponent<Image>();
-            var bAv = CreateLabeledButton(_questSubBar.transform, "AVAILABLE HERE (0)", new Color(0.12f, 0.22f, 0.32f), () => SelectQuestSubTab("available"), out _subAvailLbl);
-            _subAvailImg = bAv.GetComponent<Image>();
-            var bDn = CreateLabeledButton(_questSubBar.transform, "COMPLETED (0)", new Color(0.12f, 0.22f, 0.32f), () => SelectQuestSubTab("completed"), out _subDoneLbl);
-            _subDoneImg = bDn.GetComponent<Image>();
-
-            _tabHintText = CreateText(_modalRoot.transform, "Live ledger synchronized via +quest", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
-            SetRect(_tabHintText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(18f, -100f), new Vector2(-18f, -80f));
-
-            var bodyPanel = CreatePanel(_modalRoot.transform, "JournalBody", Vector2.zero, Vector2.one, new Vector2(16f, 98f), new Vector2(-16f, -104f), new Color(0.02f, 0.05f, 0.09f, 0.94f));
-            _bodyText = CreateText(bodyPanel.transform, string.Empty, 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.94f, 0.99f));
-            _bodyText.supportRichText = true;
-            _bodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _bodyText.verticalOverflow = VerticalWrapMode.Truncate;
-            SetRect(_bodyText.rectTransform, Vector2.zero, Vector2.one, new Vector2(14f, 12f), new Vector2(-14f, -12f));
-
-            // Structured Quest contextual actions row
-            _questStructActions = CreatePanel(_modalRoot.transform, "QuestStructActions", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(16f, 56f), new Vector2(-16f, 92f), Color.clear);
-            var qHlg = _questStructActions.AddComponent<HorizontalLayoutGroup>();
-            qHlg.spacing = 6f;
-            qHlg.childControlWidth = true;
-            qHlg.childControlHeight = true;
-            qHlg.childForceExpandWidth = true;
-
-            _qNextBtn = CreateButton(_questStructActions.transform, "NEXT QUEST ▸", new Color(0.14f, 0.28f, 0.40f), CycleSelectedJournalQuest);
-            _qPrimaryBtn = CreateLabeledButton(_questStructActions.transform, "ACCEPT / VERIFY", new Color(0.66f, 0.46f, 0.12f), TriggerJournalPrimaryAction, out _qPrimaryLbl);
-            WatchRecover(_qPrimaryBtn, () => ActiveQuestSubTab == "active" && LatestPanel?.Active.Count > 0 ? LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count] : null);
-            _qPrefillBtn = CreateLabeledButton(_questStructActions.transform, "PREFILL CMD", new Color(0.22f, 0.46f, 0.24f), () => TriggerJournalSuggestedPrefill(), out _qPrefillLbl);
-            _qPrefillBtn.gameObject.SetActive(false);
-            _qWayfinderBtn = CreateButton(_questStructActions.transform, "WAYFINDER ROUTE", new Color(0.12f, 0.44f, 0.56f), TriggerJournalWayfinder);
-            _qAbandonBtn = CreateLabeledButton(_questStructActions.transform, "ABANDON QUEST", new Color(0.46f, 0.16f, 0.18f), TriggerJournalAbandon, out _qAbandonLbl);
-
-            // Bottom action strip
-            var actRow = CreatePanel(_modalRoot.transform, "JournalActions", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(16f, 14f), new Vector2(-16f, 50f), Color.clear);
-            var aHlg = actRow.AddComponent<HorizontalLayoutGroup>();
-            aHlg.spacing = 8f;
-            aHlg.childControlWidth = true;
-            aHlg.childControlHeight = true;
-            aHlg.childForceExpandWidth = true;
-
-            CreateButton(actRow.transform, "REFRESH", new Color(0.14f, 0.44f, 0.56f), () => OnRefreshRequested?.Invoke());
-            CreateButton(actRow.transform, "PIN ACTIVE TO HUD", new Color(0.46f, 0.36f, 0.14f), PinActiveQuestSummary);
-            CreateButton(actRow.transform, "CLEAR PIN", new Color(0.36f, 0.18f, 0.20f), ClearPinnedObjective);
-            CreateButton(actRow.transform, "HAUL BOARD (+haul)", new Color(0.16f, 0.38f, 0.48f), () => OnCommandRequested?.Invoke("+haul"));
-            CreateButton(actRow.transform, "ESCORT (+escort)", new Color(0.18f, 0.36f, 0.52f), () => OnCommandRequested?.Invoke("+escort"));
-
-            RefreshJournalBody();
-            _modalRoot.SetActive(false);
-        }
-
-        private void BuildNpcQuestDialogModal(Transform hudRoot)
-        {
-            _questDialogRoot = CreatePanel(
-                hudRoot,
-                "NpcQuestDialogModal",
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(-355f, -260f),
-                new Vector2(355f, 260f),
-                new Color(0.04f, 0.06f, 0.10f, 0.99f));
-
-            CreatePanel(_questDialogRoot.transform, "GoldBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -4f), Vector2.zero, new Color(1f, 0.80f, 0.24f, 1f));
-
-            var crestGo = CreatePanel(_questDialogRoot.transform, "QuestCrest", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -60f), new Vector2(60f, -18f), new Color(0.95f, 0.72f, 0.18f, 1f));
-            _dlgCrestBg = crestGo.GetComponent<Image>();
-            _dlgCrestText = CreateText(crestGo.transform, "!", 26, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.08f, 0.05f, 0.01f, 1f));
-            SetRect(_dlgCrestText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-
-            _dlgTitleText = CreateText(_questDialogRoot.transform, "QUEST DIALOG", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.88f, 0.48f));
-            SetRect(_dlgTitleText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(72f, -42f), new Vector2(-118f, -14f));
-
-            _dlgSubtitleText = CreateText(_questDialogRoot.transform, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.86f, 0.98f));
-            SetRect(_dlgSubtitleText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(72f, -64f), new Vector2(-118f, -42f));
-
-            var closeBtn = CreateButton(_questDialogRoot.transform, "CLOSE [ESC]", new Color(0.42f, 0.16f, 0.18f), CloseQuestDialog);
-            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-110f, -46f), new Vector2(-14f, -16f));
-
-            _dlgBody = CreatePanel(_questDialogRoot.transform, "DialogBody", Vector2.zero, Vector2.one, new Vector2(18f, DialogBodyBottom), new Vector2(-18f, -74f), new Color(0.02f, 0.04f, 0.08f, 0.95f));
-            _dlgBodyText = CreateText(_dlgBody.transform, string.Empty, 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.90f, 0.95f, 1f));
-            _dlgBodyText.supportRichText = true;
-            _dlgBodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _dlgBodyText.verticalOverflow = VerticalWrapMode.Truncate;
-            SetRect(_dlgBodyText.rectTransform, Vector2.zero, Vector2.one, new Vector2(14f, 12f), new Vector2(-14f, -12f));
-
-            _dlgShopRow = CreatePanel(_questDialogRoot.transform, "DialogShops", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, DialogBodyBottom), new Vector2(-18f, DialogBodyBottom + 32f), Color.clear);
-            var shopHlg = _dlgShopRow.AddComponent<HorizontalLayoutGroup>();
-            shopHlg.spacing = 8f;
-            shopHlg.childControlWidth = true;
-            shopHlg.childControlHeight = true;
-            shopHlg.childForceExpandWidth = true;
-            _dlgShopRow.SetActive(false);
-
-            var rewardPanel = CreatePanel(_questDialogRoot.transform, "RewardBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, 62f), new Vector2(-18f, 100f), new Color(0.14f, 0.11f, 0.05f, 0.95f));
-            _dlgRewardText = CreateText(rewardPanel.transform, "REWARD: —", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.86f, 0.44f));
-            _dlgRewardText.supportRichText = true;
-            SetRect(_dlgRewardText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-12f, -2f));
-
-            var btnRow = CreatePanel(_questDialogRoot.transform, "DialogActions", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, 14f), new Vector2(-18f, 54f), Color.clear);
-            var hlg = btnRow.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 8f;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = true;
-
-            _dlgPrimaryBtn = CreateLabeledButton(btnRow.transform, "ACCEPT QUEST", new Color(0.72f, 0.50f, 0.12f), () => TriggerPrimaryDialogAction(), out _dlgPrimaryLbl);
-            WatchRecover(_dlgPrimaryBtn, () => LatestPanel != null ? FindActiveByKey(DialogQuestKey) : null);
-            _dlgWayfinderBtn = CreateButton(btnRow.transform, "WAYFINDER", new Color(0.14f, 0.44f, 0.56f), TriggerDialogWayfinder);
-            _dlgCycleBtn = CreateLabeledButton(btnRow.transform, "OTHER QUEST", new Color(0.16f, 0.28f, 0.42f), CycleNpcDialogQuest, out _dlgCycleLbl);
-            _dlgAbandonBtn = CreateLabeledButton(btnRow.transform, "ABANDON", new Color(0.46f, 0.16f, 0.18f), () => AbandonDialogQuest(), out _dlgAbandonLbl);
-            CreateButton(btnRow.transform, "NOT NOW", new Color(0.20f, 0.24f, 0.30f), CloseQuestDialog);
-
-            _questDialogRoot.SetActive(false);
-        }
-
-        /// <summary>The shops that a person keeps, and what opens one of them.</summary>
-        public Func<string, List<TacSimShop>> ShopsOfKeeper;
-        public event Action<TacSimShop> OnOpenShopRequested;
-        private const float DialogBodyBottom = 108f;
-        private GameObject _dlgBody;
-        private GameObject _dlgShopRow;
-        private readonly List<(Button Button, Text Label)> _dlgShopBtns = new List<(Button Button, Text Label)>();
-        private List<TacSimShop> _dlgShops = new List<TacSimShop>();
-
-        /// <summary>A keeper with a quest still has their shop: a button for each stands under the words of the quest.</summary>
-        private void DrawDialogShops()
-        {
-            _dlgShops = ShopsOfKeeper?.Invoke(DialogNpcId) ?? new List<TacSimShop>();
-            while (_dlgShopBtns.Count < _dlgShops.Count)
-            {
-                int at = _dlgShopBtns.Count;
-                var button = CreateLabeledButton(_dlgShopRow.transform, "OPEN SHOP", new Color(0.14f, 0.44f, 0.56f), () =>
-                {
-                    var shop = _dlgShops[at];
-                    CloseQuestDialog();
-                    OnOpenShopRequested?.Invoke(shop);
-                }, out var label);
-                _dlgShopBtns.Add((button, label));
-            }
-            for (int i = 0; i < _dlgShopBtns.Count; i++)
-            {
-                _dlgShopBtns[i].Button.gameObject.SetActive(i < _dlgShops.Count);
-                if (i < _dlgShops.Count) _dlgShopBtns[i].Label.text = MushProtocol.EscapeUnityRichText(_dlgShops[i].OpenLabel);
-            }
-            _dlgShopRow.SetActive(_dlgShops.Count > 0);
-            _dlgBody.GetComponent<RectTransform>().offsetMin = new Vector2(18f, _dlgShops.Count > 0 ? DialogBodyBottom + 38f : DialogBodyBottom);
         }
 
         /// <summary>A `tacsim.marks` frame: the marks over the people in one room.</summary>
@@ -2155,6 +1770,8 @@ namespace TacSim.UI
             _shownRoomId = roomId ?? string.Empty;
             _shownRoomEntry = roomEntry ?? string.Empty;
             ShowMarks();
+            // How far the room of the quest is, and which desk is here, are another now.
+            SyncStructuredTrackerCard();
         }
 
         /// <summary>
@@ -2164,277 +1781,7 @@ namespace TacSim.UI
         private void ShowMarks() =>
             RoomMarkers = _shownRoomId == null || _shownRoomId == _marksRoomId ? _marks : Array.Empty<MushNpcQuestMarker>();
 
-        public void ApplyQuestsPanel(MushQuestsPanel panel)
-        {
-            if (panel == null) return;
-            LatestPanel = panel;
-            _worksForQuest = panel.Active.Exists(q => TacSimQuestProgress.IsWorks(NextStepOf(q)));
-            // A server that counts says itself what is on its way.
-            _buysForQuest = panel.Active.Any(q => q.Checkpoints.Any(cp => !cp.Checked && !cp.LiveReady && cp.Progress == null &&
-                TryExtractTradeNeedFromCheckpoint(q.Title, cp, out var need) && need.WantsBuy && !need.WantsSell));
-            MarkRigOut(panel);
-            _twice.Disarm();
-
-            // Detect genuine server-side quest transitions after initial login hydration
-            // so celebration callouts and chimes never spam on reconnect.
-            var currentActiveKeys = new HashSet<string>(StringComparer.Ordinal);
-            var currentCompletedKeys = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < panel.Active.Count; i++)
-            {
-                if (!string.IsNullOrEmpty(panel.Active[i].Key))
-                    currentActiveKeys.Add(panel.Active[i].Key);
-            }
-            for (int i = 0; i < panel.Completed.Count; i++)
-            {
-                if (!string.IsNullOrEmpty(panel.Completed[i].Key))
-                    currentCompletedKeys.Add(panel.Completed[i].Key);
-            }
-
-            List<(string kind, string title, int step, string nextHint)> milestones = null;
-            if (_hasHydratedPanel)
-            {
-                for (int i = 0; i < panel.Completed.Count; i++)
-                {
-                    var c = panel.Completed[i];
-                    if (!string.IsNullOrEmpty(c.Key) && !_seenCompletedKeys.Contains(c.Key))
-                    {
-                        string nextHintStr = TryGetFollowingGuidedStepHint(c.Key, out string nextHint)
-                            ? nextHint
-                            : string.Empty;
-                        LastCompletedNextStepHint = nextHintStr;
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        milestones.Add(("completed", c.Title, GuidedStepNumber(c.Key), nextHintStr));
-                    }
-                }
-                for (int i = 0; i < panel.Active.Count; i++)
-                {
-                    var a = panel.Active[i];
-                    if (string.IsNullOrEmpty(a.Key)) continue;
-                    bool wasActive = _seenActiveKeys.Contains(a.Key);
-                    bool needsRec = TryGetQuestHoldReadinessSummary(a, out string mHold, out _) &&
-                                    IsRecoverRigFirst(mHold);
-                    bool isReady = (a.ReadyToFinish || a.CanFinishNow) && !needsRec;
-                    bool becameReady = isReady && !_seenReadyKeys.Contains(a.Key);
-                    bool becameRecover = needsRec && !_seenRecoverRigKeys.Contains(a.Key);
-                    int activeStep = GuidedStepNumber(a.Key);
-                    if (!wasActive)
-                    {
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        milestones.Add(("accepted", a.Title, activeStep, string.Empty));
-                    }
-                    else if (becameRecover)
-                    {
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        milestones.Add(("recover_rig", a.Title, activeStep, string.Empty));
-                    }
-                    else if (!becameReady && a.Checkpoints != null)
-                    {
-                        for (int cIdx = 0; cIdx < a.Checkpoints.Count; cIdx++)
-                        {
-                            var cp = a.Checkpoints[cIdx];
-                            // Only announce OBJECTIVE COMPLETE once the checkpoint is actually recorded
-                            // on the server (`Checked`), not for transient room-presence `LiveReady` toggles.
-                            if (!cp.Checked) continue;
-                            string cpId = string.IsNullOrEmpty(cp.Id) ? cp.Title : cp.Id;
-                            string cpKey = $"{a.Key}:{cpId}";
-                            if (!_seenCheckpointKeys.Contains(cpKey))
-                            {
-                                milestones ??= new List<(string, string, int, string)>(4);
-                                milestones.Add(("checkpoint", cp.Title, activeStep, string.Empty));
-                            }
-                        }
-                    }
-                    if (becameReady)
-                    {
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        string readyLabel = !string.IsNullOrEmpty(a.TurnInName)
-                            ? (!string.IsNullOrEmpty(a.NextRoomName)
-                                ? $"{a.Title} -> {a.TurnInName} ({a.NextRoomName})"
-                                : $"{a.Title} -> {a.TurnInName}")
-                            : a.Title;
-                        milestones.Add(("ready", readyLabel, activeStep, string.Empty));
-                    }
-                }
-                foreach (var prev in _seenActiveMeta)
-                {
-                    if (!currentActiveKeys.Contains(prev.Key) && !currentCompletedKeys.Contains(prev.Key))
-                    {
-                        milestones ??= new List<(string, string, int, string)>(4);
-                        int guidedStep = GuidedStepNumber(prev.Key);
-                        string abandonedLabel;
-                        if (guidedStep > 0 && guidedStep <= GuidedTourRoadmapMeta.Length)
-                        {
-                            var meta = GuidedTourRoadmapMeta[guidedStep - 1];
-                            abandonedLabel = $"{prev.Value.title} (restartable — {meta.giverLabel} in {meta.giverRoomName})";
-                        }
-                        else if (prev.Value.allowRestart && !string.IsNullOrEmpty(prev.Value.giverName))
-                        {
-                            abandonedLabel = $"{prev.Value.title} (restartable — {prev.Value.giverName})";
-                        }
-                        else if (prev.Value.allowRestart)
-                        {
-                            abandonedLabel = $"{prev.Value.title} (restartable)";
-                        }
-                        else
-                        {
-                            abandonedLabel = prev.Value.title;
-                        }
-                        milestones.Add(("abandoned", abandonedLabel, guidedStep, string.Empty));
-                    }
-                }
-            }
-
-            _hasHydratedPanel = true;
-            _seenActiveKeys.Clear();
-            _seenActiveMeta.Clear();
-            _seenRecoverRigKeys.Clear();
-            _seenReadyKeys.Clear();
-            _seenCheckpointKeys.Clear();
-            for (int i = 0; i < panel.Active.Count; i++)
-            {
-                var a = panel.Active[i];
-                if (string.IsNullOrEmpty(a.Key)) continue;
-                _seenActiveKeys.Add(a.Key);
-                _seenActiveMeta[a.Key] = (a.Title ?? string.Empty, a.AllowRestart, a.GiverName ?? string.Empty);
-                bool needsRec = TryGetQuestHoldReadinessSummary(a, out string sHold, out _) &&
-                                IsRecoverRigFirst(sHold);
-                if (needsRec)
-                    _seenRecoverRigKeys.Add(a.Key);
-                else if (a.ReadyToFinish || a.CanFinishNow)
-                    _seenReadyKeys.Add(a.Key);
-                if (a.Checkpoints != null)
-                {
-                    for (int cIdx = 0; cIdx < a.Checkpoints.Count; cIdx++)
-                    {
-                        var cp = a.Checkpoints[cIdx];
-                        if (!cp.Checked) continue;
-                        string cpId = string.IsNullOrEmpty(cp.Id) ? cp.Title : cp.Id;
-                        _seenCheckpointKeys.Add($"{a.Key}:{cpId}");
-                    }
-                }
-            }
-            for (int i = 0; i < panel.Completed.Count; i++)
-            {
-                if (!string.IsNullOrEmpty(panel.Completed[i].Key))
-                    _seenCompletedKeys.Add(panel.Completed[i].Key);
-            }
-
-            // A quest that the player picked stays in the tracker until it is over. Without one it is the next step of the tour.
-            _tourStepWaits = !panel.Active.Exists(quest => IsOfTour(quest.Category, quest.Key)) &&
-                (panel.Available.Exists(offer => IsOfTour(offer.Category, offer.Key)) || TryGetUpcomingTourStep(out _));
-            if (FindActiveByKey(TrackedQuestKey) == null || (_tourStepWaits && !_trackedByHand)) TrackByHand(string.Empty);
-            if (TrackedQuestKey.Length == 0 && !_tourStepWaits) TrackedQuestKey = PickDefaultTrackedKey(panel.Active);
-
-            SyncStructuredTrackerCard();
-            RefreshJournalBody();
-            if (IsQuestDialogOpen)
-                RefreshQuestDialogUi();
-
-            // Wave 162: 1-click "Verify & Turn In" auto-chain (+quest/check -> +quest/finish)
-            string chainedAutoCmd = null;
-            if (!string.IsNullOrEmpty(_pendingAutoFinishQuestKey))
-            {
-                var chainedActive = FindActiveByKey(_pendingAutoFinishQuestKey);
-                if (chainedActive == null || QuestNeedsRigRecovery(chainedActive) || _pendingAutoFinishStepsRemaining <= 0)
-                {
-                    _pendingAutoFinishQuestKey = string.Empty;
-                    _pendingAutoFinishStepsRemaining = 0;
-                }
-                else if (chainedActive.CanFinishNow && !string.IsNullOrEmpty(chainedActive.FinishCmd))
-                {
-                    _pendingAutoFinishStepsRemaining--;
-                    _pendingAutoFinishQuestKey = string.Empty;
-                    _pendingChainCompletedQuestKey = chainedActive.Key;
-                    if (string.IsNullOrEmpty(_pendingChainNpcId))
-                        _pendingChainNpcId = chainedActive.TurnInId ?? string.Empty;
-                    chainedAutoCmd = chainedActive.FinishCmd;
-                    if (IsQuestDialogOpen)
-                        CloseQuestDialogInternal(preserveChainState: true);
-                }
-                else if (chainedActive.CanCheckNow && !string.IsNullOrEmpty(chainedActive.CheckCmd))
-                {
-                    _pendingAutoFinishStepsRemaining--;
-                    chainedAutoCmd = chainedActive.CheckCmd;
-                }
-                else
-                {
-                    _pendingAutoFinishQuestKey = string.Empty;
-                    _pendingAutoFinishStepsRemaining = 0;
-                }
-            }
-
-            // A step that is met is recorded by itself, beside the person who takes the quest too: the player
-            // walks on, and then it may not be met any more. To turn the quest in stays a press.
-            if (string.IsNullOrEmpty(chainedAutoCmd))
-            {
-                for (int i = 0; i < panel.Active.Count; i++)
-                {
-                    var a = panel.Active[i];
-                    if (a == null || !a.CanCheckNow || a.CanFinishNow || string.IsNullOrEmpty(a.CheckCmd))
-                        continue;
-                    int checkedCount = 0;
-                    if (a.Checkpoints != null)
-                    {
-                        for (int cIdx = 0; cIdx < a.Checkpoints.Count; cIdx++)
-                        {
-                            if (a.Checkpoints[cIdx] != null && a.Checkpoints[cIdx].Checked)
-                                checkedCount++;
-                        }
-                    }
-                    string autoToken = $"{a.Key}|{checkedCount}|{a.CheckCmd}";
-                    if (_autoCheckedCheckpointTokens.Add(autoToken))
-                    {
-                        chainedAutoCmd = a.CheckCmd;
-                        break;
-                    }
-                }
-            }
-
-            // Wave 162: Same-NPC Next-Step handoff — if turning in a quest immediately unlocked a new
-            // offer from the same NPC in this room, reopen the NPC Quest Dialog right onto that offer!
-            if (string.IsNullOrEmpty(chainedAutoCmd) &&
-                !string.IsNullOrEmpty(_pendingChainNpcId) &&
-                !string.IsNullOrEmpty(_pendingChainCompletedQuestKey) &&
-                currentCompletedKeys.Contains(_pendingChainCompletedQuestKey) &&
-                !currentActiveKeys.Contains(_pendingChainCompletedQuestKey))
-            {
-                string chainNpc = _pendingChainNpcId;
-                _pendingChainNpcId = string.Empty;
-                _pendingChainCompletedQuestKey = string.Empty;
-                if (!IsOpen)
-                {
-                    bool hasFollowupOffer = false;
-                    for (int i = 0; i < panel.Available.Count; i++)
-                    {
-                        if (string.Equals(panel.Available[i].GiverId, chainNpc, StringComparison.Ordinal))
-                        {
-                            hasFollowupOffer = true;
-                            break;
-                        }
-                    }
-                    if (hasFollowupOffer)
-                        OpenNpcQuestDialog(chainNpc);
-                }
-            }
-
-            OnQuestsPanelUpdated?.Invoke();
-
-            if (milestones != null)
-            {
-                for (int i = 0; i < milestones.Count; i++)
-                {
-                    LastMilestoneStep = milestones[i].step;
-                    if (milestones[i].kind == "completed")
-                        LastCompletedNextStepHint = milestones[i].nextHint;
-                    OnQuestMilestoneReached?.Invoke(milestones[i].kind, milestones[i].title);
-                }
-            }
-
-            if (!string.IsNullOrEmpty(chainedAutoCmd))
-                OnCommandRequested?.Invoke(chainedAutoCmd);
-        }
-
-        private static bool IsOfTour(string category, string key) =>
+        internal static bool IsOfTour(string category, string key) =>
             string.Equals(category, "guided", StringComparison.OrdinalIgnoreCase) || GuidedStepNumber(key) > 0;
 
         /// <summary>
@@ -3119,15 +2466,15 @@ namespace TacSim.UI
         /// What a card says of a departure: the server's verdict for the ship as she is, what the voyage takes with what is short,
         /// and why she cannot leave. Plain text.
         /// </summary>
-        private string DepartureLine(TacSimPassage passage, string cargo, string destLabel, string destPortId, QuestTradeNeed restock)
+        private string DepartureLine(TacSimPassage passage, string cargo, string destLabel, string destPortId, QuestTradeNeed restock, string time = null)
         {
             string desk = string.IsNullOrEmpty(restock.RoomName) ? string.Empty
                 : !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint) ? $"Step ashore (+ship/leave) → {restock.RoomName}"
                 : $"Restock {restock.CommoditySlug} at {restock.RoomName}";
-            return DepartureLine(_boundTradeState, passage, cargo, destLabel, destPortId, desk);
+            return DepartureLine(_boundTradeState, passage, cargo, destLabel, destPortId, desk, time);
         }
 
-        private static string DepartureLine(TacSimTradeAndShipState trade, TacSimPassage passage, string cargo, string destLabel, string destPortId, string desk)
+        private static string DepartureLine(TacSimTradeAndShipState trade, TacSimPassage passage, string cargo, string destLabel, string destPortId, string desk, string time = null)
         {
             string supplies = passage.Supplies.Length > 0
                 ? passage.Supplies
@@ -3136,7 +2483,8 @@ namespace TacSim.UI
             if (trade.HasPassage) return $"{passage.Tag} {supplies} · {passage.Why}";
             string rig = trade.RigWarning(destPortId);
             var parts = new List<string> { cargo.Length > 0 ? $"{CargoMissing} {QuestSailingPreflightReadiness.MissingWords(cargo, passage)} → {destLabel}" : $"{passage.Tag} {supplies} → {destLabel}" };
-            if (passage.Time.Length > 0) parts.Add(passage.Time);
+            time ??= passage.Time;
+            if (time.Length > 0) parts.Add(time);
             if (trade.TryEstimateDestinationCargoPayout(destPortId, out var payout)) parts.Add($"Cargo ~{payout.EstimatedGrossMinor / 100}cr");
             if (desk.Length > 0) parts.Add(desk);
             return string.Join(" · ", parts) + (passage.Why.Length > 0 ? $" {passage.Why}" : string.Empty) + (rig.Length > 0 ? $" {rig}" : string.Empty);
@@ -3214,7 +2562,7 @@ namespace TacSim.UI
 
             if (active.ReadyToFinish || active.CanFinishNow) return false;
             bool isPreMineExpedition = TryGetSurfaceMiningStatusForQuest(active, out var miningStatus);
-            if (isPreMineExpedition && miningStatus.MineDone) return false;
+            if (isPreMineExpedition && miningStatus.IsSiteDone) return false;
 
             string bound = TryGetDestinationPortForQuest(active, out var dest) ? dest.PortId : string.Empty;
             if (string.IsNullOrEmpty(bound) || string.Equals(bound, portSlug, StringComparison.OrdinalIgnoreCase)) return false;
@@ -3332,42 +2680,9 @@ namespace TacSim.UI
 
             currentRoomHasOffer = LatestPanel.Available.Count > 0;
             var active = GetTrackedActiveQuest();
-            if (active != null)
-            {
-                if (IsSaleSettling(active)) return currentRoomHasOffer;
-                isTurnIn = !QuestNeedsRigRecovery(active) && (active.ReadyToFinish || active.CanFinishNow);
-                if (!isTurnIn && TryGetStowageObjectiveRoom(active, out string clearRoom))
-                {
-                    roomEntry = clearRoom;
-                    return true;
-                }
-                roomEntry = WayOf(active);
-                if (string.IsNullOrEmpty(roomEntry))
-                {
-                    for (int i = 0; i < active.Checkpoints.Count; i++)
-                    {
-                        if (!active.Checkpoints[i].Checked && !string.IsNullOrEmpty(active.Checkpoints[i].RoomEntry))
-                        {
-                            roomEntry = active.Checkpoints[i].RoomEntry;
-                            break;
-                        }
-                    }
-                }
-                return !string.IsNullOrEmpty(roomEntry) || currentRoomHasOffer;
-            }
-            if (TryGetNextGuidedOffer(out var nextOffer) && !string.IsNullOrEmpty(nextOffer.GiverRoomEntry))
-            {
-                if (TryGetOriginPortRestockNeed(null, out var nextRestock) && !string.IsNullOrEmpty(nextRestock.RoomEntry))
-                {
-                    roomEntry = nextRestock.RoomEntry;
-                    isTurnIn = false;
-                    return true;
-                }
-                roomEntry = nextOffer.GiverRoomEntry;
-                isTurnIn = false;
-                return true;
-            }
-            return currentRoomHasOffer;
+            isTurnIn = active != null && IsReadyToTurnIn(active);
+            roomEntry = NextPlaceOfTracked();
+            return roomEntry.Length > 0 || currentRoomHasOffer;
         }
 
         public bool HasQuestForNpc(string npcId)
@@ -3390,142 +2705,6 @@ namespace TacSim.UI
             return false;
         }
 
-        public bool OpenNpcQuestDialog(string npcId)
-        {
-            if (LatestPanel == null || string.IsNullOrEmpty(npcId)) return false;
-            var orderedKeys = CollectNpcDialogKeys(npcId);
-            string pickKey = orderedKeys.Count > 0 ? orderedKeys[0] : string.Empty;
-            if (string.IsNullOrEmpty(pickKey))
-            {
-                int bestRank = int.MaxValue;
-                for (int i = 0; i < RoomMarkers.Count; i++)
-                {
-                    var m = RoomMarkers[i];
-                    if (m.NpcId != npcId || string.IsNullOrEmpty(m.QuestKey)) continue;
-                    int rank = m.Marker == "turn_in" ? 0 : (m.Marker == "available" ? 1 : 2);
-                    if (rank < bestRank)
-                    {
-                        bestRank = rank;
-                        pickKey = m.QuestKey;
-                    }
-                }
-            }
-            if (string.IsNullOrEmpty(pickKey)) return false;
-
-            DialogNpcId = npcId;
-            DialogQuestKey = pickKey;
-            _twice.Disarm();
-            if (_modalRoot != null) _modalRoot.SetActive(false);
-            if (_questDialogRoot != null) _questDialogRoot.SetActive(true);
-            RefreshQuestDialogUi();
-            return true;
-        }
-
-        public bool OpenQuestDialogByKey(string questKey)
-        {
-            if (LatestPanel == null || string.IsNullOrEmpty(questKey)) return false;
-            DialogNpcId = string.Empty;
-            DialogQuestKey = questKey;
-            _twice.Disarm();
-            if (_modalRoot != null) _modalRoot.SetActive(false);
-            if (_questDialogRoot != null) _questDialogRoot.SetActive(true);
-            RefreshQuestDialogUi();
-            return true;
-        }
-
-        public void CloseQuestDialog() => CloseQuestDialogInternal(preserveChainState: false);
-
-        private void CloseQuestDialogInternal(bool preserveChainState)
-        {
-            _twice.Disarm();
-            if (!preserveChainState)
-            {
-                _pendingAutoFinishQuestKey = string.Empty;
-                _pendingAutoFinishStepsRemaining = 0;
-                _pendingChainNpcId = string.Empty;
-                _pendingChainCompletedQuestKey = string.Empty;
-            }
-            if (_questDialogRoot != null)
-                _questDialogRoot.SetActive(false);
-        }
-
-        public void SelectQuestSubTab(string subTab)
-        {
-            ActiveQuestSubTab = subTab ?? "active";
-            _selectedQuestIndex = ResolveDefaultJournalIndex(ActiveQuestSubTab);
-            _twice.Disarm();
-            RefreshJournalBody();
-        }
-
-        private int ResolveDefaultJournalIndex(string subTab)
-        {
-            if (LatestPanel == null) return 0;
-            if (string.Equals(subTab, "active", StringComparison.OrdinalIgnoreCase) && LatestPanel.Active.Count > 0)
-            {
-                for (int i = 0; i < LatestPanel.Active.Count; i++)
-                    if (LatestPanel.Active[i].CanFinishNow) return i;
-                for (int i = 0; i < LatestPanel.Active.Count; i++)
-                    if (LatestPanel.Active[i].CanCheckNow || LatestPanel.Active[i].ReadyToFinish) return i;
-                if (!string.IsNullOrEmpty(TrackedQuestKey))
-                {
-                    for (int i = 0; i < LatestPanel.Active.Count; i++)
-                        if (string.Equals(LatestPanel.Active[i].Key, TrackedQuestKey, StringComparison.Ordinal)) return i;
-                }
-                return 0;
-            }
-            if (string.Equals(subTab, "available", StringComparison.OrdinalIgnoreCase) && LatestPanel.Available.Count > 0)
-            {
-                for (int i = 0; i < LatestPanel.Available.Count; i++)
-                {
-                    var av = LatestPanel.Available[i];
-                    if (av != null &&
-                        (string.Equals(av.Category, "guided", StringComparison.OrdinalIgnoreCase) ||
-                         GuidedStepNumber(av.Key) > 0))
-                    {
-                        return i;
-                    }
-                }
-            }
-            return 0;
-        }
-
-        public void TrackQuest(string questKey)
-        {
-            TrackByHand(questKey);
-            _manualPinActive = false;
-            SyncStructuredTrackerCard();
-            OnQuestsPanelUpdated?.Invoke();
-        }
-
-        public string CycleTrackedQuest()
-        {
-            var stops = LatestPanel == null ? new List<string>() : LatestPanel.Active.Select(quest => quest.Key).ToList();
-            if (_tourStepWaits) stops.Add(string.Empty);
-            if (stops.Count == 0)
-            {
-                TrackByHand(string.Empty);
-                return string.Empty;
-            }
-            TrackByHand(stops[(Math.Max(0, stops.IndexOf(TrackedQuestKey)) + 1) % stops.Count]);
-            _manualPinActive = false;
-            SyncStructuredTrackerCard();
-            OnQuestsPanelUpdated?.Invoke();
-            return TrackedQuestKey;
-        }
-
-        public void SetOpen(bool open)
-        {
-            if (_modalRoot == null) return;
-            if (open) CloseQuestDialog();
-            if (!open) _twice.Disarm();
-            _modalRoot.SetActive(open);
-            if (!open) return;
-            OnRefreshRequested?.Invoke();
-            RefreshJournalBody();
-        }
-
-        public void ToggleOpen() => SetOpen(!IsOpen);
-
         public void ResetSessionState()
         {
             Rigs.Clear();
@@ -3542,7 +2721,6 @@ namespace TacSim.UI
             TrackedQuestKey = string.Empty;
             DialogNpcId = string.Empty;
             DialogQuestKey = string.Empty;
-            _twice.Disarm();
             _pendingAutoFinishQuestKey = string.Empty;
             _pendingAutoFinishStepsRemaining = 0;
             _pendingChainNpcId = string.Empty;
@@ -3560,88 +2738,13 @@ namespace TacSim.UI
             _seenCompletedKeys.Clear();
             LastCompletedNextStepHint = string.Empty;
             LastMilestoneStep = 0;
-            _manualPinActive = false;
-            ClearPinnedObjective();
+            LastMilestoneQuest = string.Empty;
+            ForgetTracker();
             CloseQuestDialog();
             SetOpen(false);
+            ForgetJournal();
             OnQuestsPanelUpdated?.Invoke();
-        }
-
-        public void PinActiveQuestSummary()
-        {
-            string title;
-            string detail;
-            if (LatestPanel != null && LatestPanel.Active.Count > 0)
-            {
-                var q = LatestPanel.Active[0];
-                title = q.Title;
-                detail = q.NextStep;
-            }
-            else
-            {
-                title = $"Check {QuestsTitle}";
-                detail = "Open [J] or run +quest for live objectives.";
-            }
-            PinObjective(QuestsTitle, title, detail);
-        }
-
-        public void PinObjective(string category, string title, string detail)
-        {
-            _manualPinActive = true;
-            PinnedCategory = (category ?? "OBJECTIVE").Trim().ToUpperInvariant();
-            PinnedTitle = (title ?? string.Empty).Trim();
-            PinnedDetail = (detail ?? string.Empty).Trim();
-            if (_trackerHeaderText != null)
-                _trackerHeaderText.text = string.IsNullOrEmpty(PinnedCategory) ? "OBJECTIVE [J]" : PinnedCategory;
-            if (_trackerDetailText != null)
-            {
-                _trackerDetailText.text = $"<b><color=#66EEFF>{MushProtocol.EscapeUnityRichText(PinnedTitle)}</color></b>\n{MushProtocol.EscapeUnityRichText(PinnedDetail)}";
-            }
-            if (_trackerActionBtn != null) _trackerActionBtn.gameObject.SetActive(false);
-            if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(false);
-        }
-
-        public void ClearPinnedObjective()
-        {
-            _manualPinActive = false;
-            TrackedQuestKey = string.Empty;
-            PinnedCategory = string.Empty;
-            PinnedTitle = string.Empty;
-            PinnedDetail = string.Empty;
-            if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(false);
-            if (_trackerRoot != null)
-                _trackerRoot.SetActive(false);
-        }
-
-        public void ToggleTrackerCollapsed()
-        {
-            _trackerCollapsed = !_trackerCollapsed;
-            if (_trackerBody != null) _trackerBody.SetActive(!_trackerCollapsed);
-            if (_trackerCollapseLbl != null) _trackerCollapseLbl.text = _trackerCollapsed ? "+" : "—";
-            PlaceTracker();
-        }
-
-        private void PlaceTracker()
-        {
-            if (_trackerRect == null) return;
-            _trackerRect.offsetMin = new Vector2(-232f, -_trackerTop - (_trackerCollapsed ? 28f : TrackerHeight));
-            _trackerRect.offsetMax = new Vector2(-16f, -_trackerTop);
-        }
-
-        public void SyncTrackerVisibility(TacSimActiveStage stage, bool rightCornerBusy)
-        {
-            if (_trackerRoot == null) return;
-            float top = stage == TacSimActiveStage.StationWalk || stage == TacSimActiveStage.ShipInteriorWalk ? TrackerTopOnFoot : TrackerTopUnderMap;
-            if (top != _trackerTop)
-            {
-                _trackerTop = top;
-                PlaceTracker();
-            }
-            bool show = HasPinnedObjective &&
-                        !rightCornerBusy &&
-                        stage != TacSimActiveStage.SimulatorArena;
-            if (_trackerRoot.activeSelf != show)
-                _trackerRoot.SetActive(show);
+            ForgetQuestPage();
         }
 
         private bool QuestNeedsRigRecovery(MushActiveQuest active)
@@ -3676,695 +2779,16 @@ namespace TacSim.UI
             }
             return fallback;
         }
-
-        /// <summary>
-        /// A command goes out, from whichever window has the button. The quest that it accepts is one that the player picked, but it
-        /// does not take the tracker from a step of the tour that is under way. When the command turns a quest in and the same person has another quest after it, that offer opens by itself.
-        /// </summary>
-        public void NoteSent(string command)
+        private static readonly (string key, string shortLabel, string title, string giverLabel, string giverRoomEntry, string giverRoomName, string locationLabel)[] GuidedTourRoadmapMeta =
         {
-            var offer = LatestPanel?.Available.Find(available => available.AcceptCmd.Length > 0 && available.AcceptCmd == command);
-            var tracked = GetTrackedActiveQuest();
-            bool onTour = tracked != null && IsOfTour(tracked.Category, tracked.Key);
-            if (offer != null && (!onTour || IsOfTour(offer.Category, offer.Key))) TrackByHand(offer.Key);
-            var quest = LatestPanel?.Active.Find(active => active.FinishCmd.Length > 0 && active.FinishCmd == command);
-            if (quest != null && quest.Key != _pendingChainCompletedQuestKey) ChainAfter(quest, quest.TurnInId);
-        }
-
-        private void ChainAfter(MushActiveQuest quest, string npcId)
-        {
-            _pendingAutoFinishQuestKey = string.Empty;
-            _pendingAutoFinishStepsRemaining = 0;
-            _pendingChainNpcId = npcId ?? string.Empty;
-            _pendingChainCompletedQuestKey = quest.Key ?? string.Empty;
-        }
-
-        public bool TriggerPrimaryDialogAction()
-        {
-            if (LatestPanel == null) return false;
-            var active = FindActiveByKey(DialogQuestKey);
-            if (active != null)
-            {
-                if (QuestNeedsRigRecovery(active))
-                {
-                    OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
-                    CloseQuestDialog();
-                    return true;
-                }
-                if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
-                {
-                    ChainAfter(active, !string.IsNullOrEmpty(DialogNpcId) ? DialogNpcId : active.TurnInId);
-                    OnCommandRequested?.Invoke(active.FinishCmd);
-                    CloseQuestDialogInternal(preserveChainState: true);
-                    return true;
-                }
-                if (active.CanCheckNow && !string.IsNullOrEmpty(active.CheckCmd))
-                {
-                    _pendingAutoFinishQuestKey = active.Key ?? string.Empty;
-                    _pendingAutoFinishStepsRemaining = 4;
-                    _pendingChainNpcId = !string.IsNullOrEmpty(DialogNpcId) ? DialogNpcId : (active.TurnInId ?? string.Empty);
-                    _pendingChainCompletedQuestKey = string.Empty;
-                    OnCommandRequested?.Invoke(active.CheckCmd);
-                    return true;
-                }
-                TrackQuest(active.Key);
-                CloseQuestDialog();
-                return true;
-            }
-            var offer = FindAvailableByKey(DialogQuestKey);
-            if (offer != null && !string.IsNullOrEmpty(offer.AcceptCmd))
-            {
-                _manualPinActive = false;
-                OnCommandRequested?.Invoke(offer.AcceptCmd);
-                CloseQuestDialog();
-                return true;
-            }
-            return false;
-        }
-
-        public bool AbandonDialogQuest()
-        {
-            var active = FindActiveByKey(DialogQuestKey);
-            if (active != null && !string.IsNullOrEmpty(active.AbandonCmd))
-            {
-                if (!_twice.Press(active.AbandonCmd, active.Title, _ => RefreshQuestDialogUi())) return false;
-                OnCommandRequested?.Invoke(active.AbandonCmd);
-                CloseQuestDialog();
-                return true;
-            }
-            var offer = FindAvailableByKey(DialogQuestKey);
-            if (offer != null && !offer.AllowRestart && !string.IsNullOrEmpty(offer.DeclineCmd))
-            {
-                if (!_twice.Press(offer.DeclineCmd, offer.Title, _ => RefreshQuestDialogUi())) return false;
-                OnCommandRequested?.Invoke(offer.DeclineCmd);
-                CloseQuestDialog();
-                return true;
-            }
-            return false;
-        }
-
-        public string DialogCycleLabelSnapshot => _dlgCycleLbl != null ? _dlgCycleLbl.text : string.Empty;
-        public string DialogPrimaryLabelSnapshot => _dlgPrimaryLbl != null ? _dlgPrimaryLbl.text : string.Empty;
-        public string DialogAbandonLabelSnapshot => _dlgAbandonLbl != null ? _dlgAbandonLbl.text : string.Empty;
-        public bool IsDialogAbandonVisible => _dlgAbandonBtn != null && _dlgAbandonBtn.gameObject.activeSelf;
-
-        private string _trackerRouteRoomName = string.Empty;
-        private string _trackerRouteCommand = string.Empty;
-        private int _trackerRouteHops;
-
-        public string TrackerDetailSnapshot => _trackerDetailText != null ? _trackerDetailText.text : string.Empty;
-        public string TrackerActionLabelSnapshot => _trackerActionLbl != null ? _trackerActionLbl.text : string.Empty;
-        public string TrackerRouteRoomName => _trackerRouteRoomName;
-        public string TrackerRouteCommand => _trackerRouteCommand;
-        public int TrackerRouteHops => _trackerRouteHops;
-
-        public void SetTrackerRouteBreadcrumb(string nextRoomName, string command, int hops)
-        {
-            string normName = hops > 0 && !string.IsNullOrWhiteSpace(nextRoomName) && !string.IsNullOrWhiteSpace(command)
-                ? nextRoomName.Trim()
-                : string.Empty;
-            string normCmd = !string.IsNullOrEmpty(normName) ? command.Trim() : string.Empty;
-            int normHops = !string.IsNullOrEmpty(normName) ? hops : 0;
-            if (string.Equals(_trackerRouteRoomName, normName, StringComparison.Ordinal) &&
-                string.Equals(_trackerRouteCommand, normCmd, StringComparison.Ordinal) &&
-                _trackerRouteHops == normHops)
-                return;
-
-            _trackerRouteRoomName = normName;
-            _trackerRouteCommand = normCmd;
-            _trackerRouteHops = normHops;
-            SyncStructuredTrackerCard();
-        }
-
-        private static string FormatTrackerRouteText(string roomName, string command, int hops)
-        {
-            if (string.Equals(command, "+ship/board", StringComparison.OrdinalIgnoreCase))
-                return "+ship/board (Board Ship)";
-            if (string.Equals(command, "+ship/leave", StringComparison.OrdinalIgnoreCase))
-                return "+ship/leave (Cycle Ashore)";
-            if (string.Equals(command, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(command, "+tv/bay", StringComparison.OrdinalIgnoreCase))
-                return $"{command} (Vehicle Bay)";
-            return $"-> {roomName} ({RoomsAway(hops)})";
-        }
-
-        /// <summary>How far a room is, in words: "1 room" or "3 rooms".</summary>
-        internal static string RoomsAway(int hops) => hops == 1 ? "1 room" : $"{hops} rooms";
-
-        private static string FormatTrackerRouteButtonLabel(string command, int hops)
-        {
-            if (string.Equals(command, "+ship/board", StringComparison.OrdinalIgnoreCase))
-                return "BOARD SHIP";
-            if (string.Equals(command, "+ship/leave", StringComparison.OrdinalIgnoreCase))
-                return "ASHORE";
-            if (string.Equals(command, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(command, "+tv/bay", StringComparison.OrdinalIgnoreCase))
-                return "VEHICLE BAY";
-            return $"WALK ({RoomsAway(hops)})";
-        }
-
-        private static bool IsRecoverRigFirst(string holdSummary)
-            => !string.IsNullOrEmpty(holdSummary) &&
-               holdSummary.IndexOf("[RECOVER RIG FIRST]", StringComparison.OrdinalIgnoreCase) >= 0;
-
-        private static string HoldReadinessColorHex(string holdSummary, bool holdReady)
-        {
-            if (holdReady) return "#55EE99";
-            if (IsRecoverRigFirst(holdSummary)) return "#FF7766";
-            return "#FFDD44";
-        }
-
-        private string FormatLiveShipHoldTelemetryLine()
-        {
-            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
-                return string.Empty;
-            int cargoT = Mathf.Max(0, _boundTradeState.HoldMassTonnes);
-            int tankT = Mathf.Max(0, _boundTradeState.TankTonnes);
-            int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-            return $"Ship Hold: {cargoT}t cargo | {tankT}t propellant | {provD}d provisions";
-        }
-
-        /// <summary>What to do now at the works, under the open step that asks for it.</summary>
-        private void AppendWorksLine(StringBuilder sb, MushActiveQuest quest, MushQuestCheckpoint step)
-        {
-            string words = step == NextStepOf(quest) ? WorksWords(step) : string.Empty;
-            if (words.Length > 0) sb.Append($"<color=#FFDD44>  Next: {MushProtocol.EscapeUnityRichText(words)}</color>\n");
-        }
-
-        /// <summary>The card cuts off what does not fit, so this stands at its top.</summary>
-        private void AppendOffersHere(StringBuilder sb)
-        {
-            int offers = LatestPanel.Available.Count;
-            if (offers > 0) sb.Append($"<color=#FFDD44><b>[!] {offers} {(offers == 1 ? "offer" : "offers")} here</b></color>\n");
-        }
-
-        /// <summary>The quests besides the tracked one that can be turned in to a person in this room.</summary>
-        private void AppendReadyHere(StringBuilder sb, MushActiveQuest tracked)
-        {
-            var ready = LatestPanel.Active.FindAll(quest => quest != tracked && quest.CanFinishNow && !QuestNeedsRigRecovery(quest));
-            if (ready.Count == 0) return;
-            string words = ready.Count == 1 ? $"Ready here: {MushProtocol.EscapeUnityRichText(ready[0].Title)}" : $"{ready.Count} ready to turn in here";
-            sb.Append($"<color=#55EE99><b>[?] {words}</b></color>\n");
-        }
-
-        /// <summary>
-        /// The quests besides the tracked one that wait for a person in another room, the steps of the tour first. A quest that is
-        /// done is never out of sight.
-        /// </summary>
-        private List<MushActiveQuest> ReadyElsewhere()
-        {
-            var tracked = GetTrackedActiveQuest();
-            return LatestPanel.Active.Where(quest => quest != tracked && !quest.CanFinishNow && !QuestNeedsRigRecovery(quest) &&
-                    (quest.ReadyToFinish || (quest.Checkpoints.Count > 0 && NextStepOf(quest) == null)))
-                .OrderBy(quest => IsOfTour(quest.Category, quest.Key) ? 0 : 1).ToList();
-        }
-
-        /// <summary>The line over the card that names such a quest. The card's text begins below it.</summary>
-        private void SyncReadyLine()
-        {
-            if (_trackerReadyBtn == null) return;
-            var ready = ReadyElsewhere();
-            _trackerReadyBtn.gameObject.SetActive(ready.Count > 0);
-            _trackerDetailText.rectTransform.offsetMax = new Vector2(-10f, ready.Count > 0 ? -38f : -6f);
-            if (ready.Count > 0)
-                _trackerReadyLbl.text = $"Ready to hand in: {ready[0].Title} ({ready[0].TurnInName}){(ready.Count > 1 ? $" and {ready.Count - 1} more" : string.Empty)}";
-        }
-
-        /// <summary>The player takes up the quest that waits to be handed in, and the way leads to who takes it.</summary>
-        private void GoHandIn()
-        {
-            var ready = ReadyElsewhere();
-            if (ready.Count == 0) return;
-            TrackQuest(ready[0].Key);
-            TriggerTrackerWayfinder();
-        }
-
-        /// <summary>The offer in this room that the tracker shows without a quest to track. The next step of the tour comes before any other.</summary>
-        private MushAvailableQuest GetOfferToTrack()
-        {
-            var offer = GetPrioritizedAvailableOffer(LatestPanel);
-            return offer != null && !IsOfTour(offer.Category, offer.Key) && TryGetNextGuidedOffer(out _) ? null : offer;
-        }
-
-        private void SyncStructuredTrackerCard()
-        {
-            _countsDown = false;
-            if (LatestPanel == null) return;
-            SyncReadyLine();
-            if (_manualPinActive) return;
-            bool hasTour = TryGetGuidedTourProgress(out int tourDone, out int tourTotal, out _, out bool tourAllDone);
-            var active = GetTrackedActiveQuest();
-            if (_trackerCycleBtn != null) _trackerCycleBtn.gameObject.SetActive(HasOtherToTrack);
-            if (active != null)
-            {
-                int done = 0;
-                var sb = new StringBuilder(192);
-                string inTheWay = OpenStepIsBlockedBy(active);
-                string works = WorksWords(NextStepOf(active));
-                string nextStep = inTheWay.Length > 0 ? inTheWay
-                    : works.Length > 0 ? works
-                    : IsSaleSettling(active) ? TacSimQuestProgress.Count(OpenSteps(active).First(TacSimQuestProgress.IsSaleSettling))
-                    : active.NextStep;
-                AppendOffersHere(sb);
-                for (int i = 0; i < active.Checkpoints.Count; i++)
-                {
-                    var cp = active.Checkpoints[i];
-                    if (cp.Checked) done++;
-                    bool hasLiveBadge = TryGetCheckpointLiveBadge(cp, out string liveBadge, out string liveCol);
-                    string sym = cp.Checked ? "<color=#55EE99>[✓]</color>" : (cp.LiveReady ? "<color=#FFDD55>[◆]</color>" : "<color=#99BBCC>[ ]</color>");
-                    sb.Append(sym).Append(' ').Append(MushProtocol.EscapeUnityRichText(cp.Title));
-                    if (hasLiveBadge)
-                        sb.Append(" <color=").Append(liveCol).Append("><b>").Append(MushProtocol.EscapeUnityRichText(liveBadge)).Append("</b></color>");
-                    sb.Append('\n');
-                }
-                // The card cuts off what does not fit, so the next step comes before the lines about the ship.
-                if (!string.IsNullOrEmpty(nextStep))
-                    sb.Append("<color=#77DDFF>Next:</color> ").Append(MushProtocol.EscapeUnityRichText(nextStep)).Append('\n');
-                bool onPad = TryGetPadAct(active, out var padAct);
-                _countsDown = (onPad && padAct.Step == TacSimPadStep.Wait) || NextStepOf(active)?.Progress?.Stage == "working";
-                if (onPad && padAct.Words.Length > 0)
-                    sb.Append("<color=#FFDD44>").Append(MushProtocol.EscapeUnityRichText(padAct.Words)).Append("</color>\n");
-                bool needsRigRecovery = false;
-                bool hasPreflight = TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out _);
-                bool cargoMissing = hasPreflight && pfSummary.StartsWith(CargoMissing, StringComparison.Ordinal);
-                // The card is narrow: here the line ends with what is missing, and it says the same as that of the hold.
-                if (cargoMissing) pfSummary = pfSummary.Substring(0, pfSummary.IndexOf(" → ", StringComparison.Ordinal));
-                if (TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady) && (!cargoMissing || IsRecoverRigFirst(holdSummary)))
-                {
-                    needsRigRecovery = IsRecoverRigFirst(holdSummary);
-                    string holdHex = HoldReadinessColorHex(holdSummary, holdReady);
-                    sb.Append("<color=").Append(holdHex).Append('>')
-                      .Append(MushProtocol.EscapeUnityRichText(holdSummary))
-                      .Append("</color>\n");
-                }
-                if (!needsRigRecovery && hasPreflight)
-                {
-                    string pfHex = PreflightColorHex(pfSummary);
-                    sb.Append("<color=").Append(pfHex).Append('>')
-                      .Append(MushProtocol.EscapeUnityRichText(pfSummary))
-                      .Append("</color>\n");
-                }
-                if (((!active.CanFinishNow && !active.ReadyToFinish) || needsRigRecovery) &&
-                    TryGetSurfaceMiningStatusForQuest(active, out var trkMining) &&
-                    !onPad &&
-                    !IsMiningOreStowed(trkMining))
-                {
-                    sb.Append("<color=#77DDFF>")
-                      .Append(MushProtocol.EscapeUnityRichText(trkMining.FormatPrepHintLine()))
-                      .Append("</color>\n");
-                }
-                bool showTrackerRoute = !string.IsNullOrEmpty(_trackerRouteRoomName) &&
-                    _trackerRouteHops > 0 &&
-                    !IsTrackerRouteSuppressed(_trackerRouteCommand);
-                string activeRouteCmd = showTrackerRoute ? _trackerRouteCommand : string.Empty;
-                if (((!active.CanFinishNow && !active.CanCheckNow) || needsRigRecovery) && showTrackerRoute)
-                {
-                    string routeCol = needsRigRecovery ? "#FF7766" : "#FFDD44";
-                    sb.Append("<color=").Append(routeCol).Append(">Route:</color> ")
-                      .Append(MushProtocol.EscapeUnityRichText(FormatTrackerRouteText(_trackerRouteRoomName, _trackerRouteCommand, _trackerRouteHops)))
-                      .Append('\n');
-                }
-                AppendReadyHere(sb, active);
-
-                string multiPrefix = string.Empty;
-                if (LatestPanel.Active.Count > 1)
-                {
-                    int activeIdx = 0;
-                    for (int i = 0; i < LatestPanel.Active.Count; i++)
-                    {
-                        if (LatestPanel.Active[i].Key == active.Key) { activeIdx = i; break; }
-                    }
-                    multiPrefix = $"[{activeIdx + 1}/{LatestPanel.Active.Count}] ";
-                }
-                int activeStepNo = GuidedStepNumber(active.Key);
-                string tourSuffix = hasTour && activeStepNo > 0 ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
-                string activeStepSuffix = StepSuffix(activeStepNo);
-                PinnedCategory = $"QUEST ({done}/{active.Checkpoints.Count}){tourSuffix} [J]";
-                PinnedTitle = active.Title;
-                PinnedDetail = nextStep;
-                if (_trackerHeaderText != null) _trackerHeaderText.text = PinnedCategory;
-                if (_trackerDetailText != null)
-                {
-                    _trackerDetailText.text = $"<b><color=#FFDF77>{multiPrefix}{MushProtocol.EscapeUnityRichText(active.Title)}{activeStepSuffix}</color></b>\n{sb.ToString().TrimEnd()}";
-                }
-                if (_trackerActionBtn != null)
-                {
-                    _trackerActionBtn.gameObject.SetActive(true);
-                    if (_trackerActionLbl != null)
-                    {
-                        if (onPad && (needsRigRecovery || !(active.CanFinishNow || active.CanCheckNow)))
-                            _trackerActionLbl.text = padAct.Command.Length == 0 ? "OPEN DIALOG"
-                                : padAct.AtHelm && activeRouteCmd.Length > 0 ? FormatTrackerRouteButtonLabel(activeRouteCmd, _trackerRouteHops)
-                                : padAct.Label.ToUpperInvariant();
-                        else if (needsRigRecovery)
-                        {
-                            _trackerActionLbl.text = !string.IsNullOrEmpty(activeRouteCmd)
-                                ? FormatTrackerRouteButtonLabel(activeRouteCmd, _trackerRouteHops)
-                                : "RECOVER RIG [!]";
-                        }
-                        else if (active.CanFinishNow) _trackerActionLbl.text = "COMPLETE [?]";
-                        else if (active.CanCheckNow)
-                            _trackerActionLbl.text = active.TurnInHere ? "VERIFY & TURN IN" : "VERIFY OBJECTIVE";
-                        else if (DeskHere(active, out string deskLabel, out _)) _trackerActionLbl.text = deskLabel;
-                        else if (!string.IsNullOrEmpty(activeRouteCmd))
-                            _trackerActionLbl.text = FormatTrackerRouteButtonLabel(activeRouteCmd, _trackerRouteHops);
-                        else if (WayOf(active).Length > 0) _trackerActionLbl.text = "WAYFINDER";
-                        else _trackerActionLbl.text = "OPEN DIALOG";
-                    }
-                }
-                if (_trackerNavBtn != null)
-                {
-                    _trackerNavBtn.gameObject.SetActive(!string.IsNullOrEmpty(ResolveObjectiveRoomEntry(active)));
-                }
-                return;
-            }
-
-            var topOffer = GetOfferToTrack();
-            if (topOffer != null)
-            {
-                int extraOffers = Mathf.Max(0, LatestPanel.Available.Count - 1);
-                string extraSuffix = extraOffers > 0 ? $" (+{extraOffers} more)" : string.Empty;
-                int offerStepNo = GuidedStepNumber(topOffer.Key);
-                string tourSuffix = hasTour && offerStepNo > 0 ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
-                string offerStepSuffix = StepSuffix(offerStepNo);
-                bool isGuided = string.Equals(topOffer.Category, "guided", StringComparison.OrdinalIgnoreCase) || offerStepNo > 0;
-                PinnedCategory = $"QUEST AVAILABLE [!]{tourSuffix}";
-                PinnedTitle = topOffer.Title;
-                PinnedDetail = $"Speak with {topOffer.GiverName}";
-                if (_trackerHeaderText != null) _trackerHeaderText.text = PinnedCategory;
-                if (_trackerDetailText != null)
-                {
-                    string kindWord = isGuided ? "guided" : "optional";
-                    var sb = new StringBuilder(160);
-                    sb.Append($"<b><color=#FFDD44>[!] {MushProtocol.EscapeUnityRichText(topOffer.Title)}{extraSuffix}{offerStepSuffix}</color></b>\n");
-                    AppendReadyHere(sb, null);
-                    sb.Append($"{MushProtocol.EscapeUnityRichText(topOffer.GiverName)} has a {kindWord} quest.");
-                    _trackerDetailText.text = sb.ToString();
-                }
-                if (_trackerActionBtn != null)
-                {
-                    _trackerActionBtn.gameObject.SetActive(true);
-                    if (_trackerActionLbl != null)
-                        _trackerActionLbl.text = !string.IsNullOrEmpty(topOffer.AcceptCmd) ? "ACCEPT [!]" : "OPEN DIALOG";
-                }
-                if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(false);
-                return;
-            }
-
-            if (TryGetNextGuidedOffer(out var nextOffer))
-            {
-                string tourSuffix = hasTour ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
-                string curPort = _boundTradeState != null
-                    ? (!string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
-                        ? _boundTradeState.ActiveVenue
-                        : _boundTradeState.AboardDockedPortHint)
-                    : string.Empty;
-                QuestDestinationHint sailDest = default;
-                bool hasSailDest = !IsAboardSailBlocked &&
-                    !string.IsNullOrEmpty(curPort) &&
-                    TryGetNextGuidedOfferDestination(curPort, out sailDest);
-                bool showNextRoute = !string.IsNullOrEmpty(_trackerRouteRoomName) &&
-                    _trackerRouteHops > 0 &&
-                    !IsTrackerRouteSuppressed(_trackerRouteCommand);
-                string nextRouteCmd = showNextRoute ? _trackerRouteCommand : string.Empty;
-                PinnedCategory = $"NEXT GUIDED ({StepOf(nextOffer.Step)}) [!]{tourSuffix}";
-                PinnedTitle = nextOffer.ShortLabel;
-                PinnedDetail = $"Speak with {nextOffer.GiverLabel} ({nextOffer.GiverRoomName})";
-                if (_trackerHeaderText != null) _trackerHeaderText.text = PinnedCategory;
-                if (_trackerDetailText != null)
-                {
-                    var sb = new StringBuilder(160);
-                    sb.Append($"<b><color=#FFDD44>[!] {MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel)}</color></b>\n");
-                    AppendReadyHere(sb, null);
-                    AppendOffersHere(sb);
-                    sb.Append($"<color=#77DDFF>Speak:</color> {MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel)} ({MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName)})");
-                    if (showNextRoute)
-                    {
-                        sb.Append($"\n<color=#FFDD44>Route:</color> {MushProtocol.EscapeUnityRichText(FormatTrackerRouteText(_trackerRouteRoomName, _trackerRouteCommand, _trackerRouteHops))}");
-                    }
-                    if (hasSailDest)
-                    {
-                        sb.Append($"\n<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})");
-                    }
-                    _trackerDetailText.text = sb.ToString();
-                }
-                if (_trackerActionBtn != null)
-                {
-                    _trackerActionBtn.gameObject.SetActive(true);
-                    if (_trackerActionLbl != null)
-                    {
-                        if (!string.IsNullOrEmpty(nextRouteCmd))
-                            _trackerActionLbl.text = FormatTrackerRouteButtonLabel(nextRouteCmd, _trackerRouteHops);
-                        else if (hasSailDest)
-                            _trackerActionLbl.text = $"SAIL {sailDest.PortId.ToUpperInvariant()}";
-                        else
-                            _trackerActionLbl.text = "WAYFINDER";
-                    }
-                }
-                if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(!string.IsNullOrEmpty(nextOffer.GiverRoomEntry));
-                return;
-            }
-
-            if (hasTour && tourAllDone)
-            {
-                PinnedCategory = $"CORRIDOR CAPTAIN ({tourDone}/{tourTotal}) [J]";
-                PinnedTitle = "Guided Tour Complete";
-                PinnedDetail = $"{tourDone}/{tourTotal} Guided Quests Completed";
-                if (_trackerHeaderText != null) _trackerHeaderText.text = PinnedCategory;
-                if (_trackerDetailText != null)
-                {
-                    _trackerDetailText.text = $"<b><color=#55EE99>★ CORRIDOR CAPTAIN</color></b>\nGuided Tour Complete ({tourDone}/{tourTotal}).\n<color=#77DDFF>Jobs Board:</color> +market/jobs";
-                }
-                if (_trackerActionBtn != null)
-                {
-                    _trackerActionBtn.gameObject.SetActive(true);
-                    if (_trackerActionLbl != null) _trackerActionLbl.text = "LOG [J]";
-                }
-                if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(false);
-                return;
-            }
-
-            PinnedCategory = string.Empty;
-            PinnedTitle = string.Empty;
-            PinnedDetail = string.Empty;
-            if (_trackerActionBtn != null) _trackerActionBtn.gameObject.SetActive(false);
-            if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(false);
-        }
-
-        public string ResolveObjectiveRoomEntry(MushActiveQuest active)
-        {
-            if (active == null || IsSaleSettling(active)) return string.Empty;
-            if (!active.ReadyToFinish && !active.CanFinishNow &&
-                TryGetStowageObjectiveRoom(active, out string clearRoom))
-            {
-                return clearRoom;
-            }
-            if (!string.IsNullOrEmpty(active.NextRoomEntry))
-                return WayOf(active);
-            for (int i = 0; i < active.Checkpoints.Count; i++)
-            {
-                if (!active.Checkpoints[i].Checked && !string.IsNullOrEmpty(active.Checkpoints[i].RoomEntry))
-                    return active.Checkpoints[i].RoomEntry;
-            }
-            return string.Empty;
-        }
-
-        public bool TriggerTrackerWayfinder()
-        {
-            var active = GetTrackedActiveQuest();
-            string roomEntry = ResolveObjectiveRoomEntry(active);
-            if (string.IsNullOrEmpty(roomEntry) && TryGetNextGuidedOffer(out var nextOffer))
-                roomEntry = nextOffer.GiverRoomEntry;
-            if (string.IsNullOrEmpty(roomEntry)) return false;
-            OnWayfinderRoomRequested?.Invoke(roomEntry);
-            return true;
-        }
-
-        public bool TriggerWayfinderToRoom(string roomEntry)
-        {
-            if (string.IsNullOrWhiteSpace(roomEntry))
-                return TriggerTrackerWayfinder();
-            OnWayfinderRoomRequested?.Invoke(roomEntry.Trim());
-            return true;
-        }
-
-        public void TriggerTrackerQuickAction()
-        {
-            if (LatestPanel == null) return;
-            var active = GetTrackedActiveQuest();
-            if (active != null)
-            {
-                bool needsRigRecovery = QuestNeedsRigRecovery(active);
-                if (TryGetPadAct(active, out var padAct) && (needsRigRecovery || !(active.CanFinishNow || active.CanCheckNow)))
-                {
-                    if (padAct.Command.Length == 0) OpenQuestDialogByKey(active.Key);
-                    else OnCommandRequested?.Invoke(padAct.AtHelm && !IsTrackerRouteSuppressed(_trackerRouteCommand) ? _trackerRouteCommand : padAct.Command);
-                    return;
-                }
-                if (needsRigRecovery)
-                {
-                    if (!string.IsNullOrEmpty(_trackerRouteCommand))
-                        OnCommandRequested?.Invoke(_trackerRouteCommand);
-                    else
-                        OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
-                    return;
-                }
-                if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
-                {
-                    ChainAfter(active, active.TurnInId);
-                    OnCommandRequested?.Invoke(active.FinishCmd);
-                    return;
-                }
-                if (active.CanCheckNow && !string.IsNullOrEmpty(active.CheckCmd))
-                {
-                    _pendingAutoFinishQuestKey = active.Key ?? string.Empty;
-                    _pendingAutoFinishStepsRemaining = 4;
-                    _pendingChainNpcId = active.TurnInId ?? string.Empty;
-                    _pendingChainCompletedQuestKey = string.Empty;
-                    OnCommandRequested?.Invoke(active.CheckCmd);
-                    return;
-                }
-                if (DeskHere(active, out _, out string deskCommand))
-                {
-                    OnCommandRequested?.Invoke(deskCommand);
-                    return;
-                }
-                if (!IsTrackerRouteSuppressed(_trackerRouteCommand))
-                {
-                    OnCommandRequested?.Invoke(_trackerRouteCommand);
-                    return;
-                }
-                if (WayOf(active).Length > 0)
-                {
-                    OnWayfinderRoomRequested?.Invoke(WayOf(active));
-                    return;
-                }
-                OpenQuestDialogByKey(active.Key);
-                return;
-            }
-            var topOffer = GetOfferToTrack();
-            if (topOffer != null)
-            {
-                if (!string.IsNullOrEmpty(topOffer.AcceptCmd))
-                {
-                    _manualPinActive = false;
-                    OnCommandRequested?.Invoke(topOffer.AcceptCmd);
-                    return;
-                }
-                OpenNpcQuestDialog(topOffer.GiverId);
-                return;
-            }
-            if (TryGetNextGuidedOffer(out var nextOffer))
-            {
-                if (!IsTrackerRouteSuppressed(_trackerRouteCommand))
-                {
-                    OnCommandRequested?.Invoke(_trackerRouteCommand);
-                    return;
-                }
-                string curPort = _boundTradeState != null
-                    ? (!string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
-                        ? _boundTradeState.ActiveVenue
-                        : _boundTradeState.AboardDockedPortHint)
-                    : string.Empty;
-                if (!IsAboardSailBlocked &&
-                    !string.IsNullOrEmpty(curPort) &&
-                    TryGetNextGuidedOfferDestination(curPort, out var sailDest))
-                {
-                    OnCommandRequested?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/plan", sailDest.PortId));
-                    return;
-                }
-                if (!string.IsNullOrEmpty(nextOffer.GiverRoomEntry))
-                {
-                    OnWayfinderRoomRequested?.Invoke(nextOffer.GiverRoomEntry);
-                    return;
-                }
-            }
-            if (TryGetGuidedTourProgress(out _, out _, out _, out bool allDone) && allDone)
-            {
-                ActiveQuestSubTab = "completed";
-                SetOpen(true);
-            }
-        }
-
-        public void TriggerDialogWayfinder()
-        {
-            var active = FindActiveByKey(DialogQuestKey);
-            if (active != null && WayOf(active).Length > 0)
-            {
-                OnWayfinderRoomRequested?.Invoke(WayOf(active));
-                CloseQuestDialog();
-                return;
-            }
-            var offer = FindAvailableByKey(DialogQuestKey);
-            if (offer != null && offer.Checkpoints.Count > 0 && !string.IsNullOrEmpty(offer.Checkpoints[0].RoomEntry))
-            {
-                OnWayfinderRoomRequested?.Invoke(offer.Checkpoints[0].RoomEntry);
-                CloseQuestDialog();
-            }
-        }
-
-        public void CycleNpcDialogQuest()
-        {
-            var keys = CollectNpcDialogKeys(DialogNpcId);
-            if (keys.Count <= 1) return;
-            int idx = keys.IndexOf(DialogQuestKey);
-            DialogQuestKey = keys[(idx + 1) % keys.Count];
-            _twice.Disarm();
-            RefreshQuestDialogUi();
-        }
-
-        private List<string> CollectNpcDialogKeys(string npcId)
-        {
-            var keys = new List<string>();
-            if (LatestPanel == null || string.IsNullOrEmpty(npcId)) return keys;
-            // 1. Ready turn-in / verifiable active quests first (`?` gold)
-            for (int i = 0; i < LatestPanel.Active.Count; i++)
-            {
-                var a = LatestPanel.Active[i];
-                if ((a.TurnInId == npcId || a.GiverId == npcId) &&
-                    (a.CanFinishNow || a.ReadyToFinish || a.CanCheckNow) &&
-                    !keys.Contains(a.Key))
-                {
-                    keys.Add(a.Key);
-                }
-            }
-            // 2. Available quest offers next (`!` gold), guided tour offers before optional offers
-            for (int i = 0; i < LatestPanel.Available.Count; i++)
-            {
-                var av = LatestPanel.Available[i];
-                if (av.GiverId == npcId &&
-                    (string.Equals(av.Category, "guided", StringComparison.OrdinalIgnoreCase) || GuidedStepNumber(av.Key) > 0) &&
-                    !keys.Contains(av.Key))
-                {
-                    keys.Add(av.Key);
-                }
-            }
-            for (int i = 0; i < LatestPanel.Available.Count; i++)
-            {
-                var av = LatestPanel.Available[i];
-                if (av.GiverId == npcId && !keys.Contains(av.Key))
-                    keys.Add(av.Key);
-            }
-            // 3. Remaining in-progress active quests (`?` silver)
-            for (int i = 0; i < LatestPanel.Active.Count; i++)
-            {
-                var a = LatestPanel.Active[i];
-                if ((a.TurnInId == npcId || a.GiverId == npcId) && !keys.Contains(a.Key))
-                    keys.Add(a.Key);
-            }
-            return keys;
-        }
-
-        private static readonly (string key, string shortLabel, string giverLabel, string giverRoomEntry, string giverRoomName, string locationLabel)[] GuidedTourRoadmapMeta =
-        {
-            ("tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "Co-op Charter", "Maren Halvorsen", "room.c03_arrivals", "Port Watch Arrivals", "Ceres Arrivals -> Registry"),
-            ("tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector", "Dray-P Refit", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres Registry -> Exchange"),
-            (PreflightStepKey, "Pre-flight", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Exchange & Chandlery"),
-            ("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining", "Surface Mining", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Surface Landing Site"),
-            ("tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore", "Sell Mined Ore", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Exchange -> Registry"),
-            ("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "Locker & Tanks", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres Chandlery & Exchange"),
-            ("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "Metals Haul", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres -> Stickney Receiving"),
-            ("tacsim.quests.guided_onboarding/quest.guide_04_return_haul", "Return Load", "Jonas Achterberg-Nkemelu", "room.p07_receiving", "Receiving Counter", "Stickney -> Ceres Chandlery")
+            ("tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "Co-op Charter", "First Papers at the Registry", "Maren Halvorsen", "room.c03_arrivals", "Port Watch Arrivals", "Ceres Arrivals -> Registry"),
+            ("tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector", "Dray-P Refit", "Refit the Dray for Surface Mining", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres Registry -> Exchange"),
+            (PreflightStepKey, "Pre-flight", "Fit Out for the Surface", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Exchange & Chandlery"),
+            ("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining", "Surface Mining", "Scan, Sound, and Mine a Landing Site", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Surface Landing Site"),
+            ("tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore", "Sell Mined Ore", "Deliver Your Mined Ore to Market", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Exchange -> Registry"),
+            ("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "Locker & Tanks", "Fill Up for the Long Haul", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres Chandlery & Exchange"),
+            ("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "Metals Haul", "Metals Down the Corridor", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres -> Stickney Receiving"),
+            ("tacsim.quests.guided_onboarding/quest.guide_04_return_haul", "Return Load", "A Return Load for Ceres", "Jonas Achterberg-Nkemelu", "room.p07_receiving", "Receiving Counter", "Stickney -> Ceres Chandlery")
         };
 
         /// <summary>The step that stocks the locker and the tank.</summary>
@@ -4374,6 +2798,12 @@ namespace TacSim.UI
         private const string PreflightStepKey = "tacsim.quests.guided_onboarding/quest.guide_08_preflight";
 
         private static readonly string[] GuidedTourKeys = GuidedTourRoadmapMeta.Select(step => step.key).ToArray();
+
+        /// <summary>
+        /// The title of a step, as its quest has it. The feed tells the title of a quest only to who is offered it or has it, and between two
+        /// steps nobody here offers the next one.
+        /// </summary>
+        internal static string TourTitleOf(int step) => step > 0 && step <= GuidedTourRoadmapMeta.Length ? GuidedTourRoadmapMeta[step - 1].title : string.Empty;
 
         /// <summary>How many steps the tour has.</summary>
         public static int TourSteps => GuidedTourKeys.Length;
@@ -4485,8 +2915,8 @@ namespace TacSim.UI
             }
             int nextStepNo = stepNo + 1;
             nextHint = offeredHere
-                ? $"Next ({nextStepNo}/{GuidedTourRoadmapMeta.Length}): Speak with {nextMeta.giverLabel} here"
-                : $"Next ({nextStepNo}/{GuidedTourRoadmapMeta.Length}): {nextMeta.giverLabel} in {nextMeta.giverRoomName}";
+                ? $"Next, step {nextStepNo} of {GuidedTourRoadmapMeta.Length}: speak with {nextMeta.giverLabel} here"
+                : $"Next, step {nextStepNo} of {GuidedTourRoadmapMeta.Length}: {nextMeta.giverLabel}, {nextMeta.giverRoomName}";
             return true;
         }
 
@@ -4829,319 +3259,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public bool TriggerJournalSuggestedPrefill()
-        {
-            if (LatestPanel == null) return false;
-            if (ActiveQuestSubTab == "completed" &&
-                TryGetGuidedTourProgress(out _, out _, out _, out bool completedAllDone) &&
-                completedAllDone)
-            {
-                SetOpen(false);
-                OnPrefillCommandRequested?.Invoke("+market/jobs");
-                return true;
-            }
-            if (LatestPanel.Active.Count == 0)
-            {
-                if ((ActiveQuestSubTab == "active" || ActiveQuestSubTab == "completed") && TryGetNextGuidedOffer(out _))
-                {
-                    string curPort = _boundTradeState != null
-                        ? (!string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
-                            ? _boundTradeState.ActiveVenue
-                            : _boundTradeState.AboardDockedPortHint)
-                        : string.Empty;
-                    if (!IsAboardSailBlocked &&
-                        !string.IsNullOrEmpty(curPort) &&
-                        TryGetNextGuidedOfferDestination(curPort, out var sailDest))
-                    {
-                        SetOpen(false);
-                        OnPrefillCommandRequested?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/plan", sailDest.PortId));
-                        return true;
-                    }
-                }
-                if (ActiveQuestSubTab == "active" &&
-                    TryGetGuidedTourProgress(out _, out _, out _, out bool allTourDone) &&
-                    allTourDone)
-                {
-                    SetOpen(false);
-                    OnPrefillCommandRequested?.Invoke("+market/jobs");
-                    return true;
-                }
-                return false;
-            }
-            var active = LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count];
-            if (!TryGetStowageAwareSuggestedCommand(active, out _, out string cmd))
-                return false;
-            SetOpen(false);
-            OnPrefillCommandRequested?.Invoke(cmd);
-            return true;
-        }
-
-        private void RefreshQuestDialogUi()
-        {
-            if (LatestPanel == null) return;
-            var active = FindActiveByKey(DialogQuestKey);
-            var offer = active == null ? FindAvailableByKey(DialogQuestKey) : null;
-            var npcKeys = CollectNpcDialogKeys(DialogNpcId);
-            if (_dlgShopRow != null) DrawDialogShops();
-
-            if (_dlgCycleBtn != null)
-            {
-                _dlgCycleBtn.gameObject.SetActive(npcKeys.Count > 1);
-                if (_dlgCycleLbl != null)
-                {
-                    int pos = Mathf.Max(0, npcKeys.IndexOf(DialogQuestKey)) + 1;
-                    _dlgCycleLbl.text = $"QUEST {pos}/{npcKeys.Count}";
-                }
-            }
-
-            if (offer != null)
-            {
-                if (_dlgCrestText != null) _dlgCrestText.text = "!";
-                if (_dlgCrestBg != null) _dlgCrestBg.color = new Color(0.96f, 0.74f, 0.18f, 1f);
-                if (_dlgTitleText != null) _dlgTitleText.text = offer.Title.ToUpperInvariant();
-                if (_dlgSubtitleText != null)
-                {
-                    string turnIn = offer.TurnInId != offer.GiverId ? $"  ·  Turn in to: {offer.TurnInName}" : string.Empty;
-                    _dlgSubtitleText.text = $"Offered by {offer.GiverName}{turnIn}";
-                }
-                if (_dlgBodyText != null)
-                {
-                    var sb = new StringBuilder(512);
-                    int offerStep = GuidedStepNumber(offer.Key);
-                    if (offerStep > 0)
-                        sb.Append($"<b><color=#66EEAA>{StepTag(offerStep)}</color></b>\n");
-                    sb.Append(MushProtocol.EscapeUnityRichText(offer.Introduction)).Append("\n\n");
-                    sb.Append("<b><color=#FFDF77>REQUIREMENTS & STEPS</color></b>\n");
-                    for (int i = 0; i < offer.Checkpoints.Count; i++)
-                    {
-                        var cp = offer.Checkpoints[i];
-                        sb.Append("• <b>").Append(MushProtocol.EscapeUnityRichText(cp.Title)).Append("</b>");
-                        if (!string.IsNullOrEmpty(cp.RoomName))
-                            sb.Append(" <color=#77DDFF>(").Append(MushProtocol.EscapeUnityRichText(cp.RoomName)).Append(")</color>");
-                        sb.Append('\n').Append("<color=#99B8CC>  ").Append(MushProtocol.EscapeUnityRichText(cp.Instructions)).Append("</color>\n");
-                    }
-                    if (offer.AllowRestart)
-                        sb.Append("\n<color=#88AAC8>Optional · Restartable (abandon and restart any time without penalty)</color>");
-                    _dlgBodyText.text = sb.ToString();
-                }
-                if (_dlgRewardText != null)
-                    _dlgRewardText.text = $"<b>REWARD:</b> {MushProtocol.EscapeUnityRichText(offer.RewardSummary)}";
-                if (_dlgPrimaryBtn != null) _dlgPrimaryBtn.gameObject.SetActive(true);
-                if (_dlgPrimaryLbl != null) _dlgPrimaryLbl.text = "ACCEPT QUEST";
-                if (_dlgWayfinderBtn != null) _dlgWayfinderBtn.gameObject.SetActive(offer.Checkpoints.Count > 0 && !string.IsNullOrEmpty(offer.Checkpoints[0].RoomEntry));
-                bool canDecline = !offer.AllowRestart && !string.IsNullOrEmpty(offer.DeclineCmd);
-                if (_dlgAbandonBtn != null) _dlgAbandonBtn.gameObject.SetActive(canDecline);
-                if (canDecline && _dlgAbandonLbl != null)
-                    _dlgAbandonLbl.text = _twice.IsArmed(offer.DeclineCmd, offer.Title) ? "CONFIRM DECLINE" : "DECLINE";
-                TacSimKitLook.Dress(_dlgAbandonBtn, canDecline && _twice.IsArmed(offer.DeclineCmd, offer.Title), false, () => _twice.TimeLeft);
-                return;
-            }
-
-            if (active != null)
-            {
-                bool hasHoldSummary = TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady);
-                bool needsRigRecovery = hasHoldSummary && IsRecoverRigFirst(holdSummary);
-                bool goldenQ = !needsRigRecovery && (active.CanFinishNow || active.ReadyToFinish || active.CanCheckNow);
-                if (_dlgCrestText != null) _dlgCrestText.text = needsRigRecovery ? "!" : "?";
-                if (_dlgCrestBg != null)
-                {
-                    _dlgCrestBg.color = needsRigRecovery
-                        ? new Color(0.92f, 0.34f, 0.30f, 1f)
-                        : (goldenQ ? new Color(0.98f, 0.78f, 0.18f, 1f) : new Color(0.45f, 0.52f, 0.62f, 1f));
-                }
-                if (_dlgTitleText != null) _dlgTitleText.text = active.Title.ToUpperInvariant();
-                if (_dlgSubtitleText != null)
-                {
-                    string turnIn = active.TurnInId != active.GiverId ? $"  ·  Turn in to: {active.TurnInName}" : string.Empty;
-                    _dlgSubtitleText.text = $"Giver: {active.GiverName}{turnIn}";
-                }
-                if (_dlgBodyText != null)
-                {
-                    var sb = new StringBuilder(512);
-                    int activeStep = GuidedStepNumber(active.Key);
-                    if (activeStep > 0)
-                        sb.Append($"<b><color=#66EEAA>{StepTag(activeStep)}</color></b>");
-                    if (needsRigRecovery)
-                    {
-                        if (activeStep > 0) sb.Append("  ");
-                        sb.Append("<color=#FF7766><b>[!] RECOVER RIG FIRST</b></color>");
-                    }
-                    else if (active.CanFinishNow)
-                    {
-                        if (activeStep > 0) sb.Append("  ");
-                        sb.Append("<color=#55EE99><b>[?] READY TO COMPLETE HERE</b></color>");
-                    }
-                    if (activeStep > 0 || active.CanFinishNow || needsRigRecovery) sb.Append('\n');
-                    sb.Append(MushProtocol.EscapeUnityRichText(active.Introduction)).Append("\n\n");
-                    sb.Append("<b><color=#FFDF77>OBJECTIVES</color></b>\n");
-                    for (int i = 0; i < active.Checkpoints.Count; i++)
-                    {
-                        var cp = active.Checkpoints[i];
-                        bool hasLiveBadge = TryGetCheckpointLiveBadge(cp, out string liveBadge, out string liveCol);
-                        string mark = cp.Checked ? "<color=#55EE99>[✓]</color>" : (cp.LiveReady ? "<color=#FFDD55>[◆]</color>" : "<color=#99BBCC>[ ]</color>");
-                        sb.Append(mark).Append(" <b>").Append(MushProtocol.EscapeUnityRichText(cp.Title)).Append("</b>");
-                        if (hasLiveBadge)
-                            sb.Append(" <color=").Append(liveCol).Append("><b>").Append(MushProtocol.EscapeUnityRichText(liveBadge)).Append("</b></color>");
-                        if (!string.IsNullOrEmpty(cp.RoomName))
-                            sb.Append(" <color=#77DDFF>(").Append(MushProtocol.EscapeUnityRichText(cp.RoomName)).Append(")</color>");
-                        sb.Append('\n');
-                        AppendWorksLine(sb, active, cp);
-                        if (!string.IsNullOrEmpty(cp.DetailText))
-                            sb.Append("<color=#66EEAA>  ").Append(MushProtocol.EscapeUnityRichText(cp.DetailText)).Append("</color>\n");
-                        else
-                            sb.Append("<color=#99B8CC>  ").Append(MushProtocol.EscapeUnityRichText(cp.Instructions)).Append("</color>\n");
-                    }
-                    if (hasHoldSummary)
-                    {
-                        string holdCol = HoldReadinessColorHex(holdSummary, holdReady);
-                        sb.Append($"\n<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(holdSummary)}</b></color>\n");
-                    }
-                    if (!needsRigRecovery && TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out _))
-                    {
-                        string pfCol = PreflightColorHex(pfSummary);
-                        sb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n");
-                    }
-                    string shipHoldLine = FormatLiveShipHoldTelemetryLine();
-                    if (!string.IsNullOrEmpty(shipHoldLine))
-                    {
-                        sb.Append($"<color=#88AAC8>{MushProtocol.EscapeUnityRichText(shipHoldLine)}</color>\n");
-                    }
-                    if (TryGetStowageAwareSuggestedCommand(active, out string sugLbl, out string sugCmd))
-                    {
-                        sb.Append($"\n<color=#FFDD44><b>SUGGESTED CMD:</b></color> <color=#66EEAA>{MushProtocol.EscapeUnityRichText(sugCmd.Trim())}</color> ({MushProtocol.EscapeUnityRichText(sugLbl)})\n");
-                    }
-                    if (((!active.CanFinishNow && !active.ReadyToFinish) || needsRigRecovery) &&
-                        TryGetSurfaceMiningStatusForQuest(active, out var dlgMining) &&
-                        !IsMiningOreStowed(dlgMining))
-                    {
-                        sb.Append($"<color=#FFDD44><b>PROSPECTING:</b></color> <color=#77DDFF>{MushProtocol.EscapeUnityRichText(PrepLine(dlgMining))}</color>\n");
-                    }
-                    if (active.AllowRestart)
-                        sb.Append("\n<color=#88AAC8>Optional · Restartable (abandon and restart any time without penalty)</color>");
-                    _dlgBodyText.text = sb.ToString();
-                }
-                if (_dlgRewardText != null)
-                    _dlgRewardText.text = $"<b>REWARD:</b> {MushProtocol.EscapeUnityRichText(active.RewardSummary)}";
-                if (_dlgPrimaryBtn != null) _dlgPrimaryBtn.gameObject.SetActive(true);
-                if (_dlgPrimaryLbl != null)
-                {
-                    if (needsRigRecovery) _dlgPrimaryLbl.text = "RECOVER RIG [!]";
-                    else if (active.CanFinishNow) _dlgPrimaryLbl.text = "COMPLETE QUEST";
-                    else if (active.CanCheckNow)
-                        _dlgPrimaryLbl.text = active.TurnInHere ? "VERIFY & TURN IN" : "VERIFY OBJECTIVE";
-                    else _dlgPrimaryLbl.text = "TRACK ON HUD";
-                }
-                if (_dlgWayfinderBtn != null) _dlgWayfinderBtn.gameObject.SetActive(WayOf(active).Length > 0);
-                if (_dlgAbandonBtn != null) _dlgAbandonBtn.gameObject.SetActive(true);
-                if (_dlgAbandonLbl != null)
-                    _dlgAbandonLbl.text = _twice.IsArmed(active.AbandonCmd, active.Title) ? "CONFIRM ABANDON" : "ABANDON QUEST";
-                TacSimKitLook.Dress(_dlgAbandonBtn, _twice.IsArmed(active.AbandonCmd, active.Title), false, () => _twice.TimeLeft);
-            }
-        }
-
-        private void CycleSelectedJournalQuest()
-        {
-            if (LatestPanel == null) return;
-            int count = ActiveQuestSubTab == "available"
-                ? LatestPanel.Available.Count
-                : ActiveQuestSubTab == "completed"
-                    ? LatestPanel.Completed.Count
-                    : LatestPanel.Active.Count;
-            if (count <= 1) return;
-            _selectedQuestIndex = (_selectedQuestIndex + 1) % count;
-            _twice.Disarm();
-            RefreshJournalBody();
-        }
-
-        private void TriggerJournalPrimaryAction()
-        {
-            if (LatestPanel == null) return;
-            if (ActiveQuestSubTab == "available" && LatestPanel.Available.Count > 0)
-            {
-                var offer = LatestPanel.Available[_selectedQuestIndex % LatestPanel.Available.Count];
-                if (!string.IsNullOrEmpty(offer.AcceptCmd))
-                {
-                    _manualPinActive = false;
-                    OnCommandRequested?.Invoke(offer.AcceptCmd);
-                }
-                return;
-            }
-            if (ActiveQuestSubTab == "active" && LatestPanel.Active.Count > 0)
-            {
-                var active = LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count];
-                if (QuestNeedsRigRecovery(active))
-                    OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
-                else if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
-                    OnCommandRequested?.Invoke(active.FinishCmd);
-                else if (active.CanCheckNow && !string.IsNullOrEmpty(active.CheckCmd))
-                    OnCommandRequested?.Invoke(active.CheckCmd);
-                else
-                    TrackQuest(active.Key);
-            }
-            else if (ActiveQuestSubTab == "active" && LatestPanel.Active.Count == 0 && LatestPanel.Available.Count > 0)
-            {
-                SelectQuestSubTab("available");
-            }
-            else if (ActiveQuestSubTab == "active" &&
-                     LatestPanel.Active.Count == 0 &&
-                     TryGetGuidedTourProgress(out _, out _, out _, out bool allTourDone) &&
-                     allTourDone)
-            {
-                SelectQuestSubTab("completed");
-            }
-        }
-
-        public void TriggerJournalPrimaryActionForTests() => TriggerJournalPrimaryAction();
-
-        public void TriggerJournalWayfinder()
-        {
-            if (LatestPanel == null) return;
-            if (ActiveQuestSubTab == "active" && LatestPanel.Active.Count > 0)
-            {
-                var active = LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count];
-                if (WayOf(active).Length > 0)
-                {
-                    OnWayfinderRoomRequested?.Invoke(WayOf(active));
-                    SetOpen(false);
-                }
-            }
-            else if ((ActiveQuestSubTab == "active" || ActiveQuestSubTab == "completed") && LatestPanel.Active.Count == 0 &&
-                TryGetNextGuidedOffer(out var nextOffer) && !string.IsNullOrEmpty(nextOffer.GiverRoomEntry))
-            {
-                OnWayfinderRoomRequested?.Invoke(nextOffer.GiverRoomEntry);
-                SetOpen(false);
-            }
-            else if (ActiveQuestSubTab == "available" && LatestPanel.Available.Count > 0)
-            {
-                var offer = LatestPanel.Available[_selectedQuestIndex % LatestPanel.Available.Count];
-                if (offer.Checkpoints.Count > 0 && !string.IsNullOrEmpty(offer.Checkpoints[0].RoomEntry))
-                {
-                    OnWayfinderRoomRequested?.Invoke(offer.Checkpoints[0].RoomEntry);
-                    SetOpen(false);
-                }
-            }
-        }
-
-        private void TriggerJournalAbandon()
-        {
-            if (LatestPanel == null) return;
-            if (ActiveQuestSubTab == "active" && LatestPanel.Active.Count > 0)
-            {
-                var active = LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count];
-                if (string.IsNullOrEmpty(active.AbandonCmd)) return;
-                if (!_twice.Press(active.AbandonCmd, active.Title, _ => RefreshJournalBody())) return;
-                OnCommandRequested?.Invoke(active.AbandonCmd);
-                return;
-            }
-            if (ActiveQuestSubTab == "available" && LatestPanel.Available.Count > 0)
-            {
-                var offer = LatestPanel.Available[_selectedQuestIndex % LatestPanel.Available.Count];
-                if (offer.AllowRestart || string.IsNullOrEmpty(offer.DeclineCmd)) return;
-                if (!_twice.Press(offer.DeclineCmd, offer.Title, _ => RefreshJournalBody())) return;
-                OnCommandRequested?.Invoke(offer.DeclineCmd);
-            }
-        }
-
         private MushActiveQuest FindActiveByKey(string key)
         {
             if (LatestPanel == null || string.IsNullOrEmpty(key)) return null;
@@ -5156,375 +3273,6 @@ namespace TacSim.UI
             for (int i = 0; i < LatestPanel.Available.Count; i++)
                 if (LatestPanel.Available[i].Key == key) return LatestPanel.Available[i];
             return null;
-        }
-
-        private void RefreshJournalBody()
-        {
-            bool structuredQuests = LatestPanel != null;
-            if (_questSubBar != null) _questSubBar.SetActive(structuredQuests);
-            if (_questStructActions != null) _questStructActions.SetActive(structuredQuests);
-
-            if (structuredQuests)
-            {
-                if (_subActiveLbl != null) _subActiveLbl.text = $"ACTIVE ({LatestPanel.Active.Count})";
-                if (_subAvailLbl != null) _subAvailLbl.text = $"AVAILABLE HERE ({LatestPanel.Available.Count})";
-                if (_subDoneLbl != null) _subDoneLbl.text = $"COMPLETED ({LatestPanel.Completed.Count})";
-                if (_subActiveImg != null) _subActiveImg.color = ActiveQuestSubTab == "active" ? new Color(0.56f, 0.42f, 0.14f, 1f) : new Color(0.10f, 0.20f, 0.30f, 0.94f);
-                if (_subAvailImg != null) _subAvailImg.color = ActiveQuestSubTab == "available" ? new Color(0.56f, 0.42f, 0.14f, 1f) : new Color(0.10f, 0.20f, 0.30f, 0.94f);
-                if (_subDoneImg != null) _subDoneImg.color = ActiveQuestSubTab == "completed" ? new Color(0.14f, 0.46f, 0.32f, 1f) : new Color(0.10f, 0.20f, 0.30f, 0.94f);
-
-                if (_tabHintText != null)
-                {
-                    string tourSnap = GuidedTourProgressSnapshot;
-                    string tourPrefix = !string.IsNullOrEmpty(tourSnap) ? $"GUIDED {tourSnap}  ·  " : string.Empty;
-                    _tabHintText.text = $"{tourPrefix}Room: {LatestPanel.RoomName}  ·  {LatestPanel.Active.Count} active / {LatestPanel.Completed.Count} completed";
-                }
-
-                var sb = new StringBuilder(512);
-                var roadmapSteps = new List<GuidedTourRoadmapStep>(GuidedTourRoadmapMeta.Length);
-                if (TryGetGuidedTourRoadmap(roadmapSteps))
-                {
-                    sb.Append("<b><color=#FFDF77>GUIDED CORRIDOR TOUR:</color></b> ");
-                    for (int i = 0; i < roadmapSteps.Count; i++)
-                    {
-                        if (i > 0) sb.Append("  ");
-                        var s = roadmapSteps[i];
-                        string color;
-                        string badge;
-                        if (s.Status == GuidedTourStepStatus.Completed)
-                        {
-                            color = "#55EE99";
-                            badge = "[✓]";
-                        }
-                        else if (s.Status == GuidedTourStepStatus.Active)
-                        {
-                            bool stepRec = QuestNeedsRigRecovery(FindActiveByKey(s.Key));
-                            color = stepRec ? "#FF7766" : (s.ReadyToTurnIn ? "#55EE99" : "#FFDF77");
-                            badge = stepRec ? "[!]" : (s.ReadyToTurnIn ? "[?]" : "[▸]");
-                        }
-                        else if (s.Status == GuidedTourStepStatus.Available)
-                        {
-                            color = "#FFEE55";
-                            badge = "[!]";
-                        }
-                        else
-                        {
-                            color = "#6E859C";
-                            badge = "[○]";
-                        }
-                        sb.Append("<color=").Append(color).Append('>').Append(badge).Append(' ')
-                          .Append(s.Step).Append(". ").Append(MushProtocol.EscapeUnityRichText(s.ShortLabel))
-                          .Append("</color>");
-                    }
-                    sb.Append("\n\n");
-                }
-                if (ActiveQuestSubTab == "active")
-                {
-                    if (LatestPanel.Active.Count == 0)
-                    {
-                        bool showPrefill = false;
-                        bool showWayfinder = false;
-                        bool tourMastered = false;
-                        if (TryGetNextGuidedOffer(out var nextOffer))
-                        {
-                            sb.Append($"<color=#88AAC8>No active quests. <b><color=#FFDD44>Next Guided Step ({StepOf(nextOffer.Step)}): {MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel)}</color></b> — speak with <b>{MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel)}</b> in <color=#77DDFF>{MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName)}</color> ({MushProtocol.EscapeUnityRichText(nextOffer.LocationLabel)}).</color>");
-                            showWayfinder = !string.IsNullOrEmpty(nextOffer.GiverRoomEntry);
-                            string curPort = _boundTradeState != null
-                                ? (!string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
-                                    ? _boundTradeState.ActiveVenue
-                                    : _boundTradeState.AboardDockedPortHint)
-                                : string.Empty;
-                            if (!IsAboardSailBlocked &&
-                                !string.IsNullOrEmpty(curPort) &&
-                                TryGetNextGuidedOfferDestination(curPort, out var sailDest))
-                            {
-                                sb.Append($"\n<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})");
-                                if (TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out _))
-                                {
-                                    string pfCol = PreflightColorHex(pfSum);
-                                    sb.Append($"\n<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>");
-                                }
-                                showPrefill = true;
-                                if (_qPrefillLbl != null)
-                                    _qPrefillLbl.text = $"SAIL {sailDest.PortId.ToUpperInvariant()}";
-                            }
-                        }
-                        else if (TryGetGuidedTourProgress(out int tourDone, out int tourTotal, out _, out bool allTourDone) && allTourDone)
-                        {
-                            tourMastered = true;
-                            sb.Append($"<color=#55EE99><b>★ CORRIDOR CAPTAIN — GUIDED TOUR COMPLETE ({tourDone}/{tourTotal}) ★</b></color>\n");
-                            sb.Append($"<color=#88AAC8>All {tourTotal} guided onboarding steps complete. Browse corridor haulage, survey commissions (+market/jobs), or optional NPC contracts next.</color>");
-                            showPrefill = true;
-                            if (_qPrefillLbl != null)
-                                _qPrefillLbl.text = "JOBS BOARD";
-                        }
-                        else
-                        {
-                            sb.Append("<color=#88AAC8>No active quests. Look for NPCs with a floating golden <b>!</b> marker (such as Maren Halvorsen in Port Watch Arrivals).</color>");
-                        }
-                        bool showViewOffers = LatestPanel.Available.Count > 0;
-                        bool showPrimary = showViewOffers || tourMastered;
-                        if (showViewOffers)
-                        {
-                            sb.Append($"\n<color=#FFDD44><b>[!] {LatestPanel.Available.Count} {(LatestPanel.Available.Count == 1 ? "offer" : "offers")} available here</b></color>");
-                            if (_qPrimaryLbl != null)
-                                _qPrimaryLbl.text = $"VIEW OFFERS ({LatestPanel.Available.Count})";
-                        }
-                        else if (tourMastered && _qPrimaryLbl != null)
-                        {
-                            _qPrimaryLbl.text = $"COMPLETED ({LatestPanel.Completed.Count})";
-                        }
-                        if (_qPrimaryBtn != null) _qPrimaryBtn.gameObject.SetActive(showPrimary);
-                        if (_qPrefillBtn != null) _qPrefillBtn.gameObject.SetActive(showPrefill);
-                        if (_qWayfinderBtn != null) _qWayfinderBtn.gameObject.SetActive(showWayfinder);
-                        if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(false);
-                        if (_qNextBtn != null) _qNextBtn.gameObject.SetActive(false);
-                    }
-                    else
-                    {
-                        int sel = _selectedQuestIndex % LatestPanel.Active.Count;
-                        var q = LatestPanel.Active[sel];
-                        int activeStep = GuidedStepNumber(q.Key);
-                        bool jHasHold = TryGetQuestHoldReadinessSummary(q, out string jHoldSummary, out bool jHoldReady);
-                        bool jNeedsRigRecovery = jHasHold && IsRecoverRigFirst(jHoldSummary);
-                        string activeStepTag = activeStep > 0 ? $" <color=#66EEAA>{StepTag(activeStep)}</color>" : string.Empty;
-                        string readyLead = jNeedsRigRecovery
-                            ? "<color=#FF7766>[!]</color> "
-                            : (q.CanFinishNow ? "<color=#55EE99>[?]</color> " : string.Empty);
-                        sb.Append($"{readyLead}<b><color=#FFDF77>[{sel + 1}/{LatestPanel.Active.Count}] {MushProtocol.EscapeUnityRichText(q.Title)}</color></b>{activeStepTag}\n");
-                        if (jNeedsRigRecovery)
-                            sb.Append($"<color=#FF7766><b>[!] RECOVER RIG FIRST — RUN {TacSimRecoverRig.Command} BEFORE TURNING IN</b></color>\n");
-                        else if (q.CanFinishNow)
-                            sb.Append("<color=#55EE99><b>READY TO COMPLETE HERE</b></color>\n");
-                        sb.Append($"<color=#77DDFF>Giver: {MushProtocol.EscapeUnityRichText(q.GiverName)}  ·  Turn in: {MushProtocol.EscapeUnityRichText(q.TurnInName)}</color>\n");
-                        sb.Append(MushProtocol.EscapeUnityRichText(q.Introduction)).Append("\n\n");
-                        for (int i = 0; i < q.Checkpoints.Count; i++)
-                        {
-                            var cp = q.Checkpoints[i];
-                            bool hasLiveBadge = TryGetCheckpointLiveBadge(cp, out string liveBadge, out string liveCol);
-                            string mark = cp.Checked ? "<color=#55EE99>[✓]</color>" : (cp.LiveReady ? "<color=#FFDD55>[◆]</color>" : "<color=#99BBCC>[ ]</color>");
-                            sb.Append($"{mark} <b>{MushProtocol.EscapeUnityRichText(cp.Title)}</b>");
-                            if (hasLiveBadge)
-                                sb.Append($" <color={liveCol}><b>{MushProtocol.EscapeUnityRichText(liveBadge)}</b></color>");
-                            if (!string.IsNullOrEmpty(cp.RoomName))
-                                sb.Append($" <color=#77DDFF>({MushProtocol.EscapeUnityRichText(cp.RoomName)})</color>");
-                            sb.Append('\n');
-                            AppendWorksLine(sb, q, cp);
-                            if (!string.IsNullOrEmpty(cp.DetailText))
-                                sb.Append($"<color=#66EEAA>  {MushProtocol.EscapeUnityRichText(cp.DetailText)}</color>\n");
-                            else
-                                sb.Append($"<color=#99B8CC>  {MushProtocol.EscapeUnityRichText(cp.Instructions)}</color>\n");
-                        }
-                        if (jHasHold)
-                        {
-                            string holdCol = HoldReadinessColorHex(jHoldSummary, jHoldReady);
-                            sb.Append($"\n<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(jHoldSummary)}</b></color>");
-                        }
-                        if (!jNeedsRigRecovery && TryGetQuestPreflightReadinessSummary(q, out string jPfSummary, out _))
-                        {
-                            string pfCol = PreflightColorHex(jPfSummary);
-                            sb.Append($"\n<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(jPfSummary)}</b></color>");
-                        }
-                        string jShipHoldLine = FormatLiveShipHoldTelemetryLine();
-                        if (!string.IsNullOrEmpty(jShipHoldLine))
-                        {
-                            sb.Append($"\n<color=#88AAC8>{MushProtocol.EscapeUnityRichText(jShipHoldLine)}</color>");
-                        }
-                        if (((!q.CanFinishNow && !q.ReadyToFinish) || jNeedsRigRecovery) &&
-                            TryGetSurfaceMiningStatusForQuest(q, out var jMining) &&
-                            !IsMiningOreStowed(jMining))
-                        {
-                            sb.Append($"\n<color=#FFDD44><b>PROSPECTING:</b></color> <color=#77DDFF>{MushProtocol.EscapeUnityRichText(PrepLine(jMining))}</color>");
-                        }
-                        sb.Append($"\n<color=#FFDF77><b>REWARD:</b> {MushProtocol.EscapeUnityRichText(q.RewardSummary)}</color>");
-                        if (q.AllowRestart)
-                            sb.Append("\n<color=#88AAC8>Optional · Restartable (abandon and restart any time without penalty)</color>");
-                        if (_qNextBtn != null) _qNextBtn.gameObject.SetActive(LatestPanel.Active.Count > 1);
-                        if (_qPrimaryBtn != null) _qPrimaryBtn.gameObject.SetActive(true);
-                        if (_qPrimaryLbl != null)
-                        {
-                            if (jNeedsRigRecovery) _qPrimaryLbl.text = "RECOVER RIG [!]";
-                            else if (q.CanFinishNow) _qPrimaryLbl.text = "COMPLETE QUEST";
-                            else if (q.CanCheckNow) _qPrimaryLbl.text = "VERIFY OBJECTIVE";
-                            else _qPrimaryLbl.text = "TRACK ON HUD";
-                        }
-                        if (_qPrefillBtn != null)
-                        {
-                            bool hasSuggested = TryGetStowageAwareSuggestedCommand(q, out string sugLbl, out _);
-                            _qPrefillBtn.gameObject.SetActive(hasSuggested);
-                            if (hasSuggested && _qPrefillLbl != null)
-                                _qPrefillLbl.text = sugLbl.ToUpperInvariant();
-                        }
-                        if (_qWayfinderBtn != null) _qWayfinderBtn.gameObject.SetActive(WayOf(q).Length > 0);
-                        if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(true);
-                        if (_qAbandonLbl != null) _qAbandonLbl.text = _twice.IsArmed(q.AbandonCmd, q.Title) ? "CONFIRM ABANDON" : "ABANDON QUEST";
-                        TacSimKitLook.Dress(_qAbandonBtn, _twice.IsArmed(q.AbandonCmd, q.Title), false, () => _twice.TimeLeft);
-                    }
-                }
-                else if (ActiveQuestSubTab == "available")
-                {
-                    if (_qPrefillBtn != null) _qPrefillBtn.gameObject.SetActive(false);
-                    if (LatestPanel.Available.Count == 0)
-                    {
-                        sb.Append("<color=#88AAC8>No quests are offered in this room right now.</color>");
-                        if (_qPrimaryBtn != null) _qPrimaryBtn.gameObject.SetActive(false);
-                        if (_qWayfinderBtn != null) _qWayfinderBtn.gameObject.SetActive(false);
-                        if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(false);
-                        if (_qNextBtn != null) _qNextBtn.gameObject.SetActive(false);
-                    }
-                    else
-                    {
-                        int sel = _selectedQuestIndex % LatestPanel.Available.Count;
-                        var q = LatestPanel.Available[sel];
-                        int availStep = GuidedStepNumber(q.Key);
-                        string availStepTag = availStep > 0 ? $" <color=#66EEAA>{StepTag(availStep)}</color>" : string.Empty;
-                        sb.Append($"<b><color=#FFDD44>[!] [{sel + 1}/{LatestPanel.Available.Count}] {MushProtocol.EscapeUnityRichText(q.Title)}</color></b>{availStepTag}\n");
-                        sb.Append($"<color=#77DDFF>Offered by: {MushProtocol.EscapeUnityRichText(q.GiverName)}  ·  Turn in: {MushProtocol.EscapeUnityRichText(q.TurnInName)}</color>\n");
-                        sb.Append(MushProtocol.EscapeUnityRichText(q.Introduction)).Append("\n\n");
-                        for (int i = 0; i < q.Checkpoints.Count; i++)
-                        {
-                            var cp = q.Checkpoints[i];
-                            sb.Append($"• <b>{MushProtocol.EscapeUnityRichText(cp.Title)}</b> <color=#77DDFF>({MushProtocol.EscapeUnityRichText(cp.RoomName)})</color>\n");
-                            sb.Append($"<color=#99B8CC>  {MushProtocol.EscapeUnityRichText(cp.Instructions)}</color>\n");
-                        }
-                        sb.Append($"\n<color=#FFDF77><b>REWARD:</b> {MushProtocol.EscapeUnityRichText(q.RewardSummary)}</color>");
-                        if (q.AllowRestart)
-                            sb.Append("\n<color=#88AAC8>Optional · Restartable (abandon and restart any time without penalty)</color>");
-                        if (_qNextBtn != null) _qNextBtn.gameObject.SetActive(LatestPanel.Available.Count > 1);
-                        if (_qPrimaryBtn != null) _qPrimaryBtn.gameObject.SetActive(true);
-                        if (_qPrimaryLbl != null) _qPrimaryLbl.text = "ACCEPT QUEST";
-                        if (_qWayfinderBtn != null) _qWayfinderBtn.gameObject.SetActive(q.Checkpoints.Count > 0 && !string.IsNullOrEmpty(q.Checkpoints[0].RoomEntry));
-                        bool canDeclineOffer = !q.AllowRestart && !string.IsNullOrEmpty(q.DeclineCmd);
-                        if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(canDeclineOffer);
-                        if (canDeclineOffer && _qAbandonLbl != null)
-                            _qAbandonLbl.text = _twice.IsArmed(q.DeclineCmd, q.Title) ? "CONFIRM DECLINE" : "DECLINE";
-                        TacSimKitLook.Dress(_qAbandonBtn, canDeclineOffer && _twice.IsArmed(q.DeclineCmd, q.Title), false, () => _twice.TimeLeft);
-                    }
-                }
-                else
-                {
-                    bool showCompPrefill = false;
-                    bool showCompWayfinder = false;
-                    if (TryGetGuidedTourProgress(out _, out _, out _, out bool allTourDone) && allTourDone)
-                    {
-                        sb.Append($"<color=#55EE99><b>★ GUIDED CORRIDOR TOUR COMPLETE ({StepOf(TourSteps)}) — CORRIDOR CAPTAIN ★</b></color>\n");
-                        sb.Append("<color=#88AAC8>Jobs Board: click JOBS BOARD (+market/jobs)</color>\n\n");
-                        showCompPrefill = true;
-                        if (_qPrefillLbl != null) _qPrefillLbl.text = "JOBS BOARD";
-                    }
-                    else if (TryGetNextGuidedOffer(out var nextOffer))
-                    {
-                        sb.Append($"<color=#FFDD44><b>[!] Next Guided Step ({StepOf(nextOffer.Step)}): {MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel)}</b></color> — speak with <b>{MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel)}</b> in <color=#77DDFF>{MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName)}</color> ({MushProtocol.EscapeUnityRichText(nextOffer.LocationLabel)})\n");
-                        showCompWayfinder = !string.IsNullOrEmpty(nextOffer.GiverRoomEntry);
-                        string curPort = _boundTradeState != null
-                            ? (!string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
-                                ? _boundTradeState.ActiveVenue
-                                : _boundTradeState.AboardDockedPortHint)
-                            : string.Empty;
-                        if (!IsAboardSailBlocked &&
-                            !string.IsNullOrEmpty(curPort) &&
-                            TryGetNextGuidedOfferDestination(curPort, out var sailDest))
-                        {
-                            sb.Append($"<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})\n");
-                            if (TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out _))
-                            {
-                                string pfCol = PreflightColorHex(pfSum);
-                                sb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>\n");
-                            }
-                            showCompPrefill = true;
-                            if (_qPrefillLbl != null) _qPrefillLbl.text = $"SAIL {sailDest.PortId.ToUpperInvariant()}";
-                        }
-                        sb.Append("\n");
-                    }
-                    if (_qPrimaryBtn != null) _qPrimaryBtn.gameObject.SetActive(false);
-                    if (_qPrefillBtn != null) _qPrefillBtn.gameObject.SetActive(showCompPrefill);
-                    if (_qWayfinderBtn != null) _qWayfinderBtn.gameObject.SetActive(showCompWayfinder);
-                    if (_qAbandonBtn != null) _qAbandonBtn.gameObject.SetActive(false);
-                    if (_qNextBtn != null) _qNextBtn.gameObject.SetActive(false);
-                    if (LatestPanel.Completed.Count == 0)
-                    {
-                        sb.Append("<color=#88AAC8>No completed quests recorded yet.</color>");
-                    }
-                    else
-                    {
-                        for (int i = 0; i < LatestPanel.Completed.Count; i++)
-                        {
-                            var c = LatestPanel.Completed[i];
-                            int stepNo = GuidedStepNumber(c.Key);
-                            string stepTag = stepNo > 0 ? $" <color=#66EEAA>{StepTag(stepNo)}</color>" : string.Empty;
-                            sb.Append($"<color=#55EE99>[✓]</color> <b>{MushProtocol.EscapeUnityRichText(c.Title)}</b>{stepTag} <color=#77DDFF>({MushProtocol.EscapeUnityRichText(c.TurnInName)})</color>\n");
-                            sb.Append($"<color=#99B8CC>  {MushProtocol.EscapeUnityRichText(c.Completion)}</color>\n");
-                            if (!string.IsNullOrEmpty(c.RewardSummary))
-                                sb.Append($"<color=#FFDF77>  REWARD: {MushProtocol.EscapeUnityRichText(c.RewardSummary)}</color>\n");
-                        }
-                    }
-                }
-
-                if (_bodyText != null) _bodyText.text = sb.ToString();
-                return;
-            }
-
-            if (_tabHintText != null)
-                _tabHintText.text = QuestsTitle;
-            if (_bodyText != null)
-                _bodyText.text = "<color=#88AAC8>The game has not sent your quests. Press <b>REFRESH</b> to ask again.</color>";
-        }
-
-        private GameObject CreatePanel(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color bg)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            SetRect(go.GetComponent<RectTransform>(), aMin, aMax, oMin, oMax);
-            var img = go.GetComponent<Image>();
-            TacSimUiTheme.ApplyPanelChrome(img, bg);
-            return go;
-        }
-
-        private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
-        {
-            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
-            t.supportRichText = false;
-            t.raycastTarget = false;
-            return t;
-        }
-
-        private Button CreateButton(Transform parent, string label, Color bg, Action onClick)
-        {
-            return CreateLabeledButton(parent, label, bg, onClick, out _);
-        }
-
-        private Button CreateLabeledButton(Transform parent, string label, Color bg, Action onClick, out Text labelTxt)
-        {
-            var go = new GameObject("Btn_" + label, typeof(RectTransform), typeof(Image), typeof(Button));
-            go.transform.SetParent(parent, false);
-            var img = go.GetComponent<Image>();
-            var btn = go.GetComponent<Button>();
-            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: false);
-            btn.onClick.AddListener(() => onClick?.Invoke());
-            labelTxt = CreateText(go.transform, label, 11, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
-            SetRect(labelTxt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f));
-            return btn;
-        }
-
-        private Button CreateSmallButton(Transform parent, string label, Color bg, Action onClick, out Text labelTxt)
-        {
-            var go = new GameObject("Btn_" + label, typeof(RectTransform), typeof(Image), typeof(Button));
-            go.transform.SetParent(parent, false);
-            var img = go.GetComponent<Image>();
-            var btn = go.GetComponent<Button>();
-            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: false);
-            btn.onClick.AddListener(() => onClick?.Invoke());
-            labelTxt = CreateText(go.transform, label, 10, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
-            SetRect(labelTxt.rectTransform, Vector2.zero, Vector2.one, new Vector2(2f, 1f), new Vector2(-2f, -1f));
-            return btn;
-        }
-
-        private static void SetRect(RectTransform rt, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
-        {
-            rt.anchorMin = aMin;
-            rt.anchorMax = aMax;
-            rt.offsetMin = oMin;
-            rt.offsetMax = oMax;
         }
     }
 }

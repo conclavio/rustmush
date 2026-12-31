@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -17,6 +18,7 @@ namespace TacSim.UI
         private DeckPicture _picture;
         private string _here;
         private string _quest;
+        private readonly HashSet<string> _open = new HashSet<string>();
 
         /// <summary>The image that the lines are drawn on. It fills the picture and takes no press.</summary>
         internal static TacSimDeckLines Make(Transform parent)
@@ -28,13 +30,19 @@ namespace TacSim.UI
             return box.gameObject.AddComponent<TacSimDeckLines>();
         }
 
-        internal void Show(DeckPicture picture, string here, string quest)
+        /// <param name="open">The rooms with a step of the quest that is still to be done. They have the box of the quest as well.</param>
+        internal void Show(DeckPicture picture, string here, string quest, IEnumerable<string> open = null)
         {
             _picture = picture;
             _here = here;
             _quest = quest;
+            _open.Clear();
+            if (open != null) _open.UnionWith(open);
             if (graphic != null) graphic.SetVerticesDirty();
         }
+
+        /// <summary>Whether the room has the amber box. That of the player is cyan before all.</summary>
+        internal bool HasQuestBox(string room) => room != _here && (room == _quest || _open.Contains(room));
 
         internal static int Pixels(float units, float scale) => Mathf.Max(1, Mathf.FloorToInt(units * scale + 0.5f));
 
@@ -71,7 +79,7 @@ namespace TacSim.UI
             foreach (var cell in _picture.Cells)
             {
                 if (cell.Id == _here) Box(cell.Box, TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.16f), TacSimPalette.Cyan, Line);
-                else if (cell.Id == _quest) Box(cell.Box, null, TacSimPalette.Amber, Line);
+                else if (HasQuestBox(cell.Id)) Box(cell.Box, null, TacSimPalette.Amber, Line);
                 else if (_picture.IsHull) Box(cell.Box, null, TacSimPalette.Track, HullLine);
             }
             foreach (var stair in _picture.Stairs)

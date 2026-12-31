@@ -3798,6 +3798,7 @@ namespace TacSim.World
             var wi = backing.AddComponent<WorldInteractable>();
             wi.kind = InteractableKind.RoomDetailPlaque;
             wi.promptTitle = $"Read {room.Name} Board";
+            wi.thingName = $"{room.Name} board";
             wi.promptSubtitle = "Inspect live port postings";
             wi.detailBody = room.Desc;
             wi.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
@@ -3849,6 +3850,7 @@ namespace TacSim.World
             var wi = plaqueRoot.AddComponent<WorldInteractable>();
             wi.kind = InteractableKind.RoomDetailPlaque;
             wi.promptTitle = $"Inspect {MushProtocol.EscapeUnityRichText(keyword)}";
+            wi.thingName = TacSim.UI.TacSimFeedWords.Capital(keyword ?? string.Empty);
             wi.promptSubtitle = validKw ? $"look {safeCmdKeyword}" : "Inspect plaque";
             wi.commandOrKey = validKw ? $"look {safeCmdKeyword}" : string.Empty;
             wi.detailBody = textBody;

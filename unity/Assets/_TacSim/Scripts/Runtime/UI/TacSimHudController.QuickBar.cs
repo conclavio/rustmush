@@ -49,6 +49,7 @@ namespace TacSim.UI
         private string _lastQuickActionKey;
         private bool _lastQuickActionQuestTrade;
         private bool _lastQuickActionQuestWorks;
+        private bool _lastQuickActionCanEnroll;
         private bool? _lastQuickActionSeated;
         private bool? _lastQuickActionUnderWay;
         private bool? _lastQuickActionHullWrecked;
@@ -150,7 +151,7 @@ namespace TacSim.UI
         {
             if (_quickBar == null || !_quickBar.Root.gameObject.activeSelf) return;
             if (_quickWhyOff != WhyNothingGoes) SwitchQuickSlots();
-            _quickBar.Follow(QuickBarScreen);
+            _quickBar.Follow(QuickBarScreen, SideWidth);
         }
 
         private float QuickBarScreen => ((RectTransform)_hudRoot.transform).rect.width;
@@ -650,6 +651,13 @@ namespace TacSim.UI
             ShowQuickBar();
         }
 
+        /// <summary>The charter came, or it ended, and no news of the ship or the quests has said so.</summary>
+        private void FollowCharterOnQuickBar()
+        {
+            if (_lastQuickActionKey != null && _lastQuickActionSeated.HasValue && _lastQuickActionCanEnroll != CanEnrollShip)
+                RefreshContextualQuickActions(_lastQuickActionKey, _lastQuickActionSeated.Value);
+        }
+
         public void RefreshContextualQuickActions(string roomOrModeKey, bool isSeatedAtHelm)
         {
             if (_quickActionsContainer == null) return;
@@ -693,7 +701,9 @@ namespace TacSim.UI
             // A walk is ahead of the server: what can be done in the room is known once the server has the player there.
             bool questWantsTrade = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TradesIn(_boundTradeState, normalizedKey);
             bool questWantsWorks = QuestJournal != null && QuestJournal.WantsWorksIn(normalizedKey);
+            bool canEnrollNow = CanEnrollShip;
             if (_lastQuickActionKey == normalizedKey &&
+                _lastQuickActionCanEnroll == canEnrollNow &&
                 _lastQuickActionQuestTrade == questWantsTrade &&
                 _lastQuickActionQuestWorks == questWantsWorks &&
                 _lastQuickActionArrival == arrivalNow &&
@@ -726,6 +736,7 @@ namespace TacSim.UI
                 return;
             }
             _lastQuickActionKey = normalizedKey;
+            _lastQuickActionCanEnroll = canEnrollNow;
             _lastQuickActionQuestTrade = questWantsTrade;
             _lastQuickActionQuestWorks = questWantsWorks;
             _lastQuickActionSeated = isSeatedAtHelm;
@@ -884,7 +895,7 @@ namespace TacSim.UI
                 case "room.c05_registry":
                     bool refitHoldBlocked = refitHoldBlockedNow;
                     AddQuickBtn("Co-op terms", "+coop");
-                    AddQuickBtn("Enroll a ship", "ui:open_coop_enrol", questWantsEnroll);
+                    if (canEnrollNow || questWantsEnroll) AddQuickBtn("Enroll a ship", "ui:open_coop_enrol", questWantsEnroll);
                     if (refitHoldBlocked)
                     {
                         AddQuickBtn("Clear the hold", "ui:open_exchange", isQuest: true, tone: TacSimQuickTone.Warn);
@@ -902,7 +913,7 @@ namespace TacSim.UI
                     break;
                 case "room.l05_registry":
                     AddQuickBtn("Co-op terms", "+coop");
-                    AddQuickBtn("Enroll a ship", "ui:open_coop_enrol", questWantsEnroll);
+                    if (canEnrollNow || questWantsEnroll) AddQuickBtn("Enroll a ship", "ui:open_coop_enrol", questWantsEnroll);
                     AddQuickBtn("Statement", "+coop/statement");
                     break;
                 case "room.c07_exchange":
@@ -1114,7 +1125,7 @@ namespace TacSim.UI
             _quickWhyOff = null;
             if (WhyNothingGoes != null) SwitchQuickSlots();
             else _quickBar.ShowWhy(null);
-            _quickBar.Follow(QuickBarScreen);
+            _quickBar.Follow(QuickBarScreen, SideWidth);
             ShowQuickBar();
         }
 

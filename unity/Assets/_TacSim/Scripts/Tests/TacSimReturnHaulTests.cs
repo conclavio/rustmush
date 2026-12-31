@@ -146,8 +146,7 @@ namespace TacSim.Tests
             Trade.StandAboard("#77", docked: true, settledPad: false, port: "stickney");
             ShipAt("stickney", aboard);
             HasQuests(MetalsStep());
-            StringAssert.Contains("[SELL HERE]", Journal.TrackerDetailSnapshot);
-            StringAssert.DoesNotContain("[LOADED ", Journal.TrackerDetailSnapshot);
+            StringAssert.DoesNotContain("another port", Journal.TrackerDetailSnapshot);
             Assert.IsTrue(Journal.TryGetActiveShipTargetCompartment("stickney", out string deck));
             Assert.AreEqual("airlock", deck);
             Assert.IsTrue(Journal.TryGetMinimapObjective(out string room, out _, out _));
@@ -163,8 +162,8 @@ namespace TacSim.Tests
             Trade.StandAboard("#77", docked: true, settledPad: false, port: "ceres");
             ShipAt("ceres", 76);
             HasQuests(MetalsStep());
-            StringAssert.Contains("[LOADED ", Journal.TrackerDetailSnapshot);
-            StringAssert.DoesNotContain("[SELL HERE]", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains("Metals 76 t aboard, the purchase is not recorded yet", Journal.TrackerDetailSnapshot);
+            Assert.IsFalse(Journal.ShownCard.IsShipShort);
         }
 
         // ---- The next step of the tour ----
@@ -180,13 +179,14 @@ namespace TacSim.Tests
             HasQuests(Survey, Offer(Return, "guided"), Done(Metals));
             Assert.IsNull(Journal.GetTrackedActiveQuest());
             StringAssert.Contains("A Return Load", Journal.TrackerDetailSnapshot);
-            Assert.AreEqual("ACCEPT [!]", Journal.TrackerActionLabelSnapshot);
+            Assert.AreEqual("Read the offer", Journal.TrackerActionLabelSnapshot);
             Assert.IsFalse(Journal.TryGetActiveDestinationPort(out _));
             Assert.IsFalse(Journal.NeedsSurfaceExpeditionBoarding());
             Hud.RefreshContextualQuickActions("room.p01_berth_gallery", isSeatedAtHelm: false);
             Assert.IsFalse(Bar.Exists(label => label.StartsWith("[Q]")), string.Join("|", Bar));
             Journal.TriggerTrackerQuickAction();
-            Assert.AreEqual($"+quest/accept #331={Return}", _sent.Last());
+            Assert.AreEqual((true, Return), (Journal.IsQuestDialogOpen, Journal.DialogQuestKey), "it opens the terms, and accepts nothing");
+            CollectionAssert.DoesNotContain(_sent, $"+quest/accept #331={Return}");
         }
 
         [Test]
@@ -195,10 +195,10 @@ namespace TacSim.Tests
             Trade.StandAshore();
             HasQuests(Survey, Offer("a.pack/quest.other", "optional", "#9"), Done(Metals));
             Assert.IsTrue(Journal.TryGetNextGuidedOffer(out var next));
-            StringAssert.StartsWith("NEXT GUIDED", Journal.PinnedCategory);
+            StringAssert.StartsWith("Next step · ", Journal.PinnedCategory);
             string card = Journal.TrackerDetailSnapshot;
             StringAssert.Contains("1 offer here", card);
-            Assert.Less(card.IndexOf("1 offer here"), card.IndexOf("Speak:"), card);
+            Assert.Less(card.IndexOf("Speak to "), card.IndexOf("1 offer here"), card);
             Assert.IsTrue(Journal.TryGetMinimapObjective(out string room, out _, out _));
             Assert.AreEqual(next.GiverRoomEntry, room);
         }
@@ -210,10 +210,7 @@ namespace TacSim.Tests
             Assert.AreEqual(FirstReadings, Journal.CycleTrackedQuest());
             HasQuests(Survey, Offer(Return, "guided"), Done(Metals));
             Assert.AreEqual(FirstReadings, Journal.GetTrackedActiveQuest().Key);
-            // The card cuts off its end, so the offer stands above the steps.
-            string card = Journal.TrackerDetailSnapshot;
-            Assert.Greater(card.IndexOf("1 offer here"), 0, card);
-            Assert.Less(card.IndexOf("1 offer here"), card.IndexOf("surface scan"), card);
+            StringAssert.Contains("1 offer here", Journal.TrackerDetailSnapshot);
             // And back to the tour.
             Assert.AreEqual(string.Empty, Journal.CycleTrackedQuest());
             Assert.IsNull(Journal.GetTrackedActiveQuest());
@@ -231,7 +228,7 @@ namespace TacSim.Tests
             ShipAt("stickney");
             HasQuests(Ready, offeredHere ? Offer(Return, "guided") : string.Empty, Done(Metals));
             Assert.IsNull(Journal.GetTrackedActiveQuest());
-            StringAssert.Contains("[?] Ready here: qureshi_first_readings", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains("Ready to hand in\nqureshi_first_readings", Journal.TrackerDetailSnapshot);
             Hud.RefreshContextualQuickActions("room.p07_receiving", isSeatedAtHelm: false);
             Assert.IsTrue(Bar.Contains("[Q] Turn in: qureshi_first_readings"), string.Join("|", Bar));
             Hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: false);

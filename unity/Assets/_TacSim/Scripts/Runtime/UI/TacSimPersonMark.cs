@@ -31,15 +31,16 @@ namespace TacSim.UI
     {
         internal const float Size = 22f;
 
-        internal static RectTransform Make(Transform parent, Font font)
+        /// <param name="size">22 beside a name in a list, and 30 beside the title of a panel.</param>
+        internal static RectTransform Make(Transform parent, Font font, float size = Size)
         {
             var box = TacSimBarParts.Box(parent, "Mark");
             box.anchorMin = box.anchorMax = box.pivot = Vector2.up;
-            box.sizeDelta = new Vector2(Size, Size);
+            box.sizeDelta = new Vector2(size, size);
             var fill = box.gameObject.AddComponent<Image>();
             TacSimUiTheme.ApplySlotChrome(fill, TacSimPalette.PanelSolid);
             fill.raycastTarget = false;
-            var letter = TacSimBarParts.Word(box, font, string.Empty, 13, FontStyle.Bold, TextAnchor.MiddleCenter, TacSimPalette.Text);
+            var letter = TacSimBarParts.Word(box, font, string.Empty, size < 30f ? 13 : 17, FontStyle.Bold, TextAnchor.MiddleCenter, TacSimPalette.Text);
             TacSimFonts.Wear(letter, TacSimFace.Readout);
             TacSimBarParts.Place(letter.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             var dot = TacSimBarParts.Box(box, "Dot").gameObject.AddComponent<Image>();
@@ -52,7 +53,8 @@ namespace TacSim.UI
             return box;
         }
 
-        internal static void Show(RectTransform box, TacSimMark mark)
+        /// <param name="ink">Another color than that of the mark: a panel has one color for its line, its kicker and its mark. Null for the mark of a quest that is not done.</param>
+        internal static void Show(RectTransform box, TacSimMark mark, Color? ink = null)
         {
             box.gameObject.SetActive(mark != TacSimMark.None);
             var (says, color) = mark switch
@@ -65,6 +67,7 @@ namespace TacSim.UI
                 TacSimMark.Blocked => ("×", TacSimPalette.Red),
                 _ => (string.Empty, new Color(0f, 0f, 0f, 0f)),
             };
+            if (ink is { } other && mark != TacSimMark.None) color = other;
             var letter = box.GetComponentInChildren<Text>(true);
             letter.text = says;
             letter.color = color;

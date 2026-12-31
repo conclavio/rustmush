@@ -32,8 +32,10 @@ protocol of its own.
 4. **Play.** The panels read the server's feeds. The buttons send the same commands a player types.
 
 **When the line drops**, the client reconnects with `resume=<last sequence>` and the server sends what
-was missed. It waits 0.5, 1, 2, 5 and then 15 seconds between tries. Close code 4401 ends the session,
-and 4429 makes it wait a minute.
+was missed. When the session is resumed, the client sends its last eight answers to questions of the game once more, since
+nobody knows whether they arrived. The server drops an answer to a question that is closed. After a new sign-in none is sent.
+The client waits 0.5, 1, 2, 5 and then 15 seconds between tries. Close code 4401 ends the session, and 4429 makes it wait a
+minute.
 
 **The server address** comes from `--server <url>` on the command line, or from the login screen.
 
@@ -50,7 +52,7 @@ in `Scripts/Runtime/UI`.
 | M | solar chart and sailing plan | `TacSimSolarSystemMap` |
 | G | ground survey chart | `TacSimGroundChartModal` |
 | N | directory of rooms, people and operations | `TacSimOpsDirectory` |
-| J | quests, passages, surveys and claims | `TacSimQuestJournal` |
+| J | the Journal: quests, the sailing plan and the Co-op charter | `TacSimQuestJournal` |
 | O | who is on, mail, channels, squad | `TacSimSocialAndMailModal` |
 | L | scenes, contacts, factions, territory | `TacSimSceneAndIntelModal` |
 | F1 or ? | keys, and four command macros for F5 to F8 | `TacSimKeybindHelp` |
@@ -69,9 +71,10 @@ tests press these buttons by their names in the scene, such as `Nav_Sheet` and `
 closes the one on top. A key or a word on the bar opens its window, brings it to the front when another lies over it, and
 closes it when it is on top. The options close when another window opens. The canvases have fixed orders: the HUD 20, the bar
 21, the minds 22 (15 while another window lies over them), the studio 23, the menu 24. The sign-in and the list of
-characters have a Quit button of their own, with one press.
+characters have a Quit button of their own, with one press. A talk, a question, the Co-op desk, a quest and the Journal are
+[side panels](#talks-questions-and-quests), which stop nothing while the player walks.
 
-**Esc** leaves the input line, then closes the window on top, then ends a walk or drops the target, and only then opens
+**Esc** leaves the input line or the field of a panel, then closes the window on top, then ends a walk or drops the target, and only then opens
 the menu (`TacSimEscMenu`). The menu pauses nothing. "Change character" and "Quit" take a second press, send `QUIT`, and
 wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the server
 then keeps the character in the world for some minutes, as after a lost connection.
@@ -85,7 +88,8 @@ whisper in LOCAL. The server repeats both with the tag `system`, so the client f
   tab alone, and so does a button.
 - **The question before a second press opens ALL in the same way.** An offer beside the log is the exception: its question
   and the reason why it is shut stand in its row, so nothing goes into the log and the tab stays.
-- **`+`, `/`, `@` and Enter write in the log**, but not while the options, the bug report or the studio cover it. In the
+- **`+`, `/`, `@` and Enter write in the log**, but not while the options, the bug report or the studio cover it. Enter goes
+  to the field of an open side panel first, when that has one. In the
   frame of such a key the cockpit takes none: `@` is also on the 2 key, and `+` on the `=` key.
 
 **The log** (`TacSimLogPanel`, `TacSimLogRows`) is open on foot, under the map of the deck, and low at the
@@ -106,7 +110,7 @@ from before the oldest that the log still has. While the player reads further up
 **The offers** (`TacSimOfferPanel`) stand between the lines of the log and the input: two of them, and a pill that opens the
 others in place. While the log is low there is one line without an act. Hide takes all of them away until their terms
 change, and declines nothing. A mark tells a passenger (`$`), a quest (`!`), a person for hire (`#`) and any other offer (a
-dot). Each says how long it still stands, in the player's real time and in whole units rounded down. The window of a talk has
+dot). Each says how long it still stands, in the player's real time and in whole units rounded down. The panel of a talk has
 the offers of that person as the same rows. The rows move when the line of an offer comes or goes, and when an offer comes
 or ends. For half a second after that no offer takes a press but the one that waits for its second press, and neither does
 Hide (`TacSimKitDesk.IsHeld`).
@@ -115,9 +119,11 @@ Hide (`TacSimKitDesk.IsHeld`).
 then its name, then the player's own time with the time of the game beside it. Under it stands **the map of the deck**
 (`TacSimDeckMap`): the public rooms of the floor from the pack with their doors, open sides and stairs, or the compartments
 of the hull. The room of the player has a box and `You`. The room of the quest is amber with a diamond, under its name or, in
-a low room, beside it. When it is on another deck, it stands in the head of the map and at the stair that leads there. A press
-on a room walks there. Short names come from the exits that lead into a room. At the helm, on the ground and in the arena the
-strip at the top, the frame of the player and the minimap are there instead.
+a low room, beside it. When it is on another deck, it stands in the head of the map and at the stair that leads there. The open
+steps of the tracked quest stand on their rooms as numbers, the same as in the tracker. A license can be got anywhere and
+has none, and neither has a landing site. A press on a room walks there. Short names come from the exits that lead into a
+room. At the helm, on the ground and in the arena the strip at the top, the frame of the player and the minimap are there
+instead.
 
 **The line under the panel bar** has the ship, hold, tank, stores and whole credits. What the server has not said is left
 out. Without a ship it says `No charter · no ship`.
@@ -129,21 +135,21 @@ they are. `Walk closer` walks there, stops in reach and opens nothing. The cross
 **The names over people** (`TacSimPeopleMarks`) have a mark: `!` offers a quest, `?` takes one in, a dashed `?` has one in
 hand, `$` a passenger, `#` for hire. In a crowd the picked one keeps its place first, then one with a mark, then the nearest.
 No panel is quite opaque, so a name that would lie behind a panel or a window goes up, and is not drawn where that does not help.
-At the foot of the view E and F each have a block that can be clicked too (`TacSimTalkPrompt`). An amber key is a quest, a red
-one is blocked and says why.
+At the foot of the view E and F each have a block that can be clicked too (`TacSimTalkPrompt`), except for what is open in
+the side panel already. An amber key is a quest, a red one is blocked and says why.
 
-**On foot the acts of the room stand on the keys 1 to 9** in one panel in the middle (`TacSimQuickBar`), in two rows at most.
-An amber diamond marks what the quest asks for, red what is short of something, green what is ready. At the helm the older
-strip has the same words. Without a connection the acts that send something are off, and a line over the bar says why. With
+**On foot the acts of the room stand on the keys 1 to 9** in one panel in the middle (`TacSimQuickBar`), in two rows at most,
+or three beside a side panel. An amber diamond marks what the quest asks for, red what is short of something, green what is
+ready. At the helm the older strip has the same words. Without a connection the acts that send something are off, and a line over the bar says why. With
 the HUD hidden the keys 1 to 9 do nothing, E and F still work, and only the button that brings the HUD back is drawn. It says
 when the connection is lost.
 
 **A new letter** shows for four seconds as a pill under the banners. The count stays on Social.
 
 **The lines that drift up and fade** (`TacSimFloatingCallouts`) stand like subtitles over the place of the E and F blocks while
-the player walks, the newest lowest. In every other mode they stand in the upper half of the view, below the banner of a
-finished quest while it is there. That banner stands at the top in every mode, under the frame of the target, the other banners
-and the pill of a letter.
+the player walks, the newest lowest. In every other mode they stand in the upper half of the view, below a large banner, such
+as that of a departure, while it is there. That banner stands at the top in every mode, under the frame of the target, the other
+banners and the pill of a letter.
 
 **A button that spends or ends something** has one look for its second press in all windows (`TacSimKitLook`). `TacSimKitList`
 draws a list from its `PortSectionView`: loading, no answer, refused, not for this player, empty, out of date, cut short, and a
@@ -163,7 +169,7 @@ first row, and so the one that Enter runs, when no entry holds your words.
 The panel bar and the menu show no cap for such a key there. A window that is already open still closes on its key, except G while docking.
 
 **At a counter E opens the desk and F talks to who stands behind it** (`TacSimDeskTalk`). When that person has a
-quest for the player, E talks to them, and their window has a button for the desk.
+quest for the player, E opens the page of that quest, which has a button for the desk. F always talks.
 
 **The keys of the bridge** do the same on all three clients. The table is in [the help on
 space](../help/space.md), under "The keys of the bridge". The file
@@ -182,7 +188,7 @@ space](../help/space.md), under "The keys of the bridge". The file
 
 **A button that says WALK walks there.** The character goes through the doors, around what stands in the rooms, and
 the server follows as it does when the player walks (`TacSimFootWalk`). A movement key, Esc or a window that opens
-ends the walk. NAV and 3D TRAIL only draw the trail.
+ends the walk, but a side panel does not. NAV and 3D TRAIL only draw the trail.
 
 **How the desks get their data.** Most panels read [a feed](08-panel-feeds.md). The windows on O and L read
 nothing else. What a player only reads there, such as the clocks or the chronicle, is shown in the server's
@@ -196,6 +202,83 @@ so.
 **Docking is a second copy.** The TUI and the web use the Rust docking code. Unity runs its own C# copy
 and sends the keys it pressed. The server replays them with the Rust code, so a difference between the
 two shows up as a refused docking.
+
+## Talks, questions and quests
+
+**The side panel** (`TacSimSidePanel`) stands at the right edge. Five windows have this one form: a talk or a thing, a
+question from the game, the desk of the Co-op, the page of a quest, and the Journal. One of them is open at a time. The head
+and the foot stand, and what is between them scrolls.
+- **On foot it stops nothing.** The player walks on, and E, F and 1 to 9 work. Everywhere else it holds the keys, as any
+  window does.
+- **The first Esc leaves the field** of the panel and keeps the words. The second closes the panel.
+- **A page about the room closes when the player leaves the room**: a talk, a thing, a desk, an offer. A question, a quest in
+  hand and the Journal stay.
+- **Another window over a panel hides it**, and Esc brings the panel back. The trade terminal is the exception: it and the
+  panel of a talk, a thing or a small desk close each other, and Esc brings neither back.
+- **For half a second** after a page comes, or after its rows have moved, its acts take no press.
+
+**A talk** (`TacSimTalk`, `TacSimTalkView`) keeps the last 30 lines of the player and the person. What others say stands in the
+log alone. When the server refuses an act of the panel, its line stands in the talk too. The panel has what the person offers,
+their quest with the one act that it waits for, what one can ask them, and a field. Only a keeper has a counter and a button for the
+shop. While the panel of a keeper is open, the client reads the rest of the board of the port, and the license and the rigs
+where the panel shows them.
+- **What spends asks for a second press on its own button**: a trade, the license, the lease of a rig. While one trade is out,
+  the others wait.
+- **The counter sells the loose units into the bid that the server names**, and shows what the player gets after the port's
+  part and the Co-op's share (`TacSimSale`). The trade terminal still shows the sum before both.
+- **A plaque, the vehicle bay, the hold and the small desks** have the same panel, with a text and their acts.
+
+**A question from the game waits as a card in the log** (`TacSimQuestions`), over the offers and in every mode. The one whose
+time ends first stands there, with the number of the others. It never opens by itself. With the HUD hidden there is a small
+line, `A question waits`.
+- `Answer` opens it in the side panel. One press on an answer sends it. Then the next question comes.
+- **Esc, Close and other windows put it back on its card and send nothing.** The words in its field stay. `Do not answer`
+  tells the game so.
+- When the time is up the game goes on by itself, and the page or the log says so.
+- The client is not told when the player answers from a second client, or with `respond` in the log. The card then stays
+  until its time is up.
+
+**The desk of the Co-op** (`TacSimCoopDesk`) has the terms of the charter, the name for the ship and one button,
+`Sign on as <name>`. Its first press says what the second one does, and Enter in the name is the same press. What the Registry
+has against a name stands under it, and the name stays in the field. With a charter in force the panel leads to the ship, the Exchange, the
+yard and the quest that is handed in there.
+
+**The page of a quest** (`TacSimQuestPage`) is the same for an offer and for a quest in hand. Each step opens to its
+instructions and has the one act that brings it on. The words of the server stand there whole.
+- **Each page leads on**: by the act of the next step, else by one act in its foot. Else it says that the step is done here,
+  or what is waited for. `Sell here` is there only with the goods aboard. `Show route` closes the page.
+- `Accept quest` keeps the page until the game has the quest. A refusal stands over the button. After five seconds without an
+  answer the button says `Try again`.
+- The next quest of the same person opens by itself only while the player walks with no other window open.
+- The command palette opens the terms of an offer. It does not accept.
+
+**The Journal** has three tabs: `In progress`, `Available here` and `Completed`. The first lists the quests by where their next
+step is, and then the filed sailing plan and the Co-op charter. A row opens its quest, or the desk that has its acts. The
+Journal itself takes, records and abandons nothing. While the ship has never made a departure it says until when she has to
+leave. After that, and for a ship that had another captain before, the client cannot know the end, and says the rule.
+
+**The tracker** at the right (`TacSimTrackerPanel`, `TacSimTrackerCard`) names the next step, its room and how far that is.
+- A press on the name of the room walks there. The button shows the way, or opens the desk where the step is done.
+- **It never accepts and never hands in.** For that it opens the page of the quest. It says `Verify` only when a check brings
+  the quest on.
+- `Unpin` and `Not now` hold until there is something else to show, or until `Track on HUD`. The card of the finished tour does
+  not come back.
+- A press makes it small, and the compact HUD has it small.
+- A quest that is not of the guided tour has the head `Quest` and none of the ticks of the tour.
+
+**One function says where a quest goes on**, `TacSimQuestJournal.NextPlaceOf`. The page, the tracker, the map of the deck, the
+trail and the quick bar go by it. A change to this rule belongs there and nowhere else.
+- **Goods that are still to be bought for a run** come first: it is the Exchange of the port where the run begins, and from
+  another port the flight there. The server names the room where they are sold in the end. The board is the same in every room
+  of a port, so the page has `Open shop` in each of them, and the tracker has it in the Exchange and leads there from the others.
+- **Ore that is not aboard has no room.** The tracker and the page have `Open sailing plan`, or on a pad the way to the vehicle
+  bay, and the map marks no counter.
+
+**News of a quest** drifts up as a line, such as `Quest accepted, step 3 of 8: Fit Out for the Surface`. The line does not come
+while the page of the quest says it. That the quest goes on in this room is said only while neither the page nor the whole
+tracker does.
+
+**The scene that the player is in** stands as a pill in the middle of the view, with its title and whose turn it is. L or a press opens it.
 
 ## Content Studio
 
@@ -304,7 +387,7 @@ dotnet test unity/CI~/TacSim.CI.csproj --configuration Release
 
 This needs the .NET 8 SDK and not Unity. It compiles the runtime, editor and test scripts as three
 assemblies, as Unity does. Each one sees only what its own `.asmdef` names. The engine is a set of
-hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 2,100 tests.
+hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,250 tests.
 
 What ties the client to the server:
 - **Recorded frames.** Rust tests write some of the server's frames to fixture files, and fail when the

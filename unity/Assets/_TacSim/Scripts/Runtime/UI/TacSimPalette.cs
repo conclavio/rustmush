@@ -39,6 +39,7 @@ namespace TacSim.UI
         public static readonly Color OnCyan = Rgb(6, 20, 27);
         /// <summary>Credits, done, ready and in force.</summary>
         public static readonly Color Green = Rgb(111, 212, 154);
+        public static readonly Color OnGreen = Rgb(6, 20, 12);
         /// <summary>Hostile, destructive, or short of something.</summary>
         public static readonly Color Red = Rgb(240, 119, 107);
         public static readonly Color OnRed = Rgb(27, 9, 6);

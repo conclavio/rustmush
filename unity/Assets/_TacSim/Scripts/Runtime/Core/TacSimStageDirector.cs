@@ -102,7 +102,7 @@ namespace TacSim.Core
             }
 
             bool dockingActive = seatedAtHelm && _spaceStage != null && _spaceStage.IsDockingActive;
-            bool modalOpen = _hud != null && _hud.IsModalOpen;
+            bool modalOpen = _hud != null && _hud.HoldsControls;
             bool suspendControls = isTextInputFocused || modalOpen;
             bool inVehicleStage = inArena || inSurface;
             if (_player != null)

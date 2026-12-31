@@ -79,9 +79,6 @@ namespace TacSim.Tests
                 else loginSub = "Login";
             }
 
-            string roomQuestKey = NullIfBlank(FieldString(hud, "_roomQuestBannerKey"));
-            string roomQuestLbl = CleanUiText(UiText(hud, "_roomQuestBannerLabel"));
-            bool roomQuestVisible = !string.IsNullOrWhiteSpace(roomQuestKey) && !string.IsNullOrWhiteSpace(roomQuestLbl);
             bool interactVisible = GoActive(hud, "_interactBanner");
             bool helmVisible = GoActive(hud, "_helmFlightBar");
             bool dockingVisible = GoActive(hud, "_dockingPanel");
@@ -91,23 +88,13 @@ namespace TacSim.Tests
             SetStr(obj, "stageLabel", stageLabel ?? stage.Game?.ActiveStage.ToString());
             SetStr(obj, "roomId", roomId);
             SetStr(obj, "shipAndClockText", CleanUiText(UiText(hud, "_shipAndClockText")));
-            SetStr(obj, "netBadgeText", CleanUiText(UiText(hud, "_netBadgeText")));
+            SetStr(obj, "netBadgeText", CleanUiText(hud.PanelBar?.ConnectionWord));
             SetStr(obj, "activeHullRef", NullIfBlank(FieldString(hud, "_activeHullRef")));
             SetStr(obj, "activePortHint", NullIfBlank(FieldString(hud, "_activePortHint")));
             SetStr(obj, "activeChatTab", hud.ActiveChatTab.ToString());
             obj["isLoginOverlayVisible"] = JsonNode.FromBool(loginVisible);
             SetStr(obj, "loginSubScreen", loginSub);
             obj["isCinematicHudActive"] = JsonNode.FromBool(FieldBool(hud, "_isCinematicHudActive"));
-            obj["isArrivalWelcomeVisible"] = JsonNode.FromBool(GoActive(hud, "_arrivalWelcomeCard"));
-            SetStr(obj, "arrivalWelcomeNpcId", NullIfBlank(FieldString(hud, "_arrivalWelcomeNpcId")));
-            SetStr(obj, "arrivalWelcomeQuestKey", NullIfBlank(FieldString(hud, "_arrivalWelcomeQuestKey")));
-            obj["isRoomQuestBannerVisible"] = JsonNode.FromBool(roomQuestVisible);
-            if (roomQuestVisible)
-            {
-                SetStr(obj, "roomQuestBannerText", roomQuestLbl);
-                SetStr(obj, "roomQuestBannerNpcId", NullIfBlank(FieldString(hud, "_roomQuestBannerNpcId")));
-                SetStr(obj, "roomQuestBannerKey", roomQuestKey);
-            }
             obj["isInteractBannerVisible"] = JsonNode.FromBool(interactVisible);
             if (interactVisible)
             {
@@ -125,8 +112,10 @@ namespace TacSim.Tests
                 SetStr(obj, "dockingTelemetry", CleanUiText(UiText(hud, "_dockingTelemetryText")));
 
             obj["quickActionSlots"] = StringListNode(Field(hud, "_quickSlotLabels") as IEnumerable, 16);
-            obj["roomNpcNames"] = StringListNode(Field(hud, "_roomNpcNames") as IEnumerable, 64);
-            obj["roomAllActorNames"] = StringListNode(Field(hud, "_roomAllActorNames") as IEnumerable, 64);
+            // Those of the game who are awake, and all of them with the players.
+            var room = Field(hud.OpsDirectory, "_lastRoomView") as MushRoomView;
+            obj["roomNpcNames"] = StringListNode(room?.Contents.Where(one => room.NpcIds.Contains(one.Id) && !room.DormantNpcIds.Contains(one.Id)).Select(one => one.Name), 64);
+            obj["roomAllActorNames"] = StringListNode(room?.Contents.Where(one => room.NpcIds.Contains(one.Id) || room.PlayerIds.Contains(one.Id)).Select(one => one.Name), 64);
             obj["modals"] = ExportModals(stage, loginVisible, loginSub);
             obj["recentChatLog"] = ExportRecentChatLog(hud, 25);
 
@@ -176,6 +165,16 @@ namespace TacSim.Tests
             arr.Add(MakeModal(
                 "quest_journal", "Quest Journal", qjOpen,
                 secondaryHeader: qj != null ? CleanUiText(UiText(qj, "_trackerHeaderText")) : null));
+
+            foreach (var (id, label, panel) in new[] { ("question", "Question Of The Game", hud.QuestionPanel), ("coop_desk", "Co-op Desk", hud.CoopPanel) })
+            {
+                bool shown = panel != null && panel.IsOpen;
+                arr.Add(MakeModal(
+                    id, label, shown,
+                    title: shown ? CleanUiText(panel.TitleText.text) : null,
+                    subtitle: shown ? CleanUiText(panel.LineText.text) : null,
+                    bodyPreview: shown ? Truncate(CleanUiText(panel.WordsText.text), 600) : null));
+            }
 
             var cs = hud.CharacterSheet;
             bool csOpen = cs != null && GoActive(cs, "_modalRoot");

@@ -94,7 +94,10 @@ namespace TacSim.Tests
         {
             OpenClient();
             _coord.DispatchCommandForTests("ui:open_coop_enrol");
-            Press("Show the Co-op Yard");
+            Assert.IsTrue(_coord.Hud.CoopPanel.IsOpen);
+            Time.unscaledTime += TacSimKitDesk.HoldSeconds + 0.1f;
+            Assert.IsTrue(_coord.Hud.CoopPanel.Press("Show the Co-op yard"));
+            Assert.IsFalse(_coord.Hud.CoopPanel.IsOpen);
             Follow();
             Follow();
             StringAssert.Contains("[CO-OP YARD]", Desk.YardTextForTests);

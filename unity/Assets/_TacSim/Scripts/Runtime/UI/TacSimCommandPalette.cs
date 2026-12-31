@@ -1014,7 +1014,7 @@ namespace TacSim.UI
                     }
                 }
 
-                // 3. Available quest dialogs & 1-click Accept Now shortcuts (guided offers first)
+                // 3. The pages of the quests on offer, those of the tour first
                 var orderedAvail = new List<MushAvailableQuest>(qp.Available);
                 orderedAvail.Sort((a, b) =>
                 {
@@ -1030,25 +1030,14 @@ namespace TacSim.UI
                     string stepSfx = FormatQuestStepSuffix(qKey);
                     _allEntries.Add(new PaletteEntry(
                         "QUEST [!]",
-                        $"Accept Quest [!]: {av.Title}{stepSfx}",
+                        $"Read the offer: {av.Title}{stepSfx}",
                         $"Offered by {av.GiverName}",
                         () =>
                         {
-                            if (_quests != null && !_quests.OpenNpcQuestDialog(giverId))
+                            if (_quests != null && !_quests.OpenNpcQuestDialog(giverId, qKey))
                                 _quests.OpenQuestDialogByKey(qKey);
                         },
                         $"quest available accept offer npc {av.Title} {av.GiverName}"));
-
-                    if (!string.IsNullOrEmpty(av.AcceptCmd))
-                    {
-                        string acceptCmd = av.AcceptCmd;
-                        _allEntries.Add(new PaletteEntry(
-                            "QUEST STEP",
-                            $"Accept Now: {av.Title}{stepSfx}",
-                            $"{acceptCmd} — {av.GiverName}",
-                            () => OnCommandRequested?.Invoke(acceptCmd),
-                            $"quest accept now offer {av.Title} {av.GiverName} {acceptCmd}"));
-                    }
                 }
 
                 if (tracked != null)
@@ -1412,7 +1401,7 @@ namespace TacSim.UI
             _allEntries.Add(new PaletteEntry("UI", "Open Planetary Ground Survey Chart [G]", "Live body.ground mineral wash & landing sites", () => OnUiActionRequested?.Invoke("ui:ground_chart")));
             _allEntries.Add(new PaletteEntry("UI", "Open Nav Directory & Room Roster [N]", "3D wayfinder directory, cast & active ops", () => OnUiActionRequested?.Invoke("ui:ops_dir")));
             _allEntries.Add(new PaletteEntry("UI", "Open Social, Online Pilots, IC Mail & Channels [O]", "Live WHO roster, @mail inbox/compose & comsys channels", () => OnUiActionRequested?.Invoke("ui:social")));
-            _allEntries.Add(new PaletteEntry("UI", "Open Mission, Passage, Survey & Claims Journal [J]", "Active quests, passages, surveys, claims & HUD objective pin", () => OnUiActionRequested?.Invoke("ui:journal")));
+            _allEntries.Add(new PaletteEntry("UI", "Open Journal [J]", "Quests in progress, on offer and completed, the filed sailing plan and the Co-op charter", () => OnUiActionRequested?.Invoke("ui:journal"), "mission passage survey claims quest log"));
             _allEntries.Add(new PaletteEntry("UI", "Open RP Scene Tracker & Signal Contacts Intel [L]", "Active timestop scene turn order, recap & light-delay signal contacts", () => OnUiActionRequested?.Invoke("ui:scene_intel")));
             _allEntries.Add(new PaletteEntry("UI", "Open Controls, Keybinds & Macros [?]", "Keybind reference & F5-F8 custom macros", () => OnUiActionRequested?.Invoke("ui:keybinds")));
             _allEntries.Add(new PaletteEntry("UI", "Open Menu [Esc]", "Options, report a bug, change character or quit the game", () => OnUiActionRequested?.Invoke("ui:menu"), "exit leave logout log off sign out"));
