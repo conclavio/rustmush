@@ -39,7 +39,7 @@ namespace TacSim.UI
             qbHlg.childControlHeight = true;
             qbHlg.childForceExpandWidth = true;
 
-            _groundBtn = CreateButton(quickBar.transform, "GROUND [G]", new Color(0.14f, 0.44f, 0.38f), () => OnOpenGroundChartRequested?.Invoke());
+            _groundBtn = CreateButton(quickBar.transform, "GROUND [G]", new Color(0.14f, 0.44f, 0.38f), () => OnOpenGroundChartRequested?.Invoke(null, null));
             _groundBtnImg = _groundBtn.GetComponent<Image>();
             _groundBtnLbl = _groundBtn.GetComponentInChildren<Text>();
             _questFocusBtn = CreateButton(quickBar.transform, "QUEST", new Color(0.56f, 0.40f, 0.10f), () => FocusQuestDestinationPort());

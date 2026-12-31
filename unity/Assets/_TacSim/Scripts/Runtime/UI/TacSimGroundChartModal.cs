@@ -44,8 +44,14 @@ namespace TacSim.UI
         /// <summary>The ore and the grade of the player's best reading there, or null when they have none.</summary>
         public string BestFamily;
         public string BestGrade;
+        /// <summary>The worse word when that reading allows two, or null.</summary>
+        public string BestGradeLow;
         /// <summary>Blocks that nobody claims, open or common.</summary>
         public int FreeBlockCount;
+        /// <summary>The same blocks one by one, and those that are claimed or held.</summary>
+        public int OpenBlockCount, CommonsBlockCount, ClaimedBlockCount, HeldBlockCount;
+        /// <summary>The passage is for what the ship has aboard, and not for a full hold.</summary>
+        public bool IsAtLoad;
     }
 
     /// <summary>
@@ -159,6 +165,12 @@ namespace TacSim.UI
                         BestLine = s.Str("best_line", string.Empty),
                         BestFamily = s.Str("best_family"),
                         BestGrade = s.Str("best_grade"),
+                        BestGradeLow = s.Str("best_grade_low"),
+                        OpenBlockCount = s.Int("open_block_count"),
+                        CommonsBlockCount = s.Int("commons_block_count"),
+                        ClaimedBlockCount = s.Int("claimed_block_count"),
+                        HeldBlockCount = s.Int("held_block_count"),
+                        IsAtLoad = s.Bool("passage_loaded", false),
                         FreeBlockCount = s.Int("open_block_count") + s.Int("commons_block_count")
                     });
                 }
@@ -436,6 +448,8 @@ namespace TacSim.UI
         public string QueueDepartButtonLabelSnapshot => _departSiteLbl != null ? _departSiteLbl.text : string.Empty;
         public bool IsSelectedSiteLowSupplies { get; private set; }
         public GroundChartFrame CurrentFrame { get; private set; }
+        /// <summary>The body that it was opened for, or null: the ground where the ship lies.</summary>
+        internal string AskedBody { get; private set; }
         private GroundChartSite Selected => CurrentFrame?.FindSiteByVenueOrLetter(!string.IsNullOrEmpty(SelectedSiteVenue) ? SelectedSiteVenue : SelectedSiteLetter);
         public string ActiveFamily { get; private set; } = "volatiles";
         public string SelectedSiteVenue { get; private set; } = string.Empty;
@@ -1001,6 +1015,7 @@ namespace TacSim.UI
         public void ResetSessionState()
         {
             CurrentFrame = null;
+            AskedBody = null;
             SelectedSiteVenue = string.Empty;
             SelectedSiteLetter = string.Empty;
             ActiveFamily = "volatiles";
@@ -1111,16 +1126,40 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>Opens it on the ground of this body, which can be another one than where the ship lies, with this site picked.</summary>
+        internal void OpenAt(string body, string site)
+        {
+            if (_overlay == null) return;
+            string asked = (body ?? string.Empty).Trim().ToLowerInvariant();
+            if (asked.Length == 0)
+            {
+                SetOpen(true);
+                return;
+            }
+            // Another ground says nothing of this site.
+            if (CurrentFrame != null && !string.Equals(CurrentFrame.Body, asked, StringComparison.OrdinalIgnoreCase)) CurrentFrame = null;
+            if (!string.IsNullOrEmpty(site)) SelectSite(site);
+            Open(asked);
+        }
+
+        /// <summary>Opens it on the ground where the ship lies, or closes it.</summary>
         public void SetOpen(bool open)
         {
             if (_overlay == null) return;
-            _overlay.SetActive(open);
-            if (!open)
+            if (open)
             {
-                BatchQueue.Stop("The window closed.");
-                _twice.Disarm();
+                Open(null);
                 return;
             }
+            _overlay.SetActive(false);
+            BatchQueue.Stop("The window closed.");
+            _twice.Disarm();
+        }
+
+        private void Open(string body)
+        {
+            AskedBody = body;
+            _overlay.SetActive(true);
             _overlay.transform.SetAsLastSibling();
             OnRefreshGroundChartRequested?.Invoke(ActiveFamily);
             RefreshUi();
@@ -1151,6 +1190,8 @@ namespace TacSim.UI
         {
             var frame = GroundChartFrame.FromJson(data);
             if (frame == null) return;
+            // The answer to a question from before it was opened for this body.
+            if (AskedBody != null && !string.Equals(frame.Body, AskedBody, StringComparison.OrdinalIgnoreCase)) return;
             CurrentFrame = frame;
             if (!string.IsNullOrWhiteSpace(frame.FamilyWord))
                 ActiveFamily = frame.FamilyWord.Trim().ToLowerInvariant();

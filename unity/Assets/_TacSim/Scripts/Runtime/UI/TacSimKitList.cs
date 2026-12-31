@@ -509,6 +509,20 @@ namespace TacSim.UI
             _desk.RowsMoved();
         }
 
+        /// <summary>
+        /// Scrolls no farther than it takes to see this row whole, or its upper edge when it is higher than the room. For what the player has
+        /// picked elsewhere. Call it after the draw that has the row.
+        /// </summary>
+        internal void Show(string key)
+        {
+            if (Table == null || !IsUsed(_rowsBox) || !(Table.PlaceOf(key) is { } place)) return;
+            float top = _rowsAt + place.Top, foot = top + place.Height, was = Down, to = was;
+            if (foot > to + Room) to = foot - Room;
+            if (top < to) to = top;
+            TacSimKitScroll.ScrollTo(_scroll, to, _y, Room);
+            if (Mathf.Abs(Down - was) > Moved) _desk.RowsMoved();
+        }
+
         /// <summary>Draws the list. The state comes from <paramref name="view"/>.</summary>
         /// <param name="rows">Null when the server did not say what is in the list, which is not the same as nothing.</param>
         /// <param name="empty">The list's own words for nothing.</param>

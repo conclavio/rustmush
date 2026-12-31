@@ -696,11 +696,12 @@ namespace TacSim.Core
                         TradeState.PickTrip(destPort);
                     OpenTerminal(TradeTerminalTab.Sailing);
                 };
-                Hud.SolarMap.OnOpenGroundChartRequested += () =>
+                Hud.SolarMap.OnOpenGroundChartRequested += (body, venue) =>
                 {
                     Hud.SolarMap.SetOpen(false);
-                    Hud.GroundChart?.SetOpen(true);
+                    Hud.GroundChart?.OpenAt(body, venue);
                 };
+                Hud.SolarMap.Surveys.Ask = AskForGround;
                 Hud.SolarMap.OnOpenExchangeRequested += () =>
                     OpenTerminal(TradeTerminalTab.Exchange);
                 Hud.SolarMap.OnTurnaroundCommandsRequested += BuySupplies;
@@ -708,18 +709,10 @@ namespace TacSim.Core
 
             if (Hud.GroundChart != null)
             {
-                Hud.GroundChart.OnRefreshGroundChartRequested += fam =>
+                Hud.GroundChart.OnRefreshGroundChartRequested += _ =>
                 {
-                    if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("body.ground"))
-                    {
-                        JsonNode q = null;
-                        if (!string.IsNullOrWhiteSpace(fam))
-                        {
-                            q = JsonNode.NewObject();
-                            q["family"] = JsonNode.FromString(fam.Trim().ToLowerInvariant());
-                        }
-                        _ws.SendPanelSubscribe("body.ground", q);
-                    }
+                    string body = Hud.GroundChart.AskedBody;
+                    if (AskForGround(body)) Hud.SolarMap?.Surveys.ChartAsks(body);
                 };
                 Hud.GroundChart.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.GroundChart.OnOpenSailingPlanRequested += destVenue =>
@@ -4701,6 +4694,18 @@ namespace TacSim.Core
             }
         }
 
+        /// <summary>Asks for the ground of this body, or for null of the one where the ship lies, with the ore that the ground chart is on.</summary>
+        private bool AskForGround(string body)
+        {
+            if (_ws == null || !_ws.IsConnected || !_ws.HasAdvertisedPanel("body.ground")) return false;
+            var q = JsonNode.NewObject();
+            string family = Hud?.GroundChart?.ActiveFamily;
+            if (!string.IsNullOrWhiteSpace(family)) q["family"] = JsonNode.FromString(family.Trim().ToLowerInvariant());
+            if (!string.IsNullOrEmpty(body)) q["body"] = JsonNode.FromString(body);
+            _ws.SendPanelSubscribe("body.ground", q);
+            return true;
+        }
+
         private void AskQuests()
         {
             if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("tacsim.quests")) _ws.SendPanelSubscribe("tacsim.quests");
@@ -4831,7 +4836,7 @@ namespace TacSim.Core
                     break;
                 }
                 case "body.ground":
-                    Hud?.GroundChart?.ApplyGroundFrame(data);
+                    if (Hud?.SolarMap == null || Hud.SolarMap.Surveys.Take(data, Hud.GroundChart?.CurrentFrame?.Body)) Hud?.GroundChart?.ApplyGroundFrame(data);
                     break;
                 case "space.holotank":
                 {

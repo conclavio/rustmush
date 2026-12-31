@@ -32,7 +32,8 @@ namespace TacSim.Space
         public double XAu;
         public double YAu;
         public double ZAu;
-        public double PeriodDays;
+        /// <summary>In days of the game, or null when the server does not say.</summary>
+        public double? PeriodDays;
         public bool Here;
         public double? FromHereAu;
         public double? LagSeconds;
@@ -70,6 +71,8 @@ namespace TacSim.Space
         public SolarChartPassage Loaded;
         /// <summary>Now, with a full hold and the fuel for that trip. A trade run is of this one.</summary>
         public SolarChartPassage Full;
+        /// <summary>The cargo of <see cref="Full"/>, or null when it is not said.</summary>
+        public double? FullCargoTonnes;
         public SolarChartDirect Direct;
         /// <summary>What the port or site is, or null.</summary>
         public TacSimPlaceAbout About;
@@ -89,13 +92,19 @@ namespace TacSim.Space
         public SolarChartWindowDay Fastest;
         public SolarChartWindowDay Cheapest;
         public SolarChartWindowDay Worst;
+
+        /// <summary>
+        /// Nothing is won by waiting: the sky stands still, or the slowest day takes as long and burns as much as the fastest. A site on the
+        /// same body has a slowest day in 365 days with the same figures.
+        /// </summary>
+        public bool IsTheSameEveryDay => Fastest == null || (Worst != null && Fastest.TotalSeconds == Worst.TotalSeconds && Fastest.BurnTonnes == Worst.BurnTonnes);
     }
 
     /// <summary>
     /// Decoded `sky.chart` solar system keyframe + server-parity logarithmic radial &amp; 3D tilted
     /// ecliptic projection math (mirrors `crates/tacsim/src/port/chart_panel.rs` and `web/src/lib/chart.ts`).
     /// </summary>
-    public sealed class TacSimSolarChartFrame
+    public sealed partial class TacSimSolarChartFrame
     {
         public const double DefaultKneeR0Au = 0.3;
         public const double DefaultAuMax = 10.0;
@@ -198,7 +207,7 @@ namespace TacSim.Space
                         XAu = bn.Double("x_au", 0.0),
                         YAu = bn.Double("y_au", 0.0),
                         ZAu = bn.Double("z_au", 0.0),
-                        PeriodDays = bn.Double("period_days", 0.0),
+                        PeriodDays = bn["period_days"].IsNumber ? bn.Double("period_days", 0.0) : (double?)null,
                         Here = bn.Bool("here", false),
                         FromHereAu = fromHere,
                         LagSeconds = lagS
@@ -223,6 +232,7 @@ namespace TacSim.Space
                         Body = rn.Str("body", string.Empty),
                         Loaded = ParsePassage(rn["loaded"]),
                         Full = ParsePassage(rn["full"]),
+                        FullCargoTonnes = rn["full"].IsObject && rn["full"]["cargo_t"].IsNumber ? rn["full"].Double("cargo_t") : (double?)null,
                         About = TacSimPlaceAbout.Of(rn)
                     };
 
@@ -583,7 +593,7 @@ namespace TacSim.Space
                 sb.AppendFormat(CultureInfo.InvariantCulture, "<b>{0}</b> ({1})\n", body.Label.ToUpperInvariant(), body.Id);
                 sb.AppendFormat(CultureInfo.InvariantCulture, "Orbit: <b>{0:0.000} AU</b>  |  Lon {1:0.0}°  Lat {2:+0.0;-0.0;0.0}°\n",
                     body.RadiusAu, body.LonDeg, body.LatDeg);
-                if (body.PeriodDays > 0.0)
+                if (body.PeriodDays is > 0.0)
                     sb.AppendFormat(CultureInfo.InvariantCulture, "Period: {0:0.0} d\n", body.PeriodDays);
 
                 if (body.Here || !body.FromHereAu.HasValue)

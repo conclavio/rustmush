@@ -192,7 +192,7 @@ namespace TacSim.UI
             bool charter = Panels.Wants(TacSimPanelFeeds.Charter);
             // What a sale from a chartered hold brings goes by the share in the papers, in the trade window as at the counter of a talk.
             bool sells = _boundTradeState != null && _boundTradeState.ShipHoldCharterLocked && (Panels.Wants(TacSimPanelFeeds.Board) ||
-                IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Sailing));
+                IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Sailing) || SolarMap != null && SolarMap.IsOpen);
             _boundTradeState?.Charter.Follow(feeds, sheet || advisor || charter || sells,
                 sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || Panels.Wants(TacSimPanelFeeds.License),
                 _boundTradeState.KnownCreditsMinor, offer: charter);
@@ -204,7 +204,8 @@ namespace TacSim.UI
             // The loops of the other tabs go behind the filed plan too.
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
             PlanDraft.Tick();
-            _hullsFeed.Follow(trades || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false) || Panels.Wants(TacSimPanelFeeds.Hulls), feeds);
+            // The chart says whether a departure leaves at once, and that goes by the plan.
+            _hullsFeed.Follow(trades || (SolarMap?.IsOpen ?? false) || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false) || Panels.Wants(TacSimPanelFeeds.Hulls), feeds);
             if (Time.unscaledTime >= _drawLegsAt && IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing) RefreshSailingOutputBox();
             if (Time.unscaledTime < _askHullsAt) return;
             _askHullsAt = float.MaxValue;

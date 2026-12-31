@@ -218,6 +218,10 @@ namespace TacSim.World
 
         public static bool HasPort(string id) => id != null && At("ports").ContainsKey(id);
         public static string PortName(string id) => Text("ports", id, "name");
+        /// <summary>The body that a port or a site is on, which can be a moon.</summary>
+        public static string BodyOfPort(string id) => Text("ports", id, "body");
+        /// <summary>Whether it is a mining site, and no port with a market.</summary>
+        public static bool IsSite(string id) => HasPort(id) && Text("ports", id, "role") == "extraction";
         /// <summary>A port's name with the world that it is at, where the name does not say it.</summary>
         public static string PortWithBody(string id)
         {
@@ -312,5 +316,14 @@ namespace TacSim.World
             return row["parent"].IsNull ? row["orbit_au"].AsDouble() : SolarAu(row["parent"].AsString());
         }
         public static bool HasBody(string id) => At("bodies").ContainsKey(id);
+        /// <summary>The body that a belt has near it, by the whole id of the belt, or null.</summary>
+        public static string AnchorOfBelt(string id)
+        {
+            foreach (var belt in At("clusters").AsArray())
+                if (belt.Str("id") == id) return belt.Str("anchor_body");
+            return null;
+        }
+        /// <summary>The planet of a moon, or null.</summary>
+        public static string ParentOfBody(string id) => At("bodies", id)["parent"].AsString();
     }
 }

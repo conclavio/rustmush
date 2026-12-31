@@ -19,7 +19,8 @@ namespace TacSim.UI
         public event Action OnRefreshChartRequested;
         public event Action<string> OnCommandRequested;
         public event Action<string> OnOpenSailingPlanRequested;
-        public event Action OnOpenGroundChartRequested;
+        /// <summary>The body and the site, or two nulls for the ground where the ship lies.</summary>
+        public event Action<string, string> OnOpenGroundChartRequested;
         public event Action<IReadOnlyList<string>> OnTurnaroundCommandsRequested;
         public event Action OnOpenExchangeRequested;
 
@@ -27,6 +28,8 @@ namespace TacSim.UI
         public TacSimSolarChartFrame CurrentFrame { get; private set; }
         public string SelectedBodyId { get; private set; }
         public string SelectedPortId { get; private set; }
+        /// <summary>The surveys of the ground, by body.</summary>
+        internal TacSimSurveys Surveys { get; } = new TacSimSurveys();
 
         private Font _font;
         private TacSimQuestJournal _questJournal;
@@ -150,6 +153,7 @@ namespace TacSim.UI
             _needsRigRecovery = false;
             _oreHoldReady = false;
             _statusMessage = null;
+            Surveys.Forget();
             QuestMiningBodyId = string.Empty;
             GroundChartQuestHighlighted = false;
             if (_groundBtnImg != null) _groundBtnImg.color = new Color(0.14f, 0.44f, 0.38f);
