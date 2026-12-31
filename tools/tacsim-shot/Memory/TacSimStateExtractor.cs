@@ -28,6 +28,8 @@ public static partial class TacSimStateExtractor
 {
     // The words of the client's enums, by value. tests/ClientSourceTests.cs compares them with the client's source.
     internal static readonly string[] ChatLogTabNames = ["All", "Local", "Comms", "Combat", "System"];
+    internal static readonly string[] LogSourceNames =
+        ["Note", "Command", "Room", "Way", "QuestWay", "Speech", "Weather", "Page", "Ooc", "Channel", "Mail", "System", "Notice", "Fight", "Cockpit"];
     internal static readonly string[] TradeTerminalTabNames = ["Exchange", "History", "Jobs", "Industry", "Sailing"];
     internal static readonly string[] CharacterSheetTabNames = ["Pilot", "ShipCargo", "SpaceFit", "GroundArena", "RulesetAndUnit"];
     internal static readonly string[] OpsDirectoryTabNames = ["DeckDirectory", "RoomPresence", "ActiveOps"];
@@ -243,6 +245,10 @@ public static partial class TacSimStateExtractor
         bool helmFlightBarVisible = reader.IsUnityGameObjectFieldActive(hudInst, "_helmFlightBar");
         bool dockingHudVisible = reader.IsUnityGameObjectFieldActive(hudInst, "_dockingPanel");
 
+        // How the connection is, in a word.
+        ulong bar = reader.ReadObjectFieldPtr(hudInst, "<PanelBar>k__BackingField");
+        var (npcs, people) = ReadRoomPeople(reader, hudInst);
+
         var hud = new HudChunk
         {
             LocationText = location,
@@ -250,7 +256,7 @@ public static partial class TacSimStateExtractor
             StageLabel = stageLabel,
             RoomId = ReadRoomId(reader, hudInst) ?? stripRoom,
             ShipAndClockText = CleanUiText(reader.ReadUnityUiTextField(hudInst, "_shipAndClockText")),
-            NetBadgeText = CleanUiText(reader.ReadUnityUiTextField(hudInst, "_netBadgeText")),
+            NetBadgeText = CleanUiText(reader.ReadUnityUiTextField(bar, "_state")),
             ActiveHullRef = NullIfBlank(reader.ReadStringField(hudInst, "_activeHullRef")),
             ActivePortHint = NullIfBlank(reader.ReadStringField(hudInst, "_activePortHint")),
             ActiveChatTab = EnumName(ChatLogTabNames, reader.ReadInt32Field(hudInst, "<ActiveChatTab>k__BackingField")),
@@ -266,8 +272,8 @@ public static partial class TacSimStateExtractor
             IsDockingHudVisible = dockingHudVisible,
             DockingTelemetry = dockingHudVisible ? CleanUiText(reader.ReadUnityUiTextField(hudInst, "_dockingTelemetryText")) : null,
             QuickActionSlots = reader.ReadStringList(reader.ReadObjectFieldPtr(hudInst, "_quickSlotLabels"), 16),
-            RoomNpcNames = reader.ReadStringList(reader.ReadObjectFieldPtr(hudInst, "_roomNpcNames"), 64),
-            RoomAllActorNames = reader.ReadStringList(reader.ReadObjectFieldPtr(hudInst, "_roomAllActorNames"), 64),
+            RoomNpcNames = npcs,
+            RoomAllActorNames = people,
             RecentChatLog = ReadRecentChatLog(reader, hudInst, 25)
         };
 
@@ -768,44 +774,65 @@ public static partial class TacSimStateExtractor
         }
     }
 
+    /// <summary>The newest lines of the log, each with its tab. The log holds what a line is, and its tab follows from that.</summary>
     private static List<ChatLogEntrySnapshot> ReadRecentChatLog(MonoMemoryReader reader, ulong hudInst, int maxEntries)
     {
         var result = new List<ChatLogEntrySnapshot>();
-        ulong listObj = reader.ReadObjectFieldPtr(hudInst, "_categorizedLogEntries");
-        if (!MonoMemoryReader.IsValidPtr(listObj)) return result;
-        var lf = reader.GetFields(reader.GetObjectClass(listObj));
-        if (!lf.TryGetValue("_size", out var fSize) || !lf.TryGetValue("_items", out var fItems))
-            return result;
-        int size = reader.ReadI32(listObj + fSize.Offset);
-        ulong arr = reader.ReadU64(listObj + fItems.Offset);
-        if (size <= 0 || !MonoMemoryReader.IsValidPtr(arr)) return result;
-        int cap = reader.ReadI32(arr + (ulong)reader.Offsets.ArrayLengthOffset);
-        int total = Math.Min(size, cap);
-        int start = Math.Max(0, total - maxEntries);
+        ulong log = reader.ReadObjectFieldPtr(hudInst, "<CommsLog>k__BackingField");
+        var (arr, total) = reader.ReadListArray(reader.ReadObjectFieldPtr(log, "_lines"));
+        if (total == 0) return result;
 
-        // ValueTuple<ChatLogTab, string>: Item1 (int32 at +0), padding (4 bytes), Item2 (string ptr at +8) => 16 bytes
-        ulong elemCls = reader.ReadU64(reader.GetObjectClass(arr));
-        int stride = Math.Max(16, reader.GetInstanceSize(elemCls) - 0x10);
-        var ef = reader.GetFields(elemCls);
-        int tabOff = ef.TryGetValue("Item1", out var f1) ? (int)f1.Offset - 0x10 : 0;
-        int lineOff = ef.TryGetValue("Item2", out var f2) ? (int)f2.Offset - 0x10 : 8;
+        // List<(TacSimLogLine line, string shown)>. The offsets of the fields of a value count its header, which it has not here.
+        ulong pair = reader.ReadU64(reader.GetObjectClass(arr));
+        int stride = reader.GetInstanceSize(pair) - 0x10;
+        var ofPair = reader.GetFields(pair);
+        if (stride <= 0 || !ofPair.TryGetValue("Item1", out var line) || !ofPair.TryGetValue("Item2", out var shown)) return result;
+        ulong lineCls = line.TypeDataPtr;
+        if (reader.ReadFieldOffset(lineCls, "Source") is not { } source || reader.ReadFieldOffset(lineCls, "Topic") is not { } topic) return result;
 
-        for (int i = start; i < total; i++)
+        for (int i = Math.Max(0, total - maxEntries); i < total; i++)
         {
-            ulong ea = arr + (ulong)reader.Offsets.ArrayDataOffset + (ulong)(i * stride);
-            int tabIdx = reader.ReadI32(ea + (ulong)tabOff);
-            string? rawLine = reader.ReadMonoString(reader.ReadU64(ea + (ulong)lineOff));
-            string? clean = CleanUiText(rawLine);
-            if (!string.IsNullOrEmpty(clean))
+            ulong at = arr + (ulong)reader.Offsets.ArrayDataOffset + (ulong)i * (ulong)stride - 0x10;
+            string? clean = CleanUiText(reader.ReadMonoString(reader.ReadU64(at + shown.Offset)));
+            if (string.IsNullOrEmpty(clean)) continue;
+            result.Add(new ChatLogEntrySnapshot
             {
-                result.Add(new ChatLogEntrySnapshot
-                {
-                    Tab = EnumName(ChatLogTabNames, tabIdx) ?? tabIdx.ToString(),
-                    Line = clean
-                });
-            }
+                Tab = TabOfLine(EnumName(LogSourceNames, reader.ReadU8(at + line.Offset - 0x10 + source)), reader.ReadMonoString(reader.ReadU64(at + line.Offset - 0x10 + topic))),
+                Line = clean
+            });
         }
         return result;
+    }
+
+    /// <summary>`TacSimLogLine.Tab` of the client.</summary>
+    internal static string TabOfLine(string? source, string? topic) => source switch
+    {
+        "Room" or "Way" or "QuestWay" or "Speech" or "Weather" => "Local",
+        "Page" or "Ooc" or "Channel" or "Mail" => "Comms",
+        "Fight" or "Cockpit" => "Combat",
+        "System" when topic is "channel" or "page" => "Comms",
+        "System" when topic == "whisper" => "Local",
+        _ => "System"
+    };
+
+    /// <summary>The people of the last frame of the room: those of the game who are awake, and all of them with the players.</summary>
+    private static (List<string> Npcs, List<string> All) ReadRoomPeople(MonoMemoryReader reader, ulong hudInst)
+    {
+        var (npcs, all) = (new List<string>(), new List<string>());
+        ulong ops = reader.ReadObjectFieldPtr(hudInst, "<OpsDirectory>k__BackingField");
+        ulong room = reader.ReadObjectFieldPtr(ops, "_lastRoomView");
+        var ofGame = reader.ReadStringHashSet(reader.ReadObjectFieldPtr(room, "NpcIds"));
+        var asleep = reader.ReadStringHashSet(reader.ReadObjectFieldPtr(room, "DormantNpcIds"));
+        var players = reader.ReadStringHashSet(reader.ReadObjectFieldPtr(room, "PlayerIds"));
+        foreach (ulong who in reader.ReadObjectPtrList(reader.ReadObjectFieldPtr(room, "Contents")))
+        {
+            string? id = reader.ReadStringField(who, "Id"), name = NullIfBlank(reader.ReadStringField(who, "Name"));
+            if (id == null || name == null) continue;
+            bool isOfGame = ofGame.Contains(id);
+            if ((isOfGame || players.Contains(id)) && all.Count < 64) all.Add(name);
+            if (isOfGame && !asleep.Contains(id) && npcs.Count < 64) npcs.Add(name);
+        }
+        return (npcs, all);
     }
 
     [GeneratedRegex(@"\s+(?:\||[Il])\s+(?=Room:|Ship:|Sector:|Site:|Arena:)", RegexOptions.IgnoreCase)]

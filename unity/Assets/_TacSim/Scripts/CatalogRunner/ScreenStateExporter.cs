@@ -88,16 +88,13 @@ namespace TacSim.Tests
             SetStr(obj, "stageLabel", stageLabel ?? stage.Game?.ActiveStage.ToString());
             SetStr(obj, "roomId", roomId);
             SetStr(obj, "shipAndClockText", CleanUiText(UiText(hud, "_shipAndClockText")));
-            SetStr(obj, "netBadgeText", CleanUiText(UiText(hud, "_netBadgeText")));
+            SetStr(obj, "netBadgeText", CleanUiText(hud.PanelBar?.ConnectionWord));
             SetStr(obj, "activeHullRef", NullIfBlank(FieldString(hud, "_activeHullRef")));
             SetStr(obj, "activePortHint", NullIfBlank(FieldString(hud, "_activePortHint")));
             SetStr(obj, "activeChatTab", hud.ActiveChatTab.ToString());
             obj["isLoginOverlayVisible"] = JsonNode.FromBool(loginVisible);
             SetStr(obj, "loginSubScreen", loginSub);
             obj["isCinematicHudActive"] = JsonNode.FromBool(FieldBool(hud, "_isCinematicHudActive"));
-            obj["isArrivalWelcomeVisible"] = JsonNode.FromBool(GoActive(hud, "_arrivalWelcomeCard"));
-            SetStr(obj, "arrivalWelcomeNpcId", NullIfBlank(FieldString(hud, "_arrivalWelcomeNpcId")));
-            SetStr(obj, "arrivalWelcomeQuestKey", NullIfBlank(FieldString(hud, "_arrivalWelcomeQuestKey")));
             obj["isInteractBannerVisible"] = JsonNode.FromBool(interactVisible);
             if (interactVisible)
             {
@@ -115,8 +112,10 @@ namespace TacSim.Tests
                 SetStr(obj, "dockingTelemetry", CleanUiText(UiText(hud, "_dockingTelemetryText")));
 
             obj["quickActionSlots"] = StringListNode(Field(hud, "_quickSlotLabels") as IEnumerable, 16);
-            obj["roomNpcNames"] = StringListNode(Field(hud, "_roomNpcNames") as IEnumerable, 64);
-            obj["roomAllActorNames"] = StringListNode(Field(hud, "_roomAllActorNames") as IEnumerable, 64);
+            // Those of the game who are awake, and all of them with the players.
+            var room = Field(hud.OpsDirectory, "_lastRoomView") as MushRoomView;
+            obj["roomNpcNames"] = StringListNode(room?.Contents.Where(one => room.NpcIds.Contains(one.Id) && !room.DormantNpcIds.Contains(one.Id)).Select(one => one.Name), 64);
+            obj["roomAllActorNames"] = StringListNode(room?.Contents.Where(one => room.NpcIds.Contains(one.Id) || room.PlayerIds.Contains(one.Id)).Select(one => one.Name), 64);
             obj["modals"] = ExportModals(stage, loginVisible, loginSub);
             obj["recentChatLog"] = ExportRecentChatLog(hud, 25);
 

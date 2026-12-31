@@ -75,6 +75,34 @@ public sealed class MemoryWalkTests
     }
 
     [Test]
+    public void TheConnectionThePeopleAndTheLog_AreReadWhereTheClientHasThem()
+    {
+        var log = new TacSimCommsLog();
+        for (int i = 0; i < 30; i++) log._lines.Add((new TacSimLogLine { Source = LogSource.Room, Topic = "Bridge" }, $"line {i}"));
+        log._lines.Add((new TacSimLogLine { Source = LogSource.System, Topic = "page", Markup = "not this" }, "<b>You</b> paged Ada."));
+        log._lines.Add((new TacSimLogLine { Source = LogSource.Cockpit }, "Engine on"));
+        var hud = new TacSimHudController
+        {
+            PanelBar = new TacSimPanelBar { _state = new UnityEngine.UI.Text { m_Text = "Online" } },
+            CommsLog = log,
+            OpsDirectory = new TacSimOpsDirectory
+            {
+                _lastRoomView = new MushRoomView
+                {
+                    Contents = [new MushObjRef { Id = "#1", Name = "Ada" }, new MushObjRef { Id = "#2", Name = "Dov Akintola" }, new MushObjRef { Id = "#3", Name = "Ma" }, new MushObjRef { Id = "#4", Name = "a crate" }],
+                    PlayerIds = ["#1"], NpcIds = ["#2", "#3"], DormantNpcIds = ["#3"]
+                }
+            }
+        };
+        var read = Read(new FakeMonoHeap(), hud).Hud!;
+        Assert.That(read.NetBadgeText, Is.EqualTo("Online"));
+        Assert.That(read.RoomNpcNames, Is.EqualTo(new[] { "Dov Akintola" }));
+        Assert.That(read.RoomAllActorNames, Is.EqualTo(new[] { "Ada", "Dov Akintola", "Ma" }));
+        Assert.That(read.RecentChatLog, Has.Count.EqualTo(25));
+        Assert.That(read.RecentChatLog.TakeLast(3).Select(row => $"{row.Tab}: {row.Line}"), Is.EqualTo(new[] { "Local: line 29", "Comms: You paged Ada.", "Combat: Engine on" }));
+    }
+
+    [Test]
     public void ANameThatTheClientDoesNotHave_IsAWarning()
     {
         var result = Read(new FakeMonoHeap(), new TacSimHudController());

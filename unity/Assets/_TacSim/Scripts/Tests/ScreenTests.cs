@@ -145,8 +145,11 @@ namespace TacSim.Tests
             Assert.IsTrue(exported["hud"]["modals"].AsArray().Any(m => m.Str("id") == "trade_terminal" && m.Bool("isOpen")));
             Assert.IsTrue(exported["panels"]["portFeeds"].AsArray().Count > 0);
             Assert.AreEqual("Recorded", exported["panels"]["connection"].Str("connectedServer"));
-            foreach (var chatRow in exported["hud"]["recentChatLog"].AsArray())
-                Assert.AreNotEqual("TacSim.UI.TacSimLogLine", chatRow.Str("tab"));
+            var log = exported["hud"]["recentChatLog"].AsArray();
+            Assert.Greater(log.Count, 0);
+            foreach (var chatRow in log) Assert.AreNotEqual("TacSim.UI.TacSimLogLine", chatRow.Str("tab"));
+            Assert.AreEqual(stage.Hud.PanelBar.ConnectionWord, exported["hud"].Str("netBadgeText"));
+            CollectionAssert.Contains(exported["hud"]["roomNpcNames"].AsArray().Select(name => name.AsString()), "Nadia Okafor-Sato");
         }
 
         [Test]
