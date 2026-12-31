@@ -14,13 +14,16 @@ use serde_json::{Value, json};
 use super::{Desks, good_label, money_opt};
 use crate::port::commission::Step;
 use crate::port::coop::name_of;
+use crate::port::market::facility_venue;
 use crate::port::owned::Held;
 use crate::port::pools::{self, Purchase, Source};
 use crate::port::works::{
     self, DAY_SECS, DarkContract, Desk, EscrowLots, Goods, LotLines, ORDER_DARK, Phase,
     STORAGE_GRACE_SECS, WorksContract,
 };
-use crate::port_feed_wire::{Reader, Share, capped, marked, merged, principal_json};
+use crate::port_feed_wire::{
+    Reader, Share, capped, marked, merged, port_of_venue_word, principal_json,
+};
 use crate::store::TacsimStore;
 
 /// Maximum contracts included in one frame.
@@ -137,7 +140,7 @@ fn materials_of(c: &WorksContract, work_order: Result<Option<&WorkOrder>, ()>) -
     }
 }
 
-/// What a frame has read of lots, so that no place is read twice.
+/// What a frame has read of lots and ports, so that no place is read twice.
 #[derive(Default)]
 struct FrameLots {
     /// Those in the escrows of the orders that wait to be collected.
@@ -146,9 +149,18 @@ struct FrameLots {
     sources: RefCell<BTreeMap<EndpointRef, Result<LotLines, String>>>,
     /// What the reader's next purchase of a part would be. It is one part, whichever order wants it.
     parts: RefCell<BTreeMap<CanonicalId, Result<Purchase, String>>>,
+    /// The port of each facility, by the three keys that name one.
+    ports: RefCell<BTreeMap<ObjId, Value>>,
 }
 
 impl FrameLots {
+    /// The port where `facility` stands, whether the reader is there or not. All null for none.
+    fn port_of(&self, w: &World, facility: ObjId) -> Value {
+        let mut ports = self.ports.borrow_mut();
+        let read = || port_of_venue_word(w, facility_venue(w, facility).as_deref());
+        ports.entry(facility).or_insert_with(read).clone()
+    }
+
     /// The lots at `source`, by `read` when nobody has asked for them yet.
     fn at(
         &self,
@@ -421,7 +433,7 @@ fn build_order_json(
         "cancel_forfeit_minor": cancel_forfeit_minor,
         "cancel_forfeit_text": cancel_forfeit_text,
     });
-    merged(record, acts)
+    merged(merged(record, lots.port_of(w, c.facility)), acts)
 }
 
 /// Whose an order is to the reader: the one who booked it, and one who acts for the organization

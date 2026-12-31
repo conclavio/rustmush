@@ -434,6 +434,38 @@
       ]
     },
     "model": "kepler",
+    "other_ports": [
+      {
+        "about": {
+          "about": "A customs port in a crater of Mars's smaller moon. The arks that brought Mars its founders were broken up here, and the last hulk, the Long Mercy, still hangs over the crater.",
+          "kind": "Bonded anchorage on Deimos, Mars",
+          "why": "Importers buy alloy and instrument boards from the Moon. Phobos is a short hop away."
+        },
+        "port": "deimos_port",
+        "port_name": "Voltaire Anchorage",
+        "venue": "deimos"
+      },
+      {
+        "about": {
+          "about": "A landing field on the plains of Isidis, granted to the Belt by an old treaty that the Republic has never accepted. Hired guards hold the gate.",
+          "kind": "Treaty enclave on Mars",
+          "why": "The tank farm buys reaction mass. The Freeport takes no duty on Belt cargo sold here; if the Republic holds the place, it does."
+        },
+        "port": "isidis_port",
+        "port_name": "Isidis Concession",
+        "venue": "isidis"
+      },
+      {
+        "about": {
+          "about": "A long spar in orbit over Titan's orange haze, named for the methane sea below. The Titan Concession Company owns the port, and the law, and it is far from anyone who could overrule it.",
+          "kind": "Company port over Titan, Saturn",
+          "why": "The townships pay the best prices for alloy and instrument boards. Carbon billet goes the other way. It is a long voyage: check fuel and provisions twice."
+        },
+        "port": "titan_port",
+        "port_name": "Ligeia Terminal",
+        "venue": "titan"
+      }
+    ],
     "rate_permille": 1000,
     "routes": [
       {

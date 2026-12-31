@@ -386,8 +386,15 @@ async fn port_feed_gates_match_the_commands() {
         "{why}"
     );
     let seen = agree(&mut rig, hauler, "ceres");
-    let first = &rows(&seen, "board")[0];
-    assert_eq!(first["kind"], "haul", "the best pay for a tonne: {seen}");
+    // The escort and the haul have one term, so they go by their kind, and not by their pay. The person
+    // has no time, and is the last of what is not refused.
+    let open = rows(&seen, "board").iter();
+    let open: Vec<&str> = open
+        .take_while(|row| row["can_take"] != false)
+        .filter_map(|row| row["kind"].as_str())
+        .collect();
+    assert_eq!(open[..2], ["escort", "haul"], "{seen}");
+    assert_eq!(open.last(), Some(&"crew"), "{seen}");
 
     // ---- (4) Taken: both are told, and nobody else ----
     let _ = heard.news(&mut rig);

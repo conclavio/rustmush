@@ -224,7 +224,7 @@ Part of [the brief](README.md). Sample values come from recorded frames of the s
 **Limits**
 - **The post forms have no destination field today.** They silently use the port picked on the Sailing tab. The new form must show and set it.
 - A haul ships from your locker, never from the hold, so at most 20 t and 40 m³.
-- The board shows at most 32 jobs, already ranked for this player. Jobs for the planned port may come first; add no "best" mark.
+- The board shows at most 32 jobs, already sorted: what they can take, then by the time left. Jobs for the planned port may come first; add no "best" mark.
 - "For hire" is only the room where the player stands.
 - The "Medical" button prints the player's condition in the log. It belongs to the Dossier.
 
