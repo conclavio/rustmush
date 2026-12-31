@@ -76,13 +76,12 @@ public sealed class VideoEditorDialog : Form
         };
 
         // Bottom controls stack
-        var bottom = new Panel
+        var bottom = new DarkTheme.AutoHeightPanel
         {
             Dock = DockStyle.Bottom,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(DarkTheme.S(this, 14), DarkTheme.S(this, 8), DarkTheme.S(this, 14), DarkTheme.S(this, 10))
+            Padding = new Padding(DarkTheme.S(this, 14), DarkTheme.S(this, 8), DarkTheme.S(this, 14), DarkTheme.S(this, 10)),
+            Margin = new Padding(0)
         };
         bottom.Paint += (_, e) =>
         {
@@ -90,19 +89,15 @@ public sealed class VideoEditorDialog : Form
             e.Graphics.DrawLine(p, 0, 0, bottom.Width, 0);
         };
 
-        var stack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, RowCount = 5 };
-        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (int i = 0; i < 5; i++)
-            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
         // Row 0: Visual trim & timeline marker strip
-        _trimIndicator = new Panel { Dock = DockStyle.Fill, Height = DarkTheme.S(this, 16), BackColor = DarkTheme.InputBg, Margin = new Padding(DarkTheme.S(this, 8), 0, DarkTheme.S(this, 8), DarkTheme.S(this, 2)) };
+        _trimIndicator = new Panel { Dock = DockStyle.Top, Height = DarkTheme.S(this, 16), BackColor = DarkTheme.InputBg, Margin = new Padding(0, 0, 0, DarkTheme.S(this, 4)) };
         _trimIndicator.Paint += OnPaintTrimIndicator;
 
         // Row 1: Scrub trackbar
         _trackScrub = new TrackBar
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            Height = DarkTheme.S(this, 36),
             Minimum = 0,
             Maximum = 1000,
             TickStyle = TickStyle.None,
@@ -116,7 +111,7 @@ public sealed class VideoEditorDialog : Form
         };
 
         // Row 2: Transport + In/Out markers + Timestamp & StateTimeline label
-        var transportFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
+        var transportFlow = new DarkTheme.WrappingFlowPanel { Dock = DockStyle.Top };
         _btnPlayPause = DarkTheme.MakeScaledButton(this, "▶ Play", primary: true);
         _btnPlayPause.Click += (_, _) => TogglePlayback();
 
@@ -168,7 +163,7 @@ public sealed class VideoEditorDialog : Form
         transportFlow.Controls.AddRange([_btnPlayPause, _btnBack, _btnFwd, _btnSetIn, _btnSetOut, _btnReset, _lblTime, _lblTimelineState]);
 
         // Row 3: Export / Extract actions
-        var actionFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, DarkTheme.S(this, 6), 0, DarkTheme.S(this, 2)) };
+        var actionFlow = new DarkTheme.WrappingFlowPanel { Dock = DockStyle.Top, Padding = new Padding(0, DarkTheme.S(this, 6), 0, DarkTheme.S(this, 2)) };
         _btnExtract = DarkTheme.MakeScaledButton(this, "📸 Extract Frame as PNG Shot", primary: true);
         _btnExtract.Click += async (_, _) => await ExtractCurrentFrameAsync();
 
@@ -187,22 +182,22 @@ public sealed class VideoEditorDialog : Form
         // Row 4: Status message
         _lblStatus = new Label
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             UseMnemonic = false,
             AutoSize = true,
             MinimumSize = new Size(0, DarkTheme.S(this, 22)),
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
-            Margin = new Padding(DarkTheme.S(this, 4), DarkTheme.S(this, 4), DarkTheme.S(this, 4), 0),
+            Padding = new Padding(DarkTheme.S(this, 4), DarkTheme.S(this, 4), DarkTheme.S(this, 4), 0),
             Text = "Space: Play/Pause · Left/Right: Step frame · [ / ]: Set In/Out trim points"
         };
 
-        stack.Controls.Add(_trimIndicator, 0, 0);
-        stack.Controls.Add(_trackScrub, 0, 1);
-        stack.Controls.Add(transportFlow, 0, 2);
-        stack.Controls.Add(actionFlow, 0, 3);
-        stack.Controls.Add(_lblStatus, 0, 4);
-        bottom.Controls.Add(stack);
+        // Dock order (bottom-to-top so Row 0 sits at top of bottom panel)
+        bottom.Controls.Add(_lblStatus);
+        bottom.Controls.Add(actionFlow);
+        bottom.Controls.Add(transportFlow);
+        bottom.Controls.Add(_trackScrub);
+        bottom.Controls.Add(_trimIndicator);
 
         Controls.Add(_picFrame);
         Controls.Add(bottom);

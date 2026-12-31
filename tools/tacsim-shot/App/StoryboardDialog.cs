@@ -46,11 +46,9 @@ public sealed class StoryboardDialog : Form
         KeyPreview = true;
         HandleCreated += (_, _) => DarkTheme.EnableDarkTitleBar(this);
 
-        var topBar = new Panel
+        var topBar = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 8), DarkTheme.S(this, 12), DarkTheme.S(this, 8))
         };
@@ -60,7 +58,6 @@ public sealed class StoryboardDialog : Form
             e.Graphics.DrawLine(p, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
         };
 
-        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, FlowDirection = FlowDirection.LeftToRight };
         var lblGrp = new Label { Text = "Group By:", UseMnemonic = false, ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, DarkTheme.S(this, 8), DarkTheme.S(this, 6), 0) };
         _cmbGroupBy = new ComboBox
         {
@@ -94,8 +91,7 @@ public sealed class StoryboardDialog : Form
             Text = "Click a card to select · Use arrows to reorder · Double-click to open in Studio"
         };
 
-        flow.Controls.AddRange([lblGrp, _cmbGroupBy, _btnMoveLeft, _btnMoveRight, _btnApplyOrder, _lblOrderStatus]);
-        topBar.Controls.Add(flow);
+        topBar.Controls.AddRange([lblGrp, _cmbGroupBy, _btnMoveLeft, _btnMoveRight, _btnApplyOrder, _lblOrderStatus]);
 
         _boardFlow = new FlowLayoutPanel
         {

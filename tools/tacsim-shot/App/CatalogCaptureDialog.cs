@@ -202,7 +202,7 @@ public sealed class CatalogCaptureDialog : Form
             Margin = new Padding(6, 4, 4, 2)
         };
 
-        var utilBar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(4, 4, 0, 0) };
+        var utilBar = new DarkTheme.WrappingFlowPanel { Dock = DockStyle.Fill, Margin = new Padding(4, 4, 0, 0) };
         _btnImportAssets = DarkTheme.MakeScaledButton(this, "Import Unity Assets");
         _btnImportAssets.Click += async (_, _) => await QuickImportUnityAssetsAsync();
 
