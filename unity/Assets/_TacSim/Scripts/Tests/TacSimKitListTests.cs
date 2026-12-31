@@ -91,7 +91,7 @@ namespace TacSim.Tests
         public void ALongRefusalIsWhole_AndStandsBesideTheButton()
         {
             string line = "No good goes by that name; the goods are " + string.Join(", ", Enumerable.Repeat("structural_alloys", 20)) + ".";
-            _list.Draw(new PortSectionView(PortSectionState.Refused, trouble: line), null, "Nothing.");
+            _list.Draw(new PortSectionView(PortSectionState.Refused, trouble: line), (IReadOnlyList<TacSimKitRow>)null, "Nothing.");
             StringAssert.Contains(line, _list.Shown);
             Assert.Greater(_list.ContentHeight, 100f);
             var button = (RectTransform)Named("ListTryAgain").transform.parent;
@@ -265,6 +265,79 @@ namespace TacSim.Tests
             Assert.AreEqual(400f, pane.content.anchoredPosition.y);
             _list.Draw(Data(Whole), rows.Take(3).ToList(), "Nothing.");
             Assert.AreEqual(0f, pane.content.anchoredPosition.y);
+        }
+
+        [Test]
+        public void TheSameRowsAgain_SwitchNothingOff_AndOnlyWhatChangedIsWritten()
+        {
+            var page = new TacSimKitPage { Label = "Load more listings", Ask = () => _asked++ };
+            var rows = Enumerable.Range(0, 5).Select(i => Row($"good {i}", $"{i}", names: "buys it")).ToList();
+            void Draw() => _list.Draw(Data(Whole, trouble: "No answer from the game."), rows, "Nothing.", page: page);
+            Draw();
+            Assert.AreEqual(5, _list.Rows.Written);
+            var switched = new List<string>();
+            var hears = typeof(GameObject).GetField("Switched");
+            hears?.SetValue(null, (Action<GameObject>)(one => switched.Add(one.name)));
+            try
+            {
+                Draw();
+                Assert.AreEqual(5, _list.Rows.Written);
+                rows[2].Figure = "98 cr/t";
+                Draw();
+                Assert.AreEqual(6, _list.Rows.Written);
+                StringAssert.Contains("98 cr/t", _list.Rows.Shown[2]);
+                CollectionAssert.IsEmpty(switched);
+            }
+            finally
+            {
+                hears?.SetValue(null, null);
+            }
+        }
+
+        [Test]
+        public void RowsThatMoved_HoldThePressesOfOtherActs_AndTheRowThatIsReadStays()
+        {
+            TacSimKitRow At(int i)
+            {
+                var row = Row($"good {i}", $"{i}");
+                row.Act.Id = $"#{i}:buy";
+                return row;
+            }
+            void Draw(int from) => _list.Draw(Data(Whole), Enumerable.Range(from, 40 - from).Select(At).ToList(), "Nothing.");
+            void Press(int i) => _list.Rows.ButtonOf($"{i}").Button.onClick.Invoke();
+            Draw(10);
+            Press(10);
+            CollectionAssert.IsEmpty(_sent, "all of it came under the mouse just now");
+            Time.unscaledTime += 0.6f;
+            Draw(10);
+            Press(10);
+            Assert.AreEqual(1, _sent.Count);
+            Draw(9);
+            Press(9);
+            Assert.AreEqual(1, _sent.Count, "a row came above");
+            Time.unscaledTime += 0.6f;
+            var pane = _root.GetComponentsInChildren<ScrollRect>(true).Single();
+            pane.content.anchoredPosition = new Vector2(0f, 100f);
+            Draw(7);
+            Assert.AreEqual(100f + 2f * TacSimKitRows.ListRow, pane.content.anchoredPosition.y);
+            Press(12);
+            Assert.AreEqual(2, _sent.Count, "nothing moved on the screen");
+        }
+
+        [Test]
+        public void AListThatIsNotSeen_IsDrawnOnceWhenItComesBack()
+        {
+            _list.Draw(Data(Whole), new[] { Row() }, "Nothing.");
+            int drawn = _list.Drawings;
+            _root.SetActive(false);
+            _whyNot = "Reconnecting. Nothing can be sent now.";
+            _desk.Tick();
+            Assert.AreEqual(drawn, _list.Drawings);
+            _root.SetActive(true);
+            _list.Follow();
+            _list.Follow();
+            Assert.AreEqual(drawn + 1, _list.Drawings);
+            StringAssert.Contains(_whyNot, _list.Shown);
         }
     }
 }

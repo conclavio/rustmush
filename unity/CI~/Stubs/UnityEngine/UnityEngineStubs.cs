@@ -872,7 +872,18 @@ namespace UnityEngine
             foreach (var t in components) AddComponent(t);
         }
 
-        public void SetActive(bool value) => activeSelf = value;
+        /// <summary>
+        /// Hears of each object that goes on or off. In the engine a component of it, or of anything in it, gets OnDisable then, and here none
+        /// does. A test that needs to know finds this by its name, since Unity has nothing like it.
+        /// </summary>
+        public static Action<GameObject> Switched;
+
+        public void SetActive(bool value)
+        {
+            if (activeSelf == value) return;
+            activeSelf = value;
+            Switched?.Invoke(this);
+        }
 
         public Component AddComponent(Type componentType)
         {

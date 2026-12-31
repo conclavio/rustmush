@@ -322,6 +322,27 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void InAFrameTheDeskLooksOnce_HoweverManyButtonsAsk()
+        {
+            int asked = 0;
+            var desk = new TacSimKitDesk(_sent.Add, () =>
+            {
+                asked++;
+                return _whyNot;
+            });
+            var buttons = Enumerable.Range(0, 5).Select(i => Button(desk)).ToList();
+            foreach (var button in buttons) button.Show(Lease());
+            Time.frameCount++;
+            asked = 0;
+            foreach (var button in buttons) button.Follow();
+            Assert.AreEqual(1, asked);
+            _whyNot = "Reconnecting. Nothing can be sent now.";
+            Time.frameCount++;
+            buttons[4].Follow();
+            Assert.IsTrue(buttons.All(button => button.State == TacSimKitState.Off));
+        }
+
+        [Test]
         public void WithoutAListItWaitsForItsWord_OrForFiveSeconds()
         {
             var desk = Desk();

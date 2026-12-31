@@ -72,6 +72,22 @@ namespace TacSim.UI
         {
             if (!CanGo(act) || IsOut(act)) return;
             if (IsHeld && act.Id != null && act.Id != _heldId && !IsArmed(act)) return;
+            Pressing = act.Id;
+            try
+            {
+                Go(act);
+            }
+            finally
+            {
+                Pressing = null;
+            }
+        }
+
+        /// <summary>The act that is pressed right now, by its number, or null: the mouse lies on its button, and a list keeps that where it is.</summary>
+        internal string Pressing { get; private set; }
+
+        private void Go(TacSimAct act)
+        {
             if (act.Names != null && !_twice.Press(Sends(act), Asks(act), _ => RowsMove(act.Id))) return;
             var view = act.Reads ?? _view;
             var goes = GoesOnce(act) ? new Out { Id = act.Id, Command = Sends(act), View = view, Until = view == null ? Time.unscaledTime + SentSeconds : float.MaxValue } : null;
@@ -98,10 +114,24 @@ namespace TacSim.UI
         /// <summary>The list has other rows now. A new one can lie under the mouse as well, so it waits too.</summary>
         public void RowsMoved() => (_heldId, _heldUntil) = (null, Time.unscaledTime + HoldSeconds);
 
+        /// <summary>
+        /// While <see cref="OnChanged"/> says that the line of an act came or went. The desk holds the other acts for that already, so a list
+        /// that is drawn now does not call <see cref="RowsMoved"/>: that would hold the act of the line too.
+        /// </summary>
+        internal bool MovesRows { get; private set; }
+
         private void RowsMove(string id)
         {
             if (id != null) (_heldId, _heldUntil) = (id, Time.unscaledTime + HoldSeconds);
-            OnChanged?.Invoke();
+            MovesRows = true;
+            try
+            {
+                OnChanged?.Invoke();
+            }
+            finally
+            {
+                MovesRows = false;
+            }
         }
 
         /// <summary>
@@ -123,7 +153,17 @@ namespace TacSim.UI
             return one.Read.IsOut(view);
         }
 
-        /// <summary>In each frame. Every button of the kit that is on the screen calls it for its desk.</summary>
+        private int _tickedIn = -1;
+
+        /// <summary>In each frame. Every button and list of the kit that is on the screen calls it for its desk, and the first one is enough.</summary>
+        internal void TickInFrame()
+        {
+            if (_tickedIn == Time.frameCount) return;
+            _tickedIn = Time.frameCount;
+            Tick();
+        }
+
+        /// <summary>Looks now whether an act is over, or whether the connection was lost or is back.</summary>
         public void Tick()
         {
             bool changed = _out.RemoveAll(one => !StillGoes(one)) > 0;

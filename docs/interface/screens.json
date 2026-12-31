@@ -61,6 +61,8 @@
   { "id": "kit-lists", "title": "The list of the kit in all its states", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
   { "id": "kit-panel", "title": "The side panel of the kit with all its blocks", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
   { "id": "kit-panel-place", "title": "The side panel in its place: a sample of a talk", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
+  { "id": "kit-table", "title": "The table of the kit with all its parts, and the choices of a window", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
+  { "id": "kit-table-long", "title": "A table of the kit with 300 rows", "group": "Main screen", "clients": { "web": "only Unity has a picture of this", "terminal": "only Unity has a picture of this", "unity": true } },
   { "id": "quests-log", "title": "The quest log", "group": "Quests", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "quests-offer", "title": "A quest that a person offers", "group": "Quests", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "quests-offer-optional", "title": "An optional quest: Decline waits for its second press", "group": "Quests", "clients": { "web": "only Unity has a picture of this state", "terminal": "only Unity has a picture of this state", "unity": true } },

@@ -49,15 +49,17 @@ namespace TacSim.Tests
                 JsonNode.Parse($@"{{""now_utc"":{read}}}"), old: trouble != null, trouble: trouble);
             const string noAnswer = "No answer from the game.", tooMany = "Too many requests. Wait a moment.";
 
-            List(0, Upper, "LOADING", "Ice and fuel").Draw(PortSectionView.Loading, null, string.Empty);
-            List(1, Upper, "NO ANSWER", "Ice and fuel").Draw(new PortSectionView(PortSectionState.NoAnswer, trouble: noAnswer), null, string.Empty);
-            List(2, Upper, "REFUSED", "Sailing orders", 100f).Draw(new PortSectionView(PortSectionState.Refused, trouble: tooMany), null, string.Empty);
+            // The server did not say what is in the list.
+            IReadOnlyList<TacSimKitRow> none = null;
+            List(0, Upper, "LOADING", "Ice and fuel").Draw(PortSectionView.Loading, none, string.Empty);
+            List(1, Upper, "NO ANSWER", "Ice and fuel").Draw(new PortSectionView(PortSectionState.NoAnswer, trouble: noAnswer), none, string.Empty);
+            List(2, Upper, "REFUSED", "Sailing orders", 100f).Draw(new PortSectionView(PortSectionState.Refused, trouble: tooMany), none, string.Empty);
             List(2, Upper + 110f, null, "Sailing orders", 210f).Draw(new PortSectionView(PortSectionState.Refused, trouble:
                 "No good goes by that name; the goods are metals, volatiles, structural_alloys, industrial_parts, propellant, provisions, instrument_boards, carbon_feedstock, metal_ore, ice_ore, carbon_ore, strategic_ore, torpedo, pd_box, decoy_canister, relay_blank."),
-                null, string.Empty);
-            List(3, Upper, "NOT FOR YOU · EMPTY", "Co-op treasury", 100f).Draw(PortSectionView.NotHere, null, string.Empty);
+                none, string.Empty);
+            List(3, Upper, "NOT FOR YOU · EMPTY", "Co-op treasury", 100f).Draw(PortSectionView.NotHere, none, string.Empty);
             List(3, Upper + 110f, null, "Asks", 100f).Draw(Data(), Array.Empty<TacSimKitRow>(), "Nothing is for sale.");
-            List(3, Upper + 220f, null, "Asks", 100f).Draw(Data(), null, "Nothing is for sale.");
+            List(3, Upper + 220f, null, "Asks", 100f).Draw(Data(), none, "Nothing is for sale.");
 
             List(0, Lower, "OUT OF DATE", "Ice and fuel").Draw(Data(noAnswer),
                 new[] { Row("water ice", occator, "97 cr/t"), Row("reaction mass", occator, "40 cr/t"), Row("metal concentrate", margit, "200 cr/t") }, string.Empty);

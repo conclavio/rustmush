@@ -65,6 +65,15 @@ namespace TacSim.UI
 
         public bool IsOn => Command != null || Local != null;
 
+        /// <summary>Whether a button reads the same with this act. What it calls (<see cref="Local"/>, <see cref="Reads"/>, <see cref="After"/>) is made anew at each draw, and does not count.</summary>
+        internal bool ReadsAs(TacSimAct other) =>
+            other != null && Label == other.Label && Offered == other.Offered && Reason == other.Reason && Command == other.Command && Names == other.Names &&
+            (Local == null) == (other.Local == null) && Id == other.Id && Price == other.Price && Total == other.Total && Kind == other.Kind && Asks == other.Asks &&
+            OutWords == other.OutWords && GoesOnce == other.GoesOnce && IsOut == other.IsOut && IsUnknown == other.IsUnknown && IsIncome == other.IsIncome;
+
+        /// <summary>As it is now. Its owner can change the act and draw it again.</summary>
+        internal TacSimAct Copy() => (TacSimAct)MemberwiseClone();
+
         public static TacSimAct From(string label, PortGateButton gate, string command, string names = null)
         {
             string reason = gate.Reason;
