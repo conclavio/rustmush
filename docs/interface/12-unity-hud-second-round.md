@@ -179,7 +179,7 @@ Nothing here holds up the next cuts.
 - **Two buttons still pick a run for the player**, `Queue Top Loop` and `Queue Backhaul` on the sailing plan. The second one does not look
   at the money either. They go with cut 8. The advisors of the works reckon a way home with the whole price of the first sale.
 - **The other two clients** say `0/5 collected` where Unity says `0 of 5 runs collected`, and days of the game first. They still mark
-  the bid of a quest while the ship is elsewhere or cleared to leave, though nothing can be sold then. The rest of the rules is the same in all
+  the bid of a quest while the ship is elsewhere or cleared to leave, though nothing can be sold then. These rules are the same in all
   three: the sale of the whole hold leaves aboard parts, munitions, kits and what a quest wants elsewhere, Esc answers no question, and
   a row of a person is for no quest.
 - **The words of the content.** The instructions of a step still name commands to type, such as `+license/buy`. The client shows

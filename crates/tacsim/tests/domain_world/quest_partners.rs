@@ -280,6 +280,88 @@ fn a_purchase_from_a_person_says_who_counts() {
     no_refused_writes(&rig.tw);
 }
 
+/// The stores of the organization Lark at the exchange of Ceres. `officer` may sell out of them for it.
+fn stores_of_lark(rig: &mut Rig, officer: ObjId) -> VaultId {
+    let room = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    let world = rig.tw.world_mut();
+    let stores = world
+        .create(mush_core::ObjKind::Thing, "Lark stores", GOD, Some(room))
+        .expect("a container");
+    let god = |rig: &mut Rig, line: String| {
+        let out = run(&mut rig.tw, GOD, &line);
+        let refused = ["Permission denied", "Usage"].map(|word| out.contains(word));
+        assert_eq!(refused, [false; 2], "{line}: {out}");
+    };
+    god(rig, "@org/create Lark".to_owned());
+    for right in ["economy.account.post", "vault.withdraw"] {
+        god(rig, format!("@org/grant #{}=Lark {right}", officer.0));
+    }
+    god(rig, "@account/open org:Lark=tacsim.credit".to_owned());
+    let orgs: &mush_org::OrgStore = rig.tw.world().module_state().expect("organizations");
+    let lark = orgs.state().orgs().find(|org| org.name.as_str() == "Lark");
+    let (owner, scope) = lark
+        .map(|org| (PrincipalId::Organization(org.id), org.root_scope))
+        .expect("Lark");
+    god(
+        rig,
+        format!(
+            "@vault/create Lark=container:#{} owner=org:Lark scope=#{}",
+            stores.0, scope.0
+        ),
+    );
+    let economy: &mush_economy::EconomyStore = rig.tw.world().module_state().expect("an economy");
+    let account = economy.snapshot().accounts_of(&owner).next().expect("one");
+    let account = account.id;
+    let vault = economy.snapshot().vaults().find(|it| it.owner == owner);
+    let vault = vault.expect("Lark's stores").id;
+    // It pays the fee of its listing.
+    let treasury = port_map(&rig.tw, "ceres_port").treasury.unwrap();
+    god(rig, format!("@econ/mint {treasury}={} 100000", account.0));
+    vault
+}
+
+/// **A sealed lot that an organization posted counts**, as a purchase from a house does, and its row says
+/// who posted it.
+#[test]
+fn a_purchase_from_an_organization_counts() {
+    let mut rig = stocked();
+    let officer = pilot(&mut rig, "Officer", 861);
+    let stores = stores_of_lark(&mut rig, officer);
+    let purchase =
+        json!({"kind": "market_purchase", "market": "ceres", "commodity": "metals", "quantity": 3});
+    let (actor, hold, ilse) = asked(&mut rig, "Hana", 862, &purchase);
+    let lot = LotId(0x861);
+    seed_lot(&mut rig, stores, "metals", 3, lot);
+    exchange(&mut rig, officer);
+    let line = format!("+market/post {lot} price=500 as=Lark");
+    let (listed, queued) = command(&mut rig, officer, &line);
+    land_all(&mut rig, &queued);
+    let id = listed.split("Listed for sale as #").nth(1);
+    let id = id.and_then(|rest| {
+        rest.split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse()
+            .ok()
+    });
+    let ask = ListingId(id.unwrap_or_else(|| panic!("{listed}")));
+    exchange(&mut rig, actor);
+    let frame = support::pull_feed(&mut rig.tw, actor, "port.trade", json!({}));
+    let mut rows = frame["listings"].as_array().unwrap().iter();
+    let row = rows
+        .find(|row| row["id"] == ask.0)
+        .expect("the row of Lark");
+    assert_eq!(row["party"], "organization");
+
+    let _ = buy(&mut rig, actor, ask, 3, Some(hold));
+    let step = steps(&mut rig, actor).remove(0);
+    assert_eq!(numbers(&step), json!([3, 3, 0, null]), "{step}");
+    visit(&mut rig, actor, ilse);
+    let check = format!("+quest/check #{}={HULL}", ilse.0);
+    let (out, queued) = command(&mut rig, actor, &check);
+    assert!(!queued.is_empty(), "{out}");
+    no_refused_writes(&rig.tw);
+}
+
 /// A sale to a person counts for no quest either, and says so once it would have been enough.
 #[test]
 fn a_sale_to_a_person_says_who_counts() {
