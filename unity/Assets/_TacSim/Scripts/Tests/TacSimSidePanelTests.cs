@@ -712,7 +712,7 @@ namespace TacSim.Tests
             {
                 Send();
                 // Enter stays down for longer than the pause.
-                for (int i = 0; i < (byKey ? 9 : 3); i++)
+                for (int i = 0; i < (byKey ? 9 : 4); i++)
                 {
                     _host.Follow(onFoot: true);
                     Time.unscaledTime += 0.1f;

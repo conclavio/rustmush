@@ -22,7 +22,6 @@ namespace TacSim.Tests
         private GameObject _root;
         private TacSimQuestJournal _journal;
         private string _whyNot;
-        private float _clock;
 
         private TacSimSidePanel Page => _journal.QuestPanel;
         private static string Key(string entry, string pack = Tour) => QuestFrames.KeyOf(pack, entry);
@@ -30,7 +29,6 @@ namespace TacSim.Tests
         [SetUp]
         public void SetUp()
         {
-            _clock = Time.unscaledTime;
             _root = new GameObject("Hud", typeof(RectTransform));
             ((RectTransform)_root.transform).sizeDelta = new Vector2(1600f, 900f);
             _journal = _root.AddComponent<TacSimQuestJournal>();
@@ -49,7 +47,6 @@ namespace TacSim.Tests
         {
             TacSimSecondPress.DropWaiting();
             UnityEngine.Object.DestroyImmediate(_root);
-            Time.unscaledTime = _clock;
         }
 
         private MushQuestsPanel Show(JsonNode[] active = null, JsonNode[] available = null, JsonNode[] completed = null, string room = "#110")
