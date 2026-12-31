@@ -58,6 +58,8 @@ internal static class Program
         string? briefOutPath = null;
         string? briefScreensSpec = null;
         string? globalSearchQuery = null;
+        string? ghostMockupPath = null;
+        int ghostOpacityPct = 35;
         string? exportPackOut = null;
         string? exportGifSrc = null;
         string? exportGifOut = null;
@@ -270,6 +272,17 @@ internal static class Program
                 case "--search":
                     if (!TryNextArg(args, ref i, a, out globalSearchQuery)) return 2;
                     break;
+                case "--ghost":
+                    if (!TryNextArg(args, ref i, a, out ghostMockupPath)) return 2;
+                    break;
+                case "--opacity":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!int.TryParse(value, out ghostOpacityPct) || ghostOpacityPct < 10 || ghostOpacityPct > 85)
+                    {
+                        Console.Error.WriteLine($"Invalid --opacity '{value}': expected integer 10..85.");
+                        return 2;
+                    }
+                    break;
                 case "--export-pack":
                     if (!TryNextArg(args, ref i, a, out exportPackOut)) return 2;
                     break;
@@ -377,7 +390,7 @@ internal static class Program
                 return 0;
             }
 
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, runStyleDna, tokensOutDir, runIa, briefOutPath, briefScreensSpec, globalSearchQuery, exportPackOut);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, runStyleDna, tokensOutDir, runIa, briefOutPath, briefScreensSpec, globalSearchQuery, ghostMockupPath, ghostOpacityPct, exportPackOut);
         }
         catch (Exception ex)
         {
@@ -386,7 +399,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, bool runIa, string? briefOutPath, string? briefScreensSpec, string? globalSearchQuery, string? exportPackOut)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, bool runIa, string? briefOutPath, string? briefScreensSpec, string? globalSearchQuery, string? ghostMockupPath, int ghostOpacityPct, string? exportPackOut)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -413,6 +426,27 @@ internal static class Program
         if (runIa || !string.IsNullOrWhiteSpace(briefOutPath))
         {
             return RunInfoArchCli(rootDir, sessionName, reportOutPath, briefOutPath, briefScreensSpec);
+        }
+
+        if (!string.IsNullOrWhiteSpace(ghostMockupPath))
+        {
+            if (!File.Exists(ghostMockupPath))
+            {
+                Console.Error.WriteLine($"Mockup image not found: {ghostMockupPath}");
+                return 1;
+            }
+            var ghostSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            using var ghost = new LiveGhostOverlayForm(
+                Path.GetFullPath(ghostMockupPath),
+                WindowCapture.ParseManualCaptureSource(ghostSettings.ManualCaptureSource),
+                ghostSettings.ProcessName,
+                ghostSettings.WindowTitleFilter,
+                ghostOpacityPct / 100.0);
+            ghost.StartTracking();
+            Application.Run(ghost);
+            return 0;
         }
 
         if (globalSearchQuery != null)
@@ -1233,6 +1267,7 @@ USAGE:
   tacsim-shot --style-dna [--session <name>] Run Style DNA visual consistency audit [--report out.json] [--tokens outDir]
   tacsim-shot --ia [--session <name>]        Run Information Architecture (Data vs. Screen) audit [--report out.json] [--brief out.md --screens 1,2]
   tacsim-shot --search "<query>"             Global search across all sessions (feed:, modal:, triage:, rule:, ocr:, client:) [--report out.json]
+  tacsim-shot --ghost <mockup.png>           Pin a click-through transparent mockup overlay over TacSim / Edge [--opacity 35] [--target unity|edge]
   tacsim-shot --export-pack <dir-or-zip>     Export a Design Critique Pack (brief, deduplicated schemas, PNGs)
   tacsim-shot --export-gif <mp4> <out.gif>   Export a looping animated GIF from an MP4 [--start S --end E --gif-fps 10 --gif-width 960]
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files

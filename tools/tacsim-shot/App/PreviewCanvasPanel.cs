@@ -1,9 +1,19 @@
 using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using TacSimShot.Models;
+using TacSimShot.Session;
 
 namespace TacSimShot.App;
+
+public enum MockupOverlayMode
+{
+    Off,
+    OnionSkin,
+    SwipeSplit,
+    DiffHeatmap
+}
 
 /// <summary>
 /// High-quality double-buffered screenshot &amp; video-poster preview surface supporting Fit/1:1 zoom,
@@ -14,6 +24,12 @@ namespace TacSimShot.App;
 public sealed class PreviewCanvasPanel : Panel
 {
     private Image? _image;
+    private Image? _mockupImage;
+    private Bitmap? _mockupDiffHeatmap;
+    private MockupOverlayMode _mockupMode = MockupOverlayMode.Off;
+    private float _mockupOpacity = 0.40f;
+    private float _mockupSwipeRatio = 0.50f;
+    private bool _draggingMockupSwipe;
     private VisionChunk? _vision;
     private AnnotationsChunk _annotations = new();
     private string? _selectedAnnotationId;
@@ -82,6 +98,64 @@ public sealed class PreviewCanvasPanel : Panel
     {
         get => _gridMode;
         set { _gridMode = value; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public MockupOverlayMode MockupMode
+    {
+        get => _mockupMode;
+        set
+        {
+            _mockupMode = value;
+            if (value == MockupOverlayMode.DiffHeatmap)
+                RebuildMockupDiffHeatmap();
+            Invalidate();
+        }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public float MockupOpacity
+    {
+        get => _mockupOpacity;
+        set { _mockupOpacity = Math.Clamp(value, 0.05f, 0.95f); Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public float MockupSwipeRatio
+    {
+        get => _mockupSwipeRatio;
+        set { _mockupSwipeRatio = Math.Clamp(value, 0.02f, 0.98f); Invalidate(); }
+    }
+
+    public bool HasTargetMockup => _mockupImage != null;
+
+    public void SetTargetMockup(Image? mockupImage)
+    {
+        var old = _mockupImage;
+        _mockupImage = mockupImage;
+        ClearMockupDiffHeatmap();
+        if (_mockupMode == MockupOverlayMode.DiffHeatmap && _mockupImage != null)
+            RebuildMockupDiffHeatmap();
+        old?.Dispose();
+        Invalidate();
+    }
+
+    private void ClearMockupDiffHeatmap()
+    {
+        _mockupDiffHeatmap?.Dispose();
+        _mockupDiffHeatmap = null;
+    }
+
+    private void RebuildMockupDiffHeatmap()
+    {
+        ClearMockupDiffHeatmap();
+        if (_image is not Bitmap curBmp || _mockupImage is not Bitmap mockBmp) return;
+        try
+        {
+            using var diff = MockupStore.ComputeTargetDiff(curBmp, mockBmp);
+            _mockupDiffHeatmap = (Bitmap)diff.Heatmap.Clone();
+        }
+        catch { }
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -165,6 +239,9 @@ public sealed class PreviewCanvasPanel : Panel
         _image = image;
         _vision = vision;
         _annotations = annotations ?? new AnnotationsChunk();
+        ClearMockupDiffHeatmap();
+        if (_mockupMode == MockupOverlayMode.DiffHeatmap && _mockupImage != null)
+            RebuildMockupDiffHeatmap();
         ResetInteractionState();
         _isVideo = false;
         _videoBannerText = null;
@@ -240,6 +317,19 @@ public sealed class PreviewCanvasPanel : Panel
         if (_image == null) return;
         RectangleF imgRect = ComputeImageRect();
         if (imgRect.IsEmpty) return;
+
+        // Allow dragging the vertical SwipeSplit divider when comparing against a Target Mockup
+        if (_toolMode == CanvasToolMode.Pan && _mockupImage != null && _mockupMode == MockupOverlayMode.SwipeSplit && imgRect.Contains(e.Location))
+        {
+            float divX = imgRect.X + imgRect.Width * _mockupSwipeRatio;
+            if (Math.Abs(e.X - divX) <= 14f || !_actualSizeMode)
+            {
+                _draggingMockupSwipe = true;
+                _mockupSwipeRatio = Math.Clamp((e.X - imgRect.X) / imgRect.Width, 0.02f, 0.98f);
+                Invalidate();
+                return;
+            }
+        }
 
         // Pan tool: in 1:1 zoom allow drag-panning even when starting inside a shape,
         // and select the hit annotation on click (mouse-up without drag).
@@ -360,6 +450,16 @@ public sealed class PreviewCanvasPanel : Panel
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_draggingMockupSwipe && _image != null)
+        {
+            RectangleF swipeRect = ComputeImageRect();
+            if (!swipeRect.IsEmpty)
+            {
+                _mockupSwipeRatio = Math.Clamp((e.X - swipeRect.X) / swipeRect.Width, 0.02f, 0.98f);
+                Invalidate();
+            }
+            return;
+        }
         if (_panning && _actualSizeMode && _image != null)
         {
             if (!_panMoved && (Math.Abs(e.X - _panDownPoint.X) >= 4 || Math.Abs(e.Y - _panDownPoint.Y) >= 4))
@@ -378,6 +478,19 @@ public sealed class PreviewCanvasPanel : Panel
         if (_image == null) return;
         RectangleF imgRect = ComputeImageRect();
         if (imgRect.IsEmpty) return;
+
+        // Allow dragging the vertical SwipeSplit divider when comparing against a Target Mockup
+        if (_toolMode == CanvasToolMode.Pan && _mockupImage != null && _mockupMode == MockupOverlayMode.SwipeSplit && imgRect.Contains(e.Location))
+        {
+            float divX = imgRect.X + imgRect.Width * _mockupSwipeRatio;
+            if (Math.Abs(e.X - divX) <= 14f || !_actualSizeMode)
+            {
+                _draggingMockupSwipe = true;
+                _mockupSwipeRatio = Math.Clamp((e.X - imgRect.X) / imgRect.Width, 0.02f, 0.98f);
+                Invalidate();
+                return;
+            }
+        }
 
         double nx = Math.Clamp((e.X - imgRect.X) / imgRect.Width, 0.0, 1.0);
         double ny = Math.Clamp((e.Y - imgRect.Y) / imgRect.Height, 0.0, 1.0);
@@ -403,6 +516,11 @@ public sealed class PreviewCanvasPanel : Panel
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        if (_draggingMockupSwipe)
+        {
+            _draggingMockupSwipe = false;
+            return;
+        }
         if (_panning)
         {
             _panning = false;
@@ -524,6 +642,9 @@ public sealed class PreviewCanvasPanel : Panel
         g.InterpolationMode = _actualSizeMode ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
         g.SmoothingMode = SmoothingMode.HighQuality;
         g.DrawImage(_image, drawRect);
+
+        if (_mockupImage != null && _mockupMode != MockupOverlayMode.Off && !_isVideo)
+            DrawMockupOverlay(g, drawRect);
 
         using (var borderPen = new Pen(DarkTheme.Border, 1f))
             g.DrawRectangle(borderPen, drawRect.X, drawRect.Y, drawRect.Width, drawRect.Height);
@@ -680,12 +801,69 @@ public sealed class PreviewCanvasPanel : Panel
         g.DrawString(_emptyPrompt, DarkTheme.UiFont, mutedBrush, subRect, fmt);
     }
 
+    private void DrawMockupOverlay(Graphics g, RectangleF drawRect)
+    {
+        if (_mockupImage == null) return;
+
+        switch (_mockupMode)
+        {
+            case MockupOverlayMode.OnionSkin:
+            {
+                var cm = new ColorMatrix { Matrix33 = _mockupOpacity };
+                using var attrs = new ImageAttributes();
+                attrs.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+                var dest = Rectangle.Round(drawRect);
+                g.DrawImage(_mockupImage, dest, 0, 0, _mockupImage.Width, _mockupImage.Height, GraphicsUnit.Pixel, attrs);
+                break;
+            }
+            case MockupOverlayMode.SwipeSplit:
+            {
+                float splitX = drawRect.X + drawRect.Width * _mockupSwipeRatio;
+                var state = g.Save();
+                try
+                {
+                    g.SetClip(new RectangleF(splitX, drawRect.Y, Math.Max(0, drawRect.Right - splitX), drawRect.Height));
+                    g.DrawImage(_mockupImage, drawRect);
+                }
+                finally
+                {
+                    g.Restore(state);
+                }
+                using var divPen = new Pen(DarkTheme.Accent, 2f);
+                g.DrawLine(divPen, splitX, drawRect.Y, splitX, drawRect.Bottom);
+                using var pillBg = new SolidBrush(Color.FromArgb(210, 14, 21, 34));
+                using var fg = new SolidBrush(DarkTheme.Accent);
+                g.FillRectangle(pillBg, drawRect.X + 8, drawRect.Y + 8, 94, 20);
+                g.DrawString("CURRENT", DarkTheme.SmallBold, fg, drawRect.X + 14, drawRect.Y + 10);
+                g.FillRectangle(pillBg, Math.Max(drawRect.X + 108, drawRect.Right - 96), drawRect.Y + 8, 88, 20);
+                g.DrawString("TARGET", DarkTheme.SmallBold, fg, Math.Max(drawRect.X + 114, drawRect.Right - 90), drawRect.Y + 10);
+                break;
+            }
+            case MockupOverlayMode.DiffHeatmap:
+            {
+                if (_mockupDiffHeatmap == null) RebuildMockupDiffHeatmap();
+                if (_mockupDiffHeatmap != null)
+                {
+                    var cm = new ColorMatrix { Matrix33 = Math.Max(0.35f, _mockupOpacity) };
+                    using var attrs = new ImageAttributes();
+                    attrs.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+                    var dest = Rectangle.Round(drawRect);
+                    g.DrawImage(_mockupDiffHeatmap, dest, 0, 0, _mockupDiffHeatmap.Width, _mockupDiffHeatmap.Height, GraphicsUnit.Pixel, attrs);
+                }
+                break;
+            }
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
             _image?.Dispose();
             _image = null;
+            _mockupImage?.Dispose();
+            _mockupImage = null;
+            ClearMockupDiffHeatmap();
         }
         base.Dispose(disposing);
     }
