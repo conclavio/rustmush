@@ -1401,7 +1401,7 @@ namespace TacSim.UI
             _allEntries.Add(new PaletteEntry("UI", "Open Planetary Ground Survey Chart [G]", "Live body.ground mineral wash & landing sites", () => OnUiActionRequested?.Invoke("ui:ground_chart")));
             _allEntries.Add(new PaletteEntry("UI", "Open Nav Directory & Room Roster [N]", "3D wayfinder directory, cast & active ops", () => OnUiActionRequested?.Invoke("ui:ops_dir")));
             _allEntries.Add(new PaletteEntry("UI", "Open Social, Online Pilots, IC Mail & Channels [O]", "Live WHO roster, @mail inbox/compose & comsys channels", () => OnUiActionRequested?.Invoke("ui:social")));
-            _allEntries.Add(new PaletteEntry("UI", "Open Mission, Passage, Survey & Claims Journal [J]", "Active quests, passages, surveys, claims & HUD objective pin", () => OnUiActionRequested?.Invoke("ui:journal")));
+            _allEntries.Add(new PaletteEntry("UI", "Open Journal [J]", "Quests in progress, on offer and completed, the filed sailing plan and the Co-op charter", () => OnUiActionRequested?.Invoke("ui:journal"), "mission passage survey claims quest log"));
             _allEntries.Add(new PaletteEntry("UI", "Open RP Scene Tracker & Signal Contacts Intel [L]", "Active timestop scene turn order, recap & light-delay signal contacts", () => OnUiActionRequested?.Invoke("ui:scene_intel")));
             _allEntries.Add(new PaletteEntry("UI", "Open Controls, Keybinds & Macros [?]", "Keybind reference & F5-F8 custom macros", () => OnUiActionRequested?.Invoke("ui:keybinds")));
             _allEntries.Add(new PaletteEntry("UI", "Open Menu [Esc]", "Options, report a bug, change character or quit the game", () => OnUiActionRequested?.Invoke("ui:menu"), "exit leave logout log off sign out"));
