@@ -128,7 +128,7 @@ namespace TacSim.UI
         }
 
         /// <summary>What the player gets: to the part of a credit where nothing is taken off it, and else in whole credits.</summary>
-        internal static string Gets(TacSimSale sale) => TacSimKitWords.Credits(sale.IsEstimate && sale.NetMinor >= 100L ? sale.NetMinor / 100L * 100L : sale.NetMinor);
+        internal static string Gets(TacSimSale sale) => TacSimKitWords.Credits(TacSimSale.Said(sale.NetMinor, sale.GrossMinor));
 
         /// <summary>`, of which you get about 8,092 cr after what the port takes`, or nothing.</summary>
         internal static string Taken(TacSimSale sale)

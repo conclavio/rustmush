@@ -102,7 +102,7 @@ namespace TacSim.Tests
             var ofQuest = Offer("mass", "reaction mass", "40", "cr a tonne", "5,000 t", "for the quest: 5 t to buy · Occator Water & Propellant · #65",
                 Buy("mass", "Buy 25", "1,000 cr", "buys 25 t of reaction mass from Occator Water & Propellant for 1,000 cr"), 25);
             ofQuest.IsOfQuest = true;
-            ofQuest.Then = "Then 1,500 cr stay; fuel and stores for Stickney Yards cost 2,140 cr as she is loaded now.";
+            ofQuest.Then = "Then 1,500 cr stay; fuel and stores for Stickney Yards cost 2,140 cr as the ship is loaded now.";
             var refused = Offer("ore", "strategic ore", "800", "cr a tonne", "200 t", "Margit Søndergaard-Achebe · you hold 20 t · #12", Buy("ore", "Short 4,200 cr", "20,000 cr"), 25);
             (refused.Under, refused.IsRefused) = ("Offer #12 is no longer on the board.", true);
             var unknown = Offer("rounds", "anti-armor missiles, canistered, of the second series, for the long launcher", "1,240", "cr a canister", "12 canisters", "Belt Carriers' Cooperative · #71", new TacSimAct { Id = "rounds:buy", Label = "Unknown", IsUnknown = true }, null);

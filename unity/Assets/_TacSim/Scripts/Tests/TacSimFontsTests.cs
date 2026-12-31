@@ -262,6 +262,21 @@ namespace TacSim.Tests
         [TestCase(0.08f, 24f, 2f)]
         public void TheAirIsInWholePixels(float tracking, float size, float air) => Assert.AreEqual(air, TacSimText.Air(tracking, size));
 
+        /// <summary>The words "97" and "cr a tonne" in boxes of one odd size: the engine gives the corner of the first letter, which is ten pixels over the line for one and seven for the other.</summary>
+        [Test]
+        public void WordsBesideEachOtherStandOnOneLine_WhateverTheirFirstLetterIs()
+        {
+            foreach (float line in new[] { 100f, 100.5f, 101.5f, 100.49999f, 100.50001f, 100.3f, 100.7f })
+            {
+                var lines = new[] { 10f, 7f, 8f }.Select(high => TacSimText.WholePixel(new Vector2(40f, line + high)).y - high).Distinct().ToList();
+                Assert.AreEqual(1, lines.Count, $"{line}");
+                Assert.LessOrEqual(Mathf.Abs(lines[0] - line), 0.52f);
+            }
+            // The first letter of one word begins at its box, and that of another a pixel further in.
+            foreach (float left in new[] { 38.5f, 39.5f })
+                Assert.AreEqual(new Vector2(left + 0.5f, 100f), TacSimText.WholePixel(new Vector2(left, 100.5f)));
+        }
+
         [Test]
         public void ACaptionIsAsMuchWiderAsItsAir()
         {

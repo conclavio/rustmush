@@ -183,9 +183,20 @@ namespace TacSim.UI
             var root = canvas != null ? canvas.rootCanvas : null;
             if (root == null || root.renderMode != RenderMode.ScreenSpaceOverlay) return PixelAdjustPoint(point) - point;
             Vector3 at = rectTransform.TransformPoint(new Vector3(point.x, point.y, 0f));
-            Vector3 way = rectTransform.InverseTransformVector(new Vector3(Mathf.Round(at.x) - at.x, Mathf.Round(at.y) - at.y, 0f));
+            var whole = WholePixel(new Vector2(at.x, at.y));
+            Vector3 way = rectTransform.InverseTransformVector(new Vector3(whole.x - at.x, whole.y - at.y, 0f));
             return new Vector2(way.x, way.y);
         }
+
+        /// <summary>
+        /// The nearest whole pixel, and for a point in the middle of two always the one to the right and further down. A box of odd size has all its
+        /// letters there, and the engine rounds to the even one: then a word that begins with a high letter would stand one pixel higher or lower
+        /// than one beside it that begins with a low one.
+        /// </summary>
+        internal static Vector2 WholePixel(Vector2 at) => new Vector2(Mathf.Floor(at.x + 0.5f + Hair), Mathf.Ceil(at.y - 0.5f - Hair));
+
+        /// <summary>What the sums of the engine are off by.</summary>
+        private const float Hair = 0.01f;
 
         /// <summary>In pixels. The size that the engine chose by itself is in pixels already.</summary>
         private float AirIn(TextGenerator made, float scale) =>

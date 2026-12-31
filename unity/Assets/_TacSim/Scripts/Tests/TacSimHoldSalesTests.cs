@@ -69,6 +69,7 @@ namespace TacSim.Tests
         [TestCase("industrial_parts", 20, 52_000, 60_000, 0, 1_160_000, 120_000)]
         [TestCase("industrial_parts", 20, 52_000, 60_000, 300, 1_152_000, 112_000)]
         [TestCase("structural_alloys", 40, 45_000, 52_000, 0, 2_010_000, 210_000)]
+        [TestCase("structural_alloys", 7, 45_000, 52_000, 0, 351_700, 36_700, Description = "3,517.50 cr: the half credit is a guess")]
         [TestCase("strategic_ore", 12, 80_000, 70_000, 0, 840_000, -120_000)]
         [TestCase("carbon_ore", 18, 5_000, 5_500, 0, 99_000, 9_000)]
         public void TheShareOfTheCoopComesOff(string good, int quantity, long cost, long price, int share, long gets, long gains)
@@ -77,7 +78,7 @@ namespace TacSim.Tests
             if (share > 0) CharterFeed.Give(trade, charter: $@"{{""share_permille"":{share}}}");
             var row = TacSimHoldSales.Of(trade, None).Single();
             Assert.AreEqual((gets, (long?)gains), (row.NetMinor, row.GainMinor));
-            Assert.AreEqual(trade.NetOfSale(row.Bid, quantity), row.NetMinor, "the one figure of every window");
+            Assert.AreEqual(TacSimTradeWords.Signed(row.NetMinor), TacSimTradeActs.Sell(trade, row.Bid, quantity, all: true, "x").Price, "the one figure of every window");
         }
 
         [Test]

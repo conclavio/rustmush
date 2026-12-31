@@ -29,6 +29,15 @@ namespace TacSim.World
         /// </summary>
         public bool IsEstimate => NetMinor != GrossMinor;
 
+        /// <summary>
+        /// The figure that the player reads in every window. With something taken off the price it is worked out here, so the parts of a credit
+        /// would be a guess: they are left out.
+        /// </summary>
+        internal static long Said(long netMinor, long grossMinor) => netMinor == grossMinor || netMinor < 100L ? netMinor : netMinor / 100L * 100L;
+
+        /// <summary>The same for so many units sold into this bid.</summary>
+        internal static long Said(TacSimTradeAndShipState trade, MarketListingRow bid, int units) => Said(trade.NetOfSale(bid, units), bid.UnitPriceMinor * units);
+
         /// <summary>The sale of a good into the bid of these rows, or null when none of it can be sold there.</summary>
         /// <param name="rows">The board, or the part of it that one shop has.</param>
         internal static TacSimSale Of(TacSimTradeAndShipState trade, string good, IEnumerable<MarketListingRow> rows)

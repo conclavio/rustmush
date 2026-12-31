@@ -12,7 +12,7 @@ namespace TacSim.Tests
             // As the board has it: the player has picked 25, and the quest needs 5.
             Trade("trade-quest-lot", "Exchange", "Set the lot to 5", null, stage => Quests(stage, done: 2, active: QuestFrames.InHand(QuestFrames.Tour, QuestFrames.FitOut, 2, alsoMet: "buy_provisions")),
                 "ExchangeShopBtn", "ExchangeShopBtn_port", "ExchangeLot_25"),
-            Trade("trade-quest-ready", "Exchange", "ready to turn in to", null, stage => Quests(stage, done: 2, active: QuestFrames.InHand(QuestFrames.Tour, QuestFrames.FitOut, 4))),
+            Trade("trade-quest-ready", "Exchange", "ready to turn in to", null, stage => Quests(stage, done: 2, active: QuestFrames.InHand(QuestFrames.Tour, QuestFrames.FitOut, 4, isTakerHere: true))),
             new ScreenPicture
             {
                 Id = "trade-top-up", At = "trade Exchange", Words = "Press again to send: buys 51 t of reaction mass and 10 crew-days of provisions for 2,140 cr",

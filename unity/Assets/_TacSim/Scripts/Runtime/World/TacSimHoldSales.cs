@@ -110,9 +110,7 @@ namespace TacSim.World
             if (bid == null || bid.Quantity <= 0) return;
             (row.Bid, row.Takes, row.BlockedText, row.Waits) = (bid, Math.Min(row.Free, bid.Quantity), lot.SaleBlockedText, lot.SaleWaits);
             if (row.Takes == 0) return;
-            long gross = bid.UnitPriceMinor * row.Takes, net = trade.NetOfSale(bid, row.Takes);
-            // The share is measured by the price of the day and rounded once a sale, so the parts of a credit would be a guess (as at the counter of a talk).
-            if (net != gross && net >= 100L) net = net / 100L * 100L;
+            long gross = bid.UnitPriceMinor * row.Takes, net = TacSimSale.Said(trade, bid, row.Takes);
             (row.NetMinor, row.IsAbout) = (net, net != gross || trade.CharterSharePermille > 0);
             if (row.CostMinor is { } cost) row.GainMinor = net - cost * row.Takes;
         }

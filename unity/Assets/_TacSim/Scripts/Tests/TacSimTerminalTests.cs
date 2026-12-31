@@ -91,6 +91,48 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void CreditsThatNobodyHasToldAreGray_AndASumIsGreen() => With("trade-exchange", stage =>
+        {
+            var credits = Part<Text>(stage, "TerminalCredits");
+            StringAssert.EndsWith(" cr", credits.text);
+            Assert.AreEqual(TacSimPalette.Green, credits.color);
+            stage.Hud.BindTradeState(new TacSimTradeAndShipState());
+            stage.Hud.DrawTerminal();
+            Assert.AreEqual((TacSimFeedWords.Unknown, TacSimPalette.TextMuted), (credits.text, credits.color));
+        });
+
+        [Test]
+        public void WithoutAMarketThereIsNoLotToPick() => With("trade-sale-aboard", stage =>
+        {
+            Assert.IsFalse(Part<Transform>(stage, TacSimExchange.LotName).gameObject.activeSelf);
+            var search = stage.Hud.Exchange.SearchField.Root;
+            Assert.AreEqual(1066f, search.anchoredPosition.x + search.sizeDelta.x, 0.01f, "the search takes the place at the right edge");
+        });
+
+        /// <summary>What the terminal could do before cut 6 of the board, and where that is now. `~` stands before the beginning of a longer label.</summary>
+        [TestCase("trade-exchange-whole-port", "Close|Exchange|24-week history|Jobs & crew|Works & yard|Sailing plan|Refresh|Help|For sale|Wanted|~In hold · |Spreads|1|5|10|25|Max|Whole port|−|+|~Buy 5 |Load more")]
+        [TestCase("trade-shop", "Whole port|Open shop|~Sell 3 ")]
+        [TestCase("trade-sale-none", "Show all|Show|×")]
+        [TestCase("trade-sale-aboard", "Step ashore to trade")]
+        [TestCase("trade-sale-locker", "Open a locker")]
+        [TestCase("trade-wanted", "Open shop|~Sell 15 ")]
+        [TestCase("trade-hold", "Sell 1|Sell all|~Sell all 3 lots |Cargo and locker|~Stickney 280 cr")]
+        [TestCase("trade-hold-crowded", "Sell 24")]
+        [TestCase("trade-spreads", "Load plan|From here only|By good|By what is left an hour|metal concentrate|Stickney")]
+        [TestCase("trade-quest-lot", "Set the lot to 5")]
+        [TestCase("trade-exchange-full-hold", "Show what is aboard")]
+        [TestCase("trade-quest-ready", "Turn in")]
+        [TestCase("trade-top-up", "~Confirm ")]
+        [TestCase("trade-help", "Close help")]
+        public void WhatTheOldTerminalCouldDoHasItsPlace(string id, string acts) => With(id, stage =>
+        {
+            var labels = stage.Hud.Terminal.Root.GetComponentsInChildren<Button>(false).Where(button => button.interactable)
+                .Select(button => string.Join(" ", button.GetComponentsInChildren<Text>(false).Select(text => text.text).Where(words => words.Length > 0))).ToList();
+            foreach (string act in acts.Split('|'))
+                Assert.IsTrue(act[0] == '~' ? labels.Exists(label => label.StartsWith(act.Substring(1))) : labels.Exists(label => label == act || label == act + " Esc"), $"{act} in {string.Join(" | ", labels)}");
+        });
+
+        [Test]
         public void EachTabHasItsBodyInTheWindow() => With("trade-exchange", stage =>
         {
             foreach (var screen in new[] { Board, Wide, Large })

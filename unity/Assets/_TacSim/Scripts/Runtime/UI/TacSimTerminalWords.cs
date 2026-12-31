@@ -9,6 +9,7 @@ namespace TacSim.UI
     internal sealed class TacSimTerminalHead
     {
         public string Kicker = string.Empty, Title = string.Empty, Credits = string.Empty;
+        public bool KnowsCredits;
         /// <summary>The ship, or the locker while no ship of the player is here, and what has room there.</summary>
         public string ShipName = string.Empty, ShipLine = string.Empty;
         /// <summary>The part of <see cref="ShipLine"/> that the quest still needs more of.</summary>
@@ -32,6 +33,7 @@ namespace TacSim.UI
                 Title = shop != null ? shop.Name : TitleOf(tab),
                 Kicker = shop != null ? Join(trade.PortHereName, shop.KeeperName, shop.RoomName)
                     : tab == TradeTerminalTab.Sailing || place.Aboard ? OfShip(place, trade, now) : OfPlace(place, trade),
+                KnowsCredits = trade?.KnownCreditsMinor != null,
                 Credits = trade?.KnownCreditsMinor is { } minor ? TacSimKitWords.Credits(minor) : TacSimFeedWords.Unknown,
             };
             if (trade == null) return head;

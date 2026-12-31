@@ -249,8 +249,10 @@ namespace TacSim.UI
             // From the right: the lot, the shop or the tools of the view, and the search.
             float right = width;
             bool trades = View == TacSimTradeView.ForSale || View == TacSimTradeView.Wanted;
-            TacSimKitWords.Switch(_lots.Root, trades);
-            if (trades)
+            // Aboard and at sea there is nothing to pick an amount for.
+            bool picksLot = trades && (!trade.KnowsPort || trade.ActiveVenue.Length > 0);
+            TacSimKitWords.Switch(_lots.Root, picksLot);
+            if (picksLot)
             {
                 _lots.Show(Lots.Select(lot => new TacSimKitChoice(lot.ToString(CultureInfo.InvariantCulture), lot.ToString(CultureInfo.InvariantCulture))).Append(new TacSimKitChoice(Max, Max)).ToList(),
                     IsMax ? Max : Lots.Contains(Lot) ? Lot.ToString(CultureInfo.InvariantCulture) : null);

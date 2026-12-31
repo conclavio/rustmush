@@ -175,6 +175,7 @@ namespace TacSim.UI
         internal void Show(TacSimTerminalHead head, TradeTerminalTab tab, bool isHelpOpen)
         {
             bool moved = Write(_kicker, head.Kicker.ToUpperInvariant()) | Write(CreditsText, head.Credits) | Write(_shipName, head.ShipName.ToUpperInvariant());
+            CreditsText.color = head.KnowsCredits ? TacSimPalette.Green : TacSimPalette.TextMuted;
             int from = head.QuestPart?.From ?? head.ShipLine.Length, to = from + (head.QuestPart?.Length ?? 0);
             // Nothing tells how wide a space at the end of a text is, so the gaps are ours.
             moved |= Write(_shipLine[0], head.ShipLine.Substring(0, from).TrimEnd()) | Write(_shipLine[1], head.ShipLine.Substring(from, to - from)) | Write(_shipLine[2], head.ShipLine.Substring(to).TrimStart());

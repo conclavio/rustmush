@@ -115,7 +115,7 @@ namespace TacSim.UI
                 act.Label = why;
                 return act;
             }
-            act.Price = TacSimTradeWords.Signed(trade.NetOfSale(bid, amount));
+            act.Price = TacSimTradeWords.Signed(TacSimSale.Said(trade, bid, amount));
             if (free > 0 && !trade.IsRunOut) act.Command = command;
             return act;
         }
