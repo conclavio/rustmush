@@ -39,7 +39,8 @@ namespace TacSim.Tests
             Spreads("trade-spreads", TacSimSpreadsView.OutAndBack),
             // The pill brings no new words, so the player looks at another view and comes back: it stays as it was.
             Spreads("trade-spreads-from-here", TacSimSpreadsView.OutAndBack, Named(TacSimSpreadsView.FromHereName + "_on"), Named(TacSimExchange.PillName + "_InHold"), Named(SpreadsPill)),
-            Spreads("trade-spreads-hour", "GOOD · RUN, BY CR AN HOUR", Named(TacSimSpreadsView.OrderName + "_ByHour")),
+            // The head of the table says the order, and a wide window has other words for it. So this one comes back too.
+            Spreads("trade-spreads-hour", TacSimSpreadsView.OutAndBack, Named(TacSimSpreadsView.OrderName + "_ByHour"), Named(TacSimExchange.PillName + "_InHold"), Named(SpreadsPill)),
             Spreads("trade-spreads-none", "No good or port matches", stage => stage.Hud.Exchange.Find("moonbeams")),
             Spreads("trade-spreads-off", "Hull wrecked", stage =>
             {

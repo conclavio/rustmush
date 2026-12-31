@@ -10,10 +10,10 @@ import { type BulletinCommoditySpreadRow, computeBestRoundTripBulletinLoops, com
 type Quote = { ask?: [number, number]; bid?: [number, number] };
 type Bulletin = Record<string, Record<string, Quote>>;
 type Run = { good: string; from: string; to: string; load: number | null; lacks_minor: number; cost_minor: number | null; left_minor: number | null; hour_minor: number | null; refined_more_minor: number };
-type Loop = { out: string; to: string; back: string; out_load: number; back_load: number; out_minor: number; back_minor: number };
+type Loop = { out: string; to: string; back: string; out_load: number; back_load: number; out_minor: number; back_minor: number; share_minor: number };
 type Hold = { cargo_kg: number; cargo_limit_kg: number; cargo_l: number; cargo_limit_l: number; tank_kg: number; stores_days: number };
 type Flights = Record<string, { total_s: number; burn_t: number; crew_days: number }>;
-type Case = { name: string; credits_minor: number | null; hold: Hold | null; bulletin?: Bulletin; flights?: Flights; runs: Run[]; loops: Loop[] };
+type Case = { name: string; credits_minor: number | null; hold: Hold | null; bulletin?: Bulletin; flights?: Flights; share_permille?: number; runs: Run[]; loops: Loop[] };
 type Fixture = { here: string; bulletin: Bulletin; flights: Flights; cases: Case[] };
 
 const fixture = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/spreads.json"), "utf8")) as Fixture;
@@ -61,8 +61,8 @@ describe("the runs of the bulletin", () => {
 
   it.each(fixture.cases.filter((it) => it.hold !== null && it.credits_minor !== null))("home again: $name", (it) => {
     // This client offers for each way out the way home that gains the most.
-    const loops = computeBestRoundTripBulletinLoops(matrix(it, false), true, it.credits_minor ?? 0).map((loop) => ({
-      out: loop.outGoodSlug, to: loop.portBId, back: loop.backGoodSlug, out_load: loop.outQty, back_load: loop.backQty, out_minor: loop.outProfitMinor, back_minor: loop.backProfitMinor,
+    const loops = computeBestRoundTripBulletinLoops(matrix(it, false), true, it.credits_minor ?? 0, { coopSharePermille: it.share_permille }).map((loop) => ({
+      out: loop.outGoodSlug, to: loop.portBId, back: loop.backGoodSlug, out_load: loop.outQty, back_load: loop.backQty, out_minor: loop.outProfitMinor, back_minor: loop.backProfitMinor, share_minor: loop.coopShareMinor,
     }));
     const best = new Map<string, Loop>();
     for (const loop of it.loops) if (loop.back_minor > (best.get(loop.out)?.back_minor ?? 0)) best.set(loop.out, loop);

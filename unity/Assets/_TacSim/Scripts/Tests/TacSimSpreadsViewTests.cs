@@ -391,9 +391,9 @@ namespace TacSim.Tests
 
         // ---- A whole client -----------------------------------------------------------------------------------------
 
-        private static ScreenStage Stage()
+        private static ScreenStage Stage(string id = "trade-spreads")
         {
-            var picture = ScreenPictures.All.First(one => one.Id == "trade-spreads");
+            var picture = ScreenPictures.All.First(one => one.Id == id);
             var stage = new ScreenStage(picture);
             stage.Hud.BindWsClient(stage.Server.Client);
             stage.Pass(ScreenStage.SettleMs);
@@ -404,6 +404,22 @@ namespace TacSim.Tests
             }
             ScreenStage.AMoment();
             return stage;
+        }
+
+        /// <summary>The words that the pictures wait for do not say the order: the head of the table has other ones in a wide window.</summary>
+        [Test]
+        public void ThePictureOfTheOrderByAnHourHasThatOrder_InBothSizes()
+        {
+            using var stage = Stage("trade-spreads-hour");
+            var view = stage.Hud.Spreads;
+            foreach (var (wide, head) in new[] { (1600f, "Good · run, by cr an hour"), (2133f, "Good · run, by what is left an hour") })
+            {
+                ((RectTransform)stage.Hud.Terminal.Root.transform.parent).sizeDelta = new Vector2(wide, 900f);
+                stage.Hud.Terminal.LayOut(new Vector2(wide, 900f));
+                stage.Hud.DrawTerminal();
+                Assert.AreEqual((TacSimSpreadOrder.ByHour, head), (view.Order, view.List.Table.Columns[0].Head));
+                StringAssert.StartsWith("water ice", view.List.Table.Shown[0]);
+            }
         }
 
         [Test]

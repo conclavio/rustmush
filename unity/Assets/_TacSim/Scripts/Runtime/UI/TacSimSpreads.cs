@@ -68,6 +68,8 @@ namespace TacSim.UI
         /// <summary>By the money that she has after the first sale, and the room that is free then.</summary>
         public int BackLoad;
         public long OutMinor, BackMinor;
+        /// <summary>What the Co-op takes of both sales out of a chartered hold. The two figures over it are without it.</summary>
+        public long ShareMinor;
     }
 
     /// <summary>
@@ -219,14 +221,22 @@ namespace TacSim.UI
                 foreach (var home in runs.Where(run => run.From == outward.To && run.To == here && IsOrdered(run) && Ref.HasRoute(run.From, here)))
                 {
                     long gain = outward.GainMinor * outward.Load.Value;
-                    // What she carried out is sold then, so its room is free again, and its price is in the purse.
-                    int load = LoadOf(trade, home, trade.KnownCreditsMinor - outward.LacksMinor + gain).Load ?? 0;
+                    long share = ShareOf(trade, outward, outward.Load.Value);
+                    // What she carried out is sold then, so its room is free again, and what the player gets for it is in the purse.
+                    int load = LoadOf(trade, home, trade.KnownCreditsMinor - outward.LacksMinor + gain - share).Load ?? 0;
                     if (load == 0 || !Matches(outward, search) && !Matches(home, search)) continue;
-                    trips.Add(new TacSimRoundTrip { Key = $"loop:{outward.Good}:{outward.To}:{home.Good}", Out = outward, Back = home, BackLoad = load, OutMinor = gain, BackMinor = home.GainMinor * load });
+                    trips.Add(new TacSimRoundTrip
+                    {
+                        Key = $"loop:{outward.Good}:{outward.To}:{home.Good}", Out = outward, Back = home, BackLoad = load, OutMinor = gain, BackMinor = home.GainMinor * load, ShareMinor = share + ShareOf(trade, home, load),
+                    });
                 }
             return trips.OrderBy(trip => trip.Out.Seconds ?? double.MaxValue).ThenBy(trip => trip.Out.ToName, StringComparer.OrdinalIgnoreCase).ThenBy(trip => trip.Out.GoodName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(trip => trip.Back.GoodName, StringComparer.OrdinalIgnoreCase).ToList();
         }
+
+        /// <summary>What the Co-op takes when so many are sold at the end of the run: nothing without a charter.</summary>
+        private static long ShareOf(TacSimTradeAndShipState trade, TacSimSpreadRun run, int load) => TacSimTradeAndShipState.ComputeSaleNetProceeds(
+            run.BidMinor, load, referenceMinor: trade.ResolveGoodReferencePriceMinor(run.Good, run.BidMinor), coopSharePermille: trade.CharterSharePermille).CoopShareMinor;
 
         // ---- The plan ---------------------------------------------------------------------------------------------
 
@@ -330,7 +340,7 @@ namespace TacSim.UI
 
         /// <summary>Why the money buys less than all of it could, or nothing.</summary>
         internal static string KeptWords(TacSimSpreadRun run) => run.Limit != TacSimLoadLimit.Cash || run.LacksMinor <= 0L ? null
-            : $"{TacSimKitWords.Credits(run.LacksMinor)} of your money is left out of the load, for what the ship still lacks in fuel and stores for this flight.";
+            : $"Keeps {TacSimKitWords.Credits(run.LacksMinor)} for the fuel and stores that this flight still needs.";
 
         /// <summary>What stands under a run, or nothing.</summary>
         internal static string Under(TacSimSpreadRun run, string port)
@@ -343,8 +353,9 @@ namespace TacSim.UI
         internal static string TripWords(TacSimRoundTrip trip)
         {
             string Gain(long minor) => TacSimTradeWords.Signed(minor).Replace(" cr", string.Empty);
+            string before = trip.ShareMinor > 0L ? "fuel and the Co-op's share" : "fuel";
             return $"Out with {TacSimTradeWords.Amount(trip.Out.Load ?? 0, trip.Out.Unit)} of {trip.Out.GoodName}, back with {TacSimTradeWords.Amount(trip.BackLoad, trip.Back.Unit)} of {trip.Back.GoodName}: " +
-                $"{Gain(trip.OutMinor)} and {Gain(trip.BackMinor)}, {TacSimKitWords.Credits(trip.OutMinor + trip.BackMinor)} before fuel. The way back has no flight time yet.";
+                $"{Gain(trip.OutMinor)} and {Gain(trip.BackMinor)}, {TacSimKitWords.Credits(trip.OutMinor + trip.BackMinor)} before {before}. The way back has no flight time yet.";
         }
     }
 }

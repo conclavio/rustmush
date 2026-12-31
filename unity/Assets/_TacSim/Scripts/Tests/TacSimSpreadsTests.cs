@@ -61,7 +61,7 @@ namespace TacSim.Tests
         internal static TacSim.Space.TacSimSolarChartFrame ChartOfCeres(string hull = "Dray-class bulk hauler") =>
             Chart("ceres", hull, FlightsOf(null));
 
-        private static (string Venue, string Full)[] FlightsOf(JsonNode it) => Fixture["flights"].AsObject().Select(one => (one.Key, (it != null && it["flights"].IsObject ? it["flights"][one.Key] : one.Value).ToJson())).ToArray();
+        private static (string Venue, string Full)[] FlightsOf(JsonNode it) => Fixture["flights"].AsObject().Select(one => (one.Key, (it != null && it["flights"][one.Key].IsObject ? it["flights"][one.Key] : one.Value).ToJson())).ToArray();
 
         internal static TacSimTradeAndShipState Trade(JsonNode frame, bool charted = true)
         {
@@ -85,14 +85,31 @@ namespace TacSim.Tests
         {
             var it = Fixture["cases"].AsArray().Single(one => one.Str("name") == name);
             string hold = it["hold"].IsObject ? it["hold"].ToJson() : "{}";
-            var trade = Trade(Frame(Ship(hold: hold), credits: it["credits_minor"].IsNumber ? it.Long("credits_minor") : (long?)null, change: it["bulletin"]));
+            var frame = Frame(Ship(hold: hold), credits: it["credits_minor"].IsNumber ? it.Long("credits_minor") : (long?)null, change: it["bulletin"]);
+            if (it["share_permille"].IsNumber) frame["ship"]["stowage"]["charter_locked"] = JsonNode.FromBool(true);
+            var trade = Trade(frame);
+            if (it["share_permille"].IsNumber) CharterFeed.Give(trade, charter: $@"{{""share_permille"":{it.Long("share_permille")}}}");
             trade.ObserveSkyChart(Chart("ceres", "Dray", FlightsOf(it)));
             CollectionAssert.AreEquivalent(
                 it["runs"].AsArray().Select(run => $"{run.Str("good")} {run.Str("from")} {run.Str("to")}: {Said(run["load"])} by {(run["limit"].IsNull ? "" : run.Str("limit"))}, lacks {run.Long("lacks_minor")}, {Said(run["cost_minor"])}, {Said(run["left_minor"])}, {Said(run["hour_minor"])}, refined {run.Long("refined_more_minor")}"),
                 Runs(trade).Select(run => $"{run.Good} {run.From} {run.To}: {Said(run.Load)} by {TacSimSpreads.LimitWord(run.Limit)}, lacks {run.LacksMinor}, {Said(run.CostMinor)}, {Said(run.LeftMinor)}, {Said(run.HourMinor)}, refined {run.RefinedMoreMinor}"));
             CollectionAssert.AreEquivalent(
-                it["loops"].AsArray().Select(trip => $"{trip.Str("out")} {trip.Str("to")} {trip.Str("back")}: {trip.Long("out_load")} and {trip.Long("back_load")}, {trip.Long("out_minor")} and {trip.Long("back_minor")}"),
-                TacSimSpreads.Loops(trade, null).Select(trip => $"{trip.Out.Good} {trip.Out.To} {trip.Back.Good}: {trip.Out.Load} and {trip.BackLoad}, {trip.OutMinor} and {trip.BackMinor}"));
+                it["loops"].AsArray().Select(trip => $"{trip.Str("out")} {trip.Str("to")} {trip.Str("back")}: {trip.Long("out_load")} and {trip.Long("back_load")}, {trip.Long("out_minor")} and {trip.Long("back_minor")}, share {trip.Long("share_minor")}"),
+                TacSimSpreads.Loops(trade, null).Select(trip => $"{trip.Out.Good} {trip.Out.To} {trip.Back.Good}: {trip.Out.Load} and {trip.BackLoad}, {trip.OutMinor} and {trip.BackMinor}, share {trip.ShareMinor}"));
+        }
+
+        [Test]
+        public void OnACharterTheWayHomeIsBoughtWithWhatThePlayerGets_AndTheSentenceSaysWhatItLeavesOut()
+        {
+            // 85 t at 200 cr, of which a quarter over 100 cr is the Co-op's: 2,125 of the 24,300 cr that would be there. 22,175 cr buy 42 t at 520 cr.
+            var trade = Trade(Frame(Ship(hold: EmptyHold.Replace("{", @"{""charter_locked"":true,")), credits: 1_580_000));
+            var trip = TacSimSpreads.Loops(trade, "fittings").Single(one => one.Out.Good == "volatiles");
+            Assert.AreEqual((85, 42), (trip.Out.Load, trip.BackLoad));
+            Assert.AreEqual("Out with 85 t of water ice, back with 42 t of yard fittings, crated: +8,500 and +3,360, 11,860 cr before fuel and the Co-op's share. The way back has no flight time yet.", TacSimSpreads.TripWords(trip));
+            CollectionAssert.Contains(TacSimSpreads.Orders(trade, HullsFeed.Read("running"), trip), "+ship/order buy industrial_parts 42 max=546 short=hold");
+            // With the player at another port it is the same ship.
+            var away = Trade(Frame(Ship(hold: EmptyHold.Replace("{", @"{""charter_locked"":true,")), venue: "stickney", credits: 1_580_000));
+            Assert.AreEqual(42, TacSimSpreads.Loops(away, "fittings").Single(one => one.Out.Good == "volatiles").BackLoad);
         }
 
         [Test]
@@ -224,7 +241,7 @@ namespace TacSim.Tests
             var trade = Trade(Frame(Ship(hold: Low(10, 2)), credits: 1_580_000));
             var run = Run(trade, "metals", "ceres", "stickney");
             Assert.AreEqual((69, TacSimLoadLimit.Cash, 188_000L), (run.Load, run.Limit, run.LacksMinor));
-            const string kept = "1,880 cr of your money is left out of the load, for what the ship still lacks in fuel and stores for this flight.";
+            const string kept = "Keeps 1,880 cr for the fuel and stores that this flight still needs.";
             Assert.AreEqual($"{kept} {TacSimSpreads.RefinedWords(run, "Stickney")}", TacSimSpreads.Under(run, "Stickney"));
             // The hold, and not the money, limits it: nothing to say.
             var rich = Trade(Frame(Ship(hold: Low(10, 2))));

@@ -5570,7 +5570,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const matrix = screen.getByLabelText("multi-port bulletin spread matrix");
     expect(matrix.textContent).toContain("Metals");
     expect(matrix.textContent).toContain("+100cr/t (+50%)");
-    expect(matrix.textContent).toMatch(/Load 23t → Est\. \+2300cr +· 240cr kept for the fuel and stores that are missing +· ~5\.3d .* Net -400cr \(-75cr\/hour\)/);
+    expect(matrix.textContent).toMatch(/Load 23t → Est\. \+2300cr +· 240cr kept for the fuel and stores that are missing +· ~5h 21m real \(5\.3 game days, 66t fuel with a full hold, -2700cr\) → Net -400cr \(-75cr\/hour\)/);
     expect(matrix.textContent).toContain("Industrial Parts");
     expect(matrix.textContent).toContain("+220cr/t (+55%)");
     expect(matrix.textContent).toContain("Load 12t → Est. +2640cr before fuel");
@@ -6311,6 +6311,72 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenLastCalledWith("+market/sell 801=all");
     await fireEvent.click(strip.getByRole("button", { name: /^Sell 1 case lost survey rover/ }));
     expect(onCmd).toHaveBeenLastCalledWith("+market/sell 802=all");
+  });
+
+  /** Ceres sells metal and buys yard fittings, and Stickney the other way round. The tank is empty: 10 t of fuel at 40 cr are missing. */
+  const spreadsAtCeres = (cargoKg = 0, charterLocked = false) => {
+    const app = makeApp(new QuestsStore(), "trade", {
+      cargoKg, cargoMaxKg: 100_000, cargoL: 0, cargoMaxL: 120_000, propellantKg: 0, propellantMaxKg: 80_000, provisionsCrewDays: 40, provisionsMaxCrewDays: 120, cargoLines: [],
+    });
+    app.tacsim.trade.stowage.charterLocked = charterLocked;
+    app.tacsim.goodsById = buildFallbackGoodsTable();
+    app.tacsim.trade.hullId = "#42";
+    app.tacsim.trade.venueId = "ceres";
+    const quote = (port: string, ask: number | null, bid: number | null) => ({
+      venue: port, portId: port, portName: port === "ceres" ? "Ceres Freeport" : "Stickney Yards", isCurrentPort: port === "ceres",
+      bestAskMinor: ask, bestAskText: null, askQty: ask === null ? 0 : 500, bestBidMinor: bid, bestBidText: null, bidQty: bid === null ? 0 : 500,
+    });
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 27, publishedIcSecs: 2_332_800, ageIcHours: 1, cadence: "daily",
+      byGood: { metals: [quote("ceres", 20_000, null), quote("stickney", null, 30_000)], industrial_parts: [quote("stickney", 52_000, null), quote("ceres", null, 60_000)] },
+    };
+    app.tacsim.trade.passages = { port: "ceres", to: { stickney: { secs: 462_000, soloDays: 6, burnT: 10 } } };
+    return app;
+  };
+  const metalRun = async (app: ReturnType<typeof spreadsAtCeres>): Promise<string> => {
+    const r = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    await fireEvent.click(screen.getByRole("button", { name: "Spreads (2)" }));
+    const says = r.container.querySelector(".spread-matrix-row.buy-here")!.textContent!.replace(/\s+/g, " ");
+    r.unmount();
+    return says;
+  };
+
+  it("shows the flight, the fuel and the cost of a run that has no load, in real time first", async () => {
+    const flight = "· ~5h 21m real (5.3 game days, 10t fuel with a full hold, -460cr)";
+    const loaded = spreadsAtCeres();
+    loaded.tacsim.trade.creditsMinor = 500_000;
+    expect(await metalRun(loaded)).toContain(`Load 23t → Est. +2300cr · 400cr kept for the fuel and stores that are missing ${flight} → Net +1840cr (+344cr/hour)`);
+
+    const full = spreadsAtCeres(100_000);
+    full.tacsim.trade.creditsMinor = 500_000;
+    const poor = spreadsAtCeres();
+    poor.tacsim.trade.creditsMinor = 41_000;
+    // Nobody has said how much money there is, so none is kept.
+    const unknown = spreadsAtCeres();
+    unknown.tacsim.trade.creditsMinor = 0;
+    unknown.tacsim.trade.creditsText = "unknown";
+    unknown.tacsim.trade.hasCreditBalance = false;
+    for (const [app, kept] of [[full, ""], [poor, " 400cr kept for the fuel and stores that are missing"], [unknown, ""]] as const) {
+      const says = await metalRun(app);
+      expect(says).toContain(`· Book 500t${kept && ` ·${kept}`} ${flight}`);
+      expect(says).not.toMatch(/Net|cr\/hour|before fuel/);
+      if (!kept) expect(says).not.toContain("kept for");
+    }
+  });
+
+  it("buys the load home on a charter with what the player gets for the first sale", async () => {
+    const loop = (): string => screen.getByRole("status", { name: "best round-trip trade loop" }).textContent!.replace(/\s+/g, " ");
+    // 23 t of metal and 400 cr for the fuel. 23 x 300 cr are back, less a quarter of what is over 200 cr for the Co-op: 575 cr.
+    for (const [charterLocked, back, before] of [[false, "Back: 13t", "before fuel "], [true, "Back: 12t", "before fuel and the Co-op's share"]] as const) {
+      const app = spreadsAtCeres(0, charterLocked);
+      app.tacsim.trade.creditsMinor = 500_000;
+      const r = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+      await fireEvent.click(screen.getByRole("button", { name: "Spreads (2)" }));
+      expect(loop()).toContain("Out: 23t");
+      expect(loop()).toContain(back);
+      expect(loop()).toContain(before);
+      r.unmount();
+    }
   });
 
   it("Wave MP: Multi-Port Bulletin Spread Matrix finds two-leg Round-Trip Trade Loops (A -> B -> A) and queues both legs", async () => {
@@ -7619,7 +7685,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // The chart of Ceres shows the way to Stickney, and not the one from there to Deimos.
     const [toStickney, toDeimos] = [...spreadBox.querySelectorAll(".spread-matrix-row")].map((row) => row.textContent);
     // The days are those of the flight, with a full hold.
-    expect(toStickney).toContain("~5.0d (18t fuel with a full hold, -");
+    expect(toStickney).toContain("~5h real (5.0 game days, 18t fuel with a full hold, -");
     // 1,230 cr in 5 h of the player's time.
     expect(toStickney).toContain("Net +1230cr (+246cr/hour)");
     expect(toDeimos).toContain("Industrial Parts");
