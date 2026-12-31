@@ -101,11 +101,9 @@ public sealed class CompareSessionsDialog : Form
         Load += (_, _) => DarkTheme.FitAndCenterDialog(this, logicalWidth: 1460, logicalHeight: 920, minLogicalWidth: 1020, minLogicalHeight: 680);
 
         // ── Top Segmented Tab Strip ──────────────────────────────────
-        var topStrip = new Panel
+        var topStrip = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 7), DarkTheme.S(this, 12), DarkTheme.S(this, 7))
         };
@@ -115,19 +113,11 @@ public sealed class CompareSessionsDialog : Form
             e.Graphics.DrawLine(p, 0, topStrip.Height - 1, topStrip.Width, topStrip.Height - 1);
         };
 
-        var tabFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight
-        };
         _btnTabAb = DarkTheme.MakeScaledButton(this, "⇄  A/B Visual & State Diff", primary: true);
         _btnTabAb.Click += (_, _) => SwitchMainTab(parity: false);
         _btnTabParity = DarkTheme.MakeScaledButton(this, "▦  3-Client Parity (Unity · Web · Terminal)");
         _btnTabParity.Click += (_, _) => SwitchMainTab(parity: true);
-        tabFlow.Controls.AddRange([_btnTabAb, _btnTabParity]);
-        topStrip.Controls.Add(tabFlow);
+        topStrip.Controls.AddRange([_btnTabAb, _btnTabParity]);
 
         var contentHost = new Panel { Dock = DockStyle.Fill, BackColor = DarkTheme.Bg };
 
@@ -136,11 +126,9 @@ public sealed class CompareSessionsDialog : Form
         // ═════════════════════════════════════════════════════════════
         _tabAbPage = new Panel { Dock = DockStyle.Fill, BackColor = DarkTheme.Bg };
 
-        var abControls = new Panel
+        var abControls = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.FromArgb(14, 21, 33),
             Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 8), DarkTheme.S(this, 12), DarkTheme.S(this, 8))
         };
@@ -148,13 +136,6 @@ public sealed class CompareSessionsDialog : Form
         {
             using var p = new Pen(DarkTheme.Border);
             e.Graphics.DrawLine(p, 0, abControls.Height - 1, abControls.Width, abControls.Height - 1);
-        };
-        var abFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight
         };
 
         var lblA = new Label { Text = "A:", UseMnemonic = false, ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, DarkTheme.S(this, 8), DarkTheme.S(this, 4), 0) };
@@ -181,13 +162,12 @@ public sealed class CompareSessionsDialog : Form
         _btnExportDiff = DarkTheme.MakeScaledButton(this, "Export Diff...");
         _btnExportDiff.Click += (_, _) => ExportCurrentHeatmap();
 
-        abFlow.Controls.AddRange([
+        abControls.Controls.AddRange([
             lblA, _cmbSessionA, lblB, _cmbSessionB,
             _btnModeSwipe, _btnModeSide, _btnModeHeat,
             _chkActualSize, _chkBoxes, _chkIgnoreVolatile,
             _btnCopyDiff, _btnExportDiff
         ]);
-        abControls.Controls.Add(abFlow);
 
         // Main split: left pairs rail | right (canvas top + state diff bottom)
         var abSplit = new SplitContainer
@@ -296,11 +276,9 @@ public sealed class CompareSessionsDialog : Form
         // ═════════════════════════════════════════════════════════════
         _tabParityPage = new Panel { Dock = DockStyle.Fill, BackColor = DarkTheme.Bg, Visible = false };
 
-        var parityBar = new Panel
+        var parityBar = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.FromArgb(14, 21, 33),
             Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 8), DarkTheme.S(this, 12), DarkTheme.S(this, 8))
         };
@@ -308,13 +286,6 @@ public sealed class CompareSessionsDialog : Form
         {
             using var p = new Pen(DarkTheme.Border);
             e.Graphics.DrawLine(p, 0, parityBar.Height - 1, parityBar.Width, parityBar.Height - 1);
-        };
-        var parityFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight
         };
 
         var lblU = new Label { Text = "Unity:", UseMnemonic = false, ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, DarkTheme.S(this, 8), DarkTheme.S(this, 4), 0) };
@@ -330,8 +301,7 @@ public sealed class CompareSessionsDialog : Form
         _chkGapsOnly = MakeCheck("Parity Gaps Only", false);
         _chkGapsOnly.CheckedChanged += (_, _) => DisplaySelectedParityScreen();
 
-        parityFlow.Controls.AddRange([lblU, _cmbParityUnity, lblW, _cmbParityWeb, lblT, _cmbParityTerm, _btnRefreshParity, _chkGapsOnly]);
-        parityBar.Controls.Add(parityFlow);
+        parityBar.Controls.AddRange([lblU, _cmbParityUnity, lblW, _cmbParityWeb, lblT, _cmbParityTerm, _btnRefreshParity, _chkGapsOnly]);
 
         var paritySplit = new SplitContainer
         {

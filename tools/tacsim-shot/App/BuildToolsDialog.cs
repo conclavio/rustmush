@@ -148,15 +148,13 @@ public sealed class BuildToolsDialog : Form
 
         // ── 2. ACTIONS: IMPORT ASSETS + COMPILE SERVER & CLIENTS ─────
         var actBox = MakeSection("UTILITY ACTIONS", out var actBody);
-        var actLayout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, RowCount = 3 };
-        actLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var actLayout = new DarkTheme.AutoHeightPanel { Dock = DockStyle.Top, Margin = new Padding(0), Padding = new Padding(0) };
 
-        var importRow = new FlowLayoutPanel
+        var importRow = new DarkTheme.WrappingFlowPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            Margin = new Padding(0, 0, 0, S(8))
+            Dock = DockStyle.Top,
+            Padding = new Padding(0, 0, 0, S(8)),
+            Margin = new Padding(0)
         };
         _btnImportAssets = MakeScaledButton("Import Unity Assets (Models, Textures & Shaders)", primary: true);
         _btnImportAssets.Padding = new Padding(S(12), S(5), S(12), S(5));
@@ -173,13 +171,16 @@ public sealed class BuildToolsDialog : Form
             Margin = new Padding(0, S(9), 0, S(4))
         });
 
-        var sep = new Panel { Dock = DockStyle.Fill, Height = 1, BackColor = DarkTheme.Border, Margin = new Padding(0, S(2), 0, S(8)) };
+        var sep = new Panel { Dock = DockStyle.Top, Height = S(10), BackColor = DarkTheme.Surface, Margin = new Padding(0) };
+        sep.Paint += (_, e) =>
+        {
+            using var pen = new Pen(DarkTheme.Border);
+            e.Graphics.DrawLine(pen, 0, sep.Height / 2, sep.Width, sep.Height / 2);
+        };
 
-        var buildRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1 };
-        buildRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        buildRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var buildRow = new DarkTheme.AutoHeightPanel { Dock = DockStyle.Top, Margin = new Padding(0), Padding = new Padding(0) };
 
-        var checksFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0) };
+        var checksFlow = new DarkTheme.WrappingFlowPanel { Dock = DockStyle.Fill, Margin = new Padding(0) };
         _chkBuildServer = MakeCheck("Rust Server (mushd)", true);
         _chkReleaseServer = MakeCheck("Release (-r)", true);
         _chkBuildClient = MakeCheck("Unity Game Client (RustMUSH_TacSim.exe)", true);
@@ -191,18 +192,27 @@ public sealed class BuildToolsDialog : Form
         _chkBuildCatalogPlayer.CheckedChanged += (_, _) => UpdateActionButtons();
         checksFlow.Controls.AddRange([_chkBuildServer, _chkReleaseServer, _chkBuildClient, _chkBuildCatalogPlayer, _chkAllowGraybox]);
 
+        var buildBtnWrap = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            Padding = new Padding(S(10), S(2), 0, 0),
+            Margin = new Padding(0)
+        };
         _btnBuildSelected = MakeScaledButton("Build Server & Unity Clients", primary: true);
         _btnBuildSelected.Padding = new Padding(S(14), S(5), S(14), S(5));
-        _btnBuildSelected.Margin = new Padding(S(10), S(2), 0, 0);
-        _btnBuildSelected.Anchor = AnchorStyles.Right | AnchorStyles.Top;
+        _btnBuildSelected.Margin = new Padding(0);
         _btnBuildSelected.Click += async (_, _) => await RunBuildSelectedAsync();
+        buildBtnWrap.Controls.Add(_btnBuildSelected);
 
-        buildRow.Controls.Add(checksFlow, 0, 0);
-        buildRow.Controls.Add(_btnBuildSelected, 1, 0);
+        buildRow.Controls.Add(checksFlow);
+        buildRow.Controls.Add(buildBtnWrap);
 
-        actLayout.Controls.Add(importRow, 0, 0);
-        actLayout.Controls.Add(sep, 0, 1);
-        actLayout.Controls.Add(buildRow, 0, 2);
+        actLayout.Controls.Add(buildRow);
+        actLayout.Controls.Add(sep);
+        actLayout.Controls.Add(importRow);
         actBody.Controls.Add(actLayout);
 
         // ── 3. LIVE CONSOLE LOG ──────────────────────────────────────
@@ -641,10 +651,11 @@ public sealed class BuildToolsDialog : Form
 
     private Panel MakeSection(string title, out Panel body)
     {
-        var outer = new Panel
+        var outer = new DarkTheme.AutoHeightPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(S(10), S(8), S(10), S(8)),
             Margin = new Padding(0, 0, 0, S(10))
@@ -654,20 +665,25 @@ public sealed class BuildToolsDialog : Form
             using var pen = new Pen(DarkTheme.Border);
             e.Graphics.DrawRectangle(pen, 0, 0, outer.Width - 1, outer.Height - 1);
         };
-        var stack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1 };
-        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        stack.Controls.Add(new Label
+        var lblTitle = new Label
         {
+            Dock = DockStyle.Top,
             Text = title,
             UseMnemonic = false,
             ForeColor = DarkTheme.Accent,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(S(2), 0, 0, S(5))
-        }, 0, 0);
-        body = new Panel { Dock = DockStyle.Fill, AutoSize = true };
-        stack.Controls.Add(body, 0, 1);
-        outer.Controls.Add(stack);
+            Padding = new Padding(S(2), 0, 0, S(5)),
+            Margin = new Padding(0)
+        };
+        body = new DarkTheme.AutoHeightPanel
+        {
+            Dock = DockStyle.Top,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        outer.Controls.Add(body);
+        outer.Controls.Add(lblTitle);
         return outer;
     }
 

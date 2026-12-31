@@ -234,27 +234,20 @@ public sealed class MainStudioForm : Form
         _recordingBorder = new RecordingBorderForm();
 
         // ── 1. TOP HEADER (2 CRISP DPI-SCALED STRIPS) ────────────────
-        var headerHost = new TableLayoutPanel
+        SuspendLayout();
+
+        var headerHost = new DarkTheme.AutoHeightPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = 2,
             BackColor = DarkTheme.Surface,
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
-        headerHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        headerHost.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        headerHost.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         // Strip 1: Session Management + Live Game Status + Options
-        var strip1 = new Panel
+        var strip1 = new DarkTheme.AutoHeightPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Top,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(S(12), S(8), S(12), S(8)),
             Margin = new Padding(0)
@@ -265,14 +258,11 @@ public sealed class MainStudioForm : Form
             e.Graphics.DrawLine(pen, 0, strip1.Height - 1, strip1.Width, strip1.Height - 1);
         };
 
-        var s1Grid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) };
-        s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-
         var leftTools = new FlowLayoutPanel
         {
+            Dock = DockStyle.Left,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight,
             Margin = new Padding(0),
@@ -350,7 +340,9 @@ public sealed class MainStudioForm : Form
 
         var s1Right = new FlowLayoutPanel
         {
+            Dock = DockStyle.Right,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight,
             Margin = new Padding(0),
@@ -368,17 +360,15 @@ public sealed class MainStudioForm : Form
         s1Right.Controls.Add(_btnBuildTools);
         s1Right.Controls.Add(_btnSettings);
 
-        s1Grid.Controls.Add(leftTools, 0, 0);
-        s1Grid.Controls.Add(_lblGameStatus, 1, 0);
-        s1Grid.Controls.Add(s1Right, 2, 0);
-        strip1.Controls.Add(s1Grid);
+        // Dock order: Fill first, then Left/Right so side panels claim edges cleanly
+        strip1.Controls.Add(_lblGameStatus);
+        strip1.Controls.Add(leftTools);
+        strip1.Controls.Add(s1Right);
 
         // Strip 2: Capture, Rectangle Region Selector, Video Recording, Undo & Auto-Copy Clipboard Toggle
-        var strip2 = new Panel
+        var strip2 = new DarkTheme.AutoHeightPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Top,
             BackColor = Color.FromArgb(14, 21, 33),
             Padding = new Padding(S(12), S(7), S(12), S(7)),
             Margin = new Padding(0)
@@ -389,16 +379,9 @@ public sealed class MainStudioForm : Form
             e.Graphics.DrawLine(pen, 0, strip2.Height - 1, strip2.Width, strip2.Height - 1);
         };
 
-        var s2Grid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
-        s2Grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        s2Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-
-        var captureBar = new FlowLayoutPanel
+        var captureBar = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight,
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
@@ -482,7 +465,9 @@ public sealed class MainStudioForm : Form
 
         var clipPanel = new FlowLayoutPanel
         {
+            Dock = DockStyle.Right,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
             FlowDirection = FlowDirection.RightToLeft,
             Margin = new Padding(0),
@@ -497,12 +482,12 @@ public sealed class MainStudioForm : Form
         };
         clipPanel.Controls.Add(_chkAutoCopy);
 
-        s2Grid.Controls.Add(captureBar, 0, 0);
-        s2Grid.Controls.Add(clipPanel, 1, 0);
-        strip2.Controls.Add(s2Grid);
+        // Dock order: Fill first, Right second; strip2 first, strip1 second so strip1 sits on top
+        strip2.Controls.Add(captureBar);
+        strip2.Controls.Add(clipPanel);
 
-        headerHost.Controls.Add(strip1, 0, 0);
-        headerHost.Controls.Add(strip2, 0, 1);
+        headerHost.Controls.Add(strip2);
+        headerHost.Controls.Add(strip1);
 
         // ── 2. BOTTOM STATUS BAR ─────────────────────────────────────
         var bottomBar = new Panel
@@ -683,41 +668,28 @@ public sealed class MainStudioForm : Form
         _preview.PlayVideoRequested += (_, _) => OpenSelectedMedia();
         _preview.AnnotationsChanged += OnPreviewAnnotationsChanged;
 
-        var markupBar = new TableLayoutPanel
+        var markupBar = new DarkTheme.AutoHeightPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = 2,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(S(8), S(5), S(8), S(6)),
             Margin = new Padding(0)
         };
-        markupBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        markupBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        markupBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         markupBar.Paint += (_, e) =>
         {
             using var pen = new Pen(DarkTheme.Border);
             e.Graphics.DrawLine(pen, 0, markupBar.Height - 1, markupBar.Width, markupBar.Height - 1);
         };
 
-        var markupRow1 = new FlowLayoutPanel
+        var markupRow1 = new DarkTheme.WrappingFlowPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight,
-            Margin = new Padding(0, 0, 0, S(4)),
-            Padding = new Padding(0)
+            Dock = DockStyle.Top,
+            Margin = new Padding(0),
+            Padding = new Padding(0, 0, 0, S(4))
         };
-        var markupRow2 = new FlowLayoutPanel
+        var markupRow2 = new DarkTheme.WrappingFlowPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight,
+            Dock = DockStyle.Top,
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
@@ -800,8 +772,9 @@ public sealed class MainStudioForm : Form
         };
 
         markupRow2.Controls.AddRange([_cmbMarkupSeverity, _cmbOverlayGrid, _chkShowMarkup, _btnUndoMarkup, _btnCopyAnnotated, _lblCaliperReadout]);
-        markupBar.Controls.Add(markupRow1, 0, 0);
-        markupBar.Controls.Add(markupRow2, 0, 1);
+        // Dock order: row2 first, row1 second so row1 sits above row2
+        markupBar.Controls.Add(markupRow2);
+        markupBar.Controls.Add(markupRow1);
 
         _preview.RulerMeasured += m => _lblCaliperReadout.Text = $"ΔX {m.DeltaX}px · ΔY {m.DeltaY}px · {m.DistancePx:0.0}px";
         _preview.EyedropperForegroundSampled += fg =>
@@ -815,13 +788,12 @@ public sealed class MainStudioForm : Form
             _lblCaliperReadout.Text = $"{c.ForegroundHex}/{c.BackgroundHex} {c.ContrastRatio:0.0}:1 ({c.GradeLabel})";
         };
 
-        var previewBar = new Panel
+        var previewBar = new DarkTheme.AutoHeightPanel
         {
             Dock = DockStyle.Bottom,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(S(12), S(7), S(12), S(9))
+            Padding = new Padding(S(12), S(7), S(12), S(9)),
+            Margin = new Padding(0)
         };
         previewBar.Paint += (_, e) =>
         {
@@ -829,41 +801,45 @@ public sealed class MainStudioForm : Form
             e.Graphics.DrawLine(pen, 0, 0, previewBar.Width, 0);
         };
 
-        var navStack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0) };
-        navStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        navStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        navStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
         _lblNavStatus = new Label
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallFont,
             TextAlign = ContentAlignment.MiddleLeft,
             AutoEllipsis = true,
-            Height = S(22),
-            Margin = new Padding(S(2), 0, S(2), S(5)),
+            Height = S(24),
+            Padding = new Padding(S(2), 0, S(2), S(4)),
             Text = "No captures yet"
         };
 
-        var navRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
-        navRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        navRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var navRow = new DarkTheme.AutoHeightPanel
+        {
+            Dock = DockStyle.Top,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
 
-        var navLeft = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, S(12), 0) };
+        var navLeft = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Left,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            Padding = new Padding(0, 0, S(12), 0),
+            Margin = new Padding(0)
+        };
         _btnPrev = DarkTheme.MakeScaledButton(this, "← Prev", minLogicalHeight: 30, padX: 9, padY: 3);
         _btnPrev.Click += (_, _) => StepSelection(-1);
         _btnNext = DarkTheme.MakeScaledButton(this, "Next →", minLogicalHeight: 30, padX: 9, padY: 3);
         _btnNext.Click += (_, _) => StepSelection(+1);
         navLeft.Controls.AddRange([_btnPrev, _btnNext]);
 
-        var navRight = new FlowLayoutPanel
+        var navRight = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
             FlowDirection = FlowDirection.RightToLeft,
-            WrapContents = true,
             Margin = new Padding(0)
         };
         _btnOpenExternal = DarkTheme.MakeScaledButton(this, "Open PNG", minLogicalHeight: 30, padX: 10, padY: 3);
@@ -879,12 +855,11 @@ public sealed class MainStudioForm : Form
         _chkActualSize.CheckedChanged += (_, _) => _preview.ActualSizeMode = _chkActualSize.Checked;
         navRight.Controls.AddRange([_btnOpenExternal, _btnEditVideo, _chkCvRegions, _chkOcrBoxes, _chkActualSize]);
 
-        navRow.Controls.Add(navLeft, 0, 0);
-        navRow.Controls.Add(navRight, 1, 0);
+        navRow.Controls.Add(navRight);
+        navRow.Controls.Add(navLeft);
 
-        navStack.Controls.Add(_lblNavStatus, 0, 0);
-        navStack.Controls.Add(navRow, 0, 1);
-        previewBar.Controls.Add(navStack);
+        previewBar.Controls.Add(navRow);
+        previewBar.Controls.Add(_lblNavStatus);
 
         innerSplit.Panel1.Controls.Add(_preview);
         innerSplit.Panel1.Controls.Add(previewBar);
@@ -905,6 +880,7 @@ public sealed class MainStudioForm : Form
         Controls.Add(outerSplit);
         Controls.Add(headerHost);
         Controls.Add(bottomBar);
+        ResumeLayout(performLayout: true);
 
         // Set safe DPI-scaled min sizes and restore balanced/persisted splitter distances once layout completes
         Shown += (_, _) =>

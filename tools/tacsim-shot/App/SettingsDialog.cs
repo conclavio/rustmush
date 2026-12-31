@@ -134,7 +134,7 @@ public sealed class SettingsDialog : Form
         _chkAutoCopy = MakeCheck("Auto-copy last image to clipboard", currentSettings.AutoCopyToClipboard);
         _chkMinToTray = MakeCheck("Minimize to tray when closing", currentSettings.MinimizeToTrayOnClose);
 
-        var fpsRow = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(S(4), S(4), S(4), S(2)) };
+        var fpsRow = new DarkTheme.WrappingFlowPanel { Margin = new Padding(S(4), S(4), S(4), S(2)) };
         fpsRow.Controls.Add(new Label
         {
             Text = "Video FPS:",

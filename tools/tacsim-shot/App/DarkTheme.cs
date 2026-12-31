@@ -148,6 +148,193 @@ public static class DarkTheme
             Cursor = Cursors.Hand
         };
 
+    /// <summary>
+    /// A wrapping <see cref="FlowLayoutPanel"/> with <see cref="AutoSizeMode.GrowAndShrink"/>
+    /// that computes its exact wrapped height for the offered width and keeps its docked height
+    /// synchronized when resized or when child visibility changes.
+    /// </summary>
+    public sealed class WrappingFlowPanel : FlowLayoutPanel
+    {
+        private int _lastWidth;
+        private bool _syncing;
+
+        public WrappingFlowPanel()
+        {
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            WrapContents = true;
+            FlowDirection = FlowDirection.LeftToRight;
+        }
+
+        public override Size GetPreferredSize(Size proposedSize)
+        {
+            int width = proposedSize.Width;
+            if (WrapContents && (width <= 0 || width >= int.MaxValue / 2))
+            {
+                if (Width > 0 && Dock is DockStyle.Top or DockStyle.Bottom)
+                    width = Width;
+                else
+                    return base.GetPreferredSize(Size.Empty);
+            }
+
+            return base.GetPreferredSize(width > 0 && width < int.MaxValue / 2
+                ? new Size(width, 0)
+                : proposedSize);
+        }
+
+        protected override void OnLayout(LayoutEventArgs levent)
+        {
+            base.OnLayout(levent);
+            SyncHeight();
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (Width > 0 && Width != _lastWidth)
+            {
+                _lastWidth = Width;
+                SyncHeight();
+            }
+        }
+
+        private void SyncHeight()
+        {
+            if (!WrapContents || _syncing || Width <= 0 || Parent == null) return;
+            int desiredH = base.GetPreferredSize(new Size(Width, 0)).Height;
+            if (desiredH <= 0 || Math.Abs(desiredH - Height) <= 1) return;
+
+            _syncing = true;
+            try
+            {
+                if (Dock is DockStyle.Top or DockStyle.Bottom)
+                {
+                    AutoSize = false;
+                    Height = desiredH;
+                    Parent.PerformLayout();
+                }
+                else
+                {
+                    Parent.PerformLayout();
+                }
+            }
+            finally
+            {
+                _syncing = false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A <see cref="Panel"/> whose <see cref="GetPreferredSize"/> propagates the available width
+    /// down to <see cref="DockStyle.Top"/>, <see cref="DockStyle.Bottom"/>, and
+    /// <see cref="DockStyle.Fill"/> children (after subtracting <see cref="DockStyle.Left"/> and
+    /// <see cref="DockStyle.Right"/> siblings) and synchronizes its docked height on resize.
+    /// Avoids WinForms' classic <see cref="TableLayoutPanel"/> bug where an <c>AutoSize</c> row
+    /// containing a wrapping <see cref="FlowLayoutPanel"/> latches to single-button column width.
+    /// </summary>
+    public sealed class AutoHeightPanel : Panel
+    {
+        private int _lastWidth;
+        private bool _syncing;
+
+        public AutoHeightPanel()
+        {
+            AutoSize = false;
+        }
+
+        private static bool UsesPreferredHeight(Control c) =>
+            c.AutoSize || c is AutoHeightPanel or WrappingFlowPanel;
+
+        public override Size GetPreferredSize(Size proposedSize)
+        {
+            int availW = proposedSize.Width;
+            if (availW <= 0 || availW >= int.MaxValue / 2)
+                availW = Width > 0 ? Width : 0;
+
+            int innerW = availW > 0 ? Math.Max(1, availW - Padding.Horizontal) : 0;
+
+            int topBottomH = 0;
+            int sideW = 0;
+            int fillAreaH = 0;
+
+            foreach (Control c in Controls)
+            {
+                if (Visible && !c.Visible) continue;
+                switch (c.Dock)
+                {
+                    case DockStyle.Top:
+                    case DockStyle.Bottom:
+                    {
+                        var pref = c.GetPreferredSize(innerW > 0 ? new Size(innerW, 0) : Size.Empty);
+                        int h = UsesPreferredHeight(c) ? pref.Height : c.Height;
+                        topBottomH += h + c.Margin.Vertical;
+                        break;
+                    }
+                    case DockStyle.Left:
+                    case DockStyle.Right:
+                    {
+                        var pref = c.GetPreferredSize(Size.Empty);
+                        int w = UsesPreferredHeight(c) ? pref.Width : c.Width;
+                        int h = UsesPreferredHeight(c) ? pref.Height : c.Height;
+                        sideW += w + c.Margin.Horizontal;
+                        fillAreaH = Math.Max(fillAreaH, h + c.Margin.Vertical);
+                        break;
+                    }
+                }
+            }
+
+            int fillW = innerW > 0 ? Math.Max(1, innerW - sideW) : 0;
+            foreach (Control c in Controls)
+            {
+                if ((Visible && !c.Visible) || c.Dock != DockStyle.Fill) continue;
+                var pref = c.GetPreferredSize(fillW > 0 ? new Size(fillW, 0) : Size.Empty);
+                fillAreaH = Math.Max(fillAreaH, pref.Height + c.Margin.Vertical);
+            }
+
+            int totalH = topBottomH + fillAreaH + Padding.Vertical;
+            int totalW = availW > 0 ? availW : Math.Max(1, sideW + Padding.Horizontal);
+            return new Size(totalW, Math.Max(MinimumSize.Height, totalH));
+        }
+
+        protected override void OnLayout(LayoutEventArgs levent)
+        {
+            base.OnLayout(levent);
+            SyncDockedHeight();
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (Width > 0 && Width != _lastWidth)
+            {
+                _lastWidth = Width;
+                SyncDockedHeight();
+            }
+        }
+
+        private void SyncDockedHeight()
+        {
+            if (_syncing || Width <= 0 || Parent == null) return;
+            if (Dock is not (DockStyle.Top or DockStyle.Bottom)) return;
+
+            int desiredH = GetPreferredSize(new Size(Width, 0)).Height;
+            if (desiredH > 0 && Math.Abs(desiredH - Height) > 1)
+            {
+                _syncing = true;
+                try
+                {
+                    Height = desiredH;
+                    Parent.PerformLayout();
+                }
+                finally
+                {
+                    _syncing = false;
+                }
+            }
+        }
+    }
+
     private sealed class DarkButton : Button
     {
         private readonly bool _primary;
