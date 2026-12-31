@@ -40,6 +40,8 @@ namespace TacSim.Tests
             }
             if (picture.Top != null) stage.Show(picture.Top);
             stage.CheckPlace(picture);
+            // The log has marks for code. A panel shows them as they are.
+            if (stage.Hud.Panels.Shown is { } panel) StringAssert.DoesNotContain("`", panel.Words);
         }
 
         private static void Frames(int count) => Time.frameCount += count;

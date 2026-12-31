@@ -58,11 +58,16 @@ namespace TacSim.World
             }
         }
 
-        /// <summary>The desks where somebody serves. Empty for one who is not here.</summary>
-        internal List<WorldInteractable> DesksOf(string npcId) =>
-            !string.IsNullOrEmpty(npcId) && _spawnedActors.TryGetValue(npcId, out var actor) && actor != null
-                ? actor.GetComponent<WorldInteractable>().Desks.FindAll(desk => desk != null && desk.isActiveAndEnabled)
-                : new List<WorldInteractable>();
+        /// <summary>
+        /// The desks where somebody serves. Empty for one who is not here, and for one who only stands at a desk that nobody serves.
+        /// </summary>
+        internal List<WorldInteractable> DesksOf(string npcId)
+        {
+            if (string.IsNullOrEmpty(npcId) || !_spawnedActors.TryGetValue(npcId, out var actor) || actor == null) return new List<WorldInteractable>();
+            string name = _actorDisplayNames[npcId];
+            return actor.GetComponent<WorldInteractable>().Desks.FindAll(desk => desk != null && desk.isActiveAndEnabled &&
+                _desks.Exists(one => one.Desk == desk && ServesAt(one.Room, one.Shop, name)));
+        }
 
         /// <summary>Whether the ◆ of the quest is over this desk.</summary>
         internal bool IsQuestDesk(WorldInteractable desk)

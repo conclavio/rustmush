@@ -152,9 +152,7 @@ namespace TacSim.Core
         private void AddEnrollment(TacSimTalkGroups groups)
         {
             groups.Feeds |= TacSimPanelFeeds.Charter;
-            var charter = TradeState?.Charter.Coop.State ?? PortSectionState.Loading;
-            bool hasNone = charter == PortSectionState.NotHere || charter != PortSectionState.Data && string.IsNullOrEmpty(TradeState?.ShipHullId);
-            if (hasNone && groups.Next?.Label != EnrollStep) groups.Pairs.Add(Does("enroll", "Enroll a ship", () => ExecutePlayerCommand("ui:open_coop_enrol")));
+            if (Hud.CanEnrollShip && groups.Next?.Label != EnrollStep) groups.Pairs.Add(Does("enroll", "Enroll a ship", () => ExecutePlayerCommand("ui:open_coop_enrol")));
         }
 
         /// <summary>
@@ -180,7 +178,7 @@ namespace TacSim.Core
                 var rows = TradeState == null ? new List<MarketListingRow>() : isOld ? TradeState.Listings : TradeState.Listings.FindAll(row => shops.Exists(shop => shop.Id == row.Shop));
                 var counter = new TacSimCounter
                 {
-                    Trade = TradeState, Rows = rows, Ask = Hud.AskForTrade, Goods = goods ?? rows.Where(row => !row.IsWantedBid).Select(row => row.GoodCode).Distinct().ToArray(),
+                    Trade = TradeState, Rows = rows, Player = _ws?.ActiveCharacter?.Name, Ask = Hud.AskForTrade, Goods = goods ?? rows.Where(row => !row.IsWantedBid).Select(row => row.GoodCode).Distinct().ToArray(),
                 };
                 if (TradeState != null && Hud.QuestJournal != null && !isElsewhere &&
                     Hud.QuestJournal.TryResolveContextualTradeNeed(TradeState, out var need, out _, shops.Count > 0 ? shops[0].Id : null) && !need.CountsElsewhere(TradeState))
@@ -366,7 +364,7 @@ namespace TacSim.Core
             }
             return quest + (TradeState != null && TradeState.IsOnPad
                 ? $"You are on the pad at <b>{MushProtocol.EscapeUnityRichText(TradeState.ShipPortName)}</b>. Launch your prospecting rig down the stern ramp:"
-                : "Your prospecting rig drives down the stern ramp at a landing site (`Occator Rim`, `Rheasilvia`, `Ahuna Flank`).");
+                : "Your prospecting rig drives down the stern ramp at a landing site (Occator Rim, Rheasilvia, Ahuna Flank).");
         }
 
         private TacSimTalkGroups BayActs()
@@ -380,7 +378,14 @@ namespace TacSim.Core
                 if (!TradeState.Rigs.NoneAboard)
                     groups.Pairs.Add(Hud.UnlessTheRigIsBusy(Does("bay:launch", "Launch down the stern ramp", () => GivePanelCommand("surface:launch")), order));
             }
-            else if (TradeState == null || !TradeState.IsAwayOrCleared) Hud.AddLicenseAndRig(groups, rig: true);
+            else if (TradeState == null || !TradeState.IsAwayOrCleared)
+            {
+                Hud.AddLicenseAndRig(groups, rig: true);
+                // The quest waits for one of them, which has its price and its second press here already.
+                string wanted = Hud.QuestJournal == null ? null : Hud.QuestJournal.Wants(TacSimQuestJournal.LicenseStep, tracked: true) ? TacSimPortActs.LicenseId
+                    : Hud.QuestJournal.Wants(TacSimQuestJournal.RigStep, tracked: true) ? TacSimPortActs.LeaseId : null;
+                if (groups.Next == null && groups.Desk.Find(act => act.Id == wanted) is { } step) step.Kind = TacSimKitKind.Quest;
+            }
             groups.Pairs.Add(Sends("bay:out", "Return to the hold", "+tv/bay out"));
             return groups;
         }
@@ -400,7 +405,7 @@ namespace TacSim.Core
             }
             if (!mining.MineDone)
             {
-                if (journal.TryGetStowageAwareSuggestedCommand(tracked, out string label, out string command)) groups.Next = QuestOrder("bay:next", label, command, closes: false);
+                groups.Next = NextBeforeMining(tracked);
                 groups.Pairs.Add(GroundChart());
                 return;
             }
@@ -422,6 +427,20 @@ namespace TacSim.Core
                     : TacSimAct.Off($"Return to {portLabel}", null));
             if (isStowed && !isHeld && !(TradeState != null && TradeState.HasActiveVoyage) && tracked != null && (tracked.CanFinishNow || tracked.ReadyToFinish))
                 groups.Pairs.Add(Sends("bay:ashore", "Step ashore", "+ship/leave", after: () => Hud.CloseDetailModal()));
+        }
+
+        /// <summary>
+        /// What the mining quest waits for before the rig can work, as in a talk: a desk of the port opens. Only the way to the site and an
+        /// order for the rig go out from here. A line that only lists goods or a price would leave the panel as it is.
+        /// </summary>
+        private TacSimAct NextBeforeMining(MushActiveQuest tracked)
+        {
+            if (!Hud.QuestJournal.TryGetStowageAwareSuggestedCommand(tracked, out string label, out string command)) return null;
+            if (command.StartsWith("+ship/plan ", StringComparison.Ordinal) || command.StartsWith("+tv/", StringComparison.Ordinal))
+                return QuestOrder("bay:next", label, command, closes: false);
+            var (_, act, does) = NextStepWith(tracked);
+            if (act != null) return Goes("bay:next", does, act.Local, TacSimKitKind.Quest);
+            return command.StartsWith("+market/", StringComparison.Ordinal) ? Goes("bay:next", "Fuel and stores at the Exchange", () => ExecutePlayerCommand("ui:open_exchange"), TacSimKitKind.Quest) : null;
         }
 
         /// <summary>The next step of a quest: a line for the server, or something that the client does by itself.</summary>

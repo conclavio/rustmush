@@ -23,7 +23,9 @@ namespace TacSim.Core
         private bool IsOpenAlready(WorldInteractable wi)
         {
             if (wi == null || Hud == null) return false;
-            if (wi.kind != InteractableKind.NpcActor) return Hud.Talks != null && Hud.Talks.Shows(ThingOf(wi));
+            // The desk of the Co-op has a panel of its own.
+            if (wi.kind != InteractableKind.NpcActor)
+                return ThingOf(wi) == CoopDeskKey ? Hud.CoopPanel != null && Hud.CoopPanel.IsOpen : Hud.Talks != null && Hud.Talks.Shows(ThingOf(wi));
             if (wi.isRemotePlayer) return false;
             // The page of a quest that was just handed in is about this person too, and [E] opens the next one that is ready.
             return HasQuestAct(wi.actorId) ? Hud.IsPanelOpenWith(TacSimHudController.QuestPanelName, wi.actorId) && Hud.QuestJournal.IsPageOfOpenQuest

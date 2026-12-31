@@ -223,6 +223,7 @@ namespace TacSim.UI
             SolarMap?.ReadLicense();
             QuestJournal?.ReadFeeds();
             BookedPassenger.Read();
+            FollowCharterOnQuickBar();
             if (IsTradePanelOpen) RefreshTradeTerminal();
             Panels.Redraw();
         }
