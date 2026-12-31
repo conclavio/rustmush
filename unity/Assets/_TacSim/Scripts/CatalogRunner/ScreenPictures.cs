@@ -217,7 +217,7 @@ namespace TacSim.Tests
 
         private static readonly ScreenPicture[] TradeWindow =
         {
-            Trade("trade-exchange", "Exchange", "24-week history", null, null),
+            Trade("trade-exchange", "Exchange", "for the quest: 5 t to buy", null, null),
             Trade("trade-exchange-whole-port", "Exchange", "Commodity Exchange", null, null, "ExchangeShopBtn", "ExchangeShopBtn_port"),
             Trade("trade-exchange-loading", "Exchange", "Loading...", null, stage => stage.Server.Silent = true),
             new ScreenPicture
