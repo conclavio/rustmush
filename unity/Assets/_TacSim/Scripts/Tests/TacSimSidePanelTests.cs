@@ -95,9 +95,17 @@ namespace TacSim.Tests
             page.Head.Title = string.Join(" ", Enumerable.Repeat("Refit the Dray", 6));
             page.Head.Ticks = (3, 8, false);
             panel.Redraw();
-            Assert.AreEqual(113f + 30f + 9f, panel.Body.Top);
+            Assert.AreEqual(113f + 30f + 4f + 8f + 2f * 3f, panel.Body.Top, "a quest has more air between the rows of its head");
             Assert.AreEqual(page.Head.Title, panel.TitleText.text, "it wraps, and nothing of it is cut");
             Assert.AreEqual(panel.Height, panel.FootPane.Top + panel.FootPane.Room + 42f + 16f);
+
+            // The board of a quest that was opened from the Journal: the button, kicker, ticks, title and line, 10 apart.
+            page.Head.Title = "Refit";
+            page.Head.BackTo = "Journal";
+            panel.Redraw();
+            Assert.AreEqual(13f + 30f + 10f + 15f + 10f + 4f + 10f + 30f + 10f + 18f + 12f + 1f, panel.Body.Top);
+            float Top(string name) => -Part(panel, name).offsetMax.y;
+            Assert.AreEqual((13f, 13f + 30f + 10f + 15f + 10f), (Top("PanelBack"), Top("Tick")));
         }
 
         [Test]

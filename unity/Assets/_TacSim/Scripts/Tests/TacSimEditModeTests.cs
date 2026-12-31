@@ -10515,10 +10515,10 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.OpenNpcQuestDialog("#42"));
                 Assert.IsTrue(hud.QuestJournal.IsQuestDialogOpen);
                 Assert.IsTrue(hud.IsModalOpen);
-                hud.QuestJournal.TriggerPrimaryDialogAction();
+                hud.QuestJournal.PressPrimary();
                 Assert.AreEqual(1, cmds.Count);
                 Assert.AreEqual("+quest/accept #42=signedtok123", cmds[0]);
-                Assert.IsFalse(hud.QuestJournal.IsQuestDialogOpen, "Accepting an offer closes the NPC quest dialog");
+                Assert.AreEqual("Sent", hud.QuestJournal.DialogPrimaryLabelSnapshot, "The page stays until the server has the quest");
 
                 // 4. Open Quest Dialog for active quest: 2-click Abandon confirmation + ESC close + Wayfinder
                 Assert.IsTrue(hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"));
@@ -10526,9 +10526,9 @@ namespace TacSim.Tests
                 hud.QuestJournal.TriggerDialogWayfinder();
                 Assert.AreEqual("room.c08_chandlery", wayfinderRoom);
 
-                hud.QuestJournal.AbandonDialogQuest(); // 1st click arms confirmation
+                hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"); hud.QuestJournal.PressEnd(); // 1st click arms confirmation
                 Assert.AreEqual(1, cmds.Count, "First abandon click must require confirmation");
-                hud.QuestJournal.AbandonDialogQuest(); // 2nd click submits server-verified `+quest/abandon`
+                hud.QuestJournal.PressEnd(); // 2nd click submits server-verified `+quest/abandon`
                 Assert.AreEqual(2, cmds.Count);
                 Assert.AreEqual("+quest/abandon #55=tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", cmds[1]);
 
@@ -12702,7 +12702,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[HOLD] METALS: 2/5 u", hud.QuestJournal.JournalBodySnapshot);
 
                 hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery");
-                StringAssert.Contains("[HOLD] METALS: 2/5 u", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Metals 2 of 5 t aboard", hud.QuestJournal.DialogBodySnapshot);
 
                 // Top up metals -> live TradeState event automatically refreshes open Quest Dialog to [HOLD READY]
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -12719,12 +12719,12 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[HOLD READY] METALS: 5/5 u", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Metals 5 of 5 t aboard", hud.QuestJournal.DialogBodySnapshot);
 
                 // Step 2 refit check in Dialog -> [REFIT CHECK] with cargo/stores, then [READY] when emptied
                 hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector");
-                StringAssert.Contains("[REFIT CHECK]", hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("Stores 8d", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Clear the hold first", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("5 t of cargo aboard", hud.QuestJournal.DialogBodySnapshot);
 
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
@@ -12740,7 +12740,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[READY] Cargo empty | Stores 0d OK | Tank 6t OK", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("The hold is clear for the refit", hud.QuestJournal.DialogBodySnapshot);
             }
             finally
             {
@@ -13057,10 +13057,10 @@ namespace TacSim.Tests
                 StringAssert.Contains("Optional · Restartable", hud.QuestJournal.JournalBodySnapshot);
 
                 hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll");
-                StringAssert.Contains("Optional · Restartable", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Optional. You can abandon and restart it at any time.", hud.QuestJournal.DialogBodySnapshot);
 
                 hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel");
-                StringAssert.Contains("Optional · Restartable", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Optional. You can abandon and restart it at any time.", hud.QuestJournal.DialogBodySnapshot);
 
                 // Completed sub-tab displays 8/8 Corridor Captain banner, [Step N/7], and REWARD
                 hud.QuestJournal.SelectQuestSubTab("completed");
@@ -14166,33 +14166,33 @@ namespace TacSim.Tests
                 // 1. Opening Ilse's NPC dialog picks turn-in [?] FIRST even though available [!] appeared earlier
                 Assert.IsTrue(journal.OpenNpcQuestDialog("#18"));
                 Assert.AreEqual("tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", journal.DialogQuestKey);
-                Assert.AreEqual("QUEST 1/4", journal.DialogCycleLabelSnapshot);
+                Assert.AreEqual("Quest 1 of 4", journal.DialogCycleLabelSnapshot);
 
                 // 2. Cycle to restartable guided offer -> permanent decline button stays hidden
                 journal.CycleNpcDialogQuest();
                 Assert.AreEqual("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", journal.DialogQuestKey);
-                Assert.AreEqual("QUEST 2/4", journal.DialogCycleLabelSnapshot);
+                Assert.AreEqual("Quest 2 of 4", journal.DialogCycleLabelSnapshot);
                 Assert.IsFalse(journal.IsDialogAbandonVisible, "Restartable guided offer must not expose permanent decline");
 
                 // 3. Cycle to non-restartable offer -> 2-click DECLINE -> CONFIRM DECLINE emits +quest/decline
                 journal.CycleNpcDialogQuest();
                 Assert.AreEqual("side.one_shot", journal.DialogQuestKey);
-                Assert.AreEqual("QUEST 3/4", journal.DialogCycleLabelSnapshot);
+                Assert.AreEqual("Quest 3 of 4", journal.DialogCycleLabelSnapshot);
                 Assert.IsTrue(journal.IsDialogAbandonVisible);
-                Assert.AreEqual("DECLINE", journal.DialogAbandonLabelSnapshot);
+                Assert.AreEqual("Decline", journal.DialogAbandonLabelSnapshot);
 
-                Assert.IsFalse(journal.AbandonDialogQuest(), "First click arms confirmation without submitting");
-                Assert.AreEqual("CONFIRM DECLINE", journal.DialogAbandonLabelSnapshot);
+                Assert.IsFalse(journal.PressEnd(), "First click arms confirmation without submitting");
+                Assert.AreEqual("Confirm decline", journal.DialogAbandonLabelSnapshot);
                 Assert.AreEqual(0, emitted.Count);
 
                 // Cycling away and back resets confirmation
                 journal.CycleNpcDialogQuest();
                 Assert.AreEqual("side.in_progress", journal.DialogQuestKey);
                 journal.OpenQuestDialogByKey("side.one_shot");
-                Assert.AreEqual("DECLINE", journal.DialogAbandonLabelSnapshot);
+                Assert.AreEqual("Decline", journal.DialogAbandonLabelSnapshot);
 
-                Assert.IsFalse(journal.AbandonDialogQuest());
-                Assert.IsTrue(journal.AbandonDialogQuest());
+                Assert.IsFalse(journal.PressEnd());
+                Assert.IsTrue(journal.PressEnd());
                 CollectionAssert.Contains(emitted, "+quest/decline #18 tok_side");
             }
             finally
@@ -14750,12 +14750,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.CommandPalette.ExecuteSelected());
                 CollectionAssert.Contains(dispatched, "+quest/finish #50=tok2");
 
-                // 2. Room offer is immediately executable via "accept now"
+                // 2. A room offer opens its page, which has its terms: no entry accepts it unread
                 coord.Hud.CommandPalette.SetOpen(true);
-                coord.Hud.CommandPalette.SetQuery("accept now room side");
-                StringAssert.Contains("Accept Now: Room Side Offer", coord.Hud.CommandPalette.SelectedEntryTitle);
+                coord.Hud.CommandPalette.SetQuery("accept offer npc room side");
+                StringAssert.Contains("Accept Quest [!]: Room Side Offer", coord.Hud.CommandPalette.SelectedEntryTitle);
                 Assert.IsTrue(coord.Hud.CommandPalette.ExecuteSelected());
-                CollectionAssert.Contains(dispatched, "+quest/accept #50=tok3");
+                CollectionAssert.DoesNotContain(dispatched, "+quest/accept #50=tok3"); Assert.IsTrue(coord.Hud.QuestJournal.IsQuestDialogOpen); coord.Hud.QuestJournal.CloseQuestDialog();
 
                 // 3. Off-station Step 6 QUEST TRAIL resolves to local Exchange Hall while procuring
                 coord.Hud.CommandPalette.SetOpen(true);
@@ -15272,12 +15272,12 @@ namespace TacSim.Tests
                 // 3. NPC Dialog for #18 shows turn-in Step 6/8 first, cycling moves to Guided Step 7/8 before optional audit
                 Assert.IsTrue(journal.OpenNpcQuestDialog("#18"));
                 Assert.AreEqual("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", journal.DialogQuestKey);
-                StringAssert.Contains("[Step 6/8]", journal.DialogBodySnapshot);
-                StringAssert.Contains("READY TO COMPLETE HERE", journal.DialogBodySnapshot);
+                StringAssert.Contains("guided tour, step 6 of 8", journal.DialogBodySnapshot);
+                StringAssert.Contains("Ready to turn in", journal.DialogBodySnapshot);
 
                 journal.CycleNpcDialogQuest();
                 Assert.AreEqual("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", journal.DialogQuestKey);
-                StringAssert.Contains("[Step 7/8]", journal.DialogBodySnapshot);
+                StringAssert.Contains("guided tour, step 7 of 8", journal.DialogBodySnapshot);
             }
             finally
             {
@@ -16375,7 +16375,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short) → Stickney Yards", hud.QuestJournal.JournalBodySnapshot);
 
                 Assert.IsTrue(hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"));
-                StringAssert.Contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short) → Stickney Yards", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Fuel 12/1 t · Provisions 0/1 d (1 d short) → Stickney Yards", hud.QuestJournal.DialogBodySnapshot);
 
                 // 3. Restock provisions -> flips to [READY TO LEAVE]
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -17868,12 +17868,12 @@ namespace TacSim.Tests
 
                 // Quest Dialog shows [STOWED] and [2/5t] for Step 5
                 hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel");
-                StringAssert.Contains("[STOWED]", hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("[2/5t]", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("10 crew-days aboard, not recorded yet", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("2 of 5 t aboard", hud.QuestJournal.DialogBodySnapshot);
 
                 // Quest Dialog for Step 2 shows [CLEAR HOLD] while cargo remains
                 hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector");
-                StringAssert.Contains("[CLEAR HOLD]", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Clear the hold first", hud.QuestJournal.DialogBodySnapshot);
 
                 // Clearing cargo (provisions & propellant stay) flips Step 2 live badge to [HOLD CLEAR] in Dialog & Journal
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -17890,8 +17890,8 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[HOLD CLEAR]", hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.DoesNotContain("[CLEAR HOLD]", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("The hold is clear for the refit", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.DoesNotContain("Clear the hold first", hud.QuestJournal.DialogBodySnapshot);
 
                 hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("active");
@@ -19169,10 +19169,10 @@ namespace TacSim.Tests
                 StringAssert.Contains("PROSPECTING:", hud.QuestJournal.JournalBodySnapshot);
 
                 Assert.IsTrue(hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"));
-                StringAssert.Contains("<color=#FF7766><b>[RECOVER RIG FIRST]", hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("Ship Hold: 0t cargo | 10t propellant | 10d provisions", hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.DoesNotContain("[READY TO LEAVE]", hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("PROSPECTING:", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Recover rig first. The ore is still in the rig's hopper: carbon ore 0 of 1 t in the hold.", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Recover rig", hud.QuestJournal.DialogPrimaryLabelSnapshot);
+                StringAssert.DoesNotContain("Your ship", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.DoesNotContain("Ready to turn in", hud.QuestJournal.DialogBodySnapshot);
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> emerald [ORE HOLD READY] + [READY TO LEAVE] -> Ceres Freeport + updated Ship Hold, hides redundant Prep/PROSPECTING
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -19192,10 +19192,10 @@ namespace TacSim.Tests
                 StringAssert.Contains("Ceres Freeport", hud.QuestJournal.TrackerDetailSnapshot);
                 StringAssert.DoesNotContain("Recover: +tv/1 recover go", hud.QuestJournal.TrackerDetailSnapshot);
 
-                StringAssert.Contains("<color=#55EE99><b>[ORE HOLD READY]", hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("Ship Hold: 1t cargo | 10t propellant | 10d provisions", hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("[READY TO LEAVE]", hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.DoesNotContain("PROSPECTING:", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Ready to turn in", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Every step is recorded.", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Your ship", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.DoesNotContain("Recover rig", hud.QuestJournal.DialogBodySnapshot);
 
                 hud.QuestJournal.SetOpen(true);
                 StringAssert.Contains("<color=#55EE99><b>[ORE HOLD READY]", hud.QuestJournal.JournalBodySnapshot);
@@ -20662,10 +20662,10 @@ namespace TacSim.Tests
 
                 // Quest Dialog: coral [!] RECOVER RIG FIRST, RECOVER RIG [!] button, dispatches +tv/1 recover go
                 hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining");
-                StringAssert.Contains("[!] RECOVER RIG FIRST", hud.QuestJournal.DialogBodySnapshot);
-                Assert.IsFalse(hud.QuestJournal.DialogBodySnapshot.Contains("READY TO COMPLETE HERE"));
-                Assert.AreEqual("RECOVER RIG [!]", hud.QuestJournal.DialogPrimaryLabelSnapshot);
-                hud.QuestJournal.TriggerPrimaryDialogAction();
+                StringAssert.Contains("Recover rig first", hud.QuestJournal.DialogBodySnapshot);
+                Assert.IsFalse(hud.QuestJournal.DialogBodySnapshot.Contains("Ready to turn in"));
+                Assert.AreEqual("Recover rig", hud.QuestJournal.DialogPrimaryLabelSnapshot);
+                hud.QuestJournal.PressPrimary();
                 Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
 
                 // Quest Journal [J]: coral [!] 4. Surface Mining roadmap, RECOVER RIG [!] primary button
@@ -23254,10 +23254,10 @@ namespace TacSim.Tests
                 }}")));
                 // The step is met, so the client records it by itself. Until the server has answered, the button is there too.
                 CollectionAssert.AreEqual(new[] { "+quest/check #55=tok1" }, sent);
-                sent.Clear();
+                sent.Clear(); QuestPageRig.Later(6f);
                 Assert.IsTrue(coord.Hud.QuestJournal.OpenNpcQuestDialog("#55"));
-                Assert.AreEqual("VERIFY & TURN IN", coord.Hud.QuestJournal.DialogPrimaryLabelSnapshot);
-                Assert.IsTrue(coord.Hud.QuestJournal.TriggerPrimaryDialogAction());
+                Assert.AreEqual("Verify and turn in", coord.Hud.QuestJournal.DialogPrimaryLabelSnapshot);
+                Assert.IsTrue(coord.Hud.QuestJournal.PressPrimary());
                 Assert.AreEqual(1, sent.Count);
                 Assert.AreEqual("+quest/check #55=tok1", sent[0]);
                 Assert.AreEqual(step1Key, coord.Hud.QuestJournal.PendingAutoFinishQuestKey);
@@ -23288,7 +23288,7 @@ namespace TacSim.Tests
                 }}")));
                 Assert.AreEqual(2, sent.Count);
                 Assert.AreEqual("+quest/finish #55=tok1", sent[1]);
-                Assert.IsFalse(coord.Hud.QuestJournal.IsQuestDialogOpen);
+                Assert.AreEqual("Turning in...", coord.Hud.QuestJournal.DialogPrimaryLabelSnapshot);
 
                 // Server confirms Step 1 completed and Ilse (#55) now offers Step 5 -> dialog auto-reopens onto Step 5!
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse($@"{{
@@ -25210,7 +25210,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 coord.Hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_03_first_haul");
-                StringAssert.Contains("[FUEL AND PROVISIONS SHORT]", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Short:", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Fuel 10/50 t (40 t short)", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Provisions 2/5 d (3 d short)", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("4.1 IC days, ~4h 08m real", coord.Hud.QuestJournal.DialogBodySnapshot);
@@ -25232,7 +25232,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[READY TO LEAVE]", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Your ship:", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Fuel 55/50 t", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Provisions 10/5 d", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("4.1 IC days, ~4h 08m real", coord.Hud.QuestJournal.DialogBodySnapshot);

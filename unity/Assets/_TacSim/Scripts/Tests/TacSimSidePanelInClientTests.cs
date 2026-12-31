@@ -135,7 +135,7 @@ namespace TacSim.Tests
 
             // The talk is still an older window, so a panel with its name stands in for it.
             var talk = hud.MakePanel(hud.QuestionPanel.Root.parent, TacSimHudController.TalkPanelName);
-            var quest = hud.MakePanel(hud.QuestionPanel.Root.parent, TacSimHudController.QuestPanelName);
+            var quest = hud.QuestJournal.QuestPanel;
             foreach (var (open, stands) in new[] { (talk, false), (quest, true) })
             {
                 open.Show(() => Page(who.actorId));

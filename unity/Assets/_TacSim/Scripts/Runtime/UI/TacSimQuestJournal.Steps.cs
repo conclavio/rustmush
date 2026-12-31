@@ -63,8 +63,5 @@ namespace TacSim.UI
 
         /// <summary>Whether the card at the right of the HUD shows this quest.</summary>
         internal bool IsOnHud(string key) => !string.IsNullOrEmpty(key) && key == TrackedQuestKey && HasPinnedObjective && !_manualPinActive;
-
-        /// <summary>Opens the page of a quest from the Journal, which that page leads back to.</summary>
-        internal bool OpenQuestFromJournal(string key) => OpenQuestDialogByKey(key);
     }
 }

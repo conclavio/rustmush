@@ -1,0 +1,268 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TacSim.Net;
+using TacSim.World;
+using UnityEngine;
+
+namespace TacSim.UI
+{
+    /// <summary>The rows of a quest on its page: where each step is done, how far it is, what it costs, and the act for it. All goes by the kind of the objective.</summary>
+    public sealed partial class TacSimQuestJournal
+    {
+        /// <summary>The game client around the journal. A journal that stands alone, as in some tests, has none.</summary>
+        private TacSimHudController _hud;
+        private TacSimHudController Hud => _hud != null ? _hud : _hud = GetComponent<TacSimHudController>();
+
+        /// <summary>Something on the page says how long a thing still takes.</summary>
+        private bool _pageCountsDown;
+
+        private PortSectionView LicenseView => _boundTradeState?.Charter.License ?? PortSectionView.Loading;
+        private PortSectionView RigsView => Hud != null ? Hud.RigOffers.View("rigs") : PortSectionView.Loading;
+        /// <summary>They wait for their section, since a second press of one that is slow would pay again.</summary>
+        private readonly TacSimSentWords _licenseOut = new TacSimSentWords((_, _) => new List<string>()), _leaseOut = new TacSimSentWords((_, _) => new List<string>());
+
+        private List<TacSimQuestRow> RowsOf(MushAvailableQuest offer) => StepsOf(offer).Select(step => RowOf(step, offer.Key, isNext: false)).ToList();
+
+        internal List<TacSimQuestRow> RowsOf(MushActiveQuest quest)
+        {
+            var steps = StepsOf(quest);
+            bool rigFirst = QuestNeedsRigRecovery(quest);
+            var next = steps.Find(step => step.State == TacSimStepState.Next || step.State == TacSimStepState.Blocked);
+            // The ore of a step that is met is still in the rig.
+            var dug = rigFirst ? steps.FindLast(step => step.Of.Objective?.Kind == "surface_mine") ?? next ?? steps.LastOrDefault() : null;
+            if (dug != null)
+            {
+                if (dug.State == TacSimStepState.Ready) dug.State = TacSimStepState.Blocked;
+            }
+            // The rig has to come back first, whatever is asked meanwhile.
+            else if (IsChecking(quest) && steps.Find(step => step.State != TacSimStepState.Recorded) is { } checks) checks.State = TacSimStepState.Checking;
+
+            var rows = new List<TacSimQuestRow>();
+            foreach (var step in steps)
+            {
+                bool isNext = step == next;
+                var row = RowOf(step, quest.Key, isNext || step == dug);
+                row.Count = CountOf(step);
+                // What the server found when it recorded the step says more than how to do it.
+                if (step.State == TacSimStepState.Recorded && !string.IsNullOrEmpty(step.Of.DetailText)) row.Instructions = step.Of.DetailText;
+                if (step.State == TacSimStepState.Open || isNext)
+                {
+                    row.Act = ActOf(quest, step, isNext);
+                    (row.Price, row.PriceUnder) = PriceOf(step);
+                    // Only one act of the page is the next one. The rig that has to come back, and a quest that is done, have theirs in the foot.
+                    if (row.Act != null && isNext && !rigFirst && !IsReadyToTurnIn(quest)) row.Act.Kind = TacSimKitKind.Quest;
+                    if (_check.Is == TacSimQuestCheck.What.Step && row.Act?.Id == _check.Id) row.Refused = _check.Says;
+                }
+                if (step == dug) (row.Hint, row.IsInTheWay) = ($"{RigFirstWords(quest)}", true);
+                else if (isNext) (row.Hint, row.IsInTheWay) = HintOf(quest, step);
+                rows.Add(row);
+            }
+            return rows;
+        }
+
+        private TacSimQuestRow RowOf(TacSimQuestStep step, string questKey, bool isNext)
+        {
+            // A scan or a load of ore is done at a landing site, and the feed does not say at which. The tour has it recorded anywhere, so the room says nothing.
+            var (place, note, isWay) = IsPadWork(step) && (step.State == TacSimStepState.Recorded || GuidedStepNumber(questKey) > 0) ? (string.Empty, string.Empty, false) : PlaceOf(step);
+            return new TacSimQuestRow
+            {
+                Id = step.Id, Number = step.Number, State = step.State, Title = step.Title, Instructions = step.Instructions, Count = step.Count,
+                Place = place, Note = note, IsWay = isWay, IsOpen = IsUnfolded($"{questKey}/{step.Id}", isNext),
+            };
+        }
+
+        /// <summary>`Recover rig first. The ore is still in the rig's hopper: carbon ore 0 of 1 t in the hold.`</summary>
+        private string RigFirstWords(MushActiveQuest quest)
+        {
+            string ore = TryGetSurfaceMiningStatusForQuest(quest, out var mining) && _boundTradeState != null
+                ? $": {GoodWords(mining.TargetOreSlug)} {_boundTradeState.GetHoldCommodityQuantity(mining.TargetOreSlug)} of 1 t in the hold" : string.Empty;
+            return $"Recover rig first. The ore is still in the rig's hopper{ore}.";
+        }
+
+        // ---- The place ----------------------------------------------------------------------------------------
+
+        private (string Place, string Note, bool IsWay) PlaceOf(TacSimQuestStep step)
+        {
+            if (step.Place.Is == TacSimStepPlace.Kind.Anywhere) return ("Anywhere", string.Empty, false);
+            if (step.Place.Is == TacSimStepPlace.Kind.None) return (string.Empty, string.Empty, false);
+            string entry = step.Place.Entry, name = step.Place.Name.Length > 0 ? step.Place.Name : "Its room";
+            var way = WayTo(entry);
+            if (way.OtherPort.Length > 0) return (name.Contains(way.OtherPort) ? name : $"{name}, {way.OtherPort}", string.Empty, false);
+            // The way to the room where the player stands leads nowhere.
+            if (way.IsHere) return (name, "· you are here", false);
+            string note = IsAlsoHere(step.Of) ? "· and here" : way.Rooms is int rooms ? $"· {rooms} {(rooms == 1 ? "room" : "rooms")} away" : string.Empty;
+            return (name, note, LeadsTo(entry));
+        }
+
+        /// <summary>Whether a way on foot can begin here: not at another port, and not from a ship that lies at none.</summary>
+        private bool LeadsTo(string entry)
+        {
+            if (string.IsNullOrEmpty(entry)) return false;
+            var way = WayTo(entry);
+            return !way.IsHere && way.OtherPort.Length == 0 && !(IsAboardShipContext && IsAboardAshoreBlocked);
+        }
+
+        // ---- How far it is ------------------------------------------------------------------------------------
+
+        /// <summary>What the server counts. For goods that only have to be aboard it does not, and then the client says what it sees there.</summary>
+        private string CountOf(TacSimQuestStep step)
+        {
+            if (step.Count.Length > 0 || step.Of.Checked || step.Of.LiveReady) return step.Count;
+            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId)) return string.Empty;
+            if (!TryExtractTradeNeedFromCheckpoint(string.Empty, step.Of, out var need) || !need.WantsBuy || need.WantsSell) return string.Empty;
+            int have = need.Aboard(_boundTradeState), target = Mathf.Max(1, need.TargetQuantity);
+            // The goods come aboard before the payment settles, and the step is met only after that.
+            if (have >= target && TacSimMarketBooks.SettlingGoods(_orders.Data).Contains(need.CommoditySlug)) return "Paid, settling...";
+            // The title names the good.
+            string Amount(int much) => TacSimFeedWords.Amount(much, TacSimReference.HasGood(need.CommoditySlug) ? TacSimReference.Text("goods", need.CommoditySlug, "unit") : null);
+            return have >= target ? $"{Amount(have)} aboard, not recorded yet" : $"{have} of {Amount(target)} aboard";
+        }
+
+        /// <summary>What to know of the next step now, and whether that is in the way of it. Plain text.</summary>
+        private (string Words, bool IsInTheWay) HintOf(MushActiveQuest quest, TacSimQuestStep step)
+        {
+            if (TacSimQuestProgress.IsWorks(step.Of))
+            {
+                _pageCountsDown |= step.Of.Progress?.Stage == "working";
+                return (WorksWords(step.Of), false);
+            }
+            if (IsPadWork(step) && TryGetPadAct(quest, out var pad))
+            {
+                _pageCountsDown |= pad.Command.Length == 0;
+                return (pad.Line, false);
+            }
+            return (OpenStepIsBlockedBy(quest), true);
+        }
+
+        private static bool IsPadWork(TacSimQuestStep step) => step.Of.Objective?.Kind is "survey" or "surface_mine";
+
+        // ---- The act ------------------------------------------------------------------------------------------
+
+        /// <summary>Opens a window of the client. The page gives way to it.</summary>
+        private TacSimAct Opens(string id, string label, string command, TacSimKitKind kind = TacSimKitKind.Normal) => new TacSimAct
+        {
+            Id = id, Label = label, Kind = kind, Local = () =>
+            {
+                CloseQuestDialog();
+                OnCommandRequested?.Invoke(command);
+            },
+        };
+
+        /// <summary>
+        /// The one act that brings a step on: at the desk where the player stands, or else the way there. Null when nothing is known to do,
+        /// such as to look around. It goes by the kind of the objective alone, never by the words of the quest.
+        /// </summary>
+        private TacSimAct ActOf(MushActiveQuest quest, TacSimQuestStep step, bool isNext)
+        {
+            string id = $"quest:{quest.Key}:{step.Id}", kind = step.Of.Objective?.Kind ?? string.Empty;
+            // The server says where the next step goes on. Of a run that is where its goods are bought first.
+            bool isHere = IsRoomOf(step.Of, _shownRoomEntry) || isNext && _shownRoomEntry.Length > 0 && WayOf(quest) == _shownRoomEntry;
+            switch (kind)
+            {
+                case LicenseStep: return Waits(TacSimPortActs.License(LicenseView, "Buy license"), _licenseOut, LicenseView);
+                case RigStep when isHere: return Waits(TacSimPortActs.Lease(RigsView, "Lease rig", Hud != null && Hud.RigTermEnded), _leaseOut, RigsView);
+                case "coop_enrolment" when isHere: return Opens(id + ":enroll", "Enroll a ship", "ui:open_coop_enrol");
+                case "ship_refit" when isHere:
+                    return _boundTradeState != null && !QuestRefitHoldReadiness.Of(_boundTradeState).CargoEmpty
+                        ? Opens(id + ":clear", "Clear the hold", OpenTrade) : Opens(id + ":yard", "Open yard", "ui:open_yard");
+                case "market_purchase" when isHere: return Opens(id + ":shop", "Open shop", OpenTrade);
+                case "market_sale" when isHere: return Opens(id + ":sell", "Sell here", OpenTrade);
+                case "trade" when isHere: return TacSimQuestProgress.IsBuying(step.Of) ? Opens(id + ":shop", "Open shop", OpenTrade) : Opens(id + ":sell", "Sell here", OpenTrade);
+                case TacSimQuestProgress.WorksStep when isHere:
+                    return step.Of.Progress?.Stage == "working" ? null : Opens(id + ":works", "Open works", TacSimQuestProgress.OpenWorks);
+                case "survey":
+                case "surface_mine": return isNext && TryGetPadAct(quest, out var pad) ? PadAct(quest, id, pad) : null;
+            }
+            string to = isNext ? WayOf(quest) : string.Empty;
+            if (to.Length == 0) to = step.Place.Entry;
+            return !isHere && step.Place.Is == TacSimStepPlace.Kind.Room && LeadsTo(to) ? ShowsRoute(id + ":route", quest.Key, to) : null;
+        }
+
+        private TacSimAct ShowsRoute(string id, string questKey, string entry) => new TacSimAct { Id = id, Label = "Show route", Local = () => ShowRouteTo(questKey, entry) };
+
+        /// <summary>
+        /// The way that the client draws goes by the tracked quest, so that one is tracked. The page gives way to it.
+        /// </summary>
+        private void ShowRouteTo(string questKey, string entry)
+        {
+            CloseQuestDialog();
+            if (FindActiveByKey(questKey) != null && questKey != TrackedQuestKey) TrackQuest(questKey);
+            OnWayfinderRoomRequested?.Invoke(entry);
+        }
+
+        private TacSimAct PadAct(MushActiveQuest quest, string id, TacSimPadAct pad)
+        {
+            if (pad.Command.Length == 0) return null;
+            // The order to fly home is given at the helm.
+            if (pad.AtHelm && quest.Key == TrackedQuestKey && !IsTrackerRouteSuppressed(TrackerRouteCommand)) return Opens(id + ":helm", "Go to the helm", TrackerRouteCommand);
+            return new TacSimAct { Id = $"{id}:{pad.Step}", Label = pad.Label, Command = pad.Command, GoesOnce = true };
+        }
+
+        /// <summary>An act that pays. Its price stands beside it, and it is on its way until its section has been read again.</summary>
+        private static TacSimAct Waits(TacSimAct act, TacSimSentWords sent, PortSectionView view)
+        {
+            sent.Settle(view);
+            act.IsOut = sent.IsOut(view);
+            // The deed names the price.
+            act.Price = act.Total = null;
+            return act;
+        }
+
+        // ---- What it costs ------------------------------------------------------------------------------------
+
+        private static string Money(long minor) => TacSimKitWords.Credits(minor);
+
+        /// <summary>What an open step costs now, and what of that comes back later. Null while no feed tells it.</summary>
+        private (long Minor, long Deposit)? CostOf(TacSimQuestStep step)
+        {
+            switch (step.Of.Objective?.Kind)
+            {
+                case LicenseStep:
+                    var license = LicenseView.Data;
+                    return license != null && license["fee_minor"].IsNumber ? (license.Long("fee_minor"), 0L) : null;
+                case RigStep:
+                    var lease = TacSimPortActs.Prospector(RigsView);
+                    return lease != null && lease["fee_minor"].IsNumber && lease["deposit_minor"].IsNumber ? (lease.Long("fee_minor") + lease.Long("deposit_minor"), lease.Long("deposit_minor")) : null;
+                case "market_purchase": return CheapestFor(step.Of) is long minor ? (minor, 0L) : null;
+                default: return null;
+            }
+        }
+
+        /// <summary>The rest of a purchase at the lowest offers of the port where the player stands. Null at another port, and when they are not enough.</summary>
+        private long? CheapestFor(MushQuestCheckpoint step)
+        {
+            var trade = _boundTradeState;
+            if (trade == null || trade.ActiveVenue.Length == 0 || trade.ActiveVenue != step.Objective.Market || !TryExtractTradeNeedFromCheckpoint(string.Empty, step, out var need)) return null;
+            int left = need.StillNeeded(trade);
+            long total = 0L;
+            foreach (var row in trade.Listings.Where(row => !row.IsWantedBid && !row.TakesNoPart && !row.QuantityUnknown && row.Quantity > 0 && row.UnitPriceMinor > 0L && need.MatchesListing(row, trade)).OrderBy(row => row.UnitPriceMinor))
+            {
+                int part = Math.Min(left, row.Quantity);
+                total += part * row.UnitPriceMinor;
+                left -= part;
+                if (left == 0) break;
+            }
+            return left == 0 && total > 0L ? total : (long?)null;
+        }
+
+        private (string Price, string Under) PriceOf(TacSimQuestStep step) => CostOf(step) is not { } cost ? (null, null)
+            : (Money(cost.Minor - cost.Deposit), cost.Deposit > 0L ? $"+ {Money(cost.Deposit)} deposit" : null);
+
+        /// <summary>
+        /// What the open steps still cost, beside what the player has. Only when each of them that costs something has its price, and there are
+        /// two or more: a sum with a hole in it is wrong, and one price stands on its row already.
+        /// </summary>
+        private List<(string Name, string Value, bool IsFigure, Color? Ink)> StillToPay(MushActiveQuest quest)
+        {
+            var costs = StepsOf(quest).Where(step => step.State != TacSimStepState.Recorded && step.State != TacSimStepState.Ready)
+                .Where(step => step.Of.Objective?.Kind is LicenseStep or RigStep or "market_purchase" or "trade" or "works_order").Select(CostOf).ToList();
+            if (costs.Count < 2 || costs.Exists(cost => cost == null)) return null;
+            long all = costs.Sum(cost => cost.Value.Minor), deposit = costs.Sum(cost => cost.Value.Deposit);
+            var rows = new List<(string, string, bool, Color?)> { (deposit > 0L ? $"In all, {Money(deposit)} of it a deposit that you get back" : "In all, at today's prices", Money(all), true, null) };
+            if (_boundTradeState?.KnownCreditsMinor is long has)
+                rows.Add(has < all ? ($"Your balance, {Money(all - has)} short", Money(has), true, TacSimPalette.Red) : ("Your balance", Money(has), true, TacSimPalette.Green));
+            return rows;
+        }
+    }
+}

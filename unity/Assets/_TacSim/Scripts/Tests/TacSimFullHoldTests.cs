@@ -646,7 +646,8 @@ namespace TacSim.Tests
             StringAssert.EndsWith(" [ABOARD] 76/60", Gauge());
 
             Journal.OpenQuestDialogByKey(Journal.LatestPanel.Active[0].Key);
-            LooksOpen(Journal.DialogBodySnapshot, 2);
+            StringAssert.Contains("76 t aboard, not recorded yet", Journal.DialogBodySnapshot);
+            foreach (string word in new[] { "Recorded", "Ready", "✓" }) CollectionAssert.DoesNotContain(Journal.DialogBodySnapshot.Split('\n'), word);
             Journal.SetOpen(true);
             Journal.SelectQuestSubTab("active");
             LooksOpen(Journal.JournalBodySnapshot, 2);

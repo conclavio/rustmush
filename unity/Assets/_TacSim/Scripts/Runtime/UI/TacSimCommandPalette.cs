@@ -1014,7 +1014,7 @@ namespace TacSim.UI
                     }
                 }
 
-                // 3. Available quest dialogs & 1-click Accept Now shortcuts (guided offers first)
+                // 3. The pages of the quests on offer, those of the tour first
                 var orderedAvail = new List<MushAvailableQuest>(qp.Available);
                 orderedAvail.Sort((a, b) =>
                 {
@@ -1038,17 +1038,6 @@ namespace TacSim.UI
                                 _quests.OpenQuestDialogByKey(qKey);
                         },
                         $"quest available accept offer npc {av.Title} {av.GiverName}"));
-
-                    if (!string.IsNullOrEmpty(av.AcceptCmd))
-                    {
-                        string acceptCmd = av.AcceptCmd;
-                        _allEntries.Add(new PaletteEntry(
-                            "QUEST STEP",
-                            $"Accept Now: {av.Title}{stepSfx}",
-                            $"{acceptCmd} — {av.GiverName}",
-                            () => OnCommandRequested?.Invoke(acceptCmd),
-                            $"quest accept now offer {av.Title} {av.GiverName} {acceptCmd}"));
-                    }
                 }
 
                 if (tracked != null)

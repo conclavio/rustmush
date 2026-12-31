@@ -159,6 +159,7 @@ namespace TacSim.Tests
             Assert.AreEqual((prompt, TacSimPromptTone.Quest), (Prompt, Tone));
             Player.PressUse();
             Assert.AreEqual((true, Id(name)), (Hud.QuestJournal.IsQuestDialogOpen, Hud.QuestJournal.DialogNpcId));
+            QuestPageRig.Later();
             Press($"Open shop: {desk}");
             Assert.AreEqual((false, shop), (Hud.QuestJournal.IsQuestDialogOpen, _coord.TradeState.OpenShop?.Id));
 
@@ -276,6 +277,7 @@ namespace TacSim.Tests
             Assert.AreEqual("E Turn in to Ilse Oduya-Brandt", Prompt);
             Player.PressUse();
             Assert.AreEqual(Id(Ilse), Hud.QuestJournal.DialogNpcId);
+            QuestPageRig.Later();
             Press("Open desk: Registry & Co-op Desk");
             Assert.IsFalse(Hud.QuestJournal.IsQuestDialogOpen);
             StringAssert.Contains("CO-OP FIRST CAPTAIN DESK", string.Join("|", Hud.GetComponentsInChildren<Text>().Select(text => text.text)));

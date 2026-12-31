@@ -2909,6 +2909,7 @@ namespace TacSim.UI
             CloseQuestDialog();
             SetOpen(false);
             OnQuestsPanelUpdated?.Invoke();
+            ForgetQuestPage();
         }
 
         private bool QuestNeedsRigRecovery(MushActiveQuest active)

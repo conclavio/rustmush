@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
+using System.Linq;
 using TacSim.Net;
 using TacSim.World;
 using UnityEngine;
@@ -8,123 +8,56 @@ using UnityEngine.UI;
 
 namespace TacSim.UI
 {
-    /// <summary>The page of one quest: an offer, a quest in hand, and the closing words.</summary>
+    /// <summary>The page of one quest: how it opens and closes, and what a press on it does. <see cref="QuestPage"/> says what stands there.</summary>
     public sealed partial class TacSimQuestJournal
     {
-        // WoW-style NPC Quest Dialog Modal
+        // The tools that read the client from outside know these three by name.
         private GameObject _questDialogRoot;
-        private Text _dlgCrestText;
-        private Image _dlgCrestBg;
         private Text _dlgTitleText;
         private Text _dlgSubtitleText;
-        private Text _dlgBodyText;
-        private Text _dlgRewardText;
-        private Button _dlgPrimaryBtn;
-        private Text _dlgPrimaryLbl;
-        private Button _dlgWayfinderBtn;
-        private Button _dlgAbandonBtn;
-        private Text _dlgAbandonLbl;
-        private Button _dlgCycleBtn;
-        private Text _dlgCycleLbl;
 
-        public string DialogBodySnapshot => _dlgBodyText != null ? _dlgBodyText.text : string.Empty;
+        private TacSimQuestSteps _stepRows;
+        private TacSimQuestFold _about;
+        private readonly TacSimQuestCheck _check = new TacSimQuestCheck();
+        /// <summary>What the player opened or closed by hand, by the quest and the step.</summary>
+        private readonly Dictionary<string, bool> _unfolded = new Dictionary<string, bool>(StringComparer.Ordinal);
+        private bool _fromJournal;
+        private string _pageTitle = string.Empty;
+        /// <summary>The room of the frame that had the offer, or null while none was shown.</summary>
+        private string _offeredIn;
+        /// <summary>The room where the person of the page stood when it opened.</summary>
+        private string _personRoom;
+        /// <summary>The quest that was turned in last, and to whom. Its closing words stand on the next page of this person, until that closes.</summary>
+        private (MushCompletedQuest Quest, string TakerId)? _closing;
+        private bool _saidClosing;
+        private float _drawPageAt;
+        /// <summary>The room for which the page says how far each step is.</summary>
+        private string _drawnIn = string.Empty;
 
-        private void BuildNpcQuestDialogModal(Transform hudRoot)
-        {
-            _questDialogRoot = CreatePanel(
-                hudRoot,
-                "NpcQuestDialogModal",
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(-355f, -260f),
-                new Vector2(355f, 260f),
-                new Color(0.04f, 0.06f, 0.10f, 0.99f));
-
-            CreatePanel(_questDialogRoot.transform, "GoldBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -4f), Vector2.zero, new Color(1f, 0.80f, 0.24f, 1f));
-
-            var crestGo = CreatePanel(_questDialogRoot.transform, "QuestCrest", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -60f), new Vector2(60f, -18f), new Color(0.95f, 0.72f, 0.18f, 1f));
-            _dlgCrestBg = crestGo.GetComponent<Image>();
-            _dlgCrestText = CreateText(crestGo.transform, "!", 26, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.08f, 0.05f, 0.01f, 1f));
-            SetRect(_dlgCrestText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-
-            _dlgTitleText = CreateText(_questDialogRoot.transform, "QUEST DIALOG", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.88f, 0.48f));
-            SetRect(_dlgTitleText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(72f, -42f), new Vector2(-118f, -14f));
-
-            _dlgSubtitleText = CreateText(_questDialogRoot.transform, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.86f, 0.98f));
-            SetRect(_dlgSubtitleText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(72f, -64f), new Vector2(-118f, -42f));
-
-            var closeBtn = CreateButton(_questDialogRoot.transform, "CLOSE [ESC]", new Color(0.42f, 0.16f, 0.18f), CloseQuestDialog);
-            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-110f, -46f), new Vector2(-14f, -16f));
-
-            _dlgBody = CreatePanel(_questDialogRoot.transform, "DialogBody", Vector2.zero, Vector2.one, new Vector2(18f, DialogBodyBottom), new Vector2(-18f, -74f), new Color(0.02f, 0.04f, 0.08f, 0.95f));
-            _dlgBodyText = CreateText(_dlgBody.transform, string.Empty, 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.90f, 0.95f, 1f));
-            _dlgBodyText.supportRichText = true;
-            _dlgBodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _dlgBodyText.verticalOverflow = VerticalWrapMode.Truncate;
-            SetRect(_dlgBodyText.rectTransform, Vector2.zero, Vector2.one, new Vector2(14f, 12f), new Vector2(-14f, -12f));
-
-            _dlgShopRow = CreatePanel(_questDialogRoot.transform, "DialogShops", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, DialogBodyBottom), new Vector2(-18f, DialogBodyBottom + 32f), Color.clear);
-            var shopHlg = _dlgShopRow.AddComponent<HorizontalLayoutGroup>();
-            shopHlg.spacing = 8f;
-            shopHlg.childControlWidth = true;
-            shopHlg.childControlHeight = true;
-            shopHlg.childForceExpandWidth = true;
-            _dlgShopRow.SetActive(false);
-
-            var rewardPanel = CreatePanel(_questDialogRoot.transform, "RewardBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, 62f), new Vector2(-18f, 100f), new Color(0.14f, 0.11f, 0.05f, 0.95f));
-            _dlgRewardText = CreateText(rewardPanel.transform, "REWARD: —", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.86f, 0.44f));
-            _dlgRewardText.supportRichText = true;
-            SetRect(_dlgRewardText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-12f, -2f));
-
-            var btnRow = CreatePanel(_questDialogRoot.transform, "DialogActions", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, 14f), new Vector2(-18f, 54f), Color.clear);
-            var hlg = btnRow.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 8f;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = true;
-
-            _dlgPrimaryBtn = CreateLabeledButton(btnRow.transform, "ACCEPT QUEST", new Color(0.72f, 0.50f, 0.12f), () => TriggerPrimaryDialogAction(), out _dlgPrimaryLbl);
-            WatchRecover(_dlgPrimaryBtn, () => LatestPanel != null ? FindActiveByKey(DialogQuestKey) : null);
-            _dlgWayfinderBtn = CreateButton(btnRow.transform, "WAYFINDER", new Color(0.14f, 0.44f, 0.56f), TriggerDialogWayfinder);
-            _dlgCycleBtn = CreateLabeledButton(btnRow.transform, "OTHER QUEST", new Color(0.16f, 0.28f, 0.42f), CycleNpcDialogQuest, out _dlgCycleLbl);
-            _dlgAbandonBtn = CreateLabeledButton(btnRow.transform, "ABANDON", new Color(0.46f, 0.16f, 0.18f), () => AbandonDialogQuest(), out _dlgAbandonLbl);
-            CreateButton(btnRow.transform, "NOT NOW", new Color(0.20f, 0.24f, 0.30f), CloseQuestDialog);
-
-            _questDialogRoot.SetActive(false);
-        }
+        internal TacSimSidePanel QuestPanel { get; private set; }
 
         /// <summary>The shops that a person keeps, and what opens one of them.</summary>
         public Func<string, List<TacSimShop>> ShopsOfKeeper;
         public event Action<TacSimShop> OnOpenShopRequested;
-        private const float DialogBodyBottom = 108f;
-        private GameObject _dlgBody;
-        private GameObject _dlgShopRow;
-        private readonly List<(Button Button, Text Label)> _dlgShopBtns = new List<(Button Button, Text Label)>();
-        private List<TacSimShop> _dlgShops = new List<TacSimShop>();
 
-        /// <summary>A keeper with a quest still has their shop: a button for each stands under the words of the quest.</summary>
-        private void DrawDialogShops()
+        /// <summary>All that the page says, a line each, without markup.</summary>
+        public string DialogBodySnapshot => QuestPanel?.Words ?? string.Empty;
+
+        private void BuildNpcQuestDialogModal(Transform hudRoot)
         {
-            _dlgShops = ShopsOfKeeper?.Invoke(DialogNpcId) ?? new List<TacSimShop>();
-            while (_dlgShopBtns.Count < _dlgShops.Count)
-            {
-                int at = _dlgShopBtns.Count;
-                var button = CreateLabeledButton(_dlgShopRow.transform, "OPEN SHOP", new Color(0.14f, 0.44f, 0.56f), () =>
-                {
-                    var shop = _dlgShops[at];
-                    CloseQuestDialog();
-                    OnOpenShopRequested?.Invoke(shop);
-                }, out var label);
-                _dlgShopBtns.Add((button, label));
-            }
-            for (int i = 0; i < _dlgShopBtns.Count; i++)
-            {
-                _dlgShopBtns[i].Button.gameObject.SetActive(i < _dlgShops.Count);
-                if (i < _dlgShops.Count) _dlgShopBtns[i].Label.text = MushProtocol.EscapeUnityRichText(_dlgShops[i].OpenLabel);
-            }
-            _dlgShopRow.SetActive(_dlgShops.Count > 0);
-            _dlgBody.GetComponent<RectTransform>().offsetMin = new Vector2(18f, _dlgShops.Count > 0 ? DialogBodyBottom + 38f : DialogBodyBottom);
+            var desk = new TacSimKitDesk(SendFromPage, () => _whyNot?.Invoke(), () => IsQuestDialogOpen);
+            QuestPanel = new TacSimSidePanel(hudRoot, TacSimHudController.QuestPanelName, _font, Panels, desk, PageClosed);
+            _questDialogRoot = QuestPanel.Root.gameObject;
+            _dlgTitleText = QuestPanel.TitleText;
+            _dlgSubtitleText = QuestPanel.LineText;
+            // The page puts them into its column.
+            _stepRows = new TacSimQuestSteps(QuestPanel.Root, _font, desk, Unfold, GoToStep);
+            _about = new TacSimQuestFold(QuestPanel.Root, _font, () => Unfold("about"));
+            _stepRows.Root.gameObject.SetActive(false);
+            _about.Root.gameObject.SetActive(false);
         }
+
+        // ---- It opens and closes ------------------------------------------------------------------------------
 
         /// <summary>
         /// Opens the page of this quest of the person, and not that of the one that <see cref="OpenNpcQuestDialog(string)"/> picks. The others
@@ -132,371 +65,313 @@ namespace TacSim.UI
         /// </summary>
         internal bool OpenNpcQuestDialog(string npcId, string questKey)
         {
-            if (!OpenNpcQuestDialog(npcId)) return false;
-            if (DialogQuestKey == questKey || FindActiveByKey(questKey) == null && FindAvailableByKey(questKey) == null) return true;
-            DialogQuestKey = questKey;
-            RefreshQuestDialogUi();
+            if (LatestPanel == null || string.IsNullOrEmpty(npcId) || FindActiveByKey(questKey) == null && FindAvailableByKey(questKey) == null) return OpenNpcQuestDialog(npcId);
+            ShowPage(npcId, questKey);
             return true;
         }
 
         public bool OpenNpcQuestDialog(string npcId)
         {
             if (LatestPanel == null || string.IsNullOrEmpty(npcId)) return false;
-            var orderedKeys = CollectNpcDialogKeys(npcId);
-            string pickKey = orderedKeys.Count > 0 ? orderedKeys[0] : string.Empty;
-            if (string.IsNullOrEmpty(pickKey))
-            {
-                int bestRank = int.MaxValue;
-                for (int i = 0; i < RoomMarkers.Count; i++)
-                {
-                    var m = RoomMarkers[i];
-                    if (m.NpcId != npcId || string.IsNullOrEmpty(m.QuestKey)) continue;
-                    int rank = m.Marker == "turn_in" ? 0 : (m.Marker == "available" ? 1 : 2);
-                    if (rank < bestRank)
-                    {
-                        bestRank = rank;
-                        pickKey = m.QuestKey;
-                    }
-                }
-            }
-            if (string.IsNullOrEmpty(pickKey)) return false;
-
-            DialogNpcId = npcId;
-            DialogQuestKey = pickKey;
-            _twice.Disarm();
-            if (_modalRoot != null) _modalRoot.SetActive(false);
-            if (_questDialogRoot != null) _questDialogRoot.SetActive(true);
-            RefreshQuestDialogUi();
+            string key = CollectNpcDialogKeys(npcId).FirstOrDefault() ??
+                RoomMarkers.Where(mark => mark.NpcId == npcId && !string.IsNullOrEmpty(mark.QuestKey)).OrderBy(MarkerUrgencyRank).FirstOrDefault()?.QuestKey;
+            if (string.IsNullOrEmpty(key)) return false;
+            ShowPage(npcId, key);
             return true;
         }
 
         public bool OpenQuestDialogByKey(string questKey)
         {
             if (LatestPanel == null || string.IsNullOrEmpty(questKey)) return false;
-            DialogNpcId = string.Empty;
-            DialogQuestKey = questKey;
-            _twice.Disarm();
-            if (_modalRoot != null) _modalRoot.SetActive(false);
-            if (_questDialogRoot != null) _questDialogRoot.SetActive(true);
-            RefreshQuestDialogUi();
+            ShowPage(string.Empty, questKey);
             return true;
         }
 
-        public void CloseQuestDialog() => CloseQuestDialogInternal(preserveChainState: false);
-
-        private void CloseQuestDialogInternal(bool preserveChainState)
+        /// <summary>Opens the page of a quest from the Journal, which that page leads back to.</summary>
+        internal bool OpenQuestFromJournal(string key)
         {
-            _twice.Disarm();
-            if (!preserveChainState)
-            {
-                _pendingAutoFinishQuestKey = string.Empty;
-                _pendingAutoFinishStepsRemaining = 0;
-                _pendingChainNpcId = string.Empty;
-                _pendingChainCompletedQuestKey = string.Empty;
-            }
-            if (_questDialogRoot != null)
-                _questDialogRoot.SetActive(false);
+            if (LatestPanel == null || string.IsNullOrEmpty(key)) return false;
+            ShowPage(string.Empty, key, fromJournal: true);
+            return true;
         }
 
-        public bool TriggerPrimaryDialogAction()
+        private void ShowPage(string npcId, string questKey, bool fromJournal = false)
         {
-            if (LatestPanel == null) return false;
-            var active = FindActiveByKey(DialogQuestKey);
-            if (active != null)
-            {
-                if (QuestNeedsRigRecovery(active))
-                {
-                    OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
-                    CloseQuestDialog();
-                    return true;
-                }
-                if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
-                {
-                    ChainAfter(active, !string.IsNullOrEmpty(DialogNpcId) ? DialogNpcId : active.TurnInId);
-                    OnCommandRequested?.Invoke(active.FinishCmd);
-                    CloseQuestDialogInternal(preserveChainState: true);
-                    return true;
-                }
-                if (active.CanCheckNow && !string.IsNullOrEmpty(active.CheckCmd))
-                {
-                    _pendingAutoFinishQuestKey = active.Key ?? string.Empty;
-                    _pendingAutoFinishStepsRemaining = 4;
-                    _pendingChainNpcId = !string.IsNullOrEmpty(DialogNpcId) ? DialogNpcId : (active.TurnInId ?? string.Empty);
-                    _pendingChainCompletedQuestKey = string.Empty;
-                    OnCommandRequested?.Invoke(active.CheckCmd);
-                    return true;
-                }
-                TrackQuest(active.Key);
-                CloseQuestDialog();
-                return true;
-            }
-            var offer = FindAvailableByKey(DialogQuestKey);
-            if (offer != null && !string.IsNullOrEmpty(offer.AcceptCmd))
-            {
-                _manualPinActive = false;
-                OnCommandRequested?.Invoke(offer.AcceptCmd);
-                CloseQuestDialog();
-                return true;
-            }
-            return false;
+            if (IsOpen) SetOpen(false);
+            DialogNpcId = npcId;
+            _fromJournal = fromJournal;
+            _personRoom = _shownRoomId;
+            TurnTo(questKey);
+            QuestPanel?.Show(QuestPage);
         }
 
-        public bool AbandonDialogQuest()
+        /// <summary>Another quest stands on the page now. Nobody waits any more for what was pressed for the one before.</summary>
+        private void TurnTo(string questKey)
         {
-            var active = FindActiveByKey(DialogQuestKey);
-            if (active != null && !string.IsNullOrEmpty(active.AbandonCmd))
-            {
-                if (!_twice.Press(active.AbandonCmd, active.Title, _ => RefreshQuestDialogUi())) return false;
-                OnCommandRequested?.Invoke(active.AbandonCmd);
-                CloseQuestDialog();
-                return true;
-            }
-            var offer = FindAvailableByKey(DialogQuestKey);
-            if (offer != null && !offer.AllowRestart && !string.IsNullOrEmpty(offer.DeclineCmd))
-            {
-                if (!_twice.Press(offer.DeclineCmd, offer.Title, _ => RefreshQuestDialogUi())) return false;
-                OnCommandRequested?.Invoke(offer.DeclineCmd);
-                CloseQuestDialog();
-                return true;
-            }
-            return false;
+            if (questKey == DialogQuestKey) return;
+            DropPress();
+            DialogQuestKey = questKey;
+            _pageTitle = string.Empty;
+            _offeredIn = null;
         }
 
-        public string DialogCycleLabelSnapshot => _dlgCycleLbl != null ? _dlgCycleLbl.text : string.Empty;
-        public string DialogPrimaryLabelSnapshot => _dlgPrimaryLbl != null ? _dlgPrimaryLbl.text : string.Empty;
-        public string DialogAbandonLabelSnapshot => _dlgAbandonLbl != null ? _dlgAbandonLbl.text : string.Empty;
-        public bool IsDialogAbandonVisible => _dlgAbandonBtn != null && _dlgAbandonBtn.gameObject.activeSelf;
-
-        public void TriggerDialogWayfinder()
+        private void BackToJournal()
         {
-            var active = FindActiveByKey(DialogQuestKey);
-            if (active != null && WayOf(active).Length > 0)
-            {
-                OnWayfinderRoomRequested?.Invoke(WayOf(active));
-                CloseQuestDialog();
-                return;
-            }
-            var offer = FindAvailableByKey(DialogQuestKey);
-            if (offer != null && offer.Checkpoints.Count > 0 && !string.IsNullOrEmpty(offer.Checkpoints[0].RoomEntry))
-            {
-                OnWayfinderRoomRequested?.Invoke(offer.Checkpoints[0].RoomEntry);
-                CloseQuestDialog();
-            }
+            CloseQuestDialog();
+            SetOpen(true);
+        }
+
+        public void CloseQuestDialog() => QuestPanel?.Close();
+
+        /// <summary>For any reason, also since another window opened. What was pressed goes on at the server, and here nothing follows it by itself.</summary>
+        private void PageClosed()
+        {
+            DropPress();
+            _fromJournal = false;
+            if (_saidClosing) _closing = null;
+            _saidClosing = false;
+        }
+
+        /// <summary>Nothing goes on by itself any more after what the player pressed.</summary>
+        private void DropPress()
+        {
+            EndPress();
+            _pendingAutoFinishQuestKey = string.Empty;
+            _pendingAutoFinishStepsRemaining = 0;
+            _checkedBefore = -1;
+            _pendingChainNpcId = string.Empty;
+            _pendingChainCompletedQuestKey = string.Empty;
+        }
+
+        /// <summary>The press is answered, or nobody waits for it, so its button can be pressed again.</summary>
+        private void EndPress()
+        {
+            string id = _check.Id;
+            _check.Stop();
+            if (id.Length > 0) QuestPanel?.Desk.WasRead(id);
         }
 
         public void CycleNpcDialogQuest()
         {
             var keys = CollectNpcDialogKeys(DialogNpcId);
             if (keys.Count <= 1) return;
-            int idx = keys.IndexOf(DialogQuestKey);
-            DialogQuestKey = keys[(idx + 1) % keys.Count];
-            _twice.Disarm();
+            if (_saidClosing) _closing = null;
+            TurnTo(keys[(keys.IndexOf(DialogQuestKey) + 1) % keys.Count]);
             RefreshQuestDialogUi();
         }
 
         private List<string> CollectNpcDialogKeys(string npcId)
         {
-            var keys = new List<string>();
-            if (LatestPanel == null || string.IsNullOrEmpty(npcId)) return keys;
-            // 1. Ready turn-in / verifiable active quests first (`?` gold)
-            for (int i = 0; i < LatestPanel.Active.Count; i++)
-            {
-                var a = LatestPanel.Active[i];
-                if ((a.TurnInId == npcId || a.GiverId == npcId) &&
-                    (a.CanFinishNow || a.ReadyToFinish || a.CanCheckNow) &&
-                    !keys.Contains(a.Key))
-                {
-                    keys.Add(a.Key);
-                }
-            }
-            // 2. Available quest offers next (`!` gold), guided tour offers before optional offers
-            for (int i = 0; i < LatestPanel.Available.Count; i++)
-            {
-                var av = LatestPanel.Available[i];
-                if (av.GiverId == npcId &&
-                    (string.Equals(av.Category, "guided", StringComparison.OrdinalIgnoreCase) || GuidedStepNumber(av.Key) > 0) &&
-                    !keys.Contains(av.Key))
-                {
-                    keys.Add(av.Key);
-                }
-            }
-            for (int i = 0; i < LatestPanel.Available.Count; i++)
-            {
-                var av = LatestPanel.Available[i];
-                if (av.GiverId == npcId && !keys.Contains(av.Key))
-                    keys.Add(av.Key);
-            }
-            // 3. Remaining in-progress active quests (`?` silver)
-            for (int i = 0; i < LatestPanel.Active.Count; i++)
-            {
-                var a = LatestPanel.Active[i];
-                if ((a.TurnInId == npcId || a.GiverId == npcId) && !keys.Contains(a.Key))
-                    keys.Add(a.Key);
-            }
-            return keys;
+            if (LatestPanel == null || string.IsNullOrEmpty(npcId)) return new List<string>();
+            var inHand = LatestPanel.Active.Where(quest => quest.TurnInId == npcId || quest.GiverId == npcId).ToList();
+            var offers = LatestPanel.Available.Where(offer => offer.GiverId == npcId).ToList();
+            // What can be handed in or recorded, then the offers with those of the tour in front, then the rest in hand.
+            return inHand.Where(quest => quest.CanFinishNow || quest.ReadyToFinish || quest.CanCheckNow).Select(quest => quest.Key)
+                .Concat(offers.Where(offer => IsOfTour(offer.Category, offer.Key)).Select(offer => offer.Key))
+                .Concat(offers.Select(offer => offer.Key)).Concat(inHand.Select(quest => quest.Key)).Distinct().ToList();
         }
 
-        private void RefreshQuestDialogUi()
+        /// <summary>Whether the person of the page is still in the room of the player.</summary>
+        private bool IsPersonHere => !string.IsNullOrEmpty(DialogNpcId) && _personRoom == _shownRoomId;
+
+        private void RefreshQuestDialogUi() => QuestPanel?.Redraw();
+
+        // ---- Its rows -----------------------------------------------------------------------------------------
+
+        private bool IsUnfolded(string id, bool byItself) => _unfolded.TryGetValue(id, out bool isOpen) ? isOpen : byItself;
+
+        /// <param name="id">The step, or `about` for the introduction.</param>
+        private void Unfold(string id)
         {
-            if (LatestPanel == null) return;
-            var active = FindActiveByKey(DialogQuestKey);
-            var offer = active == null ? FindAvailableByKey(DialogQuestKey) : null;
-            var npcKeys = CollectNpcDialogKeys(DialogNpcId);
-            if (_dlgShopRow != null) DrawDialogShops();
+            var row = FindActiveByKey(DialogQuestKey) is { } quest ? RowsOf(quest).Find(one => one.Id == id)
+                : FindAvailableByKey(DialogQuestKey) is { } offer ? RowsOf(offer).Find(one => one.Id == id) : null;
+            string on = $"{DialogQuestKey}/{id}";
+            _unfolded[on] = !(row?.IsOpen ?? IsUnfolded(on, false));
+            RefreshQuestDialogUi();
+        }
 
-            if (_dlgCycleBtn != null)
-            {
-                _dlgCycleBtn.gameObject.SetActive(npcKeys.Count > 1);
-                if (_dlgCycleLbl != null)
-                {
-                    int pos = Mathf.Max(0, npcKeys.IndexOf(DialogQuestKey)) + 1;
-                    _dlgCycleLbl.text = $"QUEST {pos}/{npcKeys.Count}";
-                }
-            }
+        private void GoToStep(string id)
+        {
+            // Rows have just moved, and another one can lie under the mouse.
+            if (QuestPanel.Desk.IsHeld) return;
+            var step = (FindActiveByKey(DialogQuestKey)?.Checkpoints ?? FindAvailableByKey(DialogQuestKey)?.Checkpoints)?.Find(one => one.Id == id);
+            if (step != null) ShowRouteTo(DialogQuestKey, TacSimStepPlace.Of(step).Entry);
+        }
 
-            if (offer != null)
-            {
-                if (_dlgCrestText != null) _dlgCrestText.text = "!";
-                if (_dlgCrestBg != null) _dlgCrestBg.color = new Color(0.96f, 0.74f, 0.18f, 1f);
-                if (_dlgTitleText != null) _dlgTitleText.text = offer.Title.ToUpperInvariant();
-                if (_dlgSubtitleText != null)
-                {
-                    string turnIn = offer.TurnInId != offer.GiverId ? $"  ·  Turn in to: {offer.TurnInName}" : string.Empty;
-                    _dlgSubtitleText.text = $"Offered by {offer.GiverName}{turnIn}";
-                }
-                if (_dlgBodyText != null)
-                {
-                    var sb = new StringBuilder(512);
-                    int offerStep = GuidedStepNumber(offer.Key);
-                    if (offerStep > 0)
-                        sb.Append($"<b><color=#66EEAA>{StepTag(offerStep)}</color></b>\n");
-                    sb.Append(MushProtocol.EscapeUnityRichText(offer.Introduction)).Append("\n\n");
-                    sb.Append("<b><color=#FFDF77>REQUIREMENTS & STEPS</color></b>\n");
-                    for (int i = 0; i < offer.Checkpoints.Count; i++)
-                    {
-                        var cp = offer.Checkpoints[i];
-                        sb.Append("• <b>").Append(MushProtocol.EscapeUnityRichText(cp.Title)).Append("</b>");
-                        if (!string.IsNullOrEmpty(cp.RoomName))
-                            sb.Append(" <color=#77DDFF>(").Append(MushProtocol.EscapeUnityRichText(cp.RoomName)).Append(")</color>");
-                        sb.Append('\n').Append("<color=#99B8CC>  ").Append(MushProtocol.EscapeUnityRichText(cp.Instructions)).Append("</color>\n");
-                    }
-                    if (offer.AllowRestart)
-                        sb.Append("\n<color=#88AAC8>Optional · Restartable (abandon and restart any time without penalty)</color>");
-                    _dlgBodyText.text = sb.ToString();
-                }
-                if (_dlgRewardText != null)
-                    _dlgRewardText.text = $"<b>REWARD:</b> {MushProtocol.EscapeUnityRichText(offer.RewardSummary)}";
-                if (_dlgPrimaryBtn != null) _dlgPrimaryBtn.gameObject.SetActive(true);
-                if (_dlgPrimaryLbl != null) _dlgPrimaryLbl.text = "ACCEPT QUEST";
-                if (_dlgWayfinderBtn != null) _dlgWayfinderBtn.gameObject.SetActive(offer.Checkpoints.Count > 0 && !string.IsNullOrEmpty(offer.Checkpoints[0].RoomEntry));
-                bool canDecline = !offer.AllowRestart && !string.IsNullOrEmpty(offer.DeclineCmd);
-                if (_dlgAbandonBtn != null) _dlgAbandonBtn.gameObject.SetActive(canDecline);
-                if (canDecline && _dlgAbandonLbl != null)
-                    _dlgAbandonLbl.text = _twice.IsArmed(offer.DeclineCmd, offer.Title) ? "CONFIRM DECLINE" : "DECLINE";
-                TacSimKitLook.Dress(_dlgAbandonBtn, canDecline && _twice.IsArmed(offer.DeclineCmd, offer.Title), false, () => _twice.TimeLeft);
-                return;
-            }
+        // ---- What is pressed ----------------------------------------------------------------------------------
 
-            if (active != null)
+        private static int RecordedOf(MushActiveQuest quest) => quest.Checkpoints.Count(step => step.Checked);
+
+        /// <summary>A command of the page goes out. The page waits for its answer, and says how it ended.</summary>
+        private void SendFromPage(string command)
+        {
+            var quest = FindActiveByKey(DialogQuestKey);
+            var offer = quest == null ? FindAvailableByKey(DialogQuestKey) : null;
+            string key = DialogQuestKey, id = $"quest:{key}:";
+            float now = Time.unscaledTime;
+            bool isOut = false;
+            if (quest != null && command == quest.AbandonCmd)
             {
-                bool hasHoldSummary = TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady);
-                bool needsRigRecovery = hasHoldSummary && IsRecoverRigFirst(holdSummary);
-                bool goldenQ = !needsRigRecovery && (active.CanFinishNow || active.ReadyToFinish || active.CanCheckNow);
-                if (_dlgCrestText != null) _dlgCrestText.text = needsRigRecovery ? "!" : "?";
-                if (_dlgCrestBg != null)
-                {
-                    _dlgCrestBg.color = needsRigRecovery
-                        ? new Color(0.92f, 0.34f, 0.30f, 1f)
-                        : (goldenQ ? new Color(0.98f, 0.78f, 0.18f, 1f) : new Color(0.45f, 0.52f, 0.62f, 1f));
-                }
-                if (_dlgTitleText != null) _dlgTitleText.text = active.Title.ToUpperInvariant();
-                if (_dlgSubtitleText != null)
-                {
-                    string turnIn = active.TurnInId != active.GiverId ? $"  ·  Turn in to: {active.TurnInName}" : string.Empty;
-                    _dlgSubtitleText.text = $"Giver: {active.GiverName}{turnIn}";
-                }
-                if (_dlgBodyText != null)
-                {
-                    var sb = new StringBuilder(512);
-                    int activeStep = GuidedStepNumber(active.Key);
-                    if (activeStep > 0)
-                        sb.Append($"<b><color=#66EEAA>{StepTag(activeStep)}</color></b>");
-                    if (needsRigRecovery)
-                    {
-                        if (activeStep > 0) sb.Append("  ");
-                        sb.Append("<color=#FF7766><b>[!] RECOVER RIG FIRST</b></color>");
-                    }
-                    else if (active.CanFinishNow)
-                    {
-                        if (activeStep > 0) sb.Append("  ");
-                        sb.Append("<color=#55EE99><b>[?] READY TO COMPLETE HERE</b></color>");
-                    }
-                    if (activeStep > 0 || active.CanFinishNow || needsRigRecovery) sb.Append('\n');
-                    sb.Append(MushProtocol.EscapeUnityRichText(active.Introduction)).Append("\n\n");
-                    sb.Append("<b><color=#FFDF77>OBJECTIVES</color></b>\n");
-                    for (int i = 0; i < active.Checkpoints.Count; i++)
-                    {
-                        var cp = active.Checkpoints[i];
-                        bool hasLiveBadge = TryGetCheckpointLiveBadge(cp, out string liveBadge, out string liveCol);
-                        string mark = cp.Checked ? "<color=#55EE99>[✓]</color>" : (cp.LiveReady ? "<color=#FFDD55>[◆]</color>" : "<color=#99BBCC>[ ]</color>");
-                        sb.Append(mark).Append(" <b>").Append(MushProtocol.EscapeUnityRichText(cp.Title)).Append("</b>");
-                        if (hasLiveBadge)
-                            sb.Append(" <color=").Append(liveCol).Append("><b>").Append(MushProtocol.EscapeUnityRichText(liveBadge)).Append("</b></color>");
-                        if (!string.IsNullOrEmpty(cp.RoomName))
-                            sb.Append(" <color=#77DDFF>(").Append(MushProtocol.EscapeUnityRichText(cp.RoomName)).Append(")</color>");
-                        sb.Append('\n');
-                        AppendWorksLine(sb, active, cp);
-                        if (!string.IsNullOrEmpty(cp.DetailText))
-                            sb.Append("<color=#66EEAA>  ").Append(MushProtocol.EscapeUnityRichText(cp.DetailText)).Append("</color>\n");
-                        else
-                            sb.Append("<color=#99B8CC>  ").Append(MushProtocol.EscapeUnityRichText(cp.Instructions)).Append("</color>\n");
-                    }
-                    if (hasHoldSummary)
-                    {
-                        string holdCol = HoldReadinessColorHex(holdSummary, holdReady);
-                        sb.Append($"\n<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(holdSummary)}</b></color>\n");
-                    }
-                    if (!needsRigRecovery && TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out _))
-                    {
-                        string pfCol = PreflightColorHex(pfSummary);
-                        sb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n");
-                    }
-                    string shipHoldLine = FormatLiveShipHoldTelemetryLine();
-                    if (!string.IsNullOrEmpty(shipHoldLine))
-                    {
-                        sb.Append($"<color=#88AAC8>{MushProtocol.EscapeUnityRichText(shipHoldLine)}</color>\n");
-                    }
-                    if (TryGetStowageAwareSuggestedCommand(active, out string sugLbl, out string sugCmd))
-                    {
-                        sb.Append($"\n<color=#FFDD44><b>SUGGESTED CMD:</b></color> <color=#66EEAA>{MushProtocol.EscapeUnityRichText(sugCmd.Trim())}</color> ({MushProtocol.EscapeUnityRichText(sugLbl)})\n");
-                    }
-                    if (((!active.CanFinishNow && !active.ReadyToFinish) || needsRigRecovery) &&
-                        TryGetSurfaceMiningStatusForQuest(active, out var dlgMining) &&
-                        !IsMiningOreStowed(dlgMining))
-                    {
-                        sb.Append($"<color=#FFDD44><b>PROSPECTING:</b></color> <color=#77DDFF>{MushProtocol.EscapeUnityRichText(PrepLine(dlgMining))}</color>\n");
-                    }
-                    if (active.AllowRestart)
-                        sb.Append("\n<color=#88AAC8>Optional · Restartable (abandon and restart any time without penalty)</color>");
-                    _dlgBodyText.text = sb.ToString();
-                }
-                if (_dlgRewardText != null)
-                    _dlgRewardText.text = $"<b>REWARD:</b> {MushProtocol.EscapeUnityRichText(active.RewardSummary)}";
-                if (_dlgPrimaryBtn != null) _dlgPrimaryBtn.gameObject.SetActive(true);
-                if (_dlgPrimaryLbl != null)
-                {
-                    if (needsRigRecovery) _dlgPrimaryLbl.text = "RECOVER RIG [!]";
-                    else if (active.CanFinishNow) _dlgPrimaryLbl.text = "COMPLETE QUEST";
-                    else if (active.CanCheckNow)
-                        _dlgPrimaryLbl.text = active.TurnInHere ? "VERIFY & TURN IN" : "VERIFY OBJECTIVE";
-                    else _dlgPrimaryLbl.text = "TRACK ON HUD";
-                }
-                if (_dlgWayfinderBtn != null) _dlgWayfinderBtn.gameObject.SetActive(WayOf(active).Length > 0);
-                if (_dlgAbandonBtn != null) _dlgAbandonBtn.gameObject.SetActive(true);
-                if (_dlgAbandonLbl != null)
-                    _dlgAbandonLbl.text = _twice.IsArmed(active.AbandonCmd, active.Title) ? "CONFIRM ABANDON" : "ABANDON QUEST";
-                TacSimKitLook.Dress(_dlgAbandonBtn, _twice.IsArmed(active.AbandonCmd, active.Title), false, () => _twice.TimeLeft);
+                // Nobody hands in later what is given up now.
+                DropPress();
+                _check.Begin(TacSimQuestCheck.What.Abandon, key, id + "end", command, now);
             }
+            else if (quest != null && QuestNeedsRigRecovery(quest) && command == TacSimRecoverRig.Command) _check.Begin(TacSimQuestCheck.What.Recover, key, id + "recover", command, now);
+            else if (quest != null && quest.CanFinishNow && command == quest.FinishCmd)
+            {
+                ChainAfter(quest, string.IsNullOrEmpty(DialogNpcId) ? quest.TurnInId : DialogNpcId);
+                _check.Begin(TacSimQuestCheck.What.Finish, key, id + "finish", command, now);
+            }
+            else if (quest != null && command == quest.CheckCmd)
+            {
+                _pendingAutoFinishQuestKey = key;
+                _pendingAutoFinishStepsRemaining = MostChecks;
+                _checkedBefore = RecordedOf(quest);
+                _pendingChainNpcId = (string.IsNullOrEmpty(DialogNpcId) ? quest.TurnInId : DialogNpcId) ?? string.Empty;
+                _pendingChainCompletedQuestKey = string.Empty;
+                // The client may have asked for the same a moment ago. A second answer to that would be a refusal.
+                isOut = IsRecording(quest);
+                _check.Begin(TacSimQuestCheck.What.Verify, key, id + "verify", command, now, isOut);
+                _autoCheckedCheckpointTokens.Add(TokenOf(quest));
+            }
+            else if (offer != null && command == offer.AcceptCmd)
+            {
+                _manualPinActive = false;
+                _check.Begin(TacSimQuestCheck.What.Accept, key, id + "accept", command, now);
+            }
+            else if (offer != null && command == offer.DeclineCmd) _check.Begin(TacSimQuestCheck.What.Decline, key, id + "end", command, now);
+            else if (quest != null && !_check.Runs && RowsOf(quest).Find(row => row.Act?.Command == command)?.Act is { } act) _check.Begin(TacSimQuestCheck.What.Step, key, act.Id, command, now);
+            if (!isOut) OnCommandRequested?.Invoke(command);
+            RefreshQuestDialogUi();
+        }
+
+        /// <summary>A command has left the client while the page stands.</summary>
+        private void SentFromPage(string command)
+        {
+            _check.NoteSent(command, Time.unscaledTime);
+            // They wait for the answer to the request that follows the command.
+            if (command == TacSimTreasury.BuyLicense)
+            {
+                _boundTradeState?.Charter.AskLicense();
+                _licenseOut.Send(command, LicenseView, () => { });
+            }
+            else if (command == TacSimFieldAndRigsCommands.BuildTvLeaseCommand(null) && Hud != null)
+            {
+                Hud.RigOffers.Refresh();
+                _leaseOut.Send(command, RigsView, () => { });
+            }
+        }
+
+        private void HearOnPage(TacSimLogLine said)
+        {
+            if (!_check.NoteAnswer(said)) return;
+            PressFailed();
+            RefreshQuestDialogUi();
+        }
+
+        /// <summary>The press has ended without what was asked for. Its words stay, and its button is back.</summary>
+        private void PressFailed()
+        {
+            _pendingAutoFinishQuestKey = string.Empty;
+            _pendingAutoFinishStepsRemaining = 0;
+            _checkedBefore = -1;
+            _recording = default;
+            if (_check.Command == TacSimTreasury.BuyLicense) _licenseOut.Forget();
+            else if (_check.Command == TacSimFieldAndRigsCommands.BuildTvLeaseCommand(null)) _leaseOut.Forget();
+            QuestPanel?.Desk.WasRead(_check.Id);
+        }
+
+        /// <summary>Another character plays: nothing of this one stays.</summary>
+        private void ForgetQuestPage()
+        {
+            DropPress();
+            QuestPanel?.Forget();
+            _unfolded.Clear();
+            (_closing, _saidClosing, _fromJournal, _offeredIn, _personRoom, _pageTitle) = (null, false, false, null, null, string.Empty);
+            _recording = default;
+            _licenseOut.Forget();
+            _leaseOut.Forget();
+        }
+
+        private void LateUpdate() => FollowQuestPage();
+
+        /// <summary>In each frame: an answer that does not come, a connection that is lost, and what counts down.</summary>
+        internal void FollowQuestPage()
+        {
+            float now = Time.unscaledTime;
+            bool draws = _pageCountsDown && now >= _drawPageAt || _drawnIn != _shownRoomEntry;
+            if (_whyNot?.Invoke() != null)
+            {
+                // Commands are dropped, so no answer will come, and nothing may open later by itself.
+                draws |= _check.Is != TacSimQuestCheck.What.None || _recording.Key != null;
+                DropPress();
+                _recording = default;
+            }
+            if (!IsQuestDialogOpen) return;
+            if (_check.Tick(now))
+            {
+                draws = true;
+                // The section that such an act changes says by itself what became of it.
+                if (_check.Is == TacSimQuestCheck.What.Step && _check.Ended == TacSimQuestCheck.End.NoAnswer) EndPress();
+                else PressFailed();
+            }
+            if (_recording.Key != null && now >= _recording.Until)
+            {
+                draws = true;
+                _recording = default;
+            }
+            if (!draws) return;
+            _drawPageAt = now + 1f;
+            RefreshQuestDialogUi();
+        }
+
+        // ---- By name, for the windows that drive the page, and for the tests -------------------------------------
+
+        private TacSimAct Primary
+        {
+            get
+            {
+                var quest = FindActiveByKey(DialogQuestKey);
+                return PrimaryAct(quest, FindAvailableByKey(DialogQuestKey)) ?? (quest == null ? null : TrackAct(quest) is { Offered: true } track ? track : RouteAct(quest));
+            }
+        }
+
+        private TacSimAct Ends
+        {
+            get
+            {
+                var quest = FindActiveByKey(DialogQuestKey);
+                var offer = quest == null ? FindAvailableByKey(DialogQuestKey) : null;
+                return quest == null && offer == null ? null : EndAct(quest, offer);
+            }
+        }
+
+        /// <summary>Presses it as the player does. False when it is off, or waits for the second press.</summary>
+        private bool Press(TacSimAct act)
+        {
+            var desk = QuestPanel?.Desk;
+            if (!IsQuestDialogOpen || act == null || !desk.CanGo(act) || desk.IsOut(act) || desk.IsHeld && !desk.IsArmed(act)) return false;
+            bool goes = act.Names == null || desk.IsArmed(act);
+            desk.Press(act);
+            return goes;
+        }
+
+        public bool TriggerPrimaryDialogAction() => Press(Primary);
+        public bool AbandonDialogQuest() => Press(Ends);
+
+        public string DialogCycleLabelSnapshot => QuestPanel?.Page?.Head.Next ?? string.Empty;
+        public string DialogPrimaryLabelSnapshot => IsQuestDialogOpen ? SaysOf(Primary) : string.Empty;
+        public string DialogAbandonLabelSnapshot => IsQuestDialogOpen ? SaysOf(Ends) : string.Empty;
+        public bool IsDialogAbandonVisible => IsQuestDialogOpen && Ends != null;
+
+        /// <summary>The label of its button as it stands there now.</summary>
+        private string SaysOf(TacSimAct act) => act == null ? string.Empty : QuestPanel.Desk.IsOut(act) ? act.OutWords : QuestPanel.Desk.IsArmed(act) ? act.Asks : act.Label;
+
+        public void TriggerDialogWayfinder()
+        {
+            var quest = FindActiveByKey(DialogQuestKey);
+            string to = quest != null ? WayOf(quest) : FindAvailableByKey(DialogQuestKey)?.Checkpoints.FirstOrDefault()?.RoomEntry;
+            if (!string.IsNullOrEmpty(to)) ShowRouteTo(DialogQuestKey, to);
         }
     }
 }
