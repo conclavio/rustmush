@@ -167,7 +167,7 @@ namespace TacSim.Core
             if (isElsewhere)
             {
                 var other = TradeState.ShopNamed(questRow.Shop);
-                groups.Goods = TacSimShops.QuestLine(questRow, other);
+                groups.Goods = TacSimShops.QuestLine(TradeState, questRow, other);
                 groups.Next = Does($"shop:{other.Id}", other.OpenLabel, () => OpenShop(other), TacSimKitKind.Quest);
             }
             string oldName = null;
@@ -180,13 +180,7 @@ namespace TacSim.Core
                 {
                     Trade = TradeState, Rows = rows, Player = _ws?.ActiveCharacter?.Name, Ask = Hud.AskForTrade, Goods = goods ?? rows.Where(row => !row.IsWantedBid).Select(row => row.GoodCode).Distinct().ToArray(),
                 };
-                if (TradeState != null && Hud.QuestJournal != null && !isElsewhere &&
-                    Hud.QuestJournal.TryResolveContextualTradeNeed(TradeState, out var need, out _, shops.Count > 0 ? shops[0].Id : null) && !need.CountsElsewhere(TradeState))
-                {
-                    counter.QuestGood = need.CommoditySlug ?? string.Empty;
-                    counter.QuestSells = need.WantsSell && !need.WantsBuy;
-                    if (need.WantsBuy) counter.QuestAmount = Mathf.Max(1, need.StillNeeded(TradeState));
-                }
+                if (!isElsewhere) (counter.QuestGood, counter.QuestSells, counter.QuestAmount) = Hud.QuestOfTheCounter(rows, shops.Count > 0 ? shops[0].Id : null);
                 if (TradeState != null)
                 {
                     string questPort = Hud.QuestJournal != null && Hud.QuestJournal.TryGetActiveDestinationPort(out var bound) ? bound.PortId : null;

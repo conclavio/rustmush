@@ -251,10 +251,12 @@ namespace TacSim.Tests
             new object[] { "metals SellThere stickney", Haul + Progress(40, 60, 20, "buy"), "ceres" },
             new object[] { "", Haul + Progress(40, 60, 20, "sell"), "ceres" },
             new object[] { "metals SellThere stickney", Haul + Progress(20, 60, 20, "sell"), "ceres" },
-            // What lay aboard before the quest does not count, so to sell it here is no act of the quest.
+            // What lay aboard before the quest does not count, neither here nor where the quest sells it.
             new object[] { "", Haul + Progress(0, 60, 0, "buy"), "stickney" },
             new object[] { "metals SellsHere stickney", Haul + Progress(10, 60, 0, "buy"), "stickney" },
-            new object[] { "metals SellThere stickney", Haul + Progress(0, 60, 0, "buy"), "ceres" },
+            new object[] { "", Haul + Progress(0, 60, 0, "buy"), "ceres" },
+            // What was agreed is on its way aboard.
+            new object[] { "metals SellThere stickney", Haul + Progress(0, 60, 20, "buy"), "ceres" },
             new object[] { "metals TheWorksNeedsIt ceres", Works + Progress(0, 4, 0, "order"), "ceres" },
             new object[] { "metals TheWorksNeedsIt ceres", Works + Progress(0, 4, 4, "supply"), "ceres" },
             new object[] { "metals TheWorksNeedsIt ceres", Works + Progress(0, 4, 2, "collect"), "ceres" },

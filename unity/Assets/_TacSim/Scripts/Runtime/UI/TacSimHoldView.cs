@@ -181,7 +181,7 @@ namespace TacSim.UI
             });
         }
 
-        private List<TacSimHoldRow> Worked() => _rows = TacSimHoldSales.Of(_hud.Trade, _hud.QuestJournal?.CargoOfTheQuests());
+        private List<TacSimHoldRow> Worked() => _rows = TacSimHoldSales.Of(_hud.Trade, _hud.QuestJournal?.CargoOfTheQuests(), _hud.QuestJournal?.CargoToKeep());
 
         private static string IdOf(string good, bool all) => $"{good}:{(all ? "all" : "one")}";
 

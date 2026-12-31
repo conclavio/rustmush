@@ -402,6 +402,7 @@ namespace TacSim.Tests
         public void BeforeAFlightToALandingSiteItAsksForTheSupplies() => With(stage =>
         {
             stage.Listings = $"{TradeCallStage.Ask(65, "propellant", 40)},{TradeCallStage.Ask(66, "provisions", 10)}";
+            PassageFeed.Need("commons", 6, 10);
             stage.Stores = 0;
             stage.Feed();
             stage.Quests(Survey(mined: false));
@@ -496,7 +497,253 @@ namespace TacSim.Tests
             Assert.IsNotNull(stage.Now);
         });
 
+        // ---- One word for all of it ---------------------------------------------------------------------------
+
+        private const string Buying = @"{""have"":40,""need"":60,""stage"":""buy""}";
+        private static TacSimHoldRow InHold(TradeCallStage stage, string good)
+        {
+            stage.Hud.Exchange.Pick(TacSimTradeView.InHold);
+            stage.Hud.DrawTerminal();
+            return stage.Hud.HoldView.Rows.Single(row => row.Good == good);
+        }
+
+        private static int MarkedBids(TradeCallStage stage)
+        {
+            stage.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            stage.Hud.DrawTerminal();
+            return stage.Hud.HighlightedQuestListingCount;
+        }
+
+        [Test]
+        public void APartOfALoadIsNeverMarkedForABuyerAtAThirdPort() => With(stage =>
+        {
+            (stage.Venue, stage.ShipPort) = ("luna", "luna_port");
+            stage.Listings = TradeCallStage.Bid(12, "metals", 200);
+            (stage.Items, stage.Cargo) = (TradeCallStage.Lot("metals", "metal concentrate", 40, bid: 200), 40);
+            stage.Feed();
+            HasQuest(stage, Step("market_purchase", "metals", 60, AtCeres, @"{""have"":40,""need"":60}"), Step("trade", "metals", 60, Run, Buying));
+            stage.Hud.OpenTerminal(TradeTerminalTab.Exchange);
+            Assert.AreEqual(TacSimTradeView.ForSale, stage.Hud.Exchange.View, "the quest sells nothing here, so the window does not open on the hold");
+            Assert.AreEqual(("20 t of metal concentrate, bought at Ceres Freeport · 40 of 60 t bought", "", "Sail to Ceres Freeport"), stage.Says);
+            Assert.AreEqual("ceres", TacSimTradeTrip.Of(stage.Hud).Port, "the supplies are for the same flight");
+            Assert.AreEqual(0, MarkedBids(stage));
+            Assert.AreEqual((TacSimHoldNote.SellThere, "stickney"), (InHold(stage, "metals").Quest, InHold(stage, "metals").QuestPort));
+
+            // All was bought, a part is sold where it counts, and a part of the rest is somewhere else.
+            (stage.Items, stage.Cargo) = (TradeCallStage.Lot("metals", "metal concentrate", 20, bid: 200), 20);
+            stage.Feed();
+            HasQuest(stage, Step("trade", "metals", 60, Run, @"{""have"":20,""need"":60,""stage"":""sell""}"));
+            Assert.AreEqual(("40 t of metal concentrate, sold at Stickney Yards · 20 of 40 t aboard", "", "Sail to Stickney Yards"), stage.Says);
+            Assert.AreEqual((0, false), (MarkedBids(stage), stage.Hud.QuestOnlySellsHere));
+
+            // Where it is sold the same part is marked, ashore and aboard, although more is still to be bought.
+            (stage.Venue, stage.ShipPort) = ("stickney", "stickney_port");
+            (stage.Items, stage.Cargo) = (TradeCallStage.Lot("metals", "metal concentrate", 40, bid: 200), 40);
+            stage.Feed();
+            HasQuest(stage, Step("market_purchase", "metals", 60, AtCeres, @"{""have"":40,""need"":60}"), Step("trade", "metals", 60, Run, Buying));
+            Assert.AreEqual("sell 60 t of metal concentrate here · 40 of 60 t aboard · 40 of 60 t bought", stage.Now.Words);
+            Assert.AreEqual((1, true), (MarkedBids(stage), stage.Hud.QuestOnlySellsHere));
+            (stage.Venue, stage.Aboard, stage.Listings) = (null, "Stickney Yards", string.Empty);
+            stage.Feed();
+            Assert.AreEqual(TacSimTradeCallCase.Sell, stage.Now.Case);
+            // Back where the run begins the rest is bought, also while the player is aboard.
+            (stage.ShipPort, stage.Aboard) = ("ceres_port", "Ceres Freeport");
+            stage.Feed();
+            HasQuest(stage, Step("trade", "metals", 60, Run, Buying));
+            Assert.AreEqual("buy 20 t of metal concentrate · 40 of 60 t bought", stage.Now.Words);
+        });
+
+        [Test]
+        public void WhatWasAboardBeforeTheQuestIsNotKeptForIt() => With(stage =>
+        {
+            stage.Listings = $"{TradeCallStage.Ask(63, "metals", 200)},{TradeCallStage.Bid(9, "metals", 180)}";
+            (stage.Items, stage.Cargo) = ($"{TradeCallStage.Lot("metals", "metal concentrate", 60, bid: 180)},{TradeCallStage.Lot("carbon_ore", "carbon ore, run-of-mine", 2, bid: 50)}", 62);
+            stage.Feed();
+            string none = @"{""have"":0,""need"":60,""stage"":""buy""}";
+            HasQuest(stage, Step("market_purchase", "metals", 60, AtCeres, @"{""have"":0,""need"":60}"), Step("trade", "metals", 60, Run, none));
+            stage.Open();
+            Assert.AreEqual("buy 60 t of metal concentrate · 0 of 60 t bought", stage.Now.Words);
+            StringAssert.StartsWith("No room: 60 t more to buy, 24 t free.", stage.Now.Trouble);
+            Assert.AreEqual(((TacSimHoldNote?)null, true), (InHold(stage, "metals").Quest, InHold(stage, "metals").InSellAll));
+            CollectionAssert.DoesNotContain(stage.Hud.QuestJournal.CargoToKeep(), "metals");
+            // As soon as something of it was bought for the quest, it is kept.
+            HasQuest(stage, Step("trade", "metals", 60, Run, @"{""have"":0,""need"":60,""pending"":5,""stage"":""buy""}"));
+            Assert.AreEqual((TacSimHoldNote.SellThere, false), (InHold(stage, "metals").Quest, InHold(stage, "metals").InSellAll));
+        });
+
+        [Test]
+        public void TheNoteInTheHoldIsThatOfTheBand_AndAnotherQuestStillKeepsTheLot() => With(stage =>
+        {
+            (stage.Venue, stage.ShipPort) = ("stickney", "stickney_port");
+            stage.Listings = TradeCallStage.Bid(9, "metals", 280);
+            (stage.Items, stage.Cargo) = ($"{TradeCallStage.Lot("metals", "metal concentrate", 60, bid: 280)},{TradeCallStage.Lot("carbon_ore", "carbon ore, run-of-mine", 2, bid: 50)}", 62);
+            stage.Feed();
+            string works = @"{""id"":""works"",""title"":""Refine"",""checked"":false,""live_ready"":false,""objective"":{""kind"":""works_order"",""market"":""ceres"",""recipe"":""structural_alloys"",""runs"":4}}";
+            foreach (string tracked in new[] { "a/quest.sample", "b/quest.works" })
+            {
+                stage.Quests(TradeCallStage.Quest(Step("trade", "metals", 60, Run, @"{""have"":0,""need"":60,""stage"":""sell""}")), TradeCallStage.Quest(works, title: "The works", key: "b/quest.works"));
+                stage.Hud.QuestJournal.TrackQuest(tracked);
+                stage.Open();
+                Assert.AreEqual((TradeCallStage.Title, "sell 60 t of metal concentrate here · 60 t aboard"), (stage.Now.Title, stage.Now.Words));
+                var row = InHold(stage, "metals");
+                Assert.AreEqual((TacSimHoldNote.SellsHere, false), (row.Quest, row.InSellAll), "one press for the whole hold does not take what the works needs");
+            }
+        });
+
+        [Test]
+        public void WhatIsDoneAndNotRecordedHasItsWay() => With(stage =>
+        {
+            stage.Feed();
+            const string met = @"{""id"":""sell"",""title"":""Sell it"",""checked"":false,""live_ready"":true,""objective"":{""kind"":""market_sale"",""market"":""ceres"",""commodity"":""structural_alloys"",""quantity"":16}}";
+            string Quest(string room, string name, bool isHere = false) => TradeCallStage.Quest(met, $@",""next_room_entry"":""{room}"",""next_room_name"":""{name}"",""can_check_now"":{(isHere ? "true" : "false")}");
+            stage.Quests(Quest("room.c08_chandlery", "Co-op Chandlery"), TradeCallStage.Quest(TradeCallStage.Done, @",""ready_to_finish"":true,""can_finish_now"":true,""finish_cmd"":""+quest/finish #9=x""", title: "Another quest", key: "b/quest.other"),
+                TradeCallStage.Quest(Step("market_purchase", "propellant", 45, AtCeres), title: "A third quest", key: "c/quest.third"));
+            stage.Hud.QuestJournal.TrackQuest("a/quest.sample");
+            stage.Open(TacSimTradeView.Spreads);
+            Assert.AreEqual((TradeCallStage.Title, TacSimTradeCallCase.Record), (stage.Now.Title, stage.Now.Case), "no other quest takes its place");
+            Assert.AreEqual(("done, and still to be recorded at the Co-op Chandlery", "", "Show the way"), stage.Says);
+            stage.Press();
+            Assert.AreEqual((false, "room.c08_chandlery"), (stage.Hud.IsTradePanelOpen, stage.WayTo));
+
+            stage.Quests(Quest("room.p07_receiving", "Receiving Counter"));
+            stage.Open();
+            Assert.AreEqual(("done, and still to be recorded at the Receiving Counter, Stickney Yards", "", "Sail to Stickney Yards"), stage.Says);
+            stage.Quests(Quest("room.c07_exchange", "Exchange Hall", isHere: true));
+            Assert.AreEqual(("done, and still to be recorded here", "", "Verify"), stage.Says);
+            stage.Press();
+            Assert.AreEqual((true, "a/quest.sample"), (stage.Hud.QuestJournal.IsQuestDialogOpen, stage.Hud.QuestJournal.DialogQuestKey));
+            CollectionAssert.IsEmpty(stage.Sent, "the page has the press");
+        });
+
+        [Test]
+        public void AfterTheLastSaleTheBandWaitsForThePayment() => With(stage =>
+        {
+            stage.Listings = TradeCallStage.Ask(65, "propellant", 40);
+            stage.Feed();
+            stage.Quests(TradeCallStage.Quest(Step("market_sale", "structural_alloys", 16, AtCeres, @"{""have"":4,""need"":16,""pending"":12}")), TradeCallStage.Quest(Step("market_purchase", "propellant", 45, AtCeres), title: "Another quest", key: "b/quest.other"));
+            stage.Hud.QuestJournal.TrackQuest("a/quest.sample");
+            stage.Open();
+            Assert.AreEqual((TradeCallStage.Title, ("structural alloy stock · Sold, payment settling...", "", (string)null)), (stage.Now.Title, stage.Says));
+            Assert.AreEqual(0, stage.Hud.HighlightedQuestListingCount, "no row is marked for a quest that the band does not name");
+        });
+
+        [Test]
+        public void SuppliesAreMarkedByWhatTheFlightLacks_AlsoWithSomeAboard() => With(stage =>
+        {
+            PassageFeed.Need("commons", 6, 8);
+            stage.Shops = $"{TradeCallStage.Ore},{TradeCallStage.Ice}";
+            stage.Listings = $"{TradeCallStage.Ask(63, "metals", 200, shop: "metals")},{TradeCallStage.Ask(65, "propellant", 40, shop: "ice")},{TradeCallStage.Ask(66, "provisions", 10, shop: "ice")}";
+            (stage.Tank, stage.Stores) = (2, 60);
+            stage.Feed();
+            stage.Quests(Survey(mined: false));
+            stage.Open(shop: "metals");
+            Assert.AreEqual(("buy 4 t of reaction mass before the flight · 2 of 6 t aboard", "", (string)null), stage.Says);
+            StringAssert.Contains("Your quest's reaction mass is at Ice and fuel, Exchange Hall. | Open shop", stage.Hud.Exchange.Words);
+            Assert.AreEqual("tank 2/80 t", Amber(stage));
+            stage.Hud.ShowShop(null);
+            stage.Hud.Exchange.SetLot(25);
+            Assert.AreEqual("Set the lot to 4", stage.Now.Act.Label);
+            Assert.AreEqual((1, 65UL), (stage.Hud.HighlightedQuestListingCount, stage.Hud.FirstExchangeListingIdSnapshot), "the shop of it stands first");
+            StringAssert.Contains("for the quest: 4 t to buy for the flight", stage.Hud.FirstExchangeListingTextSnapshot);
+            stage.Press();
+            Assert.AreEqual(4, stage.Hud.Exchange.Lot);
+
+            // Both are short, and the band names both.
+            stage.Stores = 3;
+            stage.Feed();
+            Assert.AreEqual(2, stage.Hud.HighlightedQuestListingCount);
+            Assert.AreEqual("buy 5 crew-days of voyage provisions before the flight · 3 of 8 crew-days aboard · also 4 t of reaction mass", stage.Now.Words);
+            Assert.AreEqual("stores 3 d", Amber(stage));
+            // In a shop that has one of them the band is about that one.
+            string both = stage.Listings;
+            stage.Listings = $"{TradeCallStage.Ask(65, "propellant", 40, shop: "ice")},{TradeCallStage.Ask(66, "provisions", 10, shop: "metals")}";
+            stage.Feed();
+            stage.Hud.ShowShop("ice");
+            StringAssert.StartsWith("buy 4 t of reaction mass before the flight", stage.Now.Words);
+            Assert.AreEqual("tank 2/80 t", Amber(stage));
+            stage.Hud.ShowShop("metals");
+            StringAssert.StartsWith("buy 5 crew-days of voyage provisions before the flight", stage.Now.Words);
+            stage.Hud.ShowShop(null);
+            stage.Listings = both;
+            // With the ship elsewhere nothing more comes aboard.
+            stage.ShipPort = "stickney_port";
+            stage.Feed();
+            Assert.AreEqual((0, (string)null), (stage.Hud.HighlightedQuestListingCount, Amber(stage)));
+
+            // Only one of the two is for sale here, in a shop that was not read. The band names that one with its own shop.
+            (stage.ShipPort, stage.After, stage.Tank, stage.Stores) = ("ceres_port", "60", 2, 60);
+            stage.Listings = TradeCallStage.Ask(63, "metals", 200, shop: "metals");
+            stage.Feed();
+            Assert.AreEqual(("Your quest's reaction mass is at Ice and fuel, Exchange Hall.", "Open shop"), (stage.Now.Words, stage.Now.Act.Label));
+        });
+
+        /// <summary>The part of the line of the ship that is marked, or null.</summary>
+        private static string Amber(TradeCallStage stage) =>
+            TacSimTerminalWords.Of(TradeTerminalTab.Exchange, TacSimTradeView.ForSale, default, stage.Trade, stage.Hud.NeedOfTheShip, 0f) is { QuestPart: { } part } head ? head.ShipLine.Substring(part.From, part.Length) : null;
+
+        [Test]
+        public void AnActOfTheBandLeavesNoSearchThatHidesItsGoods() => With(stage =>
+        {
+            stage.Listings = $"{TradeCallStage.Ask(63, "metals", 200)},{TradeCallStage.Ask(65, "propellant", 40)}";
+            (stage.Items, stage.Cargo) = (TradeCallStage.Lot("carbon_ore", "carbon ore, run-of-mine", 86), 86);
+            stage.Feed();
+            HasQuest(stage, Step("market_purchase", "propellant", 45, AtCeres));
+            stage.Open();
+            stage.Hud.Exchange.SetLot(25);
+            stage.Hud.Exchange.Find("metal");
+            Assert.AreEqual(0, stage.Hud.HighlightedQuestListingCount);
+            stage.Press();
+            Assert.AreEqual((string.Empty, 5, 1), (stage.Hud.Exchange.Search, stage.Hud.Exchange.Lot, stage.Hud.HighlightedQuestListingCount));
+
+            // The hold is full, and the lot that is in the way has another name.
+            HasQuest(stage, Step("market_purchase", "metals", 60, AtCeres));
+            stage.Hud.Exchange.Find("metal");
+            Assert.AreEqual("Show what is aboard", stage.Now.Act.Label);
+            stage.Press();
+            Assert.AreEqual((TacSimTradeView.InHold, string.Empty), (stage.Hud.Exchange.View, stage.Hud.Exchange.Search));
+            // The player's own pick keeps it.
+            stage.Hud.Exchange.Find("ore");
+            stage.Hud.Exchange.Pick(TacSimTradeView.ForSale);
+            Assert.AreEqual("ore", stage.Hud.Exchange.Search);
+        });
+
+        [Test]
+        public void WithoutTheShipARunIsNotBoughtHere_AndAtSeaItsPortIsNamed() => With(stage =>
+        {
+            stage.Listings = $"{TradeCallStage.Ask(63, "metals", 200)},{TradeCallStage.Ask(64, "industrial_parts", 520)}";
+            stage.ShipPort = "stickney_port";
+            stage.Feed();
+            string none = @"{""have"":0,""need"":60,""stage"":""buy""}";
+            HasQuest(stage, Step("trade", "metals", 60, Run, none));
+            stage.Open();
+            Assert.AreEqual(("60 t of metal concentrate, bought here once your ship is here · 0 of 60 t bought", "", (string)null), stage.Says);
+            Assert.AreEqual(0, stage.Hud.HighlightedQuestListingCount);
+            // The ship is where the goods are, and the player is not.
+            HasQuest(stage, Step("trade", "industrial_parts", 20, @"""origin"":""stickney"",""destination"":""ceres""", @"{""have"":0,""need"":20,""stage"":""buy""}"));
+            Assert.AreEqual("20 t of yard fittings, bought at Stickney Yards · 0 of 20 t bought", stage.Now.Words);
+            Assert.AreEqual(0, stage.Hud.HighlightedQuestListingCount);
+
+            (stage.Venue, stage.ShipPort, stage.State, stage.Listings) = (null, null, "under_way", string.Empty);
+            stage.Voyage = @"{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards"",""leg"":1,""legs"":1,""eta_real_seconds"":60}";
+            stage.Feed();
+            Assert.AreEqual(("20 t of yard fittings, bought at Stickney Yards · 0 of 20 t bought", "", (string)null), stage.Says);
+            Assert.IsNull(Amber(stage));
+        });
+
         // ---- The band -----------------------------------------------------------------------------------------
+
+        [Test]
+        public void TheMarkOfTheQuestHasOneSize() => With(stage =>
+        {
+            stage.Listings = TradeCallStage.Ask(65, "propellant", 40);
+            stage.Feed();
+            HasQuest(stage, Step("market_purchase", "propellant", 45, AtCeres));
+            stage.Open();
+            stage.Hud.DrawTerminal();
+            var marks = stage.Hud.Terminal.Root.GetComponentsInChildren<Image>().Where(image => image.sprite != null && image.sprite == TacSimBarParts.Of(TacSimBarParts.Shape.Diamond)).ToList();
+            Assert.AreEqual(3, marks.Count, "in the band, in its row and in the line of the ship");
+            foreach (var mark in marks) Assert.AreEqual((new Vector2(10f, 10f), (Color)TacSimPalette.Amber), (mark.rectTransform.sizeDelta, mark.color), mark.transform.parent.name);
+        });
 
         [Test]
         public void TheBandGrowsWithItsWords_AndItsButtonStaysWhereItIs() => With(stage =>

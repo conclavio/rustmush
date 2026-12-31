@@ -28,6 +28,8 @@ namespace TacSim.UI
         /// <summary>Provisions or fuel for the flight to a landing site.</summary>
         Restock,
         RecoverRig,
+        /// <summary>All of its steps are met, and the server has yet to record them, which can need the room of the quest.</summary>
+        Record,
         TurnIn
     }
 
@@ -46,6 +48,8 @@ namespace TacSim.UI
         public string Trouble = string.Empty;
         /// <summary>The one act, or null.</summary>
         public TacSimAct Act;
+        /// <summary>The goods that it wants bought here now, or null. The line of the ship is marked for them.</summary>
+        public QuestTradeNeed? Wants;
 
         /// <summary>The list of the runs has none of these goods, so there it would say nothing.</summary>
         private bool IsAboutTheBoard => Case == TacSimTradeCallCase.Buy || Case == TacSimTradeCallCase.AnotherShop || Case == TacSimTradeCallCase.Sell || Case == TacSimTradeCallCase.Restock;
@@ -68,18 +72,24 @@ namespace TacSim.UI
             var trade = hud.Trade;
             var objective = need.Step?.Objective;
             if (hud.TryResolveExchangeHaulDestination(need, out var to)) return Haul(hud, need, all, to);
-            if (need.CountsElsewhere(trade)) return AtAnotherPort(hud, need, objective.Market);
-            if (need.IsBoughtElsewhere(trade)) return AtAnotherPort(hud, need, objective.Origin);
+            if (need.CountsElsewhere(trade)) return AtAnotherPort(hud, need, objective.Market, need.WantsBuy);
+            // A part of the load that is at the port of its sale is sold before the rest is bought.
+            bool sellsPart = need.WantsSell && Aboard(need, trade) > 0 && !trade.IsShipKnownElsewhere && objective?.SalePort == hud.PortOfTheBoard;
+            if (need.IsBoughtElsewhere(trade) && !sellsPart) return AtAnotherPort(hud, need, objective.Origin, buys: true);
+            // At sea there is no board, and what is still to be bought has its port all the same.
+            string from = objective?.Kind == "trade" ? objective.Origin : objective?.Market;
+            if (trade.HasActiveVoyage && hud.PortOfTheBoard.Length == 0 && need.WantsBuy && (!need.WantsSell || need.IsBoughtFirst(trade)) && need.StillNeeded(trade) > 0 && !string.IsNullOrEmpty(from))
+                return AtAnotherPort(hud, need, from, buys: true);
 
             var rows = trade.Listings.FindAll(row => need.MatchesListing(row, trade));
-            bool isBought = need.WantsBuy && (!need.WantsSell || need.IsBoughtFirst(trade) || rows.Exists(row => !row.IsWantedBid) || Aboard(need, trade) == 0 && rows.Count == 0);
+            bool isBought = need.WantsBuy && (!need.WantsSell || need.IsBoughtFirst(trade) || TacSimQuestProgress.IsBuying(need.Step) && objective.Origin == hud.PortOfTheBoard || rows.Exists(row => !row.IsWantedBid) || Aboard(need, trade) == 0 && rows.Count == 0);
             if (!isBought)
             {
                 // At sea no port is here.
                 string port = objective?.SalePort ?? string.Empty;
                 return port.Length == 0 || port == hud.PortOfTheBoard ? Sell(hud, need, view)
                     : Aboard(need, trade) >= need.TargetQuantity ? Haul(hud, need, all, new QuestDestinationHint(need.QuestTitle, port, PortName(port)))
-                    : AtAnotherPort(hud, need, port);
+                    : AtAnotherPort(hud, need, port, buys: false);
             }
             return Buy(hud, need, all, rows, view, string.Empty);
         }
@@ -96,17 +106,18 @@ namespace TacSim.UI
                     : $"{Goods(trade, need.CommoditySlug, need.TargetQuantity)} aboard, the purchase is not recorded yet";
                 return call;
             }
+            call.Wants = need;
             string buy = $"buy {Goods(trade, need.CommoditySlug, left)}{why}", count = $"{Between}{CountOf(need, trade)}{Also(trade, need, all)}";
             bool onBoard = rows.Exists(row => !row.IsWantedBid);
             if (!onBoard)
             {
                 // It can stand on a page that was not read. Then the shop is known, and the rows are not.
                 bool byShop = view == TacSimTradeView.ForSale || view == TacSimTradeView.Wanted;
-                var row = hud.QuestRow(null);
-                if (row != null && !row.IsWantedBid && trade.ShopNamed(row.Shop) is { } shop && !(byShop && trade.OpenShop != null))
+                var row = hud.OfferOf(need);
+                if (row != null && trade.ShopNamed(row.Shop) is { } shop && !(byShop && trade.OpenShop != null))
                 {
                     call.Case = TacSimTradeCallCase.AnotherShop;
-                    call.Words = TacSimShops.QuestLine(new MarketListingRow { ItemName = NameOf(trade, need.CommoditySlug) }, shop);
+                    call.Words = TacSimShops.QuestLine(trade, row, shop);
                     call.Act = Local("shop", "Open shop", () => hud.OpenShopOfTheQuest(shop.Id));
                     return call;
                 }
@@ -123,7 +134,7 @@ namespace TacSim.UI
                     bool isAway = port != null && port != hud.PortOfTheBoard;
                     if (trade.Shops.Count == 0 && !need.WantsSell && need.FormatVenueHint() is { Length: > 0 } room && !(isAway && need.RoomEntry.Length == 0))
                     {
-                        if (isAway) return AtAnotherPort(hud, need, port);
+                        if (isAway) return AtAnotherPort(hud, need, port, buys: true);
                         call.Case = TacSimTradeCallCase.AnotherRoom;
                         call.Words = $"{buy} at the {room}{count}";
                         call.Act = ShowTheWay(hud, entry);
@@ -165,16 +176,18 @@ namespace TacSim.UI
             };
         }
 
-        private static TacSimTradeCall AtAnotherPort(TacSimHudController hud, QuestTradeNeed need, string port)
+        private static TacSimTradeCall AtAnotherPort(TacSimHudController hud, QuestTradeNeed need, string port, bool buys)
         {
             var trade = hud.Trade;
-            bool buys = need.WantsBuy && (!need.WantsSell || need.IsBoughtElsewhere(trade));
+            // The player is there, and the ship is not. What is bought without her does not count.
+            bool isHere = port == hud.PortOfTheBoard;
+            string where = isHere ? "here once your ship is here" : $"at {PortName(port)}";
             // To sell there she has to have something of it.
             return new TacSimTradeCall
             {
                 Case = TacSimTradeCallCase.AnotherPort, Title = need.QuestTitle,
-                Words = $"{Goods(trade, need.CommoditySlug, buys ? need.StillNeeded(trade) : need.TargetQuantity)}, {(buys ? "bought" : "sold")} at {PortName(port)}{Between}{(buys ? CountOf(need, trade) : AboardOf(need, trade))}",
-                Act = buys || Aboard(need, trade) > 0 ? SailTo(hud, port) : null,
+                Words = $"{Goods(trade, need.CommoditySlug, buys ? need.StillNeeded(trade) : need.TargetQuantity)}, {(buys ? "bought" : "sold")} {where}{Between}{(buys ? CountOf(need, trade) : AboardOf(need, trade))}",
+                Act = !isHere && (buys || Aboard(need, trade) > 0) ? SailTo(hud, port) : null,
             };
         }
 
@@ -184,11 +197,12 @@ namespace TacSim.UI
             string unrecorded = need.IsPurchaseOpenIn(all) ? ", the purchase is not recorded yet" : string.Empty;
             bool isMarket = trade.ActiveVenue.Length > 0;
             string lacks = trade.HasActiveVoyage ? string.Empty : TacSimTradeTrip.LacksFor(trade, to.PortId);
+            var supplies = hud.SuppliesOfTheQuest(trade.OpenShop?.Id);
             return new TacSimTradeCall
             {
                 Case = TacSimTradeCallCase.Haul, Title = need.QuestTitle,
                 Words = $"{Goods(trade, need.CommoditySlug, need.TargetQuantity)} aboard for {to.PortLabel}{unrecorded}.{(isMarket ? " Do not sell it here." : string.Empty)}{(lacks.Length > 0 ? $" The flight lacks {lacks}." : string.Empty)}",
-                Act = SailTo(hud, to.PortId),
+                Act = SailTo(hud, to.PortId), Wants = supplies.Count > 0 ? supplies[0] : (QuestTradeNeed?)null,
             };
         }
 
@@ -199,9 +213,10 @@ namespace TacSim.UI
             var (trade, journal) = (hud.Trade, hud.QuestJournal);
             if (quest == null) return null;
             if (journal.TryGetRefitHoldReadiness(trade, out var hold)) return ForTheRefit(hud, quest, hold, view);
-            if (hud.TryResolveRestock(quest, out var restock))
+            if (hud.TryResolveRestock(quest, out var supplies))
             {
-                var call = Buy(hud, restock, null, trade.Listings.FindAll(row => restock.MatchesListing(row, trade)), view, " before the flight");
+                var restock = supplies[0];
+                var call = Buy(hud, restock, supplies, trade.Listings.FindAll(row => restock.MatchesListing(row, trade)), view, " before the flight");
                 if (call.Case == TacSimTradeCallCase.Buy) call.Case = TacSimTradeCallCase.Restock;
                 return call;
             }
@@ -215,7 +230,29 @@ namespace TacSim.UI
                     Act = new TacSimAct { Id = "call:rig", Label = "Recover rig", Kind = TacSimKitKind.Quest, Command = busy == null ? order : null, Reason = busy, GoesOnce = true },
                 };
             }
-            return TurnIn(hud, quest);
+            // The same words as those of a purchase that is not paid yet.
+            if (TacSimQuestJournal.AllSoldOf(quest) is { } sold)
+                return new TacSimTradeCall { Case = TacSimTradeCallCase.Sell, Title = quest.Title, Words = $"{NameOf(trade, sold.Objective.Commodity)}{Between}{TacSimQuestProgress.Count(sold)}" };
+            return Record(hud, quest) ?? TurnIn(hud, quest);
+        }
+
+        /// <summary>
+        /// What was done is only met. The server records it in the room of the quest, or anywhere for a step of the tour, and until then nobody can
+        /// turn it in.
+        /// </summary>
+        private static TacSimTradeCall Record(TacSimHudController hud, MushActiveQuest quest)
+        {
+            if (quest.CanFinishNow || quest.ReadyToFinish || !TacSimQuestJournal.RecordsNext(quest)) return null;
+            bool isHere = quest.CanCheckNow;
+            string port = isHere ? null : TacSimQuestJournal.InferStationPortFromRoomEntry(quest.NextRoomEntry);
+            bool isAway = port != null && port != hud.PortOfTheBoard;
+            string where = isHere ? " here" : string.IsNullOrEmpty(quest.NextRoomName) ? string.Empty : $" at the {quest.NextRoomName}{(isAway ? $", {PortName(port)}" : string.Empty)}";
+            return new TacSimTradeCall
+            {
+                Case = TacSimTradeCallCase.Record, Title = quest.Title, Words = $"done, and still to be recorded{where}",
+                // The page of the quest has the press that does it.
+                Act = isHere ? Local("verify", "Verify", () => hud.OpenQuestPage(quest)) : isAway ? SailTo(hud, port) : ShowTheWay(hud, quest.NextRoomEntry),
+            };
         }
 
         private static TacSimTradeCall ForTheRefit(TacSimHudController hud, MushActiveQuest quest, QuestRefitHoldReadiness hold, TacSimTradeView view)
@@ -264,7 +301,7 @@ namespace TacSim.UI
 
         /// <summary>None where the hold stands already, and none for an empty one.</summary>
         private static TacSimAct ShowTheHold(TacSimHudController hud, TacSimTradeView view) =>
-            view == TacSimTradeView.InHold || hud.Trade.CargoLots.Count == 0 ? null : Local("hold", "Show what is aboard", () => hud.Exchange.Pick(TacSimTradeView.InHold));
+            view == TacSimTradeView.InHold || hud.Trade.CargoLots.Count == 0 ? null : Local("hold", "Show what is aboard", () => hud.ShowFor(TacSimTradeView.InHold));
 
         private static TacSimAct SailTo(TacSimHudController hud, string port) => hud.CanPlanTo(port) ? Local("sail", $"Sail to {PortName(port)}", () => hud.PlanTripTo(port)) : null;
 

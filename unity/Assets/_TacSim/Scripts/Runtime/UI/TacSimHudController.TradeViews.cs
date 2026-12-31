@@ -50,8 +50,8 @@ namespace TacSim.UI
 
         /// <summary>Whether the open quest has nothing more to buy, and sells here what is aboard.</summary>
         internal bool QuestOnlySellsHere =>
-            _boundTradeState != null && TryResolveShopNeed(out var need, out _) && need.WantsSell && !need.IsBoughtFirst(_boundTradeState) && LeftToBuy(need) == 0 &&
-            !need.CountsElsewhere(_boundTradeState) && !TryResolveExchangeHaulDestination(need, out _) && need.Aboard(_boundTradeState) > 0;
+            _boundTradeState != null && !_boundTradeState.IsShipKnownElsewhere && TryResolveShopNeed(out var need, out _) && need.WantsSell && !need.IsBoughtFirst(_boundTradeState) && LeftToBuy(need) == 0 &&
+            !need.CountsElsewhere(_boundTradeState) && !need.IsSoldElsewhere(_boundTradeState) && !TryResolveExchangeHaulDestination(need, out _) && need.Aboard(_boundTradeState) > 0;
 
         /// <summary>Whether the open shop is the one that buys that, also on a page that was not read yet.</summary>
         internal bool QuestSellsInOpenShop =>

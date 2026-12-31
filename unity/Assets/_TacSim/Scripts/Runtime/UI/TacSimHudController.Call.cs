@@ -50,13 +50,20 @@ namespace TacSim.UI
         /// <summary>The amount that the quest still needs, on the list of what is for sale.</summary>
         internal void SetTheLotOfTheQuest()
         {
-            Exchange.Pick(TacSimTradeView.ForSale);
+            ShowFor(TacSimTradeView.ForSale);
             ApplyQuestTradeQuantity();
+        }
+
+        /// <summary>The band is about one good, and a search for another one would hide it. A pill keeps the search.</summary>
+        internal void ShowFor(TacSimTradeView view)
+        {
+            Exchange.Find(string.Empty);
+            Exchange.Pick(view);
         }
 
         internal void OpenShopOfTheQuest(string shopId)
         {
-            Exchange.Pick(TacSimTradeView.ForSale);
+            ShowFor(TacSimTradeView.ForSale);
             ShowShop(shopId);
         }
 

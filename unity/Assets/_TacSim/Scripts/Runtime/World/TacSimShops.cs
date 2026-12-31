@@ -140,9 +140,9 @@ namespace TacSim.World
         /// <summary>
         /// `Your quest's reaction mass is at Ice and fuel, Exchange Hall.` Of a bid: `... is bought at ...`. Plain text.
         /// </summary>
-        public static string QuestLine(MarketListingRow row, TacSimShop shop)
+        internal static string QuestLine(TacSimTradeAndShipState trade, MarketListingRow row, TacSimShop shop)
         {
-            string good = ShortLabel(row.ItemName);
+            string good = ShortLabel(TacSimTradeWords.NameOf(trade, row.GoodCode, row.ItemName, row.IsAsset, row.ListingId));
             bool many = good.EndsWith("s", StringComparison.Ordinal) && !good.EndsWith("ss", StringComparison.Ordinal);
             return $"Your quest's {good} {(many ? "are" : "is")} {(row.IsWantedBid ? "bought " : string.Empty)}at {shop.Place}.";
         }
