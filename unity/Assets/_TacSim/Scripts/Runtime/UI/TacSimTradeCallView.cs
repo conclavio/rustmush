@@ -15,7 +15,7 @@ namespace TacSim.UI
         /// <summary>The name of the band and of its button in the scene.</summary>
         internal const string Name = "TradeCall", ActName = "TradeCallAct";
         internal const float Least = 44f;
-        private const float Side = 12f, Over = 7f, Gap = 12f, Mark = 7f, Line = 19f, UnderWords = 4f, RowHeight = Least - 2f * Over;
+        private const float Side = 12f, Over = 7f, Gap = 12f, Mark = TacSimKitTable.DiamondSize, Line = 19f, UnderWords = 4f, RowHeight = Least - 2f * Over;
 
         private static readonly string Amber = HexOf(TacSimPalette.Amber);
 
@@ -89,7 +89,7 @@ namespace TacSim.UI
             // One line stands beside the middle of the button.
             float top = height <= Line ? Over + (RowHeight - Line) * 0.5f : Over;
             if (top != _top) _says.LayOut(left, _top = top, room, null);
-            TacSimKitWords.Stand(_mark.rectTransform, Side, top + (Line - Mark) * 0.5f, Mark, Mark);
+            TacSimKitWords.Stand(_mark.rectTransform, Side, Mathf.Floor(top + (Line - Mark) * 0.5f), Mark, Mark);
             float y = top + height;
             foreach (var (line, says, tone) in new[] { (_trouble, _call.Trouble, TacSimKitLine.Tone.Refused), (_why, _button.Line, TacSimKitLine.Tone.Reason) })
             {

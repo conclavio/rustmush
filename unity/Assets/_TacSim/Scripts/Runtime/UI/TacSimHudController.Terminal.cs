@@ -399,8 +399,7 @@ namespace TacSim.UI
         private void DrawTerminalHead()
         {
             if (Terminal == null) return;
-            QuestTradeNeed? need = _boundTradeState != null && TryResolveShopNeed(out var open, out _) ? open : (QuestTradeNeed?)null;
-            Terminal.Show(TacSimTerminalWords.Of(ActiveTradeTab, Exchange.View, _place, _boundTradeState, need, Time.unscaledTime), ActiveTradeTab, _tradeHelp != null && _tradeHelp.IsOpen);
+            Terminal.Show(TacSimTerminalWords.Of(ActiveTradeTab, Exchange.View, _place, _boundTradeState, NeedOfTheShip, Time.unscaledTime), ActiveTradeTab, _tradeHelp != null && _tradeHelp.IsOpen);
         }
 
         /// <summary>How much of the good of the quest is aboard (<see cref="TradeStowageQuestSummarySnapshot"/>).</summary>

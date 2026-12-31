@@ -20,7 +20,7 @@ namespace TacSim.UI
         /// <summary>From the window to a body at both sides, at its foot and at its head.</summary>
         internal const float Side = 25f, Foot = 15f, BodyTop = 124f;
         private const float KickerTop = 15f, TitleTop = 31f, TitleHeight = 30f, LabelTop = 17f, CreditsTop = 31f, LineTop = 35f;
-        private const float CloseWidth = 97f, CloseTop = 20f, CloseHeight = 36f, CreditsGap = 20f, Gap = 28f, TabsTop = 71f, TabHeight = 40f, TabGap = 24f, Diamond = 7f, Space = 7f;
+        private const float CloseWidth = 97f, CloseTop = 20f, CloseHeight = 36f, CreditsGap = 20f, Gap = 28f, TabsTop = 71f, TabHeight = 40f, TabGap = 24f, Diamond = TacSimKitTable.DiamondSize, Space = 7f;
 
         private static readonly (TradeTerminalTab Tab, string Words)[] Tabs =
         {
@@ -226,7 +226,7 @@ namespace TacSim.UI
             float x = right - (parts[0] + mark + parts[1] + after + parts[2]), ship = Mathf.Min(x, right - WidthOf(_shipName));
             TacSimPanelColumn.Stand(_shipName.rectTransform, ship, LabelTop, right - ship, 14f);
             TacSimKitWords.Switch(_diamond, _hasQuestPart);
-            TacSimPanelColumn.Stand(_diamond.rectTransform, x + parts[0] + before, LineTop + 5f, Diamond, Diamond);
+            TacSimPanelColumn.Stand(_diamond.rectTransform, x + parts[0] + before, LineTop + (17f - Diamond) / 2f, Diamond, Diamond);
             for (int i = 0; i < parts.Length; i++)
             {
                 x += i == 1 ? mark : i == 2 ? after : 0f;

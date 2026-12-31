@@ -1231,6 +1231,9 @@ namespace TacSim.World
         /// <summary>The player is at a port without the feed's ship, so goods go to the locker there. Aboard there is no venue.</summary>
         public bool IsShipElsewhere => ActiveVenue.Length > 0 && !IsShipDockedHere;
 
+        /// <summary>The same as far as the server has said where she is: at another port, or on her way. Then what is aboard is not sold here, and what is bought here does not come aboard.</summary>
+        internal bool IsShipKnownElsewhere => IsShipElsewhere && (ShipDockedPort.Length > 0 || HasActiveVoyage);
+
         /// <summary>
         /// The stock that a sale or a delivery takes from when its command names none, as the server picks
         /// it (`PortVenueGate::endpoint_for`): the hold of the ship docked at this port, else the open locker.

@@ -294,7 +294,7 @@ namespace TacSim.UI
                 y = Say($"No ship of yours is here. Buys need a locker. {RentWords}", new TacSimAct { Id = "sale:locker", Label = "Open a locker", Command = LockerLine, GoesOnce = true, Reads = SomeSeconds() }, y, width);
             var quest = shop != null ? _hud.QuestRow(shop.Id) : null;
             if (quest != null && quest.Shop != shop.Id)
-                y = Say(TacSimShops.QuestLine(quest, trade.ShopNamed(quest.Shop)), new TacSimAct { Id = "sale:quest-shop", Label = "Open shop", Kind = TacSimKitKind.Way, Local = () => _hud.ShowShop(quest.Shop) }, y, width);
+                y = Say(TacSimShops.QuestLine(trade, quest, trade.ShopNamed(quest.Shop)), new TacSimAct { Id = "sale:quest-shop", Label = "Open shop", Kind = TacSimKitKind.Way, Local = () => _hud.ShowShop(quest.Shop) }, y, width);
             string search = _hud.Exchange.Search;
             if (_board.Listings.Count > 0 && _board.Hidden > 0) y = Say(TacSimSaleBoard.HiddenWords(search, _board.Hidden, wanted), ShowAll, y, width);
             else if (_board.Listings.Count == 0 && search.Length > 0 && _board.FoundInOther > 0)

@@ -45,7 +45,7 @@ namespace TacSim.UI
                 return head;
             }
             head.ShipName = trade.ShipHullName.Length > 0 ? trade.ShipHullName : "Your ship";
-            string wants = need is { WantsBuy: true } open && !open.CountsElsewhere(trade) && open.StillNeeded(trade) > 0 ? PartFor(open.CommoditySlug) : null;
+            string wants = need is { WantsBuy: true } open && !open.IsBoughtElsewhere(trade) && open.StillNeeded(trade) > 0 ? PartFor(open.CommoditySlug) : null;
             foreach (var (part, words) in PartsOf(trade))
             {
                 if (head.ShipLine.Length > 0) head.ShipLine += Between;

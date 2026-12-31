@@ -9,10 +9,20 @@ namespace TacSim.UI
     /// <summary>Which goods in the hold the quests of the player want, and where.</summary>
     public sealed partial class TacSimQuestJournal
     {
-        /// <summary>The same for where the player trades now: ashore the port, and aboard the one where the ship lies.</summary>
-        internal Dictionary<string, (TacSimHoldNote Note, string Port)> CargoOfTheQuests() => _boundTradeState == null
-            ? new Dictionary<string, (TacSimHoldNote Note, string Port)>()
-            : CargoOfTheQuests(_boundTradeState.ActiveVenue.Length > 0 ? _boundTradeState.ActiveVenue : _boundTradeState.PlanningPort);
+        /// <summary>Where the hold is sold now: at the port where the ship lies and the player is, ashore or aboard. Nothing while she is elsewhere or at sea.</summary>
+        private string PortOfTrade => _boundTradeState == null || _boundTradeState.IsShipKnownElsewhere ? string.Empty : _boundTradeState.PlanningPort;
+
+        /// <summary>
+        /// What the notes in the hold say now. The band over the hold is about one step, so its word goes before that of
+        /// another quest that wants the same good. What stays aboard is another question (<see cref="CargoToKeep"/>).
+        /// </summary>
+        internal Dictionary<string, (TacSimHoldNote Note, string Port)> CargoOfTheQuests()
+        {
+            var wants = CargoOfTheQuests(PortOfTrade);
+            if (_boundTradeState != null && TryResolveContextualTradeNeed(_boundTradeState, out var need, out _) && need.Step?.Objective != null)
+                foreach (var (good, note, port) in WantsOf(need.Step, PortOf(PortOfTrade))) wants[TacSimTradeAndShipState.CanonicalCargoGoodSlug(good)] = (note, port);
+            return wants;
+        }
 
         /// <summary>
         /// What the open steps of all quests want of the goods in the hold, by the code of the good, with the port where it is sold or where
@@ -46,11 +56,10 @@ namespace TacSim.UI
                 case "market_sale":
                     // Nothing more is wanted when all of it is sold. Of a run that still buys, the count is that of the purchase.
                     if (progress != null && progress.Left == 0 && !TacSimQuestProgress.IsBuying(step)) yield break;
+                    // What was aboard before the quest does not count, at whatever port it is sold: the quest wants nothing of it.
+                    if (TacSimQuestProgress.IsBuying(step) && progress.Have + progress.Pending == 0) yield break;
                     string port = PortOf(objective.SalePort);
-                    if (port.Length == 0) yield break;
-                    if (port != here) yield return (objective.Commodity, TacSimHoldNote.SellThere, port);
-                    // What was aboard before the quest does not count, so its sale is no act of the quest.
-                    else if (!TacSimQuestProgress.IsBuying(step) || progress.Have + progress.Pending > 0) yield return (objective.Commodity, TacSimHoldNote.SellsHere, port);
+                    if (port.Length > 0) yield return (objective.Commodity, port != here ? TacSimHoldNote.SellThere : TacSimHoldNote.SellsHere, port);
                     break;
                 case TacSimQuestProgress.WorksStep:
                     // An order that is booked can still lack goods. With all runs ordered and supplied the works needs nothing more.

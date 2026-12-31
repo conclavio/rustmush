@@ -74,21 +74,37 @@ namespace TacSim.UI
         /// <summary>Whether this run has nothing to sell yet: its goods are to be bought first, at the port where it begins.</summary>
         public bool IsBoughtFirst(TacSimTradeAndShipState trade) => TacSimQuestProgress.IsBuying(Step) && Aboard(trade) == 0;
 
-        /// <summary>Whether this is a purchase or a sale that the server counts at one port only, and the board here is of another.</summary>
+        /// <summary>Whether this is a purchase or a sale that the server counts at one port only, and the player is at another one, ashore or aboard.</summary>
         public bool CountsElsewhere(TacSimTradeAndShipState trade)
         {
-            string kind = Step?.Objective?.Kind, here = trade?.ActiveVenue ?? string.Empty;
+            string kind = Step?.Objective?.Kind, here = trade == null ? string.Empty : trade.ActiveVenue.Length > 0 ? TacSimTradeAndShipState.ResolveCanonicalVenuePortId(trade.ActiveVenue) : trade.PlanningPort;
             return (kind == "market_purchase" || kind == "market_sale") && Step.Objective.Market.Length > 0 && here.Length > 0 && here != Step.Objective.Market;
         }
 
-        /// <summary>Whether goods are still to be bought, and at another port than this one.</summary>
+        /// <summary>
+        /// Whether goods are still to be bought, and at another port than this one. The load of a run is of one hold, so both the player and the ship
+        /// have to be at the port where it begins: what is bought without her goes to a locker, and does not count.
+        /// </summary>
         public bool IsBoughtElsewhere(TacSimTradeAndShipState trade)
         {
             if (WantsBuy && CountsElsewhere(trade)) return true;
             if (!TacSimQuestProgress.IsBuying(Step) || Step.Progress.Left == 0 || string.IsNullOrEmpty(Step.Objective.Origin)) return false;
-            string here = trade?.PlanningPort ?? string.Empty;
-            return here.Length > 0 && here != Step.Objective.Origin;
+            string lies = trade?.PlanningPort ?? string.Empty, here = trade == null || trade.ActiveVenue.Length == 0 ? lies : TacSimTradeAndShipState.ResolveCanonicalVenuePortId(trade.ActiveVenue);
+            return lies.Length > 0 && (lies != Step.Objective.Origin || here != Step.Objective.Origin);
         }
+
+        /// <summary>
+        /// Whether its goods are sold at another port than that of this board. How much of them is aboard makes no difference: a sale anywhere else
+        /// counts for nothing, and takes them away from the quest.
+        /// </summary>
+        internal bool IsSoldElsewhere(TacSimTradeAndShipState trade)
+        {
+            string port = Step?.Objective?.SalePort ?? string.Empty, here = trade?.ActiveVenue ?? string.Empty;
+            return port.Length > 0 && here.Length > 0 && TacSimTradeAndShipState.ResolveCanonicalVenuePortId(here) != port;
+        }
+
+        /// <summary>Whether a part of a run is aboard a ship that is not here: more of it is bought where the run begins, and none of it is sold on this board.</summary>
+        private bool IsAwayWithTheShip(TacSimTradeAndShipState trade) => IsBoughtElsewhere(trade) && trade.IsShipKnownElsewhere;
 
         /// <summary>
         /// Whether the desk of a room is where this is traded, as far as the room of its step says. Goods for another port are bought
@@ -182,7 +198,7 @@ namespace TacSim.UI
         public bool MatchesListing(MarketListingRow row, TacSimTradeAndShipState trade)
         {
             if (row == null || string.IsNullOrEmpty(CommoditySlug) || CountsElsewhere(trade)) return false;
-            bool sideMatch = row.IsWantedBid ? WantsSell && !IsBoughtFirst(trade) : WantsBuy && !IsBoughtElsewhere(trade);
+            bool sideMatch = row.IsWantedBid ? WantsSell && !IsBoughtFirst(trade) && !IsSoldElsewhere(trade) && !IsAwayWithTheShip(trade) : WantsBuy && !IsBoughtElsewhere(trade);
             if (!sideMatch) return false;
 
             string code = NormalizeGoodSlug(row.GoodCode);
@@ -630,6 +646,9 @@ namespace TacSim.UI
 
         /// <summary>Goods are sold for a step of this quest, and their payment is on its way. Until it has come no way leads elsewhere.</summary>
         private static bool IsSaleSettling(MushActiveQuest quest) => OpenSteps(quest).Any(TacSimQuestProgress.IsSaleSettling);
+
+        /// <summary>The step whose goods are all sold while a payment for them is on its way, or null: nothing more is traded for it, and it is not met yet.</summary>
+        internal static MushQuestCheckpoint AllSoldOf(MushActiveQuest quest) => quest == null ? null : OpenSteps(quest).FirstOrDefault(step => TacSimQuestProgress.IsSaleSettling(step) && step.Progress.Left == 0);
 
         private static IEnumerable<MushQuestCheckpoint> OpenSteps(MushActiveQuest quest) => quest.Checkpoints.Where(cp => !cp.Checked && !cp.LiveReady);
 
@@ -1334,7 +1353,7 @@ namespace TacSim.UI
         }
 
         /// <summary>The goods aboard that an open step of any quest wants sold elsewhere or put into the works, by their code: they are not sold here to make room.</summary>
-        internal ICollection<string> CargoToKeep() => TacSimHoldStays.KeptOf(CargoOfTheQuests());
+        internal ICollection<string> CargoToKeep() => TacSimHoldStays.KeptOf(CargoOfTheQuests(PortOfTrade));
 
         private bool IsMiningOreStowed(QuestSurfaceMiningStatus status)
         {
@@ -1930,6 +1949,9 @@ namespace TacSim.UI
                 pool.AddRange(allNeeds);
 
             QuestTradeNeed picked = pool[0];
+            // Aboard at the port of its sale no row says so, and a part of the load is sold there before the rest is bought elsewhere.
+            if (trade != null && trade.ActiveVenue.Length == 0 && trade.AtBerth && trade.PlanningPort is { Length: > 0 } lies &&
+                pool.FindIndex(one => one.WantsSell && one.Step?.Objective?.SalePort == lies && one.Aboard(trade) > 0) is var sold && sold >= 0) picked = pool[sold];
             if (trade != null && trade.Listings.Count > 0)
             {
                 for (int i = 0; i < pool.Count; i++)
@@ -2221,12 +2243,12 @@ namespace TacSim.UI
             return false;
         }
 
-        /// <summary>The port where the goods of the next step are to be bought first, when the ship lies at another one and has none to sell there.</summary>
+        /// <summary>The port where the goods of the next step are to be bought first, when the ship lies at another one and the quest has none to sell there.</summary>
         private bool TryGetPortToBuyAt(MushActiveQuest q, out string port)
         {
             var next = NextStepOf(q);
-            port = next?.Objective?.Origin;
-            return TryExtractTradeNeedFromCheckpoint(string.Empty, next, out var need) && need.IsBoughtElsewhere(_boundTradeState) && !SellsHere(next, need);
+            port = next?.Objective?.Kind == "market_purchase" ? next.Objective.Market : next?.Objective?.Origin;
+            return TryExtractTradeNeedFromCheckpoint(string.Empty, next, out var need) && need.IsBoughtElsewhere(_boundTradeState) && !SellsHere(next, need) && !TryGetSaleHere(q, out _);
         }
 
         private bool TryGetDestinationPortForQuest(MushActiveQuest q, out QuestDestinationHint hint)
@@ -2516,8 +2538,16 @@ namespace TacSim.UI
             out QuestTradeNeed restockNeed,
             string currentPortOverride = null)
         {
-            restockNeed = default;
-            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId) || IsAboardAshoreBlocked) return false;
+            var supplies = SuppliesFor(active, currentPortOverride);
+            restockNeed = supplies.Count > 0 ? supplies[0] : default;
+            return supplies.Count > 0;
+        }
+
+        /// <summary>What the flight of a quest, or of the next step of the tour, still lacks at the port where the player is: the stores first, and then the fuel.</summary>
+        internal List<QuestTradeNeed> SuppliesFor(MushActiveQuest active, string currentPortOverride = null)
+        {
+            var none = new List<QuestTradeNeed>(0);
+            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId) || IsAboardAshoreBlocked) return none;
 
             string rawPort = !string.IsNullOrWhiteSpace(currentPortOverride)
                 ? currentPortOverride
@@ -2525,51 +2555,17 @@ namespace TacSim.UI
                     ? _boundTradeState.ActiveVenue
                     : _boundTradeState.AboardDockedPortHint);
             string portSlug = NormalizeOriginRestockPort(rawPort);
-            if (string.IsNullOrEmpty(portSlug)) return false;
-
-            bool isStickney = string.Equals(portSlug, "stickney", StringComparison.Ordinal);
+            if (string.IsNullOrEmpty(portSlug)) return none;
 
             if (active == null)
-            {
-                if (GetTrackedActiveQuest() != null || !TryGetNextGuidedOfferDestination(portSlug, out var nextDest))
-                    return false;
-                // What the voyage is short of is bought first.
-                var offered = _boundTradeState.Passages.To(nextDest.PortId);
-                if (_boundTradeState.StoresCrewDays <= 0 || offered.StoresShortDays > 0)
-                {
-                    restockNeed = new QuestTradeNeed(
-                        nextDest.QuestTitle,
-                        "Stock provisions before undocking",
-                        "provisions",
-                        Mathf.Max(10, offered.StoresNeededDays ?? 0),
-                        wantsBuy: true,
-                        wantsSell: false,
-                        roomEntry: isStickney ? "room.p09_commissary" : "room.c08_chandlery",
-                        roomName: isStickney ? "Yard Commissary" : "Co-op Chandlery");
-                    return true;
-                }
-                if (_boundTradeState.TankTonnes <= 0 || offered.TankShortT > 0)
-                {
-                    restockNeed = new QuestTradeNeed(
-                        nextDest.QuestTitle,
-                        "Stock propellant before undocking",
-                        "propellant",
-                        Mathf.Max(5, _boundTradeState.FuelForVoyage(offered) ?? 0),
-                        wantsBuy: true,
-                        wantsSell: false,
-                        roomEntry: isStickney ? "room.p08_exchange" : "room.c07_exchange",
-                        roomName: isStickney ? "Materials Exchange" : "Exchange Hall");
-                    return true;
-                }
-                return false;
-            }
+                return GetTrackedActiveQuest() == null && TryGetNextGuidedOfferDestination(portSlug, out var nextDest) ? SuppliesFor(nextDest.QuestTitle, nextDest.PortId, portSlug) : none;
 
-            if (active.ReadyToFinish || active.CanFinishNow) return false;
+            if (active.ReadyToFinish || active.CanFinishNow) return none;
             bool isPreMineExpedition = TryGetSurfaceMiningStatusForQuest(active, out var miningStatus);
-            if (isPreMineExpedition && miningStatus.IsSiteDone) return false;
+            if (isPreMineExpedition && miningStatus.IsSiteDone) return none;
 
             string bound = TryGetDestinationPortForQuest(active, out var dest) ? dest.PortId : string.Empty;
-            if (string.IsNullOrEmpty(bound) || string.Equals(bound, portSlug, StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.IsNullOrEmpty(bound) || string.Equals(bound, portSlug, StringComparison.OrdinalIgnoreCase)) return none;
 
             // Require any non-consumable trade cargo (metals, industrial_parts, carbon_ore) to be loaded first.
             foreach (var cp in StepsToTradeFor(active))
@@ -2579,39 +2575,33 @@ namespace TacSim.UI
                     !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
                 {
                     if (need.Aboard(_boundTradeState) < Mathf.Max(1, need.TargetQuantity) && !need.IsBoughtElsewhere(_boundTradeState))
-                        return false;
+                        return none;
                     break;
                 }
             }
+            return SuppliesFor(active.Title, bound, portSlug);
+        }
 
-            var passage = _boundTradeState.Passages.To(bound);
-            if (_boundTradeState.StoresCrewDays <= 0 || passage.StoresShortDays > 0)
+        /// <summary>
+        /// What the ship still lacks for a flight to a port, each as a purchase at the port where she lies. The amounts are those of the passage, so
+        /// that every place that names them says the same. Only while nobody has told them there is a figure of the client's own.
+        /// </summary>
+        internal List<QuestTradeNeed> SuppliesFor(string title, string to, string from)
+        {
+            var trade = _boundTradeState;
+            var supplies = new List<QuestTradeNeed>(2);
+            var passage = trade.Passages.To(to);
+            bool isStickney = from == "stickney";
+            if (trade.StoresCrewDays <= 0 || passage.StoresShortDays > 0) Add("provisions", passage.StoresNeededDays, 10, isStickney ? "room.p09_commissary" : "room.c08_chandlery", isStickney ? "Yard Commissary" : "Co-op Chandlery");
+            if (trade.TankTonnes <= 0 || passage.TankShortT > 0) Add("propellant", trade.FuelForVoyage(passage), 5, isStickney ? "room.p08_exchange" : "room.c07_exchange", isStickney ? "Materials Exchange" : "Exchange Hall");
+            return supplies;
+
+            void Add(string good, int? needed, int untold, string room, string roomName)
             {
-                restockNeed = new QuestTradeNeed(
-                    active.Title,
-                    "Stock provisions before undocking",
-                    "provisions",
-                    Mathf.Max(10, passage.StoresNeededDays ?? 0),
-                    wantsBuy: true,
-                    wantsSell: false,
-                    roomEntry: isStickney ? "room.p09_commissary" : "room.c08_chandlery",
-                    roomName: isStickney ? "Yard Commissary" : "Co-op Chandlery");
-                return true;
+                var need = new QuestTradeNeed(title, $"Stock {good} before undocking", good, needed > 0 ? needed.Value : untold, wantsBuy: true, wantsSell: false, roomEntry: room, roomName: roomName);
+                // It can be aboard already, and the passage was not worked out again yet.
+                if (need.StillNeeded(trade) > 0) supplies.Add(need);
             }
-            if (_boundTradeState.TankTonnes <= 0 || passage.TankShortT > 0)
-            {
-                restockNeed = new QuestTradeNeed(
-                    active.Title,
-                    "Stock propellant before undocking",
-                    "propellant",
-                    Mathf.Max(5, _boundTradeState.FuelForVoyage(passage) ?? 0),
-                    wantsBuy: true,
-                    wantsSell: false,
-                    roomEntry: isStickney ? "room.p08_exchange" : "room.c07_exchange",
-                    roomName: isStickney ? "Materials Exchange" : "Exchange Hall");
-                return true;
-            }
-            return false;
         }
 
         public bool TryGetStowageObjectiveRoom(MushActiveQuest active, out string roomEntry)

@@ -167,7 +167,7 @@ namespace TacSim.Core
             if (isElsewhere)
             {
                 var other = TradeState.ShopNamed(questRow.Shop);
-                groups.Goods = TacSimShops.QuestLine(questRow, other);
+                groups.Goods = TacSimShops.QuestLine(TradeState, questRow, other);
                 groups.Next = Does($"shop:{other.Id}", other.OpenLabel, () => OpenShop(other), TacSimKitKind.Quest);
             }
             string oldName = null;

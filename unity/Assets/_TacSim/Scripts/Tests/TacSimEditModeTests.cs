@@ -20763,7 +20763,7 @@ namespace TacSim.Tests
                 }"));
                 Assert.AreEqual(102UL, hud.FirstExchangeListingIdSnapshot);
                 Assert.AreEqual(1, hud.HighlightedQuestListingCount);
-                StringAssert.Contains("for the quest: there are no stores aboard", hud.FirstExchangeListingTextSnapshot);
+                StringAssert.Contains("for the quest: 1 crew-day to buy for the flight", hud.FirstExchangeListingTextSnapshot);
 
                 // 3. Provisions stocked, propellant 0 -> routes to Exchange Hall & suggests Stock Propellant
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -21018,7 +21018,7 @@ namespace TacSim.Tests
             try
             {
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
-                hud.BuildHud();
+                hud.BuildHud(); PassageFeed.Need("commons", 1, 10);
                 var tradeState = new TacSimTradeAndShipState();
                 hud.BindTradeState(tradeState);
                 var sent = new List<string>();
@@ -21071,7 +21071,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
                 StringAssert.Contains("buy 10 crew-days of voyage provisions before the flight · 0 of 10 crew-days aboard", hud.ExchangeQuestBannerText);
                 Assert.AreEqual(202UL, hud.FirstExchangeListingIdSnapshot);
-                StringAssert.Contains("for the quest: there are no stores aboard", hud.FirstExchangeListingTextSnapshot);
+                StringAssert.Contains("for the quest: 10 crew-days to buy for the flight", hud.FirstExchangeListingTextSnapshot);
                 Assert.IsTrue(hud.ApplyQuestTradeQuantity());
                 Assert.AreEqual(10, tradeState.SelectedTradeQuantity);
 

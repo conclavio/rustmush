@@ -159,7 +159,9 @@ namespace TacSim.UI
         private const float LeastWords = 90f;
         /// <summary>The line under a figure widens the column up to this, and wraps beyond.</summary>
         private const float LongestSum = 140f;
-        private const float DotSize = 9f, DotIndent = 6f, MarkGap = 7f, DiamondSize = 10f;
+        private const float DotSize = 9f, DotIndent = 6f, MarkGap = 7f;
+        /// <summary>The mark of the quest. It has this size wherever it stands in the terminal: in a row, in the band and in the line of the ship.</summary>
+        internal const float DiamondSize = 10f;
 
         // ---- What a row is drawn with ---------------------------------------------------------------------------
 

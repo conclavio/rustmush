@@ -44,10 +44,11 @@ namespace TacSim.UI
             var trade = _boundTradeState;
             bool needs = TryResolveShopNeed(out var need, out _);
             var isWanted = RowsOfTheQuest(trade.OpenShop?.Id, stillOpen: true);
+            var supplies = SuppliesOfTheQuest(trade.OpenShop?.Id);
             return new TacSimSaleAsk
             {
                 View = view, Search = Exchange.Search, Lot = Exchange.Lot, IsMax = Exchange.IsMax, Typed = _listingRowQuantities, Trip = trip,
-                OfQuest = row => isWanted(row) ? QuestWordsOf(row, needs ? need : (QuestTradeNeed?)null) : null,
+                OfQuest = row => isWanted(row) ? QuestWordsOf(row, needs ? need : (QuestTradeNeed?)null, supplies) : null,
                 QuestAmount = row => needs ? QuestRowQuantity(row, need) : 0,
                 Refused = Exchange.Refusals.Of, Stop = ShipStop,
                 OpenShop = OpenShopOfTheSearch,
@@ -62,16 +63,15 @@ namespace TacSim.UI
             if (search.Length > 0) Exchange.Find(search);
         }
 
-        private string QuestWordsOf(MarketListingRow row, QuestTradeNeed? need)
+        private string QuestWordsOf(MarketListingRow row, QuestTradeNeed? need, List<QuestTradeNeed> supplies)
         {
             var trade = _boundTradeState;
+            string Amount(QuestTradeNeed of, int units) => TacSimTradeWords.Amount(units, trade.FindGoodByNameOrCode(of.CommoditySlug)?.LedgerUnit);
             if (need is { } one && one.MatchesListing(row, trade))
-            {
-                string Amount(int units) => TacSimTradeWords.Amount(units, trade.FindGoodByNameOrCode(row.GoodCode)?.LedgerUnit);
-                return row.IsWantedBid ? $"for the quest: {Amount(one.TargetQuantity)} to sell" : $"for the quest: {Amount(one.StillNeeded(trade))} to buy";
-            }
+                return row.IsWantedBid ? $"for the quest: {Amount(one, one.TargetQuantity)} to sell" : $"for the quest: {Amount(one, one.StillNeeded(trade))} to buy";
             if (row.IsWantedBid) return "for the quest: the yard needs an empty hold";
-            return QuestTradeNeed.NormalizeGoodSlug(row.GoodCode) == "provisions" ? "for the quest: there are no stores aboard" : "for the quest: the tank is empty";
+            var lack = supplies.Find(supply => supply.MatchesListing(row, trade));
+            return $"for the quest: {Amount(lack, lack.StillNeeded(trade))} to buy for the flight";
         }
 
         // ---- What the client and the tests ask by the old names -----------------------------------------------
