@@ -24,10 +24,12 @@ use super::port_walk::QuestExitBreadcrumb;
 use super::render::clean;
 use super::second_press::SecondPress;
 
+mod cargo;
 mod milestones;
 mod progress;
 mod tour;
 
+pub use cargo::{CargoWant, OpenRun};
 pub use milestones::{QuestMilestone, QuestMilestoneKind, QuestMilestoneTracker};
 pub(super) use progress::reference;
 pub use progress::{StepProgress, WorksFacts};
@@ -62,6 +64,9 @@ pub struct QuestObjective {
     pub market: String,
     /// What the works make.
     pub recipe: String,
+    /// The ports where a run is bought and sold.
+    pub origin: String,
+    pub destination: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -217,6 +222,12 @@ pub struct QuestTradeNeed {
     pub buy_step_missing: bool,
     pub room_entry: String,
     pub room_name: String,
+    /// The one port where the purchase counts. Empty when the server names none.
+    pub buy_port: String,
+    /// The purchase is the load of a run, which counts only when it goes into the hold of a ship.
+    pub into_hold: bool,
+    /// How much is still to be bought, as the server counts it.
+    pub left_to_buy: Option<i64>,
 }
 
 /// Snapshot of live ship stowage passed into the F11 Quest Overlay so Steps 2, 4, 5, 6, and 7
@@ -227,6 +238,8 @@ pub struct QuestStowageTelemetry {
     pub propellant_kg: i64,
     pub provisions_days: i64,
     pub cargo_lots: Vec<(String, String, i64)>,
+    /// What the player buys here goes to a locker, for the ship is not at this port.
+    pub buys_go_to_locker: bool,
     /// What the server says of the voyages that the quests ask for.
     pub passages: Passages,
 }
@@ -1049,6 +1062,7 @@ impl QuestsSnapshot {
                 if target_quantity <= 0 || is_covered {
                     continue;
                 }
+                let into_hold = wants_buy && cargo::buys_into_hold(q, cp);
                 out.push(QuestTradeNeed {
                     quest_title: q.title.clone(),
                     checkpoint_title: cp.title.clone(),
@@ -1062,6 +1076,17 @@ impl QuestsSnapshot {
                         && !(sells && cp.progress.is_some()),
                     room_entry: cp.room_entry.clone(),
                     room_name: cp.room_name.clone(),
+                    buy_port: match &cp.objective {
+                        Some(it) if wants_buy && it.kind == "market_purchase" => it.market.clone(),
+                        Some(it) if into_hold => it.origin.clone(),
+                        _ => String::new(),
+                    },
+                    into_hold,
+                    left_to_buy: cp
+                        .progress
+                        .as_ref()
+                        .filter(|_| wants_buy)
+                        .map(StepProgress::left),
                 });
             }
             if !out.is_empty() {
@@ -1730,6 +1755,7 @@ impl QuestsSnapshot {
                 buy_step_missing: false,
                 room_entry: room_entry.into(),
                 room_name: room_name.into(),
+                ..Default::default()
             });
         }
         if !has_fuel {
@@ -1748,6 +1774,7 @@ impl QuestsSnapshot {
                 buy_step_missing: false,
                 room_entry: room_entry.into(),
                 room_name: room_name.into(),
+                ..Default::default()
             });
         }
         None
@@ -1781,6 +1808,7 @@ impl QuestsSnapshot {
                 buy_step_missing: false,
                 room_entry: room_entry.into(),
                 room_name: room_name.into(),
+                ..Default::default()
             });
         }
         if !has_fuel {
@@ -1799,6 +1827,7 @@ impl QuestsSnapshot {
                 buy_step_missing: false,
                 room_entry: room_entry.into(),
                 room_name: room_name.into(),
+                ..Default::default()
             });
         }
         None
@@ -1979,6 +2008,10 @@ impl QuestsSnapshot {
                 .map(|(_, _, qty)| (*qty).max(0))
                 .sum();
             if have < need.target_quantity.max(1) {
+                // What goes to a locker is no load of a run, so there is nothing to buy until the ship is here.
+                if need.into_hold && st.buys_go_to_locker {
+                    return None;
+                }
                 return Some(QuestSuggestedAction {
                     label: "Buy Cargo (+market/list)".into(),
                     command: "+market/list".into(),
@@ -2610,6 +2643,8 @@ fn parse_checkpoints(raw: Option<&Value>) -> Vec<QuestCheckpoint> {
                     quantity: it.get("quantity").and_then(Value::as_i64).unwrap_or(0),
                     market: str_field(it, "market"),
                     recipe: str_field(it, "recipe"),
+                    origin: str_field(it, "origin"),
+                    destination: str_field(it, "destination"),
                 })
                 .filter(|it| !it.kind.is_empty()),
             progress: StepProgress::read(&cp["progress"]),
@@ -5719,6 +5754,7 @@ mod tests {
             provisions_days: 8,
             passages: Passages::hops(10000, 8),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
+            ..Default::default()
         };
         let (txt, ready) = QuestsSnapshot::hold_readiness_line_for(&trade_snap.active[0], &partial)
             .expect("expected trade hold progress");
@@ -5731,6 +5767,7 @@ mod tests {
             provisions_days: 8,
             passages: Passages::hops(10000, 8),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 5)],
+            ..Default::default()
         };
         let (txt_ok, ready_ok) =
             QuestsSnapshot::hold_readiness_line_for(&trade_snap.active[0], &full)
@@ -5765,6 +5802,7 @@ mod tests {
             provisions_days: 8,
             passages: Passages::hops(6000, 8),
             cargo_lots: Vec::new(),
+            ..Default::default()
         };
         let (refit_ok, refit_ok_flag) =
             QuestsSnapshot::hold_readiness_line_for(&refit_snap.active[0], &empty_hold)
@@ -5957,6 +5995,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(2000, 10),
             cargo_lots: Vec::new(),
+            ..Default::default()
         };
 
         let step2_lines = render_quest_tracker_lines_with_route_and_stowage(
@@ -5996,6 +6035,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(2000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
+            ..Default::default()
         };
         let step5_blocked_lines = render_quest_tracker_lines_with_route_and_stowage(
             &snap,
@@ -6899,6 +6939,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(12_000, 0),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 2)],
+            ..Default::default()
         };
         let (ore_txt, ore_ready) =
             QuestsSnapshot::hold_readiness_line_for(&step6.active[0], &stow_missing_stores)
@@ -6997,6 +7038,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(12_000, 0),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 2)],
+            ..Default::default()
         };
         let lines =
             render_quest_tracker_lines_full(&step7, None, None, Some(&stow_missing), Some("ceres"));
@@ -7065,6 +7107,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(12_000, 0),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 2)],
+            ..Default::default()
         };
         let sheet_lines = render_quest_sheet_lines_with_stowage(&step7, None, Some(&stow_missing));
         let joined = sheet_lines
@@ -7351,6 +7394,7 @@ mod tests {
             provisions_days: 8,
             passages: Passages::hops(15_000, 8),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
+            ..Default::default()
         };
         assert_eq!(
             QuestsSnapshot::hold_readiness_line_for(&s5.active[0], &s5_blocked).map(|(_, ok)| ok),
@@ -7362,6 +7406,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(15_000, 0),
             cargo_lots: vec![],
+            ..Default::default()
         };
         assert_eq!(
             QuestsSnapshot::hold_readiness_line_for(&s5.active[0], &s5_clear).map(|(_, ok)| ok),
@@ -7420,6 +7465,7 @@ mod tests {
             provisions_days: 6,
             passages: Passages::hops(10_000, 6),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
         let (ore_line, ore_ok) =
             QuestsSnapshot::hold_readiness_line_for(&s6_post.active[0], &ore_stow)
@@ -7527,6 +7573,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(12_000, 0),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 60)],
+            ..Default::default()
         };
         assert_eq!(
             QuestsSnapshot::preflight_readiness_line_for(&s3_bought.active[0], &s3_dry)
@@ -7613,6 +7660,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(5000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
+            ..Default::default()
         };
         assert_eq!(
             snap.active_objective_room_with_stowage(None, Some(&with_cargo_and_stores), None),
@@ -7625,6 +7673,7 @@ mod tests {
             provisions_days: 6,
             passages: Passages::hops(5000, 6),
             cargo_lots: vec![],
+            ..Default::default()
         };
         assert_eq!(
             snap.active_objective_room_with_stowage(None, Some(&stores_only), None),
@@ -7637,6 +7686,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(5000, 0),
             cargo_lots: vec![],
+            ..Default::default()
         };
         assert_eq!(
             snap.active_objective_room_with_stowage(None, Some(&cleared_hold), None),
@@ -7852,6 +7902,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(2_000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
+            ..Default::default()
         };
         let tracker_lines = render_quest_tracker_lines_with_route_and_stowage(
             &snap,
@@ -7908,6 +7959,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(8_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let ov_step5_clear = render_overlay(&st, &snap, &stow_clear);
         assert!(ov_step5_clear.contains("[HOLD CLEAR]"), "{ov_step5_clear}");
@@ -7963,6 +8015,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(8_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let loaded_metals = QuestStowageTelemetry {
             cargo_kg: 5_000,
@@ -7970,6 +8023,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(8_000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 5)],
+            ..Default::default()
         };
         let clear_refit = QuestStowageTelemetry {
             cargo_kg: 0,
@@ -7977,6 +8031,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(8_000, 0),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let stowed_ore = QuestStowageTelemetry {
             cargo_kg: 1_000,
@@ -7984,6 +8039,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(8_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
 
         // Step 6: 0t metals -> +market/list; 5t metals -> +ship/plan stickney
@@ -8175,6 +8231,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let txt_empty = join(render_quest_sheet_lines_with_stowage(
             &step3,
@@ -8195,6 +8252,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 5)],
+            ..Default::default()
         };
         let txt_loaded = join(render_quest_sheet_lines_with_stowage(
             &step3,
@@ -8267,6 +8325,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
         let txt_s6_ready = join(render_quest_sheet_lines_with_stowage(
             &step6,
@@ -8365,6 +8424,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let stow_stowed = QuestStowageTelemetry {
             cargo_kg: 1_000,
@@ -8372,6 +8432,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
 
         let render_overlay = |st: &QuestStowageTelemetry| -> String {
@@ -8479,6 +8540,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let ore_hold = QuestStowageTelemetry {
             cargo_kg: 1_000,
@@ -8486,6 +8548,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
         assert_eq!(
             s6_post.active_ship_target_compartment_for_location_with_stowage(
@@ -8539,6 +8602,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
+            ..Default::default()
         };
         let full_metals = QuestStowageTelemetry {
             cargo_kg: 5_000,
@@ -8546,6 +8610,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 5)],
+            ..Default::default()
         };
         assert_eq!(
             s3.active_ship_target_compartment_for_location_with_stowage(
@@ -8605,6 +8670,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let ore_hold = QuestStowageTelemetry {
             cargo_kg: 1_000,
@@ -8612,6 +8678,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
 
         let blocked_lines =
@@ -8681,6 +8748,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let ore_hold = QuestStowageTelemetry {
             cargo_kg: 1_000,
@@ -8688,6 +8756,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
         let pre_mine = parse_frame(&json!({
             "schema": 1,
@@ -8813,6 +8882,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let ore_hold = QuestStowageTelemetry {
             cargo_kg: 1_000,
@@ -8820,6 +8890,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
         let join = |lines: Vec<Line<'static>>| -> String {
             lines
@@ -8941,6 +9012,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let ore_hold = QuestStowageTelemetry {
             cargo_kg: 1_000,
@@ -8948,6 +9020,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
 
         let (blocked_badge, blocked_col) = snap
@@ -8997,6 +9070,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(10_000, 0),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
         let no_fuel = QuestStowageTelemetry {
             cargo_kg: 1_000,
@@ -9004,6 +9078,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(0, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
         let stocked = QuestStowageTelemetry {
             cargo_kg: 1_000,
@@ -9011,6 +9086,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(10_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
 
         let r_stores = QuestsSnapshot::origin_port_restock_need(q, &no_stores, "ceres")
@@ -9136,6 +9212,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(12_000, 0),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let dry_fuel = QuestStowageTelemetry {
             cargo_kg: 0,
@@ -9143,6 +9220,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(0, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let stocked = QuestStowageTelemetry {
             cargo_kg: 0,
@@ -9150,6 +9228,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(12_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
 
         // 1. Just refitted in Step 2 (0d stores at Ceres) -> Co-op Chandlery, Stock Provisions, Airlock
@@ -9293,6 +9372,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(12_000, 0),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let dry_fuel = QuestStowageTelemetry {
             cargo_kg: 0,
@@ -9300,6 +9380,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(0, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let stocked = QuestStowageTelemetry {
             cargo_kg: 0,
@@ -9307,6 +9388,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(12_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
 
         // 1. At Ceres needing to sail to Stickney for Step 7 with 0d stores -> Co-op Chandlery & airlock
@@ -9432,6 +9514,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(12_000, 10),
             cargo_lots: vec![],
+            ..Default::default()
         };
         let stowed = QuestStowageTelemetry {
             cargo_kg: 1000,
@@ -9439,6 +9522,7 @@ mod tests {
             provisions_days: 10,
             passages: Passages::hops(12_000, 10),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
 
         let sug_empty = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
@@ -9482,6 +9566,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(10_000, 0),
             cargo_lots: vec![],
+            ..Default::default()
         };
         assert!(
             QuestsSnapshot::origin_port_restock_need(&snap.active[0], &dry, "Freeport Commons")
@@ -9520,6 +9605,7 @@ mod tests {
             provisions_days: 0,
             passages: Passages::hops(2_000, 0),
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 5)],
+            ..Default::default()
         };
         // Origin (Ceres) with 0d provisions -> Stock Provisions + preflight warning
         let at_origin = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
@@ -9572,6 +9658,7 @@ mod tests {
             provisions_days: 5,
             passages: Passages::hops(10_000, 5),
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+            ..Default::default()
         };
         let s7_dest = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
             q7,

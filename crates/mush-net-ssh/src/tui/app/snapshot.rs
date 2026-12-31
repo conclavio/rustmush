@@ -175,7 +175,7 @@ impl TuiApp {
         if self.market.form_open() {
             push_modal(&mut modals, "market_form", "Market Order Form", None);
         }
-        if !self.requests.is_empty() {
+        if self.question_shown() {
             push_modal(&mut modals, "server_request", "Server Prompt", None);
         }
         if self.port_walk.drawer_open() {

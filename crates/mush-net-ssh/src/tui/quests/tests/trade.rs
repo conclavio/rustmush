@@ -66,6 +66,7 @@ fn active_trade_needs_extracts_both_step2_items_and_advances_hold_readiness() {
             provisions_days: 10,
             passages: Passages::hops(0, 10),
             cargo_lots: Vec::new(),
+            ..Default::default()
         },
     )
     .expect("hold readiness");

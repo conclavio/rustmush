@@ -22,6 +22,7 @@ fn need(sells: bool, room_entry: &str) -> QuestTradeNeed {
         buy_step_missing: false,
         room_entry: room_entry.into(),
         room_name: String::new(),
+        ..Default::default()
     }
 }
 

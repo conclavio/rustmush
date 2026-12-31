@@ -304,6 +304,12 @@ fn every_key_that_the_tui_takes_is_in_its_help() {
         &[],
     );
     check("app", &code("app.rs"), &help(&anywhere), &[]);
+    check(
+        "questions",
+        &code("app/questions.rs"),
+        &help(&["### The questions of the game"]),
+        &[],
+    );
 
     // The pictures of a fight and of a ship.
     let own = space

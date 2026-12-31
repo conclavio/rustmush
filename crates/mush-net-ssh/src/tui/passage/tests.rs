@@ -447,6 +447,7 @@ fn the_quest_rail_and_what_it_buys_first_take_the_servers_figure_and_not_the_tan
         provisions_days: 146,
         cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 45)],
         passages: Passages::needing(59, 10, 42_000, 146),
+        ..Default::default()
     };
     let port = Some("ceres");
     let rail = quests::render_quest_tracker_lines_full(&snap, None, None, Some(&hold), port);

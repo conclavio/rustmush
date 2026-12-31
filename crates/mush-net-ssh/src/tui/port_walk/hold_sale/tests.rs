@@ -101,42 +101,17 @@ fn the_next_sale_goes_out_when_the_last_one_shows_in_the_hold() {
     says(&mut server, "The hold is being sold.");
     assert_eq!(sent(&mut server), [""; 0]);
 
+    // The parts stay: each sells by its own row.
     changes(&mut server, &[(PLANT, 2, 14), ICE]);
-    assert_eq!(sent(&mut server), ["+market/sell 14=1"]);
-    changes(&mut server, &[(PLANT, 1, 14), ICE]);
-    assert_eq!(sent(&mut server), ["+market/sell 14=1"]);
-    changes(&mut server, &[ICE]);
     assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
-    changes(&mut server, &[]);
+    changes(&mut server, &[(PLANT, 2, 14)]);
     assert_eq!(sent(&mut server), [""; 0]);
-    says(&mut server, "lots are sold.");
+    says(&mut server, "All 2 lots are sold. Still aboard:");
+    says(&mut server, "(sold one at a time).");
 }
 
-/// Two of the three parts are worn, so the bid is gone once the sound one is sold.
 #[test]
-fn a_part_that_the_bid_does_not_take_is_left_out() {
-    let mut server = sells(&[(PLANT, 3, 14), ICE, ORE]);
-    says(
-        &mut server,
-        "[SELL] up to 3 t of tacsim.part.plant.light_mk1 for up to ",
-    );
-    assert_eq!(sent(&mut server), ["+market/sell 14=1"]);
-    changes(&mut server, &[(PLANT, 2, 0), ICE, ORE]);
-    assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
-    changes(&mut server, &[(PLANT, 2, 0), ORE]);
-    assert_eq!(sent(&mut server), ["+market/sell 5=all"]);
-    changes(&mut server, &[(PLANT, 2, 0)]);
-    assert_eq!(sent(&mut server), [""; 0]);
-    says(
-        &mut server,
-        "The sale of the hold is over. 3 of 5 sales went out.",
-    );
-    says(
-        &mut server,
-        "Not sold: tacsim.part.plant.light_mk1. Its bid takes",
-    );
-
-    // Another bid than the one agreed to gets nothing.
+fn another_bid_than_the_one_agreed_to_gets_nothing() {
     let mut server = sells(&[ICE, ORE]);
     assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
     changes(&mut server, &[("metal_ore", 40, 6)]);
@@ -164,35 +139,6 @@ fn a_sale_that_took_only_a_part_is_sold_again() {
         &mut server,
         "Not sold: the rest of metal_ore. Its bid takes",
     );
-}
-
-/// The board does not show this bid, so the player agreed to one part. The others stay.
-#[test]
-fn no_more_parts_are_sold_than_the_player_agreed_to() {
-    let mut server = sells(&[(PLANT, 4, 999), ICE]);
-    says(
-        &mut server,
-        "[SELL] 1 t of tacsim.part.plant.light_mk1 for ",
-    );
-    assert_eq!(sent(&mut server), ["+market/sell 999=1"]);
-    changes(&mut server, &[(PLANT, 3, 999), ICE]);
-    assert_eq!(sent(&mut server), ["+market/sell 7=all"]);
-    changes(&mut server, &[(PLANT, 3, 999)]);
-    assert_eq!(sent(&mut server), [""; 0]);
-    says(&mut server, "1 of 2 lots are sold whole. Still aboard,");
-    says(&mut server, "3 × tacsim.part.plant.light_mk1.");
-
-    let mut server = sells(&[(PLANT, 2, 999)]);
-    changes(&mut server, &[(PLANT, 1, 999)]);
-    says(&mut server, "Only some of the lot is sold. Still aboard,");
-
-    // The parts that stay are not counted as sold while the run waits either.
-    let mut server = sells(&[(PLANT, 4, 999), ICE]);
-    holds(&mut server, &[(PLANT, 3, 999), ICE]);
-    refuses(&mut server, "ice_ore", "Too many sales.", true);
-    server.change(&["port.trade/ship"]);
-    server.pass(ANSWERED * 2);
-    says(&mut server, "0 of 2 lots are sold so far.");
 }
 
 /// The server may have been busy, so the sale goes out once more. Then the others go on without it.
@@ -282,7 +228,7 @@ fn a_sale_that_has_to_wait_goes_out_later() {
     assert_eq!(sent(&mut server), ["+market/sell 8=all"]);
     says(
         &mut server,
-        "The buyers did not settle the last sales in time. 1 of 3 sales",
+        "The buyers did not settle the last sales in time. 1 of 3",
     );
     says(&mut server, "Not sold: metal_ore. That house has no money.");
     says(&mut server, "Not sold: ice_ore. It did not go out.");
@@ -329,7 +275,10 @@ fn a_find_is_not_sold_with_the_rest() {
         &mut server,
         "All 2 lots are sold. They bring you 3300.39 cr.",
     );
-    says(&mut server, "a find is sold by itself: star_window.");
+    says(
+        &mut server,
+        "aboard: star_window (a find is sold by itself).",
+    );
 }
 
 #[test]
