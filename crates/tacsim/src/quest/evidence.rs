@@ -2316,24 +2316,33 @@ pub(super) fn trade_lots(
         .collect()
 }
 
-/// **Why what `row`'s player traded for `checkpoint` does not count**, when it would be enough: it was
-/// bought too early ([`bought_too_early`]) or into a locker, or the other side was a person. `None` once
-/// the step is met, and while a deal that counts is on its way.
+/// **Why what `row`'s player traded for `checkpoint` does not count.** Goods that went into a locker, and
+/// trades with a person, are named when they would be enough, for then they are the whole reason. Else it
+/// is that goods were bought too early, however few they are ([`bought_too_early`]). `None` once the step
+/// is met, and while a deal that counts is on its way.
 pub(crate) fn not_counted(
     ctx: &impl QuestReads,
     row: &QuestRecord,
     checkpoint: &Checkpoint,
     sold_too: bool,
 ) -> Option<String> {
-    if let Some(early) = bought_too_early(ctx, row, checkpoint, sold_too) {
-        return Some(early);
-    }
-    let w = ctx.world();
     let progress = Progress::of(ctx, row, checkpoint, false, None, &[])?;
-    let missing = progress.need - progress.have - progress.pending;
-    if missing == 0 {
+    if progress.have + progress.pending == progress.need {
         return None;
     }
+    traded_for_nothing(ctx.world(), row, checkpoint, &progress)
+        .or_else(|| bought_too_early(ctx, row, checkpoint, sold_too))
+}
+
+/// What `row`'s player traded since they took the quest, and does not count, when it would be all that
+/// `progress` misses.
+fn traded_for_nothing(
+    w: &World,
+    row: &QuestRecord,
+    checkpoint: &Checkpoint,
+    progress: &Progress,
+) -> Option<String> {
+    let missing = progress.need - progress.have - progress.pending;
     let (purchase, market, commodity) = match &checkpoint.objective {
         Objective::Trade {
             origin,
@@ -2503,12 +2512,17 @@ fn bought_too_early(
         .and_then(crate::store::TacsimStore::goods)?;
     let port = CanonicalId::new(market.as_str()).ok()?;
     let unit = unit_of(goods, &good);
+    let port = crate::port::voyage::venue_name(w, &port);
+    let place = if trade {
+        format!("into the hold of a ship docked at {port}")
+    } else {
+        format!("at {port}")
+    };
     (units > 0).then(|| {
         format!(
-            "Your {units} {unit} of {} do not count: you bought them before you took this job. Buy {} {unit} again at {}.",
+            "Your {units} {unit} of {} do not count: you bought them before you took this job. Buy {} {unit} again {place}.",
             label_of(goods, &good),
             quantity.saturating_sub(bought),
-            crate::port::voyage::venue_name(w, &port)
         )
     })
 }

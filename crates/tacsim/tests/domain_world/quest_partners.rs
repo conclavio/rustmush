@@ -187,6 +187,55 @@ fn a_run_counts_no_goods_in_a_locker_and_says_so_once() {
     no_refused_writes(&rig.tw);
 }
 
+/// **A few early goods do not hide the reason for the rest.** Loading the goods out of the locker does not make
+/// them count either, for the run is of what was bought into the hold.
+#[test]
+fn an_early_tonne_does_not_hide_what_went_into_the_locker() {
+    const EARLY: &str = "Your 1 t of metal concentrate do not count: you bought them before you took this job. Buy 60 t again into the hold of a ship docked at Ceres Freeport.";
+    const WHY: &str = "Your 20 t of metal concentrate do not count: they went to your locker. Buy 20 t of metal concentrate into the hold of a ship docked at Ceres Freeport.";
+    let (mut rig, actor, _, ilse) = enrolled("EarlyTonne", 852, METALS);
+    let stored = locker(&mut rig, actor);
+    let ask = metals(&rig);
+    let hold = {
+        let row = tacsim::port::live_charter(rig.tw.world(), actor).unwrap();
+        let hulls = port_map(&rig.tw, "ceres_port").hulls;
+        let row = hulls.into_iter().find(|hull| hull.hull == row.hull.0);
+        crate::voyage::hold_vault(&rig.tw, &row.unwrap())
+    };
+    let _ = buy(&mut rig, actor, ask, 1, Some(hold));
+    visit(&mut rig, actor, ilse);
+    accept(&mut rig, actor, ilse, METALS);
+    pump(&mut rig);
+    let told = |rig: &mut Rig| {
+        steps(rig, actor)[1]["instructions"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let first = told(&mut rig);
+    assert!(first.starts_with(EARLY), "{first}");
+    let _ = buy(&mut rig, actor, ask, 20, Some(stored));
+    let few = told(&mut rig);
+    assert!(
+        few.starts_with(EARLY),
+        "20 t are not all that is missing: {few}"
+    );
+
+    let _ = buy(&mut rig, actor, ask, 40, Some(hold));
+    let run = &steps(&mut rig, actor)[1];
+    assert_eq!(numbers(run), json!([40, 60, 0, "buy"]));
+    let why = told(&mut rig);
+    assert!(why.starts_with(WHY), "{why}");
+    let load = format!("@inv/move {}/metals:20={}", stored.0, hold.0);
+    let (_, queued) = command(&mut rig, actor, &load);
+    land_quietly(&mut rig, &queued);
+    let run = &steps(&mut rig, actor)[1];
+    assert_eq!(numbers(run), json!([40, 60, 0, "buy"]), "61 t are aboard");
+    let why = told(&mut rig);
+    assert!(why.starts_with(WHY), "{why}");
+    no_refused_writes(&rig.tw);
+}
+
 /// Money on the account of `who`.
 fn funded(rig: &mut Rig, who: ObjId) {
     let account = tacsim::port::credit::own_account(rig.tw.world(), who)

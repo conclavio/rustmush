@@ -2351,9 +2351,10 @@ of the two is one, the check comes first. `next_room_name` and `next_step` go by
 at that time. One that can belong to either of two purchases frees neither button: ask for the section of each, which says
 what became of it.
 
-`instructions` of a step, and `next_instructions`, begin with a sentence of the server when what the player traded for
-the step would be enough, and does not count. It says why, and what to do instead. The goods were bought before the
-quest was accepted, or they went into a locker while the step is a `trade`, or the other side was a person. A purchase
+`instructions` of a step, and `next_instructions`, begin with a sentence of the server while something that the player traded
+does not count for the step. It says why, and what to do instead. Goods that went into a locker while the step is a `trade`,
+and trades with a person, are named only when they would be all that is missing. Else it is about goods that were bought
+before the quest was accepted, however few they are. A purchase
 for a `trade` that goes into a locker also has a line of its own when it settles, while the hold does not have enough yet.
 
 ## The rigs of the player's ship
