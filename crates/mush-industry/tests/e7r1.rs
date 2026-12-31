@@ -1606,6 +1606,60 @@ fn vf_c3a_a_completed_order_whose_payee_closed_holds_its_budget_and_pages_rather
     );
 }
 
+/// **Orders that cannot settle never keep the others waiting.** More completed orders
+/// than one fire may settle have no account to be paid into; an order behind them, whose
+/// budget can be released, still settles, and once staff open the account they all do.
+#[test]
+fn unpayable_orders_do_not_starve_the_orders_behind_them() {
+    let (mut tw, families, budget, boss, boss_account) = two_principals(1_000);
+    let stuck: Vec<WorkOrderId> = (0..=money::MAX_WO_SETTLE_PER_FIRE as u64)
+        .map(|n| {
+            let id = seed_order_at(&mut tw, &families, 0xC40 + n, budget, ObjId(8));
+            ok(&mut tw, GOD, &format!("@wo/submit {id}"));
+            let _ = tw.engine_mut().take_authoritative_submit();
+            set_state(
+                &mut tw,
+                &families,
+                id,
+                WorkOrderState::Completed {
+                    commit: CommitToken::from_bytes([0x40 + n as u8; 16]),
+                },
+            );
+            id
+        })
+        .collect();
+    let behind = seed_order(&mut tw, &families, 0xC60, budget, 1);
+    ok(&mut tw, GOD, &format!("@wo/submit {behind}"));
+    let _ = tw.engine_mut().take_authoritative_submit();
+    set_state(&mut tw, &families, behind, WorkOrderState::Cancelled);
+    ok(&mut tw, GOD, &format!("@account/close {boss_account}"));
+
+    fire(&mut tw);
+    fire(&mut tw);
+    assert!(
+        budget_hold(&tw, behind).is_some_and(|h| !h.status.is_held()),
+        "the order behind the stuck ones settled"
+    );
+    let live = |tw: &TestWorld| {
+        stuck
+            .iter()
+            .filter(|id| budget_hold(tw, **id).is_some_and(|h| h.status.is_held()))
+            .count()
+    };
+    assert_eq!(live(&tw), stuck.len(), "the unpayable holds stay live");
+
+    let reopened = open_account(&mut tw, boss);
+    fire(&mut tw);
+    assert_eq!(
+        live(&tw),
+        stuck.len() - money::MAX_WO_SETTLE_PER_FIRE,
+        "one fire still settles no more than its budget"
+    );
+    fire(&mut tw);
+    assert_eq!(live(&tw), 0, "and the next one settles the rest");
+    assert_eq!(bal(&tw, reopened), price(1) * stuck.len() as i64);
+}
+
 /// **Reopening a payout account lets the very next fire capture** — the refusal is
 /// not a dead end.
 #[test]
@@ -1952,7 +2006,9 @@ fn vf_d8a_a_transient_placement_is_a_wait_not_a_funding_refusal() {
 /// economy exposes no way to inject a `RetryShortly` through a command).
 ///
 /// A transient used to consume one of `MAX_WO_SETTLE_PER_FIRE` and reset the counter,
-/// so each blip cost the orphan two more full rotations at `SWEEP_PERIOD_SECS`.
+/// so each blip cost the orphan two more full rotations at `SWEEP_PERIOD_SECS`. The
+/// step answers whether it is charged a slot, so a transient answers `false`, and it does
+/// so before the note is cleared.
 #[test]
 fn vf_d8b_the_orphan_arm_continues_on_a_transient_before_the_slot_and_the_note() {
     let src = std::fs::read_to_string(
@@ -1964,7 +2020,9 @@ fn vf_d8b_the_orphan_arm_continues_on_a_transient_before_the_slot_and_the_note()
         .find("} else if !order.state().holds_resources() {")
         .expect("the orphan arm");
     let body = &src[arm..];
-    let end = body.find("\n        } else {").unwrap_or(body.len());
+    let end = body
+        .find("\n    } else {")
+        .expect("the end of the orphan arm");
     let body = &body[..end];
     // Measured from the compensating release itself: the arm's earlier
     // `clear_settle_pending` belongs to the no-hold case and is not in question.
@@ -1973,14 +2031,14 @@ fn vf_d8b_the_orphan_arm_continues_on_a_transient_before_the_slot_and_the_note()
         .expect("the compensating release");
     let body = &body[release..];
     let transient = body
-        .find("Err(error) if error.is_transient() => continue")
-        .expect("the transient continue");
-    let slot = body.find("settled += 1").expect("the settle budget");
+        .find("Err(error) if error.is_transient() => return false")
+        .expect("a transient is not charged a slot");
+    let charged = body.find("Ok(()) => true").expect("a release is");
     let note = body
         .find("clear_settle_pending")
         .expect("the two-sighting note");
     assert!(
-        transient < slot && transient < note,
+        transient < charged && transient < note,
         "a transient must cost neither a settle slot nor the pending note"
     );
 }
