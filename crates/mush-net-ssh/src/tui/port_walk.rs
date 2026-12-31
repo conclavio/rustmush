@@ -2359,6 +2359,7 @@ impl PortWalkState {
                 .map(|l| (l.good_id.clone(), l.good_name.clone(), l.quantity))
                 .collect(),
             buys_go_to_locker: self.buys_go_to_locker(),
+            is_cleared_to_leave: self.is_cleared_to_leave(),
             passages: self.passages().into_owned(),
         })
     }
@@ -2396,7 +2397,7 @@ impl PortWalkState {
         let Some(refit) = self.quest_refit_hold_readiness() else {
             return false;
         };
-        if refit.ready {
+        if refit.ready || bid.by_person {
             return false;
         }
         let gid = super::quests::normalize_good_slug(&bid.good_id);

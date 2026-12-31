@@ -52,7 +52,6 @@ namespace TacSim.UI
         private string _lastPaged;
         /// <summary>The person whom a press put before the words, as in `Rook Adeyemi, `. The next press puts another one in that place.</summary>
         private string _addressed;
-        /// <summary>The words in the field, for when Esc puts back those from before.</summary>
 
         /// <summary>The way out that the player pressed under the text of the room.</summary>
         internal Action<MushExitRef> ExitPressed { get; set; }

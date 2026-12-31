@@ -3,7 +3,7 @@
 // step of its own counts there too. Unity's rule is `QuestTradeNeed.IsBoughtElsewhere`.
 
 import type { ActiveQuestView, QuestCheckpointView, QuestTradeNeed } from "../stores/quests.svelte";
-import { amount } from "./fullHold";
+import { amount, shortName } from "./fullHold";
 import { goodRef, portRef } from "./reference";
 import { canonicalCargoGoodSlug, type PortTradeSnapshot, resolveCanonicalVenuePortId, shipDockedHere } from "./trade";
 
@@ -44,17 +44,20 @@ export function boughtElsewhere(need: QuestTradeNeed | null | undefined, at: Shi
   const here = resolveCanonicalVenuePortId(at.venueId);
   const port = resolveCanonicalVenuePortId(need.buyPort);
   if (here && port && here !== port) return `at ${portRef(port)?.name ?? port}`;
-  if (!need.intoHold || !here) return null;
-  if (goesToLocker(at)) return "here once your ship is here";
-  return shipDockedHere(at) && at.voyage ? "here, but your ship is cleared to leave" : null;
+  if (!here) return null;
+  if (need.intoHold && goesToLocker(at)) return "here once your ship is here";
+  // Nothing goes into a hold that is cleared to leave, for a purchase that is a step of its own neither.
+  const isShort = need.intoHold || (need.leftToBuy ?? 0) > 0;
+  return isShort && shipDockedHere(at) && at.voyage ? "here, but your ship is cleared to leave" : null;
 }
 
-/** `60 t of metals, bought here once your ship is here`, or null. */
+/** `60 t of metal concentrate, bought here once your ship is here`, or null. */
 export function waitWords(need: QuestTradeNeed | null | undefined, at: ShipPlace | null | undefined): string | null {
   const where = boughtElsewhere(need, at);
   if (!need || where === null) return null;
-  const good = need.commoditySlug;
-  return `${amount(need.leftToBuy ?? need.targetQuantity, goodRef(good)?.unit ?? "t")} of ${good.replaceAll("_", " ")}, bought ${where}`;
+  const good = goodRef(need.commoditySlug);
+  const name = good ? shortName(good.label) : need.commoditySlug.replaceAll("_", " ");
+  return `${amount(need.leftToBuy ?? need.targetQuantity, good?.unit ?? "t")} of ${name}, bought ${where}`;
 }
 
 /** What is in the words of a purchase by hand that goes into the locker, when an open run wants the good. Else nothing. */
@@ -63,5 +66,5 @@ export function lockerNote(active: readonly ActiveQuestView[], goods: readonly s
   const codes = new Set(goods.map(canonicalCargoGoodSlug));
   const run = active.find((quest) => quest.checkpoints.some((step) =>
     isOpen(step) && step.objective?.kind === "trade" && (!step.progress || stillBuys(step)) && codes.has(canonicalCargoGoodSlug(step.objective.commodity))));
-  return run ? `. It goes into the locker here, and does not count for the run "${run.title}"` : "";
+  return run ? `. The goods go into your locker here and do not count for "${run.title}", which wants them bought into the hold of your ship` : "";
 }

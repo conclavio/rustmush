@@ -2333,9 +2333,10 @@ reader's own business and nobody else gets it.
 
 **Where a load counts is in `objective`**, and never in the words of the quest: `market` of a `market_purchase` and of a `market_sale`,
 `origin` and `destination` of a `trade`. A client marks a bid for the quest only at the port of the sale, however much is aboard, and
-an offer only at the port of the purchase. A `trade` is of one hold, so what is bought for it into a locker does not count: mark its
-offers only while the ship is there. A sale for a quest needs the ship too, and she must not be cleared to leave: the houses of a port buy
-only out of a hold, and what a person buys counts for no quest. What the flight of a quest lacks comes from [`port.passage`](#a-voyage-before-it-is-filed).
+an offer only at the port of the purchase. A `trade` is of one hold, so what is bought for it into a locker does not count, and `stage`
+stays `buy`: mark its offers only while the ship is there. While she lies there and is cleared to leave, nothing can be bought into her. A sale
+for a quest needs the ship too, and she must not be cleared to leave: the houses of a port buy only out of a hold. What a person buys or sells
+counts for no quest (`party` in [`port.trade`](#porttrade)). What the flight of a quest lacks comes from [`port.passage`](#a-voyage-before-it-is-filed).
 
 The steps can be met in any order. `live_ready` of a row says that it is met now, and the server pushes the
 feed when that changes for any row. A step that is met is recorded by `check_cmd`, in the order of the
@@ -2350,9 +2351,10 @@ of the two is one, the check comes first. `next_room_name` and `next_step` go by
 at that time. One that can belong to either of two purchases frees neither button: ask for the section of each, which says
 what became of it.
 
-`instructions` of a step, and `next_instructions`, begin with a sentence of the server when the player's ship
-holds goods that they bought for the step before they accepted the quest. Those do not count, and it says how
-many to buy again.
+`instructions` of a step, and `next_instructions`, begin with a sentence of the server when what the player traded for
+the step would be enough, and does not count. It says why, and what to do instead. The goods were bought before the
+quest was accepted, or they went into a locker while the step is a `trade`, or the other side was a person. A purchase
+for a `trade` that goes into a locker also has a line of its own when it settles, while the hold does not have enough yet.
 
 ## The rigs of the player's ship
 

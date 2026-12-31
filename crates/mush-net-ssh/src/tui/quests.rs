@@ -240,6 +240,8 @@ pub struct QuestStowageTelemetry {
     pub cargo_lots: Vec<(String, String, i64)>,
     /// What the player buys here goes to a locker, for the ship is not at this port.
     pub buys_go_to_locker: bool,
+    /// The ship lies at this port and is cleared to leave, so nothing goes into her.
+    pub is_cleared_to_leave: bool,
     /// What the server says of the voyages that the quests ask for.
     pub passages: Passages,
 }
@@ -2008,8 +2010,7 @@ impl QuestsSnapshot {
                 .map(|(_, _, qty)| (*qty).max(0))
                 .sum();
             if have < need.target_quantity.max(1) {
-                // What goes to a locker is no load of a run, so there is nothing to buy until the ship is here.
-                if need.into_hold && st.buys_go_to_locker {
+                if st.why_nothing_is_bought(&need).is_some() {
                     return None;
                 }
                 return Some(QuestSuggestedAction {

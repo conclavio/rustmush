@@ -40,7 +40,7 @@ describe("where the goods of a run are bought", () => {
     }
     expect(boughtElsewhere(run, { ...HERE, voyage: {} as never })).toBe("here, but your ship is cleared to leave");
     expect(boughtElsewhere(run, { ...HERE, venueId: "luna", hullPort: "luna_port" })).toBe("at Ceres Freeport");
-    expect(waitWords(run, AT_LUNA)).toBe("40 t of metals, bought here once your ship is here");
+    expect(waitWords(run, AT_LUNA)).toBe("40 t of metal concentrate, bought here once your ship is here");
   });
 
   it("is open while nobody has said where the ship is, and from a server that does not count", () => {
@@ -54,6 +54,15 @@ describe("where the goods of a run are bought", () => {
     expect(boughtElsewhere(need({ objective: BUY, progress: count }), AT_LUNA)).toBeNull();
     expect(boughtElsewhere(need({ objective: BUY, progress: count }, { objective: RUN, progress: BUYS }), AT_LUNA)).toBe("here once your ship is here");
     expect(boughtElsewhere(need({ objective: BUY, progress: count }, { objective: { ...RUN, origin: "luna" }, progress: BUYS }), AT_LUNA)).toBeNull();
+  });
+
+  it("lets nothing be bought for a quest while the ship is cleared to leave", () => {
+    const cleared = { ...HERE, voyage: {} as never };
+    const count = { have: 10, need: 60, pending: 0, stage: null };
+    expect(waitWords(need({ objective: BUY, progress: count }), cleared)).toBe("50 t of metal concentrate, bought here, but your ship is cleared to leave");
+    // All of it is bought, and she sails with it.
+    expect(boughtElsewhere(need({ objective: RUN, progress: { have: 0, need: 60, pending: 0, stage: "sell" } }), cleared)).toBeNull();
+    expect(boughtElsewhere(need({ objective: BUY, progress: { ...count, have: 60 } }), cleared)).toBeNull();
   });
 
   it("takes the purchase, the shop and the button of the quest away until she is here", () => {
@@ -72,7 +81,7 @@ describe("where the goods of a run are bought", () => {
 });
 
 describe("a purchase by hand into the locker", () => {
-  const words = '. It goes into the locker here, and does not count for the run "Metals Down the Corridor"';
+  const words = '. The goods go into your locker here and do not count for "Metals Down the Corridor", which wants them bought into the hold of your ship';
   it("says that it does not count for an open run of the good", () => {
     const quests = active({ objective: RUN, progress: BUYS });
     expect(lockerNote(quests, ["tacsim:metals"], AT_LUNA)).toBe(words);

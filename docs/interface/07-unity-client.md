@@ -390,7 +390,7 @@ nothing to say. On Spreads the band is silent while it is about the board.
   before.
 - **Without the ship nothing is sold for a quest**, whatever lies in the locker, and what is bought for a run does not count. The band says
   `sold here once your ship is here` or `bought here once your ship is here` then, and has no act. No row, counter or desk is marked for
-  it. The deed of a purchase by hand says before the second press that the goods go into the locker and do not count for the run. While
+  it. The deed of a purchase by hand says before the second press that the goods go into the locker and do not count for the quest. While
   nobody has said where the ship is, the trade stands there.
 - **With a ship here that is cleared to leave nothing is bought or sold for a quest** (`IsHeldByClearance`, `IsHoldOutOfReach`): `bought here, but
   your ship is cleared to leave`, without an act or a mark. The tracker says the same. It asks for no supplies then either.
@@ -520,7 +520,7 @@ dotnet test unity/CI~/TacSim.CI.csproj --configuration Release
 
 This needs the .NET 8 SDK and not Unity. It compiles the runtime, editor and test scripts as three
 assemblies, as Unity does. Each one sees only what its own `.asmdef` names. The engine is a set of
-hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,870 tests.
+hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,970 tests.
 
 What ties the client to the server:
 - **Recorded frames.** Rust tests write some of the server's frames to fixture files, and fail when the

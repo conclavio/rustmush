@@ -552,7 +552,7 @@ impl PortWalkState {
         has.is_some_and(|has| has.ready) && self.purchase_unrecorded().is_none()
     }
 
-    /// What stands in the way of that purchase, in words. A run whose goods would go to a locker waits for the ship.
+    /// What stands in the way of that purchase, in words. Goods that go into no hold here now wait for the ship.
     #[must_use]
     pub fn quest_in_the_way(&self) -> Option<String> {
         let need = self.effective_quest_trade_need()?;

@@ -127,9 +127,21 @@ impl PortWalkState {
         need.wants_buy && need.into_hold && self.buys_go_to_locker()
     }
 
+    /// Whether the ship lies here and is cleared to leave. Nothing goes into her then, fuel and stores neither.
+    pub(super) fn is_cleared_to_leave(&self) -> bool {
+        self.hold_lies_here() && self.place.passage().is_some()
+    }
+
+    /// Whether goods are still to be bought here for a ship that is cleared to leave.
+    fn is_held_by_clearance(&self, need: &QuestTradeNeed) -> bool {
+        need.buys_into_the_ship() && self.is_cleared_to_leave() && self.units_to_buy(need) > 0
+    }
+
     /// Whether goods are still to be bought, and no purchase here counts now.
     pub(super) fn is_bought_elsewhere(&self, need: &QuestTradeNeed) -> bool {
-        self.is_bought_at_another_port(need) || self.waits_for_the_ship(need)
+        self.is_bought_at_another_port(need)
+            || self.waits_for_the_ship(need)
+            || self.is_held_by_clearance(need)
     }
 
     /// Whether a purchase from this row brings the quest on now.
@@ -137,25 +149,33 @@ impl PortWalkState {
         ask.is_for(need) && !self.is_bought_elsewhere(need)
     }
 
+    fn units_to_buy(&self, need: &QuestTradeNeed) -> i64 {
+        let held = self.hold_commodity_quantity(&need.commodity_slug);
+        need.left_to_buy.unwrap_or(need.target_quantity - held)
+    }
+
     /// `60 t of metal concentrate`: what is still to be bought.
     fn left_to_buy(&self, need: &QuestTradeNeed) -> String {
-        let held = self.hold_commodity_quantity(&need.commodity_slug);
-        let left = need.left_to_buy.unwrap_or(need.target_quantity - held);
+        let left = self.units_to_buy(need);
         let (label, ..) = self.lookup_goods_meta(&need.commodity_slug);
         let left = amount(left.max(1), &self.unit_of(&need.commodity_slug));
         format!("{left} of {}", short_name(&label).replace('_', " "))
     }
 
-    /// What the quest says of a run whose goods would go to a locker here, or `None`.
+    /// What the quest says of goods that go into no hold here now, or `None`: they would go to a locker, or the ship is
+    /// cleared to leave.
     pub(super) fn ship_wait_words(&self) -> Option<String> {
         let need = self.effective_quest_trade_need()?;
-        let is_here = self.waits_for_the_ship(&need) && !self.is_bought_at_another_port(&need);
-        is_here.then(|| {
-            format!(
-                "{}, bought here once your ship is here.",
-                self.left_to_buy(&need)
-            )
-        })
+        let when = if self.is_bought_at_another_port(&need) {
+            return None;
+        } else if self.waits_for_the_ship(&need) {
+            "here once your ship is here"
+        } else if self.is_held_by_clearance(&need) {
+            "here, but your ship is cleared to leave"
+        } else {
+            return None;
+        };
+        Some(format!("{}, bought {when}.", self.left_to_buy(&need)))
     }
 
     /// What the quest key says where no purchase counts, or `None` when there is something to buy or to sell here.
@@ -179,7 +199,8 @@ impl PortWalkState {
         let mut runs = self.quest_cargo.runs.iter();
         let run = runs.find(|run| run.good == good && self.buys_go_to_locker())?;
         Some(format!(
-            "Your ship is not here, so it goes into your locker, and it does not count for the run of \"{}\".",
+            "Your ship is not here. The goods go into your locker here and do not count for \"{}\", which wants them \
+             bought into the hold of your ship.",
             run.quest_title
         ))
     }

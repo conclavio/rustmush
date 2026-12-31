@@ -9145,9 +9145,7 @@ impl TuiApp {
                                                     None,
                                                 ))
                                             } else if need.wants_buy {
-                                                // What goes to a locker is no load of a run.
-                                                let waits = need.into_hold && st.buys_go_to_locker;
-                                                Some((None, Some(waits)))
+                                                Some((None, Some(st.why_nothing_is_bought(&need))))
                                             } else {
                                                 None
                                             }
@@ -9174,8 +9172,8 @@ impl TuiApp {
                                         "  |  Restock {} at {} (+market/list)",
                                         r.commodity_slug, r.room_name
                                     )
-                                } else if buy_cargo_missing == Some(true) {
-                                    "  |  Buy cargo once your ship is here".to_string()
+                                } else if let Some(Some(why)) = buy_cargo_missing {
+                                    format!("  |  {why}")
                                 } else if buy_cargo_missing.is_some() {
                                     "  |  Buy cargo (+market/list)".to_string()
                                 } else {

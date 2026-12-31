@@ -178,10 +178,10 @@ Nothing here holds up the next cuts.
   help page is in the new look.
 - **Two buttons still pick a run for the player**, `Queue Top Loop` and `Queue Backhaul` on the sailing plan. The second one does not look
   at the money either. They go with cut 8. The advisors of the works reckon a way home with the whole price of the first sale.
-- **The sale of the whole hold in the terminal client** takes parts, munitions and kits, and what a quest wants
-  elsewhere. In Unity and on the web they stay aboard.
-- **The other two clients.** In the terminal Esc still answers a question. Both say `0/5 collected` where Unity says
-  `0 of 5 runs collected`, and days of the game first.
+- **The other two clients** say `0/5 collected` where Unity says `0 of 5 runs collected`, and days of the game first. They still mark
+  the bid of a quest while the ship is elsewhere or cleared to leave, though nothing can be sold then. The rest of the rules is the same in all
+  three: the sale of the whole hold leaves aboard parts, munitions, kits and what a quest wants elsewhere, Esc answers no question, and
+  a row of a person is for no quest.
 - **The words of the content.** The instructions of a step still name commands to type, such as `+license/buy`. The client shows
   them whole, beside a button that does the same.
 - **The helm strip** has the new words and its old look, until the board of the helm.
@@ -298,7 +298,7 @@ This comes on top of §3. The owner can overrule each.
 4. **No order is a rank.** No row is marked, faded or colored as the best or the worst. Green is any gain and red any loss, always with
    the sign.
 5. **What the second press does stands under its row in a table and over the buttons in a foot**, so nothing moves away from the
-   pointer. It can have a second sentence: that the goods go into the locker and do not count for a run. A sentence about the picked
+   pointer. It can have a second sentence: that the goods go into the locker and do not count for the quest. A sentence about the picked
    trip can follow it.
 6. **A reason that is short stands on the button** in place of its name. The words of the server stand whole under the row.
 7. **The quest speaks once**, in the band over the views, with one act at most. The rows that it means have the diamond and the fill, and say

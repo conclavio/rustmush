@@ -339,6 +339,69 @@ fn a_run_waits_for_its_ship_and_offers_no_purchase_without_her() {
     assert!(drawn(&st).contains("[Q] #20"));
 }
 
+/// The server takes nothing into a hold that is cleared to leave, for a purchase that is a step of its own neither.
+#[test]
+fn a_ship_that_is_cleared_to_leave_takes_no_goods_of_a_quest() {
+    let board = frame(vec![], vec![listing(20, "ask", "metals", Some("house"))]);
+    let mut cleared = board.clone();
+    cleared["ship"]["voyage"] = json!({ "status": "departing", "destination": "Stickney Yards" });
+    let purchase = QuestTradeNeed {
+        wants_sell: false,
+        into_hold: false,
+        ..run()
+    };
+    // She has all of it, so there is nothing more to say.
+    let bought = QuestTradeNeed {
+        left_to_buy: Some(0),
+        ..purchase.clone()
+    };
+    // The server counts the sales now, and names no purchase.
+    let sells = QuestTradeNeed {
+        into_hold: false,
+        buy_port: String::new(),
+        ..run()
+    };
+    let words =
+        "60 t of metal concentrate, bought here, but your ship is cleared to leave.".to_owned();
+    for (need, waits) in [
+        (run(), true),
+        (purchase, true),
+        (bought, false),
+        (sells, false),
+    ] {
+        for (board, waits) in [(&board, false), (&cleared, waits)] {
+            let mut st = at_ceres(board);
+            st.observe_quest_trade_needs(vec![need.clone()]);
+            st.open_trade_subtab(0, &[], &mut Vec::new());
+            assert_eq!(
+                st.ship_wait_words(),
+                waits.then(|| words.clone()),
+                "{need:?}"
+            );
+            assert_eq!(drawn(&st).contains("[Q] #20"), !waits, "{need:?}");
+            let telemetry = st.quest_stowage_telemetry().expect("a hold");
+            assert!(!waits || telemetry.why_nothing_is_bought(&need).is_some());
+        }
+    }
+}
+
+/// The refit asks for an empty hold. A bid of a person is marked for no quest, and can be taken by hand.
+#[test]
+fn a_bid_of_a_person_is_not_marked_for_the_refit() {
+    for (party, marks) in [(None, true), (Some("house"), true), (Some("person"), false)] {
+        let board = frame(
+            vec![lot("metals", "t", "metals", 10)],
+            vec![listing(10, "bid", "metals", party)],
+        );
+        let mut st = at_ceres(&board);
+        st.observe_quest_coop_action(Some(super::super::super::quests::QuestSuggestedAction {
+            label: "Refit".into(),
+            command: "+coop/refit prospector".into(),
+        }));
+        assert_eq!(st.is_refit_clear_bid(&st.bids[0]), marks, "{party:?}");
+    }
+}
+
 #[test]
 fn a_run_is_bought_where_it_begins() {
     let mut luna = frame(vec![], vec![listing(20, "ask", "metals", Some("house"))]);
@@ -370,8 +433,8 @@ fn a_purchase_into_a_locker_says_that_the_run_does_not_count_it() {
         good: "metals".into(),
         quest_title: "Metals Down the Corridor".into(),
     };
-    let warning = "[BUY] Your ship is not here, so it goes into your locker, and it does not count for the run of \
-                   \"Metals Down the Corridor\".";
+    let warning = "[BUY] Your ship is not here. The goods go into your locker here and do not count for \
+                   \"Metals Down the Corridor\", which wants them bought into the hold of your ship.";
     for (how, row, warns) in [
         ("away", 0, true),
         ("none", 0, true),
@@ -391,10 +454,7 @@ fn a_purchase_into_a_locker_says_that_the_run_does_not_count_it() {
         let said = log(&st);
         assert_eq!(said.contains(warning), warns, "{how} {row}\n{said}");
         assert_eq!(press(&mut st, 'b').commands.len(), 1, "{how} {row}");
-        assert_eq!(
-            log(&st).matches("does not count").count(),
-            usize::from(warns)
-        );
+        assert_eq!(log(&st).matches("do not count").count(), usize::from(warns));
     }
     // The ship left after the first press, so the second one is a first press again.
     let mut st = at_ceres(&board);

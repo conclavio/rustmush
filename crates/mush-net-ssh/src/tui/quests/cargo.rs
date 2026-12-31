@@ -92,6 +92,27 @@ fn wants_of(step: &QuestCheckpoint) -> Vec<CargoWant> {
     }
 }
 
+impl QuestTradeNeed {
+    /// Whether the server names a purchase that goes into the hold of the ship while she lies at that port.
+    pub(crate) fn buys_into_the_ship(&self) -> bool {
+        self.wants_buy && (self.into_hold || !self.buy_port.is_empty())
+    }
+}
+
+impl QuestStowageTelemetry {
+    /// Why nothing is bought here now for `need`, of which some is still to be bought: it would go to a locker, where a
+    /// run does not count it, or the ship is cleared to leave.
+    pub(crate) fn why_nothing_is_bought(&self, need: &QuestTradeNeed) -> Option<&'static str> {
+        if need.into_hold && self.buys_go_to_locker {
+            Some("Buy cargo once your ship is here")
+        } else if need.buys_into_the_ship() && self.is_cleared_to_leave {
+            Some("No cargo to buy: your ship is cleared to leave")
+        } else {
+            None
+        }
+    }
+}
+
 impl QuestsSnapshot {
     fn open_steps(&self) -> impl Iterator<Item = (&ActiveQuest, &QuestCheckpoint)> {
         let steps = |quest| {
