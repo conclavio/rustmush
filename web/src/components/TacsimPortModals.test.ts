@@ -5521,6 +5521,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       provisionsMaxCrewDays: 120,
       cargoLines: [],
     });
+    app.tacsim.trade.hullId = "#42";
     app.tacsim.trade.venueId = "ceres";
     app.tacsim.trade.asks = [
       {
@@ -5563,16 +5564,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.getByLabelText("corridor trade risk matrix").textContent).toMatch(/over cost, before fuel \(50% ROI\) · ~5h 21m real/);
     await fireEvent.click(screen.getByRole("button", { name: "Commodity Exchange" }));
 
-    // 1. Toggle Spreads (2) -> displays both corridors sorted by hold-scaled profit
+    // 1. Toggle Spreads (2) -> both runs, sorted by profit, each with the load that 5,000 cr buy
     const spreadsToggle = screen.getByRole("button", { name: "Spreads (2)" });
     await fireEvent.click(spreadsToggle);
     const matrix = screen.getByLabelText("multi-port bulletin spread matrix");
     expect(matrix.textContent).toContain("Metals");
     expect(matrix.textContent).toContain("+100cr/t (+50%)");
-    expect(matrix.textContent).toMatch(/Hold 60t → Est\. \+6000cr +· ~5\.3d/);
+    expect(matrix.textContent).toMatch(/Load 25t → Est\. \+2500cr +· ~5\.3d .* Net -200cr \(-37cr\/hour\)/);
     expect(matrix.textContent).toContain("Industrial Parts");
     expect(matrix.textContent).toContain("+220cr/t (+55%)");
-    expect(matrix.textContent).toContain("Hold 25t → Est. +5500cr before fuel");
+    expect(matrix.textContent).toContain("Load 12t → Est. +2640cr before fuel");
 
     // 2. Buy From Here scope isolates Ceres-origin Metals run
     const scopeGroup = within(matrix).getByRole("group", { name: "spread matrix scope" });
@@ -6351,19 +6352,19 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const spreadsTabBtn = screen.getByRole("button", { name: /Spreads \(2\)/i });
     await fireEvent.click(spreadsTabBtn);
 
-    // 1. Shows Round-Trip Loop: Ceres Freeport → Stickney Yards → Ceres Freeport (Out +2500cr, Back +3000cr, Combined +5500cr)
+    // 1. Shows Round-Trip Loop: Ceres Freeport → Stickney Yards → Ceres Freeport (Out +2500cr, and then 7,500 cr buy 18t for the way back)
     const rtBar = screen.getByRole("status", { name: "best round-trip trade loop" });
     expect(rtBar.textContent).toContain("Ceres Freeport → Stickney Yards → Ceres Freeport");
     expect(rtBar.textContent).toContain("Out: 25t metal concentrate (+2500cr)");
-    expect(rtBar.textContent).toContain("Back: 20t yard fittings, crated (+3000cr)");
-    expect(rtBar.textContent).toContain("Combined: +5500cr before fuel");
+    expect(rtBar.textContent).toContain("Back: 18t yard fittings, crated (+2700cr)");
+    expect(rtBar.textContent).toContain("Combined: +5200cr before fuel");
 
-    // 2. Queue Round-Trip (+5500cr) opens the sailing window and asks what all six orders would do
-    const qBtn = within(rtBar).getByRole("button", { name: /Queue Round-Trip \(\+5500cr\)/i }) as HTMLButtonElement;
+    // 2. Queue Round-Trip opens the sailing window and asks what all six orders would do
+    const qBtn = within(rtBar).getByRole("button", { name: /Queue Round-Trip \(\+5200cr\)/i }) as HTMLButtonElement;
     expect(qBtn.disabled).toBe(false);
     await fireEvent.click(qBtn);
     expect(checked(onCmd).map((order) => order.split(" ").slice(0, 3).join(" "))).toEqual([
-      "buy metals 25", "depart stickney", "sell metals all", "buy industrial_parts 20", "depart ceres", "sell industrial_parts all",
+      "buy metals 25", "depart stickney", "sell metals all", "buy industrial_parts 18", "depart ceres", "sell industrial_parts all",
     ]);
     expect(onCmd).toHaveBeenCalledTimes(1);
     expect(app.tacsim.activeModal).toBe("sailing");
@@ -7612,18 +7613,19 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Remote Quote" }));
     expect(onCmd).toHaveBeenCalledWith("+market/quote 301=1 remote");
 
-    // 2. Spread Matrix shows route days, fuel cost, Net cr/day, Refining upgrade hint, Net cr/day sort, and 2-click Load Plan
+    // 2. Spread Matrix shows route days, fuel cost, what is left an hour, Refining upgrade hint, the sort by it, and 2-click Load Plan
     await fireEvent.click(screen.getByRole("button", { name: /Spreads \(2\)/i }));
     const spreadBox = screen.getByLabelText("multi-port bulletin spread matrix");
     // The chart of Ceres shows the way to Stickney, and not the one from there to Deimos.
     const [toStickney, toDeimos] = [...spreadBox.querySelectorAll(".spread-matrix-row")].map((row) => row.textContent);
     // The days are those of the flight, with a full hold.
     expect(toStickney).toContain("~5.0d (18t fuel with a full hold, -");
-    expect(toStickney).toContain("cr/d)");
+    // 1,230 cr in 5 h of the player's time.
+    expect(toStickney).toContain("Net +1230cr (+246cr/hour)");
     expect(toDeimos).toContain("Industrial Parts");
-    expect(toDeimos).not.toContain("cr/d)");
+    expect(toDeimos).not.toContain("cr/hour");
     expect(spreadBox.textContent).toContain("Refine → Structural Alloys");
-    await fireEvent.click(within(spreadBox).getByRole("button", { name: "Sort: Net cr/day" }));
+    await fireEvent.click(within(spreadBox).getByRole("button", { name: "Sort: Net cr/hour" }));
     expect(spreadBox.querySelector(".spread-matrix-row")?.textContent).toContain("Metals");
 
     // Load Plan puts the whole run on the desk of the sailing window

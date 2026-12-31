@@ -66,7 +66,7 @@ namespace TacSim.Tests
                 ""ship"": {
                     ""hull_id"": ""#99"", ""hull_name"": ""Starling"", ""docked"": true,
                     ""stowage"": {
-                        ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 80000, ""tank_limit_kg"": 80000,
+                        ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 80000, ""tank_limit_kg"": 80000,
                         ""stores_days"": 120, ""stores_limit_days"": 120, ""items"": []
                     }
                 }

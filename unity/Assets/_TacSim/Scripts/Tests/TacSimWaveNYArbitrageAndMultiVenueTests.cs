@@ -34,9 +34,9 @@ namespace TacSim.Tests
                     ""stowage"": {
                         ""vault_id"": 101,
                         ""cargo_kg"": 0,
-                        ""cargo_max_kg"": 100000,
+                        ""cargo_limit_kg"": 100000,
                         ""cargo_l"": 0,
-                        ""cargo_max_l"": 120000,
+                        ""cargo_limit_l"": 120000,
                         ""propellant_kg"": 60000,
                         ""propellant_max_kg"": 80000,
                         ""provisions_days"": 30,
@@ -116,18 +116,14 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SpreadMatrix_ComputesRouteNetPerDay_RefiningHint_SortOrder_AndArmedLoadPlan()
+        public void ARunHasItsFlight_WhatIsLeftAnHour_WhatRefiningAdds_AndALoadPlan()
         {
-            // Default spread order puts Metals (2000cr gross) ahead of Industrial Parts (1800cr gross)
-            var bySpread = _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: false);
-            Assert.AreEqual(2, bySpread.Count);
-            Assert.AreEqual("metals", bySpread[0].GoodSlug);
+            List<TacSimSpreadRun> Runs(TacSimSpreadOrder order) => TacSimSpreads.Runs(_trade, false, null, order);
+            var run = Runs(TacSimSpreadOrder.ByGood)[0];
+            Assert.AreEqual((2, "metals"), (Runs(TacSimSpreadOrder.ByGood).Count, run.Good));
             // Without a chart of the route the client knows neither its time nor its cost.
-            Assert.IsFalse(bySpread[0].RouteDays.HasValue);
-            Assert.IsFalse(bySpread[0].EstTripCostMinor.HasValue);
-            Assert.IsFalse(bySpread[0].NetProfitPerDayMinor.HasValue);
-            Assert.AreEqual("structural_alloys", bySpread[0].RefinedProductSlug);
-            Assert.Greater(bySpread[0].RefinedExtraPerInputMinor, 0L);
+            Assert.AreEqual((TacSimFlightState.NotRead, (double?)null, (long?)null, (long?)null), (run.Flight, run.Seconds, run.CostMinor, run.HourMinor));
+            Assert.AreEqual((11_600L, 50), (run.RefinedMoreMinor, run.RefinedTakes), "0.8 t of alloys at 520 cr, less 300 cr");
 
             // The chart in view says what a run from here takes with a full hold: its time, its fuel, and the stores of one person.
             _trade.ObserveSkyChart(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{ ""chart"": {
@@ -135,18 +131,15 @@ namespace TacSim.Tests
                 ""routes"": [{ ""to"": ""Stickney Yards"", ""venue"": ""stickney"",
                     ""loaded"": { ""total_s"": 172800, ""burn_t"": 9, ""crew_days"": 4 }, ""empty"": { ""total_s"": 86400, ""burn_t"": 5, ""crew_days"": 1 },
                     ""full"": { ""total_s"": 345600, ""burn_t"": 18, ""crew_days"": 5, ""cargo_t"": 100 } }] } }")));
-            var byNetDay = _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true);
-            Assert.AreEqual("metals", byNetDay[0].GoodSlug);
-            Assert.AreEqual(18L * 4000L + 5L * 1000L, byNetDay[0].EstTripCostMinor);
-            Assert.AreEqual((200_000L - 77_000L) / 4, byNetDay[0].NetProfitPerDayMinor, "a day is one of the flight, not of the stores");
-            Assert.IsFalse(byNetDay[1].EstTripCostMinor.HasValue, "it starts at another port");
+            var byHour = Runs(TacSimSpreadOrder.ByHour);
+            Assert.AreEqual(("metals", 18L * 4000L + 5L * 1000L), (byHour[0].Good, byHour[0].CostMinor));
+            Assert.AreEqual((200_000L - 77_000L, 30_800L), (byHour[0].LeftMinor, byHour[0].HourMinor), "1,230 cr in 4 h of the player's time: 307.50");
+            Assert.AreEqual((TacSimFlightState.FromElsewhere, (long?)null), (byHour[1].Flight, byHour[1].CostMinor), "it starts at another port");
 
-            // HUD Spread tab: the time of the run is there, and Load Plan sends the run of Ceres->Stickney Metals to be checked
-            _hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
-            _hud.SetExchangeSpreadSortByNetPerDayForTests(false);
-            StringAssert.Contains("cr/d", _hud.FirstBulletinSpreadSummarySnapshot);
-
+            // Load plan sends the run to be checked.
             TacSimSecondPressTests.ReadEmptyPlan(_hud);
+            _hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
+            _hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
             _dispatched.Clear();
             Assert.IsTrue(_hud.TriggerBulletinSpreadLoadPlanForTests(0));
             Assert.AreEqual("+ship/order buy metals 20 short=hold max=210", PassageFeed.Checked(_dispatched)[0]);
@@ -178,7 +171,7 @@ namespace TacSim.Tests
             string[] metals = { "luna", "stickney", "titan" };
             var spreads = _trade.ComputeBulletinSpreadMatrix();
             CollectionAssert.AreEqual(new[] { "metals luna", "metals stickney", "metals titan", "volatiles stickney" }, spreads.ConvertAll(run => $"{run.GoodSlug} {run.SellPortId}"));
-            CollectionAssert.AreEqual(metals, _trade.ComputeBulletinSpreadMatrix("metal").ConvertAll(run => run.SellPortId));
+            CollectionAssert.AreEqual(metals, TacSimSpreads.Runs(_trade, true, "metal", TacSimSpreadOrder.ByGood).ConvertAll(run => run.To));
             // The limit counts goods and not rows.
             CollectionAssert.AreEqual(metals, TacSimEconomyParsers.RankCorridorTradeOpportunities(_trade, 1).ConvertAll(run => run.DestPortId));
             // What takes one run takes the best, and not the nearest.
@@ -213,7 +206,7 @@ namespace TacSim.Tests
                     ""market_bulletins"": {{ ""by_good"": {{
                         ""metals"": [{Both("ceres", 20000, 1000)}, {Both(there, 90000, 30000)}],
                         ""volatiles"": [{Both("ceres", 90000, 20000)}, {Both(there, 10000, 1000)}] }} }} }}"));
-                Assert.AreEqual(loops, _trade.ComputeBestRoundTripBulletinLoops(true).Count, there);
+                Assert.AreEqual(loops, TacSimSpreads.Loops(_trade, null).Count, there);
                 Assert.AreEqual(loops, TacSimEconomyParsers.BuildRoundTripCircuitPlan(_trade).Count, there);
                 Assert.AreEqual(loops > 0, _trade.TryEvaluateDestinationBackhaulBrief(there, out var brief) && brief.HasBackhaul, there);
             }

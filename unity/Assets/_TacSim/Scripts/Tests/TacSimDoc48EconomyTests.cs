@@ -1836,24 +1836,24 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
                 hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
 
-                // 1. Both corridors appear sorted by hold-scaled Est. Profit: Metals (60t * 100cr = +6000cr) vs Industrial Parts (25t * 220cr = +5500cr)
+                // 1. Both runs are there, the one that starts here first. The buyer takes 60 t, the hold has room for 80 t, and 5,000 cr buy 25 t.
                 Assert.AreEqual(2, hud.VisibleBulletinSpreadCardCount);
-                StringAssert.Contains("Metal Concentrate", hud.FirstBulletinSpreadSummarySnapshot);
-                StringAssert.Contains("+100cr/t (+50%)", hud.FirstBulletinSpreadSummarySnapshot);
-                StringAssert.Contains("+6000cr", hud.FirstBulletinSpreadSummarySnapshot);
+                StringAssert.StartsWith("metal concentrate | Ceres → Stickney | 200 | 300 | +100 · 50% | 60 t | 25 t · cash | ", hud.FirstBulletinSpreadSummarySnapshot);
 
-                // 2. Search narrows to Industrial Parts (remote corridor Stickney -> Ceres, +220cr/t, +55%)
+                // 2. The search finds a port and a good.
                 hud.SetExchangeSearchQuery("stickney");
                 Assert.AreEqual(2, hud.VisibleBulletinSpreadCardCount);
                 hud.SetExchangeSearchQuery("industrial");
                 Assert.AreEqual(1, hud.VisibleBulletinSpreadCardCount);
-                StringAssert.Contains("+220cr/t (+55%)", hud.FirstBulletinSpreadSummarySnapshot);
+                StringAssert.StartsWith("yard fittings, crated | Stickney → Ceres | 400 | 620 | +220 · 55% | 40 t | ", hud.FirstBulletinSpreadSummarySnapshot);
 
-                // 3. Plot Sell button on remote corridor switches to Sailing & emits +ship/plan ceres
-                Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: true));
-                Assert.AreEqual((TradeTerminalTab.Sailing, "ceres"), (hud.ActiveTradeTab, trade.SelectedDestinationPort));
+                // 3. Its port is a link to the sailing desk. The port where she lies is none: the desk would open on another one.
+                Assert.IsFalse(hud.TriggerBulletinSpreadActionForTests(0, sellPort: true));
+                trade.SelectedDestinationPort = "luna";
+                Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: false));
+                Assert.AreEqual((TradeTerminalTab.Sailing, "stickney"), (hud.ActiveTradeTab, trade.SelectedDestinationPort));
 
-                // 4. Reopen Spreads + toggle Buy From Here -> isolates Metals (buy at Ceres), and clicking FILTER BUY jumps to BuyAsks filtered to Metal Concentrate
+                // 4. From here only the metals stay, and their name leads to their offers.
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
                 hud.SetExchangeSearchQuery(string.Empty);
                 hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
@@ -1861,10 +1861,10 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, hud.VisibleBulletinSpreadCardCount);
                 Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: false));
                 Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
-                Assert.AreEqual("Metal Concentrate", hud.ActiveExchangeSearchQuery);
+                Assert.AreEqual("metal concentrate", hud.ActiveExchangeSearchQuery);
                 Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
 
-                // 5. Wrecked hull disables Plot Buy / Plot Sell on spread cards
+                // 5. No port of a wreck is a link.
                 var spaceGo = new GameObject("WaveMASpaceStage");
                 spaceGo.transform.SetParent(rootGo.transform, false);
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
@@ -2985,26 +2985,21 @@ namespace TacSim.Tests
                     ""ship"": {
                         ""hull_id"": ""#980"", ""hull_name"": ""Round-Trip Dray"", ""docked"": true,
                         ""stowage"": {
-                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000,
                             ""tank_kg"": 60000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 40, ""stores_limit_days"": 120,
                             ""items"": []
                         }
                     }
                 }"));
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
 
-                // 1. Round-trip pairs Outbound 25t Metal Concentrate (+2500cr) + Return 20t Industrial Parts (+3000cr) = Total +5500cr
-                Assert.IsTrue(hud.IsBulletinRoundTripVisible);
-                Assert.IsTrue(hud.IsBulletinRoundTripInteractable);
-                StringAssert.Contains("ROUND-TRIP LOOP: Ceres Freeport -> Stickney Yards -> Ceres Freeport", hud.BulletinRoundTripSummarySnapshot);
-                StringAssert.Contains("Out 25t Metal Concentrate (+2500cr)", hud.BulletinRoundTripSummarySnapshot);
-                StringAssert.Contains("Back 20t Yard Fittings, Crated (+3000cr)", hud.BulletinRoundTripSummarySnapshot);
-                StringAssert.Contains("Total +5500cr, before fuel", hud.BulletinRoundTripSummarySnapshot);
-                Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr, before fuel)", hud.BulletinRoundTripButtonLabelSnapshot);
+                // 1. 25 t of metals go out, and with what they bring 18 t of fittings come home: 7,500 cr buy no more of them.
+                Assert.AreEqual("Out with 25 t of metal concentrate, back with 18 t of yard fittings, crated: +2,500 and +2,700, 5,200 cr before fuel. The way back has no flight time yet.",
+                    TacSimSpreads.TripWords(hud.Spreads.Trips.Single()));
 
-                TacSimSecondPressTests.ReadEmptyPlan(hud);
                 // 2. The whole round trip goes to the sailing desk in one check
                 Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
                 var run = PassageFeed.Checked(emitted);
@@ -3012,11 +3007,11 @@ namespace TacSim.Tests
                 StringAssert.StartsWith("+ship/order buy metals 25", run[0]);
                 Assert.AreEqual("+ship/order depart stickney", run[1]);
                 StringAssert.StartsWith("+ship/order sell metals all", run[2]);
-                StringAssert.StartsWith("+ship/order buy industrial_parts 20", run[3]);
+                StringAssert.StartsWith("+ship/order buy industrial_parts 18", run[3]);
                 Assert.AreEqual("+ship/order depart ceres", run[4]);
                 StringAssert.StartsWith("+ship/order sell industrial_parts all", run[5]);
 
-                // 3. Wrecked hull disables Queue Round-Trip button
+                // 3. A wreck files nothing, and its button says why.
                 var spaceGo = new GameObject("WaveMPSpaceStage");
                 spaceGo.transform.SetParent(rootGo.transform, false);
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
@@ -3025,8 +3020,8 @@ namespace TacSim.Tests
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
-                Assert.IsFalse(hud.IsBulletinRoundTripInteractable);
-                Assert.AreEqual("Hull Wrecked", hud.BulletinRoundTripButtonLabelSnapshot);
+                Assert.IsFalse(hud.TriggerQueueBulletinRoundTripForTests());
+                Assert.AreEqual("Hull wrecked", hud.Spreads.List.Table.ButtonOf(hud.Spreads.Trips.Single().Key).Says);
             }
             finally
             {
@@ -5454,7 +5449,7 @@ namespace TacSim.Tests
             Assert.AreEqual(600000L, cappedArb.TotalCostMinor);
             Assert.AreEqual("+market/buy #701=12 go max=600000", cappedArb.AtomicBuyCommand);
 
-            // B-64: Standing orders reject parts/kits, and Round-Trip button is disabled when best loop starts at another port
+            // B-64: Standing orders reject parts/kits, and no round trip is offered that starts at another port
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.part.weapon.cannon_105", 2, 10000, "stickney", 20000).Count);
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.hull_kit.dray", 1, 100000, "stickney", 200000).Count);
             PassageFeed.Lists(("luna", "stickney"));
@@ -5485,9 +5480,7 @@ namespace TacSim.Tests
                 }"));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
-                Assert.IsTrue(hud.IsBulletinRoundTripVisible);
-                Assert.IsFalse(hud.IsBulletinRoundTripInteractable);
-                StringAssert.Contains("STARTS AT", hud.BulletinRoundTripButtonLabelSnapshot);
+                Assert.AreEqual((2, 0), (hud.VisibleBulletinSpreadCardCount, hud.Spreads.Trips.Count));
                 Assert.IsFalse(hud.TriggerQueueBulletinRoundTripForTests());
                 Assert.AreEqual(0, emitted.Count);
             }

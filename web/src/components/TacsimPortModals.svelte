@@ -660,7 +660,7 @@
   let exchangeQuickFilter = $state<ExchangeQuickFilter>("all");
   let exchangeShowSpreads = $state(false);
   let exchangeSpreadsFromHere = $state(false);
-  let exchangeSpreadSort = $state<"spread" | "net_per_day">("spread");
+  let exchangeSpreadSort = $state<"spread" | "net_per_hour">("spread");
   let invCategory = $state<InventoryCategory>("all");
   let invSellHereOnly = $state(false);
   let invSearchQuery = $state<string>("");
@@ -2175,7 +2175,7 @@
     ].join(" and ");
     return `Showing only ${only}. ${hidden} ${asks + bids === 1 ? "is" : "are"} hidden.`;
   });
-  const spreadRows = (searchQuery = "", onlyFromCurrentPort = false): BulletinCommoditySpreadRow[] =>
+  const spreadRows = (searchQuery = "", onlyFromCurrentPort = false, cutByCash = true): BulletinCommoditySpreadRow[] =>
     computeBulletinSpreadMatrix({
       marketBulletins: trade.marketBulletins,
       goodsById: app.tacsim.goodsById,
@@ -2184,8 +2184,8 @@
       currentVenue: currentVenueId || trade.venueId || trade.portName,
       passages: trade.passages,
       searchQuery,
-      onlyFromCurrentPort,
-      sortBy: exchangeSpreadSort,
+      onlyFromCurrentPort, sortBy: exchangeSpreadSort,
+      loadNow: cutByCash ? { cashMinor: hasKnownTradeBalance ? trade.creditsMinor : null, knowsHold: trade.hasAuthoritativeStowage !== false } : undefined,
     });
   /** Behind a run from here: its flight, when the chart in view shows it. */
   const flightText = (port: string): string => {
@@ -2204,7 +2204,7 @@
   $effect(() => showPassages(app.portFeeds, portsAsked.split(" ")));
   const visibleBulletinSpreads = $derived(spreadRows(exchangeSearchQuery, exchangeSpreadsFromHere));
   const topRoundTripLoop = $derived(
-    computeBestRoundTripBulletinLoops(allBulletinSpreads, exchangeSpreadsFromHere).find(
+    computeBestRoundTripBulletinLoops(spreadRows("", false, false), exchangeSpreadsFromHere, hasKnownTradeBalance ? trade.creditsMinor : 0).find(
       (loop) => !loop.startsAtCurrentPort || canClearFor(loop.portBId),
     ) ?? null,
   );
@@ -4401,11 +4401,11 @@
                   <button
                     type="button"
                     class="qchip"
-                    class:on={exchangeSpreadSort === "net_per_day"}
-                    aria-pressed={exchangeSpreadSort === "net_per_day"}
-                    onclick={() => (exchangeSpreadSort = "net_per_day")}
+                    class:on={exchangeSpreadSort === "net_per_hour"}
+                    aria-pressed={exchangeSpreadSort === "net_per_hour"}
+                    onclick={() => (exchangeSpreadSort = "net_per_hour")}
                   >
-                    Sort: Net cr/day
+                    Sort: Net cr/hour
                   </button>
                 </div>
               </div>
@@ -4437,12 +4437,12 @@
                           <div class="spread-row-sub muted">
                             Buy {sp.buyPortName} @ {Math.floor(sp.buyAskMinor / 100)}cr → Sell {sp.sellPortName} @ {Math.floor(sp.sellBidMinor / 100)}cr
                             {#if sp.holdLoadQty > 0}
-                              {" "}· <strong class="spread-load">Hold {sp.holdLoadQty}t → Est. +{Math.floor(sp.estLoadProfitMinor / 100)}cr</strong>{#if sp.estNetLoadProfitMinor === null}{" "}before fuel{/if}
+                              {" "}· <strong class="spread-load">Load {sp.holdLoadQty}t → Est. +{Math.floor(sp.estLoadProfitMinor / 100)}cr</strong>{#if sp.estNetLoadProfitMinor === null}{" "}before fuel{/if}
                             {:else}
                               {" "}· Book {sp.bookDepthQty}t
                             {/if}
-                            {#if (sp.routeDays ?? 0) > 0}
-                              {" "}· ~{(sp.routeDays ?? 0).toFixed(1)}d ({sp.estBurnTonnes}t fuel with a full hold, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr) → Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerDayMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.netProfitPerDayMinor ?? 0) / 100)}cr/d</strong>)
+                            {#if (sp.routeDays ?? 0) > 0 && sp.estNetLoadProfitMinor !== null}
+                              {" "}· ~{(sp.routeDays ?? 0).toFixed(1)}d ({sp.estBurnTonnes}t fuel with a full hold, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr) → Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerHourMinor ?? 0) >= 0 ? "+" : ""}{(sp.netProfitPerHourMinor ?? 0) / 100}cr/hour</strong>)
                             {/if}
                             {#if sp.refinedProductLabel && (sp.refinedExtraPerInputMinor ?? 0) > 0}
                               {" "}· <span class="ppa-pill">Refine → {sp.refinedProductLabel} (+{Math.floor((sp.refinedExtraPerInputMinor ?? 0) / 100)}cr/t {BEFORE_WORKS_FEE})</span>
