@@ -224,8 +224,10 @@
     WORKS_RECIPES,
     YARD_RECIPES,
   } from "$lib/tacsim/economy";
-  import { amount, type BidHere, buyBlock, goodAmount, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
+  import { amount, type BidHere, buyBlock, goodAmount, inTheWay, isForQuest, sellsHere, unitName } from "$lib/tacsim/fullHold";
+  import { cargoOfTheQuests, holdStays, isKeptForQuest, portOfTheHold, staysWords } from "$lib/tacsim/holdStays";
   import { holdSoldHere, purchaseUnrecorded, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
+  import { lockerNote, waitWords } from "$lib/tacsim/runPurchase";
   import { foldLine, isFolded, questShop, shopOfRoom, shopPlace, shopsKeptBy, shopTitle, stapleAsk } from "$lib/tacsim/shops";
   import {
     buildSimAiClassCommand,
@@ -249,7 +251,6 @@
     computeDockedTurnaroundPlan,
     computeMaxFitQuantity,
     evaluateExchangeHoldLiquidation,
-    isFindOffer,
     isPartGood,
     computeRouteSupplyTopUps,
     computeSellableCargoOffers,
@@ -486,7 +487,7 @@
   const buyNames = (ask: PortListingRow, qty: number): string => totalOf([{ ask, qty }]);
   type Purchase = { readonly ask: PortListingRow; readonly qty: number };
   const totalOf = (items: readonly Purchase[]): string =>
-    `pays ${formatMinorCredits(items.reduce((sum, item) => sum + item.ask.unitPriceMinor * item.qty, 0))}`;
+    `pays ${formatMinorCredits(items.reduce((sum, item) => sum + item.ask.unitPriceMinor * item.qty, 0))}${lockerNote(app.quests?.active ?? [], items.map(({ ask }) => ask.goodId), app.tacsim.trade)}`;
   const buyLines = (items: readonly Purchase[]): string[] =>
     items.flatMap((item) => formatOneClickAtomicBuyCommand(item.ask, item.qty) ?? []);
   function buyAll(items: readonly Purchase[]): void {
@@ -1625,6 +1626,8 @@
   });
   // A sale takes goods from a hold only while the ship is docked at this port.
   const holdSellsHere = $derived(shipDockedHere(trade));
+  /** What the quests want of the hold. */
+  const holdWants = $derived(cargoOfTheQuests(app.quests?.active ?? [], portOfTheHold(trade)));
   // What a sale takes from: every sell quantity, limit and profit is read from this one stock.
   const sellStock = $derived(
     activeSellFromVaultId ? lockerAsStowage(st, trade.locker?.items ?? []) : st,
@@ -1819,17 +1822,27 @@
     ),
   );
   const stowageReadiness = $derived(evaluateQuestStowageReadiness(questTradeNeed, st));
+  /** The purchase of the quest that would not count here, in words, or null. A part of the load is sold where the rest is not bought. */
+  const questWaits = $derived(
+    questTradeNeed?.wantsSell && questTradeNeed.roomEntry && !sellsElsewhere(questTradeNeed, currentVenueId) && (stowageReadiness?.currentQty ?? 0) > 0
+      ? null
+      : waitWords(questTradeNeed, trade),
+  );
+  /** What the rows of the board are marked and picked for: no offer that would not count. */
+  const questRowNeed = $derived(
+    questWaits === null || !questTradeNeed ? questTradeNeed : questTradeNeed.wantsSell ? { ...questTradeNeed, wantsBuy: false } : null,
+  );
   const unrecorded = $derived(purchaseUnrecorded(allQuestTradeNeeds, st));
   /** All that the quest asks for is aboard, and no purchase of it is in doubt. */
   const questHoldReady = $derived(stowageReadiness?.ready === true && !unrecorded);
   const purchaseFor = (need: typeof questTradeNeed) =>
     questPurchase(need, noHold === null ? st : null, trade, app.tacsim.goodsById, currentVenueId);
   const purchase = $derived(purchaseFor(questTradeNeed));
-  const purchaseBlocked = $derived(purchase && inTheWay(purchase, holdSoldHere(questTradeNeed, trade, currentVenueId)));
+  const purchaseBlocked = $derived(purchase && inTheWay(purchase, holdSoldHere(questTradeNeed, trade, currentVenueId, holdWants)));
   /** What the quest's button sets: what is left to buy and can be bought, or all that is to be sold here. */
   const questQty = $derived.by(() => {
     if (purchase) return questBuyQuantity(purchase);
-    if (!questTradeNeed || (questTradeNeed.wantsBuy ? stowageReadiness?.ready : sellsElsewhere(questTradeNeed, currentVenueId))) return 0;
+    if (!questTradeNeed || questWaits !== null || (questTradeNeed.wantsBuy ? stowageReadiness?.ready : sellsElsewhere(questTradeNeed, currentVenueId))) return 0;
     return questTradeNeed.targetQuantity;
   });
   /** Why this purchase cannot work now, or null. The goods go into the hold that lies here. */
@@ -1936,7 +1949,7 @@
     ),
   );
   function isRestockAsk(row: PortListingRow): boolean {
-    if (!needsRestockProvisions && !needsRestockPropellant) return false;
+    if ((!needsRestockProvisions && !needsRestockPropellant) || !isForQuest(row)) return false;
     const g = normalizeGoodSlug(row.goodId ?? "");
     const n = normalizeGoodSlug(row.itemName ?? "");
     if (needsRestockProvisions && (g === "provisions" || n.includes("provisions"))) {
@@ -1955,18 +1968,18 @@
     const asks = trade.asks.filter(inShop);
     return questTradeNeed || originRestockNeed
       ? [
-          ...asks.filter((r) => matchesQuestTradeRow(questTradeNeed, r, false) || isRestockAsk(r)),
-          ...asks.filter((r) => !matchesQuestTradeRow(questTradeNeed, r, false) && !isRestockAsk(r)),
+          ...asks.filter((r) => matchesQuestTradeRow(questRowNeed, r, false) || isRestockAsk(r)),
+          ...asks.filter((r) => !matchesQuestTradeRow(questRowNeed, r, false) && !isRestockAsk(r)),
         ]
       : asks;
   });
   /** Whether this board has what the open step of the quest buys or sells. */
   const questOnBoard = $derived(
-    trade.asks.some((r) => matchesQuestTradeRow(questTradeNeed, r, false)) ||
-      trade.bids.some((r) => matchesQuestTradeRow(questTradeNeed, r, true)),
+    trade.asks.some((r) => matchesQuestTradeRow(questRowNeed, r, false)) ||
+      trade.bids.some((r) => matchesQuestTradeRow(questRowNeed, r, true)),
   );
   /** The shop of the port that deals in what the quest trades here. */
-  const questsShop = $derived(questTradeReadyToSail ? null : questShop(questTradeNeed, trade, currentVenueId));
+  const questsShop = $derived(questTradeReadyToSail ? null : questShop(questRowNeed, trade, currentVenueId));
   // Nobody named a shop: it is that of the quest's good, else the one whose own room this is, else the whole port. A
   // hold that must be empty can hold the goods of any shop. The quest's good can stand on a page that is still to come.
   $effect(() => {
@@ -1980,7 +1993,7 @@
     });
   });
   const questTradeMissingDeskHint = $derived.by((): string | null => {
-    if (!questTradeNeed || questTradeReadyToSail || questOnBoard) return null;
+    if (!questTradeNeed || questTradeReadyToSail || questOnBoard || questWaits !== null) return null;
     if (trade.asks.length + trade.bids.length === 0) return null;
     return formatTradeNeedVenueHint(questTradeNeed);
   });
@@ -2048,7 +2061,7 @@
     return out;
   });
   function isRefitClearBid(row: PortListingRow): boolean {
-    if (refitClearSlugs.size === 0) return false;
+    if (refitClearSlugs.size === 0 || !isForQuest(row) || isKeptForQuest(row.goodId, row, holdWants)) return false;
     const g = normalizeGoodSlug(row.goodId ?? "");
     const n = normalizeGoodSlug(row.itemName ?? "");
     return (g.length > 0 && refitClearSlugs.has(g)) || (n.length > 0 && refitClearSlugs.has(n));
@@ -2097,16 +2110,19 @@
     const named = st.cargoLines.flatMap((line) => (line.bidHere ? [bidRowOf(line, line.bidHere)] : []));
     return computeSellableCargoOffers([...trade.bids, ...named], st);
   });
-  /** The best two lots, and then every find, for Sell All leaves those out. */
-  const stripOffers = $derived([...sellableCargoOffers.filter((offer) => !isFindOffer(offer)).slice(0, 2), ...sellableCargoOffers.filter(isFindOffer)]);
+  /** What Sell All leaves aboard, each with the words why. */
+  const staysAboard = $derived(holdStays(st.cargoLines, holdWants));
+  const staySlugs = $derived(new Set(staysAboard.map(({ line }) => canonicalCargoGoodSlug(line.good))));
+  const staysAfterSale = ({ bid }: { bid: PortListingRow }): boolean => staySlugs.has(canonicalCargoGoodSlug(bid.goodId));
+  const soldTogether = $derived(sellableCargoOffers.filter((offer) => !staysAfterSale(offer)));
+  /** The best two lots, and then all that Sell All leaves out. */
+  const stripOffers = $derived([...soldTogether.slice(0, 2), ...sellableCargoOffers.filter(staysAfterSale)]);
   const holdLiquidation = $derived.by(() =>
-    evaluateExchangeHoldLiquidation(sellableCargoOffers, trade, st, shareOf(st)),
+    evaluateExchangeHoldLiquidation(soldTogether, trade, st, shareOf(st)),
   );
   // The server says whether `=all` can go out, and it sells as much as the buyer can pay for by then.
   const sellAllHoldCmds = $derived(
-    (holdLiquidation?.offers ?? []).map(({ bid, sellQty }) =>
-      formatOneClickSellCommand(bid.listingId, sellQty, !isPartGood(bid.goodId)),
-    ),
+    (holdLiquidation?.offers ?? []).map(({ bid, sellQty }) => formatOneClickSellCommand(bid.listingId, sellQty, true)),
   );
   const sellAllHoldNames = $derived(
     holdLiquidation
@@ -2124,7 +2140,7 @@
   const aboardSlugs = $derived(new Set(st.cargoLines.filter((line) => line.qty > 0).map((line) => normalizeGoodSlug(line.good))));
   /** The quest's row first, then the bids for what lies in the hold. */
   const bidPlace = (row: PortListingRow): number =>
-    matchesQuestTradeRow(questTradeNeed, row, true) ? 0 : isRefitClearBid(row) || (row.funded && aboardSlugs.has(normalizeGoodSlug(row.goodId))) ? 1 : 2;
+    matchesQuestTradeRow(questRowNeed, row, true) ? 0 : isRefitClearBid(row) || (row.funded && aboardSlugs.has(normalizeGoodSlug(row.goodId))) ? 1 : 2;
   const orderedBids = $derived(trade.bids.filter(inShop).sort((a, b) => bidPlace(a) - bidPlace(b)));
   const hasExchangeFilterActive = $derived(
     exchangeSearchQuery.trim().length > 0 || exchangeQuickFilter !== "all",
@@ -2136,7 +2152,7 @@
     matchesExchangeSearchAndFilter(
       row,
       exchangeSearchQuery,
-      exchangeQuickFilter === "profitable" && matchesQuestTradeRow(questTradeNeed, row, isBid) ? "all" : exchangeQuickFilter,
+      exchangeQuickFilter === "profitable" && matchesQuestTradeRow(questRowNeed, row, isBid) ? "all" : exchangeQuickFilter,
       stock,
       trade,
       currentVenueId || trade.venueId || trade.venueLabel,
@@ -2708,7 +2724,7 @@
     const { vendorName, venue } = onBoard ?? { vendorName: trade.portName, venue: trade.venueLabel };
     return {
       listingId: bid.listingId, side: "bid", goodId: item.good, itemName: item.label, vendorName, venue, quantity: bid.qty, unit: item.unit,
-      unitPriceMinor: bid.unitPriceMinor, unitPriceText: bid.priceText, netUnitMinor: bid.netUnitMinor, funded: true,
+      unitPriceMinor: bid.unitPriceMinor, unitPriceText: bid.priceText, netUnitMinor: bid.netUnitMinor, funded: true, party: bid.party,
     };
   }
 
@@ -3253,6 +3269,7 @@
                   {questTradeNeed.targetQuantity} × {questTradeNeed.commoditySlug.replaceAll("_", " ").toUpperCase()}
                 </strong>
                 <span class="muted">— {questTradeNeed.questTitle}</span>
+                {#if questWaits}<strong>{questWaits}</strong>{/if}
                 {#if purchaseBlocked}<strong>{purchaseBlocked}</strong>{/if}
                 {#if unrecorded}<strong>{unrecorded}</strong>{/if}
                 {#each secondaryTradeNeeds as extra (extra.commoditySlug)}
@@ -3504,12 +3521,14 @@
             <div class="quest-banner sell-payday" role="status" aria-label="sell cargo payday">
               <div class="qb-text">
                 <span class="qtag">[SELL CARGO]</span>
-                <strong>
-                  {amount(stripOffers[0]!.sellQty, stripOffers[0]!.unit)} {stripOffers[0]!.bid.itemName} → {stripOffers[0]!.bid.vendorName}
-                </strong>
-                <span class="muted">
-                  +{(stripOffers[0]!.grossMinor / 100).toFixed(2)}cr ({stripOffers[0]!.bid.unitPriceText}){#if !stripOffers[0]!.sellAll}{" "}· {stripOffers[0]!.sellQty} of {amount(stripOffers[0]!.heldQty, stripOffers[0]!.unit)} aboard{/if}
-                </span>
+                {#if !isKeptForQuest(stripOffers[0]!.bid.goodId, stripOffers[0]!.bid, holdWants)}
+                  <strong>
+                    {amount(stripOffers[0]!.sellQty, stripOffers[0]!.unit)} {stripOffers[0]!.bid.itemName} → {stripOffers[0]!.bid.vendorName}
+                  </strong>
+                  <span class="muted">
+                    +{(stripOffers[0]!.grossMinor / 100).toFixed(2)}cr ({stripOffers[0]!.bid.unitPriceText}){#if !stripOffers[0]!.sellAll}{" "}· {stripOffers[0]!.sellQty} of {amount(stripOffers[0]!.heldQty, stripOffers[0]!.unit)} aboard{/if}
+                  </span>
+                {/if}
                 {#if holdLiquidation?.hasCostBasis}
                   <span
                     class="liq-pnl-pill"
@@ -3563,6 +3582,11 @@
                       Sell All {holdLiquidation.totalLotCount} Lots (+{Math.round(holdLiquidation.totalGrossMinor / 100)}cr)
                     {/if}
                   </button>
+                {/if}
+                {#if staysAboard.length > 0}
+                  <span class="muted" role="note" aria-label="what stays aboard">
+                    {holdLiquidation && holdLiquidation.totalLotCount >= 2 ? `"Sell All" leaves ` : ""}{staysWords(staysAboard)}
+                  </span>
                 {/if}
                 {#each stripOffers as offer (offer.bid.listingId)}
                   <button
@@ -4555,7 +4579,7 @@
                       {@const qty = resolveLotQty(row, false)}
                       {@const ownedQty = getOwnedQuantity(st, row.goodId, row.itemName)}
                       {@const badge = getCommodityBadge(row.goodId)}
-                      {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, false)}
+                      {@const isTradeMatch = matchesQuestTradeRow(questRowNeed, row, false)}
                       {@const isRestockMatch = !isTradeMatch && isRestockAsk(row)}
                       {@const isQuestMatch = isTradeMatch || isRestockMatch}
                       {@const marginHint = formatBulletinResaleHint(
@@ -4728,7 +4752,7 @@
                       {@const qty = resolveLotQty(row, true)}
                       {@const ownedQty = getOwnedQuantity(sellStock, row.goodId, row.itemName)}
                       {@const badge = getCommodityBadge(row.goodId)}
-                      {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, true)}
+                      {@const isTradeMatch = matchesQuestTradeRow(questRowNeed, row, true)}
                       {@const isRefitClear = !isTradeMatch && isRefitClearBid(row)}
                       {@const isQuestMatch = isTradeMatch || isRefitClear}
                       {@const bidPreview = computeBidProfitPreview(row, qty, sellStock, shareOf(sellStock))}
@@ -9570,7 +9594,7 @@
                     {:else if questTradeNeed}
                       <strong>AT {questDestPort.portLabel.toUpperCase()}</strong>
                       <span class="muted">
-                        — {questTradeNeed.wantsSell ? "Sell" : "Buy"} {questTradeNeed.targetQuantity} × {questTradeNeed.commoditySlug.replaceAll("_", " ").toUpperCase()} at Exchange
+                        — {questWaits ?? `${questTradeNeed.wantsSell ? "Sell" : "Buy"} ${questTradeNeed.targetQuantity} × ${questTradeNeed.commoditySlug.replaceAll("_", " ").toUpperCase()} at Exchange`}
                       </span>
                     {:else}
                       <strong>AT {questDestPort.portLabel.toUpperCase()}</strong>
@@ -10652,8 +10676,8 @@
                   ? "industrial_parts"
                   : ""}
         {@const vendorQuickAsk = isVendorNpc
-          ? ((questTradeNeed?.wantsBuy
-              ? pickCheapestVendorAsk(keptAsks, questTradeNeed.commoditySlug)
+          ? ((questRowNeed?.wantsBuy
+              ? pickCheapestVendorAsk(keptAsks.filter(isForQuest), questRowNeed.commoditySlug)
               : null) ??
             (vendorPreferredSlug
               ? pickCheapestVendorAsk(keptAsks, vendorPreferredSlug)
@@ -10666,6 +10690,7 @@
               questTradeNeed?.wantsSell && !questTradeNeed.wantsBuy
                 ? questTradeNeed.commoditySlug
                 : null,
+              holdWants,
             )
           : null}
         <header class="mhead">
@@ -10690,9 +10715,10 @@
             {#if vendorQuickAsk && vendorQuickAsk.quantity > 0}
               {@const vSlug = normalizeGoodSlug(vendorQuickAsk.goodId)}
               {@const vIsQuestTarget = Boolean(
-                questTradeNeed?.wantsBuy &&
-                  questTradeNeed.commoditySlug === vSlug &&
-                  questTradeNeed.targetQuantity > 0,
+                questRowNeed?.wantsBuy &&
+                  isForQuest(vendorQuickAsk) &&
+                  questRowNeed.commoditySlug === vSlug &&
+                  questRowNeed.targetQuantity > 0,
               )}
               {@const vPlan = computeVendorQuickBuyPlan({
                 ask: vendorQuickAsk,

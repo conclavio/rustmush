@@ -13,7 +13,7 @@ import {
   type StowageSnapshot,
 } from "./spatial";
 
-import { goodAmount } from "./fullHold";
+import { goodAmount, partyIn, type TradeParty } from "./fullHold";
 import { icRate } from "./icRate.svelte";
 import {
   bestPostedBid,
@@ -73,6 +73,8 @@ export interface PortListingRow {
   unitPriceText: string;
   funded: boolean;
   isPersonal?: boolean;
+  /** Who posted it. Nothing from an older server. */
+  party?: TradeParty;
   /** The server sells this lot only whole (`is_exact_lot`). */
   soldWhole?: boolean;
   isPrivate?: boolean;
@@ -624,7 +626,6 @@ function parseListingRow(
     vendorName:
       asStr(r["vendor_name"]) ||
       asStr(r["vendor"]) ||
-      asStr(r["party"]) ||
       fallbackVenue,
     venue: asStr(r["venue"], fallbackVenue),
     quantity: Math.max(
@@ -638,6 +639,7 @@ function parseListingRow(
     unitPriceText,
     funded: asBool(r["funded"], true),
     isPersonal: asBool(r["is_personal"], false),
+    ...partyIn(r["party"]),
     soldWhole: asBool(r["is_exact_lot"], false),
     isPrivate: asBool(r["is_private"], false),
     shop: asStr(r["shop"]) || null,

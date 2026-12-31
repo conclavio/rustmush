@@ -25,6 +25,7 @@
     windowOf,
   } from "$lib/stores/quests.svelte";
   import { type Passage, passageFor, showPassages } from "$lib/tacsim/passage";
+  import { waitWords } from "$lib/tacsim/runPurchase";
   import { estimateDestinationCargoPayout } from "$lib/tacsim/trade";
   import PassageCheck from "./PassageCheck.svelte";
   import { questShop, shopsKeptBy } from "$lib/tacsim/shops";
@@ -573,7 +574,8 @@
               {selectedActive.turnInHere ? "Verify & Turn In" : "Verify Step"}
             </button>
           {:else}
-            {@const suggested = extractQuestSuggestedAction(selectedActive, liveStowage, currentPort)}
+            {@const suggested = extractQuestSuggestedAction(selectedActive, liveStowage, currentPort, app.tacsim?.trade)}
+            {@const waits = waitWords(extractActiveTradeNeed([selectedActive], selectedActive.key), app.tacsim?.trade)}
             {#if suggested && !isBlockedDialogCmd(suggested.command)}
               <button
                 type="button"
@@ -590,6 +592,8 @@
               >
                 {suggested.label}
               </button>
+            {:else if waits}
+              <span class="muted" role="status">{waits}</span>
             {/if}
           {/if}
           <button
@@ -860,7 +864,7 @@
           {:else}
             {#each orderedActiveLog as item (item.key)}
               {@const activeLogStepNo = guidedStepNum(item.key)}
-              {@const itemSuggested = extractQuestSuggestedAction(item, liveStowage, currentPort)}
+              {@const itemSuggested = extractQuestSuggestedAction(item, liveStowage, currentPort, app.tacsim?.trade)}
               {@const itemHoldSummary = formatQuestHoldReadinessSummary(item, liveStowage)}
               {@const itemRecoverRig = itemHoldSummary?.tag === "[RECOVER RIG FIRST]"}
               {@const itemDest = resolveQuestPreflightDestination(

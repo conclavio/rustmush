@@ -10,6 +10,16 @@ export const NOT_RECORDED = "The purchase is not recorded yet. Goods that you bo
 /** The same for a quest that has no step for the purchase: the server counts it, and does not say so. */
 export const BOUGHT_BEFORE = "Goods that you bought before you accepted the quest do not count.";
 
+/** Who posted a row of the board: a vendor of the port, an organization or a person. */
+export type TradeParty = "house" | "organization" | "person";
+
+/** The `party` of a row, for its parser. Nothing from an older server. */
+export const partyIn = (raw: unknown): { party?: TradeParty } =>
+  raw === "house" || raw === "organization" || raw === "person" ? { party: raw } : {};
+
+/** Whether a trade on this row counts for a quest. The server counts those with an organization only, and a house is one. */
+export const isForQuest = (row: { party?: TradeParty }): boolean => row.party !== "person";
+
 /** The best bid of this port that the player may sell a good of the hold into (`bid_here`). */
 export interface BidHere {
   listingId: number;
@@ -18,6 +28,7 @@ export interface BidHere {
   /** What the bid still takes. */
   qty: number;
   netUnitMinor?: number;
+  party?: TradeParty;
 }
 
 const PLURAL: Readonly<Record<string, string>> = { "crew-day": "crew-days", box: "boxes", case: "cases", canister: "canisters", round: "rounds" };

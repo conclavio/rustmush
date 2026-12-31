@@ -281,7 +281,7 @@
       isUiBlockingInput: () =>
         app.tacsim.activeModal !== null ||
         app.quests.hasOpenOverlay ||
-        app.requests.current !== null ||
+        app.requests.open !== null ||
         app.screens.helpOpen ||
         app.screens.paletteOpen ||
         app.minds.open ||
@@ -806,7 +806,7 @@
     const rawSug = trackedQuest ? extractQuestSuggestedAction(trackedQuest) : null;
     const rawCmdLow = (rawSug?.command ?? "").toLowerCase();
     const sug = trackedQuest
-      ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort)
+      ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort, app.tacsim.trade)
       : null;
     const cmdLow = (sug?.command ?? "").toLowerCase();
     const wantsEnroll = rawCmdLow.startsWith("+coop/enroll") || cmdLow.startsWith("+coop/enroll");
@@ -2236,7 +2236,7 @@
     if (
       app.tacsim.activeModal !== null ||
       app.quests.hasOpenOverlay ||
-      app.requests.current !== null ||
+      app.requests.open !== null ||
       app.screens.helpOpen ||
       app.screens.paletteOpen ||
       dialogIsOpen()

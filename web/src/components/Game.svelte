@@ -174,7 +174,7 @@
   }
 
   function onKeydown(ev: KeyboardEvent): void {
-    if (ev.defaultPrevented || ev.isComposing || app.requests.current || app.screens.helpOpen || app.disconnectReason !== null) return;
+    if (ev.defaultPrevented || ev.isComposing || app.requests.open || app.screens.helpOpen || app.disconnectReason !== null) return;
     if (ev.key === "F10" && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !app.mindReadoutOpen) {
       ev.preventDefault();
       if (app.minds.open) app.minds.open = false; else void app.minds.show();

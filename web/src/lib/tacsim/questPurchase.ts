@@ -7,6 +7,8 @@ import {
   type QuestTradeNeed,
 } from "../stores/quests.svelte";
 import { BOUGHT_BEFORE, NOT_RECORDED, type Purchase } from "./fullHold";
+import { type HoldWants, isKeptForQuest } from "./holdStays";
+import { boughtElsewhere } from "./runPurchase";
 import type { CargoLine, StowageSnapshot } from "./spatial";
 import {
   computeRemainingFitUnits,
@@ -33,8 +35,8 @@ export function sellsElsewhere(need: QuestTradeNeed, port: string | null | undef
 
 /**
  * What the player still has to buy here of what a quest asks for, and what there is for it (plan PT7): the free room, the
- * cheapest offer at this port and the money. Null when nothing is left to buy, or where the quest only sells. What lies
- * in the hold was bought already, for purchases add up.
+ * cheapest offer at this port and the money. Null when nothing is left to buy, where the quest only sells, and where the
+ * purchase would not count. What lies in the hold was bought already, for purchases add up.
  */
 export function questPurchase(
   need: QuestTradeNeed | null | undefined,
@@ -43,7 +45,7 @@ export function questPurchase(
   goodsById: ReadonlyMap<string, GoodItemDef>,
   port: string | null | undefined,
 ): Purchase | null {
-  if (!need || !buysAt(need, port)) return null;
+  if (!need || !buysAt(need, port) || boughtElsewhere(need, trade) !== null) return null;
   const here = resolveCanonicalVenuePortId(port);
   const has = evaluateQuestStowageReadiness(need, stowage);
   if (!has || has.ready) return null;
@@ -77,12 +79,12 @@ export function purchaseUnrecorded(needs: readonly QuestTradeNeed[], stowage: St
   return unsaid ? (unsaid.wantsSell ? BOUGHT_BEFORE : NOT_RECORDED) : null;
 }
 
-/** The rows of the hold that a sale at this port can take, for {@link inTheWay}: never what the quest has the player buy. */
-export function holdSoldHere(need: QuestTradeNeed | null, trade: PortTradeSnapshot, port: string | null | undefined): CargoLine[] {
+/** The rows of the hold that a sale at this port can take, for {@link inTheWay}: never what the quest has the player buy, nor what any quest keeps aboard. */
+export function holdSoldHere(need: QuestTradeNeed | null, trade: PortTradeSnapshot, port: string | null | undefined, wants: HoldWants): CargoLine[] {
   const here = resolveCanonicalVenuePortId(port);
   const isHere = shipDockedHere(trade) && resolveCanonicalVenuePortId(trade.venueId) === here;
   const isWanted = ({ good, label }: CargoLine): boolean => matchesQuestTradeRow(need, { goodId: good, itemName: label }, false);
-  return isHere ? trade.stowage.cargoLines.filter((line) => line.bidHere && !isWanted(line)) : [];
+  return isHere ? trade.stowage.cargoLines.filter((line) => line.bidHere && !isWanted(line) && !isKeptForQuest(line.good, line.bidHere, wants)) : [];
 }
 
 /** The most that the quest's button can set: no more than fits, than the money pays, and than the quest still needs. */
