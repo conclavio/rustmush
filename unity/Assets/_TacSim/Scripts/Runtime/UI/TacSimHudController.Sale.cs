@@ -25,9 +25,12 @@ namespace TacSim.UI
 
         internal void SetSaleAmount(ulong listingId, int amount)
         {
-            _listingRowQuantities[listingId] = Math.Max(1, amount);
+            KeepSaleAmount(listingId, amount);
             if (Terminal.IsOpen) DrawTerminal();
         }
+
+        /// <summary>The same for the view itself, which draws only that row.</summary>
+        internal void KeepSaleAmount(ulong listingId, int amount) => _listingRowQuantities[listingId] = Math.Max(1, amount);
 
         internal void ForgetSaleAmounts() => _listingRowQuantities.Clear();
 
@@ -52,6 +55,13 @@ namespace TacSim.UI
                 Refused = Exchange.Refusals.Of, Stop = ShipStop,
                 OpenShop = OpenShopOfTheSearch,
             };
+        }
+
+        /// <summary>The next step of the quest is a row of another shop. What is bought there stands in one view, and what is for sale in the other.</summary>
+        internal void ShowRowOfTheQuest(MarketListingRow row)
+        {
+            Exchange.Pick(row.IsWantedBid ? TacSimTradeView.Wanted : TacSimTradeView.ForSale);
+            ShowShop(row.Shop);
         }
 
         /// <summary>The bids that the search has found are in that shop, so it holds there too.</summary>

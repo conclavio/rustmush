@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TacSim.World;
+using UnityEngine;
 
 namespace TacSim.UI
 {
@@ -60,5 +61,30 @@ namespace TacSim.UI
         /// <summary>The goods of the rows with how much of each is aboard.</summary>
         public string VendorHoldSummarySnapshot => HoldView.Rows.Count == 0 ? "EMPTY" : string.Join(", ", HoldView.Rows.Select(row => $"{row.Good}={row.Aboard}"));
         public int VisibleVendorHoldRowCount => HoldView.List.Table.Shown.Count;
+    }
+
+    /// <summary>
+    /// Reads the hold again every few seconds while the server says of a sale that a view shows that it has to wait: no hint tells that it can go.
+    /// </summary>
+    internal sealed class TacSimWaitingSale
+    {
+        internal const float AskEverySeconds = 5f;
+        private float _askAt;
+
+        /// <summary>In each frame in which the player sees the view.</summary>
+        internal void Follow(TacSimHudController hud, bool waits)
+        {
+            // The sale of the whole hold asks for itself.
+            if (!waits || hud.WhyNothingGoes != null || hud.BatchQueue.HoldRun != null)
+            {
+                Forget();
+                return;
+            }
+            if (Time.unscaledTime < _askAt) return;
+            if (_askAt > 0f) hud.ReadHoldAgain();
+            _askAt = Time.unscaledTime + AskEverySeconds;
+        }
+
+        internal void Forget() => _askAt = 0f;
     }
 }

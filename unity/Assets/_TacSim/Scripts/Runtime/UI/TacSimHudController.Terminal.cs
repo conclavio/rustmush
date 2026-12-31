@@ -461,7 +461,11 @@ namespace TacSim.UI
             };
             EconomyPanels.OnJumpToExchangeRequested += (goodCode, preferSellBids) =>
             {
-                JumpFromHistoryToExchange(goodCode, preferSellBids);
+                // The player reads the search, and it holds for all views, so it has the name as the board or the hold has it.
+                string code = TacSimTradeAndShipState.CanonicalCargoGoodSlug(goodCode);
+                string label = _boundTradeState?.Listings.Find(row => TacSimTradeAndShipState.CanonicalCargoGoodSlug(row.GoodCode) == code)?.ItemName ??
+                    _boundTradeState?.CargoLots.FirstOrDefault(lot => TacSimTradeAndShipState.CanonicalCargoGoodSlug(lot.GoodId) == code)?.Label;
+                JumpFromHistoryToExchange(TacSimTradeWords.NameOf(_boundTradeState, goodCode, label, isAsset: false), preferSellBids);
             };
             EconomyPanels.OnPassageRequested += port => PlanTripTo(port);
             EconomyPanels.OnDraftRequested += (label, commands) => DraftRun(label, commands);

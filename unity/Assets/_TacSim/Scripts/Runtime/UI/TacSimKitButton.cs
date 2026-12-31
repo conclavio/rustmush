@@ -41,6 +41,9 @@ namespace TacSim.UI
         private bool _focused;
         private (TacSimKitState state, float timeLeft)? _posed;
         private (string words, float scale, float width) _widest;
+        /// <summary>What the act does and for how much when the mouse went down on it, and the frame in which the mouse came up again.</summary>
+        private string _aimedAt;
+        private int _upIn = -1;
 
         /// <param name="name">The name of the button in the scene. It never begins with `Btn_`: those make their letters smaller.</param>
         /// <param name="ownLine">The deed or the reason stands under the button. Without it the caller shows <see cref="Line"/> where it wants.</param>
@@ -68,7 +71,7 @@ namespace TacSim.UI
                 normalColor = Color.white, highlightedColor = Color.white, pressedColor = Color.white, selectedColor = Color.white, disabledColor = Color.white,
                 colorMultiplier = 1f,
             };
-            Button.onClick.AddListener(() => _desk.Press(_act));
+            Button.onClick.AddListener(Press);
             box.gameObject.AddComponent<TacSimKitTouch>().On = this;
 
             _label = TacSimBarParts.Word(box, font, string.Empty, smallest ? 12 : small || half ? 13 : 14, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text);
@@ -172,6 +175,23 @@ namespace TacSim.UI
             _width = width;
             return Lay();
         }
+
+        /// <summary>
+        /// A click counts when the mouse comes up. What the act sends, or its price, can have changed since the mouse went down: then the player has
+        /// aimed at another one, and nothing goes.
+        /// </summary>
+        private void Press()
+        {
+            // The engine tells of the mouse that came up and of the click in one frame. A press with a key has no such frame.
+            bool isOther = _aimedAt != null && _upIn == Time.frameCount && _aimedAt != AimOf(_act);
+            _aimedAt = null;
+            if (!isOther) _desk.Press(_act);
+        }
+
+        private static string AimOf(TacSimAct act) => act == null ? string.Empty : act.Local != null ? $"{act.Id ?? act.Label}" : string.Join("\n", act.Id, act.Command, act.Names, act.Price, act.Total);
+
+        internal void MouseDown() => _aimedAt = AimOf(_act);
+        internal void MouseUp() => _upIn = Time.frameCount;
 
         internal void Touch(bool over, bool held)
         {
@@ -299,8 +319,17 @@ namespace TacSim.UI
 
         public void OnPointerEnter(PointerEventData eventData) => Set(true, _held);
         public void OnPointerExit(PointerEventData eventData) => Set(false, _held);
-        public void OnPointerDown(PointerEventData eventData) => Set(_over, true);
-        public void OnPointerUp(PointerEventData eventData) => Set(_over, false);
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            On?.MouseDown();
+            Set(_over, true);
+        }
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            On?.MouseUp();
+            Set(_over, false);
+        }
 
         // A window that closes under the pointer sends no exit.
         private void OnDisable() => Set(false, false);

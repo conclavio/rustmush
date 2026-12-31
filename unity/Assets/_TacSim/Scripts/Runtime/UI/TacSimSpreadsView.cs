@@ -143,6 +143,7 @@ namespace TacSim.UI
         }
 
         public void Moved() => _desk.RowsMoved();
+        public void ToTop() => _list.ToTop();
 
         public void Reset()
         {

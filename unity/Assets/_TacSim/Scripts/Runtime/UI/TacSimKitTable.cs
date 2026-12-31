@@ -152,6 +152,8 @@ namespace TacSim.UI
         internal const float HeadHeight = 28f, GroupHeight = 30f, Low = 30f, Tall = 44f, Side = 8f;
         /// <summary>Between two acts, and between the part and the first of them.</summary>
         internal const float Between = 6f;
+        /// <summary>Before the part, beside the air of the column before it, so that a figure there does not touch its box.</summary>
+        internal const float BeforePart = 12f;
         private const float NameLine = 17f, SmallLine = 16f, GroupLine = 18f, Air = 11f, UnderRow = 8f;
         /// <summary>Between a figure and its unit, as wide as a letter of the face.</summary>
         private const float UnitGap = 8f;
@@ -371,6 +373,26 @@ namespace TacSim.UI
             float alpha = isOld ? TacSimKitRows.OldAlpha : 1f;
             if (_fade.alpha != alpha) _fade.alpha = alpha;
             return y;
+        }
+
+        /// <summary>
+        /// Writes one row anew that changes nothing around it, such as one with another amount: neither a column nor the height of the row. All other
+        /// rows stay as they are.
+        /// </summary>
+        /// <returns>False when the row is not shown, or needs another place now. Then all of it has to be drawn.</returns>
+        internal bool DrawRow(TacSimKitTableRow row)
+        {
+            var view = _shown.Find(one => one.Key == row.Key && !one.IsGroup && row.Group == null);
+            if (view?.Written == null || view.LaidFor != _widths) return false;
+            var (needs, high) = (view.Needs, view.Height);
+            view.Row = row;
+            Write(view, view.At.Scale, view.At.WhyNot);
+            WrittenRows++;
+            if (!view.Needs.AsSpan().SequenceEqual(needs)) return false;
+            view.Height = Lay(view, view.Root.sizeDelta.x);
+            if (view.Height != high) return false;
+            view.LaidFor = _widths;
+            return true;
         }
 
         /// <summary>How many rows were written since it was made. One that is as it was is only put in its place.</summary>
@@ -704,7 +726,7 @@ namespace TacSim.UI
             foreach (float wide in view.Wide)
                 if (wide > 0f) all += (all > 0f ? Between : 0f) + wide;
             // The part keeps its place also in a row without one.
-            if (_makePart != null) return _partWidth + (all > 0f ? Between + all : 0f) + Side;
+            if (_makePart != null) return BeforePart + _partWidth + (all > 0f ? Between + all : 0f) + Side;
             return all > 0f ? all + Side : 0f;
         }
 
@@ -788,7 +810,7 @@ namespace TacSim.UI
             }
             if (row.IsOfQuest) TacSimPanelColumn.Stand(view.Diamond.rectTransform, mark, nameTop + (NameLine - DiamondSize) / 2f, DiamondSize, DiamondSize);
 
-            float last = width - (columns > 0 ? _widths[columns - 1] : 0f);
+            float last = width - (columns > 0 ? _widths[columns - 1] : 0f) + (_makePart != null ? BeforePart : 0f);
             if (view.Part != null)
             {
                 var root = view.Part.Root;

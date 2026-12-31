@@ -19,7 +19,7 @@ namespace TacSim.UI
         /// <summary>The number of the sale of the whole hold.</summary>
         internal const string AllId = "hold:all";
         /// <summary>How often the hold is read again while the server says that a sale has to wait. No hint tells that it can go.</summary>
-        internal const float AskEverySeconds = 5f;
+        internal const float AskEverySeconds = TacSimWaitingSale.AskEverySeconds;
         private const float ReadLinksEverySeconds = 30f;
 
         private const float ButtonHeight = TacSimKitButton.Wide, LineAir = 8f, UnderRule = 11f, Between = 16f, NoteLine = 17f;
@@ -48,7 +48,8 @@ namespace TacSim.UI
         private string _search = string.Empty, _ended, _askedFor, _drawnStop;
         private TacSimAct _allAct;
         private bool _isShown, _isDrawing;
-        private float _pressedAt, _askAt, _linksAt, _allWidth;
+        private float _pressedAt, _linksAt, _allWidth;
+        private readonly TacSimWaitingSale _waiting = new TacSimWaitingSale();
         private (int At, int Of, bool Waits)? _drawnRun;
 
         internal TacSimHoldView(TacSimHudController hud, RectTransform into, Font font)
@@ -102,12 +103,15 @@ namespace TacSim.UI
             _tools.RowsMoved();
         }
 
+        public void ToTop() => _list.ToTop();
+
         public void Reset()
         {
             _desk.Forget();
             _tools.Forget();
             _rows = new List<TacSimHoldRow>();
-            (_ended, _askAt, _linksAt, _allWidth) = (null, 0f, 0f, 0f);
+            (_ended, _linksAt, _allWidth) = (null, 0f, 0f);
+            _waiting.Forget();
             _list.ToTop();
         }
 
@@ -142,15 +146,7 @@ namespace TacSim.UI
             }
             // The run goes on between two answers, and a hull can be wrecked without one.
             if (_drawnRun != _hud.BatchQueue.HoldRun || _drawnStop != _hud.ShipStop) Draw(TacSimTradeView.InHold, _size);
-            // A run asks for itself.
-            if (_drawnRun != null || _hud.WhyNothingGoes != null || !_rows.Exists(row => row.Waits))
-            {
-                _askAt = 0f;
-                return;
-            }
-            if (Time.unscaledTime < _askAt) return;
-            if (_askAt > 0f) _hud.ReadHoldAgain();
-            _askAt = Time.unscaledTime + AskEverySeconds;
+            _waiting.Follow(_hud, _rows.Exists(row => row.Waits));
         }
 
         // ---- What it sends ----------------------------------------------------------------------------------------
@@ -258,7 +254,7 @@ namespace TacSim.UI
         }
 
         private bool Matches(TacSimHoldRow row) =>
-            row.Name.IndexOf(_search, StringComparison.OrdinalIgnoreCase) >= 0 || row.Good.Replace('_', ' ').IndexOf(_search, StringComparison.OrdinalIgnoreCase) >= 0;
+            new[] { row.Name, row.Good, row.Good.Replace('_', ' ') }.Any(words => words.IndexOf(_search, StringComparison.OrdinalIgnoreCase) >= 0);
 
         /// <summary>Why there are no rows, also while no search is on, or null.</summary>
         private string EmptyWords(TacSimTradeAndShipState trade, PortSectionView section)
@@ -360,7 +356,7 @@ namespace TacSim.UI
             switch (row.Quest)
             {
                 case TacSimHoldNote.SellThere: notes.Add($"for the quest: sell it at {port}"); break;
-                case TacSimHoldNote.TheWorksNeedsIt: notes.Add(port == null || row.QuestPort == here ? "for the quest: the works needs it" : $"for the quest: the works at {port} needs it"); break;
+                case TacSimHoldNote.TheWorksNeedsIt: notes.Add(port == null || row.QuestPort == here ? "for the quest: for the works" : $"for the quest: for the works at {port}"); break;
                 case TacSimHoldNote.SellsHere: notes.Add("the quest sells it here"); break;
             }
             if (row.IsSold) notes.Add("sold, and still in the hold");

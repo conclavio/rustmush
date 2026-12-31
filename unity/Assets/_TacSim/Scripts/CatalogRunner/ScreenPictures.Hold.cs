@@ -15,7 +15,7 @@ namespace TacSim.Tests
         private static ScreenPicture[] HoldPictures() => new[]
         {
             Trade("trade-hold", "Exchange", "Sell all 3 lots", null, Holds(100, FullHoldFeed.FourLots), InHoldPill),
-            Trade("trade-hold-crowded", "Exchange", "for the quest: the works needs it", null, stage =>
+            Trade("trade-hold-crowded", "Exchange", "for the quest: for the works", null, stage =>
             {
                 Holds(200, FullHoldFeed.TwelveLots)(stage);
                 stage.Server.Frames["tacsim.quests"] = FullHoldFeed.ThreeWants();

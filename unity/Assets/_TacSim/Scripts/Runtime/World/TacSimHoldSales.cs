@@ -145,7 +145,7 @@ namespace TacSim.World
             var sells = rows.Where(row => row.InSellAll).ToList();
             var stays = rows.Where(row => !row.InSellAll && !row.IsSold).Select(NameIn).ToList();
             string deed = $"sells {Joined(sells.Select(AmountOf))} here. You get {(sells.Exists(row => row.IsAbout) ? "about " : string.Empty)}{TacSimKitWords.Credits(NetOf(sells))}.";
-            if (sells.Exists(row => row.Takes < row.Free)) deed += " What a buyer does not take stays aboard.";
+            if (sells.Exists(row => row.Takes < row.Free)) deed += " A buyer that takes more by then gets more, and the rest stays aboard.";
             return stays.Count == 0 ? deed : $"{deed} The {Joined(stays)} {(stays.Count == 1 ? "stays" : "stay")} aboard.";
         }
 

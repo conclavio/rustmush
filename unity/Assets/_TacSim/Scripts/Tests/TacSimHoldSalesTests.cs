@@ -169,7 +169,7 @@ namespace TacSim.Tests
                 "The metal concentrate, metal ore, structural alloy stock, 30 mm autocannon mount, lost survey rover, star iron and anti-armor missiles stay aboard.", TacSimHoldSales.Deed(Rows(Frame(FullHoldFeed.TwelveLots()), Wants)));
             var frame = Frame(FullHoldFeed.Held("metal_ore", 51, 0, FullHoldFeed.Bid(1, 7_000, 24), source: "mined"), FullHoldFeed.Held("relay_blank", 2, null, FullHoldFeed.Bid(2, 10_000, 4)));
             frame["ship"]["stowage"]["charter_locked"] = JsonNode.FromBool(false);
-            Assert.AreEqual("sells 24 t of metal ore and 2 × relay blanks here. You get 1,880 cr. What a buyer does not take stays aboard.", TacSimHoldSales.Deed(Rows(frame)));
+            Assert.AreEqual("sells 24 t of metal ore and 2 × relay blanks here. You get 1,880 cr. A buyer that takes more by then gets more, and the rest stays aboard.", TacSimHoldSales.Deed(Rows(frame)));
         }
 
         [Test]
