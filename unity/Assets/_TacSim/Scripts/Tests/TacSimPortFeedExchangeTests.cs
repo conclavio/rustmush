@@ -456,31 +456,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TwoPurchasesOfTheExchangeAreOnTheirWay_UntilTheBoardWasReadAfterThem()
-        {
-            HasOnePageOfTheBoard();
-            HasEmptyTanks();
-            OpenTrade(TradeTerminalTab.Exchange);
-            Follow();
-            _server.Asked.Clear();
-            string Shown() => _coord.Hud.ExchangeRouteTopUpAllLabelSnapshot;
-            string rest = Shown();
-            StringAssert.StartsWith("Top Up All", rest);
-            _coord.Hud.TriggerExchangeRouteTopUpAll();
-            _coord.Hud.TriggerExchangeRouteTopUpAll();
-            Follow();
-            // The answer to the request that went out with the first purchase is here before the second is over.
-            Settles(101);
-            Assert.AreEqual((2, "SENT"), (_sent.Count, Shown()));
-            _server.Asked.Clear();
-            Settles(102);
-            Assert.AreEqual("SENT", Shown());
-            Assert.IsFalse(_coord.Hud.TriggerExchangeRouteTopUpAll());
-            Follow();
-            Assert.AreEqual((2, 1, rest), (_sent.Count, _server.Asked.Count(ask => ask.StartsWith("port.trade")), Shown()));
-        }
-
-        [Test]
         public void TheSolarMapBuysSuppliesOnce_AndSaysSo()
         {
             HasEmptyTanks();

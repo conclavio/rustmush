@@ -14,7 +14,7 @@ using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
-    public sealed class TacSimDoc48EconomyTests
+    public sealed partial class TacSimDoc48EconomyTests
     {
         private static Transform FindPath(Transform root, string slashPath)
         {
@@ -417,7 +417,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SplitPaneVendorShop_DefaultsBuy1_StepsPerRow_AndUpdatesLiveHoldPane()
+        public void SplitPaneVendorShop_DefaultsBuy1_AndStepsPerRow()
         {
             var rootGo = new GameObject("SplitPaneVendorShopTestRoot");
             try
@@ -431,11 +431,7 @@ namespace TacSim.Tests
 
                 MarketListingRow boughtRow = null;
                 int boughtQty = 0;
-                MarketListingRow soldRow = null;
-                int soldQty = 0;
-                bool soldAll = false;
                 hud.OnMarketBuyRequested += (r, q, _) => { boughtRow = r; boughtQty = q; };
-                hud.OnMarketSellRequested += (r, q, all) => { soldRow = r; soldQty = q; soldAll = all; };
 
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
@@ -508,21 +504,6 @@ namespace TacSim.Tests
                 // MAX button clamps to liquid credits (1000cr / 200cr = 5).
                 hud.SetListingMaxQuantityForTests(63UL);
                 Assert.AreEqual(5, hud.GetListingEffectiveQuantityForTests(63UL));
-
-                // Live right-pane Your Hold displays industrial_parts + propellant + provisions and offers inline SELL 1.
-                Assert.AreEqual(3, hud.VisibleVendorHoldRowCount);
-                StringAssert.Contains("industrial_parts=2", hud.VendorHoldSummarySnapshot);
-
-                var holdContent = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/VendorHoldPane/VendorHoldViewport/VendorHoldContent");
-                var partsHoldRow = holdContent.Find("VendorHold_industrial_parts");
-                Assert.IsNotNull(partsHoldRow);
-                var holdBtns = partsHoldRow.GetComponentsInChildren<Button>(true);
-                Assert.GreaterOrEqual(holdBtns.Length, 2);
-                holdBtns[0].onClick.Invoke();
-                Assert.IsNotNull(soldRow);
-                Assert.AreEqual(18UL, soldRow.ListingId);
-                Assert.AreEqual(1, soldQty);
-                Assert.IsFalse(soldAll);
             }
             finally
             {

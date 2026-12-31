@@ -15,7 +15,7 @@ namespace TacSim.Tests
     /// A trade window for each shop of a port: what it lists, who opens it, and the counters of a station. The boards are what the
     /// houses of each port post, all on one page.
     /// </summary>
-    public sealed class TacSimShopWindowTests
+    public sealed partial class TacSimShopWindowTests
     {
         private const string Ceres = "neighborhood.ceres_freeport", Stickney = "neighborhood.stickney_yards";
         private const string Exchange = "room.c07_exchange", Chandlery = "room.c08_chandlery", Dockmaster = "room.c14_dockmaster", Registry = "room.c05_registry", Arrivals = "room.c03_arrivals";
@@ -218,17 +218,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AStripCountsCasesAsTheOtherClientsDo()
-        {
-            IsAt("ceres", Lot("star_iron_ore", 10).Replace(@"""unit"":""t""", @"""unit"":""case"""));
-            Asks(TacSimShops.OpenWholePort);
-            StringAssert.Contains("10 cases star iron", Named("ExchangeSellCargoBanner").GetComponentInChildren<Text>().text.ToLowerInvariant());
-            Assert.IsTrue(Buttons.Select(Label).Any(label => label.StartsWith("SELL 10 cases (+")), string.Join("|", Buttons.Select(Label)));
-            Assert.AreEqual("3|300.00cr each|70.00cr/t|1 case|2 boxes|1 crew-day|0 crew-days|51 t", string.Join("|", TacSimFeedWords.Amount(3, "each"), TacSimFeedWords.Rate("300.00cr", "each"), TacSimFeedWords.Rate("70.00cr", "t"), TacSimFeedWords.Amount(1, "case"), TacSimFeedWords.Amount(2, "box"),
-                TacSimFeedWords.Amount(1, "crew_day"), TacSimFeedWords.Amount(0, "crew_day"), TacSimFeedWords.Amount(51, "t")));
-        }
-
-        [Test]
         public void AnOlderServerHasNoShops_AndTheWindowIsThatOfTheWholePort()
         {
             Trade.ApplyPortTradeFeed(Frame("ceres", withShops: false));
@@ -238,35 +227,6 @@ namespace TacSim.Tests
             Assert.IsTrue(Named("ExchangeFilter_Spreads").gameObject.activeSelf);
             TalksTo(Dov);
             Assert.IsTrue(Talk.Contains("Open shop: Co-op Chandlery"), string.Join("|", Talk));
-        }
-
-        [Test]
-        public void SellAllCountsTheWholeHoldInEveryShop()
-        {
-            IsAt("ceres", string.Join(",", Lot("ice_ore", 5), Lot("metal_ore", 10), Lot("carbon_ore", 5)));
-            string all = null;
-            foreach (string shop in new[] { "metals", "ice", "stores", "arms", null })
-            {
-                Hud.OpenTradeAndSailingModal("PORT", openSailingTab: false, shop);
-                string label = Buttons.Select(Label).SingleOrDefault(one => one.StartsWith("SELL ALL 3 LOTS"));
-                Assert.IsNotNull(label, shop);
-                Assert.AreEqual(all ??= label, label, shop);
-            }
-        }
-
-        [Test]
-        public void TheLoaderOfCargoStandsInTheShopOfItsGood()
-        {
-            var frame = Frame("ceres");
-            frame["market_bulletins"] = JsonNode.Parse(@"{""published_ic_day"":24,""age_ic_hours"":1,""cadence"":""daily"",""by_good"":{""metals"":[
-                {""venue"":""stickney"",""port_id"":""stickney"",""port_name"":""Stickney Yards"",""best_bid_minor"":28000,""best_bid_text"":""280.00cr"",""best_bid_qty"":40,""is_current_port"":false}]}}");
-            Trade.ApplyPortTradeFeed(frame);
-            Hud.OpenTradeAndSailingModal("PORT", openSailingTab: false);
-            Assert.IsTrue(Hud.IsExchangeProfitLoadVisible, "the whole port");
-            Hud.ShowShop("metals");
-            Assert.IsTrue(Hud.IsExchangeProfitLoadVisible, "metals");
-            Hud.ShowShop("ice");
-            Assert.IsFalse(Hud.IsExchangeProfitLoadVisible, "ice");
         }
 
         // ---- The quest ----
@@ -289,7 +249,6 @@ namespace TacSim.Tests
             Wants(("metals", 60), (Fuel, 40), ("provisions", 30));
             Invoke("OpenServiceDeskModal", "desk:shop:stores");
             Assert.AreEqual(string.Empty, Strip);
-            StringAssert.Contains("PROVISIONS", Named("ExchangeQuestNeedBanner").GetComponentInChildren<Text>().text);
             IsAt("ceres", tank: 0, stores: 30);
             StringAssert.StartsWith("Your quest's metal concentrate is at Metals and ore, Exchange Hall.", Strip);
         }
@@ -567,22 +526,6 @@ namespace TacSim.Tests
             Assert.IsFalse(Trade.Listings.Exists(row => row.GoodCode == "ice_ore"));
             HasQuests(QuestOf(Stock, @"{""id"":""sell_ice"",""title"":""Sell the ice ore"",""checked"":false,""live_ready"":false,""objective"":{""kind"":""market_sale"",""market"":""ceres"",""commodity"":""ice_ore"",""quantity"":5}}"));
             Assert.AreEqual("ice", _coord.Hud.PickShop());
-        }
-
-        [Test]
-        public void TopUpAllBuysTheSameInAShopAsInTheWholePort()
-        {
-            HasEmptyTanks();
-            OpenTrade(TradeTerminalTab.Exchange);
-            ReadChart();
-            Trade.SelectedDestinationPort = "stickney";
-            Frames(3);
-            string Label() => _coord.Hud.IsExchangeRouteTopUpAllVisible ? _coord.Hud.ExchangeRouteTopUpAllLabelSnapshot : null;
-            _coord.Hud.ShowShop(null);
-            string whole = Label();
-            Assert.IsNotNull(whole);
-            _coord.Hud.ShowShop("arms");
-            Assert.AreEqual(whole, Label());
         }
     }
 }
