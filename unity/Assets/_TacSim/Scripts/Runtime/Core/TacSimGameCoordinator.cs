@@ -572,6 +572,10 @@ namespace TacSim.Core
                 ExecutePlayerCommand(cmd);
             };
             Hud.OnQuestDeskChanged += (room, good) => StationWorld?.MarkQuestDesk(room, good);
+            Hud.OnSkyChartWanted += () =>
+            {
+                if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("sky.chart")) _ws.SendPanelSubscribe("sky.chart");
+            };
             Hud.OnComposingChanged += active =>
             {
                 if (_ws != null && _ws.IsConnected)

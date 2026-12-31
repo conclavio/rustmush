@@ -311,7 +311,7 @@ namespace TacSim.Tests
             string ore = $@"""metal_ore"": [{{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""ceres"", ""best_ask_minor"": 5000, ""best_ask_qty"": 90, ""is_current_port"": true }},
                 {BidAt("titan", 7000L, 90)}]";
             long Extra(string metals) =>
-                Trade(bulletins: ore + $@", ""metals"": [{metals}]").ComputeBulletinSpreadMatrix().Single(row => row.GoodSlug == "metal_ore").RefinedExtraPerInputMinor;
+                TacSimSpreads.Runs(Trade(bulletins: ore + $@", ""metals"": [{metals}]"), false, null, TacSimSpreadOrder.ByGood).Single(run => run.Good == "metal_ore").RefinedMoreMinor;
             Assert.AreEqual(0L, Extra(BidAt("stickney", 28000L, 90)), "B-347");
             Assert.AreEqual(4200L, Extra(BidAt("titan", 28000L, 90)), "B-347");
         }

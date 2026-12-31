@@ -128,7 +128,7 @@ namespace TacSim.Tests
                     { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 30000, ""best_bid_qty"": 25, ""is_current_port"": false }
                 ] } },
             ""ship"": { ""hull_id"": ""#99"", ""hull_name"": """ + hull + @""", ""docked"": true,
-                ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000,
+                ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000,
                     ""stores_days"": 40, ""stores_limit_days"": 120, ""items"": [] } }
         }");
 
@@ -251,6 +251,7 @@ namespace TacSim.Tests
                 hud.Exchange.Pick(TacSimTradeView.Wanted);
                 hud.SetExchangeSearchQuery("ore");
                 hud.SetExchangeSpreadsFromHereOnly(true);
+                hud.Spreads.Order = TacSimSpreadOrder.ByHour;
 
                 hud.ResetSessionState();
 
@@ -271,7 +272,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(Shows(root, "All Rigs"));
                 Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
                 Assert.AreEqual(string.Empty, hud.ActiveExchangeSearchQuery);
-                Assert.IsFalse(hud.ExchangeSpreadsFromHereOnly);
+                Assert.AreEqual((false, TacSimSpreadOrder.ByGood), (hud.ExchangeSpreadsFromHereOnly, hud.Spreads.Order));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
                 Assert.IsEmpty(hud.EconomyPanels.BoardAskedForTests);

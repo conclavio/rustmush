@@ -24,8 +24,8 @@ namespace TacSim.Tests
                     var hud = OpenAdvisor(root, new List<string>());
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                     hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
-                    Assert.AreEqual(on, hud.IsBulletinRoundTripInteractable);
-                    Assert.AreEqual(on, ButtonIsShown(root, "LOAD PLAN"));
+                    Assert.AreEqual(on, hud.Spreads.Trips.Count > 0);
+                    Assert.AreEqual(on, ButtonIsShown(root, TacSimSpreadsView.LoadPlan));
                     if (!on) Assert.IsFalse(hud.TriggerQueueBulletinRoundTripForTests());
                     if (!on) Assert.IsFalse(hud.TriggerBulletinSpreadLoadPlanForTests(0));
                 }
