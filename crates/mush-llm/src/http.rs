@@ -75,6 +75,8 @@ fn is_loopback_host(host: &str) -> bool {
 pub fn client() -> Result<reqwest::Client, LlmError> {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .tcp_keepalive(std::time::Duration::from_secs(60))
         .build()
         .map_err(|e| LlmError::Network(snippet(&e.to_string())))
 }

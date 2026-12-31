@@ -964,7 +964,7 @@ impl Arena {
         });
         let had_receiver = self.unit(observer).and_then(|state| state.receiver);
         if had_receiver != next_receiver {
-            if let Some(state) = self.unit_mut(observer) {
+            if let Some(state) = self.unit_mut_preserving_wrecks(observer) {
                 state.receiver = next_receiver;
             }
             // The **transition** and not the numbers: a pilot driving deeper into

@@ -278,6 +278,111 @@ pub fn authorize(state: &OrgState, req: &AuthRequest, predicates: &dyn Predicate
     Decision::Deny(near.unwrap_or(DenyReason::NoAuthority))
 }
 
+/// Allocation-free, short-circuiting boolean fast path equivalent to
+/// `authorize(state, req, predicates).is_allow()`.
+///
+/// Evaluates `PolicyEffect::Deny` across every policy rule first (preserving
+/// explicit-deny-wins), avoids allocating `Vec<(SmolStr, u64)>`, and stops as
+/// soon as an explicit deny fires or the first authorizing grant/policy matches.
+#[must_use]
+pub fn authorize_bool(state: &OrgState, req: &AuthRequest, predicates: &dyn PredicateEval) -> bool {
+    let Some(target) = state.scope(req.scope) else {
+        return false;
+    };
+    let org = target.org;
+    let org_active = state
+        .org(org)
+        .is_some_and(|o| o.status == crate::OrgStatus::Active);
+    if !org_active || target.status != crate::ScopeStatus::Active {
+        return false;
+    }
+
+    // ---- policy stage first (deny-always-wins; short-circuits on first Deny) -
+    let mut policy_allow = false;
+    for p in state.policies_of(org) {
+        for rule in &p.rules {
+            if rule.capability != req.capability {
+                continue;
+            }
+            if policy_allow && matches!(rule.effect, PolicyEffect::Allow) {
+                continue;
+            }
+            if !scope_contains(state, &rule.scope, req.scope) {
+                continue;
+            }
+            if !conditions_pass(&rule.conditions, req.now) {
+                continue;
+            }
+            let matches = match &rule.subject {
+                PolicySubject::Principal(crate::PrincipalId::Object(o)) => *o == req.actor,
+                PolicySubject::Principal(_) | PolicySubject::Organization(_) => false,
+                PolicySubject::OrganizationMember(o) => {
+                    *o == org
+                        && state
+                            .membership(org, req.actor)
+                            .is_some_and(|m| m.status == crate::MembershipStatus::Active)
+                }
+                PolicySubject::OrganizationRole { org: o, role } => {
+                    *o == org && state.active_roles(org, req.actor).contains(role)
+                }
+                PolicySubject::RegisteredPredicate {
+                    provider,
+                    predicate,
+                    arguments,
+                } => match predicates.eval(provider, predicate, arguments, req.actor) {
+                    Some(b) => b,
+                    None => matches!(rule.effect, PolicyEffect::Deny),
+                },
+            };
+            if !matches {
+                continue;
+            }
+            match rule.effect {
+                PolicyEffect::Deny => return false,
+                PolicyEffect::Allow => policy_allow = true,
+            }
+        }
+    }
+    if policy_allow {
+        return true;
+    }
+
+    // ---- grant stage (short-circuit on first match) -------------------------
+    for g in state.grants_to(req.actor) {
+        if g.org != org || g.capability != req.capability {
+            continue;
+        }
+        if matches!(
+            grant_authorizes(state, &g.scope, g.valid_from, g.valid_until, g.limit, req),
+            GrantCheck::Ok
+        ) {
+            return true;
+        }
+    }
+
+    for role_id in state.active_roles(org, req.actor) {
+        let Some(role) = state.role(*role_id) else {
+            continue;
+        };
+        for gt in &role.grants {
+            if gt.capability != req.capability {
+                continue;
+            }
+            if matches!(template_authorizes(state, gt, req), GrantCheck::Ok) {
+                return true;
+            }
+        }
+    }
+
+    for d in state.delegations_to(req.actor) {
+        if delegation_authorizes(state, d, org, req, predicates).is_some() {
+            return true;
+        }
+    }
+
+    false
+}
+
 /// The result of checking whether one grant/template authorizes a request.
 enum GrantCheck {
     /// Authorizes.
@@ -554,5 +659,150 @@ fn tighten(cur: Option<DenyReason>, new: DenyReason) -> Option<DenyReason> {
     match cur {
         Some(c) if rank(&c) >= rank(&new) => Some(c),
         _ => Some(new),
+    }
+}
+
+#[cfg(test)]
+mod bool_parity_tests {
+    use super::*;
+    use crate::{
+        AccessPolicy, CapabilityGrant, CapabilityId, GrantId, GrantLimit, MembershipStatus, OrgId,
+        OrgMembership, OrgRole, OrgScope, OrgScopeId, OrgStatus, Organization, PolicyEffect,
+        PolicyId, PolicyRule, PolicySubject, RoleId, ScopeSelector, ScopeStatus, Visibility,
+    };
+    use mush_core::ObjId;
+    use smol_str::SmolStr;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn authorize_bool_matches_authorize_across_grants_roles_policies_and_deny() {
+        let mut st = OrgState::new();
+        let org = OrgId(1);
+        let root = OrgScopeId(10);
+        let child = OrgScopeId(11);
+        st.put_org(Organization {
+            id: org,
+            name: SmolStr::new("Guild"),
+            aliases: Vec::new(),
+            charter: "charter".into(),
+            root_scope: root,
+            status: OrgStatus::Active,
+            hidden: false,
+            revision: 1,
+            ruleset_ext: crate::RulesValue::default(),
+        });
+        st.put_scope(OrgScope {
+            id: root,
+            org,
+            name: SmolStr::new("Root"),
+            parent: None,
+            depth: 0,
+            status: ScopeStatus::Active,
+            created_rev: 1,
+            revision: 1,
+        });
+        st.put_scope(OrgScope {
+            id: child,
+            org,
+            name: SmolStr::new("Vaults"),
+            parent: Some(root),
+            depth: 1,
+            status: ScopeStatus::Active,
+            created_rev: 1,
+            revision: 1,
+        });
+        let cap = CapabilityId::new("vault.withdraw").expect("valid cap");
+        let role = RoleId(1);
+        st.put_role(OrgRole {
+            id: role,
+            org,
+            name: SmolStr::new("Quartermaster"),
+            grants: vec![GrantTemplate {
+                capability: cap.clone(),
+                scope: ScopeSelector::SubtreeLive(root),
+                limit: Some(GrantLimit {
+                    max_amount: Some(100),
+                }),
+                delegable: false,
+            }],
+            revision: 1,
+        });
+        let alice = ObjId(100);
+        let bob = ObjId(101);
+        let carol = ObjId(102);
+        st.put_membership(OrgMembership {
+            org,
+            member: alice,
+            status: MembershipStatus::Active,
+            titles: Vec::new(),
+            roles: BTreeSet::from([role]),
+            visibility: Visibility::MembersKnow,
+            since: 0,
+            revision: 1,
+        });
+        st.put_grant(CapabilityGrant {
+            id: GrantId(1),
+            org,
+            grantee: bob,
+            capability: cap.clone(),
+            scope: ScopeSelector::Exact(child),
+            limit: None,
+            delegable: false,
+            valid_from: None,
+            valid_until: None,
+            revision: 1,
+        });
+        // Explicit deny on bob overrides his direct grant; policy allow grants carol.
+        st.put_policy(AccessPolicy {
+            id: PolicyId(1),
+            org,
+            owner: crate::PrincipalId::Object(ObjId(1)),
+            default: PolicyEffect::Deny,
+            rules: vec![
+                PolicyRule {
+                    effect: PolicyEffect::Deny,
+                    capability: cap.clone(),
+                    scope: ScopeSelector::SubtreeLive(root),
+                    subject: PolicySubject::Principal(crate::PrincipalId::Object(bob)),
+                    conditions: vec![],
+                },
+                PolicyRule {
+                    effect: PolicyEffect::Allow,
+                    capability: cap.clone(),
+                    scope: ScopeSelector::Exact(child),
+                    subject: PolicySubject::Principal(crate::PrincipalId::Object(carol)),
+                    conditions: vec![],
+                },
+            ],
+            revision: 1,
+        });
+
+        for (actor, scope, amount, want) in [
+            (alice, child, Some(50), true),
+            (alice, child, Some(150), false),
+            (alice, child, None, false),
+            (bob, child, Some(10), false),
+            (carol, child, None, true),
+            (carol, root, None, false),
+            (ObjId(999), child, Some(1), false),
+        ] {
+            let req = AuthRequest {
+                actor,
+                capability: cap.clone(),
+                scope,
+                now: 100,
+                amount,
+            };
+            let full = authorize(&st, &req, &NoPredicates).is_allow();
+            let fast = authorize_bool(&st, &req, &NoPredicates);
+            assert_eq!(
+                fast, full,
+                "parity mismatch for {actor:?} {scope:?} {amount:?}"
+            );
+            assert_eq!(
+                fast, want,
+                "expected {want} for {actor:?} {scope:?} {amount:?}"
+            );
+        }
     }
 }

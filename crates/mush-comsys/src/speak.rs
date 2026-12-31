@@ -422,9 +422,12 @@ pub(crate) fn channel_notice(
     if c.flags.ic {
         return;
     }
-    for m in st.members_of(chan) {
+    for p in w.connected() {
+        let Some(m) = st.members.get(&(p, chan)) else {
+            continue;
+        };
         // 16b cut Z.4: `Channel::hears`, the one see-lock read of delivery.
-        if m.gagged || !w.is_connected(m.player) || !c.hears(w, m.player) {
+        if m.gagged || !c.hears(w, m.player) {
             continue;
         }
         if let Some(about) = about

@@ -71,9 +71,12 @@ pub mod protocol;
 mod target;
 mod window;
 
-pub use codec::{CodecError, FrameDecoder, MAX_FRAME_LEN, decode_frame, encode_frame};
+pub use codec::{
+    CodecError, FrameDecoder, MAX_FRAME_LEN, decode_frame, encode_frame, encode_frame_into,
+};
 pub use io::{
-    BoxRead, BoxWrite, FrameReader, IpcEndpoint, IpcListener, connect, listen, write_frame,
+    BoxRead, BoxWrite, FrameReader, IpcEndpoint, IpcListener, connect, listen, write_bytes,
+    write_frame,
 };
 pub use link::{ActionSend, ConnectionAdmission, GatewayLink, InputSend};
 pub use protocol::{
@@ -85,7 +88,8 @@ pub use protocol::{
     MAX_IN_FLIGHT_GATEWAY_INPUTS_PER_CONNECTION, MAX_IN_FLIGHT_LIFECYCLE_OBLIGATIONS,
     MAX_IN_FLIGHT_SERVICE_REQUESTS, MAX_RESPOND_CHOICE_ID_BYTES, MAX_RESPOND_EPOCH_BYTES,
     MAX_RESPOND_TEXT_CHARS, MAX_TOKEN_HASH_BYTES, RelayError, RelaySpeak, ServiceReq, ServiceResp,
-    ToGateway, ToServer, WireInbound, WireInboundError, WireInboundLane,
+    ToGateway, ToServer, WireInbound, WireInboundError, WireInboundLane, WorldLlmFeatureStat,
+    WorldMetricsSnapshot,
 };
 pub use target::SendTarget;
 pub use window::{EmissionGate, IPC_VERSION_SKEW_MARKER, LinkVersion, PRE_WINDOW, ProtoWindow};

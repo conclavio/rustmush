@@ -151,8 +151,8 @@ use mush_ipc::{
 use mush_llm::LlmService;
 use mush_proto::{ActionStatusId, OutputEvent, ProjectedActionStatus, RichText};
 use mush_store::{
-    AccountRec, AuthoritativeReceipt, AuthoritativeStore, BoundIdempotencyStatus, BundleStatus,
-    DiscordBanRec, DiscordCodeRecord, InMemoryStore, IntentReceipt, ObjectStore, SshKeyRec,
+    AccountRec, AuthoritativeReceipt, AuthoritativeStore, BoundIdempotencyStatus, DiscordBanRec,
+    DiscordCodeRecord, InMemoryStore, IntentReceipt, ObjectStore, SshKeyRec,
 };
 use sha2::{Digest, Sha256};
 use smol_str::SmolStr;
@@ -171,7 +171,7 @@ use crate::decision_dispatch::{
 };
 use crate::durable_outbox::{
     DecisionWakeDispatch, DecisionWakeOutboxAdapter, DurableOutboxPolicy, DurableOutboxRegistry,
-    decision_wake_mailbox, run_authoritative_outbox_worker,
+    decision_wake_mailbox, run_authoritative_outbox_worker_with_wake,
 };
 use crate::gateway_sink::GatewaySink;
 use crate::persist::{
@@ -566,6 +566,15 @@ pub enum AuthoritativeActionStartError {
     Rejected(String),
 }
 
+/// Terminal witness delivered directly over [`AuthoritativeActionWatch::finished`]
+/// once exact finalization and infallible RAM installation complete, avoiding a
+/// redundant post-commit store round-trip to re-read the finalized receipt.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FinishedAuthoritativeAction {
+    pub staged: StagedAuthoritativeAction,
+    pub receipt: Box<AuthoritativeReceipt>,
+}
+
 /// Two-phase result of a world-admitted authoritative action.
 ///
 /// `owned` resolves only after exact intent reservation. `finished` resolves
@@ -574,7 +583,8 @@ pub enum AuthoritativeActionStartError {
 /// ownership.
 pub struct AuthoritativeActionWatch {
     pub owned: oneshot::Receiver<Result<StagedAuthoritativeAction, AuthoritativeCommitFailure>>,
-    pub finished: oneshot::Receiver<Result<StagedAuthoritativeAction, AuthoritativeCommitFailure>>,
+    pub finished:
+        oneshot::Receiver<Result<FinishedAuthoritativeAction, AuthoritativeCommitFailure>>,
 }
 
 mod commit_pipeline;
@@ -1096,40 +1106,30 @@ impl WorldHandle {
             }
         };
         match tokio::time::timeout(Duration::from_secs(2), watch.finished).await {
-            Ok(Ok(Ok(finished))) if finished == owned => {
-                match store
-                    .authoritative_status(finished.token, finished.bundle_hash)
-                    .await
-                {
-                    Ok(BundleStatus::FinalizedExact(receipt)) => {
-                        match ActionCoordinator::project_finalized_receipt(
-                            &direct.projections,
-                            &PrincipalId::Object { id: input.actor },
-                            status.clone(),
-                            &receipt,
-                        ) {
-                            Ok(receipt) => ActionSend::Finished(receipt),
-                            Err(error) => {
-                                tracing::error!(error = %error, "in-process receipt projection failed");
-                                ActionSend::Owned(status)
-                            }
-                        }
-                    }
-                    Ok(other) => {
-                        tracing::error!(
-                            ?other,
-                            "finalized action did not have a finalized store receipt"
-                        );
-                        ActionSend::Owned(status)
-                    }
+            Ok(Ok(Ok(finished)))
+                if finished.staged == owned
+                    && finished.receipt.token() == owned.token
+                    && finished.receipt.bundle_hash() == owned.bundle_hash =>
+            {
+                match ActionCoordinator::project_finalized_receipt(
+                    &direct.projections,
+                    &PrincipalId::Object { id: input.actor },
+                    status.clone(),
+                    &finished.receipt,
+                ) {
+                    Ok(receipt) => ActionSend::Finished(receipt),
                     Err(error) => {
-                        tracing::error!(error = %error, "finalized action receipt read failed");
+                        tracing::error!(error = %error, "in-process receipt projection failed");
                         ActionSend::Owned(status)
                     }
                 }
             }
             Ok(Ok(Ok(finished))) => {
-                tracing::error!(owned_token = %owned.token, finished_token = %finished.token, "in-process terminal identity mismatch");
+                tracing::error!(
+                    owned_token = %owned.token,
+                    finished_token = %finished.staged.token,
+                    "in-process terminal identity mismatch"
+                );
                 ActionSend::Gone
             }
             Ok(Ok(Err(error))) => {
@@ -1824,24 +1824,27 @@ fn spawn_persist_with_gateway_mode(
     // The writer publishes the commit high-water, stamps the metrics registry
     // (write-queue depth + last-ack age) as it drains each batch, and sends its
     // control signals over `signal_tx`.
-    let (writer_tx, writer_join) = persist::spawn_store_writer(
+    let outbox_wake = Arc::new(tokio::sync::Notify::new());
+    let (writer_tx, writer_join) = persist::spawn_store_writer_with_outbox_wake(
         Arc::clone(&deps.store),
         signal_tx,
         Arc::clone(&deps.metrics),
         Arc::clone(&high_water),
         deps.quarantine_spool.clone(),
         persistence_integrity.clone(),
+        Some(Arc::clone(&outbox_wake)),
     );
     // The delivery worker is independent of the world/write FIFO: finalized
     // items survive crashes in the store and are safe to rediscover. Its
     // lifetime sender is owned by the world task, so every world exit stops
     // the worker without keeping the inbound channel alive.
     let (outbox_lifetime, outbox_stop) = watch::channel(false);
-    let outbox_join = tokio::spawn(run_authoritative_outbox_worker(
+    let outbox_join = tokio::spawn(run_authoritative_outbox_worker_with_wake(
         Arc::clone(&deps.store),
         durable_outbox,
         DurableOutboxPolicy::default(),
         outbox_stop,
+        outbox_wake,
     ));
     // Sequential executor for store-backed staff & player self-service ops:
     // ONE task draining TWO priority lanes (`staff_rx` prioritized over
@@ -1967,6 +1970,11 @@ enum Wake {
     Closed,
 }
 
+/// Bounded page size per poll for durable decision/schedule discovery so due
+/// entries behind N non-due records are found in O(N/32) wakes instead of
+/// N * 250 ms while still staging at most one authoritative action per step.
+const DURABLE_DISCOVERY_PAGE: usize = 32;
+
 struct DurableDecisionDriver {
     cursor: Option<mush_core::DecisionSourceCursor>,
     recovery_audit: mush_core::DecisionAdmissionIndex,
@@ -1976,6 +1984,11 @@ struct DurableDecisionDriver {
     fallback_trigger: Option<mush_core::DecisionFallbackTriggerCandidate>,
     fallback: Option<mush_core::DecisionFallbackCandidate>,
     compaction: Option<mush_core::DecisionCompactionCandidate>,
+    pending_retries: VecDeque<mush_core::DecisionDispatchCandidate>,
+    pending_reconciliations: VecDeque<mush_core::DecisionReconciliationCandidate>,
+    pending_fallback_triggers: VecDeque<mush_core::DecisionFallbackTriggerCandidate>,
+    pending_fallbacks: VecDeque<mush_core::DecisionFallbackCandidate>,
+    pending_compactions: VecDeque<mush_core::DecisionCompactionCandidate>,
     failure_owner: Option<mush_core::OwnerId>,
     idempotency_epoch: u64,
     dispatcher: Arc<DecisionDispatcher>,
@@ -1992,9 +2005,36 @@ impl DurableDecisionDriver {
             fallback_trigger: None,
             fallback: None,
             compaction: None,
+            pending_retries: VecDeque::new(),
+            pending_reconciliations: VecDeque::new(),
+            pending_fallback_triggers: VecDeque::new(),
+            pending_fallbacks: VecDeque::new(),
+            pending_compactions: VecDeque::new(),
             failure_owner: None,
             idempotency_epoch,
             dispatcher,
+        }
+    }
+
+    fn has_buffered(&self) -> bool {
+        !self.pending_compactions.is_empty()
+            || !self.pending_fallbacks.is_empty()
+            || !self.pending_fallback_triggers.is_empty()
+            || !self.pending_reconciliations.is_empty()
+            || !self.pending_retries.is_empty()
+    }
+
+    fn pop_next_buffered(&mut self) {
+        if let Some(c) = self.pending_compactions.pop_front() {
+            self.compaction = Some(c);
+        } else if let Some(f) = self.pending_fallbacks.pop_front() {
+            self.fallback = Some(f);
+        } else if let Some(t) = self.pending_fallback_triggers.pop_front() {
+            self.fallback_trigger = Some(t);
+        } else if let Some(r) = self.pending_reconciliations.pop_front() {
+            self.reconciliation = Some(r);
+        } else if let Some(d) = self.pending_retries.pop_front() {
+            self.retry = Some(d);
         }
     }
 
@@ -2044,19 +2084,29 @@ impl DurableDecisionDriver {
                     }
                 };
             } else {
-                let page = match engine.discover_decision_dispatches(self.cursor.as_ref(), 1) {
-                    Ok(page) => page,
-                    Err(error) => {
-                        self.failure_owner = error.owner().cloned();
-                        return Err(error.to_string());
-                    }
-                };
-                self.cursor = page.next_cursor().cloned();
-                self.retry = page.candidates().first().cloned();
-                self.reconciliation = page.reconciliations().first().cloned();
-                self.fallback_trigger = page.fallback_triggers().first().cloned();
-                self.fallback = page.fallbacks().first().cloned();
-                self.compaction = page.compactions().first().cloned();
+                if !self.has_buffered() {
+                    let page = match engine
+                        .discover_decision_dispatches(self.cursor.as_ref(), DURABLE_DISCOVERY_PAGE)
+                    {
+                        Ok(page) => page,
+                        Err(error) => {
+                            self.failure_owner = error.owner().cloned();
+                            return Err(error.to_string());
+                        }
+                    };
+                    self.cursor = page.next_cursor().cloned();
+                    self.pending_retries
+                        .extend(page.candidates().iter().cloned());
+                    self.pending_reconciliations
+                        .extend(page.reconciliations().iter().cloned());
+                    self.pending_fallback_triggers
+                        .extend(page.fallback_triggers().iter().cloned());
+                    self.pending_fallbacks
+                        .extend(page.fallbacks().iter().cloned());
+                    self.pending_compactions
+                        .extend(page.compactions().iter().cloned());
+                }
+                self.pop_next_buffered();
             }
         }
         if let Some(candidate) = self.compaction.clone() {
@@ -2651,7 +2701,7 @@ fn resolve_and_stage_offer(
     )
     .map_err(|error| error.to_string())?;
     let offers = engine
-        .project_legal_actions(&query)
+        .project_legal_action_for_route(submission.offer.route_id(), &query)
         .map_err(|error| error.to_string())?;
     let resolved = engine
         .resolve_legal_action(
@@ -2691,7 +2741,7 @@ fn command_offer_submission(
     )
     .map_err(|error| error.to_string())?;
     let offers = engine
-        .project_legal_actions(&query)
+        .project_single_legal_action(&submit.action, &query)
         .map_err(|error| error.to_string())?;
     let projected = offers
         .projected_for_action(&submit.action)
@@ -3026,6 +3076,7 @@ async fn command_submit_ready(retry_after: Option<tokio::time::Instant>) {
 struct DurableScheduleDriver {
     cursor: Option<mush_core::ScheduleSourceCursor>,
     retry: Option<mush_core::ScheduledActionCandidate>,
+    pending: VecDeque<mush_core::ScheduledActionCandidate>,
     cause: mush_core::ScheduleDriveCause,
     idempotency_epoch: u64,
 }
@@ -3035,6 +3086,7 @@ impl DurableScheduleDriver {
         Self {
             cursor: None,
             retry: None,
+            pending: VecDeque::new(),
             cause: mush_core::ScheduleDriveCause::Restart,
             idempotency_epoch,
         }
@@ -3053,19 +3105,27 @@ impl DurableScheduleDriver {
             return Ok(DurableScheduleDrive::DeferredByLegacyPredecessor);
         }
         if self.retry.is_none() {
-            let page = match engine.discover_scheduled_actions(self.cause, self.cursor.as_ref(), 1)
-            {
-                Ok(page) => page,
-                Err(error) if schedule_discovery_retryable(&error) => {
-                    return Ok(DurableScheduleDrive::Transient(error.to_string()));
+            if let Some(next) = self.pending.pop_front() {
+                self.retry = Some(next);
+            } else {
+                let page = match engine.discover_scheduled_actions(
+                    self.cause,
+                    self.cursor.as_ref(),
+                    DURABLE_DISCOVERY_PAGE,
+                ) {
+                    Ok(page) => page,
+                    Err(error) if schedule_discovery_retryable(&error) => {
+                        return Ok(DurableScheduleDrive::Transient(error.to_string()));
+                    }
+                    Err(error) => return Err(error.to_string()),
+                };
+                self.cursor = page.next_cursor().cloned();
+                if page.records_scanned() == 0 && self.cursor.is_none() {
+                    self.cause = mush_core::ScheduleDriveCause::Live;
                 }
-                Err(error) => return Err(error.to_string()),
-            };
-            self.cursor = page.next_cursor().cloned();
-            if page.records_scanned() == 0 && self.cursor.is_none() {
-                self.cause = mush_core::ScheduleDriveCause::Live;
+                self.pending.extend(page.candidates().iter().cloned());
+                self.retry = self.pending.pop_front();
             }
-            self.retry = page.candidates().first().cloned();
         }
         let Some(candidate) = self.retry.as_ref() else {
             return Ok(DurableScheduleDrive::Idle);
@@ -3641,7 +3701,7 @@ async fn run(
     // Throttle the world-owned metrics sample (object scan, NPC/LLM
     // aggregation) so it never rides the hot path more than once a second.
     // `None` forces a sample on the first iteration.
-    let mut last_sample: Option<Instant> = None;
+    let mut sample_cache = SampleCache::default();
     let mut outage_countdown = OutageCountdownState::default();
     // W-clock / Q-R4: the cadence an idle world checkpoints on. The boot policy
     // wrote the checkpoint at boot and every batch carries the one of its own
@@ -3979,6 +4039,66 @@ async fn run(
             },
             Wake::BehindDrain => behind.pop_front().map_or(Wake::BehindDrain, Wake::Msg),
             wake => wake,
+        };
+        let wake_label: &'static str = match &wake {
+            Wake::Msg(WorldMsg::Inbound(Inbound::Cmd { .. })) => "cmd",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Query { .. })) => "query",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Invoke { .. })) => "invoke",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Apply { .. })) => "apply",
+            Wake::Msg(WorldMsg::Inbound(Inbound::ConnUp { .. })) => "conn_up",
+            Wake::Msg(WorldMsg::Inbound(Inbound::ConnDown { .. })) => "conn_down",
+            Wake::Msg(WorldMsg::Inbound(Inbound::SessionGone { .. })) => "session_gone",
+            Wake::Msg(WorldMsg::Inbound(Inbound::BareUp { .. })) => "bare_up",
+            Wake::Msg(WorldMsg::Inbound(Inbound::BareDown { .. })) => "bare_down",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Composing { .. })) => "composing",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Respond { .. })) => "respond",
+            Wake::Msg(WorldMsg::Inbound(Inbound::Control(_))) => "control",
+            Wake::Msg(_) => "world_msg",
+            Wake::Signal(_) => "signal",
+            Wake::CommitReceipt(PendingReceiptEvent::Owned(_)) => "commit_owned",
+            Wake::CommitReceipt(PendingReceiptEvent::Final(_)) => "commit_final",
+            Wake::Timer => "timer",
+            Wake::WorldClockCheckpoint => "world_clock_checkpoint",
+            Wake::CommandSubmits => "command_submits",
+            Wake::DurableSchedules => "durable_schedules",
+            Wake::DecisionNotification(_) => "decision_notification",
+            Wake::DecisionResult(_) => "decision_result",
+            Wake::DurableDecisions => "durable_decisions",
+            Wake::ArenaEgress(_) => "arena_egress",
+            Wake::Deferred => "deferred",
+            Wake::DeferredBarrier(_) => "deferred_barrier",
+            Wake::DeferExpiry => "defer_expiry",
+            Wake::Behind(_) => "behind",
+            Wake::BehindDrain => "behind_drain",
+            Wake::BehindNotice => "behind_notice",
+            Wake::Shutdown => "shutdown",
+            Wake::ShutdownDeadline => "shutdown_deadline",
+            Wake::Closed => "closed",
+        };
+        let mut wake_detail: SmolStr = match &wake {
+            Wake::Msg(WorldMsg::Inbound(Inbound::Cmd { actor, line, .. })) => {
+                if engine.world.input_depth(*actor) > 0 {
+                    SmolStr::new_static("<input_context>")
+                } else {
+                    let trimmed = line.trim_start();
+                    if trimmed.starts_with('"') {
+                        SmolStr::new_static("say")
+                    } else if trimmed.starts_with(':') {
+                        SmolStr::new_static("pose")
+                    } else if trimmed.starts_with(';') {
+                        SmolStr::new_static("semipose")
+                    } else {
+                        let first = trimmed.split_whitespace().next().unwrap_or("");
+                        let base_verb = first.split('/').next().unwrap_or("");
+                        match engine.registry.lookup(base_verb) {
+                            Ok((spec, _)) => spec.name.clone(),
+                            Err(_) => SmolStr::new_static("<unregistered>"),
+                        }
+                    }
+                }
+            }
+            Wake::Msg(WorldMsg::Inbound(Inbound::Query { name, .. })) => name.clone(),
+            _ => SmolStr::new_static(""),
         };
         let iteration_start = Instant::now();
         let now_unix = time.unix_s();
@@ -4802,10 +4922,18 @@ async fn run(
                         );
                         guarded!("panel_offers", engine.send_panel_offers(&mut out));
                     } else {
-                        guarded!(
+                        let summary = guarded!(
                             "fire_due",
-                            engine.fire_due(time.unix_ms(), &mut out, &mut fx)
+                            engine.fire_due_timed(time.unix_ms(), &mut out, &mut fx)
                         );
+                        if summary.fired > 0 {
+                            wake_detail = SmolStr::from(format!(
+                                "{} (fired={}, max_ms={})",
+                                summary.slowest_label,
+                                summary.fired,
+                                summary.slowest_us / 1_000
+                            ));
+                        }
                     }
                 }
                 StepOutcome::Continue
@@ -4937,14 +5065,12 @@ async fn run(
                     }) => {
                         // A HIT. The confirmation is projected from the DURABLE
                         // receipt — no provider, no RNG and no second commit.
-                        let projections = engine
+                        let line = engine
                             .registry
                             .action_providers()
-                            .map(mush_core::ActionProviderRegistry::receipt_projection_table);
-                        let line = projections
-                            .and_then(|projections| {
-                                ActionCoordinator::project_finalized_receipt(
-                                    &projections,
+                            .and_then(|providers| {
+                                ActionCoordinator::project_finalized_receipt_with_registry(
+                                    providers,
                                     &PrincipalId::Object { id: actor },
                                     status,
                                     &receipt,
@@ -5597,6 +5723,21 @@ async fn run(
             &mut out,
             TypedStateLens::Live(engine.action_state()),
         );
+        let step_ms = u64::try_from(iteration_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let dirty_objs = engine.world.dirty_count();
+        let module_ops = engine.module_ops().len();
+        const SLOW_STEP_WARN_MS: u64 = 50;
+        if step_ms >= SLOW_STEP_WARN_MS && matches!(wake_label, "cmd" | "query") {
+            tracing::warn!(
+                wake = wake_label,
+                detail = %wake_detail,
+                step_ms,
+                dirty_objs,
+                module_ops,
+                "slow synchronous command/query"
+            );
+        }
+        let mut flush_ms: u64 = 0;
         let mut classified_effects = fx.drain_classified();
         if let Some(pending) = pending_commit.as_mut() {
             debug_assert!(create_completion.is_none());
@@ -5615,7 +5756,8 @@ async fn run(
             pending.sends.extend(classified_sends);
             pending.effects.extend(classified_effects);
         } else {
-            match flush_engine_step(
+            let flush_start = Instant::now();
+            let flush_outcome = flush_engine_step(
                 &mut engine,
                 &writer,
                 &mut serial,
@@ -5626,8 +5768,9 @@ async fn run(
                 &deps.quarantine_spool,
                 &persistence_integrity,
             )
-            .await
-            {
+            .await;
+            flush_ms = u64::try_from(flush_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+            match flush_outcome {
                 FlushOutcome::Clean => {
                     if action_completion.is_some() {
                         fail_action_completion(
@@ -5989,7 +6132,16 @@ async fn run(
         engine.record_loop_lag(lag_ms);
         metrics.observe_loop_lag(lag_ms);
         if lag > LOOP_LAG_WARN {
-            tracing::warn!(lag_ms, "world loop iteration lagged");
+            tracing::warn!(
+                lag_ms,
+                wake = wake_label,
+                detail = %wake_detail,
+                step_ms,
+                flush_ms,
+                dirty_objs,
+                module_ops,
+                "world loop iteration lagged"
+            );
         }
         // E0 retained-seal depth alarm: a table that stays deep means durable
         // acks are not flowing — a wedged store, or a poison seal the writer
@@ -6020,7 +6172,7 @@ async fn run(
             &health,
             llm.as_ref(),
             &metrics,
-            &mut last_sample,
+            &mut sample_cache,
         );
         if outcome == StepOutcome::Shutdown && pending_commit.is_none() {
             tracing::info!("world task shut down cleanly");

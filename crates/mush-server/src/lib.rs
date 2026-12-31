@@ -54,7 +54,7 @@ use mush_ipc::{
     MAX_IN_FLIGHT_LIFECYCLE_OBLIGATIONS, MAX_IN_FLIGHT_SERVICE_REQUESTS, MAX_TOKEN_HASH_BYTES,
     ProtoWindow, RequestUid, ServiceReq, ServiceResp, ToGateway, ToServer,
 };
-use mush_store::{BundleStatus, InMemoryStore, ObjectStore, RedisStore};
+use mush_store::{InMemoryStore, ObjectStore, RedisStore};
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
@@ -1146,6 +1146,118 @@ async fn writer_loop(
     writer_loop_after_hello(w, rx, gate, metrics, teardown, write_timeout).await;
 }
 
+fn build_world_metrics_snapshot(metrics: &Metrics) -> mush_ipc::WorldMetricsSnapshot {
+    let s = metrics.snapshot();
+    mush_ipc::WorldMetricsSnapshot {
+        commands_total: s.commands_total,
+        command_deferred_total: s.command_deferred_total,
+        command_defer_timed_out_total: s.command_defer_timed_out_total,
+        world_panics_total: s.world_panics_total,
+        loop_lag_last_ms: s.loop_lag_last_ms,
+        loop_lag_max_ms: s.loop_lag_max_ms,
+        lag_buckets: s.lag_buckets,
+        lag_count: s.lag_count,
+        lag_sum_ms: s.lag_sum_ms,
+        world_loop_last_iter_unix: s.world_loop_last_iter_unix,
+        scheduler_queue_depth: s.scheduler_queue_depth,
+        rooms: s.rooms,
+        exits: s.exits,
+        things: s.things,
+        players: s.players,
+        npcs: s.npcs,
+        store_read_only: s.store_read_only,
+        integrity_frozen: s.integrity_frozen,
+        store_write_queue_depth: s.store_write_queue_depth,
+        store_legacy_queue_depth: s.store_legacy_queue_depth,
+        store_authoritative_queue_depth: s.store_authoritative_queue_depth,
+        store_control_queue_depth: s.store_control_queue_depth,
+        store_last_ack_unix: s.store_last_ack_unix,
+        auth_slot_held: s.auth_slot_held,
+        auth_slot_held_since_unix: s.auth_slot_held_since_unix,
+        auth_hold_last_ms: s.auth_hold_last_ms,
+        auth_hold_max_ms: s.auth_hold_max_ms,
+        auth_hold_buckets: s.auth_hold_buckets,
+        auth_hold_count: s.auth_hold_count,
+        auth_hold_sum_ms: s.auth_hold_sum_ms,
+        auth_bytes_last: s.auth_bytes_last,
+        auth_bytes_buckets: s.auth_bytes_buckets,
+        auth_bytes_count: s.auth_bytes_count,
+        auth_bytes_sum: s.auth_bytes_sum,
+        auth_writes_last: s.auth_writes_last,
+        auth_writes_buckets: s.auth_writes_buckets,
+        auth_writes_count: s.auth_writes_count,
+        auth_writes_sum: s.auth_writes_sum,
+        auth_commits_finalized_total: s.auth_commits_finalized_total,
+        auth_commits_refused_total: s.auth_commits_refused_total,
+        auth_commits_integrity_total: s.auth_commits_integrity_total,
+        auth_commits_quarantined_total: s.auth_commits_quarantined_total,
+        npc_active: s.npc_active,
+        npc_thinking: s.npc_thinking,
+        npc_decisions_ready: s.npc_decisions_ready,
+        npc_decisions_leased: s.npc_decisions_leased,
+        npc_decisions_resolving: s.npc_decisions_resolving,
+        economy_journal_entries: s.economy_journal_entries,
+        economy_journal_per_hour: s.economy_journal_per_hour,
+        economy_replay_us_per_entry: s.economy_replay_us_per_entry,
+        economy_replay_ms: s.economy_replay_ms,
+        economy_fetch_ms: s.economy_fetch_ms,
+        market_settle_buckets: s.market_settle_buckets,
+        market_settle_count: s.market_settle_count,
+        market_settle_sum_ms: s.market_settle_sum_ms,
+        market_settle_last_ms: s.market_settle_last_ms,
+        market_settle_max_ms: s.market_settle_max_ms,
+        ledger_archive_chunks: s.ledger_archive_chunks,
+        ledger_archive_purged_chunks: s.ledger_archive_purged_chunks,
+        ledger_resident_bytes: s.ledger_resident_bytes,
+        ledger_archive_last_pass_unix: s.ledger_archive_last_pass_unix,
+        ledger_archive_last_pass_ok: s.ledger_archive_last_pass_ok,
+        ipc_to_gw_overflow_total: s.ipc_to_gw_overflow_total,
+        ipc_reannounce_protocol_violations_total: s.ipc_reannounce_protocol_violations_total,
+        ipc_retained_claims_reaped_total: s.ipc_retained_claims_reaped_total,
+        coordinator_preflight_deferred_total: s.coordinator_preflight_deferred_total,
+        ipc_queue_high_water_to_gw: s.ipc_queue_high_water_to_gw,
+        ipc_links: s.ipc_links,
+        ipc_links_total: s.ipc_links_total,
+        ipc_duplicate_conn_ids_total: s.ipc_duplicate_conn_ids_total,
+        ipc_link_detached_conns_total: s.ipc_link_detached_conns_total,
+        commit_pending_barrier_refused_total: s.commit_pending_barrier_refused_total,
+        commit_pending_reattach_coalesced_total: s.commit_pending_reattach_coalesced_total,
+        commit_pending_reattach_rejected_total: s.commit_pending_reattach_rejected_total,
+        commit_pending_barriers: s.commit_pending_barriers,
+        commit_pending_reattach_records: s.commit_pending_reattach_records,
+        commit_pending_operational_bytes: s.commit_pending_operational_bytes,
+        commit_pending_sends: s.commit_pending_sends,
+        commit_pending_effects: s.commit_pending_effects,
+        llm_enabled: s.llm_enabled,
+        llm_globally_disabled: s.llm_globally_disabled,
+        llm_features: s
+            .llm_features
+            .into_iter()
+            .map(|f| mush_ipc::WorldLlmFeatureStat {
+                feature: f.feature,
+                provider: f.provider,
+                calls: f.calls,
+                refusals: f.refusals,
+                budget_trips: f.budget_trips,
+                disabled: f.disabled,
+                errors: f.errors,
+                input_tokens: f.input_tokens,
+                output_tokens: f.output_tokens,
+                cost_usd: f.cost_usd,
+            })
+            .collect(),
+        llm_today_input_tokens: s.llm_today.input_tokens,
+        llm_today_output_tokens: s.llm_today.output_tokens,
+        llm_today_cost_usd: s.llm_today.cost_usd,
+    }
+}
+
+/// Maximum already-queued `ToGateway` frames coalesced into one IPC socket
+/// `write_all` + `flush` batch (cuts room/channel broadcast syscalls & flushes).
+const IPC_TO_GW_BATCH_MAX_FRAMES: usize = 64;
+/// Soft byte budget per coalesced `ToGateway` write batch before flushing.
+const IPC_TO_GW_BATCH_MAX_BYTES: usize = 256 * 1024;
+
 async fn writer_loop_after_hello(
     mut w: BoxWrite,
     mut rx: mpsc::Receiver<ToGateway>,
@@ -1156,6 +1268,9 @@ async fn writer_loop_after_hello(
 ) {
     let mut health_tick = tokio::time::interval(Duration::from_secs(1));
     health_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut metrics_tick = tokio::time::interval(Duration::from_secs(5));
+    metrics_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut scratch = Vec::with_capacity(8192);
     loop {
         tokio::select! {
             _ = health_tick.tick() => {
@@ -1170,21 +1285,55 @@ async fn writer_loop_after_hello(
                     return;
                 }
             }
+            _ = metrics_tick.tick() => {
+                let msg = ToGateway::WorldMetricsSnapshot(Box::new(build_world_metrics_snapshot(
+                    &metrics,
+                )));
+                let Some(msg) = gate.admit(msg) else {
+                    continue;
+                };
+                if !write_or_teardown(&mut w, &msg, &metrics, write_timeout,
+                    "metrics snapshot write failed; boundary down").await {
+                    return;
+                }
+            }
             msg = rx.recv() => match msg {
                 Some(msg) => {
-                    let introduced_at = msg.introduced_at();
-                    let Some(msg) = gate.admit(msg) else {
-                        tracing::debug!(
-                            introduced_at,
-                            link_version = gate.link().effective(),
-                            "frame withheld by the emission gate: the gateway on this link \
-                             predates it"
-                        );
+                    scratch.clear();
+                    let mut encoded_frames = 0_usize;
+                    let mut first = Some(msg);
+                    while encoded_frames < IPC_TO_GW_BATCH_MAX_FRAMES
+                        && scratch.len() < IPC_TO_GW_BATCH_MAX_BYTES
+                    {
+                        let next_msg = match first.take() {
+                            Some(m) => m,
+                            None => match rx.try_recv() {
+                                Ok(m) => m,
+                                Err(_) => break,
+                            },
+                        };
+                        let introduced_at = next_msg.introduced_at();
+                        let Some(admitted) = gate.admit(next_msg) else {
+                            tracing::debug!(
+                                introduced_at,
+                                link_version = gate.link().effective(),
+                                "frame withheld by the emission gate: the gateway on this link \
+                                 predates it"
+                            );
+                            continue;
+                        };
+                        if let Err(e) = mush_ipc::encode_frame_into(&admitted, &mut scratch) {
+                            tracing::warn!(error = %e, "ipc encode failed; boundary down");
+                            return;
+                        }
+                        encoded_frames += 1;
+                    }
+                    if encoded_frames == 0 {
                         continue;
-                    };
-                    if !write_or_teardown(
+                    }
+                    if !write_bytes_or_teardown(
                         &mut w,
-                        &msg,
+                        &scratch,
                         &metrics,
                         write_timeout,
                         "ipc write failed; boundary down",
@@ -1192,6 +1341,9 @@ async fn writer_loop_after_hello(
                     .await
                     {
                         return;
+                    }
+                    if scratch.capacity() > IPC_TO_GW_BATCH_MAX_BYTES * 2 {
+                        scratch = Vec::with_capacity(8192);
                     }
                 }
                 // Every `to_gw_tx` dropped (world gone): clean shutdown.
@@ -1212,6 +1364,34 @@ async fn writer_loop_after_hello(
         mush_ipc::write_frame(&mut w, &ToGateway::Bye),
     )
     .await;
+}
+
+/// Write pre-encoded frame bytes under `write_timeout`. Returns `true` on
+/// success; on a write error or an elapsed timeout it logs a warn (counting
+/// the timeout as an `ipc_write_timeouts_total`) and returns `false` so the
+/// caller tears the boundary down by returning (dropping the socket).
+async fn write_bytes_or_teardown(
+    w: &mut BoxWrite,
+    bytes: &[u8],
+    metrics: &Metrics,
+    write_timeout: Duration,
+    err_context: &str,
+) -> bool {
+    match tokio::time::timeout(write_timeout, mush_ipc::write_bytes(w, bytes)).await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "{err_context}");
+            false
+        }
+        Err(_) => {
+            metrics.ipc_write_timeout();
+            tracing::warn!(
+                timeout_ms = write_timeout.as_millis() as u64,
+                "ipc write timed out; peer wedged, tearing down boundary"
+            );
+            false
+        }
+    }
 }
 
 /// Write one frame under `write_timeout`. Returns `true` on success; on a write
@@ -2047,38 +2227,29 @@ async fn handle_authoritative_input(
     );
 
     match watch.finished.await {
-        Ok(Ok(finished)) if finished == owned => {
-            match authoritative_store
-                .authoritative_status(finished.token, finished.bundle_hash)
-                .await
-            {
-                Ok(BundleStatus::FinalizedExact(receipt)) => {
-                    match world.project_known_action_receipt(actor, status.clone(), &receipt) {
-                        Ok(receipt) => request_disposition(
-                            &sink,
-                            uid,
-                            GatewayRequestDisposition::Finished {
-                                recipient: actor,
-                                receipt,
-                            },
-                        ),
-                        Err(error) => {
-                            tracing::error!(%uid, error = %error, "terminal receipt projection failed");
-                        }
-                    }
-                }
-                Ok(other) => {
-                    tracing::error!(%uid, ?other, "terminal action lacks a finalized receipt")
-                }
+        Ok(Ok(finished))
+            if finished.staged == owned
+                && finished.receipt.token() == owned.token
+                && finished.receipt.bundle_hash() == owned.bundle_hash =>
+        {
+            match world.project_known_action_receipt(actor, status.clone(), &finished.receipt) {
+                Ok(receipt) => request_disposition(
+                    &sink,
+                    uid,
+                    GatewayRequestDisposition::Finished {
+                        recipient: actor,
+                        receipt,
+                    },
+                ),
                 Err(error) => {
-                    tracing::error!(%uid, error = %error, "terminal action receipt read failed")
+                    tracing::error!(%uid, error = %error, "terminal receipt projection failed");
                 }
             }
         }
         Ok(Ok(finished)) => tracing::error!(
             %uid,
             owned_token = %owned.token,
-            finished_token = %finished.token,
+            finished_token = %finished.staged.token,
             "coordinator terminal identity differed from owned intent"
         ),
         Ok(Err(failure)) => tracing::error!(

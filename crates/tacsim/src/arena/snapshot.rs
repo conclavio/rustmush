@@ -672,8 +672,51 @@ impl Snapshot {
         };
         // Count the escaped outer document before allocating its state copy.
         super::snapshot_capacity::json_len(&encoded, limit)?;
-        let document = serde_json::to_value(encoded)
-            .map_err(|error| SnapshotError::Malformed(error.to_string()))?;
+        // Build the outer JSON object directly, moving `state` (4-7 MB on large
+        // arenas) instead of re-cloning it through `serde_json::to_value`.
+        let mut doc_map = serde_json::Map::with_capacity(11);
+        doc_map.insert(
+            "record".to_owned(),
+            serde_json::Value::String(encoded.record),
+        );
+        doc_map.insert(
+            "format".to_owned(),
+            serde_json::Value::Number(encoded.format.into()),
+        );
+        doc_map.insert(
+            "arena".to_owned(),
+            serde_json::Value::String(encoded.arena.into()),
+        );
+        doc_map.insert(
+            "arena_definition_digest".to_owned(),
+            serde_json::Value::String(encoded.arena_definition_digest),
+        );
+        doc_map.insert(
+            "physics_digest".to_owned(),
+            serde_json::Value::String(encoded.physics_digest),
+        );
+        doc_map.insert(
+            "at_ms".to_owned(),
+            serde_json::Value::Number(encoded.at_ms.into()),
+        );
+        doc_map.insert(
+            "ledger_seq".to_owned(),
+            serde_json::Value::Number(encoded.ledger_seq.into()),
+        );
+        doc_map.insert(
+            "chunk_seq".to_owned(),
+            serde_json::Value::Number(encoded.chunk_seq.into()),
+        );
+        doc_map.insert(
+            "state_hash".to_owned(),
+            serde_json::Value::String(encoded.state_hash),
+        );
+        doc_map.insert(
+            "state_digest".to_owned(),
+            serde_json::Value::String(encoded.state_digest),
+        );
+        doc_map.insert("state".to_owned(), serde_json::Value::String(state));
+        let document = serde_json::Value::Object(doc_map);
         Ok(Snapshot {
             at_ms: arena.now_ms,
             state_hash: hash,

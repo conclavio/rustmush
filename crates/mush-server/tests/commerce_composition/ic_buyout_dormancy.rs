@@ -1678,7 +1678,7 @@ async fn ic13_a_buyout_passes_title_once_ends_the_lease_and_silences_the_share()
 // ---------------------------------------------------------------------------
 
 /// **The phase row 17 of `docs/flaky-tests.md` failed at, pinned** (doc 51 cut FL.4): the IC
-/// day turns in the two sweeps before the outfit, 1,030 s after the boot.
+/// day turns in the two sweeps before the outfit, 969 s after the boot.
 ///
 /// The story counts what one typed line queued (`drain_players`, then `len() == 1`), and the
 /// count takes in whatever the ticks queued since the last drain. A clerk that acts once an IC
@@ -1697,9 +1697,10 @@ async fn ic13_a_buyout_passes_title_once_ends_the_lease_and_silences_the_share()
 ///
 /// It is a measured second, and it holds because the story's steps fall on the same seconds
 /// every run (a fixed boot, a fixed geology key): the world is stocked 708 s after the boot and
-/// the two sweeps run from 958 s to 1,080 s. The story checks that the day did turn across
-/// them, so a phase that has drifted off the stretch fails with that said, not in silence.
-const DAY_TURNS_BEFORE_THE_OUTFIT: Phase = Phase::Past(1_143);
+/// (with fast-settlement clearing the queued order one 61 s sweep earlier) the two sweeps run
+/// from 897 s to 1,019 s. The story checks that the day did turn across them, so a phase that
+/// has drifted off the stretch fails with that said, not in silence.
+const DAY_TURNS_BEFORE_THE_OUTFIT: Phase = Phase::Past(1_204);
 
 /// **The verify lens, item 4** (lead ruling L14): a buyout while goods are moving, while
 /// a queued step is at the counter, with a clearance filed, under way and docked at

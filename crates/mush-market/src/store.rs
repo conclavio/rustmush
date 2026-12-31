@@ -103,6 +103,48 @@ pub fn withdrawn_hold_key(id: ListingId) -> SmolStr {
     SmolStr::new(format!("market:withdrawn:{}", id.0))
 }
 
+/// Histogram upper bounds (ms) for end-to-end merchant trade settlement
+/// latency (`accepted -> settled`), matching
+/// `mush_config::metrics::MARKET_SETTLE_BUCKETS_MS`
+/// (`10`..`500` ms plus `1_000`, `2_500`, `5_000`, `15_000`, `30_000`, `60_000`).
+pub const SETTLE_LATENCY_BUCKETS_MS: [u64; 12] = [
+    10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 15_000, 30_000, 60_000,
+];
+
+/// Aggregate RAM-only merchant settlement latency telemetry (read by
+/// `mush-server` into Prometheus metrics; never authoritative game state).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MarketSettleStats {
+    /// Cumulative histogram buckets matching [`SETTLE_LATENCY_BUCKETS_MS`].
+    pub buckets: [u64; 12],
+    /// Total settled market trades observed since boot.
+    pub count: u64,
+    /// Sum of settlement latencies in milliseconds.
+    pub sum_ms: u64,
+    /// Most recent observed settlement latency in milliseconds.
+    pub last_ms: u64,
+    /// Maximum observed settlement latency since boot in milliseconds.
+    pub max_ms: u64,
+}
+
+impl MarketSettleStats {
+    pub(crate) fn observe(&mut self, ms: u64) {
+        self.count = self.count.saturating_add(1);
+        self.sum_ms = self.sum_ms.saturating_add(ms);
+        self.last_ms = ms;
+        if ms > self.max_ms {
+            self.max_ms = ms;
+        }
+        for (idx, &bound) in SETTLE_LATENCY_BUCKETS_MS.iter().enumerate() {
+            if ms <= bound
+                && let Some(slot) = self.buckets.get_mut(idx)
+            {
+                *slot = slot.saturating_add(1);
+            }
+        }
+    }
+}
+
 /// The in-RAM market slot — the single runtime source of truth.
 #[derive(Clone, Debug, Default)]
 pub struct MarketStore {
@@ -222,9 +264,54 @@ pub struct MarketStore {
     /// Doc 48e (exchange G21; 48d M-01): the lot-hold reconcile's round-robin cursor, the last
     /// listing it visited. RAM only: a reboot starts the lap again from the lowest id.
     pub(crate) lot_reconcile_cursor: Option<crate::ids::ListingId>,
+    /// Phase 0 RAM-only draw-receipt mirror: `ContractId -> world unix sec` populated
+    /// immediately when `WorldEvent::ActionStateChanged` fires for `market_lot_draws`,
+    /// so `MarketFactProvider` (`market.lot.drawn`) flips true on commit without
+    /// waiting up to 60 s for `market.sweep`. Cleared when `Quote::drawn_at` is
+    /// persisted or the contract closes.
+    pub(crate) drawn_mirror: BTreeMap<ContractId, i64>,
+    /// Phase 0 RAM-only trade activation timestamps (monotonic `Instant`) for
+    /// measuring end-to-end settlement latency (`accepted -> settled`). Bounded
+    /// by `MAX_QUOTES`; cleared on settlement or release.
+    pub(crate) active_trade_starts: BTreeMap<ContractId, std::time::Instant>,
+    /// Phase 0 RAM-only aggregate merchant settlement latency histogram.
+    pub(crate) settle_stats: MarketSettleStats,
 }
 
 impl MarketStore {
+    /// Record that a market trade contract was activated now (for latency telemetry).
+    pub(crate) fn note_trade_started(&mut self, contract: ContractId) {
+        if self.active_trade_starts.len() >= crate::record::MAX_QUOTES {
+            let _ = self.active_trade_starts.pop_first();
+        }
+        self.active_trade_starts
+            .insert(contract, std::time::Instant::now());
+    }
+
+    /// Record end-to-end settlement latency for a settled market trade contract.
+    pub(crate) fn observe_trade_settled(
+        &mut self,
+        contract: ContractId,
+        fallback_secs: Option<i64>,
+    ) {
+        let elapsed_ms = if let Some(started) = self.active_trade_starts.remove(&contract) {
+            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+        } else if let Some(secs) = fallback_secs {
+            u64::try_from(secs.max(0))
+                .unwrap_or(0)
+                .saturating_mul(1_000)
+        } else {
+            return;
+        };
+        self.settle_stats.observe(elapsed_ms);
+    }
+
+    /// Current merchant settlement latency telemetry since boot.
+    #[must_use]
+    pub const fn settle_stats(&self) -> MarketSettleStats {
+        self.settle_stats
+    }
+
     /// Record that a `LotOp::Release` was just staged for `id` (P2-MOD-29), lifting the
     /// sweep backoff window and pinning it to the front of `lot::listing_legs`.
     pub(crate) fn note_release_staged(&mut self, id: ListingId, withdrawn: bool) {
@@ -661,8 +748,8 @@ impl MarketStore {
         })
     }
 
-    /// Re-derive **every** index from the records — the one place they are built, so
-    /// they cannot drift.
+    /// Re-derive **every** index from the records — used at boot and by
+    /// [`Self::indexes_agree`] to verify the incremental index mutators never drift.
     pub(crate) fn reindex(&mut self) {
         self.by_code = self
             .entries
@@ -742,6 +829,262 @@ impl MarketStore {
             }
         }
         self.by_org = self.vendors.values().map(|v| (v.org, v.id)).collect();
+    }
+
+    /// Incrementally remove one listing from its derived indexes.
+    fn unindex_listing(&mut self, l: &Listing) {
+        self.live.remove(&l.id);
+        remove_from_set(
+            &mut self.by_pair,
+            &(l.catalog.clone(), l.market.clone()),
+            &l.id,
+        );
+        if l.is_personal() {
+            remove_from_set(
+                &mut self.by_personal,
+                &mush_economy::principal_token(&l.seller),
+                &l.id,
+            );
+        } else {
+            remove_from_set(&mut self.by_vendor, &l.vendor, &l.id);
+        }
+        if l.quantity > 0
+            && let Some(m) = self.lot_matter(l)
+        {
+            remove_from_set(
+                &mut self.by_lot_pool,
+                &(m.source(), SmolStr::new(m.commodity().as_str())),
+                &l.id,
+            );
+        }
+    }
+
+    fn index_listing(&mut self, l: &Listing) {
+        if l.quantity > 0 || l.source.is_wanted() {
+            self.live.insert(l.id);
+        }
+        self.by_pair
+            .entry((l.catalog.clone(), l.market.clone()))
+            .or_default()
+            .insert(l.id);
+        if l.is_personal() {
+            self.by_personal
+                .entry(mush_economy::principal_token(&l.seller))
+                .or_default()
+                .insert(l.id);
+        } else {
+            self.by_vendor.entry(l.vendor).or_default().insert(l.id);
+        }
+        if l.quantity > 0
+            && let Some(m) = self.lot_matter(l)
+        {
+            self.by_lot_pool
+                .entry((m.source(), SmolStr::new(m.commodity().as_str())))
+                .or_default()
+                .insert(l.id);
+        }
+    }
+
+    /// Insert or replace a listing and incrementally update its derived indexes.
+    pub(crate) fn insert_listing(&mut self, l: Listing) {
+        if let Some(old) = self.listings.remove(&l.id) {
+            self.unindex_listing(&old);
+        }
+        self.index_listing(&l);
+        self.listings.insert(l.id, l);
+    }
+
+    /// Remove a listing and incrementally clear it from its derived indexes.
+    pub(crate) fn remove_listing(&mut self, id: ListingId) -> Option<Listing> {
+        let old = self.listings.remove(&id)?;
+        self.unindex_listing(&old);
+        Some(old)
+    }
+
+    fn unindex_quote(&mut self, q: &Quote) {
+        remove_from_set(
+            &mut self.by_buyer,
+            &mush_economy::principal_token(&q.buyer),
+            &q.id,
+        );
+        remove_from_set(
+            &mut self.by_seller,
+            &mush_economy::principal_token(&q.seller),
+            &q.id,
+        );
+        remove_from_set(&mut self.by_listing, &q.listing, &q.id);
+        if let Some(c) = q.contract
+            && self.by_quote_contract.get(&c) == Some(&q.id)
+        {
+            self.by_quote_contract.remove(&c);
+        }
+        if q.is_trade() {
+            remove_from_set(
+                &mut self.trades,
+                &(q.catalog.clone(), q.market.clone()),
+                &q.id,
+            );
+        }
+    }
+
+    fn index_quote(&mut self, q: &Quote) {
+        self.by_buyer
+            .entry(mush_economy::principal_token(&q.buyer))
+            .or_default()
+            .insert(q.id);
+        self.by_seller
+            .entry(mush_economy::principal_token(&q.seller))
+            .or_default()
+            .insert(q.id);
+        self.by_listing.entry(q.listing).or_default().insert(q.id);
+        if let Some(c) = q.contract {
+            self.by_quote_contract.insert(c, q.id);
+        }
+        if q.is_trade() {
+            self.trades
+                .entry((q.catalog.clone(), q.market.clone()))
+                .or_default()
+                .insert(q.id);
+        }
+    }
+
+    /// Insert or replace a quote and incrementally update its derived indexes.
+    pub(crate) fn insert_quote(&mut self, q: Quote) {
+        if let Some(old) = self.quotes.remove(&q.id) {
+            self.unindex_quote(&old);
+        }
+        self.index_quote(&q);
+        self.quotes.insert(q.id, q);
+    }
+
+    /// Remove a quote and incrementally clear it from its derived indexes.
+    pub(crate) fn remove_quote(&mut self, id: QuoteId) -> Option<Quote> {
+        let old = self.quotes.remove(&id)?;
+        self.unindex_quote(&old);
+        Some(old)
+    }
+
+    /// Insert or replace a vendor and incrementally update `by_org`.
+    pub(crate) fn insert_vendor(&mut self, v: Vendor) {
+        let id = v.id;
+        let org = v.org;
+        if let Some(old) = self.vendors.insert(id, v)
+            && old.org != org
+            && self.by_org.get(&old.org) == Some(&id)
+        {
+            self.by_org.remove(&old.org);
+            if let Some(replacement) = self
+                .vendors
+                .values()
+                .rev()
+                .find(|other| other.org == old.org)
+                .map(|other| other.id)
+            {
+                self.by_org.insert(old.org, replacement);
+            }
+        }
+        self.by_org.insert(org, id);
+    }
+
+    /// Insert or replace a market maker (`sources` participates in no derived index).
+    pub(crate) fn insert_source(&mut self, s: MarketSource) {
+        self.sources.insert(s.id, s);
+    }
+
+    fn stock_listings_with_unfrozen_draw(&self, catalog: &CatalogRef) -> Vec<ListingId> {
+        self.by_pair
+            .range((catalog.clone(), MarketId::floor())..)
+            .take_while(|((c, _), _)| c == catalog)
+            .flat_map(|(_, ids)| ids.iter().copied())
+            .filter(|id| {
+                self.listings.get(id).is_some_and(|l| {
+                    l.quantity > 0 && l.draw.is_none() && matches!(l.source, Supply::Stock { .. })
+                })
+            })
+            .collect()
+    }
+
+    fn sync_by_code_for(&mut self, catalog: &CatalogRef) {
+        let winner = self
+            .entries
+            .iter()
+            .rev()
+            .find(|(_, entry)| &entry.catalog == catalog)
+            .map(|(slug, _)| slug.clone());
+        match winner {
+            Some(slug) => {
+                self.by_code.insert(catalog.clone(), slug);
+            }
+            None => {
+                self.by_code.remove(catalog);
+            }
+        }
+    }
+
+    /// Insert or replace a catalog entry and incrementally update `by_code` plus
+    /// `by_lot_pool` for any pre-IC14 (`draw: None`) stock listings on that catalog.
+    pub(crate) fn insert_entry(&mut self, slug: SmolStr, e: CatalogEntry) {
+        let mut affected_catalogs = Vec::with_capacity(2);
+        if let Some(old) = self.entries.get(&slug)
+            && old.catalog != e.catalog
+        {
+            affected_catalogs.push(old.catalog.clone());
+        }
+        affected_catalogs.push(e.catalog.clone());
+
+        let mut affected_listings = Vec::new();
+        for cat in &affected_catalogs {
+            affected_listings.extend(self.stock_listings_with_unfrozen_draw(cat));
+        }
+        for &id in &affected_listings {
+            if let Some(l) = self.listings.get(&id)
+                && let Some(m) = self.lot_matter(l)
+            {
+                let key = (m.source(), SmolStr::new(m.commodity().as_str()));
+                remove_from_set(&mut self.by_lot_pool, &key, &id);
+            }
+        }
+
+        self.entries.insert(slug, e);
+        for cat in &affected_catalogs {
+            self.sync_by_code_for(cat);
+        }
+
+        for id in affected_listings {
+            if let Some(l) = self.listings.get(&id)
+                && let Some(m) = self.lot_matter(l)
+            {
+                let key = (m.source(), SmolStr::new(m.commodity().as_str()));
+                self.by_lot_pool.entry(key).or_default().insert(id);
+            }
+        }
+    }
+
+    /// Remove a catalog entry and incrementally update `by_code` plus any affected
+    /// pre-IC14 (`draw: None`) stock listings in `by_lot_pool`.
+    pub(crate) fn remove_entry(&mut self, slug: &str) {
+        let Some(old_catalog) = self.entries.get(slug).map(|e| e.catalog.clone()) else {
+            return;
+        };
+        let affected_listings = self.stock_listings_with_unfrozen_draw(&old_catalog);
+        for &id in &affected_listings {
+            if let Some(l) = self.listings.get(&id)
+                && let Some(m) = self.lot_matter(l)
+            {
+                let key = (m.source(), SmolStr::new(m.commodity().as_str()));
+                remove_from_set(&mut self.by_lot_pool, &key, &id);
+            }
+        }
+        self.entries.remove(slug);
+        self.sync_by_code_for(&old_catalog);
+        for id in affected_listings {
+            if let Some(l) = self.listings.get(&id)
+                && let Some(m) = self.lot_matter(l)
+            {
+                let key = (m.source(), SmolStr::new(m.commodity().as_str()));
+                self.by_lot_pool.entry(key).or_default().insert(id);
+            }
+        }
     }
 
     /// Whether every derived index agrees with the records.
@@ -854,15 +1197,23 @@ pub(crate) fn push_op(out: &mut Outbox, op: ModuleWrite) {
     }));
 }
 
+fn remove_from_set<K: Ord, V: Ord>(map: &mut BTreeMap<K, BTreeSet<V>>, key: &K, value: &V) {
+    if let Some(set) = map.get_mut(key) {
+        set.remove(value);
+        if set.is_empty() {
+            map.remove(key);
+        }
+    }
+}
+
 macro_rules! put_record {
-    ($fn_name:ident, $ty:ty, $field:ident, $key:expr, $what:literal) => {
-        /// Install a record into RAM, re-derive the indexes and queue its document —
-        /// the single write path.
+    ($fn_name:ident, $ty:ty, $insert_fn:ident, $key:expr, $what:literal) => {
+        /// Install a record into RAM, incrementally update the indexes, and queue its
+        /// document — the single write path.
         pub(crate) fn $fn_name(ctx: &mut Ctx<'_>, r: $ty) {
             let key = $key(&r);
             if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
-                store.$field.insert(key.0, r.clone());
-                store.reindex();
+                store.$insert_fn(r.clone());
             }
             let Ok(value) = serde_json::to_value(&r) else {
                 tracing::error!(concat!("market: a ", $what, " did not serialize"));
@@ -941,21 +1292,21 @@ fn order_changed(ctx: &mut Ctx<'_>, q: &Quote) {
 put_record!(
     put_listing_record,
     Listing,
-    listings,
+    insert_listing,
     |l: &Listing| (l.id, listing_key(l.id)),
     "listing"
 );
 put_record!(
     put_vendor,
     Vendor,
-    vendors,
+    insert_vendor,
     |v: &Vendor| (v.id, vendor_key(v.id)),
     "vendor"
 );
 put_record!(
     put_source,
     MarketSource,
-    sources,
+    insert_source,
     |s: &MarketSource| (s.id, source_key(s.id)),
     "market maker"
 );
@@ -965,8 +1316,7 @@ put_record!(
 pub(crate) fn put_quote(ctx: &mut Ctx<'_>, q: Quote) {
     let (catalog, market, trade) = (q.catalog.clone(), q.market.clone(), q.is_trade());
     if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
-        store.quotes.insert(q.id, q.clone());
-        store.reindex();
+        store.insert_quote(q.clone());
     }
     order_changed(ctx, &q);
     let Ok(value) = serde_json::to_value(&q) else {
@@ -1004,8 +1354,7 @@ pub(crate) fn put_quote(ctx: &mut Ctx<'_>, q: Quote) {
 pub(crate) fn put_entry(ctx: &mut Ctx<'_>, e: CatalogEntry) {
     let slug = SmolStr::new(e.slug());
     if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
-        store.entries.insert(slug.clone(), e.clone());
-        store.reindex();
+        store.insert_entry(slug.clone(), e.clone());
     }
     let Ok(value) = serde_json::to_value(&e) else {
         tracing::error!(%slug, "market: a catalog entry did not serialize");
@@ -1029,8 +1378,7 @@ pub(crate) fn put_entry(ctx: &mut Ctx<'_>, e: CatalogEntry) {
 pub(crate) fn del_listing(ctx: &mut Ctx<'_>, id: ListingId) {
     let mut gone = None;
     if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
-        gone = store.listings.remove(&id);
-        store.reindex();
+        gone = store.remove_listing(id);
     }
     if let Some(gone) = gone {
         listing_changed(ctx, &gone);
@@ -1086,8 +1434,7 @@ pub(crate) fn del_withdrawn_hold(ctx: &mut Ctx<'_>, id: ListingId) {
 pub(crate) fn del_quote(ctx: &mut Ctx<'_>, id: QuoteId) {
     let mut gone = None;
     if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
-        gone = store.quotes.remove(&id);
-        store.reindex();
+        gone = store.remove_quote(id);
     }
     if let Some(gone) = gone {
         order_changed(ctx, &gone);
@@ -1099,8 +1446,7 @@ pub(crate) fn del_quote(ctx: &mut Ctx<'_>, id: QuoteId) {
 pub(crate) fn del_entry(ctx: &mut Ctx<'_>, pack: &str, code: &str) {
     let slug = SmolStr::new(format!("{pack}:{code}"));
     if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
-        store.entries.remove(&slug);
-        store.reindex();
+        store.remove_entry(&slug);
     }
     push_op(
         ctx.out,
@@ -1750,5 +2096,131 @@ mod tests {
         assert!(store.withdrawn_hold(ListingId(30)).is_none());
         // Even corrupt/mismatched keys claim the listing id floor so ids never collide.
         assert_eq!(store.next_listing, 31);
+    }
+
+    #[test]
+    fn incremental_index_mutators_match_full_reindex() {
+        let mut store = MarketStore::default();
+        let cat = CatalogRef {
+            ruleset: SmolStr::new_static("tacsim"),
+            code: SmolStr::new_static("iron"),
+        };
+        let entry_lot: CatalogEntry = serde_json::from_value(serde_json::json!({
+            "pack": "core",
+            "catalog": { "ruleset": "tacsim", "code": "iron" },
+            "name": "Iron Ore",
+            "category": "ore",
+            "representation": "lot",
+            "unit": "t",
+            "reference_price": 100
+        }))
+        .expect("entry");
+        let entry_asset: CatalogEntry = serde_json::from_value(serde_json::json!({
+            "pack": "core",
+            "catalog": { "ruleset": "tacsim", "code": "iron" },
+            "name": "Iron Ore",
+            "category": "ore",
+            "representation": "asset",
+            "unit": "t",
+            "reference_price": 100
+        }))
+        .expect("entry");
+        store.insert_entry(SmolStr::new(entry_lot.slug()), entry_lot.clone());
+        assert!(store.indexes_agree());
+
+        // Pre-IC14 stock listing (`draw: None`) derives lot_matter from entry representation.
+        let mut stock_listing: Listing = serde_json::from_value(serde_json::json!({
+            "id": 1, "seller": { "Organization": 2 }, "vendor": 1,
+            "market": "ceres", "catalog": { "ruleset": "tacsim", "code": "iron" },
+            "source": { "stock": { "vault": 10 } },
+            "price": 100, "quantity": 5, "expires": { "clock": "RealUtc", "at": 10_000 }
+        }))
+        .expect("stock listing");
+        store.insert_listing(stock_listing.clone());
+        assert!(store.indexes_agree());
+
+        // Flipping catalog representation to asset must drop the unfrozen stock listing from by_lot_pool.
+        store.insert_entry(SmolStr::new(entry_asset.slug()), entry_asset);
+        assert!(store.indexes_agree());
+        store.insert_entry(SmolStr::new(entry_lot.slug()), entry_lot);
+        assert!(store.indexes_agree());
+
+        // Exhaust stock listing to quantity 0 (leaves `live` and `by_lot_pool`).
+        stock_listing.quantity = 0;
+        store.insert_listing(stock_listing);
+        assert!(store.indexes_agree());
+
+        // Personal listing and wanted bid at quantity 0 (stays in `live`).
+        let personal: Listing = serde_json::from_value(serde_json::json!({
+            "id": 2, "seller": { "Object": 5 }, "vendor": crate::record::NO_VENDOR.0,
+            "market": "ceres", "catalog": { "ruleset": "tacsim", "code": "iron" },
+            "source": { "lot": { "endpoint": 3, "commodity": "iron", "grade": 0, "lot": 7 } },
+            "price": 120, "quantity": 2, "expires": { "clock": "RealUtc", "at": 10_000 },
+            "account": 9
+        }))
+        .expect("personal listing");
+        let wanted: Listing = serde_json::from_value(serde_json::json!({
+            "id": 3, "seller": { "Organization": 2 }, "vendor": 1,
+            "market": "ceres", "catalog": { "ruleset": "tacsim", "code": "iron" },
+            "source": { "wanted": { "vault": 10, "commodity": "iron", "min_grade": 0 } },
+            "price": 80, "quantity": 0, "expires": { "clock": "RealUtc", "at": 10_000 }
+        }))
+        .expect("wanted listing");
+        store.insert_listing(personal);
+        store.insert_listing(wanted);
+        assert!(store.indexes_agree());
+
+        // Quote lifecycle: open -> bound to contract -> settled trade -> removed.
+        let mut quote: Quote = serde_json::from_value(serde_json::json!({
+            "id": 10, "listing": 2, "buyer": { "Object": 8 }, "seller": { "Object": 5 },
+            "catalog": { "ruleset": "tacsim", "code": "iron" }, "market": "ceres",
+            "price": 120, "quantity": 1, "activated": false,
+            "observed": { "definition_version": 1, "listing": 1, "artefact": null },
+            "expires": { "clock": "RealUtc", "at": 10_000 }
+        }))
+        .expect("quote");
+        store.insert_quote(quote.clone());
+        assert!(store.indexes_agree());
+        quote.contract = Some(ContractId(44));
+        quote.settled = Some(crate::record::Settlement {
+            at: 200,
+            transaction: mush_economy::TransactionId(1),
+        });
+        store.insert_quote(quote);
+        assert!(store.indexes_agree());
+        assert_eq!(store.quote_of_contract(ContractId(44)), Some(QuoteId(10)));
+        assert_eq!(
+            store
+                .trades_for(&cat, &MarketId::new("ceres").expect("market"))
+                .count(),
+            1
+        );
+        store.remove_quote(QuoteId(10));
+        assert!(store.indexes_agree());
+
+        // Vendor org update.
+        let mut vendor = Vendor {
+            id: VendorId(1),
+            org: OrgId(2),
+            market: MarketId::new("ceres").expect("market"),
+            account: mush_economy::AccountId(9),
+            vault: mush_economy::VaultId(10),
+            name: SmolStr::new_static("Ceres Exchange"),
+            buy_permille: 800,
+            status: crate::record::VendorStatus::Active,
+            revision: 1,
+        };
+        store.insert_vendor(vendor.clone());
+        assert!(store.indexes_agree());
+        vendor.org = OrgId(3);
+        store.insert_vendor(vendor);
+        assert!(store.indexes_agree());
+
+        // Removals clean up empty BTreeSet entries identically to `reindex()`.
+        store.remove_listing(ListingId(1));
+        store.remove_listing(ListingId(2));
+        store.remove_listing(ListingId(3));
+        store.remove_entry("core:iron");
+        assert!(store.indexes_agree());
     }
 }

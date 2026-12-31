@@ -402,28 +402,18 @@ fn activate_lease(
 /// The live tenancy funded by this obligation.
 fn tenancy_funded_by(ctx: &Ctx<'_>, id: ObligationId) -> Option<Tenancy> {
     let store = ctx.w.module_state::<HousingStore>()?;
-    store
-        .tenancies()
-        .find(|t| matches!(&t.funding, Funding::Exact { obligation, .. } if *obligation == id))
-        .cloned()
+    store.tenancy_funded_by_obligation(id).cloned()
 }
 
 /// The tenancy standing on this contract, whatever its status.
 fn tenancy_under(ctx: &Ctx<'_>, id: mush_economy::ContractId) -> Option<Tenancy> {
     let store = ctx.w.module_state::<HousingStore>()?;
-    store
-        .tenancies()
-        .find(|t| matches!(&t.funding, Funding::Exact { contract, .. } if *contract == id))
-        .cloned()
+    store.tenancy_under_contract(id).cloned()
 }
 
 /// The obligation a contract's `Obligation` deliverable created — matched on
-/// `cause: Contract(id)`, which is the economy's own key for exactly this question.
+/// `cause: Contract(id)` via [`mush_economy::EconomySnapshot::obligation_of_contract`].
 fn obligation_of_contract(ctx: &Ctx<'_>, id: mush_economy::ContractId) -> Option<ObligationId> {
     let store = ctx.w.module_state::<EconomyStore>()?;
-    store
-        .snapshot()
-        .obligations()
-        .find(|o| o.cause == ObligationCause::Contract(id))
-        .map(|o| o.id)
+    store.snapshot().obligation_of_contract(id)
 }

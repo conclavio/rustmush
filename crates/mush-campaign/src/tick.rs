@@ -130,6 +130,7 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
         .copied()
         .collect();
 
+    let total_ops = order.len();
     let mut last = None;
     for id in order {
         // Both budgets, checked independently, before the visit is counted.
@@ -150,15 +151,20 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     let Some(store) = ctx.w.module_state_mut::<CampaignStore>() else {
         return;
     };
+    let prev_cursor = store.cursor;
     // Resume **past** the last id this fire visited — skipped ones included — so
     // the next fire starts with whoever was cut off rather than at the top again.
     if let Some(last) = last {
         store.cursor = last.0.saturating_add(1);
     }
+    let cursor_changed = store.cursor != prev_cursor;
     store.last_fire = stats;
-    // D6: either rotation moving is a reason to persist the meta document, because
-    // both cursors live in it.
-    if last.is_some() || recovered > 0 {
+    // D6: persist `campaign_meta` whenever work happened, the recovery arm
+    // moved its cursor, or the operations population exceeded one pass so the
+    // rotation cursor protects tail operations across restarts. Skip idle
+    // 15 s writes when all operations fit in a single no-op pass.
+    let truncated_pass = total_ops > MAX_VISITED_PER_FIRE && cursor_changed;
+    if stats.worked > 0 || recovered > 0 || truncated_pass {
         persist_meta(ctx);
     }
 }

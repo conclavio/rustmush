@@ -85,6 +85,18 @@ pub trait AuthoritativeStore: ObjectStore {
         expected_bundle_hash: CanonicalHash,
     ) -> BoxFuture<'_, Result<AuthoritativeReceipt, StoreError>>;
 
+    /// Fast path for [`reconcile_authoritative`](Self::reconcile_authoritative)
+    /// when the caller already holds the exact [`AuthoritativeBundle`] in RAM.
+    /// Backends that validate the bundle inside an atomic script (such as
+    /// Redis) can skip pre-loading the intent document; all others delegate to
+    /// `reconcile_authoritative`.
+    fn reconcile_authoritative_bundle<'a>(
+        &'a self,
+        bundle: &'a AuthoritativeBundle,
+    ) -> BoxFuture<'a, Result<AuthoritativeReceipt, StoreError>> {
+        self.reconcile_authoritative(bundle.token(), bundle.bundle_hash())
+    }
+
     /// Atomically replace a finalized action's full replay intent with its
     /// compact, hash-verified checkpoint witness. The idempotency binding and
     /// semantic result remain available for exact retries. Pending actions or
@@ -94,6 +106,19 @@ pub trait AuthoritativeStore: ObjectStore {
         token: CommitToken,
         expected_bundle_hash: CanonicalHash,
     ) -> BoxFuture<'_, Result<AuthoritativeCheckpointReceipt, StoreError>>;
+
+    /// Fast path for [`checkpoint_authoritative`](Self::checkpoint_authoritative)
+    /// when the caller already holds the exact [`AuthoritativeBundle`] and its
+    /// finalized [`AuthoritativeReceipt`] in RAM. Backends that verify the
+    /// intent, receipt, binding, and post-images inside an atomic script can
+    /// skip pre-loading them; all others delegate to `checkpoint_authoritative`.
+    fn checkpoint_authoritative_bundle<'a>(
+        &'a self,
+        bundle: &'a AuthoritativeBundle,
+        _receipt: &'a AuthoritativeReceipt,
+    ) -> BoxFuture<'a, Result<AuthoritativeCheckpointReceipt, StoreError>> {
+        self.checkpoint_authoritative(bundle.token(), bundle.bundle_hash())
+    }
 
     /// Release a never-finalized poisoned intent after the caller has durably
     /// preserved the complete bundle in the independent quarantine spool.
@@ -469,6 +494,22 @@ pub trait ObjectStore: Send + Sync {
     /// later milestone; the key layout already supports it.)
     fn list_accounts(&self) -> BoxFuture<'_, Result<Vec<AccountRec>, StoreError>>;
 
+    /// Look up the account record owning `character`, if any.
+    ///
+    /// Backends with a character-to-account index answer in O(1); the default
+    /// implementation scans [`Self::list_accounts`].
+    fn account_for_character(
+        &self,
+        character: ObjId,
+    ) -> BoxFuture<'_, Result<Option<AccountRec>, StoreError>> {
+        Box::pin(async move {
+            let accounts = self.list_accounts().await?;
+            Ok(accounts
+                .into_iter()
+                .find(|a| a.characters.iter().any(|c| c.id == character)))
+        })
+    }
+
     /// Replace an account's password hash (`@newpassword`, future
     /// self-serve reset). Atomic per call (Redis: a single server-side
     /// `JSON.SET $.argon2_hash` on the existing doc). Returns whether the
@@ -614,6 +655,23 @@ pub trait ObjectStore: Send + Sync {
         &'a self,
         hash: &'a str,
     ) -> BoxFuture<'a, Result<Option<TokenRecord>, StoreError>>;
+
+    /// Batch presence check for a slice of token hashes, returning one `bool`
+    /// per hash in input order (`true` when the token is present and unexpired).
+    /// Used by periodic web-token reconciliation so `N` live sessions check in
+    /// batched `MGET` round-trips instead of `N` sequential `GET`s.
+    fn tokens_present_batch<'a>(
+        &'a self,
+        hashes: &'a [String],
+    ) -> BoxFuture<'a, Result<Vec<bool>, StoreError>> {
+        Box::pin(async move {
+            let mut present = Vec::with_capacity(hashes.len());
+            for hash in hashes {
+                present.push(self.token_get(hash).await?.is_some());
+            }
+            Ok(present)
+        })
+    }
 
     /// Sliding-TTL refresh: move a live token's `expires` (record field
     /// *and* store TTL) to `new_expires`. Returns whether a live token was

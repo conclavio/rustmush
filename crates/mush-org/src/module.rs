@@ -97,6 +97,9 @@ impl OrgStore {
     pub fn state(&self) -> &OrgState {
         &self.state
     }
+    pub(crate) fn state_mut(&mut self) -> &mut OrgState {
+        &mut self.state
+    }
     /// The frozen predicate table (an `Arc` clone — cheap).
     #[must_use]
     pub(crate) fn providers(&self) -> PredicateProviders {

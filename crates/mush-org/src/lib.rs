@@ -71,6 +71,7 @@ pub const STANCE_DECLARE_CAPABILITY: &str = "org.stance.declare";
 
 pub use authorize::{
     AuthRequest, AuthWitness, Decision, DenyReason, NoPredicates, PredicateEval, authorize,
+    authorize_bool,
 };
 pub use ids::{
     CapabilityId, DelegationId, GrantId, OrgId, OrgScopeId, PolicyId, PrincipalId, RoleId,
@@ -87,8 +88,9 @@ pub use state::{OrgState, ScrubReport};
 
 // E1b public surface.
 pub use api::{
-    AUDIT_LOG, META_KEY, NS, OrgAction, OrgAuditEntry, audit, authorize_in_world, delegation_key,
-    grant_key, member_key, org_key, policy_key, role_key, scope_key, submit,
+    AUDIT_LOG, META_KEY, NS, OrgAction, OrgAuditEntry, audit, authorize_bool_in_world,
+    authorize_in_world, delegation_key, grant_key, member_key, org_key, policy_key, role_key,
+    scope_key, submit,
 };
 pub use module::{OrgModule, OrgStore};
 pub use wiring::{CapabilityVocabulary, OrgPredicateProvider, ScopeUseProvider, ScopeUseProviders};

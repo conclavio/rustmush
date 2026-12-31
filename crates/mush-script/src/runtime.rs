@@ -147,13 +147,20 @@ impl Default for ScriptConfig {
 // Compiled cache + module state
 // ----------------------------------------------------------------------
 
+/// One compiled `script:*` attribute together with its compile-time guard
+/// provenance profile.
+pub(crate) struct CompiledScript {
+    pub(crate) ast: AST,
+    pub(crate) guard_profile: Arc<guards::AstGuardProfile>,
+}
+
 /// One object's successfully-compiled `script:*` attributes, keyed by folded
 /// attr name (`"script:command:greet"`). A script that fails to compile is
 /// **absent** here (its owner was notified at compile time) — absent means
 /// not runnable, exactly like no script at all.
 #[derive(Clone, Default)]
 pub(crate) struct ObjScripts {
-    pub(crate) scripts: HashMap<SmolStr, Arc<AST>>,
+    pub(crate) scripts: HashMap<SmolStr, Arc<CompiledScript>>,
 }
 
 /// The mush-script module-state slot living on the [`World`]. In-RAM only —
@@ -587,7 +594,7 @@ fn run_one(trigger: &Trigger, cfg: ScriptConfig) {
         let attr = obj.attrs.get(trigger.script_key.as_str())?;
         let owner = effective_script_owner(&sess.world, obj, attr)?;
         let st = sess.world.module_state::<ScriptState>()?;
-        let ast = Arc::clone(
+        let compiled = Arc::clone(
             st.cache
                 .get(&trigger.self_obj)?
                 .scripts
@@ -600,9 +607,9 @@ fn run_one(trigger: &Trigger, cfg: ScriptConfig) {
             caller: trigger.caller,
             depth: trigger.depth,
         });
-        Some((engine, ast))
+        Some((engine, compiled))
     });
-    let Some((engine, ast)) = prepared else {
+    let Some((engine, compiled)) = prepared else {
         return;
     };
 
@@ -611,6 +618,7 @@ fn run_one(trigger: &Trigger, cfg: ScriptConfig) {
     set_budget(&cfg);
     fatal_begin();
     guards::limit_begin();
+    let _profile_guard = guards::ProfileGuard::enter(&compiled.guard_profile);
     // No SESSION borrow is held across this call — host functions reborrow.
     // Defense in depth: budget overruns already surface as a catchable `Err`,
     // but a panic in any host function or in the interpreter would otherwise
@@ -620,7 +628,7 @@ fn run_one(trigger: &Trigger, cfg: ScriptConfig) {
     // this call, so catching keeps the loop alive and downgrades a panic to a
     // single failed script.
     let mut result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        engine.run_ast_with_scope(&mut scope.0, &ast)
+        engine.run_ast_with_scope(&mut scope.0, &compiled.ast)
     }))
     .unwrap_or_else(|_| Err(err("script aborted (internal panic)")));
     let limit_hit = guards::limit_take_reason();
@@ -855,6 +863,29 @@ pub(crate) fn budget_tripped() -> Option<&'static str> {
             && Instant::now() >= deadline
         {
             bud.overrun = Some("time budget exceeded");
+            b.set(bud);
+            return bud.overrun;
+        }
+        None
+    })
+}
+
+/// Zero-syscall fast budget check for hot callbacks (`on_var`): checks latched
+/// limit/overrun state and op count without invoking `Instant::now()` (the wall
+/// clock is already sampled every 1024 ops in `on_progress` and inside heavy
+/// mutators).
+#[inline]
+pub(crate) fn budget_tripped_fast() -> Option<&'static str> {
+    if let Some(reason) = guards::limit_reason() {
+        return Some(reason);
+    }
+    BUDGET.with(|b| {
+        let mut bud = b.get();
+        if let Some(reason) = bud.overrun {
+            return Some(reason);
+        }
+        if bud.ops > bud.op_limit {
+            bud.overrun = Some("operation budget exceeded");
             b.set(bud);
             return bud.overrun;
         }
@@ -2254,8 +2285,14 @@ fn recompile_script_attrs(
     }
     enum Update {
         Remove,
-        Compiled { ast: Arc<AST>, notify: ObjId },
-        Error { notify: ObjId, msg: String },
+        Compiled {
+            compiled: Arc<CompiledScript>,
+            notify: ObjId,
+        },
+        Error {
+            notify: ObjId,
+            msg: String,
+        },
     }
     let mut updates: Vec<(SmolStr, Update)> = Vec::with_capacity(keys.len());
     let mut compiled_n = 0u64;
@@ -2281,13 +2318,19 @@ fn recompile_script_attrs(
                             Ok(ast) => match guards::validate_source(src)
                                 .and_then(|()| guards::validate_ast(&ast))
                             {
-                                Ok(()) => updates.push((
-                                    key,
-                                    Update::Compiled {
-                                        ast: Arc::new(ast),
-                                        notify,
-                                    },
-                                )),
+                                Ok(()) => {
+                                    let guard_profile = guards::AstGuardProfile::analyze(&ast);
+                                    updates.push((
+                                        key,
+                                        Update::Compiled {
+                                            compiled: Arc::new(CompiledScript {
+                                                ast,
+                                                guard_profile,
+                                            }),
+                                            notify,
+                                        },
+                                    ));
+                                }
                                 Err(msg) => updates.push((key, Update::Error { notify, msg })),
                             },
                             Err(e) => updates.push((
@@ -2317,7 +2360,7 @@ fn recompile_script_attrs(
                         }
                     }
                 }
-                Update::Compiled { ast, notify } => {
+                Update::Compiled { compiled, notify } => {
                     let os = st.cache.entry(obj).or_default();
                     if !os.scripts.contains_key(&key) && os.scripts.len() >= max_scripts {
                         errors.push((
@@ -2326,7 +2369,7 @@ fn recompile_script_attrs(
                             format!("object exceeded maximum of {max_scripts} scripts"),
                         ));
                     } else {
-                        os.scripts.insert(key, ast);
+                        os.scripts.insert(key, compiled);
                     }
                 }
                 Update::Error { notify, msg } => {
@@ -2395,7 +2438,7 @@ pub(crate) fn recompile_object(w: &mut World, out: &mut Outbox, obj: ObjId) {
         return;
     }
 
-    let mut compiled: HashMap<SmolStr, Arc<AST>> = HashMap::new();
+    let mut compiled: HashMap<SmolStr, Arc<CompiledScript>> = HashMap::new();
     let mut errors: Vec<(ObjId, SmolStr, String)> = Vec::new();
     let mut compiled_n = 0u64;
     for (key, notify, text) in sources {
@@ -2416,7 +2459,8 @@ pub(crate) fn recompile_object(w: &mut World, out: &mut Outbox, obj: ObjId) {
                         .and_then(|()| guards::validate_ast(&ast))
                     {
                         Ok(()) => {
-                            compiled.insert(key, Arc::new(ast));
+                            let guard_profile = guards::AstGuardProfile::analyze(&ast);
+                            compiled.insert(key, Arc::new(CompiledScript { ast, guard_profile }));
                         }
                         Err(msg) => errors.push((notify, key, msg)),
                     },

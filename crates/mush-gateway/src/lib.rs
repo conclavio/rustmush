@@ -239,6 +239,12 @@ struct ConnectionCustody {
 /// writer is healthy and then releasing all of them into a stalled FIFO.
 struct LifecycleCustody {
     connections: HashMap<u64, ConnectionCustody>,
+    /// Per-actor total connections (Reserved + Live) for O(1) teardown checks.
+    actor_total: HashMap<mush_core::ObjId, usize>,
+    /// Per-actor Live connections for O(1) cancel_reserved checks.
+    actor_live: HashMap<mush_core::ObjId, usize>,
+    /// Per-actor Reserved connection ids for O(1) replacement/expiry lookups.
+    actor_reserved: HashMap<mush_core::ObjId, Vec<u64>>,
     pending_linkdead: HashSet<mush_core::ObjId>,
     admission_warned: bool,
     cap: usize,
@@ -248,6 +254,9 @@ impl LifecycleCustody {
     fn new(queue_cap: usize) -> LifecycleCustody {
         LifecycleCustody {
             connections: HashMap::new(),
+            actor_total: HashMap::new(),
+            actor_live: HashMap::new(),
+            actor_reserved: HashMap::new(),
             pending_linkdead: HashSet::new(),
             admission_warned: false,
             cap: queue_cap.clamp(1, MAX_IN_FLIGHT_LIFECYCLE_OBLIGATIONS),
@@ -258,6 +267,73 @@ impl LifecycleCustody {
         self.connections.len() + self.pending_linkdead.len()
     }
 
+    fn insert_reserved(
+        &mut self,
+        conn: u64,
+        actor: mush_core::ObjId,
+        restore_linkdead_on_cancel: bool,
+    ) {
+        self.connections.insert(
+            conn,
+            ConnectionCustody {
+                actor,
+                phase: LifecyclePhase::Reserved,
+                restore_linkdead_on_cancel,
+            },
+        );
+        *self.actor_total.entry(actor).or_insert(0) += 1;
+        self.actor_reserved.entry(actor).or_default().push(conn);
+    }
+
+    fn promote_live(&mut self, conn: u64) {
+        let Some(custody) = self.connections.get_mut(&conn) else {
+            return;
+        };
+        if custody.phase == LifecyclePhase::Live {
+            return;
+        }
+        let actor = custody.actor;
+        custody.phase = LifecyclePhase::Live;
+        custody.restore_linkdead_on_cancel = false;
+        *self.actor_live.entry(actor).or_insert(0) += 1;
+        if let Some(reserved) = self.actor_reserved.get_mut(&actor) {
+            reserved.retain(|&c| c != conn);
+            if reserved.is_empty() {
+                self.actor_reserved.remove(&actor);
+            }
+        }
+    }
+
+    fn remove_conn_indexed(&mut self, conn: u64) -> Option<ConnectionCustody> {
+        let custody = self.connections.remove(&conn)?;
+        let actor = custody.actor;
+        if let Some(total) = self.actor_total.get_mut(&actor) {
+            *total = total.saturating_sub(1);
+            if *total == 0 {
+                self.actor_total.remove(&actor);
+            }
+        }
+        match custody.phase {
+            LifecyclePhase::Live => {
+                if let Some(live) = self.actor_live.get_mut(&actor) {
+                    *live = live.saturating_sub(1);
+                    if *live == 0 {
+                        self.actor_live.remove(&actor);
+                    }
+                }
+            }
+            LifecyclePhase::Reserved => {
+                if let Some(reserved) = self.actor_reserved.get_mut(&actor) {
+                    reserved.retain(|&c| c != conn);
+                    if reserved.is_empty() {
+                        self.actor_reserved.remove(&actor);
+                    }
+                }
+            }
+        }
+        Some(custody)
+    }
+
     fn cancel_reserved(&mut self, conn: u64) {
         let Some(custody) = self.connections.get(&conn).copied() else {
             return;
@@ -265,16 +341,17 @@ impl LifecycleCustody {
         if custody.phase != LifecyclePhase::Reserved {
             return;
         }
-        self.connections.remove(&conn);
+        let _ = self.remove_conn_indexed(conn);
         if custody.restore_linkdead_on_cancel {
-            let actor_is_live = self
-                .connections
-                .values()
-                .any(|other| other.actor == custody.actor && other.phase == LifecyclePhase::Live);
+            let actor_is_live = self.actor_live.get(&custody.actor).copied().unwrap_or(0) > 0;
             if !actor_is_live {
-                if let Some((_, replacement)) = self.connections.iter_mut().find(|(_, other)| {
-                    other.actor == custody.actor && other.phase == LifecyclePhase::Reserved
-                }) {
+                let replacement_conn = self
+                    .actor_reserved
+                    .get(&custody.actor)
+                    .and_then(|ids| ids.first().copied());
+                if let Some(rep_conn) = replacement_conn
+                    && let Some(replacement) = self.connections.get_mut(&rep_conn)
+                {
                     // Preserve exactly one restoration responsibility across
                     // concurrent reconnect attempts. If this replacement is
                     // cancelled too, the original link-dead obligation comes
@@ -291,7 +368,7 @@ impl LifecycleCustody {
     }
 
     fn observe_conn_down(&mut self, conn: u64, actor: mush_core::ObjId, reason: DisconnectKind) {
-        if let Some(custody) = self.connections.remove(&conn) {
+        if let Some(custody) = self.remove_conn_indexed(conn) {
             if custody.actor != actor {
                 tracing::error!(
                     conn,
@@ -300,10 +377,7 @@ impl LifecycleCustody {
                     "ConnDown actor disagrees with lifecycle custody"
                 );
             }
-            let actor_still_live = self
-                .connections
-                .values()
-                .any(|other| other.actor == custody.actor);
+            let actor_still_live = self.actor_total.get(&custody.actor).copied().unwrap_or(0) > 0;
             if reason == DisconnectKind::Lost && !actor_still_live {
                 // Convert the last lost connection's slot into the delayed
                 // SessionGone obligation; do not release capacity yet.
@@ -317,16 +391,9 @@ impl LifecycleCustody {
 
     fn observe_session_gone(&mut self, actor: mush_core::ObjId) -> Vec<u64> {
         self.pending_linkdead.remove(&actor);
-        let cancelled: Vec<u64> = self
-            .connections
-            .iter()
-            .filter_map(|(&conn, custody)| {
-                (custody.actor == actor && custody.phase == LifecyclePhase::Reserved)
-                    .then_some(conn)
-            })
-            .collect();
-        for conn in &cancelled {
-            self.connections.remove(conn);
+        let cancelled: Vec<u64> = self.actor_reserved.remove(&actor).unwrap_or_default();
+        for &conn in &cancelled {
+            let _ = self.remove_conn_indexed(conn);
         }
         if self.obligations() < self.cap {
             self.admission_warned = false;
@@ -532,14 +599,7 @@ impl ToServerTx {
         if reuses_linkdead {
             lifecycle.pending_linkdead.remove(&actor);
         }
-        lifecycle.connections.insert(
-            conn,
-            ConnectionCustody {
-                actor,
-                phase: LifecyclePhase::Reserved,
-                restore_linkdead_on_cancel: reuses_linkdead,
-            },
-        );
+        lifecycle.insert_reserved(conn, actor, reuses_linkdead);
         lifecycle.admission_warned = false;
         ConnectionAdmission::Reserved
     }
@@ -574,12 +634,7 @@ impl ToServerTx {
 
             let sent = self.enqueue_raw(msg);
             if sent {
-                let custody = lifecycle
-                    .connections
-                    .get_mut(&conn)
-                    .expect("validated lifecycle reservation disappeared");
-                custody.phase = LifecyclePhase::Live;
-                custody.restore_linkdead_on_cancel = false;
+                lifecycle.promote_live(conn);
             } else {
                 lifecycle.cancel_reserved(conn);
             }
@@ -889,55 +944,56 @@ impl SitebanMirror {
         if hashes.is_empty() {
             return 0;
         }
+        let presence = match self.store.tokens_present_batch(&hashes).await {
+            Ok(presence) => presence,
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "web token reconciliation read failed; keeping live connections"
+                );
+                return 0;
+            }
+        };
         let mut dropped = 0usize;
-        for hash in hashes {
-            match self.store.token_get(&hash).await {
-                Ok(Some(_)) => {}
-                Ok(None) => {
-                    let doomed = self.controls.revoke_web_token(&hash);
-                    if doomed.is_empty() {
-                        continue;
-                    }
-                    let notice = Arc::new(OutputEvent::Disconnect {
-                        reason: RichText::tag("system", "You have logged out."),
-                    });
-                    let to_server_tx = self.boundary.current().map(|c| c.tx.clone());
-                    for conn in doomed {
-                        let conn_id = mush_session::ConnId(conn);
-                        locked(&self.input_custody, "input custody").remove_conn(conn);
-                        let _ = self.sessions.send_to_conn(conn_id, Arc::clone(&notice));
-                        if let Some(tx) = &to_server_tx {
-                            detach_one_conn(&self.sessions, tx, conn, DetachCause::Booted);
-                        } else {
-                            let actor = self
-                                .sessions
-                                .session_of_conn(conn_id)
-                                .and_then(|s| self.sessions.character_of(s))
-                                .map(char_key_obj);
-                            if self
-                                .sessions
-                                .detach(conn_id, DetachReason::Booted)
-                                .is_some()
-                                && let Some(actor) = actor
-                            {
-                                locked(&self.lifecycle, "lifecycle custody").observe_conn_down(
-                                    conn,
-                                    actor,
-                                    DisconnectKind::Boot,
-                                );
-                            }
-                        }
-                        self.controls.forget_web_conn(conn);
-                        dropped += 1;
+        for (hash, is_present) in hashes.into_iter().zip(presence) {
+            if is_present {
+                continue;
+            }
+            let doomed = self.controls.revoke_web_token(&hash);
+            if doomed.is_empty() {
+                continue;
+            }
+            let notice = Arc::new(OutputEvent::Disconnect {
+                reason: RichText::tag("system", "You have logged out."),
+            });
+            let to_server_tx = self.boundary.current().map(|c| c.tx.clone());
+            for conn in doomed {
+                let conn_id = mush_session::ConnId(conn);
+                locked(&self.input_custody, "input custody").remove_conn(conn);
+                let _ = self.sessions.send_to_conn(conn_id, Arc::clone(&notice));
+                if let Some(tx) = &to_server_tx {
+                    detach_one_conn(&self.sessions, tx, conn, DetachCause::Booted);
+                } else {
+                    let actor = self
+                        .sessions
+                        .session_of_conn(conn_id)
+                        .and_then(|s| self.sessions.character_of(s))
+                        .map(char_key_obj);
+                    if self
+                        .sessions
+                        .detach(conn_id, DetachReason::Booted)
+                        .is_some()
+                        && let Some(actor) = actor
+                    {
+                        locked(&self.lifecycle, "lifecycle custody").observe_conn_down(
+                            conn,
+                            actor,
+                            DisconnectKind::Boot,
+                        );
                     }
                 }
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e,
-                        "web token reconciliation read failed; keeping live connections"
-                    );
-                    break;
-                }
+                self.controls.forget_web_conn(conn);
+                dropped += 1;
             }
         }
         if dropped > 0 {
@@ -1422,6 +1478,12 @@ impl GatewayLink for SocketGatewayLink {
 /// gone), or the supervisor fires `close` for a deliberate restart (D1) —
 /// dropping `w` on return sends the server EOF, so a still-live server shuts
 /// down cleanly and the gateway respawns it.
+/// Maximum number of already-queued `ToServer` frames coalesced into one IPC
+/// socket `write_all` + `flush` batch.
+const IPC_WRITE_BATCH_MAX_FRAMES: usize = 64;
+/// Soft byte budget per coalesced IPC write batch before flushing immediately.
+const IPC_WRITE_BATCH_MAX_BYTES: usize = 256 * 1024;
+
 async fn gateway_writer(
     mut w: BoxWrite,
     mut rx: mpsc::UnboundedReceiver<ToServer>,
@@ -1430,6 +1492,7 @@ async fn gateway_writer(
     metrics: Arc<Metrics>,
     write_timeout: Duration,
 ) {
+    let mut scratch = Vec::with_capacity(4096);
     loop {
         let msg = tokio::select! {
             m = rx.recv() => m,
@@ -1439,16 +1502,38 @@ async fn gateway_writer(
             }
         };
         let Some(msg) = msg else { return };
-        // Each write is bounded by `write_timeout` (M18): a connected-but-not-
+        scratch.clear();
+        if let Err(e) = mush_ipc::encode_frame_into(&msg, &mut scratch) {
+            tracing::warn!(error = %e, "ipc encode to server failed; boundary down");
+            return;
+        }
+        let mut batch_count = 1_u64;
+        // Opportunistically coalesce any already-queued frames into the same
+        // scratch buffer so bursts pay one syscall, one flush, and one timer.
+        while (batch_count as usize) < IPC_WRITE_BATCH_MAX_FRAMES
+            && scratch.len() < IPC_WRITE_BATCH_MAX_BYTES
+        {
+            match rx.try_recv() {
+                Ok(next) => {
+                    if let Err(e) = mush_ipc::encode_frame_into(&next, &mut scratch) {
+                        tracing::warn!(error = %e, "ipc encode to server failed; boundary down");
+                        return;
+                    }
+                    batch_count += 1;
+                }
+                Err(_) => break,
+            }
+        }
+        // Each flush is bounded by `write_timeout` (M18): a connected-but-not-
         // draining server is wedged, so we count it, warn, and return — dropping
         // `w` EOFs the boundary into the supervisor's relaunch/re-attach heal.
         // Never skip-a-message-and-continue: the socket buffer is full, so the
         // next write blocks too and skipping could drop a must-deliver frame.
-        match tokio::time::timeout(write_timeout, mush_ipc::write_frame(&mut w, &msg)).await {
+        match tokio::time::timeout(write_timeout, mush_ipc::write_bytes(&mut w, &scratch)).await {
             Ok(Ok(())) => {
-                // The frame left our queue; drop the external depth gauge to
-                // track true occupancy for the input-shed / high-water.
-                depth.fetch_sub(1, Ordering::Relaxed);
+                // Every frame in the batch left our queue; drop the external
+                // depth gauge to track true occupancy for input-shed / high-water.
+                depth.fetch_sub(batch_count, Ordering::Relaxed);
             }
             Ok(Err(e)) => {
                 tracing::warn!(error = %e, "ipc write to server failed; boundary down");
@@ -1462,6 +1547,9 @@ async fn gateway_writer(
                 );
                 return;
             }
+        }
+        if scratch.capacity() > IPC_WRITE_BATCH_MAX_BYTES * 2 {
+            scratch = Vec::with_capacity(4096);
         }
     }
 }
@@ -1516,7 +1604,7 @@ async fn gateway_reader(
                 // slow client and feeding its `ConnDown` (and, on link-dead, a
                 // later `SessionGone`) back to the server as inbound — without
                 // the world loop ever touching the session layer.
-                transport.transmit(vec![(target, Arc::new(event))]);
+                transport.transmit_one(target, Arc::new(event));
             }
             ToGateway::SetOutputBrackets { conn, brackets } => {
                 if let Some(handle) = sessions.conn_handle(mush_session::ConnId(conn)) {
@@ -1641,6 +1729,118 @@ async fn gateway_reader(
                     &controls,
                     &token_hash,
                 );
+            }
+            ToGateway::WorldMetricsSnapshot(snap) => {
+                let s = *snap;
+                metrics.apply_server_metrics(mush_config::metrics::ServerMetricsMirror {
+                    commands_total: s.commands_total,
+                    command_deferred_total: s.command_deferred_total,
+                    command_defer_timed_out_total: s.command_defer_timed_out_total,
+                    world_panics_total: s.world_panics_total,
+                    loop_lag_last_ms: s.loop_lag_last_ms,
+                    loop_lag_max_ms: s.loop_lag_max_ms,
+                    lag_buckets: s.lag_buckets,
+                    lag_count: s.lag_count,
+                    lag_sum_ms: s.lag_sum_ms,
+                    world_loop_last_iter_unix: s.world_loop_last_iter_unix,
+                    scheduler_queue_depth: s.scheduler_queue_depth,
+                    rooms: s.rooms,
+                    exits: s.exits,
+                    things: s.things,
+                    players: s.players,
+                    npcs: s.npcs,
+                    store_read_only: s.store_read_only,
+                    integrity_frozen: s.integrity_frozen,
+                    store_write_queue_depth: s.store_write_queue_depth,
+                    store_legacy_queue_depth: s.store_legacy_queue_depth,
+                    store_authoritative_queue_depth: s.store_authoritative_queue_depth,
+                    store_control_queue_depth: s.store_control_queue_depth,
+                    store_last_ack_unix: s.store_last_ack_unix,
+                    auth_slot_held: s.auth_slot_held,
+                    auth_slot_held_since_unix: s.auth_slot_held_since_unix,
+                    auth_hold_last_ms: s.auth_hold_last_ms,
+                    auth_hold_max_ms: s.auth_hold_max_ms,
+                    auth_hold_buckets: s.auth_hold_buckets,
+                    auth_hold_count: s.auth_hold_count,
+                    auth_hold_sum_ms: s.auth_hold_sum_ms,
+                    auth_bytes_last: s.auth_bytes_last,
+                    auth_bytes_buckets: s.auth_bytes_buckets,
+                    auth_bytes_count: s.auth_bytes_count,
+                    auth_bytes_sum: s.auth_bytes_sum,
+                    auth_writes_last: s.auth_writes_last,
+                    auth_writes_buckets: s.auth_writes_buckets,
+                    auth_writes_count: s.auth_writes_count,
+                    auth_writes_sum: s.auth_writes_sum,
+                    auth_commits_finalized_total: s.auth_commits_finalized_total,
+                    auth_commits_refused_total: s.auth_commits_refused_total,
+                    auth_commits_integrity_total: s.auth_commits_integrity_total,
+                    auth_commits_quarantined_total: s.auth_commits_quarantined_total,
+                    npc_active: s.npc_active,
+                    npc_thinking: s.npc_thinking,
+                    npc_decisions_ready: s.npc_decisions_ready,
+                    npc_decisions_leased: s.npc_decisions_leased,
+                    npc_decisions_resolving: s.npc_decisions_resolving,
+                    economy_journal_entries: s.economy_journal_entries,
+                    economy_journal_per_hour: s.economy_journal_per_hour,
+                    economy_replay_us_per_entry: s.economy_replay_us_per_entry,
+                    economy_replay_ms: s.economy_replay_ms,
+                    economy_fetch_ms: s.economy_fetch_ms,
+                    market_settle: mush_config::metrics::MarketSettleSample {
+                        buckets: s.market_settle_buckets,
+                        count: s.market_settle_count,
+                        sum_ms: s.market_settle_sum_ms,
+                        last_ms: s.market_settle_last_ms,
+                        max_ms: s.market_settle_max_ms,
+                    },
+                    ledger_archive_chunks: s.ledger_archive_chunks,
+                    ledger_archive_purged_chunks: s.ledger_archive_purged_chunks,
+                    ledger_resident_bytes: s.ledger_resident_bytes,
+                    ledger_archive_last_pass_unix: s.ledger_archive_last_pass_unix,
+                    ledger_archive_last_pass_ok: s.ledger_archive_last_pass_ok,
+                    ipc_to_gw_overflow_total: s.ipc_to_gw_overflow_total,
+                    ipc_reannounce_protocol_violations_total: s
+                        .ipc_reannounce_protocol_violations_total,
+                    ipc_retained_claims_reaped_total: s.ipc_retained_claims_reaped_total,
+                    coordinator_preflight_deferred_total: s.coordinator_preflight_deferred_total,
+                    ipc_queue_high_water_to_gw: s.ipc_queue_high_water_to_gw,
+                    ipc_links: s.ipc_links,
+                    ipc_links_total: s.ipc_links_total,
+                    ipc_duplicate_conn_ids_total: s.ipc_duplicate_conn_ids_total,
+                    ipc_link_detached_conns_total: s.ipc_link_detached_conns_total,
+                    commit_pending_barrier_refused_total: s.commit_pending_barrier_refused_total,
+                    commit_pending_reattach_coalesced_total: s
+                        .commit_pending_reattach_coalesced_total,
+                    commit_pending_reattach_rejected_total: s
+                        .commit_pending_reattach_rejected_total,
+                    commit_pending_barriers: s.commit_pending_barriers,
+                    commit_pending_reattach_records: s.commit_pending_reattach_records,
+                    commit_pending_operational_bytes: s.commit_pending_operational_bytes,
+                    commit_pending_sends: s.commit_pending_sends,
+                    commit_pending_effects: s.commit_pending_effects,
+                    llm_enabled: s.llm_enabled,
+                    llm_globally_disabled: s.llm_globally_disabled,
+                    llm_features: s
+                        .llm_features
+                        .into_iter()
+                        .map(|f| mush_config::metrics::LlmFeatureStat {
+                            feature: f.feature,
+                            provider: f.provider,
+                            calls: f.calls,
+                            refusals: f.refusals,
+                            budget_trips: f.budget_trips,
+                            disabled: f.disabled,
+                            errors: f.errors,
+                            input_tokens: f.input_tokens,
+                            output_tokens: f.output_tokens,
+                            cost_usd: f.cost_usd,
+                        })
+                        .collect(),
+                    llm_today: mush_config::metrics::LlmTodaySpend {
+                        input_tokens: s.llm_today_input_tokens,
+                        output_tokens: s.llm_today_output_tokens,
+                        cost_usd: s.llm_today_cost_usd,
+                    },
+                });
             }
             ToGateway::Hello {
                 proto,

@@ -3328,6 +3328,8 @@ All keys live in one Redis logical database (db 0 by default). From
 | `meta:schema_version` | string int | app-level schema version |
 | `account:{lowername}` | JSON doc | account record (argon2 hash, characters) |
 | `ban:{ip}` | string JSON | one siteban, native `EXAT` TTL |
+| `meta:index:bans` | set | active `ban:*` keys (seeded per process on first read so refreshes use `SMEMBERS` + `MGET` instead of `SCAN`) |
+| `meta:index:tempban_lifts` | set | active `tempban-lift:*` keys (seeded per process on first read; stale expired members pruned atomically) |
 | `token:{sha256hex}` | string JSON | one web session token record, native `EXAT` TTL (7-day sliding). The key is the SHA-256 of the token — raw tokens are never stored or logged |
 | `discord:user:{snowflake}` | string | the Discord reverse index: lowercase account name — the link's uniqueness lock (`account:*` carries the link itself under `$.discord`) |
 | `discord:code:{sha256hex}` | string JSON | one pending `@discord/link` code, native `EXAT` TTL (10 min), consumed by `GETDEL`; the key is the SHA-256 of the code — raw codes are never stored or logged |

@@ -52,7 +52,7 @@ if receipt then
       redis.call('SET', KEYS[6], ARGV[8])
     end
     redis.call('SREM', KEYS[4], ARGV[4])
-    return 'FINALIZED'
+    return 'FINALIZED_RESUMED'
   end
   return 'TOKEN_CONFLICT'
 end

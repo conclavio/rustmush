@@ -90,14 +90,14 @@ use serde::{Deserialize, Serialize};
 use fred::clients::Client;
 use fred::error::Error as FredError;
 use fred::interfaces::{
-    ClientLike, ConfigInterface, KeysInterface, LuaInterface, RediSearchInterface,
+    ClientLike, ConfigInterface, HashesInterface, KeysInterface, LuaInterface, RediSearchInterface,
     RedisJsonInterface, ServerInterface, SetsInterface, StreamsInterface, TransactionInterface,
 };
 use fred::prelude::{Builder, Config, Expiration, ReconnectPolicy, SetOptions};
 use fred::types::redisearch::{
     FtCreateOptions, FtSearchOptions, IndexKind, SearchSchema, SearchSchemaKind,
 };
-use fred::types::{Key, RespVersion, Value};
+use fred::types::{Key, MultipleKeys, MultipleValues, RespVersion, Value};
 
 use crate::store::{AuthoritativeStore, ModuleDocs, ObjectStore};
 use crate::types::{
@@ -119,6 +119,50 @@ pub const OBJ_PREFIX: &str = "obj:";
 pub const ACCOUNT_PREFIX: &str = "account:";
 /// Prefix of siteban keys.
 pub const BAN_PREFIX: &str = "ban:";
+/// Redis SET indexing active `ban:*` keys so periodic gateway siteban refreshes
+/// read O(active_bans) via `SMEMBERS` + `MGET` instead of scanning the entire
+/// keyspace with `SCAN ban:*`. Each process seeds once on first read so keys
+/// written out-of-band or by an older rolled-back build are always picked up.
+pub const BAN_INDEX_KEY: &str = "meta:index:bans";
+/// Redis SET indexing active `tempban-lift:*` keys so periodic gateway refreshes
+/// read O(active_lifts) via `SMEMBERS` + `MGET` instead of full-DB `SCAN`.
+pub const TEMPBAN_LIFT_INDEX_KEY: &str = "meta:index:tempban_lifts";
+/// Maximum raw members scanned from [`TEMPBAN_LIFT_INDEX_KEY`] (live lifts are
+/// still capped at 4,096; this bounds worst-case expired-member cleanup).
+const MAX_TEMPBAN_INDEX_MEMBERS: usize = 65_536;
+
+/// Atomically write an expiring or permanent record and add its key to its
+/// index set (`KEYS = [key, index_key]`, `ARGV = [doc, exat_or_empty]`).
+const SET_INDEXED_LUA: &str = r#"
+if ARGV[2] ~= '' then
+    redis.call('SET', KEYS[1], ARGV[1], 'EXAT', ARGV[2])
+else
+    redis.call('SET', KEYS[1], ARGV[1])
+end
+redis.call('SADD', KEYS[2], KEYS[1])
+return 1
+"#;
+
+/// Atomically delete a record and remove its key from its index set
+/// (`KEYS = [key, index_key]`). Returns the number of deleted keys (0 or 1).
+const DEL_INDEXED_LUA: &str = r#"
+local n = redis.call('DEL', KEYS[1])
+redis.call('SREM', KEYS[2], KEYS[1])
+return n
+"#;
+
+/// Atomically prune expired members from an index set only if their key no
+/// longer exists in Redis (`KEYS = [index_key]`, `ARGV = [key1, ...]`),
+/// preventing a race where a concurrent re-write is removed by a stale read.
+const PRUNE_STALE_INDEX_LUA: &str = r#"
+local pruned = 0
+for i = 1, #ARGV do
+    if redis.call('EXISTS', ARGV[i]) == 0 then
+        pruned = pruned + redis.call('SREM', KEYS[1], ARGV[i])
+    end
+end
+return pruned
+"#;
 /// Prefix of web-session token keys (`token:{sha256-hex}`).
 pub const TOKEN_PREFIX: &str = "token:";
 /// Prefix of the Discord reverse index (`discord:user:{snowflake}` → lowercase
@@ -172,6 +216,186 @@ const TRANSITION_AUTHORITATIVE_OUTBOX_LUA: &str =
     include_str!("lua/transition_authoritative_outbox.lua");
 const REPAIR_AUTHORITATIVE_RETENTION_LUA: &str =
     include_str!("lua/repair_authoritative_retention.lua");
+const CREATE_FIRST_ACCOUNT_LUA: &str = include_str!("lua/create_first_account.lua");
+
+/// Pre-hashed static Lua script executed via `EVALSHA`, falling back to
+/// `SCRIPT LOAD` + `EVALSHA` only when Redis reports `NOSCRIPT`.
+///
+/// Avoids re-transmitting up to ~6.5 KB of raw Lua text and server-side SHA-1
+/// hashing on every authoritative or indexed-key call.
+struct CachedLuaScript {
+    source: &'static str,
+    sha1: String,
+}
+
+impl CachedLuaScript {
+    fn from_lua(source: &'static str) -> Self {
+        Self {
+            source,
+            sha1: sha1_hex(source.as_bytes()),
+        }
+    }
+
+    async fn evalsha_with_reload<R, K, V>(
+        &self,
+        client: &Client,
+        keys: K,
+        args: V,
+    ) -> Result<R, FredError>
+    where
+        R: fred::types::FromValue,
+        K: Into<MultipleKeys> + Send,
+        V: TryInto<MultipleValues> + Send,
+        V::Error: Into<FredError> + Send,
+    {
+        let keys: MultipleKeys = keys.into();
+        let args: MultipleValues = args.try_into().map_err(Into::into)?;
+        match client
+            .evalsha::<R, _, _, _>(self.sha1.as_str(), keys.clone(), args.clone())
+            .await
+        {
+            Err(error) if error.details().starts_with("NOSCRIPT") => {
+                let _: String = client.script_load(self.source).await?;
+                client.evalsha(self.sha1.as_str(), keys, args).await
+            }
+            result => result,
+        }
+    }
+}
+
+/// FIPS 180-4 SHA-1 lowercase hex digest, matching Redis `SCRIPT LOAD` / `EVALSHA`
+/// script hashes without pulling an extra crate into the workspace.
+fn sha1_hex(input: &[u8]) -> String {
+    let mut h0: u32 = 0x6745_2301;
+    let mut h1: u32 = 0xEFCD_AB89;
+    let mut h2: u32 = 0x98BA_DCFE;
+    let mut h3: u32 = 0x1032_5476;
+    let mut h4: u32 = 0xC3D2_E1F0;
+
+    let bit_len = (input.len() as u64).wrapping_mul(8);
+    let mut padded = Vec::with_capacity((input.len() + 9 + 63) & !63);
+    padded.extend_from_slice(input);
+    padded.push(0x80);
+    while padded.len() % 64 != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    for chunk in padded.as_chunks::<64>().0 {
+        let mut w = [0u32; 80];
+        for (slot, word_bytes) in w.iter_mut().take(16).zip(chunk.as_chunks::<4>().0) {
+            *slot = u32::from_be_bytes(*word_bytes);
+        }
+        for i in 16..80 {
+            let val = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
+            w[i] = val.rotate_left(1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e) = (h0, h1, h2, h3, h4);
+        for (i, &word) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999u32),
+                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1u32),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC_u32),
+                _ => (b ^ c ^ d, 0xCA62_C1D6_u32),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(word);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h0 = h0.wrapping_add(a);
+        h1 = h1.wrapping_add(b);
+        h2 = h2.wrapping_add(c);
+        h3 = h3.wrapping_add(d);
+        h4 = h4.wrapping_add(e);
+    }
+
+    format!("{h0:08x}{h1:08x}{h2:08x}{h3:08x}{h4:08x}")
+}
+
+fn cached_script(
+    slot: &'static std::sync::OnceLock<CachedLuaScript>,
+    source: &'static str,
+) -> &'static CachedLuaScript {
+    slot.get_or_init(|| CachedLuaScript::from_lua(source))
+}
+
+fn set_indexed_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, SET_INDEXED_LUA)
+}
+
+fn del_indexed_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, DEL_INDEXED_LUA)
+}
+
+fn prune_stale_index_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, PRUNE_STALE_INDEX_LUA)
+}
+
+fn reserve_authoritative_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, RESERVE_AUTHORITATIVE_LUA)
+}
+
+fn finalize_authoritative_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, FINALIZE_AUTHORITATIVE_LUA)
+}
+
+fn checkpoint_authoritative_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, CHECKPOINT_AUTHORITATIVE_LUA)
+}
+
+fn discard_authoritative_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, DISCARD_AUTHORITATIVE_LUA)
+}
+
+fn restore_authoritative_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, RESTORE_AUTHORITATIVE_LUA)
+}
+
+fn advance_authoritative_epoch_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, ADVANCE_AUTHORITATIVE_EPOCH_LUA)
+}
+
+fn purge_authoritative_receipt_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, PURGE_AUTHORITATIVE_RECEIPT_LUA)
+}
+
+fn transition_authoritative_outbox_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, TRANSITION_AUTHORITATIVE_OUTBOX_LUA)
+}
+
+fn repair_authoritative_retention_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, REPAIR_AUTHORITATIVE_RETENTION_LUA)
+}
+
+fn token_touch_cas_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, TOKEN_TOUCH_CAS_LUA)
+}
+
+fn create_first_account_script() -> &'static CachedLuaScript {
+    static SCRIPT: std::sync::OnceLock<CachedLuaScript> = std::sync::OnceLock::new();
+    cached_script(&SCRIPT, CREATE_FIRST_ACCOUNT_LUA)
+}
 
 /// Atomic compare-and-swap sliding-TTL update for `token:{hash}` (P2-CORE-14):
 /// updates the JSON payload and `EXAT` TTL only when the key still exists and
@@ -690,6 +914,33 @@ async fn json_doc_text(client: &Client, key: &str) -> Result<Option<String>, Sto
 
 /// Keys per `JSON.MGET` page in a namespace listing (J4).
 const MGET_PAGE: usize = 256;
+/// Best-effort Redis HASH mapping `ObjId` (decimal string) -> account name so
+/// `account_for_character` resolves in 2 RTTs instead of scanning all accounts.
+/// Every lookup verifies the target account still links that character.
+const IDX_CHAR_ACCOUNT: &str = "idx:char_account";
+
+/// Fetch raw `JSON.MGET keys... $` reply strings in one round trip without
+/// parsing individual documents so callers can classify corrupt/over-deep docs
+/// per key without aborting the whole page.
+async fn json_mget_raw(
+    client: &Client,
+    keys: &[String],
+) -> Result<Vec<Option<String>>, StoreError> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let raws: Vec<Option<String>> = client
+        .json_mget::<Vec<Option<String>>, _, &str>(keys.to_vec(), "$")
+        .await?;
+    if raws.len() != keys.len() {
+        return Err(StoreError::Corrupt(format!(
+            "JSON.MGET answered {} of {} keys",
+            raws.len(),
+            keys.len()
+        )));
+    }
+    Ok(raws)
+}
 
 /// [`json_doc_text`] for a page of keys in one round trip: `JSON.MGET keys… $`,
 /// each answer the root document's text or `None` for a key that is gone or
@@ -772,6 +1023,12 @@ pub struct RedisStore {
     /// one per checkpoint, ever, because the retry carries the verified
     /// indices and a second disagreement is a refusal.
     reverified_checkpoint_readbacks: std::sync::atomic::AtomicU64,
+    /// Process-local fast path avoiding redundant startup `SCAN ban:*` sweeps
+    /// once the siteban index has been seeded in this process.
+    ban_index_seeded: std::sync::atomic::AtomicBool,
+    /// Process-local fast path avoiding redundant `EXISTS meta:index:tempban_lifts_v1`
+    /// checks once the tempban-lift index has been verified/seeded.
+    tempban_index_seeded: std::sync::atomic::AtomicBool,
 }
 
 impl RedisStore {
@@ -803,6 +1060,8 @@ impl RedisStore {
             archive: None,
             renormalised_finalize_readbacks: std::sync::atomic::AtomicU64::new(0),
             reverified_checkpoint_readbacks: std::sync::atomic::AtomicU64::new(0),
+            ban_index_seeded: std::sync::atomic::AtomicBool::new(false),
+            tempban_index_seeded: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -844,6 +1103,8 @@ impl RedisStore {
             archive: None,
             renormalised_finalize_readbacks: std::sync::atomic::AtomicU64::new(0),
             reverified_checkpoint_readbacks: std::sync::atomic::AtomicU64::new(0),
+            ban_index_seeded: std::sync::atomic::AtomicBool::new(false),
+            tempban_index_seeded: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -906,12 +1167,22 @@ impl RedisStore {
         &self,
         planned: &[RedisReplayWrite],
     ) -> Result<Vec<usize>, StoreError> {
+        let json_entries: Vec<(usize, &RedisReplayWrite)> = planned
+            .iter()
+            .enumerate()
+            .filter(|(_, write)| write.kind == "json_set")
+            .collect();
+        if json_entries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let keys: Vec<String> = json_entries
+            .iter()
+            .map(|(_, write)| write.key.clone())
+            .collect();
+        let observed_docs = json_docs_text(&self.client, &keys).await?;
         let mut verified = Vec::new();
-        for (slot, write) in planned.iter().enumerate() {
-            if write.kind != "json_set" {
-                continue;
-            }
-            let Some(observed) = json_doc_text(&self.client, &write.key).await? else {
+        for ((slot, write), observed) in json_entries.into_iter().zip(observed_docs) {
+            let Some(observed) = observed else {
                 continue;
             };
             if json_documents_agree(&observed, &write.post_image) {
@@ -977,10 +1248,9 @@ impl RedisStore {
         next: AuthoritativeOutboxRecord,
     ) -> Result<AuthoritativeOutboxRecord, StoreError> {
         let next_doc = serde_json::to_string(&next)?;
-        let code: String = self
-            .client
-            .eval(
-                TRANSITION_AUTHORITATIVE_OUTBOX_LUA,
+        let code: String = transition_authoritative_outbox_script()
+            .evalsha_with_reload(
+                &self.client,
                 vec![
                     authoritative_outbox_key(next.item_id()),
                     AUTHORITATIVE_OUTBOX_PENDING_INDEX.to_owned(),
@@ -999,40 +1269,6 @@ impl RedisStore {
             "OUTBOX_CONFLICT" => Err(StoreError::AuthoritativeOutboxConflict),
             _ => Err(authoritative_script_error(&code)),
         }
-    }
-
-    async fn validate_bundle_outbox(&self, bundle: &AuthoritativeBundle) -> Result<(), StoreError> {
-        let expected_records = expected_outbox_records(bundle)?;
-        let expected_parent_doc = authoritative_outbox_parent_doc(&expected_records)?;
-        let parent_doc: Option<String> = self
-            .client
-            .get(authoritative_outbox_parent_key(bundle.token()))
-            .await?;
-        if parent_doc.as_deref() != Some(expected_parent_doc.as_str()) {
-            return Err(StoreError::AuthoritativeCorrupt(
-                "finalized action durable outbox parent manifest mismatch".to_owned(),
-            ));
-        }
-        for expected in expected_records {
-            let doc: Option<String> = self
-                .client
-                .get(authoritative_outbox_key(expected.item_id()))
-                .await?;
-            let record = decode_outbox_record(&doc.ok_or_else(|| {
-                StoreError::AuthoritativeCorrupt(
-                    "finalized action is missing a durable outbox record".to_owned(),
-                )
-            })?)?;
-            if record.parent_token() != expected.parent_token()
-                || record.parent_bundle_hash() != expected.parent_bundle_hash()
-                || record.intent() != expected.intent()
-            {
-                return Err(StoreError::AuthoritativeCorrupt(
-                    "durable outbox record disagrees with its parent action".to_owned(),
-                ));
-            }
-        }
-        Ok(())
     }
 
     async fn validate_outbox_parent(
@@ -1108,10 +1344,11 @@ impl RedisStore {
         token: CommitToken,
     ) -> Result<Option<LoadedAuthoritative>, StoreError> {
         let intent_key = authoritative_intent_key(token);
-        let intent_doc: Option<String> = self.client.get(intent_key).await?;
+        let receipt_key = authoritative_receipt_key(token);
+        let mut pair: Vec<Option<String>> = self.client.mget(vec![intent_key, receipt_key]).await?;
+        let receipt_doc = pair.pop().flatten();
+        let intent_doc = pair.pop().flatten();
         let Some(intent_doc) = intent_doc else {
-            let receipt_doc: Option<String> =
-                self.client.get(authoritative_receipt_key(token)).await?;
             let Some(receipt_doc) = receipt_doc else {
                 return Ok(None);
             };
@@ -1161,23 +1398,6 @@ impl RedisStore {
                 "Redis intent is stored under the wrong token".to_owned(),
             ));
         }
-        let binding_doc: Option<String> = self
-            .client
-            .get(authoritative_idempotency_key(bundle.idempotency())?)
-            .await?;
-        let binding_doc = binding_doc.ok_or_else(|| {
-            StoreError::AuthoritativeCorrupt(
-                "Redis intent is missing its idempotency binding".to_owned(),
-            )
-        })?;
-        let binding: RedisIdempotencyBinding = serde_json::from_str(&binding_doc)
-            .map_err(|error| StoreError::AuthoritativeCorrupt(error.to_string()))?;
-        if binding != RedisIdempotencyBinding::for_bundle(&bundle) {
-            return Err(StoreError::AuthoritativeCorrupt(
-                "Redis intent disagrees with its idempotency binding".to_owned(),
-            ));
-        }
-        let receipt_doc: Option<String> = self.client.get(authoritative_receipt_key(token)).await?;
         let receipt = receipt_doc
             .map(|doc| {
                 let receipt: AuthoritativeReceipt = serde_json::from_str(&doc)
@@ -1190,8 +1410,67 @@ impl RedisStore {
                 Ok(receipt)
             })
             .transpose()?;
+        let binding_key = authoritative_idempotency_key(bundle.idempotency())?;
         if receipt.is_some() {
-            self.validate_bundle_outbox(&bundle).await?;
+            let expected_records = expected_outbox_records(&bundle)?;
+            let expected_parent_doc = authoritative_outbox_parent_doc(&expected_records)?;
+            let mut keys = Vec::with_capacity(2 + expected_records.len());
+            keys.push(binding_key);
+            keys.push(authoritative_outbox_parent_key(bundle.token()));
+            keys.extend(
+                expected_records
+                    .iter()
+                    .map(|expected| authoritative_outbox_key(expected.item_id())),
+            );
+            let docs: Vec<Option<String>> = self.client.mget(keys).await?;
+            let mut docs_iter = docs.into_iter();
+            let binding_doc = docs_iter.next().flatten().ok_or_else(|| {
+                StoreError::AuthoritativeCorrupt(
+                    "Redis intent is missing its idempotency binding".to_owned(),
+                )
+            })?;
+            let binding: RedisIdempotencyBinding = serde_json::from_str(&binding_doc)
+                .map_err(|error| StoreError::AuthoritativeCorrupt(error.to_string()))?;
+            if binding != RedisIdempotencyBinding::for_bundle(&bundle) {
+                return Err(StoreError::AuthoritativeCorrupt(
+                    "Redis intent disagrees with its idempotency binding".to_owned(),
+                ));
+            }
+            let parent_doc = docs_iter.next().flatten();
+            if parent_doc.as_deref() != Some(expected_parent_doc.as_str()) {
+                return Err(StoreError::AuthoritativeCorrupt(
+                    "finalized action durable outbox parent manifest mismatch".to_owned(),
+                ));
+            }
+            for (expected, doc) in expected_records.into_iter().zip(docs_iter) {
+                let record = decode_outbox_record(&doc.ok_or_else(|| {
+                    StoreError::AuthoritativeCorrupt(
+                        "finalized action is missing a durable outbox record".to_owned(),
+                    )
+                })?)?;
+                if record.parent_token() != expected.parent_token()
+                    || record.parent_bundle_hash() != expected.parent_bundle_hash()
+                    || record.intent() != expected.intent()
+                {
+                    return Err(StoreError::AuthoritativeCorrupt(
+                        "durable outbox record disagrees with its parent action".to_owned(),
+                    ));
+                }
+            }
+        } else {
+            let binding_doc: Option<String> = self.client.get(binding_key).await?;
+            let binding_doc = binding_doc.ok_or_else(|| {
+                StoreError::AuthoritativeCorrupt(
+                    "Redis intent is missing its idempotency binding".to_owned(),
+                )
+            })?;
+            let binding: RedisIdempotencyBinding = serde_json::from_str(&binding_doc)
+                .map_err(|error| StoreError::AuthoritativeCorrupt(error.to_string()))?;
+            if binding != RedisIdempotencyBinding::for_bundle(&bundle) {
+                return Err(StoreError::AuthoritativeCorrupt(
+                    "Redis intent disagrees with its idempotency binding".to_owned(),
+                ));
+            }
         }
         Ok(Some(LoadedAuthoritative::Retained {
             bundle: Box::new(bundle),
@@ -1348,7 +1627,349 @@ impl RedisStore {
                 let _: i64 = self.client.del(keys).await?;
             }
         }
+        self.ban_index_seeded
+            .store(false, std::sync::atomic::Ordering::Release);
+        self.tempban_index_seeded
+            .store(false, std::sync::atomic::Ordering::Release);
         Ok(())
+    }
+
+    /// Per-process startup seed for an indexed key prefix (`ban:*` or
+    /// `tempban-lift:*`). Runs one `SCAN` on first read in this process so
+    /// keys written out-of-band or by an older rolled-back build are always
+    /// folded into `index_key`, then uses `SMEMBERS` + `MGET` on all subsequent
+    /// refreshes.
+    ///
+    /// If Redis refuses the best-effort `SADD` write (for example read-only
+    /// mode after a failed background save), logs a warning and returns
+    /// `Ok(Some(legacy))` so the caller still enforces every existing record
+    /// without failing the read.
+    async fn ensure_prefix_index(
+        &self,
+        flag: &std::sync::atomic::AtomicBool,
+        index_key: &str,
+        pattern: &str,
+    ) -> Result<Option<Vec<String>>, StoreError> {
+        if flag.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(None);
+        }
+        let legacy = self.scan_keys(pattern).await?;
+        for chunk in legacy.chunks(MGET_PAGE) {
+            if let Err(error) = self
+                .client
+                .sadd::<i64, _, _>(index_key, chunk.to_vec())
+                .await
+            {
+                tracing::warn!(
+                    index_key,
+                    pattern,
+                    %error,
+                    "failed to seed Redis prefix index; serving scanned keys without caching"
+                );
+                return Ok(Some(legacy));
+            }
+        }
+        flag.store(true, std::sync::atomic::Ordering::Release);
+        Ok(None)
+    }
+
+    async fn prune_stale_index(&self, index_key: &str, stale: &[String]) -> Result<(), StoreError> {
+        for chunk in stale.chunks(MGET_PAGE) {
+            let _: i64 = prune_stale_index_script()
+                .evalsha_with_reload(&self.client, vec![index_key.to_owned()], chunk.to_vec())
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn finalize_authoritative_with_bundle(
+        &self,
+        bundle: &AuthoritativeBundle,
+        allow_checkpointed_fallback: bool,
+    ) -> Result<AuthoritativeReceipt, StoreError> {
+        let token = bundle.token();
+        let expected_bundle_hash = bundle.bundle_hash();
+        let intent_doc = serde_json::to_string(bundle)?;
+        let receipt = AuthoritativeReceipt::new(bundle);
+        let receipt_doc = serde_json::to_string(&receipt)?;
+        let binding_doc = serde_json::to_string(&RedisIdempotencyBinding::for_bundle(bundle))?;
+        let planned = plan_authoritative_replay(bundle)?;
+        let outbox = expected_outbox_records(bundle)?
+            .into_iter()
+            .map(|record| Ok((record.item_id(), serde_json::to_string(&record)?)))
+            .collect::<Result<Vec<_>, StoreError>>()?;
+        let outbox_parent_doc = serde_json::to_string(
+            &outbox
+                .iter()
+                .map(|(item_id, _)| *item_id)
+                .collect::<Vec<_>>(),
+        )?;
+        let mut keys = vec![
+            authoritative_intent_key(token),
+            authoritative_receipt_key(token),
+            authoritative_idempotency_key(bundle.idempotency())?,
+            AUTHORITATIVE_PENDING_INDEX.to_owned(),
+            AUTHORITATIVE_OUTBOX_PENDING_INDEX.to_owned(),
+            authoritative_outbox_parent_key(token),
+        ];
+        keys.extend(planned.iter().map(|write| write.key.clone()));
+        keys.extend(
+            outbox
+                .iter()
+                .map(|(item_id, _)| authoritative_outbox_key(*item_id)),
+        );
+        let mut args = vec![
+            intent_doc,
+            receipt_doc,
+            binding_doc,
+            token.to_string(),
+            planned.len().to_string(),
+            outbox.len().to_string(),
+            MAX_PENDING_AUTHORITATIVE_OUTBOX.to_string(),
+            outbox_parent_doc,
+        ];
+        for write in &planned {
+            args.push(write.kind.to_owned());
+            args.push(write.post_image.clone());
+        }
+        for (item_id, doc) in &outbox {
+            args.push(item_id.to_string());
+            args.push(doc.clone());
+        }
+        let code: String = finalize_authoritative_script()
+            .evalsha_with_reload(&self.client, keys, args)
+            .await?;
+        if let Some(key) = finalize_renormalisation(&code, &planned) {
+            // Not a fault: the script applied the write and then read its
+            // own JSON.SET back as different bytes. Loud, counted, and
+            // finalized — the alternative is stranding a post-image that
+            // is durably on disk.
+            let observed = self
+                .renormalised_finalize_readbacks
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                .saturating_add(1);
+            tracing::warn!(
+                key = key.unwrap_or("<unresolved index>"),
+                observed,
+                "RedisJSON renormalized a finalize post-image; the write landed"
+            );
+            return Ok(receipt);
+        }
+        if code == "FINALIZED" {
+            // Fresh atomic finalization: the Lua script just verified the
+            // retained intent and binding, applied and read back every
+            // replay write, wrote every outbox record and the receipt, and
+            // cleared the pending index with no interleaving possible.
+            return Ok(receipt);
+        }
+        if code == "MISSING_INTENT" && allow_checkpointed_fallback {
+            // Already compacted to a checkpoint receipt (e.g. crash recovery).
+            return self
+                .reconcile_authoritative(token, expected_bundle_hash)
+                .await;
+        }
+        if code != "FINALIZED_RESUMED" {
+            return Err(authoritative_readback_error(
+                &code,
+                &planned,
+                AuthoritativeReadbackPhase::Finalize,
+            )
+            .unwrap_or_else(|| authoritative_script_error(&code)));
+        }
+        let Some(stored) = self.load_validated_authoritative(token).await? else {
+            return Err(StoreError::AuthoritativeCorrupt(
+                "Redis finalization returned without a retained intent".to_owned(),
+            ));
+        };
+        match stored {
+            LoadedAuthoritative::Retained {
+                bundle: stored,
+                receipt,
+            } => {
+                if stored.bundle_hash() != expected_bundle_hash {
+                    return Err(StoreError::AuthoritativeTokenConflict);
+                }
+                receipt.ok_or_else(|| {
+                    StoreError::AuthoritativeCorrupt(
+                        "Redis finalization returned without a finalized witness".to_owned(),
+                    )
+                })
+            }
+            LoadedAuthoritative::Checkpointed(receipt) => {
+                if receipt.bundle_hash() != expected_bundle_hash {
+                    return Err(StoreError::AuthoritativeTokenConflict);
+                }
+                Ok(receipt)
+            }
+        }
+    }
+
+    async fn checkpoint_authoritative_with_bundle(
+        &self,
+        bundle: &AuthoritativeBundle,
+        receipt: &AuthoritativeReceipt,
+        prior_receipt_doc: Option<String>,
+    ) -> Result<AuthoritativeCheckpointReceipt, StoreError> {
+        let token = bundle.token();
+        let expected_bundle_hash = bundle.bundle_hash();
+        if !receipt.matches_bundle(bundle) {
+            return Err(StoreError::AuthoritativeCorrupt(
+                "Redis finalized receipt disagrees with its retained intent".to_owned(),
+            ));
+        }
+        let intent_doc = serde_json::to_string(bundle)?;
+        let checkpoint_doc = serde_json::to_string(receipt)?;
+        let prior_receipt_doc = match prior_receipt_doc {
+            Some(doc) => doc,
+            None => checkpoint_doc.clone(),
+        };
+        let binding_doc = serde_json::to_string(&RedisIdempotencyBinding::for_bundle(bundle))?;
+        let planned = plan_authoritative_replay(bundle)?;
+        let expected_outbox = expected_outbox_records(bundle)?;
+        let mut outbox_docs = Vec::with_capacity(expected_outbox.len());
+        if !expected_outbox.is_empty() {
+            let outbox_keys: Vec<String> = expected_outbox
+                .iter()
+                .map(|expected| authoritative_outbox_key(expected.item_id()))
+                .collect();
+            let raw_docs: Vec<Option<String>> = self.client.mget(outbox_keys).await?;
+            for doc in raw_docs {
+                let doc = doc.ok_or_else(|| {
+                    StoreError::AuthoritativeCorrupt(
+                        "finalized action is missing a durable outbox record".to_owned(),
+                    )
+                })?;
+                let record = decode_outbox_record(&doc)?;
+                if !record.state().is_terminal() {
+                    return Err(StoreError::AuthoritativeOutboxPending);
+                }
+                outbox_docs.push((record.item_id(), doc));
+            }
+        }
+        let outbox_parent_doc = serde_json::to_string(
+            &outbox_docs
+                .iter()
+                .map(|(item_id, _)| *item_id)
+                .collect::<Vec<_>>(),
+        )?;
+        let idempotency_key = authoritative_idempotency_key(bundle.idempotency())?;
+        // One EVALSHA's KEYS and ARGV, plus the `verified` tail: the replay
+        // indices whose json post-image this store has already re-verified
+        // as a document after the script refused it on bytes. Empty on the
+        // first attempt, and there is only ever a second.
+        let call = |verified: &[usize]| {
+            let mut keys = vec![
+                authoritative_intent_key(token),
+                authoritative_receipt_key(token),
+                idempotency_key.clone(),
+                AUTHORITATIVE_PENDING_INDEX.to_owned(),
+                AUTHORITATIVE_RETAINED_COUNT.to_owned(),
+                AUTHORITATIVE_RETAINED_BYTES.to_owned(),
+                AUTHORITATIVE_RETAINED_GENERATION.to_owned(),
+                authoritative_outbox_parent_key(token),
+            ];
+            keys.extend(planned.iter().map(|write| write.key.clone()));
+            keys.extend(
+                outbox_docs
+                    .iter()
+                    .map(|(item_id, _)| authoritative_outbox_key(*item_id)),
+            );
+            let mut args = vec![
+                intent_doc.clone(),
+                prior_receipt_doc.clone(),
+                checkpoint_doc.clone(),
+                binding_doc.clone(),
+                token.to_string(),
+                intent_doc.len().to_string(),
+                planned.len().to_string(),
+                outbox_docs.len().to_string(),
+                outbox_parent_doc.clone(),
+            ];
+            for write in &planned {
+                args.push(write.kind.to_owned());
+                args.push(write.post_image.clone());
+            }
+            args.extend(outbox_docs.iter().map(|(_, doc)| doc.clone()));
+            args.push(verified.len().to_string());
+            args.extend(verified.iter().map(usize::to_string));
+            (keys, args)
+        };
+        // At most two evaluations, ever. The first compares bytes; if it
+        // refuses a json target this store can prove is the right document,
+        // the second runs with that proof and nothing else changed. A
+        // disagreement the second one still reports is the deterministic
+        // refusal it always was — never another round.
+        let mut verified: Vec<usize> = Vec::new();
+        let code = loop {
+            let (keys, args) = call(&verified);
+            let code: String = checkpoint_authoritative_script()
+                .evalsha_with_reload(&self.client, keys, args)
+                .await?;
+            let Some(index) = readback_mismatch_index(&code) else {
+                break code;
+            };
+            if !verified.is_empty() {
+                break code;
+            }
+            let mismatched = index
+                .checked_sub(1)
+                .and_then(|slot| planned.get(slot))
+                .map(|write| write.kind);
+            if mismatched != Some("json_set") {
+                // An exact arm, or an index this plan cannot explain:
+                // nothing here is re-verifiable.
+                break code;
+            }
+            let reverified = self.reverified_json_post_images(&planned).await?;
+            if !reverified.contains(&index) {
+                // The target the script named really is a different
+                // document. Refuse by key, with no second round trip.
+                break code;
+            }
+            let observed = self
+                .reverified_checkpoint_readbacks
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                .saturating_add(1);
+            tracing::warn!(
+                key = planned
+                    .get(index.saturating_sub(1))
+                    .map(|write| write.key.as_str()),
+                verified = reverified.len(),
+                observed,
+                "checkpoint readback disagreed on bytes but not on documents"
+            );
+            verified = reverified;
+        };
+        match code.as_str() {
+            "CHECKPOINTED" => Ok(AuthoritativeCheckpointReceipt {
+                receipt: receipt.clone(),
+                released_intent_bytes: intent_doc.len(),
+                resumed: false,
+            }),
+            "RESUMED" => {
+                let Some(LoadedAuthoritative::Checkpointed(stored)) =
+                    self.load_validated_authoritative(token).await?
+                else {
+                    return Err(StoreError::AuthoritativeCorrupt(
+                        "Redis checkpoint returned without a compact witness".to_owned(),
+                    ));
+                };
+                if stored != *receipt || stored.bundle_hash() != expected_bundle_hash {
+                    return Err(StoreError::AuthoritativeTokenConflict);
+                }
+                Ok(AuthoritativeCheckpointReceipt {
+                    receipt: stored,
+                    released_intent_bytes: 0,
+                    resumed: true,
+                })
+            }
+            _ => Err(authoritative_readback_error(
+                &code,
+                &planned,
+                AuthoritativeReadbackPhase::Checkpoint,
+            )
+            .unwrap_or_else(|| authoritative_script_error(&code))),
+        }
     }
 
     /// Test/ops seam: write `text` as the whole document under
@@ -1494,12 +2115,17 @@ impl AuthoritativeStore for RedisStore {
                 bundle.idempotency().epoch().to_string(),
             ];
             args.extend(object_sets.iter().map(|id| id.0.to_string()));
-            let code: String = self
-                .client
-                .eval(RESERVE_AUTHORITATIVE_LUA, keys, args)
+            let code: String = reserve_authoritative_script()
+                .evalsha_with_reload(&self.client, keys, args)
                 .await?;
             let resumed = match code.as_str() {
-                "NEW" => false,
+                "NEW" => {
+                    return Ok(IntentReceipt {
+                        token,
+                        bundle_hash,
+                        resumed: false,
+                    });
+                }
                 "RESUMED" => true,
                 _ => {
                     if code == "QUARANTINED" {
@@ -1554,19 +2180,19 @@ impl AuthoritativeStore for RedisStore {
         ingress_hash: CanonicalHash,
     ) -> BoxFuture<'a, Result<IdempotencyStatus, StoreError>> {
         Box::pin(async move {
-            let minimum_accepted_epoch = parse_redis_u64(
-                "minimum epoch",
-                self.client
-                    .get(authoritative_minimum_epoch_key(key.scope())?)
-                    .await?,
-            )?;
+            let min_epoch_key = authoritative_minimum_epoch_key(key.scope())?;
+            let idempotency_key = authoritative_idempotency_key(key)?;
+            let mut pair: Vec<Option<String>> = self
+                .client
+                .mget(vec![min_epoch_key, idempotency_key])
+                .await?;
+            let binding_doc = pair.pop().flatten();
+            let minimum_accepted_epoch = parse_redis_u64("minimum epoch", pair.pop().flatten())?;
             if key.epoch() < minimum_accepted_epoch {
                 return Ok(IdempotencyStatus::Retired {
                     minimum_accepted_epoch,
                 });
             }
-            let binding_doc: Option<String> =
-                self.client.get(authoritative_idempotency_key(key)?).await?;
             let Some(binding_doc) = binding_doc else {
                 return Ok(IdempotencyStatus::Vacant);
             };
@@ -1631,19 +2257,19 @@ impl AuthoritativeStore for RedisStore {
         key: &'a ScopedIdempotencyKey,
     ) -> BoxFuture<'a, Result<BoundIdempotencyStatus, StoreError>> {
         Box::pin(async move {
-            let minimum_accepted_epoch = parse_redis_u64(
-                "minimum epoch",
-                self.client
-                    .get(authoritative_minimum_epoch_key(key.scope())?)
-                    .await?,
-            )?;
+            let min_epoch_key = authoritative_minimum_epoch_key(key.scope())?;
+            let idempotency_key = authoritative_idempotency_key(key)?;
+            let mut pair: Vec<Option<String>> = self
+                .client
+                .mget(vec![min_epoch_key, idempotency_key])
+                .await?;
+            let binding_doc = pair.pop().flatten();
+            let minimum_accepted_epoch = parse_redis_u64("minimum epoch", pair.pop().flatten())?;
             if key.epoch() < minimum_accepted_epoch {
                 return Ok(BoundIdempotencyStatus::Retired {
                     minimum_accepted_epoch,
                 });
             }
-            let binding_doc: Option<String> =
-                self.client.get(authoritative_idempotency_key(key)?).await?;
             let Some(binding_doc) = binding_doc else {
                 return Ok(BoundIdempotencyStatus::Vacant);
             };
@@ -1730,106 +2356,16 @@ impl AuthoritativeStore for RedisStore {
                     .await?;
                 return Ok(receipt);
             }
-            let intent_doc = serde_json::to_string(&bundle)?;
-            let receipt = AuthoritativeReceipt::new(&bundle);
-            let receipt_doc = serde_json::to_string(&receipt)?;
-            let binding_doc = serde_json::to_string(&RedisIdempotencyBinding::for_bundle(&bundle))?;
-            let planned = plan_authoritative_replay(&bundle)?;
-            let outbox = expected_outbox_records(&bundle)?
-                .into_iter()
-                .map(|record| Ok((record.item_id(), serde_json::to_string(&record)?)))
-                .collect::<Result<Vec<_>, StoreError>>()?;
-            let outbox_parent_doc = serde_json::to_string(
-                &outbox
-                    .iter()
-                    .map(|(item_id, _)| *item_id)
-                    .collect::<Vec<_>>(),
-            )?;
-            let mut keys = vec![
-                authoritative_intent_key(token),
-                authoritative_receipt_key(token),
-                authoritative_idempotency_key(bundle.idempotency())?,
-                AUTHORITATIVE_PENDING_INDEX.to_owned(),
-                AUTHORITATIVE_OUTBOX_PENDING_INDEX.to_owned(),
-                authoritative_outbox_parent_key(token),
-            ];
-            keys.extend(planned.iter().map(|write| write.key.clone()));
-            keys.extend(
-                outbox
-                    .iter()
-                    .map(|(item_id, _)| authoritative_outbox_key(*item_id)),
-            );
-            let mut args = vec![
-                intent_doc,
-                receipt_doc,
-                binding_doc,
-                token.to_string(),
-                planned.len().to_string(),
-                outbox.len().to_string(),
-                MAX_PENDING_AUTHORITATIVE_OUTBOX.to_string(),
-                outbox_parent_doc,
-            ];
-            for write in &planned {
-                args.push(write.kind.to_owned());
-                args.push(write.post_image.clone());
-            }
-            for (item_id, doc) in &outbox {
-                args.push(item_id.to_string());
-                args.push(doc.clone());
-            }
-            let code: String = self
-                .client
-                .eval(FINALIZE_AUTHORITATIVE_LUA, keys, args)
-                .await?;
-            if let Some(key) = finalize_renormalisation(&code, &planned) {
-                // Not a fault: the script applied the write and then read its
-                // own JSON.SET back as different bytes. Loud, counted, and
-                // finalized — the alternative is stranding a post-image that
-                // is durably on disk.
-                let observed = self
-                    .renormalised_finalize_readbacks
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    .saturating_add(1);
-                tracing::warn!(
-                    key = key.unwrap_or("<unresolved index>"),
-                    observed,
-                    "RedisJSON renormalized a finalize post-image; the write landed"
-                );
-            } else if code != "FINALIZED" {
-                return Err(authoritative_readback_error(
-                    &code,
-                    &planned,
-                    AuthoritativeReadbackPhase::Finalize,
-                )
-                .unwrap_or_else(|| authoritative_script_error(&code)));
-            }
-            let Some(stored) = self.load_validated_authoritative(token).await? else {
-                return Err(StoreError::AuthoritativeCorrupt(
-                    "Redis finalization returned without a retained intent".to_owned(),
-                ));
-            };
-            match stored {
-                LoadedAuthoritative::Retained {
-                    bundle: stored,
-                    receipt,
-                } => {
-                    if stored.bundle_hash() != expected_bundle_hash {
-                        return Err(StoreError::AuthoritativeTokenConflict);
-                    }
-                    receipt.ok_or_else(|| {
-                        StoreError::AuthoritativeCorrupt(
-                            "Redis finalization returned without a finalized witness".to_owned(),
-                        )
-                    })
-                }
-                LoadedAuthoritative::Checkpointed(receipt) => {
-                    if receipt.bundle_hash() != expected_bundle_hash {
-                        return Err(StoreError::AuthoritativeTokenConflict);
-                    }
-                    Ok(receipt)
-                }
-            }
+            self.finalize_authoritative_with_bundle(&bundle, false)
+                .await
         })
+    }
+
+    fn reconcile_authoritative_bundle<'a>(
+        &'a self,
+        bundle: &'a AuthoritativeBundle,
+    ) -> BoxFuture<'a, Result<AuthoritativeReceipt, StoreError>> {
+        Box::pin(async move { self.finalize_authoritative_with_bundle(bundle, true).await })
     }
 
     fn checkpoint_authoritative(
@@ -1860,158 +2396,23 @@ impl AuthoritativeStore for RedisStore {
             if bundle.bundle_hash() != expected_bundle_hash {
                 return Err(StoreError::AuthoritativeTokenConflict);
             }
-            if !receipt.matches_bundle(&bundle) {
-                return Err(StoreError::AuthoritativeCorrupt(
-                    "Redis finalized receipt disagrees with its retained intent".to_owned(),
-                ));
-            }
-            let intent_doc = serde_json::to_string(&bundle)?;
             let prior_receipt_doc: Option<String> =
                 self.client.get(authoritative_receipt_key(token)).await?;
             let prior_receipt_doc =
                 prior_receipt_doc.ok_or(StoreError::AuthoritativeNotFinalized)?;
-            let checkpoint_doc = serde_json::to_string(&receipt)?;
-            let binding_doc = serde_json::to_string(&RedisIdempotencyBinding::for_bundle(&bundle))?;
-            let planned = plan_authoritative_replay(&bundle)?;
-            let mut outbox_docs = Vec::with_capacity(bundle.durable_outbox().len());
-            for expected in expected_outbox_records(&bundle)? {
-                let doc: Option<String> = self
-                    .client
-                    .get(authoritative_outbox_key(expected.item_id()))
-                    .await?;
-                let doc = doc.ok_or_else(|| {
-                    StoreError::AuthoritativeCorrupt(
-                        "finalized action is missing a durable outbox record".to_owned(),
-                    )
-                })?;
-                let record = decode_outbox_record(&doc)?;
-                if !record.state().is_terminal() {
-                    return Err(StoreError::AuthoritativeOutboxPending);
-                }
-                outbox_docs.push((record.item_id(), doc));
-            }
-            let outbox_parent_doc = serde_json::to_string(
-                &outbox_docs
-                    .iter()
-                    .map(|(item_id, _)| *item_id)
-                    .collect::<Vec<_>>(),
-            )?;
-            let idempotency_key = authoritative_idempotency_key(bundle.idempotency())?;
-            // One EVAL's KEYS and ARGV, plus the `verified` tail: the replay
-            // indices whose json post-image this store has already re-verified
-            // as a document after the script refused it on bytes. Empty on the
-            // first attempt, and there is only ever a second.
-            let call = |verified: &[usize]| {
-                let mut keys = vec![
-                    authoritative_intent_key(token),
-                    authoritative_receipt_key(token),
-                    idempotency_key.clone(),
-                    AUTHORITATIVE_PENDING_INDEX.to_owned(),
-                    AUTHORITATIVE_RETAINED_COUNT.to_owned(),
-                    AUTHORITATIVE_RETAINED_BYTES.to_owned(),
-                    AUTHORITATIVE_RETAINED_GENERATION.to_owned(),
-                    authoritative_outbox_parent_key(token),
-                ];
-                keys.extend(planned.iter().map(|write| write.key.clone()));
-                keys.extend(
-                    outbox_docs
-                        .iter()
-                        .map(|(item_id, _)| authoritative_outbox_key(*item_id)),
-                );
-                let mut args = vec![
-                    intent_doc.clone(),
-                    prior_receipt_doc.clone(),
-                    checkpoint_doc.clone(),
-                    binding_doc.clone(),
-                    token.to_string(),
-                    intent_doc.len().to_string(),
-                    planned.len().to_string(),
-                    outbox_docs.len().to_string(),
-                    outbox_parent_doc.clone(),
-                ];
-                for write in &planned {
-                    args.push(write.kind.to_owned());
-                    args.push(write.post_image.clone());
-                }
-                args.extend(outbox_docs.iter().map(|(_, doc)| doc.clone()));
-                args.push(verified.len().to_string());
-                args.extend(verified.iter().map(usize::to_string));
-                (keys, args)
-            };
-            // At most two evaluations, ever. The first compares bytes; if it
-            // refuses a json target this store can prove is the right document,
-            // the second runs with that proof and nothing else changed. A
-            // disagreement the second one still reports is the deterministic
-            // refusal it always was — never another round.
-            let mut verified: Vec<usize> = Vec::new();
-            let code = loop {
-                let (keys, args) = call(&verified);
-                let code: String = self
-                    .client
-                    .eval(CHECKPOINT_AUTHORITATIVE_LUA, keys, args)
-                    .await?;
-                let Some(index) = readback_mismatch_index(&code) else {
-                    break code;
-                };
-                if !verified.is_empty() {
-                    break code;
-                }
-                let mismatched = index
-                    .checked_sub(1)
-                    .and_then(|slot| planned.get(slot))
-                    .map(|write| write.kind);
-                if mismatched != Some("json_set") {
-                    // An exact arm, or an index this plan cannot explain:
-                    // nothing here is re-verifiable.
-                    break code;
-                }
-                let reverified = self.reverified_json_post_images(&planned).await?;
-                if !reverified.contains(&index) {
-                    // The target the script named really is a different
-                    // document. Refuse by key, with no second round trip.
-                    break code;
-                }
-                let observed = self
-                    .reverified_checkpoint_readbacks
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    .saturating_add(1);
-                tracing::warn!(
-                    key = planned
-                        .get(index.saturating_sub(1))
-                        .map(|write| write.key.as_str()),
-                    verified = reverified.len(),
-                    observed,
-                    "checkpoint readback disagreed on bytes but not on documents"
-                );
-                verified = reverified;
-            };
-            let resumed = match code.as_str() {
-                "CHECKPOINTED" => false,
-                "RESUMED" => true,
-                _ => {
-                    return Err(authoritative_readback_error(
-                        &code,
-                        &planned,
-                        AuthoritativeReadbackPhase::Checkpoint,
-                    )
-                    .unwrap_or_else(|| authoritative_script_error(&code)));
-                }
-            };
-            let Some(LoadedAuthoritative::Checkpointed(stored)) =
-                self.load_validated_authoritative(token).await?
-            else {
-                return Err(StoreError::AuthoritativeCorrupt(
-                    "Redis checkpoint returned without a compact witness".to_owned(),
-                ));
-            };
-            if stored != receipt || stored.bundle_hash() != expected_bundle_hash {
-                return Err(StoreError::AuthoritativeTokenConflict);
-            }
-            Ok(AuthoritativeCheckpointReceipt {
-                receipt: stored,
-                released_intent_bytes: if resumed { 0 } else { intent_doc.len() },
-                resumed,
-            })
+            self.checkpoint_authoritative_with_bundle(&bundle, &receipt, Some(prior_receipt_doc))
+                .await
+        })
+    }
+
+    fn checkpoint_authoritative_bundle<'a>(
+        &'a self,
+        bundle: &'a AuthoritativeBundle,
+        receipt: &'a AuthoritativeReceipt,
+    ) -> BoxFuture<'a, Result<AuthoritativeCheckpointReceipt, StoreError>> {
+        Box::pin(async move {
+            self.checkpoint_authoritative_with_bundle(bundle, receipt, None)
+                .await
         })
     }
 
@@ -2050,10 +2451,9 @@ impl AuthoritativeStore for RedisStore {
             let binding_doc = serde_json::to_string(&RedisIdempotencyBinding::for_bundle(&bundle))?;
             let quarantine = AuthoritativeQuarantineReceipt::new(&bundle, evidence_hash);
             let quarantine_doc = serde_json::to_string(&quarantine)?;
-            let code: String = self
-                .client
-                .eval(
-                    DISCARD_AUTHORITATIVE_LUA,
+            let code: String = discard_authoritative_script()
+                .evalsha_with_reload(
+                    &self.client,
                     vec![
                         authoritative_intent_key(token),
                         authoritative_receipt_key(token),
@@ -2106,10 +2506,9 @@ impl AuthoritativeStore for RedisStore {
             let binding_doc = serde_json::to_string(&RedisIdempotencyBinding::for_bundle(&bundle))?;
             let quarantine = AuthoritativeQuarantineReceipt::new(&bundle, evidence_hash);
             let quarantine_doc = serde_json::to_string(&quarantine)?;
-            let code: String = self
-                .client
-                .eval(
-                    RESTORE_AUTHORITATIVE_LUA,
+            let code: String = restore_authoritative_script()
+                .evalsha_with_reload(
+                    &self.client,
                     vec![
                         authoritative_intent_key(token),
                         authoritative_receipt_key(token),
@@ -2403,10 +2802,9 @@ impl AuthoritativeStore for RedisStore {
                     });
                 }
 
-                let code: String = self
-                    .client
-                    .eval(
-                        ADVANCE_AUTHORITATIVE_EPOCH_LUA,
+                let code: String = advance_authoritative_epoch_script()
+                    .evalsha_with_reload(
+                        &self.client,
                         vec![
                             minimum_key.clone(),
                             AUTHORITATIVE_RETAINED_GENERATION.to_owned(),
@@ -2546,9 +2944,8 @@ impl AuthoritativeStore for RedisStore {
                         args.push(item_id.to_string());
                         args.push(doc.clone());
                     }
-                    let code: String = self
-                        .client
-                        .eval(PURGE_AUTHORITATIVE_RECEIPT_LUA, keys, args)
+                    let code: String = purge_authoritative_receipt_script()
+                        .evalsha_with_reload(&self.client, keys, args)
                         .await?;
                     match code.as_str() {
                         "PURGED" => {
@@ -2762,10 +3159,9 @@ impl AuthoritativeStore for RedisStore {
                     max_bytes: MAX_RETAINED_AUTHORITATIVE_BYTES,
                 });
             }
-            let code: String = self
-                .client
-                .eval(
-                    REPAIR_AUTHORITATIVE_RETENTION_LUA,
+            let code: String = repair_authoritative_retention_script()
+                .evalsha_with_reload(
+                    &self.client,
                     vec![
                         AUTHORITATIVE_RETAINED_COUNT.to_owned(),
                         AUTHORITATIVE_RETAINED_BYTES.to_owned(),
@@ -2818,36 +3214,37 @@ impl ObjectStore for RedisStore {
 
             let mut objects = Vec::with_capacity(keys.len());
             let mut corrupt = 0usize;
-            for key in &keys {
-                // Transport and decode are separate on purpose: a read
-                // failure is the load's (propagate), an undecodable document
-                // is one key's (count it, name it, keep going). Folding the
-                // two together let one over-deep `locks` tree abort the whole
-                // world load naming no key at all.
-                let Some(reply) = json_doc_reply(&self.client, key).await? else {
-                    // Key vanished between SCAN and GET: fine, skip.
-                    continue;
-                };
-                let doc = match decode_json_doc(&reply) {
-                    // The path matched nothing: same as gone.
-                    Ok(None) => continue,
-                    Ok(Some(doc)) => doc,
-                    Err(e) => {
-                        corrupt += 1;
-                        tracing::error!(key, error = %e, "skipping undecodable object doc");
+            for chunk in keys.chunks(MGET_PAGE) {
+                // Transport and decode stay separate per key: a transport error
+                // aborts the load, while an undecodable/over-deep JSON document
+                // is counted and skipped naming that exact key.
+                let replies = json_mget_raw(&self.client, chunk).await?;
+                for (key, reply) in chunk.iter().zip(replies) {
+                    let Some(reply) = reply else {
+                        // Key vanished between SCAN and MGET: fine, skip.
                         continue;
-                    }
-                };
-                match serde_json::from_value::<Obj>(doc) {
-                    Ok(obj) => {
-                        if obj_key(obj.id) != *key {
-                            tracing::warn!(key, id = %obj.id, "object doc id/key mismatch");
+                    };
+                    let doc = match decode_json_doc(&reply) {
+                        // The path matched nothing: same as gone.
+                        Ok(None) => continue,
+                        Ok(Some(doc)) => doc,
+                        Err(e) => {
+                            corrupt += 1;
+                            tracing::error!(key, error = %e, "skipping undecodable object doc");
+                            continue;
                         }
-                        objects.push(obj);
-                    }
-                    Err(e) => {
-                        corrupt += 1;
-                        tracing::error!(key, error = %e, "skipping corrupt object doc");
+                    };
+                    match serde_json::from_value::<Obj>(doc) {
+                        Ok(obj) => {
+                            if obj_key(obj.id) != *key {
+                                tracing::warn!(key, id = %obj.id, "object doc id/key mismatch");
+                            }
+                            objects.push(obj);
+                        }
+                        Err(e) => {
+                            corrupt += 1;
+                            tracing::error!(key, error = %e, "skipping corrupt object doc");
+                        }
                     }
                 }
             }
@@ -2979,6 +3376,12 @@ impl ObjectStore for RedisStore {
             if outcome.is_none() {
                 return Err(StoreError::AccountExists);
             }
+            for ch in &rec.characters {
+                let _ = self
+                    .client
+                    .hset::<i64, _, _>(IDX_CHAR_ACCOUNT, (ch.id.0.to_string(), rec.name.as_str()))
+                    .await;
+            }
             Ok(())
         })
     }
@@ -2992,16 +3395,21 @@ impl ObjectStore for RedisStore {
             // including ordinary create_account calls from another process.
             // Inspect keys, not decoded records: corrupt accounts also block
             // taking ownership of God. This is a one-time offline operation.
-            let created: i64 = self
-                .client
-                .eval(
-                    include_str!("lua/create_first_account.lua"),
+            let created: i64 = create_first_account_script()
+                .evalsha_with_reload(
+                    &self.client,
                     vec![account_key(&rec.name)],
                     vec![serde_json::to_string(&rec)?],
                 )
                 .await?;
             if created == 0 {
                 return Err(StoreError::AccountExists);
+            }
+            for ch in &rec.characters {
+                let _ = self
+                    .client
+                    .hset::<i64, _, _>(IDX_CHAR_ACCOUNT, (ch.id.0.to_string(), rec.name.as_str()))
+                    .await;
             }
             Ok(())
         })
@@ -3056,6 +3464,10 @@ impl ObjectStore for RedisStore {
                     "account doc for {account:?} has no characters array"
                 )));
             }
+            let _ = self
+                .client
+                .hset::<i64, _, _>(IDX_CHAR_ACCOUNT, (id.0.to_string(), account))
+                .await;
             Ok(())
         })
     }
@@ -3064,16 +3476,56 @@ impl ObjectStore for RedisStore {
         Box::pin(async move {
             let keys = self.scan_keys("account:*").await?;
             let mut out = Vec::with_capacity(keys.len());
-            for key in &keys {
-                match json_doc(&self.client, key).await? {
-                    None => {}
-                    Some(doc) => match serde_json::from_value::<AccountRec>(doc) {
+            for chunk in keys.chunks(MGET_PAGE) {
+                let replies = json_mget_raw(&self.client, chunk).await?;
+                for (key, reply) in chunk.iter().zip(replies) {
+                    let Some(reply) = reply else {
+                        continue;
+                    };
+                    let doc = match decode_json_doc(&reply) {
+                        Ok(None) => continue,
+                        Ok(Some(doc)) => doc,
+                        Err(e) => {
+                            tracing::error!(key, error = %e, "skipping undecodable account doc");
+                            continue;
+                        }
+                    };
+                    match serde_json::from_value::<AccountRec>(doc) {
                         Ok(rec) => out.push(rec),
                         Err(e) => tracing::error!(key, error = %e, "skipping corrupt account doc"),
-                    },
+                    }
                 }
             }
             Ok(out)
+        })
+    }
+
+    fn account_for_character(
+        &self,
+        character: ObjId,
+    ) -> BoxFuture<'_, Result<Option<AccountRec>, StoreError>> {
+        Box::pin(async move {
+            let field = character.0.to_string();
+            if let Ok(Some(name)) = self
+                .client
+                .hget::<Option<String>, _, _>(IDX_CHAR_ACCOUNT, field.as_str())
+                .await
+                && let Some(rec) = self.get_account(&name).await?
+                && rec.characters.iter().any(|c| c.id == character)
+            {
+                return Ok(Some(rec));
+            }
+            let accounts = self.list_accounts().await?;
+            let found = accounts
+                .into_iter()
+                .find(|a| a.characters.iter().any(|c| c.id == character));
+            if let Some(rec) = &found {
+                let _ = self
+                    .client
+                    .hset::<i64, _, _>(IDX_CHAR_ACCOUNT, (field.as_str(), rec.name.as_str()))
+                    .await;
+            }
+            Ok(found)
         })
     }
 
@@ -3239,8 +3691,14 @@ impl ObjectStore for RedisStore {
             if let Some(until) = until_unix
                 && until <= now_unix()
             {
-                // Already lapsed: equivalent to the key expiring instantly.
-                let _: i64 = self.client.del(key).await?;
+                // Already lapsed: atomically remove key and index member.
+                let _: i64 = del_indexed_script()
+                    .evalsha_with_reload(
+                        &self.client,
+                        vec![key, BAN_INDEX_KEY.to_owned()],
+                        Vec::<String>::new(),
+                    )
+                    .await?;
                 return Ok(());
             }
             let rec = BanRec {
@@ -3249,24 +3707,56 @@ impl ObjectStore for RedisStore {
                 reason: reason.to_string(),
             };
             let doc = serde_json::to_string(&rec)?;
-            let expire = until_unix.map(Expiration::EXAT);
-            let _: () = self.client.set(key, doc, expire, None, false).await?;
+            let exat = until_unix.map_or_else(String::new, |u| u.to_string());
+            let _: i64 = set_indexed_script()
+                .evalsha_with_reload(
+                    &self.client,
+                    vec![key, BAN_INDEX_KEY.to_owned()],
+                    vec![doc, exat],
+                )
+                .await?;
             Ok(())
         })
     }
 
     fn get_bans(&self) -> BoxFuture<'_, Result<Vec<BanRec>, StoreError>> {
         Box::pin(async move {
-            let keys = self.scan_keys("ban:*").await?;
+            let fallback = self
+                .ensure_prefix_index(&self.ban_index_seeded, BAN_INDEX_KEY, "ban:*")
+                .await?;
+            let mut keys: Vec<String> = match fallback {
+                Some(scanned) => scanned,
+                None => self.client.smembers(BAN_INDEX_KEY).await?,
+            };
+            if keys.is_empty() {
+                return Ok(Vec::new());
+            }
+            keys.sort_unstable();
             let mut out = Vec::with_capacity(keys.len());
-            for key in &keys {
-                // TTL may have fired between SCAN and GET; None is fine.
-                let doc: Option<String> = self.client.get(key.as_str()).await?;
-                let Some(doc) = doc else { continue };
-                match serde_json::from_str::<BanRec>(&doc) {
-                    Ok(rec) => out.push(rec),
-                    Err(e) => tracing::error!(key, error = %e, "skipping corrupt ban doc"),
+            let mut stale: Vec<String> = Vec::new();
+            for chunk in keys.chunks(MGET_PAGE) {
+                let docs: Vec<Option<String>> = self.client.mget(chunk.to_vec()).await?;
+                for (key, doc) in chunk.iter().zip(docs) {
+                    // TTL may have fired; prune expired member from the index atomically.
+                    let Some(doc) = doc else {
+                        stale.push(key.clone());
+                        continue;
+                    };
+                    match serde_json::from_str::<BanRec>(&doc) {
+                        Ok(rec) => out.push(rec),
+                        Err(e) => tracing::error!(key, error = %e, "skipping corrupt ban doc"),
+                    }
                 }
+            }
+            if !stale.is_empty()
+                && let Err(error) = self.prune_stale_index(BAN_INDEX_KEY, &stale).await
+            {
+                tracing::warn!(
+                    index_key = BAN_INDEX_KEY,
+                    stale = stale.len(),
+                    %error,
+                    "failed to prune stale ban index entries; returning loaded bans"
+                );
             }
             Ok(out)
         })
@@ -3274,7 +3764,14 @@ impl ObjectStore for RedisStore {
 
     fn clear_ban<'a>(&'a self, ip: &'a str) -> BoxFuture<'a, Result<bool, StoreError>> {
         Box::pin(async move {
-            let removed: i64 = self.client.del(ban_key(ip)).await?;
+            let key = ban_key(ip);
+            let removed: i64 = del_indexed_script()
+                .evalsha_with_reload(
+                    &self.client,
+                    vec![key, BAN_INDEX_KEY.to_owned()],
+                    Vec::<String>::new(),
+                )
+                .await?;
             Ok(removed > 0)
         })
     }
@@ -3287,14 +3784,11 @@ impl ObjectStore for RedisStore {
             }
             let key = format!("tempban-lift:{}", lift.ip);
             let doc = serde_json::to_string(&lift)?;
-            let _: () = self
-                .client
-                .set(
-                    key,
-                    doc,
-                    Some(Expiration::EXAT(lift.expires_unix)),
-                    None,
-                    false,
+            let _: i64 = set_indexed_script()
+                .evalsha_with_reload(
+                    &self.client,
+                    vec![key, TEMPBAN_LIFT_INDEX_KEY.to_owned()],
+                    vec![doc, lift.expires_unix.to_string()],
                 )
                 .await?;
             Ok(())
@@ -3303,27 +3797,55 @@ impl ObjectStore for RedisStore {
 
     fn get_tempban_lifts(&self) -> BoxFuture<'_, Result<Vec<crate::TempbanLift>, StoreError>> {
         Box::pin(async move {
-            let mut keys = self
-                .client
-                .scan_buffered("tempban-lift:*", Some(SCAN_PAGE), None);
-            let mut seen = std::collections::BTreeSet::new();
-            while let Some(key) = keys.try_next().await? {
-                if let Some(key) = key.as_str() {
-                    seen.insert(key.to_owned());
-                }
-                if seen.len() > 4_096 {
-                    return Err(StoreError::Invalid("too many pending tempban lifts".into()));
+            let fallback = self
+                .ensure_prefix_index(
+                    &self.tempban_index_seeded,
+                    TEMPBAN_LIFT_INDEX_KEY,
+                    "tempban-lift:*",
+                )
+                .await?;
+            let mut keys: Vec<String> = match fallback {
+                Some(scanned) => scanned,
+                None => self.client.smembers(TEMPBAN_LIFT_INDEX_KEY).await?,
+            };
+            if keys.len() > MAX_TEMPBAN_INDEX_MEMBERS {
+                return Err(StoreError::Invalid("too many pending tempban lifts".into()));
+            }
+            if keys.is_empty() {
+                return Ok(Vec::new());
+            }
+            keys.sort_unstable();
+            let now = now_unix();
+            let mut out = Vec::new();
+            let mut stale: Vec<String> = Vec::new();
+            for chunk in keys.chunks(MGET_PAGE) {
+                let docs: Vec<Option<String>> = self.client.mget(chunk.to_vec()).await?;
+                for (key, doc) in chunk.iter().zip(docs) {
+                    let Some(doc) = doc else {
+                        stale.push(key.clone());
+                        continue;
+                    };
+                    let lift: crate::TempbanLift = serde_json::from_str(&doc)?;
+                    lift.validate()?;
+                    if lift.expires_unix > now {
+                        out.push(lift);
+                        if out.len() > 4_096 {
+                            return Err(StoreError::Invalid(
+                                "too many pending tempban lifts".into(),
+                            ));
+                        }
+                    }
                 }
             }
-            let mut out = Vec::with_capacity(seen.len());
-            for key in seen {
-                let doc: Option<String> = self.client.get(key.as_str()).await?;
-                let Some(doc) = doc else { continue };
-                let lift: crate::TempbanLift = serde_json::from_str(&doc)?;
-                lift.validate()?;
-                if lift.expires_unix > now_unix() {
-                    out.push(lift);
-                }
+            if !stale.is_empty()
+                && let Err(error) = self.prune_stale_index(TEMPBAN_LIFT_INDEX_KEY, &stale).await
+            {
+                tracing::warn!(
+                    index_key = TEMPBAN_LIFT_INDEX_KEY,
+                    stale = stale.len(),
+                    %error,
+                    "failed to prune stale tempban-lift index entries; returning loaded lifts"
+                );
             }
             Ok(out)
         })
@@ -3364,6 +3886,29 @@ impl ObjectStore for RedisStore {
         })
     }
 
+    fn tokens_present_batch<'a>(
+        &'a self,
+        hashes: &'a [String],
+    ) -> BoxFuture<'a, Result<Vec<bool>, StoreError>> {
+        Box::pin(async move {
+            if hashes.is_empty() {
+                return Ok(Vec::new());
+            }
+            for hash in hashes {
+                validate_token_hash(hash)?;
+            }
+            let keys: Vec<String> = hashes.iter().map(|h| token_key(h)).collect();
+            let mut present = Vec::with_capacity(keys.len());
+            for chunk in keys.chunks(MGET_PAGE) {
+                let docs: Vec<Option<String>> = self.client.mget(chunk.to_vec()).await?;
+                for doc in docs {
+                    present.push(doc.is_some());
+                }
+            }
+            Ok(present)
+        })
+    }
+
     fn token_touch<'a>(
         &'a self,
         hash: &'a str,
@@ -3391,10 +3936,9 @@ impl ObjectStore for RedisStore {
                 let mut rec: TokenRecord = serde_json::from_str(&doc)?;
                 rec.expires = new_expires;
                 let updated = serde_json::to_string(&rec)?;
-                let status: i64 = self
-                    .client
-                    .eval(
-                        TOKEN_TOUCH_CAS_LUA,
+                let status: i64 = token_touch_cas_script()
+                    .evalsha_with_reload(
+                        &self.client,
                         vec![key.as_str()],
                         vec![doc, updated, exp_arg.clone()],
                     )
@@ -4166,6 +4710,34 @@ mod tests {
         assert!(
             check_pos < first_write_pos,
             "minimum epoch check must precede all mutations in restore_authoritative.lua"
+        );
+    }
+
+    #[test]
+    fn sha1_hex_matches_rfc3174_vectors_for_redis_evalsha() {
+        assert_eq!(sha1_hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+        assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(
+            sha1_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+        );
+        // Multi-block input (>64 bytes) matching real Lua scripts.
+        assert_eq!(
+            sha1_hex(&vec![b'a'; 1_000]),
+            "291e9a6c66994949b57ba5e650361e98fc36b1ba"
+        );
+    }
+
+    #[test]
+    fn finalize_lua_distinguishes_resumed_from_fresh_finalization() {
+        assert!(
+            FINALIZE_AUTHORITATIVE_LUA.contains("return 'FINALIZED_RESUMED'"),
+            "idempotent retry arm must return FINALIZED_RESUMED so Rust validates stored outbox"
+        );
+        assert!(
+            FINALIZE_AUTHORITATIVE_LUA.ends_with("return 'FINALIZED'\n")
+                || FINALIZE_AUTHORITATIVE_LUA.ends_with("return 'FINALIZED'"),
+            "fresh finalization arm must return FINALIZED"
         );
     }
 }

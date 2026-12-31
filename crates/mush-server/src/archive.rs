@@ -126,6 +126,71 @@ struct Resident {
     raw_len: u64,
 }
 
+/// Handle to [`LedgerArchive`] that runs synchronous disk I/O + gzip + `fsync`
+/// on Tokio's blocking pool when backed by an `Arc<LedgerArchive>` (production
+/// nightly job), while remaining directly callable with `&LedgerArchive` in
+/// synchronous/borrowed tests.
+enum ArchiveHandle<'a> {
+    Borrowed(&'a LedgerArchive),
+    Shared(&'a Arc<LedgerArchive>),
+}
+
+impl ArchiveHandle<'_> {
+    fn as_ref(&self) -> &LedgerArchive {
+        match self {
+            Self::Borrowed(a) => a,
+            Self::Shared(a) => a.as_ref(),
+        }
+    }
+
+    async fn store_chunks(
+        &self,
+        ns: &str,
+        log_id: &str,
+        chunks: Vec<(u64, String)>,
+        now: i64,
+        segment_chunks: usize,
+    ) -> Result<Vec<u64>, String> {
+        match self {
+            Self::Borrowed(a) => a
+                .store_chunks(ns, log_id, chunks, now, segment_chunks)
+                .map_err(|e| format!("archiving {ns}/{log_id}: {e}")),
+            Self::Shared(a) => {
+                let archive = Arc::clone(a);
+                let ns_owned = ns.to_owned();
+                let log_owned = log_id.to_owned();
+                tokio::task::spawn_blocking(move || {
+                    archive
+                        .store_chunks(&ns_owned, &log_owned, chunks, now, segment_chunks)
+                        .map_err(|e| format!("archiving {ns_owned}/{log_owned}: {e}"))
+                })
+                .await
+                .map_err(|e| format!("archiving {ns}/{log_id} task failed: {e}"))?
+            }
+        }
+    }
+
+    async fn mark_purged(&self, ns: &str, log_id: &str, chunks: Vec<u64>) -> Result<(), String> {
+        match self {
+            Self::Borrowed(a) => a
+                .mark_purged(ns, log_id, &chunks)
+                .map_err(|e| format!("marking {ns}/{log_id} purged: {e}")),
+            Self::Shared(a) => {
+                let archive = Arc::clone(a);
+                let ns_owned = ns.to_owned();
+                let log_owned = log_id.to_owned();
+                tokio::task::spawn_blocking(move || {
+                    archive
+                        .mark_purged(&ns_owned, &log_owned, &chunks)
+                        .map_err(|e| format!("marking {ns_owned}/{log_owned} purged: {e}"))
+                })
+                .await
+                .map_err(|e| format!("marking {ns}/{log_id} purged task failed: {e}"))?
+            }
+        }
+    }
+}
+
 /// Run one pass now. Copy and verify first; then purge only if the primary is
 /// above the high watermark.
 ///
@@ -135,6 +200,30 @@ struct Resident {
 pub async fn run_pass(
     store: &dyn ObjectStore,
     archive: &LedgerArchive,
+    cfg: &ArchiveConfig,
+    now: i64,
+) -> Result<PassReport, String> {
+    run_pass_inner(store, ArchiveHandle::Borrowed(archive), cfg, now).await
+}
+
+/// Same as [`run_pass`], offloading synchronous segment gzip/SHA-256/`fsync`
+/// work onto Tokio's blocking thread pool so async worker threads stay free.
+///
+/// # Errors
+/// A store listing or read failed, or the archive refused a copy: the pass
+/// ends **before** any purge.
+pub async fn run_pass_offloaded(
+    store: &dyn ObjectStore,
+    archive: &Arc<LedgerArchive>,
+    cfg: &ArchiveConfig,
+    now: i64,
+) -> Result<PassReport, String> {
+    run_pass_inner(store, ArchiveHandle::Shared(archive), cfg, now).await
+}
+
+async fn run_pass_inner(
+    store: &dyn ObjectStore,
+    archive: ArchiveHandle<'_>,
     cfg: &ArchiveConfig,
     now: i64,
 ) -> Result<PassReport, String> {
@@ -153,7 +242,7 @@ pub async fn run_pass(
                 continue;
             };
             let log_id = log_id.to_string();
-            if let Some(loc) = archive.holds(ns, &log_id, chunk) {
+            if let Some(loc) = archive.as_ref().holds(ns, &log_id, chunk) {
                 // Held and still resident: only its size matters to the purge.
                 resident.push(Resident {
                     ns: ns.clone(),
@@ -212,12 +301,12 @@ pub async fn run_pass(
         for (log_id, chunks) in staged {
             let admitted = archive
                 .store_chunks(ns, &log_id, chunks, now, cfg.segment_chunks)
-                .map_err(|e| format!("archiving {ns}/{log_id}: {e}"))?;
+                .await?;
             report.copied += admitted.len();
         }
     }
     report.resident_bytes = resident.iter().map(|r| r.raw_len).sum();
-    report.archive_chunks = archive.stats().chunks;
+    report.archive_chunks = archive.as_ref().stats().chunks;
 
     // ---- phase 2: purge, only above the high watermark ----
     if report.resident_bytes <= cfg.high_watermark_bytes {
@@ -231,7 +320,7 @@ pub async fn run_pass(
     let mut eligible: Vec<(i64, Resident)> = resident
         .into_iter()
         .filter_map(|r| {
-            let loc = archive.holds(&r.ns, &r.log_id, r.chunk)?;
+            let loc = archive.as_ref().holds(&r.ns, &r.log_id, r.chunk)?;
             (!loc.purged && loc.archived_at <= floor).then_some((loc.archived_at, r))
         })
         .collect();
@@ -251,7 +340,7 @@ pub async fn run_pass(
         if let Some(head) = batch.first()
             && (head.ns != r.ns || head.log_id != r.log_id)
         {
-            purged += purge_batch(store, archive, &mut report, std::mem::take(&mut batch)).await;
+            purged += purge_batch(store, &archive, &mut report, std::mem::take(&mut batch)).await;
         }
         batch.push(r);
         if !report.warnings.is_empty() {
@@ -259,7 +348,7 @@ pub async fn run_pass(
         }
     }
     if !batch.is_empty() && report.warnings.is_empty() {
-        purged += purge_batch(store, archive, &mut report, batch).await;
+        purged += purge_batch(store, &archive, &mut report, batch).await;
     }
     report.purged = purged;
     report.resident_bytes = resident_bytes.max(
@@ -274,7 +363,7 @@ pub async fn run_pass(
 /// A failed purge call is a warning on the report and ends purging.
 async fn purge_batch(
     store: &dyn ObjectStore,
-    archive: &LedgerArchive,
+    archive: &ArchiveHandle<'_>,
     report: &mut PassReport,
     batch: Vec<Resident>,
 ) -> usize {
@@ -286,10 +375,8 @@ async fn purge_batch(
     let chunks: Vec<u64> = batch.iter().map(|r| r.chunk).collect();
     match store.module_purge_archived(&ns, keys).await {
         Ok(removed) => {
-            if let Err(error) = archive.mark_purged(&ns, &log_id, &chunks) {
-                report
-                    .warnings
-                    .push(format!("marking {ns}/{log_id} purged: {error}"));
+            if let Err(error) = archive.mark_purged(&ns, &log_id, chunks).await {
+                report.warnings.push(error);
             }
             removed
         }
@@ -327,7 +414,7 @@ pub fn spawn_archive_job(
                 continue;
             }
             last_day = Some(utc_day(now));
-            match run_pass(&*store, &archive, &cfg, now).await {
+            match run_pass_offloaded(&*store, &archive, &cfg, now).await {
                 Ok(report) => {
                     tracing::info!(
                         copied = report.copied,

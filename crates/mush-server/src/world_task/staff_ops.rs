@@ -201,7 +201,8 @@ pub fn render_ps(engine: &Engine, now_ms: i64) -> String {
             // their private request arguments are not shown in @ps.
             ScheduledKind::RequestTimeout { .. }
             | ScheduledKind::CommandContinuation(_)
-            | ScheduledKind::ConnectionCompletion(_) => {}
+            | ScheduledKind::ConnectionCompletion(_)
+            | ScheduledKind::ModuleWake { .. } => {}
         }
     }
     let mut ticks = Vec::new();
@@ -245,6 +246,7 @@ pub fn render_ps(engine: &Engine, now_ms: i64) -> String {
 }
 
 /// Object counts by kind, plus a count of husks pending destruction.
+#[derive(Clone, Copy)]
 pub(super) struct ObjectCounts {
     pub(super) rooms: usize,
     pub(super) exits: usize,
@@ -286,27 +288,6 @@ pub(super) fn object_counts(w: &World) -> ObjectCounts {
         }
     }
     c
-}
-
-/// NPC agent runtime counts read from the module state slot: `active` = NPCs
-/// with a live runtime (stimulated at least once this boot), `thinking` = NPCs
-/// with an in-flight LLM turn. `(0, 0)` when the NPC module is not loaded.
-/// The NPC indicator (H2a): `active` is every NPC with a live runtime;
-/// `thinking` is every dialogue turn in flight **plus** every non-terminal
-/// durable decision (either kind of thinking); the census splits the
-/// decisions by state for `mush_npc_decisions{state}`.
-pub(super) fn npc_counts(engine: &Engine) -> (i64, i64, mush_core::DecisionStatusCensus) {
-    let (active, in_flight) = match engine.world.module_state::<mush_npc::NpcHostState>() {
-        Some(h) => (
-            h.runtimes.len() as i64,
-            h.runtimes.values().filter(|rt| rt.in_flight).count() as i64,
-        ),
-        None => (0, 0),
-    };
-    let census = decision_census(engine);
-    let thinking =
-        in_flight.saturating_add(i64::try_from(census.nonterminal()).unwrap_or(i64::MAX));
-    (active, thinking, census)
 }
 
 /// J1 (doc 12 D-12-1, D-12-3): the economy journal's size, its growth since
@@ -414,6 +395,17 @@ pub(super) fn llm_sample(llm: Option<&Arc<LlmService>>) -> Option<LlmSample> {
     })
 }
 
+/// World-loop local cache for [`maybe_publish_sample`] so 1 Hz metric refreshes
+/// skip O(next_id) object scans when `World::obj_meta_rev` is unchanged and skip
+/// HMAC-SHA256 pending-decision validation when `ActionStateStore::revision` is
+/// unchanged (0 bytes added to `Engine` or `World`).
+#[derive(Default)]
+pub(super) struct SampleCache {
+    last_sample: Option<Instant>,
+    obj_counts: Option<(u64, ObjectCounts)>,
+    decision_census: Option<(u64, mush_core::DecisionStatusCensus)>,
+}
+
 /// Publish the world-owned gauges into the metrics registry, throttled to at
 /// most once a second so the object scan + NPC/LLM aggregation never rides the
 /// hot path. Called at the end of each world-loop iteration.
@@ -423,19 +415,44 @@ pub(super) fn maybe_publish_sample(
     health: &StoreHealth,
     llm: Option<&Arc<LlmService>>,
     metrics: &Metrics,
-    last_sample: &mut Option<Instant>,
+    cache: &mut SampleCache,
 ) {
     const MIN_INTERVAL: Duration = Duration::from_secs(1);
     let now = Instant::now();
-    if let Some(prev) = last_sample
-        && now.duration_since(*prev) < MIN_INTERVAL
+    if let Some(prev) = cache.last_sample
+        && now.duration_since(prev) < MIN_INTERVAL
     {
         return;
     }
-    *last_sample = Some(now);
+    cache.last_sample = Some(now);
 
-    let counts = object_counts(&engine.world);
-    let (npc_active, npc_thinking, decisions) = npc_counts(engine);
+    let obj_rev = engine.world.obj_meta_rev();
+    let counts = match cache.obj_counts {
+        Some((rev, cached)) if rev == obj_rev => cached,
+        _ => {
+            let fresh = object_counts(&engine.world);
+            cache.obj_counts = Some((obj_rev, fresh));
+            fresh
+        }
+    };
+    let action_rev = engine.action_state().revision();
+    let decisions = match cache.decision_census {
+        Some((rev, cached)) if rev == action_rev => cached,
+        _ => {
+            let fresh = decision_census(engine);
+            cache.decision_census = Some((action_rev, fresh));
+            fresh
+        }
+    };
+    let (npc_active, in_flight) = match engine.world.module_state::<mush_npc::NpcHostState>() {
+        Some(h) => (
+            h.runtimes.len() as i64,
+            h.runtimes.values().filter(|rt| rt.in_flight).count() as i64,
+        ),
+        None => (0, 0),
+    };
+    let npc_thinking =
+        in_flight.saturating_add(i64::try_from(decisions.nonterminal()).unwrap_or(i64::MAX));
     let economy = economy_journal(engine);
     // The session/connection gauges are gateway-owned: the in-process sink reads
     // the shared manager, the socket sink reports `(0, 0)` (the gateway process
@@ -464,6 +481,26 @@ pub(super) fn maybe_publish_sample(
         economy_replay_ms: economy.replay_ms,
         economy_fetch_ms: economy.fetch_ms,
     });
+    if let Some(market) = engine.world.module_state::<mush_market::MarketStore>() {
+        const _: () = {
+            let a = mush_config::metrics::MARKET_SETTLE_BUCKETS_MS;
+            let b = mush_market::SETTLE_LATENCY_BUCKETS_MS;
+            assert!(a.len() == b.len());
+            let mut i = 0;
+            while i < a.len() {
+                assert!(a[i] == b[i]);
+                i += 1;
+            }
+        };
+        let stats = market.settle_stats();
+        metrics.publish_market_settle(mush_config::metrics::MarketSettleSample {
+            buckets: stats.buckets,
+            count: stats.count,
+            sum_ms: stats.sum_ms,
+            last_ms: stats.last_ms,
+            max_ms: stats.max_ms,
+        });
+    }
     if let Some(s) = llm_sample(llm) {
         metrics.publish_llm(true, s.globally_disabled, s.features, s.today);
     } else {
@@ -1255,10 +1292,8 @@ pub(super) async fn run_newpassword(
     {
         return refusal;
     }
-    let account = match store.list_accounts().await {
-        Ok(accounts) => accounts
-            .into_iter()
-            .find(|a| a.characters.iter().any(|c| c.id == target)),
+    let account = match store.account_for_character(target).await {
+        Ok(account) => account,
         Err(e) => return format!("@newpassword failed: {e}"),
     };
     let Some(account) = account else {
@@ -1397,10 +1432,8 @@ pub(super) async fn account_of_actor(
     store: &dyn ObjectStore,
     actor: ObjId,
 ) -> Result<Option<AccountRec>, String> {
-    match store.list_accounts().await {
-        Ok(accounts) => Ok(accounts
-            .into_iter()
-            .find(|a| a.characters.iter().any(|c| c.id == actor))),
+    match store.account_for_character(actor).await {
+        Ok(account) => Ok(account),
         Err(e) => Err(e.to_string()),
     }
 }

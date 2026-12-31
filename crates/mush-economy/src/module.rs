@@ -278,6 +278,10 @@ pub struct EconomyStore {
     /// an id the window evicted is still locatable: ids and sequences advance
     /// together, and the cold reverse reads that chunk and finds the body.
     pub(crate) chunk_first_ids: BTreeMap<u64, TransactionId>,
+    /// Derived (Phase 2): reverse maps `first_seq -> chunk` and `first_id -> chunk`
+    /// so `chunk_of_seq` and `chunk_of_id` answer in `O(log K)` instead of scanning.
+    pub(crate) seq_to_chunk: BTreeMap<u64, u64>,
+    pub(crate) id_to_chunk: BTreeMap<TransactionId, u64>,
     /// In-flight cold journal reads, one per requesting actor (J2). Transient.
     pub(crate) pending_reads: std::collections::HashMap<ObjId, PendingEconomyRead>,
     /// Doc 13 (W-D3): every key ever posted, as a scalable Bloom filter — built by
@@ -500,7 +504,21 @@ pub struct EconomyStore {
     /// suppressed during the current synchronous self-cancel/amend `ContractChanged`
     /// emission. Always empty outside that emission. RAM-only.
     pub(crate) suppressed_notice_orgs: std::collections::BTreeSet<mush_org::OrgId>,
+    /// Phase 0 fast-settlement queue: contracts woken by event-driven fact updates
+    /// (`notify_fact_changed`) or immediately-ready activations (`request_fast_settle`)
+    /// so they settle on the next world-loop turn instead of waiting up to 30 s for
+    /// `economy.sweep`. RAM-only; `economy.sweep` remains the crash-recovery backstop.
+    pub(crate) pending_fast_settle: std::collections::BTreeSet<crate::ids::ContractId>,
+    /// Whether the one-shot `FAST_SETTLE_TAG` wake is currently scheduled in the
+    /// core scheduler (deduplicates bursts of fact notifications into one wake).
+    pub(crate) fast_settle_armed: bool,
 }
+
+/// Immutable module-state slot holding the economy's one-shot fast-settlement
+/// [`mush_core::WakeHandle`]. Kept outside [`EconomyStore`] so `on_world_loaded`
+/// replacing `EconomyStore` never clears it.
+#[derive(Clone, Debug)]
+pub(crate) struct FastSettleWake(pub(crate) mush_core::WakeHandle);
 
 /// P2-MOD-12: sliding window length (seconds) for per-actor/per-target-org external
 /// contract offer rate limiting.
@@ -801,6 +819,8 @@ impl EconomyStore {
             idem_backfilled: p.idem_backfilled,
             heal_wanted: p.heal_wanted,
             fold: p.fold,
+            seq_to_chunk: p.chunk_firsts.iter().map(|(&c, &s)| (s, c)).collect(),
+            id_to_chunk: p.chunk_first_ids.iter().map(|(&c, &id)| (id, c)).collect(),
             chunk_firsts: p.chunk_firsts,
             chunk_first_ids: p.chunk_first_ids,
             pending_reads: std::collections::HashMap::new(),
@@ -850,6 +870,8 @@ impl EconomyStore {
             refusals: BTreeMap::new(),
             ext_org_offer_window: BTreeMap::new(),
             suppressed_notice_orgs: std::collections::BTreeSet::new(),
+            pending_fast_settle: std::collections::BTreeSet::new(),
+            fast_settle_armed: false,
         }
     }
 
@@ -1045,27 +1067,31 @@ impl EconomyStore {
     /// map (J2); `None` before any entry.
     #[must_use]
     pub fn chunk_of_seq(&self, seq: u64) -> Option<u64> {
-        self.chunk_firsts
-            .iter()
-            .rev()
-            .find(|(_, first)| **first <= seq)
-            .map(|(chunk, _)| *chunk)
+        self.seq_to_chunk
+            .range(..=seq)
+            .next_back()
+            .map(|(_, &chunk)| chunk)
     }
     /// Record that `seq` opened `chunk` (the first entry a chunk received): the
     /// post path calls it with the open chunk the append went into.
     pub(crate) fn note_chunk(&mut self, chunk: u64, seq: u64, id: TransactionId) {
-        self.chunk_firsts.entry(chunk).or_insert(seq);
-        self.chunk_first_ids.entry(chunk).or_insert(id);
+        if let std::collections::btree_map::Entry::Vacant(e) = self.chunk_firsts.entry(chunk) {
+            e.insert(seq);
+            self.seq_to_chunk.insert(seq, chunk);
+        }
+        if let std::collections::btree_map::Entry::Vacant(e) = self.chunk_first_ids.entry(chunk) {
+            e.insert(id);
+            self.id_to_chunk.insert(id, chunk);
+        }
     }
     /// Doc 13 W2 (W-D6): the chunk holding transaction `id`, from the chunk map
     /// the window's eviction never touches.
     #[must_use]
     pub fn chunk_of_id(&self, id: TransactionId) -> Option<u64> {
-        self.chunk_first_ids
-            .iter()
-            .rev()
-            .find(|(_, first)| **first <= id)
-            .map(|(chunk, _)| *chunk)
+        self.id_to_chunk
+            .range(..=id)
+            .next_back()
+            .map(|(_, &chunk)| chunk)
     }
     /// Whether the allocator has minted `id`: the journal has it, whether or
     /// not the RAM index still does.
@@ -2581,6 +2607,11 @@ impl GameModule for EconomyModule {
             )),
             Arc::new(crate::sweep::sweep),
         )?;
+        let fast_settle_wake = reg.on_demand_wake(
+            crate::sweep::FAST_SETTLE_TAG,
+            Arc::new(crate::sweep::fast_settle),
+        )?;
+        reg.state(FastSettleWake(fast_settle_wake));
         crate::commands::register(reg)?;
         Ok(())
     }

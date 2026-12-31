@@ -857,6 +857,10 @@ pub(crate) fn ledger_tick(
     owner: &mush_core::OwnerId,
     staging: &mut LedgerScan,
 ) {
+    let store_rev = ctx.typed_state.store_revision();
+    if staging.cursor.is_none() && store_rev.is_some() && staging.last_seen_rev == store_rev {
+        return;
+    }
     let Ok(page) = ctx.scan_action_state(
         contacts,
         staging.cursor.as_deref(),
@@ -901,11 +905,15 @@ pub(crate) fn ledger_tick(
         }
     }
     match page.next_after() {
-        Some(cursor) if !overflowed => staging.cursor = Some(cursor.to_string()),
+        Some(cursor) if !overflowed => {
+            staging.cursor = Some(cursor.to_string());
+            staging.last_seen_rev = None;
+        }
         _ => {
             let at = ctx.w.world_ic_now();
             let rows = std::mem::take(&mut staging.rows);
             staging.cursor = None;
+            staging.last_seen_rev = store_rev;
             let paging =
                 if let Some(state) = ctx.w.module_state_mut::<mush_core::ContactLedgerState>() {
                     state.install(rows, at);
@@ -964,6 +972,7 @@ fn entry_contact(encoded: &str) -> ContactId {
 pub struct LedgerScan {
     cursor: Option<String>,
     rows: Vec<mush_core::ContactLedgerRow>,
+    last_seen_rev: Option<u64>,
 }
 
 /// The stamp a pass is armed at, used by callers that need to name the tick in

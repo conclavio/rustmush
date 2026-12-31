@@ -230,7 +230,7 @@ fn complete(
     let (world_tx, _world_rx) = tokio::sync::mpsc::channel(1);
     super::super::complete_pending_commit(
         pending,
-        result,
+        result.map(|()| None),
         engine,
         &gateway,
         &mut health,

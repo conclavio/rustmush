@@ -1148,10 +1148,28 @@ impl ArenaDefinition {
         sha.update(self.terrain.height().to_le_bytes());
         sha.update(self.terrain.cell_cm().to_le_bytes());
         sha.update((self.terrain.cells().len() as u64).to_le_bytes());
-        for cell in self.terrain.cells() {
-            sha.update([cell.class as u8]);
-            sha.update(cell.elev_cm.to_le_bytes());
-            sha.update(cell.move_cost.to_le_bytes());
+        // Batch 5-byte cell records into a stack buffer before calling
+        // `sha.update` (cuts ~786k 1-2 byte calls on 512x512 arenas to ~512
+        // calls while hashing the exact same byte stream).
+        const CELLS_PER_CHUNK: usize = 512;
+        let mut cell_buf = [0_u8; CELLS_PER_CHUNK * 5];
+        for chunk in self.terrain.cells().chunks(CELLS_PER_CHUNK) {
+            let mut offset = 0_usize;
+            for cell in chunk {
+                let elev = cell.elev_cm.to_le_bytes();
+                let cost = cell.move_cost.to_le_bytes();
+                if let Some(dst) = cell_buf.get_mut(offset..offset + 5) {
+                    dst[0] = cell.class as u8;
+                    dst[1] = elev[0];
+                    dst[2] = elev[1];
+                    dst[3] = cost[0];
+                    dst[4] = cost[1];
+                }
+                offset += 5;
+            }
+            if let Some(slice) = cell_buf.get(..offset) {
+                sha.update(slice);
+            }
         }
         sha.update((self.entry_zones.len() as u64).to_le_bytes());
         for zone in &self.entry_zones {
@@ -5617,8 +5635,21 @@ impl Arena {
             .or_else(|| self.unit(id))
     }
 
-    /// The same, mutably.
+    /// The same, mutably. Invalidates the spatial index's cached wreck-cell
+    /// list in case the caller mutates `limits.wreck` or `pose`.
     pub fn unit_mut(&mut self, id: ObjId) -> Option<&mut UnitState> {
+        let index = self
+            .units
+            .binary_search_by_key(&id, |state| state.id)
+            .ok()?;
+        self.index.invalidate_wrecks();
+        self.units.get_mut(index)
+    }
+
+    /// Mutable unit lookup for internal callers that never alter `limits.wreck`
+    /// or `pose` (e.g. updating a unit's sensor receiver status during a
+    /// perception pass), keeping the spatial index's wreck-cell cache warm.
+    pub(crate) fn unit_mut_preserving_wrecks(&mut self, id: ObjId) -> Option<&mut UnitState> {
         let index = self
             .units
             .binary_search_by_key(&id, |state| state.id)

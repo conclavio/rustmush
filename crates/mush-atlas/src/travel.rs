@@ -2731,12 +2731,7 @@ fn drain_pending(ctx: &mut Ctx<'_>, pending: &Pending) {
     let queued: Vec<PendingDeparture> = std::mem::take(&mut *lock(pending));
     for p in queued {
         let Some((portal, mode)) = state_of(ctx).and_then(|st| {
-            let portal = st
-                .records
-                .portals
-                .values()
-                .find(|p_| p_.exits.contains(&p.exit))?
-                .clone();
+            let portal = st.records.portal_for_exit(p.exit)?.clone();
             let mode = portal_mode(&portal)?;
             Some((portal, mode))
         }) else {
@@ -3268,11 +3263,7 @@ impl EventHook for TravelHook {
                 ));
             }
             // A timed portal is a journey, not a step.
-            if let Some(portal) = st
-                .records
-                .portals
-                .values()
-                .find(|p| p.exits.contains(&exit))
+            if let Some(portal) = st.records.portal_for_exit(exit)
                 && matches!(portal.time, TimePolicy::Timed { .. })
             {
                 let Some(mode) = portal_mode(portal) else {

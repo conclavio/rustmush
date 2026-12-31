@@ -137,6 +137,9 @@ pub struct InventoryStore {
     pub(crate) places: crate::places::Places<LotId>,
     /// Which pools lie where, by the key of their books.
     pub(crate) pools: crate::places::Places<ReservationBookId>,
+    /// Phase 2: `(action_state_rev, economy_store_rev)` captured after the last
+    /// complete reconciliation so idle 60 s sweeps short-circuit in O(1).
+    last_reconcile_revs: Option<(u64, u64)>,
 }
 
 impl Default for InventoryStore {
@@ -155,6 +158,7 @@ impl Default for InventoryStore {
             named_wreck_sites: BTreeMap::new(),
             places: crate::places::Places::default(),
             pools: crate::places::Places::default(),
+            last_reconcile_revs: None,
         }
     }
 }
@@ -225,6 +229,21 @@ impl InventoryStore {
         self.applied.len()
     }
 
+    /// Incrementally mirror one newly committed applied marker in RAM without
+    /// waiting for the 60 s full-table `inventory.sweep`. Preserves the
+    /// fail-closed `complete` invariant and the newest-[`MAX_APPLIED_MARKERS`]
+    /// sliding window (`P2-MOD-52`).
+    pub(crate) fn record_applied_marker(&mut self, key: SmolStr, marker: AppliedMarker) {
+        if !self.complete {
+            return;
+        }
+        self.applied.insert(key, marker);
+        while self.applied.len() > MAX_APPLIED_MARKERS {
+            let _ = self.applied.pop_first();
+            self.markers_truncated = true;
+        }
+    }
+
     /// The ordinal the next mutating submission of this IC second carries.
     ///
     /// E7c2 fold R1(b): the handler's `key` used to be a *constant* per-verb
@@ -254,6 +273,33 @@ impl InventoryStore {
     pub(crate) fn named_wreck_site(&self, actor: ObjId) -> Option<(ObjId, EndpointRef)> {
         self.named_wreck_sites.get(&actor).copied()
     }
+}
+
+/// Revision-gated wrapper for the periodic 60 s `inventory.sweep` tick: skips
+/// full-family scans and `core_input::audit::reconcile` when neither typed
+/// action state nor `EconomyStore` has changed since the last complete pass.
+pub(crate) fn reconcile_if_changed(ctx: &mut Ctx<'_>, families: &InventoryFamilies) {
+    let cur_revs = ctx.typed_state.store_revision().map(|action_rev| {
+        (
+            action_rev,
+            ctx.w.module_state_rev::<mush_economy::EconomyStore>(),
+        )
+    });
+    if let Some(revs) = cur_revs
+        && ctx.w.module_state::<InventoryStore>().is_some_and(|s| {
+            s.complete
+                && s.reconciliations > 0
+                && s.quarantined.is_empty()
+                && s.quarantined_keys.is_empty()
+                && s.last_reconcile_revs == Some(revs)
+        })
+    {
+        if let Some(store) = ctx.w.module_state_mut::<InventoryStore>() {
+            store.reconciliations = store.reconciliations.saturating_add(1);
+        }
+        return;
+    }
+    reconcile(ctx, families);
 }
 
 /// Rebuild the RAM projection from the typed families.
@@ -460,6 +506,16 @@ pub fn reconcile(ctx: &mut Ctx<'_>, families: &InventoryFamilies) {
             "inventory: exact core-input history disagrees; quantity readiness remains unavailable"
         );
     }
+    let last_reconcile_revs = complete
+        .then(|| {
+            ctx.typed_state.store_revision().map(|action_rev| {
+                (
+                    action_rev,
+                    ctx.w.module_state_rev::<mush_economy::EconomyStore>(),
+                )
+            })
+        })
+        .flatten();
     if let Some(store) = ctx.w.module_state_mut::<InventoryStore>() {
         *store = InventoryStore {
             quarantined,
@@ -473,6 +529,7 @@ pub fn reconcile(ctx: &mut Ctx<'_>, families: &InventoryFamilies) {
             named_wreck_sites: std::mem::take(&mut store.named_wreck_sites),
             places: std::mem::take(&mut store.places),
             pools: std::mem::take(&mut store.pools),
+            last_reconcile_revs,
         };
     }
 }

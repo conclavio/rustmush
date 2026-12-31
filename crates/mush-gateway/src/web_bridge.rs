@@ -373,19 +373,20 @@ impl<A: AuthBackend + 'static> WebBridge<A> {
                 return TokenVerdict::Unavailable;
             }
         };
-        // Sliding TTL: push expiry out on every successful validation. A
-        // `false` means the token lapsed between get and touch — expired.
-        match self
-            .store
-            .token_touch(&hash, unix_now_s() + TOKEN_TTL_S)
-            .await
-        {
-            Ok(true) => {}
-            Ok(false) => return TokenVerdict::Refused,
-            Err(e) => {
-                // The token itself validated; a failed refresh only means
-                // the TTL did not slide this time. Not fatal.
-                tracing::warn!(error = %e, "token TTL refresh failed (continuing)");
+        // Sliding TTL: push expiry out once the token passes half its lifetime
+        // (avoiding a 2-RTT CAS Redis write on every rapid reconnect while
+        // still keeping active 7-day sessions fresh). A `false` means the token
+        // lapsed between get and touch — expired.
+        let now = unix_now_s();
+        if rec.expires <= now + (TOKEN_TTL_S / 2) {
+            match self.store.token_touch(&hash, now + TOKEN_TTL_S).await {
+                Ok(true) => {}
+                Ok(false) => return TokenVerdict::Refused,
+                Err(e) => {
+                    // The token itself validated; a failed refresh only means
+                    // the TTL did not slide this time. Not fatal.
+                    tracing::warn!(error = %e, "token TTL refresh failed (continuing)");
+                }
             }
         }
         let characters = self
@@ -410,6 +411,186 @@ impl<A: AuthBackend + 'static> WebBridge<A> {
     /// both callers must keep "this credential is dead" apart from "the
     /// store could not say", because only the first may cost the client its
     /// token.
+    async fn authorize_character_from_identity(
+        identity: &TokenIdentity,
+        character: u64,
+    ) -> Result<(String, String), AuthzFail> {
+        let name = identity
+            .characters
+            .iter()
+            .find(|c| c.key == character)
+            .map(|c| c.name.clone())
+            .ok_or(AuthzFail::Refused)?;
+        Ok((identity.account.clone(), name))
+    }
+
+    async fn connect_character_inner(
+        &self,
+        conn: NewWebConn,
+        hash: String,
+        account: String,
+        char_name: String,
+        character: u64,
+    ) -> Result<SessionStart, AttachErr> {
+        if locked(&self.tokens, "token registry").is_revoked(&hash) {
+            return Err(AttachErr::Refused(
+                "Invalid session; please log in again.".to_string(),
+            ));
+        }
+        let Ok(actor) = u32::try_from(character).map(ObjId) else {
+            return Err(AttachErr::Refused(
+                "That is not your character.".to_string(),
+            ));
+        };
+        let closer = conn.closer.clone();
+        let handle =
+            ConnectionHandle::new_structured(ConnId(conn.id), conn.addr, Self::web_caps(), conn.tx);
+        let conn_id = conn.id;
+        let entered = match self
+            .core
+            .enter_game(handle, actor, &account, &char_name, true)
+            .await
+        {
+            Ok(entered) => entered,
+            Err(e) => {
+                // `enter_game` refuses for transient reasons — full
+                // lifecycle custody, the server half being gone
+                // mid-setup (the ordinary split `reload`), and a live
+                // server that did not bind the connection (doc 33 GG.2,
+                // a duplicate id across gateways). None says anything
+                // about the token, so none may reach the client as the
+                // close that deletes it; the resume path has always
+                // mapped the same to 1013/1012.
+                return Err(match e {
+                    ConnectErr::Busy => AttachErr::Busy,
+                    ConnectErr::WorldGone
+                    | ConnectErr::Restarting
+                    | ConnectErr::ServerDown
+                    | ConnectErr::ResumeExpired
+                    | ConnectErr::NotAdmitted => AttachErr::Unavailable,
+                    ConnectErr::NotYourCharacter => AttachErr::Refused(format!("{e}.")),
+                });
+            }
+        };
+        // EXT-P1-3: atomically check the in-process revocation barrier
+        // while inserting into `conn_tokens`, then re-verify durable token
+        // presence in the store. Closes both single-process attach/logout
+        // TOCTOU and concurrent remote-generation logout / `@newpassword`.
+        if let Err(fail) = self.verify_post_attach(ConnId(conn_id), &hash).await {
+            return Err(match fail {
+                AuthzFail::Refused => {
+                    AttachErr::Refused("Invalid session; please log in again.".to_string())
+                }
+                AuthzFail::Unavailable => AttachErr::Unavailable,
+            });
+        }
+        // Doc 33 §4.6: attached, so one of the generation's live
+        // connections, closed at a drain's deadline with a 1012 frame.
+        self.core
+            .watch_connection(ConnId(conn_id), CloseWay::Web(closer));
+        let _ = self.core.sessions.redeliver_unacknowledged(ConnId(conn_id));
+        Ok(SessionStart {
+            resume_from: entered.resume_from,
+        })
+    }
+
+    async fn resume_inner(
+        &self,
+        conn: NewWebConn,
+        hash: String,
+        account: String,
+        character: u64,
+        last_seq: u64,
+    ) -> Result<ResumeOk, ResumeErr> {
+        if locked(&self.tokens, "token registry").is_revoked(&hash) {
+            return Err(ResumeErr::BadSession);
+        }
+        let Ok(actor) = u32::try_from(character).map(ObjId) else {
+            return Err(ResumeErr::BadSession);
+        };
+        // Resume targets an EXISTING session (live or linkdead). A
+        // reaped session cannot replay — report TooOld, whose
+        // transport-side fallback (fresh connect_character) IS the
+        // re-hydration path. Nothing is attached on any Err.
+        let Some(sess) = self.core.sessions.session_of_char(char_key(actor)) else {
+            tracing::info!(conn = conn.id, %actor, "resume with no session; re-hydrating");
+            return Err(ResumeErr::TooOld);
+        };
+        // Replay BEFORE attaching (see the module docs): the live queue
+        // must never duplicate a replayed envelope.
+        let replayed = match self.core.sessions.replay_since(sess, last_seq) {
+            Ok(envs) => envs,
+            Err(ReplayError::TooOld | ReplayError::UnknownSession) => {
+                tracing::info!(conn = conn.id, %actor, "resume gap too old; re-hydrating");
+                return Err(ResumeErr::TooOld);
+            }
+        };
+        let conn_id = ConnId(conn.id);
+        let closer = conn.closer.clone();
+        let handle =
+            ConnectionHandle::new_structured(conn_id, conn.addr, Self::web_caps(), conn.tx);
+        match self.core.link.try_reserve_connection(conn_id.0, actor) {
+            ConnectionAdmission::Reserved => {}
+            ConnectionAdmission::Busy => {
+                tracing::warn!(conn = conn_id.0, %actor, "web resume refused: lifecycle custody busy");
+                return Err(ResumeErr::Busy);
+            }
+            ConnectionAdmission::Gone => return Err(ResumeErr::Unavailable),
+        }
+        let (_sess, outcome) = self.core.sessions.attach(handle, char_key(actor), account);
+        if matches!(outcome, mush_session::AttachOutcome::Duplicate) {
+            self.core.link.cancel_connection_reservation(conn_id.0);
+            return Err(ResumeErr::BadSession);
+        }
+        let from_linkdead = matches!(
+            outcome,
+            mush_session::AttachOutcome::Rejoined {
+                from_linkdead: true,
+                ..
+            }
+        );
+        // World side: the reconnect announce (delivered live, after the
+        // replay snapshot — never duplicated into it).
+        if !self
+            .core
+            .link
+            .to_server(ToServer::Inbound(WireInbound::ConnUp {
+                conn: conn_id.0,
+                actor,
+                caps_structured: true,
+                from_linkdead,
+            }))
+            .await
+        {
+            self.core.link.cancel_connection_reservation(conn_id.0);
+            self.core.rollback_local_attach(conn_id, from_linkdead);
+            return Err(ResumeErr::Unavailable);
+        }
+        // EXT-P1-3: check local revocation barrier + track atomically, then
+        // re-verify durable token presence in the store.
+        if let Err(fail) = self.verify_post_attach(conn_id, &hash).await {
+            return Err(match fail {
+                AuthzFail::Refused => ResumeErr::BadSession,
+                AuthzFail::Unavailable => ResumeErr::Unavailable,
+            });
+        }
+        let live_from = replayed.last().map_or(last_seq, |env| env.seq) + 1;
+        tracing::info!(
+            conn = conn_id.0,
+            %actor,
+            replayed = replayed.len(),
+            live_from,
+            "web session resumed"
+        );
+        // Doc 33 §4.6: a resumed connection is as live as a fresh one.
+        self.core.watch_connection(conn_id, CloseWay::Web(closer));
+        let _ = self.core.sessions.redeliver_unacknowledged(conn_id);
+        Ok(ResumeOk {
+            replayed,
+            live_from,
+        })
+    }
+
     async fn authorize_character(
         &self,
         token: &str,
@@ -743,70 +924,32 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
                 // player's credential's fault, so not the fatal close.
                 Err(AuthzFail::Unavailable) => return Err(AttachErr::Unavailable),
             };
-            if locked(&self.tokens, "token registry").is_revoked(&hash) {
-                return Err(AttachErr::Refused(
-                    "Invalid session; please log in again.".to_string(),
-                ));
-            }
-            let Ok(actor) = u32::try_from(character).map(ObjId) else {
-                return Err(AttachErr::Refused(
-                    "That is not your character.".to_string(),
-                ));
-            };
-            let closer = conn.closer.clone();
-            let handle = ConnectionHandle::new_structured(
-                ConnId(conn.id),
-                conn.addr,
-                Self::web_caps(),
-                conn.tx,
-            );
-            let conn_id = conn.id;
-            let entered = match self
-                .core
-                .enter_game(handle, actor, &account, &char_name, true)
+            self.connect_character_inner(conn, hash, account, char_name, character)
                 .await
-            {
-                Ok(entered) => entered,
-                Err(e) => {
-                    // `enter_game` refuses for transient reasons — full
-                    // lifecycle custody, the server half being gone
-                    // mid-setup (the ordinary split `reload`), and a live
-                    // server that did not bind the connection (doc 33 GG.2,
-                    // a duplicate id across gateways). None says anything
-                    // about the token, so none may reach the client as the
-                    // close that deletes it; the resume path has always
-                    // mapped the same to 1013/1012.
-                    return Err(match e {
-                        ConnectErr::Busy => AttachErr::Busy,
-                        ConnectErr::WorldGone
-                        | ConnectErr::Restarting
-                        | ConnectErr::ServerDown
-                        | ConnectErr::ResumeExpired
-                        | ConnectErr::NotAdmitted => AttachErr::Unavailable,
-                        ConnectErr::NotYourCharacter => AttachErr::Refused(format!("{e}.")),
-                    });
-                }
-            };
-            // EXT-P1-3: atomically check the in-process revocation barrier
-            // while inserting into `conn_tokens`, then re-verify durable token
-            // presence in the store. Closes both single-process attach/logout
-            // TOCTOU and concurrent remote-generation logout / `@newpassword`.
-            if let Err(fail) = self.verify_post_attach(ConnId(conn_id), &hash).await {
-                return Err(match fail {
-                    AuthzFail::Refused => {
-                        AttachErr::Refused("Invalid session; please log in again.".to_string())
+        })
+    }
+
+    fn connect_character_validated<'a>(
+        &'a self,
+        conn: NewWebConn,
+        token: &'a str,
+        identity: &'a TokenIdentity,
+        character: u64,
+    ) -> BoxFuture<'a, Result<SessionStart, AttachErr>> {
+        Box::pin(async move {
+            let hash = token_hash(token);
+            let (account, char_name) =
+                match Self::authorize_character_from_identity(identity, character).await {
+                    Ok(pair) => pair,
+                    Err(AuthzFail::Refused) => {
+                        return Err(AttachErr::Refused(
+                            "Invalid session; please log in again.".to_string(),
+                        ));
                     }
-                    AuthzFail::Unavailable => AttachErr::Unavailable,
-                });
-            }
-            // Doc 33 §4.6: attached, so one of the generation's live
-            // connections, closed at a drain's deadline with a 1012 frame.
-            self.core
-                .watch_connection(ConnId(conn_id), CloseWay::Web(closer));
-            let _ = self.core.sessions.redeliver_unacknowledged(ConnId(conn_id));
-            Ok(SessionStart {
-                resume_from: entered.resume_from,
-            })
+                    Err(AuthzFail::Unavailable) => return Err(AttachErr::Unavailable),
+                };
+            self.connect_character_inner(conn, hash, account, char_name, character)
+                .await
         })
     }
 
@@ -826,93 +969,28 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
                 // answer is a reconnect, not an expired session.
                 Err(AuthzFail::Unavailable) => return Err(ResumeErr::Unavailable),
             };
-            if locked(&self.tokens, "token registry").is_revoked(&hash) {
-                return Err(ResumeErr::BadSession);
-            }
-            let Ok(actor) = u32::try_from(character).map(ObjId) else {
-                return Err(ResumeErr::BadSession);
-            };
-            // Resume targets an EXISTING session (live or linkdead). A
-            // reaped session cannot replay — report TooOld, whose
-            // transport-side fallback (fresh connect_character) IS the
-            // re-hydration path. Nothing is attached on any Err.
-            let Some(sess) = self.core.sessions.session_of_char(char_key(actor)) else {
-                tracing::info!(conn = conn.id, %actor, "resume with no session; re-hydrating");
-                return Err(ResumeErr::TooOld);
-            };
-            // Replay BEFORE attaching (see the module docs): the live queue
-            // must never duplicate a replayed envelope.
-            let replayed = match self.core.sessions.replay_since(sess, last_seq) {
-                Ok(envs) => envs,
-                Err(ReplayError::TooOld | ReplayError::UnknownSession) => {
-                    tracing::info!(conn = conn.id, %actor, "resume gap too old; re-hydrating");
-                    return Err(ResumeErr::TooOld);
-                }
-            };
-            let conn_id = ConnId(conn.id);
-            let closer = conn.closer.clone();
-            let handle =
-                ConnectionHandle::new_structured(conn_id, conn.addr, Self::web_caps(), conn.tx);
-            match self.core.link.try_reserve_connection(conn_id.0, actor) {
-                ConnectionAdmission::Reserved => {}
-                ConnectionAdmission::Busy => {
-                    tracing::warn!(conn = conn_id.0, %actor, "web resume refused: lifecycle custody busy");
-                    return Err(ResumeErr::Busy);
-                }
-                ConnectionAdmission::Gone => return Err(ResumeErr::Unavailable),
-            }
-            let (_sess, outcome) = self.core.sessions.attach(handle, char_key(actor), account);
-            if matches!(outcome, mush_session::AttachOutcome::Duplicate) {
-                self.core.link.cancel_connection_reservation(conn_id.0);
-                return Err(ResumeErr::BadSession);
-            }
-            let from_linkdead = matches!(
-                outcome,
-                mush_session::AttachOutcome::Rejoined {
-                    from_linkdead: true,
-                    ..
-                }
-            );
-            // World side: the reconnect announce (delivered live, after the
-            // replay snapshot — never duplicated into it).
-            if !self
-                .core
-                .link
-                .to_server(ToServer::Inbound(WireInbound::ConnUp {
-                    conn: conn_id.0,
-                    actor,
-                    caps_structured: true,
-                    from_linkdead,
-                }))
+            self.resume_inner(conn, hash, account, character, last_seq)
                 .await
-            {
-                self.core.link.cancel_connection_reservation(conn_id.0);
-                self.core.rollback_local_attach(conn_id, from_linkdead);
-                return Err(ResumeErr::Unavailable);
-            }
-            // EXT-P1-3: check local revocation barrier + track atomically, then
-            // re-verify durable token presence in the store.
-            if let Err(fail) = self.verify_post_attach(conn_id, &hash).await {
-                return Err(match fail {
-                    AuthzFail::Refused => ResumeErr::BadSession,
-                    AuthzFail::Unavailable => ResumeErr::Unavailable,
-                });
-            }
-            let live_from = replayed.last().map_or(last_seq, |env| env.seq) + 1;
-            tracing::info!(
-                conn = conn_id.0,
-                %actor,
-                replayed = replayed.len(),
-                live_from,
-                "web session resumed"
-            );
-            // Doc 33 §4.6: a resumed connection is as live as a fresh one.
-            self.core.watch_connection(conn_id, CloseWay::Web(closer));
-            let _ = self.core.sessions.redeliver_unacknowledged(conn_id);
-            Ok(ResumeOk {
-                replayed,
-                live_from,
-            })
+        })
+    }
+
+    fn resume_validated<'a>(
+        &'a self,
+        conn: NewWebConn,
+        token: &'a str,
+        identity: &'a TokenIdentity,
+        character: u64,
+        last_seq: u64,
+    ) -> BoxFuture<'a, Result<ResumeOk, ResumeErr>> {
+        Box::pin(async move {
+            let hash = token_hash(token);
+            let account = match Self::authorize_character_from_identity(identity, character).await {
+                Ok((account, _char_name)) => account,
+                Err(AuthzFail::Refused) => return Err(ResumeErr::BadSession),
+                Err(AuthzFail::Unavailable) => return Err(ResumeErr::Unavailable),
+            };
+            self.resume_inner(conn, hash, account, character, last_seq)
+                .await
         })
     }
 

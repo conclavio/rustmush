@@ -102,6 +102,25 @@ struct ByPrincipal {
     /// the indexed answer to "where does this principal's property go home to",
     /// which `owner_home` asked by walking every vault.
     vaults: HashMap<PrincipalId, BTreeSet<VaultId>>,
+    /// Derived (Phase 2): vaults owned by `PrincipalId::Object(_)`, in id order,
+    /// allowing non-staff endpoint discovery to skip all `System` and unrelated
+    /// `Organization` vaults without missing controller/ZMO-delegated object vaults.
+    object_vaults: BTreeSet<VaultId>,
+    /// Derived (Phase 2): `HoldPurpose::Escrow { contract }` holds indexed by
+    /// contract id so `has_no_economic_history` checks escrow history in `O(log N)`.
+    escrow_holds_by_contract: BTreeMap<ContractId, BTreeSet<HoldId>>,
+    /// Derived (Phase 2): `ObligationCause::Contract(contract)` obligations
+    /// indexed by contract id so `has_no_economic_history` and housing's
+    /// `obligation_of_contract` run in `O(log N)`.
+    obligations_by_contract: BTreeMap<ContractId, BTreeSet<ObligationId>>,
+    /// Derived (Phase 2): assets carrying a `Collateral` or `Lease` encumbrance
+    /// for a contract, indexed by contract id.
+    encumbered_assets_by_contract: BTreeMap<ContractId, BTreeSet<ObjId>>,
+    /// Derived (Phase 2): unmanaged terminal contracts with no recorded escrow,
+    /// deposits, pending transition, or canon publication (`Cancelled`, `Expired`,
+    /// or zero-tx empty `Settled`), keeping contract tombstone GC `O(tombstones)`
+    /// rather than scanning all lifetime settled contracts every 30 s.
+    zero_history_terminal_contracts: BTreeSet<ContractId>,
     /// The assets each principal holds title to or has assigned, the written-off ones last.
     assets: PartyIndex<ObjId>,
     /// The obligations each principal owes or is owed, the satisfied and the cancelled ones last.
@@ -113,6 +132,38 @@ struct ByPrincipal {
     /// The holds on each account that still stand.
     held: BTreeMap<AccountId, BTreeSet<HoldId>>,
     untold: Untold,
+}
+
+fn is_zero_history_terminal_candidate(contract: &EconomicContract) -> bool {
+    let terminal_prunable = match contract.state {
+        ContractState::Cancelled | ContractState::Expired => true,
+        ContractState::Settled { transaction } => {
+            transaction.0 == 0
+                && contract.consent.terms.consideration.is_empty()
+                && contract.consent.terms.deliverables.is_empty()
+        }
+        ContractState::Draft
+        | ContractState::Offered
+        | ContractState::Active
+        | ContractState::ReadyToSettle
+        | ContractState::Disputed => false,
+    };
+    terminal_prunable
+        && contract.consent.managed.is_none()
+        && contract.escrow.is_empty()
+        && contract.deposits.is_empty()
+        && contract.pending.is_none()
+        && contract.canon_published.is_none()
+}
+
+fn encumbrance_contract(e: &crate::record::Encumbrance) -> Option<ContractId> {
+    match e {
+        crate::record::Encumbrance::Collateral { contract }
+        | crate::record::Encumbrance::Lease { contract, .. } => Some(*contract),
+        crate::record::Encumbrance::Lien { .. } | crate::record::Encumbrance::Disputed { .. } => {
+            None
+        }
+    }
 }
 
 /// **What the posts changed of the assets and nobody was told of yet**: each with how it was before,
@@ -293,6 +344,57 @@ impl EconomySnapshot {
             .get(owner)
             .into_iter()
             .flat_map(|set| set.iter().filter_map(|id| self.vaults.get(id)))
+    }
+    /// Every vault owned by an object principal (`PrincipalId::Object(_)`), in id order.
+    pub fn object_vaults(&self) -> impl Iterator<Item = &Vault> {
+        self.by_principal
+            .object_vaults
+            .iter()
+            .filter_map(|id| self.vaults.get(id))
+    }
+    /// Whether any hold (held or terminal) in the snapshot carries
+    /// `HoldPurpose::Escrow { contract }` (`O(log N)`).
+    #[must_use]
+    pub fn has_escrow_hold_for_contract(&self, contract: ContractId) -> bool {
+        self.by_principal
+            .escrow_holds_by_contract
+            .contains_key(&contract)
+    }
+    /// Whether any obligation in the snapshot carries `ObligationCause::Contract(contract)`
+    /// (`O(log N)`).
+    #[must_use]
+    pub fn has_obligation_for_contract(&self, contract: ContractId) -> bool {
+        self.by_principal
+            .obligations_by_contract
+            .contains_key(&contract)
+    }
+    /// The lowest-id obligation whose cause is `ObligationCause::Contract(contract)` (`O(log N)`).
+    #[must_use]
+    pub fn obligation_of_contract(&self, contract: ContractId) -> Option<ObligationId> {
+        self.by_principal
+            .obligations_by_contract
+            .get(&contract)?
+            .iter()
+            .next()
+            .copied()
+    }
+    /// Whether any asset in the snapshot carries a `Collateral` or `Lease` encumbrance
+    /// naming `contract` (`O(log N)`).
+    #[must_use]
+    pub fn has_encumbered_asset_for_contract(&self, contract: ContractId) -> bool {
+        self.by_principal
+            .encumbered_assets_by_contract
+            .contains_key(&contract)
+    }
+    /// Unmanaged zero-history terminal contract candidates, in ascending `ContractId` order.
+    pub(crate) fn zero_history_terminal_contracts(
+        &self,
+    ) -> impl Iterator<Item = &EconomicContract> {
+        self.by_principal
+            .zero_history_terminal_contracts
+            .iter()
+            .filter_map(|id| self.contracts.get(id))
+            .map(read)
     }
     /// The single vault bound to a backing, if any (one vault per backing).
     #[must_use]
@@ -573,11 +675,35 @@ impl EconomySnapshot {
     /// Insert/replace an asset, keeping the indexes coherent.
     pub fn put_asset(&mut self, asset: EconomicAsset) {
         let object = asset.object;
-        let index = &mut self.by_principal.assets;
         if let Some(prev) = self.assets.get(&object) {
-            index.remove(parties_to(prev), is_written_off(prev), object);
+            self.by_principal
+                .assets
+                .remove(parties_to(prev), is_written_off(prev), object);
+            for contract in prev.encumbrances.iter().filter_map(encumbrance_contract) {
+                if let Some(set) = self
+                    .by_principal
+                    .encumbered_assets_by_contract
+                    .get_mut(&contract)
+                {
+                    set.remove(&object);
+                    if set.is_empty() {
+                        self.by_principal
+                            .encumbered_assets_by_contract
+                            .remove(&contract);
+                    }
+                }
+            }
         }
-        index.insert(parties_to(&asset), is_written_off(&asset), object);
+        self.by_principal
+            .assets
+            .insert(parties_to(&asset), is_written_off(&asset), object);
+        for contract in asset.encumbrances.iter().filter_map(encumbrance_contract) {
+            self.by_principal
+                .encumbered_assets_by_contract
+                .entry(contract)
+                .or_default()
+                .insert(object);
+        }
         if let Some(prev) = self.assets.get(&object)
             && prev.title_owner != asset.title_owner
             && let Some(set) = self.assets_by_owner.get_mut(&prev.title_owner)
@@ -620,6 +746,11 @@ impl EconomySnapshot {
             .entry(vault.owner.clone())
             .or_default()
             .insert(vault.id);
+        if matches!(vault.owner, PrincipalId::Object(_)) {
+            self.by_principal.object_vaults.insert(vault.id);
+        } else {
+            self.by_principal.object_vaults.remove(&vault.id);
+        }
         self.vaults.insert(vault.id, vault);
     }
     /// Insert/replace an approval request, keeping the by-hash index coherent.
@@ -671,6 +802,17 @@ impl EconomySnapshot {
                 self.by_principal.held.remove(&old.account);
             }
         }
+        if let HoldPurpose::Escrow { contract } = old.purpose
+            && let Some(ids) = self
+                .by_principal
+                .escrow_holds_by_contract
+                .get_mut(&contract)
+        {
+            ids.remove(&id);
+            if ids.is_empty() {
+                self.by_principal.escrow_holds_by_contract.remove(&contract);
+            }
+        }
     }
     /// Insert/replace a hold, keeping the indexes coherent.
     pub fn put_hold(&mut self, hold: Hold) {
@@ -682,6 +824,13 @@ impl EconomySnapshot {
         if hold.status.is_held() {
             let held = self.by_principal.held.entry(hold.account);
             held.or_default().insert(hold.id);
+        }
+        if let HoldPurpose::Escrow { contract } = hold.purpose {
+            self.by_principal
+                .escrow_holds_by_contract
+                .entry(contract)
+                .or_default()
+                .insert(hold.id);
         }
         self.unindex_reservation(hold.id);
         if hold.status == HoldStatus::Held
@@ -744,6 +893,9 @@ impl EconomySnapshot {
     pub(crate) fn remove_contract(&mut self, id: ContractId) {
         self.contract_locks.retain(|_, c| *c != id);
         self.live_contracts.remove(&id);
+        self.by_principal
+            .zero_history_terminal_contracts
+            .remove(&id);
         self.contract_creators.remove(&id);
         self.filed_salvage_claims.remove(&id);
         if let Some(old) = self.contracts.remove(&id) {
@@ -791,11 +943,26 @@ impl EconomySnapshot {
             self.by_principal
                 .obligations
                 .remove(sides, finished(old), old.id);
+            if let crate::ObligationCause::Contract(contract) = old.cause
+                && let Some(ids) = self.by_principal.obligations_by_contract.get_mut(&contract)
+            {
+                ids.remove(&old.id);
+                if ids.is_empty() {
+                    self.by_principal.obligations_by_contract.remove(&contract);
+                }
+            }
         }
         let sides = [&obligation.debtor, &obligation.creditor];
         self.by_principal
             .obligations
             .insert(sides, finished(&obligation), obligation.id);
+        if let crate::ObligationCause::Contract(contract) = obligation.cause {
+            self.by_principal
+                .obligations_by_contract
+                .entry(contract)
+                .or_default()
+                .insert(obligation.id);
+        }
         if let Some(old) = self.obligations.get(&obligation.id)
             && let crate::ObligationCause::Ruleset { namespace } = &old.cause
             && let Some(ids) = self.service_obligations_by_owner.get_mut(namespace)
@@ -849,6 +1016,15 @@ impl EconomySnapshot {
             self.live_contracts.insert(contract.id);
         } else {
             self.live_contracts.remove(&contract.id);
+        }
+        if is_zero_history_terminal_candidate(&contract) {
+            self.by_principal
+                .zero_history_terminal_contracts
+                .insert(contract.id);
+        } else {
+            self.by_principal
+                .zero_history_terminal_contracts
+                .remove(&contract.id);
         }
         self.by_principal.contracts.insert(
             &contract.consent.parties,

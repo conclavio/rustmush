@@ -905,6 +905,12 @@ impl World {
         std::mem::take(&mut self.dirty)
     }
 
+    /// Number of objects currently marked dirty (diagnostic/telemetry read).
+    #[must_use]
+    pub fn dirty_count(&self) -> usize {
+        self.dirty.len()
+    }
+
     /// Whether authoritative object state has an unflushed legacy mutation.
     /// Used by the engine to keep prepared action-state submissions separate
     /// from the compatibility snapshot lane.
@@ -1525,12 +1531,11 @@ impl World {
         if old_loc == Some(dest) {
             return Ok(());
         }
-        if let Some(old) = old_loc {
-            if let Some(holder) = self.slot_mut(old) {
-                holder.contents.retain(|&x| x != obj);
-                holder.exits.retain(|&x| x != obj);
-            }
-            self.touch_modified(old);
+        if let Some(old) = old_loc
+            && let Some(holder) = self.slot_mut(old)
+        {
+            holder.contents.retain(|&x| x != obj);
+            holder.exits.retain(|&x| x != obj);
         }
         if let Some(holder) = self.slot_mut(dest) {
             if kind == ObjKind::Exit {
@@ -1539,13 +1544,15 @@ impl World {
                 holder.contents.push(obj);
             }
         }
-        self.touch_modified(dest);
         if let Some(o) = self.slot_mut(obj) {
             o.location = Some(dest);
         }
         if kind == ObjKind::Exit {
             self.bump_obj_meta_rev();
         }
+        // `World::from_objects` discards persisted `contents`/`exits` and
+        // rebuilds them from each object's `location`, so only the moved object
+        // needs to be marked dirty and re-persisted (cuts move writes by 3x).
         self.touch_modified(obj);
         Ok(())
     }
@@ -2714,7 +2721,10 @@ mod tests {
         let _ = w.take_dirty();
         w.move_to(ball, hall).unwrap();
         let d = w.take_dirty();
-        assert!(d.contains(&ball) && d.contains(&hall) && d.contains(&LIMBO));
+        assert!(
+            d.contains(&ball) && !d.contains(&hall) && !d.contains(&LIMBO),
+            "move_to should dirty only the moved object (containers rebuild contents from location at boot): {d:?}"
+        );
 
         // get_mut marks dirty; accessors don't.
         let _ = w.get(ball);
