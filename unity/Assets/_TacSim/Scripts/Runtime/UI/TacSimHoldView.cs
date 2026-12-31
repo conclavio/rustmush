@@ -50,7 +50,6 @@ namespace TacSim.UI
         private bool _isShown, _isDrawing;
         private float _pressedAt, _askAt, _linksAt, _allWidth;
         private (int At, int Of, bool Waits)? _drawnRun;
-        private object _drawnQuests;
 
         internal TacSimHoldView(TacSimHudController hud, RectTransform into, Font font)
         {
@@ -141,8 +140,8 @@ namespace TacSim.UI
                 _linksAt = Time.unscaledTime + ReadLinksEverySeconds;
                 _ = trade.Passages.Ports;
             }
-            // The run goes on between two answers, and a quest can be accepted and a hull wrecked without one.
-            if (_drawnRun != _hud.BatchQueue.HoldRun || _drawnQuests != _hud.QuestJournal?.LatestPanel || _drawnStop != _hud.WhyNoSaleNow) Draw(TacSimTradeView.InHold, _size);
+            // The run goes on between two answers, and a hull can be wrecked without one.
+            if (_drawnRun != _hud.BatchQueue.HoldRun || _drawnStop != _hud.WhyNoSaleNow) Draw(TacSimTradeView.InHold, _size);
             // A run asks for itself.
             if (_drawnRun != null || _hud.WhyNothingGoes != null || !_rows.Exists(row => row.Waits))
             {
@@ -230,7 +229,6 @@ namespace TacSim.UI
         {
             _size = size;
             _drawnRun = _hud.BatchQueue.HoldRun;
-            _drawnQuests = _hud.QuestJournal?.LatestPanel;
             _drawnStop = _hud.WhyNoSaleNow;
             TacSimPanelColumn.Stand(_root, 0f, 0f, size.x, size.y);
             _says.Clear();

@@ -152,6 +152,15 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AnOlderServerNamesNoBidWithTheGoods_SoEachLotIsSoldByItself()
+        {
+            var lot = FullHoldFeed.Held("industrial_parts", 20, 52_000);
+            lot.RemoveKey("bid_here");
+            var row = Rows(Frame(lot)).Single();
+            Assert.AreEqual((18UL, 20, true, false), (row.Bid.ListingId, row.Takes, row.Sells, row.InSellAll), "the bid of the board");
+        }
+
+        [Test]
         public void TheWordsBeforeTheSaleNameWhatGoes_WhatItBrings_AndWhatStays()
         {
             Assert.AreEqual("sells 20 t of yard fittings, 10 t of water ice and 18 t of carbon ore here. You get about 13,470 cr. The metal concentrate stays aboard.", TacSimHoldSales.Deed(Rows(Frame(FullHoldFeed.FourLots()))));

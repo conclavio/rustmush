@@ -54,6 +54,9 @@ namespace TacSim.Tests
             }
         }
 
+        /// <summary>So many frames go by, a sixtieth of a second each, and nothing else.</summary>
+        private static void Frames(int count) => typeof(UnityEngine.Time).GetProperty(nameof(UnityEngine.Time.frameCount)).GetSetMethod(true).Invoke(null, new object[] { UnityEngine.Time.frameCount + count });
+
         private static JsonNode TradeFrame(ScreenStage stage) => stage.Server.Frames["port.trade"];
 
         private static void HoldIsNow(ScreenStage stage, params JsonNode[] lots)
@@ -285,6 +288,7 @@ namespace TacSim.Tests
             {
                 stage => stage.Hud.Trade.CargoLots[0].BidHere.UnitPriceMinor = 100,
                 stage => stage.Hud.Trade.CargoLots[0].HandingOverQuantity = 3,
+                stage => stage.Hud.Trade.CargoLots[0].BidHere.ListingId = 19,
                 stage => stage.Hud.Trade.CargoLots[1].SaleBlockedText = "No.",
                 stage => stage.Game.SpaceStage.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }")),
             })
@@ -305,6 +309,48 @@ namespace TacSim.Tests
                 CollectionAssert.IsEmpty(Sales(stage));
             });
         }
+
+        [Test]
+        public void HoweverOftenThePlayerClicksInARow_NothingIsSold() => InHold(stage =>
+        {
+            for (int press = 0; press < 12; press++)
+            {
+                PressAll(stage);
+                Frames(20);
+            }
+            Assert.AreEqual(TacSimKitState.Armed, stage.Hud.HoldView.SellAll.State);
+            CollectionAssert.IsEmpty(Sales(stage));
+            Frames(20);
+            PressAll(stage);
+            stage.Server.Pass(1);
+            CollectionAssert.AreEqual(new[] { Fittings }, Sales(stage));
+        });
+
+        [Test]
+        public void ForOneLotThereIsNoSaleOfAll_AndWhatStandsInItsPlaceTakesNoPressForAMoment() => InHold(stage =>
+        {
+            FullHoldFeed.Load(TradeFrame(stage), 200, FullHoldFeed.FourLots().Skip(2).ToArray());
+            stage.Server.Change("port.trade/ship");
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.AreEqual("", All(stage));
+            stage.PressNamed(TacSimHoldView.CargoName);
+            Assert.IsFalse(stage.Hud.InventoryModal.IsOpen);
+            Moment(stage);
+            stage.PressNamed(TacSimHoldView.CargoName);
+            Assert.IsTrue(stage.Hud.InventoryModal.IsOpen);
+        });
+
+        [Test]
+        public void TheWayOutOfTheWholeHoldLetsNoneOutTwice() => InHold(stage =>
+        {
+            var sales = new Dictionary<string, TacSimBatchCommandQueue.HoldSale> { [Fittings] = new TacSimBatchCommandQueue.HoldSale { Good = "industrial_parts", Label = "a" }, [Ice] = new TacSimBatchCommandQueue.HoldSale { Good = "volatiles", Label = "b" } };
+            Button(stage, "volatiles", false).Button.onClick.Invoke();
+            stage.Hud.SellWholeHold($"{Fittings}\n{Ice}", sales, _ => { });
+            Assert.IsFalse(stage.Hud.BatchQueue.IsInFlight, "one of them is on its way");
+            Moment(stage, 3);
+            for (int press = 0; press < 2; press++) stage.Hud.SellWholeHold($"{Fittings}\n{Ice}", sales, _ => { });
+            Assert.AreEqual(2, stage.Hud.BatchQueue.CommandsForTests.Count());
+        });
 
         [Test]
         public void ADoubleClickIsOneAlsoWhereTheLineOverTheFootHidesRows() => With("trade-hold-crowded", null, stage =>
@@ -388,8 +434,8 @@ namespace TacSim.Tests
         {
             Sell(stage);
             stage.Hud.BatchQueue.Stop("The game did not answer.");
-            stage.Hud.DrawTerminal();
-            StringAssert.Contains("The game did not answer. 1 of 3 went out.", Words(stage));
+            stage.Hud.HoldView.Follow();
+            StringAssert.Contains("The game did not answer. 1 of 3 went out.", Words(stage), "no answer has come since");
             // The engine calls it when the window goes off.
             foreach (var frame in stage.Hud.Terminal.Root.GetComponents<TacSimHoldFrame>()) frame.OnDisable();
             stage.Hud.DrawTerminal();
@@ -594,7 +640,7 @@ namespace TacSim.Tests
         public void TheLinksStayForAsLongAsThePlayerLooks() => InHold(stage =>
         {
             Moment(stage, 200);
-            HoldIsNow(stage, FullHoldFeed.FourLots());
+            stage.Hud.DrawTerminal();
             Assert.IsNotNull(stage.Hud.HoldView.List.Table.LinkOf("HoldRow_volatiles", "Stickney 200 cr, takes 3,000"));
         });
 

@@ -23887,7 +23887,7 @@ namespace TacSim.Tests
                 coord.Hud.OpenTerminal(TacSim.UI.TradeTerminalTab.Exchange, view: TacSim.UI.TacSimTradeView.InHold);
                 StringAssert.Contains("you get 8,400 cr", coord.Hud.HoldView.Words);
                 StringAssert.Contains("takes 6 t", coord.Hud.HoldView.Words);
-                Assert.AreEqual("Sell all 2 lots +9,300 cr", coord.Hud.ExchangeSellAllButtonLabelSnapshot);
+                Assert.IsFalse(coord.Hud.IsExchangeSellAllVisible, "an older server names no bid with the goods, and the run goes by that");
                 Time.unscaledTime += 0.6f;
                 coord.Hud.HoldView.ButtonOf("metals", all: true).Button.onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "+market/sell 501=all" }, sent);

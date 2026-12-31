@@ -22,7 +22,8 @@ namespace TacSim.Tests
         [Test]
         public void SellAllCountsTheWholeHoldInEveryShop()
         {
-            IsAt("ceres", string.Join(",", Lot("ice_ore", 5), Lot("metal_ore", 10), Lot("carbon_ore", 5)));
+            string Wanted(string good, int quantity, int bid) => $@"{Lot(good, quantity).TrimEnd().TrimEnd('}')},""bid_here"":{{""listing"":{bid},""qty"":500,""unit_price_minor"":5000,""price_text"":""50.00cr""}}}}";
+            IsAt("ceres", string.Join(",", Wanted("ice_ore", 5, 2), Wanted("metal_ore", 10, 1), Wanted("carbon_ore", 5, 3)));
             string all = null;
             foreach (string shop in new[] { "metals", "ice", "stores", "arms", null })
             {

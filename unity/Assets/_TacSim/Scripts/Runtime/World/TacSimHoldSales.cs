@@ -96,7 +96,8 @@ namespace TacSim.World
                 row.IsSealed = row.Free == 0 && !row.IsSold && !row.IsPart;
                 if (wants != null && wants.TryGetValue(good, out var want)) (row.Quest, row.QuestPort) = (want.Note, want.Port);
                 if (sells) Price(trade, lot, row);
-                row.InSellAll = row.Sells && (row.BlockedText == null || row.Waits) && !stays.Contains(lot) && inRun.Add(row.Bid.ListingId);
+                // The run finds the bid with the goods, where an older server names none.
+                row.InSellAll = row.Sells && lot.KnowsBidHere && (row.BlockedText == null || row.Waits) && !stays.Contains(lot) && inRun.Add(row.Bid.ListingId);
                 row.Elsewhere = BuyersOf(trade, good, lies, sells);
                 rows.Add(row);
             }

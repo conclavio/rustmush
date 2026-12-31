@@ -3001,8 +3001,8 @@ namespace TacSim.Tests
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 30, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""movable_qty"": 10, ""cost_source"": ""mined"" },
-                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 20, ""movable_qty"": 20, ""cost_source"": ""purchased"", ""avg_cost_minor"": 20000, ""total_cost_minor"": 400000 }
+                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""movable_qty"": 10, ""cost_source"": ""mined"", ""bid_here"": { ""listing"": 801, ""qty"": 50, ""unit_price_minor"": 60000, ""price_text"": ""600.00cr"" } },
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 20, ""movable_qty"": 20, ""cost_source"": ""purchased"", ""avg_cost_minor"": 20000, ""total_cost_minor"": 400000, ""bid_here"": { ""listing"": 802, ""qty"": 50, ""unit_price_minor"": 30000, ""price_text"": ""300.00cr"" } }
                             ]
                         }
                     }
