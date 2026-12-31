@@ -20,7 +20,8 @@ public sealed record DesignPackOptions(
     bool IncludeQaAudit = true,
     bool ExportAsZip = false,
     string? FilterTriageStatus = null,
-    string? RepoRootPath = null);
+    string? RepoRootPath = null,
+    bool IncludeStyleDna = true);
 
 public sealed record PanelFieldSchema(
     string FieldName,
@@ -266,7 +267,14 @@ public static class DesignPackExporter
                     JsonSerializer.Serialize(audit, TacSimJsonOptions.Pretty));
             }
 
-            string briefMd = BuildDesignBriefMarkdown(manifest, exportedShots, annotationsBySeq, annotatedWrittenSeqs, schemas, audit, opts);
+            StyleDnaReport? styleDna = null;
+            if (opts.IncludeStyleDna && exportedShots.Count > 0)
+            {
+                styleDna = StyleDnaAnalyzer.AnalyzeSession(manifest.SessionName, store.OutputDirectory, exportedShots);
+                StyleDnaAnalyzer.WriteTokenBundle(styleDna, stagingDir);
+            }
+
+            string briefMd = BuildDesignBriefMarkdown(manifest, exportedShots, annotationsBySeq, annotatedWrittenSeqs, schemas, audit, styleDna, opts);
             File.WriteAllText(Path.Combine(stagingDir, "DESIGN_BRIEF.md"), briefMd, Encoding.UTF8);
 
             if (zipMode)
@@ -364,6 +372,7 @@ public static class DesignPackExporter
         HashSet<int> annotatedWrittenSeqs,
         List<DeduplicatedFeedSchema> schemas,
         SessionAuditReport? audit,
+        StyleDnaReport? styleDna,
         DesignPackOptions opts)
     {
         var sb = new StringBuilder();
@@ -380,7 +389,23 @@ public static class DesignPackExporter
         sb.AppendLine($"- **Unique Client Data Feeds**: {schemas.Count}");
         if (audit != null)
             sb.AppendLine($"- **QA Health Score**: **{audit.HealthScore}/100** ({audit.ErrorCount} errors, {audit.WarningCount} warnings, {audit.InfoCount} info)");
+        if (styleDna != null)
+            sb.AppendLine($"- **Style Consistency**: **{styleDna.OverallScore}/100** (Palette {styleDna.PaletteScore}, Typography {styleDna.TypographyScore}, Chrome {styleDna.ChromeScore} · `design-tokens.json`, `design-tokens.css`, `TacSimDesignTokens.cs`, `style-dna-swatch-card.png`)");
         sb.AppendLine();
+
+        if (styleDna != null)
+        {
+            sb.AppendLine("## Style DNA & Visual Consistency");
+            sb.AppendLine();
+            sb.AppendLine("![Style DNA Swatch Card](style-dna-swatch-card.png)");
+            sb.AppendLine();
+            sb.AppendLine($"- **Palette**: {styleDna.TotalDistinctSwatches} distinct quantized swatches across {styleDna.PaletteFamilies.Count} families ({styleDna.DriftingFamilyCount} drifting).");
+            sb.AppendLine($"- **Typography**: {styleDna.Typography.ClusteredStepCount} clustered font sizes ({styleDna.Typography.TotalOcrLines} OCR lines). Recommended ramp: {string.Join(" / ", styleDna.Typography.RecommendedRamp.Select(r => $"{r.Role} `{r.CenterPx}px`"))}.");
+            sb.AppendLine($"- **Chrome Budget**: Median gameplay HUD coverage **{styleDna.Chrome.MedianGameplayCoverage:P1}** ({styleDna.Chrome.GameplayOverBudgetCount}/{styleDna.Chrome.GameplayScreenCount} over 45% budget).");
+            foreach (var f in styleDna.Findings.Take(6))
+                sb.AppendLine($"- **[{f.Severity}] {f.Title}**: {f.Detail}");
+            sb.AppendLine();
+        }
 
         sb.AppendLine("## 1. Screen Walkthrough (Tutorial / Capture Order)");
         sb.AppendLine();

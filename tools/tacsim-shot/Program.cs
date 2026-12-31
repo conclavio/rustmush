@@ -50,8 +50,27 @@ internal static class Program
         string? compareSessionA = null;
         string? compareSessionB = null;
         string? paritySessions = null;
+        string? aspectMatrixSessions = null;
+        string? triptychOutDir = null;
         string? reportOutPath = null;
         bool runAudit = false;
+        bool runStyleDna = false;
+        string? tokensOutDir = null;
+        bool runIa = false;
+        string? briefOutPath = null;
+        string? briefScreensSpec = null;
+        string? globalSearchQuery = null;
+        string? ghostMockupPath = null;
+        int ghostOpacityPct = 35;
+        bool pinBaseline = false;
+        bool checkBaseline = false;
+        string? baselineSessionName = null;
+        string? showcaseBefore = null;
+        string? showcaseAfter = null;
+        string? showcaseOut = null;
+        bool runFlow = false;
+        string? mermaidOutPath = null;
+        string? flowHtmlOutPath = null;
         string? exportPackOut = null;
         string? exportGifSrc = null;
         string? exportGifOut = null;
@@ -240,11 +259,69 @@ internal static class Program
                 case "--parity":
                     if (!TryNextArg(args, ref i, a, out paritySessions)) return 2;
                     break;
+                case "--aspect-matrix":
+                    if (!TryNextArg(args, ref i, a, out aspectMatrixSessions)) return 2;
+                    break;
+                case "--triptych":
+                    if (!TryNextArg(args, ref i, a, out triptychOutDir)) return 2;
+                    break;
                 case "--report":
                     if (!TryNextArg(args, ref i, a, out reportOutPath)) return 2;
                     break;
                 case "--audit":
                     runAudit = true;
+                    break;
+                case "--style-dna":
+                    runStyleDna = true;
+                    break;
+                case "--tokens":
+                    if (!TryNextArg(args, ref i, a, out tokensOutDir)) return 2;
+                    break;
+                case "--ia":
+                    runIa = true;
+                    break;
+                case "--brief":
+                    if (!TryNextArg(args, ref i, a, out briefOutPath)) return 2;
+                    break;
+                case "--screens":
+                    if (!TryNextArg(args, ref i, a, out briefScreensSpec)) return 2;
+                    break;
+                case "--search":
+                    if (!TryNextArg(args, ref i, a, out globalSearchQuery)) return 2;
+                    break;
+                case "--ghost":
+                    if (!TryNextArg(args, ref i, a, out ghostMockupPath)) return 2;
+                    break;
+                case "--opacity":
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    if (!int.TryParse(value, out ghostOpacityPct) || ghostOpacityPct < 10 || ghostOpacityPct > 85)
+                    {
+                        Console.Error.WriteLine($"Invalid --opacity '{value}': expected integer 10..85.");
+                        return 2;
+                    }
+                    break;
+                case "--pin-baseline":
+                    pinBaseline = true;
+                    break;
+                case "--check-baseline":
+                    checkBaseline = true;
+                    break;
+                case "--baseline":
+                    if (!TryNextArg(args, ref i, a, out baselineSessionName)) return 2;
+                    break;
+                case "--showcase":
+                    if (!TryNextArg(args, ref i, a, out showcaseBefore)) return 2;
+                    if (!TryNextArg(args, ref i, a, out showcaseAfter)) return 2;
+                    if (!TryNextArg(args, ref i, a, out showcaseOut)) return 2;
+                    break;
+                case "--flow":
+                    runFlow = true;
+                    break;
+                case "--mermaid":
+                    if (!TryNextArg(args, ref i, a, out mermaidOutPath)) return 2;
+                    break;
+                case "--html":
+                    if (!TryNextArg(args, ref i, a, out flowHtmlOutPath)) return 2;
                     break;
                 case "--export-pack":
                     if (!TryNextArg(args, ref i, a, out exportPackOut)) return 2;
@@ -353,7 +430,24 @@ internal static class Program
                 return 0;
             }
 
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, exportPackOut);
+            if (!string.IsNullOrWhiteSpace(showcaseBefore) && !string.IsNullOrWhiteSpace(showcaseAfter) && !string.IsNullOrWhiteSpace(showcaseOut))
+            {
+                if (showcaseOut.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+                {
+                    int frames = ShowcaseGenerator.ExportBeforeAfterWipeGif(showcaseBefore, showcaseAfter, showcaseOut, title: sessionName);
+                    Console.WriteLine($"Exported PR Wipe-Reveal GIF ({frames} frames): {Path.GetFullPath(showcaseOut)}");
+                }
+                else
+                {
+                    using var bmp = ShowcaseGenerator.RenderBeforeAfterCompositePng(showcaseBefore, showcaseAfter, sessionName ?? "Before vs After");
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(showcaseOut))!);
+                    bmp.Save(showcaseOut, System.Drawing.Imaging.ImageFormat.Png);
+                    Console.WriteLine($"Exported PR Before/After PNG: {Path.GetFullPath(showcaseOut)}");
+                }
+                return 0;
+            }
+
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, aspectMatrixSessions, triptychOutDir, reportOutPath, runAudit, runStyleDna, tokensOutDir, runIa, briefOutPath, briefScreensSpec, globalSearchQuery, ghostMockupPath, ghostOpacityPct, pinBaseline, checkBaseline, baselineSessionName, runFlow, mermaidOutPath, flowHtmlOutPath, exportPackOut);
         }
         catch (Exception ex)
         {
@@ -362,7 +456,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, string? exportPackOut)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? aspectMatrixSessions, string? triptychOutDir, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, bool runIa, string? briefOutPath, string? briefScreensSpec, string? globalSearchQuery, string? ghostMockupPath, int ghostOpacityPct, bool pinBaseline, bool checkBaseline, string? baselineSessionName, bool runFlow, string? mermaidOutPath, string? flowHtmlOutPath, string? exportPackOut)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -375,10 +469,65 @@ internal static class Program
         if (!string.IsNullOrWhiteSpace(paritySessions))
             return RunParityCli(rootDir, paritySessions, reportOutPath);
 
+        if (!string.IsNullOrWhiteSpace(aspectMatrixSessions))
+            return RunAspectMatrixCli(rootDir, aspectMatrixSessions, reportOutPath, triptychOutDir);
+
         if (runAudit)
         {
             var auditSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
             return RunAuditCli(rootDir, sessionName, auditSettings.RepoRootPath, reportOutPath);
+        }
+
+        if (runStyleDna)
+        {
+            return RunStyleDnaCli(rootDir, sessionName, reportOutPath, tokensOutDir);
+        }
+
+        if (runIa || !string.IsNullOrWhiteSpace(briefOutPath))
+        {
+            return RunInfoArchCli(rootDir, sessionName, reportOutPath, briefOutPath, briefScreensSpec);
+        }
+
+        if (!string.IsNullOrWhiteSpace(ghostMockupPath))
+        {
+            if (!File.Exists(ghostMockupPath))
+            {
+                Console.Error.WriteLine($"Mockup image not found: {ghostMockupPath}");
+                return 1;
+            }
+            var ghostSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            using var ghost = new LiveGhostOverlayForm(
+                Path.GetFullPath(ghostMockupPath),
+                WindowCapture.ParseManualCaptureSource(ghostSettings.ManualCaptureSource),
+                ghostSettings.ProcessName,
+                ghostSettings.WindowTitleFilter,
+                ghostOpacityPct / 100.0);
+            ghost.StartTracking();
+            Application.Run(ghost);
+            return 0;
+        }
+
+        if (pinBaseline)
+            return RunPinBaselineCli(rootDir, sessionName);
+
+        if (checkBaseline)
+        {
+            var baseSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunCheckBaselineCli(rootDir, sessionName, baselineSessionName, baseSettings.RepoRootPath, reportOutPath);
+        }
+
+        if (runFlow || !string.IsNullOrWhiteSpace(mermaidOutPath) || !string.IsNullOrWhiteSpace(flowHtmlOutPath))
+        {
+            var flowSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunFlowCli(rootDir, sessionName, flowSettings.RepoRootPath, reportOutPath, mermaidOutPath, flowHtmlOutPath);
+        }
+
+        if (globalSearchQuery != null)
+        {
+            var searchSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunGlobalSearchCli(rootDir, globalSearchQuery, searchSettings.RepoRootPath, reportOutPath);
         }
 
         if (!string.IsNullOrWhiteSpace(exportPackOut))
@@ -1031,6 +1180,44 @@ internal static class Program
         return 0;
     }
 
+    private static int RunAspectMatrixCli(string rootDir, string sessionsCsv, string? reportOutPath, string? triptychOutDir)
+    {
+        var mgr = new SessionManager(rootDir);
+        var sources = new List<(string, string, IReadOnlyList<SessionShotEntry>)>();
+        foreach (string raw in sessionsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string? dir = mgr.FindSession(raw);
+            if (dir == null) { Console.Error.WriteLine($"Session not found: '{raw}' under '{rootDir}'."); return 1; }
+            var store = new SessionStore(dir);
+            sources.Add((store.Manifest.SessionName, dir, store.Manifest.Shots));
+        }
+
+        var report = AspectRatioMatrixEngine.BuildMatrix(sources);
+        Console.WriteLine($"Aspect-Ratio Matrix: {report.TotalScreens} screen(s) · {report.CompleteThreeTargetScreens} complete 3-target · {report.ResponsiveIssueCount} warning(s)");
+        foreach (var row in report.Rows)
+        {
+            string bp = $"{(row.Slot1600x900 != null ? "1" : "-")}{(row.Slot2560x1080 != null ? "U" : "-")}{(row.Slot2560x1440 != null ? "Q" : "-")}";
+            Console.WriteLine($"  [{bp}] {row.ScreenKey,-30} warnings={row.Findings.Count(f => f.Severity != AuditSeverity.Info)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote aspect-matrix report: {Path.GetFullPath(reportOutPath)}");
+        }
+        if (!string.IsNullOrWhiteSpace(triptychOutDir))
+        {
+            Directory.CreateDirectory(triptychOutDir);
+            foreach (var row in report.Rows)
+            {
+                using var bmp = AspectRatioMatrixEngine.RenderTriptychPng(row, drawUltrawideSafeZone: true);
+                bmp.Save(Path.Combine(triptychOutDir, $"triptych_{row.ScreenKey}.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            Console.WriteLine($"Wrote {report.Rows.Count} Triptych PNG(s): {Path.GetFullPath(triptychOutDir)}");
+        }
+        return report.ResponsiveIssueCount > 0 ? 1 : 0;
+    }
+
     private static int RunAuditCli(string rootDir, string? sessionName, string? repoRootPath, string? reportOutPath)
     {
         var mgr = new SessionManager(rootDir);
@@ -1059,6 +1246,176 @@ internal static class Program
             Console.WriteLine($"Wrote audit report: {Path.GetFullPath(reportOutPath)}");
         }
         return report.ErrorCount > 0 ? 1 : 0;
+    }
+
+    private static int RunStyleDnaCli(string rootDir, string? sessionName, string? reportOutPath, string? tokensOutDir)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (dir == null) { Console.Error.WriteLine($"Session not found under '{rootDir}'."); return 1; }
+
+        var store = new SessionStore(dir);
+        var man = store.Manifest;
+        var report = StyleDnaAnalyzer.AnalyzeSession(man.SessionName, dir, man.Shots);
+
+        Console.WriteLine($"Style DNA: {report.SessionName} — Consistency {report.OverallScore}/100");
+        Console.WriteLine($"  Palette    : {report.PaletteScore}/100 ({report.TotalDistinctSwatches} distinct swatches, {report.DriftingFamilyCount} drifting family/families)");
+        Console.WriteLine($"  Typography : {report.TypographyScore}/100 ({report.Typography.ClusteredStepCount} clustered steps from {report.Typography.TotalOcrLines} OCR lines)");
+        Console.WriteLine($"  Chrome     : {report.ChromeScore}/100 (median gameplay {report.Chrome.MedianGameplayCoverage:P1}, {report.Chrome.GameplayOverBudgetCount}/{report.Chrome.GameplayScreenCount} over 45% budget)");
+        foreach (var f in report.Findings)
+            Console.WriteLine($"  [{f.Severity,-7}] {f.Category,-22} {f.Title} — {f.Detail}");
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote Style DNA report: {Path.GetFullPath(reportOutPath)}");
+        }
+        if (!string.IsNullOrWhiteSpace(tokensOutDir))
+        {
+            StyleDnaAnalyzer.WriteTokenBundle(report, tokensOutDir);
+            Console.WriteLine($"Wrote Style DNA tokens + swatch card: {Path.GetFullPath(tokensOutDir)}");
+        }
+        return 0;
+    }
+
+    private static int RunInfoArchCli(string rootDir, string? sessionName, string? reportOutPath, string? briefOutPath, string? screensSpec)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (dir == null) { Console.Error.WriteLine($"Session not found under '{rootDir}'."); return 1; }
+
+        var store = new SessionStore(dir);
+        var man = store.Manifest;
+        var report = InfoArchAnalyzer.AnalyzeSession(man.SessionName, dir, man.Shots);
+
+        Console.WriteLine($"IA Efficiency: {report.SessionName} — Avg {report.AverageEfficiencyScore}/100");
+        Console.WriteLine($"  Screens: {report.TotalShots}  |  Avg surfacing: {report.AverageSurfacingRatio:P1}  |  Overloaded: {report.OverloadedScreenCount}  |  With duplicates: {report.ScreensWithDuplicatesCount}  |  Unrendered instances: {report.TotalUnrenderedFieldInstances}");
+        foreach (var scr in report.Screens.OrderBy(s => s.EfficiencyScore).Take(12))
+            Console.WriteLine($"  #{scr.Sequence:D3}  IA={scr.EfficiencyScore,3}  surf={scr.DataSurfacingRatio,5:P0}  dups={scr.DuplicatedValues.Count,-2}  {(scr.IsOverloaded ? "OVERLOAD" : "ok      ")}  {scr.Title}");
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote IA report: {Path.GetFullPath(reportOutPath)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(briefOutPath))
+        {
+            var selected = FilterShotsForBrief(man.Shots, screensSpec);
+            string md = InfoArchAnalyzer.BuildRedesignBrief(store, selected);
+            File.WriteAllText(briefOutPath, md, new UTF8Encoding(false));
+            Console.WriteLine($"Wrote Redesign Brief ({selected.Count} screen(s)): {Path.GetFullPath(briefOutPath)}");
+        }
+        return 0;
+    }
+
+    private static List<SessionShotEntry> FilterShotsForBrief(IReadOnlyList<SessionShotEntry> shots, string? spec)
+    {
+        var images = shots.Where(s => !s.IsVideo).OrderBy(s => s.Sequence).ToList();
+        if (string.IsNullOrWhiteSpace(spec)) return images;
+
+        var tokens = spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return images.Where(s => tokens.Any(tok =>
+            (int.TryParse(tok, out int seq) && s.Sequence == seq) ||
+            (!string.IsNullOrWhiteSpace(s.ActiveScreen) && s.ActiveScreen.Equals(tok, StringComparison.OrdinalIgnoreCase)) ||
+            s.FileName.Contains(tok, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
+    private static int RunFlowCli(string rootDir, string? sessionName, string? repoRootPath, string? reportOutPath, string? mermaidOutPath, string? flowHtmlOutPath)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (dir == null) { Console.Error.WriteLine($"Session not found under '{rootDir}'."); return 1; }
+
+        var store = new SessionStore(dir);
+        var graph = NavigationFlowAnalyzer.Analyze(store.Manifest.SessionName, dir, store.Manifest.Shots, repoRootPath);
+        Console.WriteLine($"Navigation Flow: {graph.SessionName} — {graph.NodeCount} node(s), {graph.EdgeCount} edge(s), max modal chain={graph.MaxModalChainDepth}, dead-ends={graph.DeadEndCount}");
+        foreach (var d in graph.Diagnostics)
+            Console.WriteLine($"  [{d.Severity,-7}] {d.RuleId,-24} {d.Title}");
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(graph, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote flow graph JSON: {Path.GetFullPath(reportOutPath)}");
+        }
+        if (!string.IsNullOrWhiteSpace(mermaidOutPath))
+        {
+            File.WriteAllText(mermaidOutPath, NavigationFlowAnalyzer.ToMermaidFlowchart(graph), new UTF8Encoding(false));
+            Console.WriteLine($"Wrote Mermaid flowchart: {Path.GetFullPath(mermaidOutPath)}");
+        }
+        if (!string.IsNullOrWhiteSpace(flowHtmlOutPath))
+        {
+            string html = OfflineReviewAppBuilder.BuildOfflineReviewHtml(store.Manifest, dir, repoRootPath, startOnFlowTab: true);
+            File.WriteAllText(flowHtmlOutPath, html, new UTF8Encoding(false));
+            Console.WriteLine($"Wrote offline interactive review app: {Path.GetFullPath(flowHtmlOutPath)}");
+        }
+        return 0;
+    }
+
+    private static int RunPinBaselineCli(string rootDir, string? sessionName)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (dir == null) { Console.Error.WriteLine($"Session not found under '{rootDir}'."); return 1; }
+
+        var store = new SessionStore(dir);
+        var pin = RedesignBurndownEngine.PinBaseline(rootDir, store);
+        Console.WriteLine($"Pinned baseline session: {pin.SessionName} ({pin.SessionFolder})");
+        return 0;
+    }
+
+    private static int RunCheckBaselineCli(string rootDir, string? sessionName, string? baselineName, string? repoRootPath, string? reportOutPath)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? baseDir = !string.IsNullOrWhiteSpace(baselineName)
+            ? mgr.FindSession(baselineName)
+            : (RedesignBurndownEngine.LoadPinnedBaseline(rootDir) is { } pin ? mgr.FindSession(pin.SessionFolder) : null);
+        if (baseDir == null)
+        {
+            Console.Error.WriteLine("No baseline session pinned or specified. Run --pin-baseline --session <name> or pass --baseline <name>.");
+            return 1;
+        }
+
+        string? curDir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (curDir == null) { Console.Error.WriteLine($"Current session not found under '{rootDir}'."); return 1; }
+
+        var report = RedesignBurndownEngine.EvaluateAgainstBaseline(
+            new SessionStore(baseDir),
+            new SessionStore(curDir),
+            new BurndownOptions(RepoRootPath: repoRootPath));
+        Console.WriteLine(RedesignBurndownEngine.FormatMarkdownSummary(report));
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote burndown report: {Path.GetFullPath(reportOutPath)}");
+        }
+        return report.GatePassed ? 0 : 1;
+    }
+
+    private static int RunGlobalSearchCli(string rootDir, string query, string? repoRootPath, string? reportOutPath)
+    {
+        var mgr = new SessionManager(rootDir);
+        var res = GlobalSessionSearch.SearchAllSessions(mgr, query, repoRootPath);
+        Console.WriteLine($"Global Search: \"{res.RawQuery}\" — {res.Hits.Count} match(es) across {res.SessionsScanned} session(s) ({res.ShotsScanned} shots in {res.ElapsedMs} ms)");
+        foreach (var h in res.Hits.Take(50))
+            Console.WriteLine($"  [{h.SessionName}] #{h.Shot.Sequence:D3} ({h.ClientKind}) {h.Shot.InferredTitle} — {h.Snippet}");
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(res, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote search results: {Path.GetFullPath(reportOutPath)}");
+        }
+        return 0;
     }
 
     private static int RunExportPackCli(string rootDir, string? sessionName, string? repoRootPath, string exportPackOut)
@@ -1096,7 +1453,16 @@ USAGE:
   tacsim-shot --extract <png> [outDir]       Extract all embedded tacsim.* PNG chunks to .json files
   tacsim-shot --compare <sessA> <sessB>      Run visual & PNG iTXt state diff between two sessions [--report out.json]
   tacsim-shot --parity <s1,s2,...>           Build a 3-client (Unity/Web/Terminal) panel parity matrix [--report out.json]
+  tacsim-shot --aspect-matrix <s1[,s2,...]>  Group screens across 1600x900 / 2560x1080 / 2560x1440 [--triptych outDir] [--report out.json]
   tacsim-shot --audit [--session <name>]     Run automated QA/UI regression lints on a session [--report out.json]
+  tacsim-shot --style-dna [--session <name>] Run Style DNA visual consistency audit [--report out.json] [--tokens outDir]
+  tacsim-shot --ia [--session <name>]        Run Information Architecture (Data vs. Screen) audit [--report out.json] [--brief out.md --screens 1,2]
+  tacsim-shot --search "<query>"             Global search across all sessions (feed:, modal:, triage:, rule:, ocr:, client:) [--report out.json]
+  tacsim-shot --ghost <mockup.png>           Pin a click-through transparent mockup overlay over TacSim / Edge [--opacity 35] [--target unity|edge]
+  tacsim-shot --pin-baseline --session <n>   Pin a session as the "Before Redesign" baseline for burndown & regression checks
+  tacsim-shot --check-baseline [--session n] Compare current session against pinned baseline (exits 1 on Approved regressions)
+  tacsim-shot --showcase <a> <b> <out>       Generate a PR Before/After composite PNG or animated wipe-reveal GIF (.png / .gif)
+  tacsim-shot --flow [--session <name>]      Infer screen navigation flow graph [--mermaid out.mmd] [--html flow.html] [--report out.json]
   tacsim-shot --export-pack <dir-or-zip>     Export a Design Critique Pack (brief, deduplicated schemas, PNGs)
   tacsim-shot --export-gif <mp4> <out.gif>   Export a looping animated GIF from an MP4 [--start S --end E --gif-fps 10 --gif-width 960]
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files

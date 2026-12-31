@@ -13,6 +13,7 @@ namespace TacSimShot.App;
 public sealed class StoryboardDialog : Form
 {
     private readonly SessionStore _store;
+    private readonly string? _repoRootPath;
     private readonly ComboBox _cmbGroupBy;
     private readonly FlowLayoutPanel _boardFlow;
     private readonly Label _lblOrderStatus;
@@ -30,9 +31,10 @@ public sealed class StoryboardDialog : Form
     public bool OrderChanged { get; private set; }
     public bool HasPendingReorder => _dirty;
 
-    public StoryboardDialog(SessionStore store)
+    public StoryboardDialog(SessionStore store, string? repoRootPath = null)
     {
         _store = store;
+        _repoRootPath = repoRootPath;
         _workingOrder = store.Manifest.Shots.OrderBy(s => s.Sequence).ToList();
 
         Text = $"Storyboard & Flow Map — {store.Manifest.SessionName}";
@@ -46,11 +48,9 @@ public sealed class StoryboardDialog : Form
         KeyPreview = true;
         HandleCreated += (_, _) => DarkTheme.EnableDarkTitleBar(this);
 
-        var topBar = new Panel
+        var topBar = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 8), DarkTheme.S(this, 12), DarkTheme.S(this, 8))
         };
@@ -60,7 +60,6 @@ public sealed class StoryboardDialog : Form
             e.Graphics.DrawLine(p, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
         };
 
-        var flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, FlowDirection = FlowDirection.LeftToRight };
         var lblGrp = new Label { Text = "Group By:", UseMnemonic = false, ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, DarkTheme.S(this, 8), DarkTheme.S(this, 6), 0) };
         _cmbGroupBy = new ComboBox
         {
@@ -84,6 +83,18 @@ public sealed class StoryboardDialog : Form
         _btnApplyOrder.Enabled = false;
         _btnApplyOrder.Click += (_, _) => ApplyReorder();
 
+        var btnFlowGraph = DarkTheme.MakeScaledButton(this, "🔀 Flow Graph...");
+        btnFlowGraph.Click += (_, _) =>
+        {
+            using var dlg = new FlowGraphDialog(_store, repoRootPath: _repoRootPath);
+            dlg.JumpToShotRequested += seq =>
+            {
+                JumpToShotRequested?.Invoke(seq);
+                dlg.Close();
+            };
+            dlg.ShowDialog(this);
+        };
+
         _lblOrderStatus = new Label
         {
             AutoSize = true,
@@ -94,8 +105,7 @@ public sealed class StoryboardDialog : Form
             Text = "Click a card to select · Use arrows to reorder · Double-click to open in Studio"
         };
 
-        flow.Controls.AddRange([lblGrp, _cmbGroupBy, _btnMoveLeft, _btnMoveRight, _btnApplyOrder, _lblOrderStatus]);
-        topBar.Controls.Add(flow);
+        topBar.Controls.AddRange([lblGrp, _cmbGroupBy, _btnMoveLeft, _btnMoveRight, _btnApplyOrder, btnFlowGraph, _lblOrderStatus]);
 
         _boardFlow = new FlowLayoutPanel
         {

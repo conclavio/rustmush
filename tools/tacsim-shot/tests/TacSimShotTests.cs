@@ -343,4 +343,129 @@ public sealed class TacSimShotTests
         Assert.That(HotkeyRecorderBox.MapKeysToToken(Keys.D9), Is.EqualTo("9"));
         Assert.That(HotkeyRecorderBox.MapKeysToToken(Keys.Scroll), Is.EqualTo("ScrollLock"));
     }
+
+    [Test]
+    [Apartment(ApartmentState.STA)]
+    public void WrappingFlowPanel_ShrinksToSingleRowWithoutGap_InsideHeaderTableAndDirectTopDock()
+    {
+        using var form = new Form
+        {
+            AutoScaleMode = AutoScaleMode.None,
+            ClientSize = new System.Drawing.Size(1800, 900)
+        };
+
+        // 1. Exact MainStudioForm headerHost -> strip1 + strip2 (AutoHeightPanel with WrappingFlowPanel + right check)
+        var headerHost = new DarkTheme.AutoHeightPanel
+        {
+            Dock = DockStyle.Top,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+
+        var strip1 = new DarkTheme.AutoHeightPanel
+        {
+            Dock = DockStyle.Top,
+            Padding = new Padding(12, 8, 12, 8),
+            Margin = new Padding(0)
+        };
+        var leftTools = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
+        leftTools.Controls.Add(DarkTheme.MakeScaledButton(form, "Session Button", minLogicalHeight: 30, padX: 8, padY: 3));
+        strip1.Controls.Add(leftTools);
+
+        var strip2 = new DarkTheme.AutoHeightPanel
+        {
+            Dock = DockStyle.Top,
+            Padding = new Padding(12, 7, 12, 7),
+            Margin = new Padding(0)
+        };
+
+        var captureBar = new DarkTheme.WrappingFlowPanel { Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0) };
+        for (int i = 0; i < 10; i++)
+            captureBar.Controls.Add(DarkTheme.MakeScaledButton(form, $"Action {i + 1}", minLogicalHeight: 30, padX: 8, padY: 3));
+
+        var clipPanel = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
+        clipPanel.Controls.Add(DarkTheme.MakeCheckBox("Auto-copy", false, DarkTheme.SmallBold));
+
+        // Intentionally populate before docking into the wide Form (reproduces the 200px default-width latch)
+        strip2.Controls.Add(captureBar);
+        strip2.Controls.Add(clipPanel);
+        headerHost.Controls.Add(strip2);
+        headerHost.Controls.Add(strip1);
+
+        // 2. Direct DockStyle.Top WrappingFlowPanel (used by Compare/Audit/Storyboard dialogs)
+        var directBar = new DarkTheme.WrappingFlowPanel
+        {
+            Dock = DockStyle.Top,
+            Padding = new Padding(12, 8, 12, 8)
+        };
+        for (int i = 0; i < 10; i++)
+            directBar.Controls.Add(DarkTheme.MakeScaledButton(form, $"Filter {i + 1}", minLogicalHeight: 30, padX: 8, padY: 3));
+
+        var filler = new Panel { Dock = DockStyle.Fill };
+        form.Controls.Add(filler);
+        form.Controls.Add(directBar);
+        form.Controls.Add(headerHost);
+
+        form.CreateControl();
+        form.PerformLayout();
+
+        int singleRowMinH = DarkTheme.S(form, 34);
+        int singleRowMaxH = DarkTheme.S(form, 68);
+        Assert.That(strip1.Top, Is.EqualTo(0), "strip1 must dock at the very top of headerHost.");
+        Assert.That(strip2.Top, Is.EqualTo(strip1.Bottom), "strip2 must sit flush below strip1 with zero gap.");
+        Assert.That(strip2.Height, Is.InRange(singleRowMinH, singleRowMaxH),
+            $"strip2 should fit in a single row when wide, but was {strip2.Height}px (captureBar={captureBar.Height}px, width={captureBar.Width}px).");
+        Assert.That(headerHost.Height, Is.InRange(singleRowMinH * 2, singleRowMaxH * 2),
+            $"headerHost should have two crisp rows with no empty vertical gap, but was {headerHost.Height}px (strip1={strip1.Height}px, strip2={strip2.Height}px).");
+        Assert.That(directBar.Top, Is.EqualTo(headerHost.Bottom));
+        Assert.That(filler.Top, Is.EqualTo(directBar.Bottom), "Content window must start flush below toolbars with zero gap.");
+        Assert.That(directBar.Height, Is.InRange(singleRowMinH, singleRowMaxH),
+            $"directBar should fit in a single row when wide, but was {directBar.Height}px.");
+
+        // Shrink narrow so buttons wrap to multiple rows
+        form.ClientSize = new System.Drawing.Size(500, 900);
+        form.PerformLayout();
+        Assert.That(strip2.Height, Is.GreaterThan(singleRowMaxH),
+            $"strip2 should grow to wrap buttons at narrow width (500px), got {strip2.Height}px.");
+        Assert.That(directBar.Height, Is.GreaterThan(singleRowMaxH),
+            $"directBar should grow to wrap buttons at narrow width (500px), got {directBar.Height}px.");
+
+        // Widen back out and verify both shrink cleanly back to 1 row
+        form.ClientSize = new System.Drawing.Size(1800, 900);
+        form.PerformLayout();
+        Assert.That(strip2.Height, Is.InRange(singleRowMinH, singleRowMaxH),
+            $"strip2 must shrink back to 1 row when widened again, but stayed {strip2.Height}px.");
+        Assert.That(headerHost.Height, Is.InRange(singleRowMinH * 2, singleRowMaxH * 2),
+            $"headerHost must shrink back to 2 rows when widened again, but stayed {headerHost.Height}px.");
+        Assert.That(directBar.Height, Is.InRange(singleRowMinH, singleRowMaxH),
+            $"directBar must shrink back to 1 row when widened again, but stayed {directBar.Height}px.");
+
+        // Also test visibility toggle inside WrappingFlowPanel updates parent height cleanly
+        var hiddenBtn = DarkTheme.MakeScaledButton(form, "Late Revealed Extra Action Button", minLogicalHeight: 30, padX: 8, padY: 3);
+        hiddenBtn.Visible = false;
+        captureBar.Controls.Add(hiddenBtn);
+        form.PerformLayout();
+        Assert.That(strip2.Height, Is.InRange(singleRowMinH, singleRowMaxH));
+    }
+
+    [Test]
+    [Apartment(ApartmentState.STA)]
+    public void BuildToolsDialog_SectionsMeasureCleanlyWithoutCollapsedOrGiantHeights()
+    {
+        using var dlg = new BuildToolsDialog(initialRepoRoot: null, initialAssetVault: null, customCatalogPlayerPath: null);
+        dlg.CreateControl();
+        dlg.ClientSize = new System.Drawing.Size(DarkTheme.S(dlg, 960), DarkTheme.S(dlg, 740));
+        dlg.PerformLayout();
+
+        var root = dlg.Controls.OfType<TableLayoutPanel>().Single();
+        root.PerformLayout();
+
+        var sections = root.Controls.OfType<DarkTheme.AutoHeightPanel>().ToList();
+        Assert.That(sections, Has.Count.EqualTo(3), "Expected Paths, Status, and Actions AutoHeightPanel sections.");
+        foreach (var sec in sections)
+        {
+            Assert.That(sec.Height, Is.InRange(DarkTheme.S(dlg, 70), DarkTheme.S(dlg, 260)),
+                $"BuildToolsDialog section height should be compact and unclipped, got {sec.Height}px (width={sec.Width}px).");
+        }
+    }
 }

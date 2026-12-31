@@ -51,24 +51,27 @@ public sealed class SessionAuditDialog : Form
         Load += (_, _) => DarkTheme.FitAndCenterDialog(this, logicalWidth: 1180, logicalHeight: 760, minLogicalWidth: 880, minLogicalHeight: 560);
 
         // Top summary banner
-        var header = new Panel
+        var header = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 3,
+            RowCount = 1,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(DarkTheme.S(this, 14), DarkTheme.S(this, 10), DarkTheme.S(this, 14), DarkTheme.S(this, 10))
+            Padding = new Padding(DarkTheme.S(this, 14), DarkTheme.S(this, 10), DarkTheme.S(this, 14), DarkTheme.S(this, 10)),
+            Margin = new Padding(0)
         };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         header.Paint += (_, e) =>
         {
             using var p = new Pen(DarkTheme.Border);
             e.Graphics.DrawLine(p, 0, header.Height - 1, header.Width, header.Height - 1);
         };
-
-        var hdrGrid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1 };
-        hdrGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        hdrGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        hdrGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var hdrGrid = header;
 
         _lblHealthBadge = new Label
         {
@@ -104,18 +107,14 @@ public sealed class SessionAuditDialog : Form
         hdrGrid.Controls.Add(_lblHealthBadge, 0, 0);
         hdrGrid.Controls.Add(_lblCounts, 1, 0);
         hdrGrid.Controls.Add(hdrActions, 2, 0);
-        header.Controls.Add(hdrGrid);
 
         // Filter bar
-        var filterBar = new Panel
+        var filterBar = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.FromArgb(14, 21, 33),
             Padding = new Padding(DarkTheme.S(this, 14), DarkTheme.S(this, 8), DarkTheme.S(this, 14), DarkTheme.S(this, 8))
         };
-        var filterFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, FlowDirection = FlowDirection.LeftToRight };
 
         _chkErrors = MakeCheck("Errors", DarkTheme.Danger, true);
         _chkWarnings = MakeCheck("Warnings", DarkTheme.Warning, true);
@@ -158,8 +157,7 @@ public sealed class SessionAuditDialog : Form
             Margin = new Padding(12, 7, 0, 0)
         };
 
-        filterFlow.Controls.AddRange([_chkErrors, _chkWarnings, _chkInfos, lblRule, _cmbRuleFilter, lblHint]);
-        filterBar.Controls.Add(filterFlow);
+        filterBar.Controls.AddRange([_chkErrors, _chkWarnings, _chkInfos, lblRule, _cmbRuleFilter, lblHint]);
 
         // Main split: Findings table (top) | Missing Catalog Screens (bottom)
         var split = new SplitContainer

@@ -147,12 +147,9 @@ public sealed class WebBookmarkletDialog : Form
         };
 
         // 4. Action buttons
-        var btnBar = new FlowLayoutPanel
+        var btnBar = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            AutoSize = true,
-            WrapContents = true,
             Margin = new Padding(0)
         };
 

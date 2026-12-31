@@ -83,6 +83,9 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnOpenGallery;
     private readonly Button _btnCompare;
     private readonly Button _btnAudit;
+    private readonly Button _btnStyleDna;
+    private readonly Button _btnInfoArch;
+    private readonly Button _btnGlobalSearch;
     private readonly Button _btnStoryboard;
     private readonly Button _btnExportPack;
     private readonly Label _lblGameStatus;
@@ -102,8 +105,10 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnAutoSnap;
     private readonly Button _btnReplayToggle;
     private readonly Button _btnSaveReplay;
+    private readonly Button _btnLiveGhost;
     private readonly CheckBox _chkAutoCopy;
     private readonly WebBridgeServer _webBridge;
+    private LiveGhostOverlayForm? _liveGhostOverlay;
     private bool _suppressTargetComboEvent;
 
     // UI Controls — Left Filmstrip
@@ -130,6 +135,9 @@ public sealed class MainStudioForm : Form
     private readonly CheckBox _chkShowMarkup;
     private readonly Button _btnUndoMarkup;
     private readonly Button _btnCopyAnnotated;
+    private readonly ComboBox _cmbMockupMode;
+    private readonly Label _lblMockupOpacity;
+    private readonly TrackBar _trackMockupOpacity;
     private readonly Label _lblCaliperReadout;
     private readonly Button _btnPrev;
     private readonly Button _btnNext;
@@ -234,27 +242,20 @@ public sealed class MainStudioForm : Form
         _recordingBorder = new RecordingBorderForm();
 
         // ── 1. TOP HEADER (2 CRISP DPI-SCALED STRIPS) ────────────────
-        var headerHost = new TableLayoutPanel
+        SuspendLayout();
+
+        var headerHost = new DarkTheme.AutoHeightPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = 2,
             BackColor = DarkTheme.Surface,
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
-        headerHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        headerHost.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        headerHost.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         // Strip 1: Session Management + Live Game Status + Options
-        var strip1 = new Panel
+        var strip1 = new DarkTheme.AutoHeightPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Top,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(S(12), S(8), S(12), S(8)),
             Margin = new Padding(0)
@@ -265,14 +266,11 @@ public sealed class MainStudioForm : Form
             e.Graphics.DrawLine(pen, 0, strip1.Height - 1, strip1.Width, strip1.Height - 1);
         };
 
-        var s1Grid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) };
-        s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-
         var leftTools = new FlowLayoutPanel
         {
+            Dock = DockStyle.Left,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight,
             Margin = new Padding(0),
@@ -330,13 +328,22 @@ public sealed class MainStudioForm : Form
         _btnAudit = MakeCompactHeaderBtn("✓ Audit");
         _btnAudit.Click += (_, _) => OpenAuditDialog();
 
+        _btnStyleDna = MakeCompactHeaderBtn("🎨 Style");
+        _btnStyleDna.Click += (_, _) => OpenStyleDnaDialog();
+
+        _btnInfoArch = MakeCompactHeaderBtn("📐 IA");
+        _btnInfoArch.Click += (_, _) => OpenInfoArchDialog();
+
+        _btnGlobalSearch = MakeCompactHeaderBtn("🔎 Search");
+        _btnGlobalSearch.Click += (_, _) => OpenGlobalSearchDialog();
+
         _btnStoryboard = MakeCompactHeaderBtn("▤ Board");
         _btnStoryboard.Click += (_, _) => OpenStoryboardDialog();
 
         _btnExportPack = MakeCompactHeaderBtn("📦 Pack");
         _btnExportPack.Click += (_, _) => OpenExportPackDialog();
 
-        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare, _btnAudit, _btnStoryboard, _btnExportPack]);
+        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare, _btnAudit, _btnStyleDna, _btnInfoArch, _btnGlobalSearch, _btnStoryboard, _btnExportPack]);
 
         _lblGameStatus = new Label
         {
@@ -350,7 +357,9 @@ public sealed class MainStudioForm : Form
 
         var s1Right = new FlowLayoutPanel
         {
+            Dock = DockStyle.Right,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight,
             Margin = new Padding(0),
@@ -368,17 +377,15 @@ public sealed class MainStudioForm : Form
         s1Right.Controls.Add(_btnBuildTools);
         s1Right.Controls.Add(_btnSettings);
 
-        s1Grid.Controls.Add(leftTools, 0, 0);
-        s1Grid.Controls.Add(_lblGameStatus, 1, 0);
-        s1Grid.Controls.Add(s1Right, 2, 0);
-        strip1.Controls.Add(s1Grid);
+        // Dock order: Fill first, then Left/Right so side panels claim edges cleanly
+        strip1.Controls.Add(_lblGameStatus);
+        strip1.Controls.Add(leftTools);
+        strip1.Controls.Add(s1Right);
 
         // Strip 2: Capture, Rectangle Region Selector, Video Recording, Undo & Auto-Copy Clipboard Toggle
-        var strip2 = new Panel
+        var strip2 = new DarkTheme.AutoHeightPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Top,
             BackColor = Color.FromArgb(14, 21, 33),
             Padding = new Padding(S(12), S(7), S(12), S(7)),
             Margin = new Padding(0)
@@ -389,16 +396,9 @@ public sealed class MainStudioForm : Form
             e.Graphics.DrawLine(pen, 0, strip2.Height - 1, strip2.Width, strip2.Height - 1);
         };
 
-        var s2Grid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
-        s2Grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        s2Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-
-        var captureBar = new FlowLayoutPanel
+        var captureBar = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight,
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
@@ -478,11 +478,16 @@ public sealed class MainStudioForm : Form
         _btnSaveReplay.Visible = false;
         _btnSaveReplay.Click += (_, _) => TriggerSaveInstantReplay();
 
-        captureBar.Controls.AddRange([_cmbCaptureTarget, _btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo, sepCatalog, _btnCatalog, _btnAutoSnap, _btnReplayToggle, _btnSaveReplay]);
+        _btnLiveGhost = MakeCompactHeaderBtn("👻 Ghost");
+        _btnLiveGhost.Click += (_, _) => ToggleLiveGhostOverlay();
+
+        captureBar.Controls.AddRange([_cmbCaptureTarget, _btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo, sepCatalog, _btnCatalog, _btnAutoSnap, _btnReplayToggle, _btnSaveReplay, _btnLiveGhost]);
 
         var clipPanel = new FlowLayoutPanel
         {
+            Dock = DockStyle.Right,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
             FlowDirection = FlowDirection.RightToLeft,
             Margin = new Padding(0),
@@ -497,12 +502,12 @@ public sealed class MainStudioForm : Form
         };
         clipPanel.Controls.Add(_chkAutoCopy);
 
-        s2Grid.Controls.Add(captureBar, 0, 0);
-        s2Grid.Controls.Add(clipPanel, 1, 0);
-        strip2.Controls.Add(s2Grid);
+        // Dock order: Fill first, Right second; strip2 first, strip1 second so strip1 sits on top
+        strip2.Controls.Add(captureBar);
+        strip2.Controls.Add(clipPanel);
 
-        headerHost.Controls.Add(strip1, 0, 0);
-        headerHost.Controls.Add(strip2, 0, 1);
+        headerHost.Controls.Add(strip2);
+        headerHost.Controls.Add(strip1);
 
         // ── 2. BOTTOM STATUS BAR ─────────────────────────────────────
         var bottomBar = new Panel
@@ -651,6 +656,11 @@ public sealed class MainStudioForm : Form
             OpenCompareDialog((_filmstrip.SelectedItem as SessionShotEntry)?.FileName);
         });
         var menuCopyGh = new ToolStripMenuItem("Copy as GitHub Issue Markdown", null, (_, _) => CopySelectedAsGitHubMarkdown());
+        var menuCopyBrief = new ToolStripMenuItem("Copy AI Redesign Brief (Selected Shot(s))", null, (_, _) => CopySelectedRedesignBrief());
+        var menuAttachMockup = new ToolStripMenuItem("Attach Target Mockup PNG...", null, (_, _) => AttachMockupToSelectedShot());
+        var menuTrackMockup = new ToolStripMenuItem("3-Way Track (Before → Mockup → Current)...", null, (_, _) => OpenMockupTrackDialog());
+        var menuGhostMockup = new ToolStripMenuItem("Launch Live Ghost Overlay on Game Window", null, (_, _) => LaunchLiveGhostForSelectedShot());
+        var menuRemoveMockup = new ToolStripMenuItem("Remove Attached Mockup", null, (_, _) => RemoveMockupFromSelectedShot());
         var menuTriage = new ToolStripMenuItem("Set Triage Status");
         foreach (string st in new[] { "NeedsRedesign", "InProgress", "Bug", "Approved", "Archived", "None" })
         {
@@ -664,7 +674,9 @@ public sealed class MainStudioForm : Form
         var menuDelete = new ToolStripMenuItem("Delete Selected Item(s)", null, (_, _) => DeleteSelectedShots());
         shotMenu.Items.AddRange([
             _menuOpenViewer, _menuEditVideo, _menuCopyClipboard, menuCopyAnnotated, menuExportAnnotated,
-            _menuCopyPosterClipboard, menuCopyGh, menuReveal, _menuExportMeta, menuCompareShot,
+            _menuCopyPosterClipboard, menuCopyGh, menuCopyBrief, menuReveal, _menuExportMeta, menuCompareShot,
+            new ToolStripSeparator(),
+            menuAttachMockup, menuTrackMockup, menuGhostMockup, menuRemoveMockup,
             new ToolStripSeparator(),
             menuTriage, menuMoveUp, menuMoveDown, menuCopyToSession, menuMoveToSession,
             new ToolStripSeparator(),
@@ -683,41 +695,28 @@ public sealed class MainStudioForm : Form
         _preview.PlayVideoRequested += (_, _) => OpenSelectedMedia();
         _preview.AnnotationsChanged += OnPreviewAnnotationsChanged;
 
-        var markupBar = new TableLayoutPanel
+        var markupBar = new DarkTheme.AutoHeightPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1,
-            RowCount = 2,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(S(8), S(5), S(8), S(6)),
             Margin = new Padding(0)
         };
-        markupBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        markupBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        markupBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         markupBar.Paint += (_, e) =>
         {
             using var pen = new Pen(DarkTheme.Border);
             e.Graphics.DrawLine(pen, 0, markupBar.Height - 1, markupBar.Width, markupBar.Height - 1);
         };
 
-        var markupRow1 = new FlowLayoutPanel
+        var markupRow1 = new DarkTheme.WrappingFlowPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight,
-            Margin = new Padding(0, 0, 0, S(4)),
-            Padding = new Padding(0)
+            Dock = DockStyle.Top,
+            Margin = new Padding(0),
+            Padding = new Padding(0, 0, 0, S(4))
         };
-        var markupRow2 = new FlowLayoutPanel
+        var markupRow2 = new DarkTheme.WrappingFlowPanel
         {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight,
+            Dock = DockStyle.Top,
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
@@ -767,13 +766,13 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.SmallFont,
-            Width = S(112),
+            Width = S(132),
             Margin = new Padding(S(2), S(2), S(4), S(1))
         };
-        _cmbOverlayGrid.Items.AddRange(["No Grid", "Safe Areas", "32px Grid"]);
+        _cmbOverlayGrid.Items.AddRange(["No Grid", "Safe Areas", "32px Grid", "21:9 Safe Zone"]);
         _cmbOverlayGrid.SelectedIndex = 0;
         _cmbOverlayGrid.SelectedIndexChanged += (_, _) =>
-            _preview.GridMode = (OverlayGridMode)Math.Clamp(_cmbOverlayGrid.SelectedIndex, 0, 2);
+            _preview.GridMode = (OverlayGridMode)Math.Clamp(_cmbOverlayGrid.SelectedIndex, 0, 3);
 
         _chkShowMarkup = MakeToggleCheck("Markup");
         _chkShowMarkup.Checked = true;
@@ -789,6 +788,51 @@ public sealed class MainStudioForm : Form
         _btnCopyAnnotated.Font = DarkTheme.SmallBold;
         _btnCopyAnnotated.Click += (_, _) => CopyAnnotatedToClipboard();
 
+        _cmbMockupMode = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Accent,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.SmallBold,
+            Width = S(128),
+            Margin = new Padding(S(6), S(2), S(2), S(1)),
+            Visible = false
+        };
+        _cmbMockupMode.Items.AddRange(["Mockup: Off", "Onion-Skin", "Swipe Split", "Mockup Diff"]);
+        _cmbMockupMode.SelectedIndex = 1;
+        _cmbMockupMode.SelectedIndexChanged += (_, _) =>
+        {
+            _preview.MockupMode = (MockupOverlayMode)Math.Clamp(_cmbMockupMode.SelectedIndex, 0, 3);
+        };
+
+        _trackMockupOpacity = new TrackBar
+        {
+            Minimum = 10,
+            Maximum = 90,
+            Value = 40,
+            TickStyle = TickStyle.None,
+            Width = S(78),
+            Height = S(24),
+            BackColor = DarkTheme.Surface,
+            Margin = new Padding(S(2), S(2), S(2), 0),
+            Visible = false
+        };
+        _lblMockupOpacity = new Label
+        {
+            AutoSize = true,
+            ForeColor = DarkTheme.Accent,
+            Font = DarkTheme.SmallBold,
+            Margin = new Padding(S(2), S(6), S(4), 0),
+            Text = "40%",
+            Visible = false
+        };
+        _trackMockupOpacity.ValueChanged += (_, _) =>
+        {
+            _lblMockupOpacity.Text = $"{_trackMockupOpacity.Value}%";
+            _preview.MockupOpacity = _trackMockupOpacity.Value / 100f;
+        };
+
         _lblCaliperReadout = new Label
         {
             AutoSize = true,
@@ -799,9 +843,10 @@ public sealed class MainStudioForm : Form
             Text = string.Empty
         };
 
-        markupRow2.Controls.AddRange([_cmbMarkupSeverity, _cmbOverlayGrid, _chkShowMarkup, _btnUndoMarkup, _btnCopyAnnotated, _lblCaliperReadout]);
-        markupBar.Controls.Add(markupRow1, 0, 0);
-        markupBar.Controls.Add(markupRow2, 0, 1);
+        markupRow2.Controls.AddRange([_cmbMarkupSeverity, _cmbOverlayGrid, _chkShowMarkup, _btnUndoMarkup, _btnCopyAnnotated, _cmbMockupMode, _trackMockupOpacity, _lblMockupOpacity, _lblCaliperReadout]);
+        // Dock order: row2 first, row1 second so row1 sits above row2
+        markupBar.Controls.Add(markupRow2);
+        markupBar.Controls.Add(markupRow1);
 
         _preview.RulerMeasured += m => _lblCaliperReadout.Text = $"ΔX {m.DeltaX}px · ΔY {m.DeltaY}px · {m.DistancePx:0.0}px";
         _preview.EyedropperForegroundSampled += fg =>
@@ -815,13 +860,12 @@ public sealed class MainStudioForm : Form
             _lblCaliperReadout.Text = $"{c.ForegroundHex}/{c.BackgroundHex} {c.ContrastRatio:0.0}:1 ({c.GradeLabel})";
         };
 
-        var previewBar = new Panel
+        var previewBar = new DarkTheme.AutoHeightPanel
         {
             Dock = DockStyle.Bottom,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(S(12), S(7), S(12), S(9))
+            Padding = new Padding(S(12), S(7), S(12), S(9)),
+            Margin = new Padding(0)
         };
         previewBar.Paint += (_, e) =>
         {
@@ -829,41 +873,45 @@ public sealed class MainStudioForm : Form
             e.Graphics.DrawLine(pen, 0, 0, previewBar.Width, 0);
         };
 
-        var navStack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0) };
-        navStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        navStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        navStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
         _lblNavStatus = new Label
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallFont,
             TextAlign = ContentAlignment.MiddleLeft,
             AutoEllipsis = true,
-            Height = S(22),
-            Margin = new Padding(S(2), 0, S(2), S(5)),
+            Height = S(24),
+            Padding = new Padding(S(2), 0, S(2), S(4)),
             Text = "No captures yet"
         };
 
-        var navRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
-        navRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        navRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var navRow = new DarkTheme.AutoHeightPanel
+        {
+            Dock = DockStyle.Top,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
 
-        var navLeft = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, S(12), 0) };
+        var navLeft = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Left,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            Padding = new Padding(0, 0, S(12), 0),
+            Margin = new Padding(0)
+        };
         _btnPrev = DarkTheme.MakeScaledButton(this, "← Prev", minLogicalHeight: 30, padX: 9, padY: 3);
         _btnPrev.Click += (_, _) => StepSelection(-1);
         _btnNext = DarkTheme.MakeScaledButton(this, "Next →", minLogicalHeight: 30, padX: 9, padY: 3);
         _btnNext.Click += (_, _) => StepSelection(+1);
         navLeft.Controls.AddRange([_btnPrev, _btnNext]);
 
-        var navRight = new FlowLayoutPanel
+        var navRight = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
             FlowDirection = FlowDirection.RightToLeft,
-            WrapContents = true,
             Margin = new Padding(0)
         };
         _btnOpenExternal = DarkTheme.MakeScaledButton(this, "Open PNG", minLogicalHeight: 30, padX: 10, padY: 3);
@@ -879,12 +927,11 @@ public sealed class MainStudioForm : Form
         _chkActualSize.CheckedChanged += (_, _) => _preview.ActualSizeMode = _chkActualSize.Checked;
         navRight.Controls.AddRange([_btnOpenExternal, _btnEditVideo, _chkCvRegions, _chkOcrBoxes, _chkActualSize]);
 
-        navRow.Controls.Add(navLeft, 0, 0);
-        navRow.Controls.Add(navRight, 1, 0);
+        navRow.Controls.Add(navRight);
+        navRow.Controls.Add(navLeft);
 
-        navStack.Controls.Add(_lblNavStatus, 0, 0);
-        navStack.Controls.Add(navRow, 0, 1);
-        previewBar.Controls.Add(navStack);
+        previewBar.Controls.Add(navRow);
+        previewBar.Controls.Add(_lblNavStatus);
 
         innerSplit.Panel1.Controls.Add(_preview);
         innerSplit.Panel1.Controls.Add(previewBar);
@@ -905,6 +952,7 @@ public sealed class MainStudioForm : Form
         Controls.Add(outerSplit);
         Controls.Add(headerHost);
         Controls.Add(bottomBar);
+        ResumeLayout(performLayout: true);
 
         // Set safe DPI-scaled min sizes and restore balanced/persisted splitter distances once layout completes
         Shown += (_, _) =>
@@ -1048,6 +1096,8 @@ public sealed class MainStudioForm : Form
             _activeRecorder?.Dispose();
             _autoSnapWatcher?.Dispose();
             _replayRecorder?.Dispose();
+            if (_liveGhostOverlay != null && !_liveGhostOverlay.IsDisposed) _liveGhostOverlay.Dispose();
+            _liveGhostOverlay = null;
             _recordingBorder.Dispose();
             _gamePollTimer.Stop();
             _gamePollTimer.Dispose();
@@ -1080,6 +1130,11 @@ public sealed class MainStudioForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == (Keys.Control | Keys.Shift | Keys.F))
+        {
+            OpenGlobalSearchDialog();
+            return true;
+        }
         if (!IsTyping(this))
         {
             if (keyData == Keys.Left) { StepSelection(-1); return true; }
@@ -2241,8 +2296,168 @@ public sealed class MainStudioForm : Form
             _preview.SetScreenshot(img, vision, annotations);
             _btnEditVideo.Visible = false;
             if (prevSelAnnId != null) _preview.SelectAnnotation(prevSelAnnId);
+            LoadAttachedMockupForShot(shot);
         }
         UpdateNavControls();
+    }
+
+    private void LoadAttachedMockupForShot(SessionShotEntry? shot)
+    {
+        if (shot == null || shot.IsVideo)
+        {
+            _preview.SetTargetMockup(null);
+            _cmbMockupMode.Visible = false;
+            _trackMockupOpacity.Visible = false;
+            _lblMockupOpacity.Visible = false;
+            return;
+        }
+
+        string? mockupPath = MockupStore.TryGetMockupPath(_store.OutputDirectory, shot);
+        if (mockupPath != null && File.Exists(mockupPath))
+        {
+            _preview.SetTargetMockup(LoadBitmapUnlocked(mockupPath));
+            _preview.MockupOpacity = _trackMockupOpacity.Value / 100f;
+            _preview.MockupMode = (MockupOverlayMode)Math.Clamp(_cmbMockupMode.SelectedIndex, 0, 3);
+            _cmbMockupMode.Visible = true;
+            _trackMockupOpacity.Visible = true;
+            _lblMockupOpacity.Visible = true;
+        }
+        else
+        {
+            _preview.SetTargetMockup(null);
+            _cmbMockupMode.Visible = false;
+            _trackMockupOpacity.Visible = false;
+            _lblMockupOpacity.Visible = false;
+        }
+    }
+
+    private void AttachMockupToSelectedShot()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        using var ofd = new OpenFileDialog
+        {
+            Title = $"Attach Target Mockup PNG for '{MockupStore.GetScreenKey(shot)}'",
+            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp"
+        };
+        if (ofd.ShowDialog(this) != DialogResult.OK) return;
+
+        try
+        {
+            var att = MockupStore.AttachMockup(_store, shot, ofd.FileName);
+            _cmbMockupMode.SelectedIndex = 1; // Onion-Skin
+            LoadAttachedMockupForShot(shot);
+            SetStatus($"Attached target mockup '{att.SourceLabel}' to '{att.ScreenKey}' (Onion-Skin / Swipe / Diff enabled).");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Failed attaching mockup: {ex.Message}", isError: true);
+        }
+    }
+
+    private void RemoveMockupFromSelectedShot()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        if (MockupStore.RemoveMockup(_store, shot))
+        {
+            LoadAttachedMockupForShot(shot);
+            SetStatus($"Removed attached mockup for '{MockupStore.GetScreenKey(shot)}'.");
+        }
+        else
+        {
+            SetStatus("No mockup is attached to the selected screen.");
+        }
+    }
+
+    private void OpenMockupTrackDialog()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        using var dlg = new MockupTrackDialog(_sessionManager, _store, shot);
+        string? launchPath = null;
+        dlg.LaunchGhostRequested += p =>
+        {
+            launchPath = p;
+            dlg.Close();
+        };
+        dlg.MockupChanged += () => LoadAttachedMockupForShot(shot);
+        dlg.ShowDialog(this);
+        if (!string.IsNullOrWhiteSpace(launchPath))
+            StartLiveGhostOverlay(launchPath);
+    }
+
+    private void LaunchLiveGhostForSelectedShot()
+    {
+        if (_filmstrip.SelectedItem is SessionShotEntry shot && !shot.IsVideo)
+        {
+            string? attached = MockupStore.TryGetMockupPath(_store.OutputDirectory, shot);
+            if (attached != null)
+            {
+                StartLiveGhostOverlay(attached);
+                return;
+            }
+        }
+        ToggleLiveGhostOverlay();
+    }
+
+    private void ToggleLiveGhostOverlay()
+    {
+        if (_liveGhostOverlay != null && !_liveGhostOverlay.IsDisposed)
+        {
+            _liveGhostOverlay.Close();
+            _liveGhostOverlay.Dispose();
+            _liveGhostOverlay = null;
+            _btnLiveGhost.Text = "👻 Ghost";
+            SetStatus("Closed live click-through ghost overlay.");
+            return;
+        }
+
+        string? initialPath = null;
+        if (_filmstrip.SelectedItem is SessionShotEntry shot && !shot.IsVideo)
+            initialPath = MockupStore.TryGetMockupPath(_store.OutputDirectory, shot);
+
+        if (initialPath == null)
+        {
+            using var ofd = new OpenFileDialog
+            {
+                Title = "Select Target Mockup Image for Live Click-Through Ghost Overlay",
+                Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp"
+            };
+            if (ofd.ShowDialog(this) != DialogResult.OK) return;
+            initialPath = ofd.FileName;
+        }
+
+        StartLiveGhostOverlay(initialPath);
+    }
+
+    private void StartLiveGhostOverlay(string mockupPath)
+    {
+        if (_liveGhostOverlay != null && !_liveGhostOverlay.IsDisposed)
+        {
+            _liveGhostOverlay.Close();
+            _liveGhostOverlay.Dispose();
+            _liveGhostOverlay = null;
+        }
+
+        try
+        {
+            _liveGhostOverlay = new LiveGhostOverlayForm(
+                mockupPath,
+                ActiveManualSource,
+                _settings.ProcessName,
+                _settings.WindowTitleFilter,
+                initialOpacity: _trackMockupOpacity.Value / 100.0);
+            _liveGhostOverlay.FormClosed += (_, _) =>
+            {
+                _liveGhostOverlay = null;
+                if (!IsDisposed) _btnLiveGhost.Text = "👻 Ghost";
+            };
+            _liveGhostOverlay.StartTracking();
+            _btnLiveGhost.Text = "👻 Ghost ON";
+            SetStatus($"Live click-through ghost overlay active ({Path.GetFileName(mockupPath)}) over {ActiveManualSource}.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not start live ghost overlay: {ex.Message}", isError: true);
+        }
     }
 
     private string? ResolvePosterPath(SessionShotEntry shot)
@@ -2756,7 +2971,7 @@ public sealed class MainStudioForm : Form
         }
         if (!_inspector.SaveUnsavedText()) return;
 
-        using var dlg = new StoryboardDialog(_store);
+        using var dlg = new StoryboardDialog(_store, _settings.RepoRootPath);
         int? jumpedSeq = null;
         dlg.JumpToShotRequested += seq =>
         {
@@ -2779,6 +2994,95 @@ public sealed class MainStudioForm : Form
     {
         using var dlg = new ExportDesignPackDialog(_store, _settings.RepoRootPath);
         dlg.ShowDialog(this);
+    }
+
+    private void CopySelectedRedesignBrief()
+    {
+        var selected = _filmstrip.SelectedItems.Cast<object>().OfType<SessionShotEntry>().Where(s => !s.IsVideo).ToList();
+        if (selected.Count == 0 && _filmstrip.SelectedItem is SessionShotEntry single && !single.IsVideo)
+            selected.Add(single);
+        if (selected.Count == 0) return;
+
+        string md = InfoArchAnalyzer.BuildRedesignBrief(_store, selected);
+        try
+        {
+            Clipboard.SetText(md);
+            SetStatus($"Copied AI Redesign Brief for {selected.Count} screen(s) ({md.Length:N0} chars) to clipboard.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Clipboard copy failed: {ex.Message}", isError: true);
+        }
+    }
+
+    private void OpenInfoArchDialog()
+    {
+        var preselected = _filmstrip.SelectedItems.Cast<object>()
+            .OfType<SessionShotEntry>()
+            .Where(s => !s.IsVideo)
+            .Select(s => s.Sequence)
+            .ToList();
+        using var dlg = new InfoArchDialog(_store, preselected);
+        int? jumpedSeq = null;
+        dlg.JumpToShotRequested += seq =>
+        {
+            jumpedSeq = seq;
+            dlg.Close();
+        };
+        dlg.ShowDialog(this);
+        if (jumpedSeq.HasValue)
+        {
+            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq.Value);
+            Activate();
+        }
+    }
+
+    private void OpenGlobalSearchDialog()
+    {
+        using var dlg = new GlobalSearchDialog(_sessionManager, _settings.RepoRootPath);
+        string? jumpSessionPath = null;
+        int? jumpSeq = null;
+        dlg.JumpToSessionShotRequested += (sessionPath, seq) =>
+        {
+            jumpSessionPath = sessionPath;
+            jumpSeq = seq;
+            dlg.Close();
+        };
+        dlg.ShowDialog(this);
+
+        if (!string.IsNullOrWhiteSpace(jumpSessionPath) && jumpSeq.HasValue)
+        {
+            if (!string.Equals(jumpSessionPath, _store.OutputDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                SessionStore? nextStore = null;
+                if (!TryFiles("Opening search result session", () => nextStore = new SessionStore(jumpSessionPath)))
+                    return;
+                SwitchToStore(nextStore!);
+            }
+            if (!string.IsNullOrEmpty(_txtFilter.Text)) _txtFilter.Clear();
+            if (_cmbTriageFilter.SelectedIndex > 0) _cmbTriageFilter.SelectedIndex = 0;
+            if (_chkIssuesOnly.Checked) _chkIssuesOnly.Checked = false;
+            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpSeq.Value);
+            SetStatus($"Opened search match #{jumpSeq.Value:D3} in session '{_store.Manifest.SessionName}'.");
+            Activate();
+        }
+    }
+
+    private void OpenStyleDnaDialog()
+    {
+        using var dlg = new StyleDnaDialog(_store);
+        int? jumpedSeq = null;
+        dlg.JumpToShotRequested += seq =>
+        {
+            jumpedSeq = seq;
+            dlg.Close();
+        };
+        dlg.ShowDialog(this);
+        if (jumpedSeq.HasValue)
+        {
+            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq.Value);
+            Activate();
+        }
     }
 
     private void OpenAuditDialog()

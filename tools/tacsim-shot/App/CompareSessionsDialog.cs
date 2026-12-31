@@ -101,11 +101,9 @@ public sealed class CompareSessionsDialog : Form
         Load += (_, _) => DarkTheme.FitAndCenterDialog(this, logicalWidth: 1460, logicalHeight: 920, minLogicalWidth: 1020, minLogicalHeight: 680);
 
         // ── Top Segmented Tab Strip ──────────────────────────────────
-        var topStrip = new Panel
+        var topStrip = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 7), DarkTheme.S(this, 12), DarkTheme.S(this, 7))
         };
@@ -115,19 +113,24 @@ public sealed class CompareSessionsDialog : Form
             e.Graphics.DrawLine(p, 0, topStrip.Height - 1, topStrip.Width, topStrip.Height - 1);
         };
 
-        var tabFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight
-        };
         _btnTabAb = DarkTheme.MakeScaledButton(this, "⇄  A/B Visual & State Diff", primary: true);
         _btnTabAb.Click += (_, _) => SwitchMainTab(parity: false);
         _btnTabParity = DarkTheme.MakeScaledButton(this, "▦  3-Client Parity (Unity · Web · Terminal)");
         _btnTabParity.Click += (_, _) => SwitchMainTab(parity: true);
-        tabFlow.Controls.AddRange([_btnTabAb, _btnTabParity]);
-        topStrip.Controls.Add(tabFlow);
+        var btnAspectMatrix = DarkTheme.MakeScaledButton(this, "⊞  Aspect-Ratio Matrix (16:9 · 21:9 · QHD)");
+        btnAspectMatrix.Click += (_, _) =>
+        {
+            using var dlg = new AspectMatrixDialog(_sessionManager, _initialSessionFolder);
+            dlg.ShowDialog(this);
+        };
+        var btnBurndown = DarkTheme.MakeScaledButton(this, "📊  Burndown & Baseline Gate");
+        btnBurndown.Click += (_, _) =>
+        {
+            var curStore = _sessionManager.OpenSession(_initialSessionFolder);
+            using var dlg = new BurndownDialog(_sessionManager, curStore, repoRootPath: null);
+            dlg.ShowDialog(this);
+        };
+        topStrip.Controls.AddRange([_btnTabAb, _btnTabParity, btnAspectMatrix, btnBurndown]);
 
         var contentHost = new Panel { Dock = DockStyle.Fill, BackColor = DarkTheme.Bg };
 
@@ -136,11 +139,9 @@ public sealed class CompareSessionsDialog : Form
         // ═════════════════════════════════════════════════════════════
         _tabAbPage = new Panel { Dock = DockStyle.Fill, BackColor = DarkTheme.Bg };
 
-        var abControls = new Panel
+        var abControls = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.FromArgb(14, 21, 33),
             Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 8), DarkTheme.S(this, 12), DarkTheme.S(this, 8))
         };
@@ -148,13 +149,6 @@ public sealed class CompareSessionsDialog : Form
         {
             using var p = new Pen(DarkTheme.Border);
             e.Graphics.DrawLine(p, 0, abControls.Height - 1, abControls.Width, abControls.Height - 1);
-        };
-        var abFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight
         };
 
         var lblA = new Label { Text = "A:", UseMnemonic = false, ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, DarkTheme.S(this, 8), DarkTheme.S(this, 4), 0) };
@@ -181,13 +175,18 @@ public sealed class CompareSessionsDialog : Form
         _btnExportDiff = DarkTheme.MakeScaledButton(this, "Export Diff...");
         _btnExportDiff.Click += (_, _) => ExportCurrentHeatmap();
 
-        abFlow.Controls.AddRange([
+        var btnPrPng = DarkTheme.MakeScaledButton(this, "🖼 PR Before/After PNG");
+        btnPrPng.Click += (_, _) => ExportPrShowcasePng();
+
+        var btnPrGif = DarkTheme.MakeScaledButton(this, "🎞 PR Wipe GIF...");
+        btnPrGif.Click += (_, _) => ExportPrShowcaseGif();
+
+        abControls.Controls.AddRange([
             lblA, _cmbSessionA, lblB, _cmbSessionB,
             _btnModeSwipe, _btnModeSide, _btnModeHeat,
             _chkActualSize, _chkBoxes, _chkIgnoreVolatile,
-            _btnCopyDiff, _btnExportDiff
+            _btnCopyDiff, _btnExportDiff, btnPrPng, btnPrGif
         ]);
-        abControls.Controls.Add(abFlow);
 
         // Main split: left pairs rail | right (canvas top + state diff bottom)
         var abSplit = new SplitContainer
@@ -296,11 +295,9 @@ public sealed class CompareSessionsDialog : Form
         // ═════════════════════════════════════════════════════════════
         _tabParityPage = new Panel { Dock = DockStyle.Fill, BackColor = DarkTheme.Bg, Visible = false };
 
-        var parityBar = new Panel
+        var parityBar = new DarkTheme.WrappingFlowPanel
         {
             Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.FromArgb(14, 21, 33),
             Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 8), DarkTheme.S(this, 12), DarkTheme.S(this, 8))
         };
@@ -308,13 +305,6 @@ public sealed class CompareSessionsDialog : Form
         {
             using var p = new Pen(DarkTheme.Border);
             e.Graphics.DrawLine(p, 0, parityBar.Height - 1, parityBar.Width, parityBar.Height - 1);
-        };
-        var parityFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight
         };
 
         var lblU = new Label { Text = "Unity:", UseMnemonic = false, ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, DarkTheme.S(this, 8), DarkTheme.S(this, 4), 0) };
@@ -330,8 +320,7 @@ public sealed class CompareSessionsDialog : Form
         _chkGapsOnly = MakeCheck("Parity Gaps Only", false);
         _chkGapsOnly.CheckedChanged += (_, _) => DisplaySelectedParityScreen();
 
-        parityFlow.Controls.AddRange([lblU, _cmbParityUnity, lblW, _cmbParityWeb, lblT, _cmbParityTerm, _btnRefreshParity, _chkGapsOnly]);
-        parityBar.Controls.Add(parityFlow);
+        parityBar.Controls.AddRange([lblU, _cmbParityUnity, lblW, _cmbParityWeb, lblT, _cmbParityTerm, _btnRefreshParity, _chkGapsOnly]);
 
         var paritySplit = new SplitContainer
         {
@@ -858,6 +847,61 @@ public sealed class CompareSessionsDialog : Form
         {
             bmp.Save(sfd.FileName, ImageFormat.Png);
             _lblPairStats.Text = $"Saved diff heatmap to {Path.GetFileName(sfd.FileName)}";
+        }
+    }
+
+    private void ExportPrShowcasePng()
+    {
+        if (_lstPairs.SelectedItem is not ShotPairMatch pair ||
+            string.IsNullOrEmpty(pair.LeftPath) || string.IsNullOrEmpty(pair.RightPath) ||
+            !File.Exists(pair.LeftPath) || !File.Exists(pair.RightPath))
+        {
+            _lblPairStats.Text = "Select a matched Before/After pair first.";
+            return;
+        }
+
+        using var sfd = new SaveFileDialog
+        {
+            Title = "Save PR Before/After Composite PNG",
+            Filter = "PNG Image (*.png)|*.png",
+            FileName = $"showcase_{pair.MatchKey}.png"
+        };
+        if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+        using var composite = TacSimShot.Export.ShowcaseGenerator.RenderBeforeAfterCompositePng(
+            pair.LeftPath, pair.RightPath, pair.DisplayLabel);
+        composite.Save(sfd.FileName, ImageFormat.Png);
+        _lblPairStats.Text = $"Saved PR Before/After showcase PNG -> {Path.GetFileName(sfd.FileName)}";
+    }
+
+    private void ExportPrShowcaseGif()
+    {
+        if (_lstPairs.SelectedItem is not ShotPairMatch pair ||
+            string.IsNullOrEmpty(pair.LeftPath) || string.IsNullOrEmpty(pair.RightPath) ||
+            !File.Exists(pair.LeftPath) || !File.Exists(pair.RightPath))
+        {
+            _lblPairStats.Text = "Select a matched Before/After pair first.";
+            return;
+        }
+
+        using var sfd = new SaveFileDialog
+        {
+            Title = "Export PR Before/After Wipe-Reveal GIF",
+            Filter = "Animated GIF (*.gif)|*.gif",
+            FileName = $"wipe_{pair.MatchKey}.gif"
+        };
+        if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+        UseWaitCursor = true;
+        try
+        {
+            int frames = TacSimShot.Export.ShowcaseGenerator.ExportBeforeAfterWipeGif(
+                pair.LeftPath, pair.RightPath, sfd.FileName, pair.DisplayLabel);
+            _lblPairStats.Text = $"Exported PR Wipe-Reveal GIF ({frames} frames) -> {Path.GetFileName(sfd.FileName)}";
+        }
+        finally
+        {
+            UseWaitCursor = false;
         }
     }
 
