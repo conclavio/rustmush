@@ -14622,3 +14622,5 @@ async fn failing_command_error_survives_when_world_clock_checkpoint_is_due() {
     handles.writer_join.await.unwrap();
     handles.outbox_join.await.unwrap();
 }
+
+mod decision_polls;

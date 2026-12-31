@@ -51,6 +51,12 @@ pub struct DecisionWakeDispatch {
 }
 
 impl DecisionWakeDispatch {
+    /// A wake as the outbox adapter would deliver it.
+    #[cfg(test)]
+    pub(crate) const fn for_test(owner: OwnerId, wake: DecisionWake) -> Self {
+        Self { owner, wake }
+    }
+
     #[must_use]
     pub const fn owner(&self) -> &OwnerId {
         &self.owner

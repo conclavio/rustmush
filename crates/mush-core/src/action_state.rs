@@ -614,6 +614,41 @@ impl<'a> TypedStateLens<'a> {
     }
 }
 
+/// **When a periodic mirror of a family may skip its scan**: nothing in the store has
+/// changed since a pass that saw all of it.
+///
+/// A pass can take several fires, and the store may change between two of its pages. Such
+/// a pass has not seen one state of the family, so it does not count and the next fire
+/// scans again; stamping it with the revision of its last page would hide a change to an
+/// earlier one until something else in the store changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FamilyScanGate {
+    pass: Option<u64>,
+    seen: Option<u64>,
+}
+
+impl FamilyScanGate {
+    /// Whether the store at `revision` ([`ModuleActionState::store_revision`]) is the one
+    /// that the last whole pass saw. Ask only between passes.
+    #[must_use]
+    pub fn unchanged(&self, revision: Option<u64>) -> bool {
+        revision.is_some() && self.seen == revision
+    }
+
+    /// A fire read pages of the family at `revision`: `first` when it began the pass, and
+    /// `last` when it reached the end.
+    pub fn read(&mut self, revision: Option<u64>, first: bool, last: bool) {
+        if first {
+            self.pass = revision;
+        }
+        self.seen = if last && self.pass == revision {
+            revision
+        } else {
+            None
+        };
+    }
+}
+
 /// Read-only, owner-scoped view of engine-owned typed state supplied to an
 /// ordinary module context.
 ///
@@ -5854,3 +5889,33 @@ mod tests {
 
 #[cfg(test)]
 mod scoped_delegation_tests;
+
+#[cfg(test)]
+mod family_scan_gate_tests {
+    use super::FamilyScanGate;
+
+    #[test]
+    fn a_pass_counts_only_when_the_store_stood_still_for_all_of_it() {
+        let mut gate = FamilyScanGate::default();
+        assert!(!gate.unchanged(None) && !gate.unchanged(Some(1)));
+
+        // One fire reads the whole family.
+        gate.read(Some(1), true, true);
+        assert!(gate.unchanged(Some(1)) && !gate.unchanged(Some(2)));
+
+        // A change lands between the pages of the next pass.
+        gate.read(Some(2), true, false);
+        assert!(!gate.unchanged(Some(2)));
+        gate.read(Some(3), false, true);
+        assert!(!gate.unchanged(Some(3)), "page one was read before it");
+
+        // The pass after it sees one state from end to end.
+        gate.read(Some(3), true, false);
+        gate.read(Some(3), false, true);
+        assert!(gate.unchanged(Some(3)));
+
+        // A detached reader has no revision and never skips.
+        gate.read(None, true, true);
+        assert!(!gate.unchanged(None));
+    }
+}

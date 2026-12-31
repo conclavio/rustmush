@@ -90,8 +90,9 @@ use serde::{Deserialize, Serialize};
 use fred::clients::Client;
 use fred::error::Error as FredError;
 use fred::interfaces::{
-    ClientLike, ConfigInterface, HashesInterface, KeysInterface, LuaInterface, RediSearchInterface,
-    RedisJsonInterface, ServerInterface, SetsInterface, StreamsInterface, TransactionInterface,
+    ClientLike, ConfigInterface, EventInterface, HashesInterface, KeysInterface, LuaInterface,
+    RediSearchInterface, RedisJsonInterface, ServerInterface, SetsInterface, StreamsInterface,
+    TransactionInterface,
 };
 use fred::prelude::{Builder, Config, Expiration, ReconnectPolicy, SetOptions};
 use fred::types::redisearch::{
@@ -121,8 +122,8 @@ pub const ACCOUNT_PREFIX: &str = "account:";
 pub const BAN_PREFIX: &str = "ban:";
 /// Redis SET indexing active `ban:*` keys so periodic gateway siteban refreshes
 /// read O(active_bans) via `SMEMBERS` + `MGET` instead of scanning the entire
-/// keyspace with `SCAN ban:*`. Each process seeds once on first read so keys
-/// written out-of-band or by an older rolled-back build are always picked up.
+/// keyspace with `SCAN ban:*`. `PrefixIndexSeed` scans again now and then, so
+/// keys written out-of-band or by an older rolled-back build are always picked up.
 pub const BAN_INDEX_KEY: &str = "meta:index:bans";
 /// Redis SET indexing active `tempban-lift:*` keys so periodic gateway refreshes
 /// read O(active_lifts) via `SMEMBERS` + `MGET` instead of full-DB `SCAN`.
@@ -130,6 +131,57 @@ pub const TEMPBAN_LIFT_INDEX_KEY: &str = "meta:index:tempban_lifts";
 /// Maximum raw members scanned from [`TEMPBAN_LIFT_INDEX_KEY`] (live lifts are
 /// still capped at 4,096; this bounds worst-case expired-member cleanup).
 const MAX_TEMPBAN_INDEX_MEMBERS: usize = 65_536;
+
+/// How long an index set is trusted before the keyspace is scanned again.
+const PREFIX_INDEX_RESEED: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// When a process last folded a key prefix into its index set.
+///
+/// The set is only a shortcut: a ban it lacks would never be enforced. So the prefix is
+/// scanned on the first read, again after every [`PREFIX_INDEX_RESEED`], and again after a
+/// reconnect, because the Redis on the other end may be a restored one.
+struct PrefixIndexSeed(std::sync::Mutex<PrefixIndexSeedState>);
+
+struct PrefixIndexSeedState {
+    seeded_at: Option<std::time::Instant>,
+    reconnects: tokio::sync::broadcast::Receiver<fred::types::config::Server>,
+}
+
+impl PrefixIndexSeed {
+    fn new(client: &Client) -> Self {
+        Self(std::sync::Mutex::new(PrefixIndexSeedState {
+            seeded_at: None,
+            reconnects: client.reconnect_rx(),
+        }))
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, PrefixIndexSeedState> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Whether the prefix has to be scanned before the index set is read at `now`.
+    fn due(&self, now: std::time::Instant) -> bool {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let mut state = self.state();
+        while let Ok(_) | Err(TryRecvError::Lagged(_)) = state.reconnects.try_recv() {
+            state.seeded_at = None;
+        }
+        state
+            .seeded_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= PREFIX_INDEX_RESEED)
+    }
+
+    /// The scan that began at `began` is in the index set.
+    fn seeded(&self, began: std::time::Instant) {
+        self.state().seeded_at = Some(began);
+    }
+
+    fn forget(&self) {
+        self.state().seeded_at = None;
+    }
+}
 
 /// Atomically write an expiring or permanent record and add its key to its
 /// index set (`KEYS = [key, index_key]`, `ARGV = [doc, exat_or_empty]`).
@@ -922,6 +974,10 @@ const IDX_CHAR_ACCOUNT: &str = "idx:char_account";
 /// Fetch raw `JSON.MGET keys... $` reply strings in one round trip without
 /// parsing individual documents so callers can classify corrupt/over-deep docs
 /// per key without aborting the whole page.
+///
+/// `None` means the key is gone. `JSON.MGET` answers a key of the wrong type with
+/// the same null, so each null is read again on its own: a damaged key is the
+/// error it always was, named here, and never a document that quietly vanished.
 async fn json_mget_raw(
     client: &Client,
     keys: &[String],
@@ -939,7 +995,16 @@ async fn json_mget_raw(
             keys.len()
         )));
     }
-    Ok(raws)
+    let mut out = Vec::with_capacity(raws.len());
+    for (key, raw) in keys.iter().zip(raws) {
+        out.push(match raw {
+            Some(raw) => Some(raw),
+            None => json_doc_reply(client, key).await.inspect_err(|error| {
+                tracing::error!(key, %error, "a key that should hold a JSON document does not");
+            })?,
+        });
+    }
+    Ok(out)
 }
 
 /// [`json_doc_text`] for a page of keys in one round trip: `JSON.MGET keys… $`,
@@ -1023,12 +1088,10 @@ pub struct RedisStore {
     /// one per checkpoint, ever, because the retry carries the verified
     /// indices and a second disagreement is a refusal.
     reverified_checkpoint_readbacks: std::sync::atomic::AtomicU64,
-    /// Process-local fast path avoiding redundant startup `SCAN ban:*` sweeps
-    /// once the siteban index has been seeded in this process.
-    ban_index_seeded: std::sync::atomic::AtomicBool,
-    /// Process-local fast path avoiding redundant `EXISTS meta:index:tempban_lifts_v1`
-    /// checks once the tempban-lift index has been verified/seeded.
-    tempban_index_seeded: std::sync::atomic::AtomicBool,
+    /// When `ban:*` was last folded into [`BAN_INDEX_KEY`].
+    ban_index_seed: PrefixIndexSeed,
+    /// When `tempban-lift:*` was last folded into [`TEMPBAN_LIFT_INDEX_KEY`].
+    tempban_index_seed: PrefixIndexSeed,
 }
 
 impl RedisStore {
@@ -1056,12 +1119,12 @@ impl RedisStore {
         let client = builder.build()?;
         client.init().await?;
         Ok(RedisStore {
+            ban_index_seed: PrefixIndexSeed::new(&client),
+            tempban_index_seed: PrefixIndexSeed::new(&client),
             client,
             archive: None,
             renormalised_finalize_readbacks: std::sync::atomic::AtomicU64::new(0),
             reverified_checkpoint_readbacks: std::sync::atomic::AtomicU64::new(0),
-            ban_index_seeded: std::sync::atomic::AtomicBool::new(false),
-            tempban_index_seeded: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -1099,12 +1162,12 @@ impl RedisStore {
     #[must_use]
     pub fn from_client(client: Client) -> RedisStore {
         RedisStore {
+            ban_index_seed: PrefixIndexSeed::new(&client),
+            tempban_index_seed: PrefixIndexSeed::new(&client),
             client,
             archive: None,
             renormalised_finalize_readbacks: std::sync::atomic::AtomicU64::new(0),
             reverified_checkpoint_readbacks: std::sync::atomic::AtomicU64::new(0),
-            ban_index_seeded: std::sync::atomic::AtomicBool::new(false),
-            tempban_index_seeded: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -1627,18 +1690,15 @@ impl RedisStore {
                 let _: i64 = self.client.del(keys).await?;
             }
         }
-        self.ban_index_seeded
-            .store(false, std::sync::atomic::Ordering::Release);
-        self.tempban_index_seeded
-            .store(false, std::sync::atomic::Ordering::Release);
+        self.ban_index_seed.forget();
+        self.tempban_index_seed.forget();
         Ok(())
     }
 
-    /// Per-process startup seed for an indexed key prefix (`ban:*` or
-    /// `tempban-lift:*`). Runs one `SCAN` on first read in this process so
-    /// keys written out-of-band or by an older rolled-back build are always
-    /// folded into `index_key`, then uses `SMEMBERS` + `MGET` on all subsequent
-    /// refreshes.
+    /// Seed an indexed key prefix (`ban:*` or `tempban-lift:*`) when
+    /// [`PrefixIndexSeed::due`] says so, so keys written out-of-band or by an
+    /// older rolled-back build are always folded into `index_key`. Refreshes in
+    /// between use `SMEMBERS` + `MGET`.
     ///
     /// If Redis refuses the best-effort `SADD` write (for example read-only
     /// mode after a failed background save), logs a warning and returns
@@ -1646,11 +1706,12 @@ impl RedisStore {
     /// without failing the read.
     async fn ensure_prefix_index(
         &self,
-        flag: &std::sync::atomic::AtomicBool,
+        seed: &PrefixIndexSeed,
         index_key: &str,
         pattern: &str,
     ) -> Result<Option<Vec<String>>, StoreError> {
-        if flag.load(std::sync::atomic::Ordering::Acquire) {
+        let began = std::time::Instant::now();
+        if !seed.due(began) {
             return Ok(None);
         }
         let legacy = self.scan_keys(pattern).await?;
@@ -1669,7 +1730,7 @@ impl RedisStore {
                 return Ok(Some(legacy));
             }
         }
-        flag.store(true, std::sync::atomic::Ordering::Release);
+        seed.seeded(began);
         Ok(None)
     }
 
@@ -3722,7 +3783,7 @@ impl ObjectStore for RedisStore {
     fn get_bans(&self) -> BoxFuture<'_, Result<Vec<BanRec>, StoreError>> {
         Box::pin(async move {
             let fallback = self
-                .ensure_prefix_index(&self.ban_index_seeded, BAN_INDEX_KEY, "ban:*")
+                .ensure_prefix_index(&self.ban_index_seed, BAN_INDEX_KEY, "ban:*")
                 .await?;
             let mut keys: Vec<String> = match fallback {
                 Some(scanned) => scanned,
@@ -3799,7 +3860,7 @@ impl ObjectStore for RedisStore {
         Box::pin(async move {
             let fallback = self
                 .ensure_prefix_index(
-                    &self.tempban_index_seeded,
+                    &self.tempban_index_seed,
                     TEMPBAN_LIFT_INDEX_KEY,
                     "tempban-lift:*",
                 )
@@ -4711,6 +4772,21 @@ mod tests {
             check_pos < first_write_pos,
             "minimum epoch check must precede all mutations in restore_authoritative.lua"
         );
+    }
+
+    #[tokio::test]
+    async fn an_index_set_is_seeded_first_and_then_again_after_the_interval() {
+        let client = Builder::default_centralized().build().unwrap();
+        let seed = PrefixIndexSeed::new(&client);
+        let began = std::time::Instant::now();
+        assert!(seed.due(began), "nothing is trusted before the first scan");
+        seed.seeded(began);
+        assert!(!seed.due(began + PREFIX_INDEX_RESEED / 2));
+        assert!(seed.due(began + PREFIX_INDEX_RESEED));
+        seed.seeded(began + PREFIX_INDEX_RESEED);
+        assert!(!seed.due(began + PREFIX_INDEX_RESEED));
+        seed.forget();
+        assert!(seed.due(began + PREFIX_INDEX_RESEED));
     }
 
     #[test]

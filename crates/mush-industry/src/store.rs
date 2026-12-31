@@ -282,6 +282,9 @@ pub struct IndustryStore {
     /// a recorded deferral (§15.3) and not a fix. Promoting it means persisting the
     /// cursor in the conventional document beside `licence`.
     settle_cursor: Option<String>,
+    /// The last order with a live budget hold that the sweep visited. The next fire
+    /// starts after it, so orders that cannot settle never keep the rest waiting.
+    settle_held_cursor: Option<crate::workorder::WorkOrderId>,
     /// **E7r1 R1** — orders seen once holding a budget reservation they should not
     /// still have (a `Draft` whose submission was refused after the place). The
     /// compensating release runs on the **second** consecutive sighting, never the
@@ -370,6 +373,16 @@ impl IndustryStore {
     /// Advance the budget sweep past the last work order it **visited**.
     pub fn set_settle_cursor(&mut self, cursor: Option<String>) {
         self.settle_cursor = cursor;
+    }
+
+    /// The last order with a live budget hold that the sweep visited.
+    pub(crate) const fn settle_held_cursor(&self) -> Option<crate::workorder::WorkOrderId> {
+        self.settle_held_cursor
+    }
+
+    /// Record the last order with a live budget hold that the sweep visited.
+    pub(crate) fn set_settle_held_cursor(&mut self, order: crate::workorder::WorkOrderId) {
+        self.settle_held_cursor = Some(order);
     }
 
     /// Note one order as carrying an unexpected reservation; `true` once it has been

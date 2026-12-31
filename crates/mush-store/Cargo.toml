@@ -17,6 +17,8 @@ fred.workspace = true
 futures.workspace = true
 flate2.workspace = true
 sha2.workspace = true
+# The type of the Redis client's reconnect events (`PrefixIndexSeed`).
+tokio.workspace = true
 
 # Unix domain socket Redis URLs (`redis+unix:///...`) for Linux deployments.
 # Scoped to Unix targets because fred's `unix-sockets` feature imports
@@ -25,7 +27,6 @@ sha2.workspace = true
 fred = { workspace = true, features = ["unix-sockets"] }
 
 [dev-dependencies]
-tokio.workspace = true
 # A skipped document is only diagnosable if the log names the key that
 # carried it, so the load-world regression asserts on the event itself.
 tracing-subscriber.workspace = true

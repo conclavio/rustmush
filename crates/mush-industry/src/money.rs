@@ -78,7 +78,9 @@ use crate::workorder::{WorkOrder, WorkOrderId, quote_price};
 pub const WORK_ORDER_PURPOSE: &str = "industry.workorder";
 
 /// How many terminal orders one [`sweep`] fire may settle. Its **own** budget, so
-/// the settlement lane can never starve the reconcile that shares the tick.
+/// the settlement lane can never starve the reconcile that shares the tick. Only a
+/// settlement that posted is charged: a refusal posts nothing, is bounded by
+/// [`MAX_WO_VISITED_PER_FIRE`], and must not keep the orders behind it waiting.
 pub const MAX_WO_SETTLE_PER_FIRE: usize = 8;
 
 /// How many work orders one [`sweep`] fire may **visit**, whether or not it settles
@@ -1064,7 +1066,10 @@ pub fn sweep(ctx: &mut Ctx<'_>, families: &crate::IndustryFamilies) {
     // reservation directly via `EconomySnapshot::held_reservations` so newly
     // completed, cancelled, or orphaned work orders settle on the very first
     // sweep rather than waiting behind thousands of historical terminal orders.
-    let held_order_ids: Vec<WorkOrderId> = ctx
+    //
+    // The walk starts after the last held order it visited, so holds that cannot
+    // settle (a facility owner with no account) never hide the ones behind them.
+    let mut held_order_ids: Vec<WorkOrderId> = ctx
         .w
         .module_state::<EconomyStore>()
         .map(|store| {
@@ -1075,13 +1080,21 @@ pub fn sweep(ctx: &mut Ctx<'_>, families: &crate::IndustryFamilies) {
                     HoldPurpose::Reservation { id, .. } => Some(WorkOrderId(*id)),
                     _ => None,
                 })
-                .take(MAX_WO_VISITED_PER_FIRE)
                 .collect();
             ids.sort_unstable();
             ids.dedup();
             ids
         })
         .unwrap_or_default();
+    if let Some(last) = ctx
+        .w
+        .module_state::<crate::store::IndustryStore>()
+        .and_then(crate::store::IndustryStore::settle_held_cursor)
+    {
+        let resume = held_order_ids.partition_point(|id| *id <= last);
+        held_order_ids.rotate_left(resume);
+    }
+    held_order_ids.truncate(MAX_WO_VISITED_PER_FIRE);
     let mut visited_ids: std::collections::BTreeSet<WorkOrderId> =
         std::collections::BTreeSet::new();
     let mut orders: Vec<WorkOrder> = Vec::with_capacity(held_order_ids.len());
@@ -1099,7 +1112,7 @@ pub fn sweep(ctx: &mut Ctx<'_>, families: &crate::IndustryFamilies) {
 
     // One bounded page, from the rotation cursor, to cover `budget_missing`
     // checks on reserving orders and `ack_order` on finished escalations.
-    let (page_orders, next) = {
+    let (page_orders, mut next) = {
         let page = match ctx.scan_action_state(
             &families.work_orders,
             cursor.as_deref(),
@@ -1115,161 +1128,178 @@ pub fn sweep(ctx: &mut Ctx<'_>, families: &crate::IndustryFamilies) {
                 return;
             }
         };
-        let rows: Vec<WorkOrder> = page
+        let rows: Vec<(String, WorkOrder)> = page
             .entries()
             .iter()
             .filter(|e| !visited_ids.contains(&e.value().id()))
-            .map(|e| e.value().clone())
+            .map(|e| (e.encoded_key().to_string(), e.value().clone()))
             .collect();
         (rows, page.next_after().map(ToString::to_string))
     };
-    orders.extend(page_orders);
+
+    let mut settled = 0usize;
+    for order in &orders {
+        if settled >= MAX_WO_SETTLE_PER_FIRE {
+            break;
+        }
+        settled += usize::from(settle_order(ctx, order));
+        if let Some(store) = ctx.w.module_state_mut::<crate::store::IndustryStore>() {
+            store.set_settle_held_cursor(order.id());
+        }
+    }
+    let mut last_visited = cursor;
+    for (key, order) in &page_orders {
+        if settled >= MAX_WO_SETTLE_PER_FIRE {
+            // Out of budget part way down the page: the next fire takes up the rest.
+            next = last_visited;
+            break;
+        }
+        settled += usize::from(settle_order(ctx, order));
+        last_visited = Some(key.clone());
+    }
     // The rotation restarts at the head when the walk runs off the end, so no order
     // is ever permanently past the cursor.
     if let Some(store) = ctx.w.module_state_mut::<crate::store::IndustryStore>() {
         store.set_settle_cursor(next);
     }
+}
 
-    let mut settled = 0usize;
-    for order in orders {
-        if settled >= MAX_WO_SETTLE_PER_FIRE {
-            break;
-        }
-        let id = order.id();
-        if order.state().is_terminal() {
-            // Past the applied point this is a no-op: the hold is no longer live.
-            let Some(hold) = live_hold(ctx, id) else {
-                // D11 (independent verify fold): the cause resolved itself. A
-                // terminal order with nothing reserved is finished, so the level-1
-                // record the settlement opened about it is acknowledged here — the
-                // seam E5a added for exactly this. An operator who typed the
-                // recommended `@wo/cancel` no longer keeps a standing page about a
-                // finished order.
-                ack_order(ctx, id);
-                continue;
-            };
-            let outcome = if matches!(
-                order.state(),
-                crate::workorder::WorkOrderState::Completed { .. }
-            ) {
-                match facility_payee(ctx, &order, hold.account) {
-                    Some(payee) => capture(ctx, id, &hold, payee),
-                    // C3/F3(a) (independent verify fold): nowhere to pay is a
-                    // settlement **REFUSAL**, not a refund. `wo_deliver` materialises
-                    // the output lot at the transition while the capture waits for
-                    // this Coarse tick, so releasing here handed the requester the
-                    // goods AND every coin back. The hold stays live, the money stays
-                    // reserved, and the page names the exit.
-                    None => {
-                        settled += 1;
-                        page_order(
-                            ctx,
-                            id,
-                            "its facility owner holds no account to be paid into",
-                            &[format!("@wo/show {id}"), payee_recommendation(ctx, &order)],
-                        );
-                        continue;
-                    }
-                }
-            } else {
-                // Doc 39 cut IN.3 (Q-39-29): a cancel after production started forfeits the
-                // elapsed work's fee to the facility and releases the rest.
-                let held = u64::try_from(hold.amount.minor()).unwrap_or(0);
-                let forfeit = if *order.state() == crate::workorder::WorkOrderState::Cancelled {
-                    cancel_forfeit_minor(ctx.w, &order, held)
-                } else {
-                    0
-                };
-                match (forfeit, facility_payee(ctx, &order, hold.account)) {
-                    (0, _) | (_, None) => release(ctx, id, &hold),
-                    (minor, Some(payee)) if minor >= held => capture(ctx, id, &hold, payee),
-                    (minor, Some(payee)) => capture_part(ctx, id, &hold, payee, minor),
-                }
-            };
-            match outcome {
-                Ok(()) => settled += 1,
-                // W2: a transient is a WAIT. The next fire is the retry, no attempt
-                // is counted, and nothing is paged.
-                Err(error) if error.is_transient() => {}
-                Err(error) => {
-                    settled += 1;
+/// One order's settlement step. `true` when it posted, which is what
+/// [`MAX_WO_SETTLE_PER_FIRE`] counts.
+fn settle_order(ctx: &mut Ctx<'_>, order: &WorkOrder) -> bool {
+    let id = order.id();
+    if order.state().is_terminal() {
+        // Past the applied point this is a no-op: the hold is no longer live.
+        let Some(hold) = live_hold(ctx, id) else {
+            // D11 (independent verify fold): the cause resolved itself. A
+            // terminal order with nothing reserved is finished, so the level-1
+            // record the settlement opened about it is acknowledged here — the
+            // seam E5a added for exactly this. An operator who typed the
+            // recommended `@wo/cancel` no longer keeps a standing page about a
+            // finished order.
+            ack_order(ctx, id);
+            return false;
+        };
+        let outcome = if matches!(
+            order.state(),
+            crate::workorder::WorkOrderState::Completed { .. }
+        ) {
+            match facility_payee(ctx, order, hold.account) {
+                Some(payee) => capture(ctx, id, &hold, payee),
+                // C3/F3(a) (independent verify fold): nowhere to pay is a
+                // settlement **REFUSAL**, not a refund. `wo_deliver` materialises
+                // the output lot at the transition while the capture waits for
+                // this Coarse tick, so releasing here handed the requester the
+                // goods AND every coin back. The hold stays live, the money stays
+                // reserved, and the page names the exit.
+                None => {
                     page_order(
                         ctx,
                         id,
-                        &format!("its budget could not be settled: {error}"),
-                        &[format!("@wo/show {id}"), format!("@wo/cancel {id}")],
+                        "its facility owner holds no account to be paid into",
+                        &[format!("@wo/show {id}"), payee_recommendation(ctx, order)],
                     );
+                    return false;
                 }
-            }
-        } else if !order.state().holds_resources() {
-            // Not terminal and not reserving: a `Draft` (or `AwaitingApproval`)
-            // order whose submission never landed. The command compensates for
-            // every early return it can see; this is the backstop for the one it
-            // cannot — a submission the ingress refused after the place. Released
-            // on the SECOND consecutive sighting, so a hold placed in the drain
-            // that is still submitting is never taken out from under it.
-            let Some(hold) = live_hold(ctx, id) else {
-                if let Some(store) = ctx.w.module_state_mut::<crate::store::IndustryStore>() {
-                    store.clear_settle_pending(id);
-                }
-                continue;
-            };
-            let due = ctx
-                .w
-                .module_state_mut::<crate::store::IndustryStore>()
-                .is_some_and(|store| store.note_settle_pending(id));
-            if !due {
-                continue;
-            }
-            // D8 (independent verify fold): a doc-13 transient is a **wait**, and it
-            // must cost this order nothing. The `continue` runs BEFORE `settled += 1`
-            // and before `clear_settle_pending`, so a blip neither burns one of
-            // `MAX_WO_SETTLE_PER_FIRE` nor resets the two-sighting counter — which
-            // used to cost the orphan two more full rotations (at
-            // `SWEEP_PERIOD_SECS`) per blip.
-            match release(ctx, id, &hold) {
-                Err(error) if error.is_transient() => continue,
-                Ok(()) => {}
-                Err(error) => {
-                    page_order(
-                        ctx,
-                        id,
-                        &format!("its orphaned budget could not be released: {error}"),
-                        &[format!("@wo/show {id}"), format!("@wo/cancel {id}")],
-                    );
-                }
-            }
-            settled += 1;
-            if let Some(store) = ctx.w.module_state_mut::<crate::store::IndustryStore>() {
-                store.clear_settle_pending(id);
             }
         } else {
-            // Reserving. Anything noted while it was drafting is stale now.
-            if let Some(store) = ctx.w.module_state_mut::<crate::store::IndustryStore>() {
-                store.clear_settle_pending(id);
+            // Doc 39 cut IN.3 (Q-39-29): a cancel after production started forfeits the
+            // elapsed work's fee to the facility and releases the rest.
+            let held = u64::try_from(hold.amount.minor()).unwrap_or(0);
+            let forfeit = if *order.state() == crate::workorder::WorkOrderState::Cancelled {
+                cancel_forfeit_minor(ctx.w, order, held)
+            } else {
+                0
+            };
+            match (forfeit, facility_payee(ctx, order, hold.account)) {
+                (0, _) | (_, None) => release(ctx, id, &hold),
+                (minor, Some(payee)) if minor >= held => capture(ctx, id, &hold, payee),
+                (minor, Some(payee)) => capture_part(ctx, id, &hold, payee, minor),
             }
-            if budget_missing(ctx, &order) {
-                // D4/B5 (independent verify fold; F3(a) adapted — see the deviation
-                // note on `UNFUNDED_ORDERS`): a vanished hold stops **both**
-                // ingresses, and the page names the subject and its exit. The sweep
-                // cannot itself write `Interrupted`: a module tick holds a `Ctx`,
-                // whose typed-family capability is read-only by construction
-                // (`ModuleCtx::action_state` — *"authoritative changes still require
-                // an `ActionTxn`"*), and the alternative would be one
-                // `submit_authoritative` per paused order, which cut 2's fold C4
-                // forbids this arm outright. The delivery ingress is therefore closed
-                // where it can be closed exactly once: in the provider's own prepare,
-                // on the parameter schema that already closes `wo_submit`.
-                settled += 1;
+        };
+        match outcome {
+            Ok(()) => return true,
+            // W2: a transient is a WAIT. The next fire is the retry, no attempt
+            // is counted, and nothing is paged.
+            Err(error) if error.is_transient() => {}
+            Err(error) => {
                 page_order(
                     ctx,
                     id,
-                    "it is holding production resources with no budget reservation",
+                    &format!("its budget could not be settled: {error}"),
                     &[format!("@wo/show {id}"), format!("@wo/cancel {id}")],
                 );
             }
         }
+    } else if !order.state().holds_resources() {
+        // Not terminal and not reserving: a `Draft` (or `AwaitingApproval`)
+        // order whose submission never landed. The command compensates for
+        // every early return it can see; this is the backstop for the one it
+        // cannot — a submission the ingress refused after the place. Released
+        // on the SECOND consecutive sighting, so a hold placed in the drain
+        // that is still submitting is never taken out from under it.
+        let Some(hold) = live_hold(ctx, id) else {
+            if let Some(store) = ctx.w.module_state_mut::<crate::store::IndustryStore>() {
+                store.clear_settle_pending(id);
+            }
+            return false;
+        };
+        let due = ctx
+            .w
+            .module_state_mut::<crate::store::IndustryStore>()
+            .is_some_and(|store| store.note_settle_pending(id));
+        if !due {
+            return false;
+        }
+        // D8 (independent verify fold): a doc-13 transient is a **wait**, and it
+        // must cost this order nothing. It returns before `clear_settle_pending`
+        // and is not charged, so a blip neither burns one of
+        // `MAX_WO_SETTLE_PER_FIRE` nor resets the two-sighting counter — which
+        // used to cost the orphan two more full rotations (at
+        // `SWEEP_PERIOD_SECS`) per blip.
+        let released = match release(ctx, id, &hold) {
+            Err(error) if error.is_transient() => return false,
+            Ok(()) => true,
+            Err(error) => {
+                page_order(
+                    ctx,
+                    id,
+                    &format!("its orphaned budget could not be released: {error}"),
+                    &[format!("@wo/show {id}"), format!("@wo/cancel {id}")],
+                );
+                false
+            }
+        };
+        if let Some(store) = ctx.w.module_state_mut::<crate::store::IndustryStore>() {
+            store.clear_settle_pending(id);
+        }
+        return released;
+    } else {
+        // Reserving. Anything noted while it was drafting is stale now.
+        if let Some(store) = ctx.w.module_state_mut::<crate::store::IndustryStore>() {
+            store.clear_settle_pending(id);
+        }
+        if budget_missing(ctx, order) {
+            // D4/B5 (independent verify fold; F3(a) adapted — see the deviation
+            // note on `UNFUNDED_ORDERS`): a vanished hold stops **both**
+            // ingresses, and the page names the subject and its exit. The sweep
+            // cannot itself write `Interrupted`: a module tick holds a `Ctx`,
+            // whose typed-family capability is read-only by construction
+            // (`ModuleCtx::action_state` — *"authoritative changes still require
+            // an `ActionTxn`"*), and the alternative would be one
+            // `submit_authoritative` per paused order, which cut 2's fold C4
+            // forbids this arm outright. The delivery ingress is therefore closed
+            // where it can be closed exactly once: in the provider's own prepare,
+            // on the parameter schema that already closes `wo_submit`.
+            page_order(
+                ctx,
+                id,
+                "it is holding production resources with no budget reservation",
+                &[format!("@wo/show {id}"), format!("@wo/cancel {id}")],
+            );
+        }
     }
+    false
 }
 
 /// Acknowledge the settlement page on a finished order, if one stands (D11).
