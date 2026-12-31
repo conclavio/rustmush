@@ -2934,7 +2934,10 @@ export interface BulletinRoundTripLoop {
   backBuyAskMinor: number;
   backSellBidMinor: number;
   backProfitMinor: number;
+  /** Before the fuel, and before the Co-op's share of a chartered hold. */
   combinedProfitMinor: number;
+  /** What the Co-op takes of both sales: nothing without a charter. */
+  coopShareMinor: number;
 }
 
 /**
@@ -2944,13 +2947,22 @@ export interface BulletinRoundTripLoop {
  *
  * `cashMinor` cuts each load by the money: the way out by what is there now, and the way back by what is there after the first
  * sale. For that the spreads have to come without a cut of their own. A leg with a load of nothing makes no loop.
+ * `sales` tells what the Co-op takes out of a chartered hold: that money buys nothing for the way back.
  */
 export function computeBestRoundTripBulletinLoops(
   spreads: readonly BulletinCommoditySpreadRow[],
   onlyFromCurrentPort = false,
   cashMinor = Number.POSITIVE_INFINITY,
+  sales: { coopSharePermille?: number; stowage?: StowageSnapshot | null; goodsById?: ReadonlyMap<string, GoodItemDef> } = {},
 ): BulletinRoundTripLoop[] {
   if (!spreads || spreads.length < 2) return [];
+  const shareOf = (leg: BulletinCommoditySpreadRow, quantity: number): number =>
+    computeSaleNetProceeds({
+      unitPriceMinor: leg.sellBidMinor,
+      quantity,
+      referenceMinor: resolveGoodReferencePriceMinor(leg.goodSlug, sales.stowage, sales.goodsById, leg.sellBidMinor),
+      coopSharePermille: sales.coopSharePermille,
+    }).coopShareMinor;
 
   const loops: BulletinRoundTripLoop[] = [];
   const seenPairs = new Set<string>();
@@ -2966,6 +2978,7 @@ export function computeBestRoundTripBulletinLoops(
     const outQty = Math.min(outLeg.holdLoadQty, Math.floor(freeMinor / outLeg.buyAskMinor));
     const outProfitMinor = outLeg.unitSpreadMinor * outQty;
     if (outProfitMinor <= 0) continue;
+    const outShareMinor = shareOf(outLeg, outQty);
 
     let bestBack: BulletinCommoditySpreadRow | null = null;
     let bestBackQty = 0;
@@ -2981,7 +2994,7 @@ export function computeBestRoundTripBulletinLoops(
       ) {
         continue;
       }
-      const bQty = Math.min(retLeg.holdLoadQty, Math.floor((freeMinor + outProfitMinor) / retLeg.buyAskMinor));
+      const bQty = Math.min(retLeg.holdLoadQty, Math.floor((freeMinor + outProfitMinor - outShareMinor) / retLeg.buyAskMinor));
       const bProfit = retLeg.unitSpreadMinor * bQty;
       if (bProfit <= 0) continue;
       if (!bestBack || bProfit > bestBackProfitMinor) {
@@ -3021,6 +3034,7 @@ export function computeBestRoundTripBulletinLoops(
       backSellBidMinor: bestBack.sellBidMinor,
       backProfitMinor: bestBackProfitMinor,
       combinedProfitMinor: outProfitMinor + bestBackProfitMinor,
+      coopShareMinor: outShareMinor + shareOf(bestBack, bestBackQty),
     });
   }
 

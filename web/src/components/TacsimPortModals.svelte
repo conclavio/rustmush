@@ -2204,7 +2204,9 @@
   $effect(() => showPassages(app.portFeeds, portsAsked.split(" ")));
   const visibleBulletinSpreads = $derived(spreadRows(exchangeSearchQuery, exchangeSpreadsFromHere));
   const topRoundTripLoop = $derived(
-    computeBestRoundTripBulletinLoops(spreadRows("", false, false), exchangeSpreadsFromHere, hasKnownTradeBalance ? trade.creditsMinor : 0).find(
+    computeBestRoundTripBulletinLoops(spreadRows("", false, false), exchangeSpreadsFromHere, hasKnownTradeBalance ? trade.creditsMinor : 0, {
+      ...shareOf(st), stowage: st, goodsById: app.tacsim.goodsById,
+    }).find(
       (loop) => !loop.startsAtCurrentPort || canClearFor(loop.portBId),
     ) ?? null,
   );
@@ -4336,7 +4338,7 @@
                     Back: {topRoundTripLoop.backQty}t {topRoundTripLoop.backGoodLabel} (+{Math.round(topRoundTripLoop.backProfitMinor / 100)}cr)
                   </span>
                   <span class="rtl-total">
-                    Combined: +{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr before fuel
+                    Combined: +{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr before fuel{topRoundTripLoop.coopShareMinor > 0 ? " and the Co-op's share" : ""}
                   </span>
                 </div>
                 <button
@@ -4441,11 +4443,11 @@
                             {:else}
                               {" "}· Book {sp.bookDepthQty}t
                             {/if}
-                            {#if (sp.suppliesShortMinor ?? 0) > 0 && (sp.holdLoadQty + 1) * sp.buyAskMinor > trade.creditsMinor - (sp.suppliesShortMinor ?? 0)}
+                            {#if hasKnownTradeBalance && (sp.suppliesShortMinor ?? 0) > 0 && (sp.holdLoadQty + 1) * sp.buyAskMinor > trade.creditsMinor - (sp.suppliesShortMinor ?? 0)}
                               {" "}· {Math.floor((sp.suppliesShortMinor ?? 0) / 100)}cr kept for the fuel and stores that are missing
                             {/if}
-                            {#if (sp.routeDays ?? 0) > 0 && sp.estNetLoadProfitMinor !== null}
-                              {" "}· ~{(sp.routeDays ?? 0).toFixed(1)}d ({sp.estBurnTonnes}t fuel with a full hold, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr) → Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerHourMinor ?? 0) >= 0 ? "+" : ""}{(sp.netProfitPerHourMinor ?? 0) / 100}cr/hour</strong>)
+                            {#if (sp.routeDays ?? 0) > 0}
+                              {" "}· {formatRealTransitDuration((sp.routeDays ?? 0) * 86_400)} ({(sp.routeDays ?? 0).toFixed(1)} game days, {sp.estBurnTonnes}t fuel with a full hold, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr){#if sp.estNetLoadProfitMinor !== null}{" "}→ Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerHourMinor ?? 0) >= 0 ? "+" : ""}{(sp.netProfitPerHourMinor ?? 0) / 100}cr/hour</strong>){/if}
                             {/if}
                             {#if sp.refinedProductLabel && (sp.refinedExtraPerInputMinor ?? 0) > 0}
                               {" "}· <span class="ppa-pill">Refine → {sp.refinedProductLabel} (+{Math.floor((sp.refinedExtraPerInputMinor ?? 0) / 100)}cr/t {BEFORE_WORKS_FEE})</span>
