@@ -74,10 +74,11 @@ closes it when it is on top. The options close when another window opens. The ca
 characters have a Quit button of their own, with one press. A talk, a question, the Co-op desk, a quest and the Journal are
 [side panels](#talks-questions-and-quests), which stop nothing while the player walks.
 
-**Esc** leaves the input line, or a field of a side panel or of the Exchange, then closes the window on top, then ends a walk or drops the
-target, and only then opens the menu (`TacSimEscMenu`). In every other window it closes the window at once, also while a field has the keys. The menu pauses nothing. "Change character" and "Quit" take a second press, send `QUIT`, and
-wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the server
-then keeps the character in the world for some minutes, as after a lost connection.
+**Esc** leaves the input line, or a field of a side panel or of the Exchange, then closes the window on top, then ends a walk or
+drops the target, and only then opens the menu (`TacSimEscMenu`). In every other window it closes the window at once, also while a
+field has the keys. The menu pauses nothing. "Change character" and "Quit" take a second press, send `QUIT`, and wait two seconds at
+most for the server's goodbye. Closing the window of the client is no such clean way out: the server then keeps the character in the
+world for some minutes, as after a lost connection.
 
 **The tabs of the log** go by the type of a line (`TacSimLogLine`) and never by its words. LOCAL has the room and what is
 said in it, COMMS has pages, channels and mail, COMBAT has the fight and the controls, and SYSTEM has the commands and what the
