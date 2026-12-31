@@ -30,7 +30,7 @@ namespace TacSim.UI
         /// keeps the words itself, and is empty after <see cref="OnEnter"/>.
         /// </summary>
         public string Words;
-        /// <summary>The player changed the words. Esc is no change.</summary>
+        /// <summary>The player changed the words.</summary>
         public Action<string> OnEdit;
         /// <summary>The player sends them. It gets no empty words, and it is not called while nothing can be sent.</summary>
         public Action<string> OnEnter;
@@ -41,8 +41,8 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// A field that the player writes a line in. After Esc the engine puts the old words back; here those of the player stay. It never
-    /// takes the keys by itself: the letter of the key that opened a panel would be written in it.
+    /// A field that the player writes a line in. It never takes the keys by itself: the letter of the key that opened a panel would be written
+    /// in it.
     /// </summary>
     internal sealed class TacSimKitField
     {
@@ -66,7 +66,6 @@ namespace TacSim.UI
         private TacSimLogButton _clear;
         private readonly Dictionary<float, TacSimKitButton> _besides = new Dictionary<float, TacSimKitButton>();
         private TacSimKitFieldLook _look = new TacSimKitFieldLook();
-        private string _typed = string.Empty;
         private bool _edited, _wasUp;
         private float _enterAt = float.MinValue, _restsUntil = float.MinValue;
 
@@ -93,15 +92,8 @@ namespace TacSim.UI
 
             Input.onValueChanged.AddListener(words =>
             {
-                // While the engine puts the old words back, those of the player are not these.
-                if (Input.wasCanceled && !Input.isFocused) return;
-                _typed = words;
                 _edited = true;
                 _look.OnEdit?.Invoke(words);
-            });
-            Input.onEndEdit.AddListener(_ =>
-            {
-                if (Input.wasCanceled) Write(_typed);
             });
             Input.onSubmit.AddListener(_ => Submit(byKey: true));
         }
@@ -117,15 +109,9 @@ namespace TacSim.UI
         /// <summary>False where the window says already why nothing can be sent.</summary>
         internal bool SaysWhy { get; set; } = true;
 
-        /// <summary>
-        /// Whether it had the keys in the last frame. The engine takes them away before the client hears of Esc.
-        /// </summary>
-        internal bool HadKeys { get; private set; }
-
         /// <summary>In each frame, after the keys were heard.</summary>
         internal void Follow()
         {
-            HadKeys = Input.isFocused;
             if (!UnityEngine.Input.anyKey) _wasUp = true;
         }
 
@@ -255,11 +241,7 @@ namespace TacSim.UI
         }
 
         /// <summary>Writes words that the player did not type.</summary>
-        private void Write(string words)
-        {
-            _typed = words ?? string.Empty;
-            Input.SetTextWithoutNotify(_typed);
-        }
+        private void Write(string words) => Input.SetTextWithoutNotify(words ?? string.Empty);
 
         /// <summary>Another page has the field now.</summary>
         internal void Empty()
@@ -306,16 +288,12 @@ namespace TacSim.UI
         }
 
         /// <summary>The player leaves it, and the words stay.</summary>
-        /// <returns>False when it had no keys.</returns>
-        internal bool Leave()
+        internal void Leave()
         {
-            bool had = HadKeys || Input.isFocused;
-            HadKeys = false;
             if (Input.isFocused) Input.DeactivateInputField();
             // The engine keeps it as the selected one, and the next Esc would only take that away.
             var events = EventSystem.current;
             if (events != null && events.currentSelectedGameObject == Input.gameObject) events.SetSelectedGameObject(null);
-            return had;
         }
     }
 

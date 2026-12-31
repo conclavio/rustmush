@@ -51,7 +51,7 @@ namespace TacSim.UI
     /// and Comsys Channels (`comsys` / `channel_backlog` / `clist` / `addcom`) window.
     /// Zero offline fake entries: every list is driven directly by authoritative `mushd` frames.
     /// </summary>
-    public sealed class TacSimSocialAndMailModal : MonoBehaviour
+    public sealed partial class TacSimSocialAndMailModal : MonoBehaviour
     {
         public event Action<string> OnCommandRequested;
         public event Action<string> OnPrefillChatRequested;
@@ -416,6 +416,7 @@ namespace TacSim.UI
 
         private void HandleViewsChanged()
         {
+            FollowLetter();
             if (!IsOpen) return;
             RefreshLetterUi();
             RefreshRelayUi();
@@ -436,6 +437,7 @@ namespace TacSim.UI
         /// </summary>
         internal void Update()
         {
+            FollowSentLines();
             if (_travelFeed.IsShown && Time.unscaledTime >= _drawTravelAt) RefreshTravelUi();
             if (_campaignFeed.IsShown && Time.unscaledTime >= _askSeatsAt)
             {
@@ -691,14 +693,16 @@ namespace TacSim.UI
             // Bottom: One-Shot Quick Mail Composer (@mail/quick)
             var compBox = CreatePanel(body.transform, "MailComposeBox", new Vector2(0f, 0f), new Vector2(1f, 0.31f), new Vector2(12f, 10f), new Vector2(-12f, -4f), new Color(0.05f, 0.10f, 0.16f, 0.95f));
             var cHdr = CreateText(compBox.transform, "QUICK IC MAIL DISPATCH (@mail/quick)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.85f, 0.45f));
-            SetRect(cHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -22f), new Vector2(-10f, -2f));
+            SetRect(cHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.32f, 1f), new Vector2(10f, -22f), new Vector2(-4f, -2f));
+            _mailStatusText = CreateText(compBox.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            SetRect(_mailStatusText.rectTransform, new Vector2(0.32f, 1f), new Vector2(1f, 1f), new Vector2(4f, -22f), new Vector2(-10f, -2f));
 
             _mailToInput = CreateInputField(compBox.transform, "Recipient pilot...", new Vector2(0f, 1f), new Vector2(0.32f, 1f), new Vector2(10f, -54f), new Vector2(-4f, -24f));
             _mailSubjInput = CreateInputField(compBox.transform, "Subject (no '/')...", new Vector2(0.32f, 1f), new Vector2(1f, 1f), new Vector2(4f, -54f), new Vector2(-10f, -24f));
             _mailBodyInput = CreateInputField(compBox.transform, "Message body...", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 10f), new Vector2(-132f, -60f));
 
-            var sendBtn = CreateButton(compBox.transform, "SEND IC MAIL", new Color(0.14f, 0.50f, 0.38f), SubmitQuickMail);
-            SetRect(sendBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 10f), new Vector2(-10f, -60f));
+            _mailSendBtn = CreateButton(compBox.transform, SendLetterLabel, new Color(0.14f, 0.50f, 0.38f), SubmitQuickMail);
+            SetRect(_mailSendBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 10f), new Vector2(-10f, -60f));
         }
 
         private void BuildChannelsTab(Transform parent)
@@ -758,8 +762,8 @@ namespace TacSim.UI
             // Bottom of left pane: Join channel (`addcom <alias>=<channel>`)
             _chanJoinAliasInput = CreateInputField(leftPane.transform, "alias", new Vector2(0f, 0f), new Vector2(0.34f, 0f), new Vector2(6f, 36f), new Vector2(-2f, 62f));
             _chanJoinNameInput = CreateInputField(leftPane.transform, "channel name...", new Vector2(0.34f, 0f), new Vector2(1f, 0f), new Vector2(2f, 36f), new Vector2(-6f, 62f));
-            var joinBtn = CreateButton(leftPane.transform, "JOIN CHANNEL (addcom)", new Color(0.16f, 0.44f, 0.38f), SubmitJoinChannel);
-            SetRect(joinBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 6f), new Vector2(-6f, 32f));
+            _chanJoinBtn = CreateButton(leftPane.transform, "JOIN CHANNEL (addcom)", new Color(0.16f, 0.44f, 0.38f), SubmitJoinChannel);
+            SetRect(_chanJoinBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 6f), new Vector2(-6f, 32f));
 
             // Right: Selected Channel Transcript & Speak Bar
             var rightPane = CreatePanel(body.transform, "ChannelTranscriptPane", new Vector2(0.38f, 0f), new Vector2(1f, 1f), new Vector2(6f, 10f), new Vector2(-12f, -10f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
@@ -786,10 +790,10 @@ namespace TacSim.UI
             _channelTranscriptText.verticalOverflow = VerticalWrapMode.Truncate;
             SetRect(_channelTranscriptText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 44f), new Vector2(-10f, -36f));
 
-            _chanSpeakInput = CreateInputField(rightPane.transform, "Transmit on selected channel...", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 8f), new Vector2(-88f, 38f));
+            _chanSpeakInput = CreateInputField(rightPane.transform, "Transmit on selected channel...", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 8f), new Vector2(-88f, 38f), keepsWords: true);
             _chanSpeakInput.onSubmit.AddListener(_ => SubmitChannelMessage());
-            var sendChanBtn = CreateButton(rightPane.transform, "SEND", new Color(0.14f, 0.46f, 0.54f), SubmitChannelMessage);
-            SetRect(sendChanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-82f, 8f), new Vector2(-8f, 38f));
+            _chanSendBtn = CreateButton(rightPane.transform, "SEND", new Color(0.14f, 0.46f, 0.54f), SubmitChannelMessage);
+            SetRect(_chanSendBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-82f, 8f), new Vector2(-8f, 38f));
         }
 
         private void BuildPartySquadTab(Transform parent)
@@ -1113,12 +1117,19 @@ namespace TacSim.UI
         /// <summary>
         /// Sends it, shows the answer at the bottom of the window, a refusal too, and asks again for what it changes.
         /// </summary>
-        private void Act(string command, params PortFeedPane[] changes)
+        /// <returns>False when nothing went out. Then the reason stands there, and the words stay in their boxes.</returns>
+        private bool Act(string command, params PortFeedPane[] changes)
         {
-            if (string.IsNullOrEmpty(command)) return;
+            if (string.IsNullOrEmpty(command)) return false;
             _twice.Disarm();
+            if (WhyNothingGoes() is { } why)
+            {
+                _answerPane.Say(MushProtocol.EscapeUnityRichText(why));
+                return false;
+            }
             _answerPane.Ask(command, OnCommandRequested);
             foreach (var changed in changes) changed.Refresh();
+            return true;
         }
 
         /// <summary>The muster has no hint, so it is asked for with the rest.</summary>
@@ -1144,7 +1155,7 @@ namespace TacSim.UI
             string whom = _interceptTargetInput.text.Trim();
             string cmd = TacSimTravelSeatsOrdersState.BuildInterceptCommand(whom);
             if (cmd == null) return;
-            Act(cmd, _travelFeed);
+            if (!Act(cmd, _travelFeed)) return;
             _sentIntercept.Send(whom, _travelFeed.View("watch"), () =>
             {
                 if (_interceptTargetInput.text.Trim() == whom) _interceptTargetInput.text = string.Empty;
@@ -1157,8 +1168,7 @@ namespace TacSim.UI
             if (_orderRecipientInput == null || _orderBodyInput == null) return;
             string body = _orderBodyInput.text;
             string cmd = TacSimTravelSeatsOrdersState.BuildOrderIssueCommand(_orderRecipientInput.text, body);
-            if (string.IsNullOrEmpty(cmd)) return;
-            Act(cmd, _ordersFeed);
+            if (!Act(cmd, _ordersFeed)) return;
             _sentOrder.Send(TacSimSentWords.Of(cmd), _ordersFeed.View("envelopes"), () =>
             {
                 if (_orderBodyInput.text == body) _orderBodyInput.text = string.Empty;
@@ -1179,7 +1189,7 @@ namespace TacSim.UI
             string id = TacSimSquadFeeds.TargetHome(_homeFeed.View("homes").Data, _selectedTenancyId).Str("tenancy_id");
             string cmd = TacSimHomeCommands.BuildGuestAddCommand(whom, id);
             if (cmd.Length == 0) return;
-            Act(cmd, _homeFeed);
+            if (!Act(cmd, _homeFeed)) return;
             _sentGuest.Send($"{id} {whom}", _homeFeed.View("homes"), () =>
             {
                 if (_homeGuestInput.text.Trim() == whom) _homeGuestInput.text = string.Empty;
@@ -1199,7 +1209,7 @@ namespace TacSim.UI
         {
             if (string.IsNullOrEmpty(command) || sent.IsOut(_partyFeed.View("parties"))) return;
             var typed = boxes.Select(box => box.text).ToArray();
-            Act(command, _partyFeed);
+            if (!Act(command, _partyFeed)) return;
             sent.Send(words, _partyFeed.View("parties"), () =>
             {
                 if (!boxes.Select(box => box.text).SequenceEqual(typed)) return;
@@ -1263,8 +1273,7 @@ namespace TacSim.UI
             string category = _noteCatInput.text;
             string words = _noteBodyInput.text;
             string cmd = TacSimSquadAndLogCommands.BuildNoteWriteCommand(category, words);
-            if (string.IsNullOrEmpty(cmd)) return;
-            Act(cmd, _notesFeed);
+            if (!Act(cmd, _notesFeed)) return;
             _sentNote.Send(cmd.Substring("+note me/".Length), _notesFeed.View("notes"), () =>
             {
                 if (_noteCatInput.text != category || _noteBodyInput.text != words) return;
@@ -1285,6 +1294,7 @@ namespace TacSim.UI
             _modalRoot.SetActive(open);
             if (open)
             {
+                KeepWordsOfOneCharacter();
                 // The trade terminal can open it and stays open itself.
                 _modalRoot.transform.SetAsLastSibling();
                 if (tabOverride.HasValue) SelectTab(tabOverride.Value, autoRefresh: true);
@@ -1348,9 +1358,8 @@ namespace TacSim.UI
             _seatRows?.Forget();
             _musterRows?.Forget();
             _musterOf = null;
-            // A note of the last character must not be saved as one of the next.
-            if (_noteCatInput != null) _noteCatInput.text = string.Empty;
-            if (_noteBodyInput != null) _noteBodyInput.text = string.Empty;
+            // A letter that waits for a look into its folder does not go out by itself after the next login.
+            if (_letterStep == LetterStep.Looks) EndLetter(LetterNotSent, isTrouble: true);
             SetUnreadCount(0);
             SetOpen(false);
         }
@@ -1477,14 +1486,6 @@ namespace TacSim.UI
             if (_mailReaderPane != null && _letterOf != null) _mailReaderPane.Say(TacSimMailLetter.Words(_letterFeed.View(PortFeedStore.WholeFrame)));
         }
 
-        /// <summary>Says something about the letter that the player writes, in place of the one that they read.</summary>
-        private void SayInMailReader(string rich)
-        {
-            _letterOf = null;
-            _letterFeed.Close();
-            _mailReaderPane?.Say(rich);
-        }
-
         public void ApplyComsysPanel(JsonNode data)
         {
             if (data == null || !data.IsObject) return;
@@ -1530,6 +1531,7 @@ namespace TacSim.UI
                 }
                 _channels.Add(info);
             }
+            FollowJoin();
             if (string.IsNullOrEmpty(_selectedChannelName) && _channels.Count > 0)
                 _selectedChannelName = _channels[0].Name;
 
@@ -1597,6 +1599,7 @@ namespace TacSim.UI
         public void IngestChannelMessage(MushChannelEvent ch)
         {
             if (ch == null || string.IsNullOrWhiteSpace(ch.Channel)) return;
+            HearOwnLine(ch);
             ComsysChannelInfo target = FindChannel(ch.Channel);
             if (target == null)
             {
@@ -1636,50 +1639,6 @@ namespace TacSim.UI
         {
             var ch = FindChannel(channelName);
             return ch != null ? ch.RecentLines.Count : 0;
-        }
-
-        public void SubmitQuickMail()
-        {
-            string to = _mailToInput != null ? _mailToInput.text : string.Empty;
-            string subj = _mailSubjInput != null ? _mailSubjInput.text : string.Empty;
-            string body = _mailBodyInput != null ? _mailBodyInput.text : string.Empty;
-            if (!TryBuildQuickMailCommand(to, subj, body, out string cmd, out string err))
-            {
-                SayInMailReader($"<color=#FF7766>{MushProtocol.EscapeUnityRichText(err)}</color>");
-                return;
-            }
-            if (_mailSubjInput != null) _mailSubjInput.text = string.Empty;
-            if (_mailBodyInput != null) _mailBodyInput.text = string.Empty;
-            OnCommandRequested?.Invoke(cmd);
-            OnRefreshMailRequested?.Invoke(_activeMailFolder);
-            SayInMailReader($"<color=#66FFAA>Dispatched IC mail to <b>{MushProtocol.EscapeUnityRichText(to.Trim())}</b>.</color>");
-        }
-
-        private void SubmitChannelMessage()
-        {
-            if (_chanSpeakInput == null || string.IsNullOrWhiteSpace(_chanSpeakInput.text)) return;
-            var ch = FindChannel(_selectedChannelName);
-            if (ch == null || string.IsNullOrWhiteSpace(ch.Alias)) return;
-            string msg = MushProtocol.StripControlChars(_chanSpeakInput.text).Trim();
-            _chanSpeakInput.text = string.Empty;
-            if (string.IsNullOrEmpty(msg)) return;
-            OnCommandRequested?.Invoke($"{ch.Alias} {msg}");
-            _chanSpeakInput.ActivateInputField();
-        }
-
-        private void SubmitJoinChannel()
-        {
-            string alias = MushProtocol.StripControlChars(_chanJoinAliasInput != null ? _chanJoinAliasInput.text : string.Empty).Trim();
-            string chan = MushProtocol.StripControlChars(_chanJoinNameInput != null ? _chanJoinNameInput.text : string.Empty).Trim();
-            if (!MushProtocol.TryValidateSafeCommandToken(alias, out string safeAlias) ||
-                !MushProtocol.TryValidateSafeKeywordOrName(chan, out string safeChan))
-            {
-                return;
-            }
-            if (_chanJoinAliasInput != null) _chanJoinAliasInput.text = string.Empty;
-            if (_chanJoinNameInput != null) _chanJoinNameInput.text = string.Empty;
-            OnCommandRequested?.Invoke($"addcom {safeAlias}={safeChan}");
-            OnRefreshComsysRequested?.Invoke();
         }
 
         private ComsysChannelInfo FindChannel(string name)
@@ -2201,11 +2160,12 @@ namespace TacSim.UI
             return btn;
         }
 
-        private InputField CreateInputField(Transform parent, string placeholder, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
+        /// <param name="keepsWords">What stands in it is not selected when it gets the keys, so that the next letter does not take its place.</param>
+        private InputField CreateInputField(Transform parent, string placeholder, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, bool keepsWords = false)
         {
             var go = CreatePanel(parent, "SocialInput", aMin, aMax, oMin, oMax, new Color(0.08f, 0.14f, 0.22f, 0.96f));
             TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.08f, 0.14f, 0.22f, 0.96f));
-            var input = TacSimTextFields.AddTo(go);
+            var input = keepsWords ? TacSimTextFields.AddLineTo(go) : TacSimTextFields.AddTo(go);
             var ph = CreateText(go.transform, placeholder, 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.50f, 0.64f, 0.76f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-8f, -2f));
             var val = CreateText(go.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);

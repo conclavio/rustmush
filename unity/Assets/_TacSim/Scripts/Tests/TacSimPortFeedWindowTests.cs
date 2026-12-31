@@ -1200,7 +1200,15 @@ namespace TacSim.Tests
 
             // A note of this character is not saved as one of the next.
             Press("EDIT");
+            string left = category.text + body.text;
+            Assert.IsNotEmpty(left);
             Squad.ResetSessionState();
+            Open(SocialModalTab.LogAndLaw);
+            Assert.AreEqual(left, category.text + body.text, "the same one is back after a lost session");
+            Squad.ResetSessionState();
+            _server.Take("#8");
+            _server.Pass(1);
+            Open(SocialModalTab.LogAndLaw);
             Assert.AreEqual(string.Empty, category.text + body.text);
         }
 

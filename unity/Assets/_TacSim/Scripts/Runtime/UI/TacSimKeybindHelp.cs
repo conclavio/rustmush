@@ -208,16 +208,8 @@ namespace TacSim.UI
         {
             if (_modalRoot == null) return;
             _modalRoot.SetActive(open);
-            if (open)
-            {
-                // The Squad and the World window raise themselves when they open, and can be open now.
-                _modalRoot.transform.SetAsLastSibling();
-                for (int i = 0; i < MacroSlotCount; i++)
-                {
-                    if (_labelInputs[i] != null) _labelInputs[i].SetTextWithoutNotify(_macroLabels[i]);
-                    if (_cmdInputs[i] != null) _cmdInputs[i].SetTextWithoutNotify(_macroCommands[i]);
-                }
-            }
+            // The Squad and the World window raise themselves when they open, and can be open now. What was typed and not saved still stands there.
+            if (open) _modalRoot.transform.SetAsLastSibling();
         }
 
         public void ToggleOpen() => SetOpen(!IsOpen);

@@ -35,17 +35,6 @@ namespace TacSim.UI
         /// <summary>The tools of the list, for the tests.</summary>
         internal IReadOnlyList<StudioTool> Tools => _tools;
 
-        private bool ToolHasFocus
-        {
-            get
-            {
-                if (_toolsPanel == null || !_toolsPanel.activeSelf) return false;
-                foreach (var input in _toolInputs)
-                    if (input.isFocused) return true;
-                return _toolList.Filter.isFocused || _toolResultInput.isFocused;
-            }
-        }
-
         private void BuildToolsPanel(Transform parent)
         {
             _toolsPanel = CreatePanel(parent, "ToolsPanel", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.05f, 0.08f, 0.13f, 1f), TacSimUiTheme.ChromeKind.Card);

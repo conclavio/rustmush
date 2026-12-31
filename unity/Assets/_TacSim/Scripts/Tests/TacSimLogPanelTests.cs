@@ -174,7 +174,7 @@ namespace TacSim.Tests
             Assert.AreEqual("Times: off", Says(stage, "LogTimes"));
         });
 
-        /// <summary>Esc gives the keys back to the game. The engine puts the text from before the search back then, and tells of it.</summary>
+        /// <summary>Esc gives the keys back to the game. A field that tells of its words then would lead the reader to the newest hit.</summary>
         [Test]
         public void EscInTheSearchKeepsItsWords_AndThePlaceOfTheReader() => With("main-log", stage =>
         {
@@ -186,7 +186,7 @@ namespace TacSim.Tests
             hud.CommsLog.Page(-1);
             Assert.IsFalse(hud.CommsLog.AtEnd);
             var field = Part(stage, "LogSearchField").GetComponent<InputField>();
-            Escapes(field);
+            TacSimSidePanelTests.Escapes(field);
             Assert.AreEqual(("metal", "metal"), (field.text, hud.CommsSearchQuery));
             Assert.IsFalse(hud.CommsLog.AtEnd, "the hits did not move");
             stage.PressNamed("LogSearchClear");
@@ -394,16 +394,6 @@ namespace TacSim.Tests
             Assert.IsFalse(shows);
         });
 
-        /// <summary>What the engine does with Esc in a field that was empty when the player came.</summary>
-        private static void Escapes(InputField field)
-        {
-            field.DeactivateInputField();
-            typeof(InputField).GetProperty("wasCanceled").SetValue(field, true);
-            field.text = string.Empty;
-            field.onEndEdit.Invoke(string.Empty);
-        }
-
-        /// <summary>The engine puts the old text back on Esc, and tells of it as if it was typed.</summary>
         [Test]
         public void EscKeepsTheWords_AndTheMode() => With("main-log", stage =>
         {
@@ -411,7 +401,7 @@ namespace TacSim.Tests
             stage.PressNamed("LogMode_Say");
             var field = hud.ChatInputForTests;
             field.text = "half a sentence";
-            Escapes(field);
+            TacSimSidePanelTests.Escapes(field);
             Assert.AreEqual((LogInputMode.Say, "half a sentence"), (hud.InputMode, field.text));
         });
 

@@ -86,8 +86,8 @@ namespace TacSim.UI
             _topUp = Button(_foot, "SaleTopUp", TacSimKitButton.Wide);
             _topUp.Fills = false;
 
-            // One field for all rows. It sends nothing, so it asks for no connection. It stands in the box of the row that it is for, and is only not seen without one: Esc is told to a field
-            // a frame after the engine has taken its keys away, and one that is gone by then would leave that Esc to the window.
+            // One field for all rows. It sends nothing, so it asks for no connection. It stands in the box of the row that it is for, and is only not
+            // seen without one.
             _field = new TacSimKitField(_root, "SaleAmountField", font, () => null, _desk);
             _fieldFade = _field.Root.gameObject.AddComponent<CanvasGroup>();
             // Enter, Esc and a press elsewhere all end it. The amount is taken already, so nothing changes under a mouse that comes down on a button.

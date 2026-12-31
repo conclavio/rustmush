@@ -4617,6 +4617,7 @@ namespace TacSim.Core
             {
                 Hud.Panels.Hear(line);
                 Hud.Exchange?.Refusals.Hear(line);
+                Hud.SocialModal?.Hear(line);
             }
 
             // What another person wrote stays off the walls: it can be a letter.

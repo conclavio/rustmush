@@ -104,6 +104,7 @@ namespace TacSim.UI
         private Text _resolutionValueText;
         private InputField _customWidthInput;
         private InputField _customHeightInput;
+        private (int Width, int Height) _shownSize;
         private Slider _uiScaleSlider;
         private Text _uiScaleReadoutText;
         private Text _qualityValueText;
@@ -553,6 +554,8 @@ namespace TacSim.UI
             int clampedW = Mathf.Clamp(w, smallest.Width, maxW);
             int clampedH = Mathf.Clamp(h, smallest.Height, maxH);
             SelectOrInsertResolution(clampedW, clampedH);
+            // The fields show what became of the size.
+            _shownSize = default;
             if (applyNow)
                 ApplyAndSaveSelections();
             else
@@ -1133,10 +1136,13 @@ namespace TacSim.UI
             var selRes = GetSelectedResolution();
             if (_resolutionValueText != null)
                 _resolutionValueText.text = selRes.Label;
-            if (_customWidthInput != null && !_customWidthInput.isFocused)
-                _customWidthInput.SetTextWithoutNotify(selRes.Width.ToString());
-            if (_customHeightInput != null && !_customHeightInput.isFocused)
-                _customHeightInput.SetTextWithoutNotify(selRes.Height.ToString());
+            // A size that was typed and not applied stays until another one is chosen.
+            if (_shownSize != (selRes.Width, selRes.Height))
+            {
+                _shownSize = (selRes.Width, selRes.Height);
+                if (_customWidthInput != null) _customWidthInput.SetTextWithoutNotify(selRes.Width.ToString());
+                if (_customHeightInput != null) _customHeightInput.SetTextWithoutNotify(selRes.Height.ToString());
+            }
             if (_uiScaleSlider != null)
             {
                 _suppressScaleSliderCallback = true;
