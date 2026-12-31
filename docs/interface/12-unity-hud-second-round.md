@@ -178,7 +178,6 @@ Nothing here holds up the next cuts.
   help page is in the new look.
 - **Two buttons still pick a run for the player**, `Queue Top Loop` and `Queue Backhaul` on the sailing plan. The second one does not look
   at the money either. They go with cut 8. The advisors of the works reckon a way home with the whole price of the first sale.
-- **The band of the quest says nothing for a step at the works**, although In hold marks its goods.
 - **The sale of the whole hold on the web and in the terminal client** takes parts, munitions and kits, and what a quest wants
   elsewhere. In Unity they stay aboard.
 - **The other two clients.** On the web and in the terminal Esc still answers a question. They say `0/5 collected` where Unity says
@@ -258,7 +257,7 @@ What it does is in [07](07-unity-client.md#the-trade-terminal). The pictures to 
 | Board | Pictures |
 |---|---|
 | Exchange | `trade-exchange`, `trade-exchange-whole-port`, `trade-quest-lot`, `trade-wanted`, `trade-shop` |
-| Exchange-states | `trade-sale-*`, `trade-exchange-loading`, `trade-exchange-no-answer`, `trade-exchange-empty`, `trade-exchange-full-hold`, `trade-quest-ready`, `trade-top-up` |
+| Exchange-states | `trade-sale-*`, `trade-exchange-loading`, `trade-exchange-no-answer`, `trade-exchange-empty`, `trade-exchange-full-hold`, `trade-quest-ready`, `trade-quest-works`, `trade-top-up` |
 | Exchange-hold | `trade-hold*` |
 | Spreads | `trade-spreads*` |
 | The other tabs and the help | `trade-history`, `trade-jobs*`, `trade-works`, `sailing-*`, `trade-help` |
@@ -311,6 +310,5 @@ This comes on top of §3. The owner can overrule each.
 
 - The money that a run keeps for its flight is an estimate by the bulletin, and leaves out the berth, the duty and the fuel for the way home.
 - A plan that `Load plan` drafts buys no fuel. The player tops up in For sale or on the sailing plan.
-- With the ship at another port, the band can still say `sell ... here`. In hold says where the cargo lies.
 - What has to be looked at in a running client: the caret while a number is typed, a click on `Sell` right behind the typing, and
   the time that a long board takes to draw.

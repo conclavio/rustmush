@@ -1235,6 +1235,12 @@ namespace TacSim.World
         internal bool IsShipKnownElsewhere => IsShipElsewhere && (ShipDockedPort.Length > 0 || HasActiveVoyage);
 
         /// <summary>
+        /// Nothing in the hold can be sold where the player is: the ship is known to be elsewhere, or she is cleared to leave. What lies in the
+        /// locker does not help a quest: the houses of a port buy only out of a hold (`HOLD_ONLY_SOURCE`), and what a person buys does not count.
+        /// </summary>
+        internal bool IsHoldOutOfReach => IsShipKnownElsewhere || HasActiveVoyage;
+
+        /// <summary>
         /// The stock that a sale or a delivery takes from when its command names none, as the server picks
         /// it (`PortVenueGate::endpoint_for`): the hold of the ship docked at this port, else the open locker.
         /// </summary>

@@ -192,8 +192,8 @@ namespace TacSim.UI
             step?.Objective?.Kind == "market_sale" && _boundTradeState != null && _boundTradeState.ShipHullId.Length > 0 && !TacSimQuestProgress.IsSaleSettling(step) &&
             TryExtractTradeNeedFromCheckpoint(string.Empty, step, out var need) && need.Aboard(_boundTradeState) <= 0;
 
-        /// <summary>The goods of this run are still to be bought, and the player stands in the port where that counts. Every room of it has the board.</summary>
-        private bool BuysHere(MushQuestCheckpoint step) => TacSimQuestProgress.IsBuying(step) && step.Progress.Left > 0 && InferStationPortFromRoomEntry(_shownRoomEntry) is { } port && port == step.Objective.Origin;
+        /// <summary>The goods of this run are still to be bought, and the player and the ship are in the port where that counts. Every room of it has the board.</summary>
+        private bool BuysHere(MushQuestCheckpoint step) => TacSimQuestProgress.IsBuying(step) && step.Progress.Left > 0 && InferStationPortFromRoomEntry(_shownRoomEntry) is { } port && port == step.Objective.Origin && !BuysElsewhere(step);
 
         /// <summary>They are still to be bought, and at another port than the one where the ship lies.</summary>
         private bool BuysElsewhere(MushQuestCheckpoint step) => TryExtractTradeNeedFromCheckpoint(string.Empty, step, out var need) && need.IsBoughtElsewhere(_boundTradeState);

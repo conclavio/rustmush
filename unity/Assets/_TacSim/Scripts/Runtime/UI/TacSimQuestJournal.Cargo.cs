@@ -9,8 +9,8 @@ namespace TacSim.UI
     /// <summary>Which goods in the hold the quests of the player want, and where.</summary>
     public sealed partial class TacSimQuestJournal
     {
-        /// <summary>Where the hold is sold now: at the port where the ship lies and the player is, ashore or aboard. Nothing while she is elsewhere or at sea.</summary>
-        private string PortOfTrade => _boundTradeState == null || _boundTradeState.IsShipKnownElsewhere ? string.Empty : _boundTradeState.PlanningPort;
+        /// <summary>Where the hold is sold now: at the port where the ship lies and the player is, ashore or aboard. Nothing while she is elsewhere, cleared to leave or at sea.</summary>
+        private string PortOfTrade => _boundTradeState == null || _boundTradeState.IsHoldOutOfReach ? string.Empty : _boundTradeState.PlanningPort;
 
         /// <summary>
         /// What the notes in the hold say now. The band over the hold is about one step, so its word goes before that of
@@ -19,8 +19,10 @@ namespace TacSim.UI
         internal Dictionary<string, (TacSimHoldNote Note, string Port)> CargoOfTheQuests()
         {
             var wants = CargoOfTheQuests(PortOfTrade);
-            if (_boundTradeState != null && TryResolveContextualTradeNeed(_boundTradeState, out var need, out _) && need.Step?.Objective != null)
-                foreach (var (good, note, port) in WantsOf(need.Step, PortOf(PortOfTrade))) wants[TacSimTradeAndShipState.CanonicalCargoGoodSlug(good)] = (note, port);
+            var step = WorksStepNow;
+            if ((step == null || TacSimQuestProgress.IsWorksBusy(step)) && _boundTradeState != null && TryResolveContextualTradeNeed(_boundTradeState, out var need, out _)) step = need.Step;
+            if (step?.Objective != null)
+                foreach (var (good, note, port) in WantsOf(step, PortOf(PortOfTrade))) wants[TacSimTradeAndShipState.CanonicalCargoGoodSlug(good)] = (note, port);
             return wants;
         }
 

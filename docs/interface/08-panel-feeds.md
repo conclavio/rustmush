@@ -2334,7 +2334,8 @@ reader's own business and nobody else gets it.
 **Where a load counts is in `objective`**, and never in the words of the quest: `market` of a `market_purchase` and of a `market_sale`,
 `origin` and `destination` of a `trade`. A client marks a bid for the quest only at the port of the sale, however much is aboard, and
 an offer only at the port of the purchase. A `trade` is of one hold, so what is bought for it into a locker does not count: mark its
-offers only while the ship is there. What the flight of a quest lacks comes from [`port.passage`](#a-voyage-before-it-is-filed).
+offers only while the ship is there. A sale for a quest needs the ship too, and she must not be cleared to leave: the houses of a port buy
+only out of a hold, and what a person buys counts for no quest. What the flight of a quest lacks comes from [`port.passage`](#a-voyage-before-it-is-filed).
 
 The steps can be met in any order. `live_ready` of a row says that it is met now, and the server pushes the
 feed when that changes for any row. A step that is met is recorded by `check_cmd`, in the order of the

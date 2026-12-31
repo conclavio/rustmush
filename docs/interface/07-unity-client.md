@@ -360,9 +360,16 @@ others.
 **The quest has one band over the views** (`TacSimTradeCall`): what it wants here, what is in the way, and at most one act. It comes from the
 data of the quest and never from its words. The tracked quest goes first, and another that is ready speaks only while the tracked one has
 nothing to say. On Spreads the band is silent while it is about the board.
-- **The band, the marked rows, the line of the ship, the notes in the hold and the counter of a talk name the same good, port and
-  amount.** `TacSimTradeQuestsTests` walks every quest that trades through them. A sale is marked only at the port where the quest counts
-  it. The goods of a run are marked only while the ship is here, since what goes into a locker does not count for it.
+- **The band, the marked rows, the line of the ship, the notes in the hold, the counter of a talk and the tracker name the same good, port
+  and amount.** `TacSimTradeQuestsTests` walks every quest that trades or has an order at the works through them. A sale is marked only at
+  the port where the quest counts it.
+- **Without the ship nothing is sold for a quest**, whatever lies in the locker, and what is bought for a run does not count. The band says
+  `sold here once your ship is here` then, or that she is cleared to leave, and has no act. No row, counter or desk is marked. While
+  nobody has said where the ship is, the sale stands there.
+- **A step at the works** has the words of the tracker, its port when that is another one, and the count. In a room of the works
+  `Open works` opens the desk in this window, elsewhere in the port there is `Show the way`, and at another port `Sail to ...`. It comes
+  before what another quest trades here. While the works is busy there is only to wait: the time runs on without an act, and what another
+  quest trades here goes first.
 - **What was aboard before the quest was accepted** does not count and is not kept for it.
 - **Fuel and stores for the flight of a quest** are marked by what that flight lacks. Only without its figures the band says 10 crew-days
   and 5 t.
@@ -482,7 +489,7 @@ dotnet test unity/CI~/TacSim.CI.csproj --configuration Release
 
 This needs the .NET 8 SDK and not Unity. It compiles the runtime, editor and test scripts as three
 assemblies, as Unity does. Each one sees only what its own `.asmdef` names. The engine is a set of
-hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,820 tests.
+hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,850 tests.
 
 What ties the client to the server:
 - **Recorded frames.** Rust tests write some of the server's frames to fixture files, and fail when the

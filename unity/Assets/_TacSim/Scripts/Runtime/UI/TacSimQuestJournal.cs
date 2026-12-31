@@ -94,17 +94,20 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Whether its goods are sold at another port than that of this board. How much of them is aboard makes no difference: a sale anywhere else
-        /// counts for nothing, and takes them away from the quest.
+        /// Whether no sale on this board counts for it: its goods are sold at another port, or they lie in a hold that sells nothing here now. How much
+        /// of them is aboard makes no difference: a sale anywhere else counts for nothing, and takes them away from the quest.
         /// </summary>
         internal bool IsSoldElsewhere(TacSimTradeAndShipState trade)
         {
+            if (trade?.IsHoldOutOfReach == true) return true;
             string port = Step?.Objective?.SalePort ?? string.Empty, here = trade?.ActiveVenue ?? string.Empty;
             return port.Length > 0 && here.Length > 0 && TacSimTradeAndShipState.ResolveCanonicalVenuePortId(here) != port;
         }
 
-        /// <summary>Whether a part of a run is aboard a ship that is not here: more of it is bought where the run begins, and none of it is sold on this board.</summary>
-        private bool IsAwayWithTheShip(TacSimTradeAndShipState trade) => IsBoughtElsewhere(trade) && trade.IsShipKnownElsewhere;
+        private bool BuysHere(TacSimTradeAndShipState trade) => WantsBuy && !IsBoughtElsewhere(trade);
+        private bool SellsHere(TacSimTradeAndShipState trade) => WantsSell && !IsBoughtFirst(trade) && !IsSoldElsewhere(trade);
+        /// <summary>Whether a trade on this board brings the quest on now.</summary>
+        internal bool IsTradedHere(TacSimTradeAndShipState trade) => BuysHere(trade) || SellsHere(trade);
 
         /// <summary>
         /// Whether the desk of a room is where this is traded, as far as the room of its step says. Goods for another port are bought
@@ -198,8 +201,7 @@ namespace TacSim.UI
         public bool MatchesListing(MarketListingRow row, TacSimTradeAndShipState trade)
         {
             if (row == null || string.IsNullOrEmpty(CommoditySlug) || CountsElsewhere(trade)) return false;
-            bool sideMatch = row.IsWantedBid ? WantsSell && !IsBoughtFirst(trade) && !IsSoldElsewhere(trade) && !IsAwayWithTheShip(trade) : WantsBuy && !IsBoughtElsewhere(trade);
-            if (!sideMatch) return false;
+            if (!(row.IsWantedBid ? SellsHere(trade) : BuysHere(trade))) return false;
 
             string code = NormalizeGoodSlug(row.GoodCode);
             if (!string.IsNullOrEmpty(code) && string.Equals(code, CommoditySlug, StringComparison.OrdinalIgnoreCase))
@@ -625,7 +627,7 @@ namespace TacSim.UI
                 return true;
             }
             (label, command) = ("Open shop", OpenTrade);
-            return kind == "market_purchase" || kind == "trade" && TacSimQuestProgress.IsBuying(step) || TryGetOriginPortRestockNeed(quest, out var lacks) && lacks.RoomEntry == _shownRoomEntry;
+            return kind == "market_purchase" || kind == "trade" && TacSimQuestProgress.IsBuying(step) && !BuysElsewhere(step) || TryGetOriginPortRestockNeed(quest, out var lacks) && lacks.RoomEntry == _shownRoomEntry;
         }
 
         /// <summary>Whether a step is a run whose goods are to be bought first. The server names the rooms where they are sold after that.</summary>
@@ -661,14 +663,14 @@ namespace TacSim.UI
 
         /// <summary>Whether the desk of this room trades what the tracked quest wants now. Another quest has no mark there.</summary>
         public bool TradesIn(TacSimTradeAndShipState trade, string roomEntry) =>
-            TryResolveContextualTradeNeed(trade, out var need, out _) && need.QuestTitle == GetTrackedActiveQuest()?.Title &&
+            TryResolveContextualTradeNeed(trade, out var need, out _) && need.QuestTitle == GetTrackedActiveQuest()?.Title && need.IsTradedHere(trade) &&
             (need.IsTradedIn(roomEntry, trade) || (need.Step != null && IsRoomOf(need.Step, roomEntry)));
 
         /// <summary>Whether the tracked quest has something to do at the works, and it can be done in this room.</summary>
         public bool WantsWorksIn(string roomEntry)
         {
             var step = TrackedWorksStep;
-            return step != null && step.Progress?.Stage != "working" && IsRoomOf(step, roomEntry);
+            return step != null && !TacSimQuestProgress.IsWorksBusy(step) && IsRoomOf(step, roomEntry);
         }
 
         /// <summary>The next step of the tracked quest when it waits for an order at the works, or null.</summary>
@@ -681,6 +683,12 @@ namespace TacSim.UI
                 return TacSimQuestProgress.IsWorks(step) ? step : null;
             }
         }
+
+        /// <summary>The same step while the client knows what to do for it (<see cref="WorksWords"/>), or null.</summary>
+        internal MushQuestCheckpoint WorksStepNow => TrackedWorksStep is { } step && WorksWords(step).Length > 0 ? step : null;
+
+        /// <summary>The player stands where the works takes the next step of the tracked quest.</summary>
+        internal bool IsAtTheWorks => WantsWorksIn(_shownRoomEntry);
 
         /// <summary>A rig or the works is at work, and the card says how long that still takes.</summary>
         private bool _countsDown;
@@ -1555,7 +1563,7 @@ namespace TacSim.UI
         }
 
         /// <summary>What to do now for the open step, when that is an order at the works, or nothing. Plain text.</summary>
-        private string WorksWords(MushQuestCheckpoint step) =>
+        internal string WorksWords(MushQuestCheckpoint step) =>
             TacSimQuestProgress.IsWorks(step) ? TacSimQuestProgress.WorksWords(step, TacSimQuestProgress.OrdersFor(step, _works), Time.unscaledTime - _worksReadAt) : string.Empty;
 
         public static string InferStationPortFromRoomEntry(string roomEntry)

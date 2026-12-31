@@ -13,6 +13,7 @@ namespace TacSim.Tests
             Trade("trade-quest-lot", "Exchange", "Set the lot to 5", null, stage => Quests(stage, done: 2, active: QuestFrames.InHand(QuestFrames.Tour, QuestFrames.FitOut, 2, alsoMet: "buy_provisions")),
                 "ExchangeShopBtn", "ExchangeShopBtn_port", "ExchangeLot_25"),
             Trade("trade-quest-ready", "Exchange", "ready to turn in to", null, stage => Quests(stage, done: 2, active: QuestFrames.InHand(QuestFrames.Tour, QuestFrames.FitOut, 4, isTakerHere: true))),
+            Trade("trade-quest-works", "Exchange", "bring the rest of the metal ore to the works · 0 of 5 runs collected", null, stage => Quests(stage, done: 8, active: Milled())),
             new ScreenPicture
             {
                 Id = "trade-top-up", At = "trade Exchange", Words = "Press again to send: buys 51 t of reaction mass and 10 crew-days of provisions for 2,140 cr",
