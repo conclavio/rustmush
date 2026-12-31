@@ -123,9 +123,30 @@ struct Candidate {
     modified_unix_secs: u64,
 }
 
+/// Short TTL for cached `/api/client-downloads` directory scans so repeated
+/// unauthenticated polls avoid spawning blocking filesystem walks.
+const DOWNLOADS_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Per-router TTL cache for `GET /api/client-downloads`.
+#[derive(Default)]
+pub(crate) struct DownloadsCache {
+    cached: std::sync::Mutex<Option<(std::time::Instant, ClientDownloadsResponse)>>,
+}
+
 /// `GET /api/client-downloads` — unauthenticated metadata list of downloadable
 /// standalone 3D client archives matching the running server version.
 pub(crate) async fn client_downloads(State(state): State<AppState>) -> impl IntoResponse {
+    if let Ok(guard) = state.downloads_cache.cached.lock()
+        && let Some((captured_at, payload)) = guard.as_ref()
+        && captured_at.elapsed() < DOWNLOADS_CACHE_TTL
+    {
+        return (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"))],
+            Json(payload.clone()),
+        );
+    }
+
     let dir = state
         .config
         .client_downloads_dir
@@ -156,6 +177,10 @@ pub(crate) async fn client_downloads(State(state): State<AppState>) -> impl Into
             clients: Vec::new(),
         },
     };
+
+    if let Ok(mut guard) = state.downloads_cache.cached.lock() {
+        *guard = Some((std::time::Instant::now(), payload.clone()));
+    }
 
     (
         StatusCode::OK,

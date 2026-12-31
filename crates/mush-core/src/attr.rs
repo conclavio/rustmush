@@ -39,6 +39,30 @@ impl UncasedName {
     /// Build a name from any string, remembering its original casing.
     #[must_use]
     pub fn new(name: &str) -> UncasedName {
+        // Fast path: 99%+ of attribute lookups are already lowercase ASCII
+        // (e.g. `"desc"`, `"ignore"`, `"agent:persona"`), avoiding `String`
+        // allocation from `str::to_lowercase()`.
+        let bytes = name.as_bytes();
+        if bytes
+            .iter()
+            .all(|b| b.is_ascii() && !b.is_ascii_uppercase())
+        {
+            let original = SmolStr::new(name);
+            let folded = original.clone();
+            return UncasedName { original, folded };
+        }
+        if bytes.len() <= 64 && bytes.is_ascii() {
+            let mut buf = [0_u8; 64];
+            for (dst, &src) in buf.iter_mut().zip(bytes) {
+                *dst = src.to_ascii_lowercase();
+            }
+            if let Ok(folded_str) = std::str::from_utf8(buf.get(..bytes.len()).unwrap_or(&[])) {
+                return UncasedName {
+                    original: SmolStr::new(name),
+                    folded: SmolStr::new(folded_str),
+                };
+            }
+        }
         UncasedName {
             original: SmolStr::new(name),
             folded: SmolStr::from(name.to_lowercase()),

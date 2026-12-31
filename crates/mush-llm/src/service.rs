@@ -569,16 +569,19 @@ impl LlmService {
                 return Err(LlmError::Overloaded);
             }
         };
+        // 4. Per-provider QPS BEFORE acquiring the global concurrency semaphore
+        // so one throttled provider never holds global permits and starves
+        // healthy providers.
+        if let Some(lim) = self.limiters.get(&provider_id) {
+            lim.until_ready().await;
+        }
+
+        // 5. Global priority concurrency permit.
         let sem = match ctx.priority {
             Priority::Interactive => &self.sem_interactive,
             Priority::Background => &self.sem_background,
         };
         let permit = sem.acquire().await.expect("semaphore open");
-
-        // 5. Per-provider QPS.
-        if let Some(lim) = self.limiters.get(&provider_id) {
-            lim.until_ready().await;
-        }
 
         // 5b. Post-semaphore / post-QPS re-check of kill switch + atomic budget
         // reservation (closes both queued-call kill-switch bypass and

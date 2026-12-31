@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 use mush_core::{ObjId, World};
 
 use crate::data::{
-    Derived, DomainId, MAX_SPATIAL_DEPTH, Presence, SpaceAnchor, SpatialParent, SpatialState,
+    Derived, DomainId, MAX_SPATIAL_DEPTH, PlacementRecord, Presence, SpaceAnchor, SpatialParent,
+    SpatialState,
 };
 use crate::transition::SpatialError;
 
@@ -118,26 +119,6 @@ pub fn presence(st: &SpatialState, obj: ObjId) -> Option<Presence> {
     }
 }
 
-/// Where an **unplaced** record projects, if anywhere (E7 cut 6 fold, D2):
-/// quarantined → the recovery room; a carrier root the [`JourneyBook`] says is
-/// **under way** → the in-transit room; anything else → `None`, i.e. "left
-/// where it is".
-///
-/// The two arms are deliberately distinct: a *stopped* journey quarantines its
-/// root (D1) and a *moving* one does not, so staff reading the recovery room
-/// see wrecks and not ships in passage.
-///
-/// [`JourneyBook`]: crate::journey::JourneyBook
-#[must_use]
-fn unplaced_projection(st: &SpatialState, w: &World, obj: ObjId) -> Option<ObjId> {
-    if st.is_quarantined(obj) {
-        return Some(st.recovery_room);
-    }
-    w.module_state::<crate::journey::JourneyBook>()
-        .is_some_and(|book| book.under_way(obj))
-        .then_some(st.in_transit_room)
-}
-
 /// Where `obj`'s `Obj.location` must be for its placement (design D1):
 /// Direct → the domain's presentation room; Interior → the occupant's current
 /// room when it is a member of the space, else the space (cut IC4); Attached
@@ -147,9 +128,53 @@ fn unplaced_projection(st: &SpatialState, w: &World, obj: ObjId) -> Option<ObjId
 /// (left where it is).
 #[must_use]
 pub fn project(st: &SpatialState, w: &World, obj: ObjId) -> Option<ObjId> {
+    project_with_override(st, w, obj, None)
+}
+
+/// Pure read-only variant of [`project`] that overlays a single candidate
+/// [`PlacementRecord`] without cloning [`SpatialState`] or rebuilding
+/// [`Derived`].
+#[must_use]
+pub(crate) fn project_with_override(
+    st: &SpatialState,
+    w: &World,
+    obj: ObjId,
+    override_rec: Option<&PlacementRecord>,
+) -> Option<ObjId> {
+    let parent_of = |id: ObjId| -> SpatialParent {
+        if let Some(rec) = override_rec
+            && rec.object == id
+        {
+            return rec.parent.clone();
+        }
+        st.parent_of(id)
+    };
+    let is_placed = |id: ObjId| -> bool {
+        if let Some(rec) = override_rec
+            && rec.object == id
+        {
+            return rec.parent.is_placed();
+        }
+        st.is_placed(id)
+    };
+    let unplaced_proj = |id: ObjId| -> Option<ObjId> {
+        let quarantined = if let Some(rec) = override_rec
+            && rec.object == id
+        {
+            rec.unplaced.as_ref().is_some_and(|u| u.quarantined)
+        } else {
+            st.is_quarantined(id)
+        };
+        if quarantined {
+            return Some(st.recovery_room);
+        }
+        w.module_state::<crate::journey::JourneyBook>()
+            .is_some_and(|book| book.under_way(id))
+            .then_some(st.in_transit_room)
+    };
     let mut cur = obj;
     for _ in 0..=MAX_SPATIAL_DEPTH {
-        match st.parent_of(cur) {
+        match parent_of(cur) {
             SpatialParent::Direct { domain, pose } => {
                 let d = st.domains.get(&domain)?;
                 // S4: a domain with a window resolves the pose to the room whose
@@ -184,14 +209,19 @@ pub fn project(st: &SpatialState, w: &World, obj: ObjId) -> Option<ObjId> {
                 }
                 return Some(space);
             }
-            SpatialParent::Attached { host, .. } => {
-                if presence(st, cur) == Some(Presence::DerivedExposed) {
+            SpatialParent::Attached { host, mount, .. } => {
+                let exposed = st
+                    .mounts
+                    .get(&host)
+                    .and_then(|m| m.mounts.get(&mount))
+                    .is_some_and(|m| m.exposed);
+                if exposed {
                     // Follow the host's projection; if the host has none, its
                     // real location. An unplaced host that still projects
                     // somewhere (quarantined, or under way — D2) is followed
                     // too, so an exposed mount leaves the origin room with the
                     // ship it is bolted to instead of staying behind.
-                    if st.is_placed(host) || unplaced_projection(st, w, host).is_some() {
+                    if is_placed(host) || unplaced_proj(host).is_some() {
                         cur = host;
                         continue;
                     }
@@ -200,11 +230,112 @@ pub fn project(st: &SpatialState, w: &World, obj: ObjId) -> Option<ObjId> {
                 return Some(host);
             }
             SpatialParent::Unplaced => {
-                return unplaced_projection(st, w, cur);
+                return unplaced_proj(cur);
             }
         }
     }
     None
+}
+
+/// Apply placement-only changes and update [`SpatialState::derived`]
+/// incrementally for the affected subtrees instead of rebuilding every derived
+/// index across the entire world.
+pub(crate) fn apply_placements_incremental(
+    st: &mut SpatialState,
+    set_placements: &[PlacementRecord],
+) {
+    let mut affected: BTreeSet<ObjId> = BTreeSet::new();
+    for p in set_placements {
+        for o in st.subtree(p.object) {
+            affected.insert(o);
+        }
+    }
+    for &o in &affected {
+        if let Some(old_dom) = effective_domain(st, o) {
+            if let Some(set) = st.derived.local_objects.get_mut(&old_dom) {
+                set.remove(&o);
+                if set.is_empty() {
+                    st.derived.local_objects.remove(&old_dom);
+                }
+            }
+            if let Some(set) = st.derived.projected.get_mut(&old_dom) {
+                set.remove(&o);
+                if set.is_empty() {
+                    st.derived.projected.remove(&old_dom);
+                }
+            }
+        }
+    }
+    for p in set_placements {
+        if let Some(old) = st.placements.get(&p.object) {
+            match &old.parent {
+                SpatialParent::Direct { domain, .. } => {
+                    if let Some(set) = st.derived.domain_direct.get_mut(domain) {
+                        set.remove(&p.object);
+                        if set.is_empty() {
+                            st.derived.domain_direct.remove(domain);
+                        }
+                    }
+                }
+                SpatialParent::Interior { space, .. } => {
+                    if let Some(set) = st.derived.children.get_mut(space) {
+                        set.remove(&p.object);
+                        if set.is_empty() {
+                            st.derived.children.remove(space);
+                        }
+                    }
+                }
+                SpatialParent::Attached { host, .. } => {
+                    if let Some(set) = st.derived.children.get_mut(host) {
+                        set.remove(&p.object);
+                        if set.is_empty() {
+                            st.derived.children.remove(host);
+                        }
+                    }
+                }
+                SpatialParent::Unplaced => {}
+            }
+        }
+        st.placements.insert(p.object, p.clone());
+        match &p.parent {
+            SpatialParent::Direct { domain, .. } => {
+                st.derived
+                    .domain_direct
+                    .entry(*domain)
+                    .or_default()
+                    .insert(p.object);
+            }
+            SpatialParent::Interior { space, .. } => {
+                st.derived
+                    .children
+                    .entry(*space)
+                    .or_default()
+                    .insert(p.object);
+            }
+            SpatialParent::Attached { host, .. } => {
+                st.derived
+                    .children
+                    .entry(*host)
+                    .or_default()
+                    .insert(p.object);
+            }
+            SpatialParent::Unplaced => {}
+        }
+    }
+    for &o in &affected {
+        if !st.placements.contains_key(&o) {
+            continue;
+        }
+        if let Some(dom) = effective_domain(st, o) {
+            st.derived.local_objects.entry(dom).or_default().insert(o);
+            if matches!(
+                presence(st, o),
+                Some(Presence::Independent | Presence::DerivedExposed)
+            ) {
+                st.derived.projected.entry(dom).or_default().insert(o);
+            }
+        }
+    }
 }
 
 /// Rebuild every derived index from the records.

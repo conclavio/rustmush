@@ -71,9 +71,12 @@ pub mod protocol;
 mod target;
 mod window;
 
-pub use codec::{CodecError, FrameDecoder, MAX_FRAME_LEN, decode_frame, encode_frame};
+pub use codec::{
+    CodecError, FrameDecoder, MAX_FRAME_LEN, decode_frame, encode_frame, encode_frame_into,
+};
 pub use io::{
-    BoxRead, BoxWrite, FrameReader, IpcEndpoint, IpcListener, connect, listen, write_frame,
+    BoxRead, BoxWrite, FrameReader, IpcEndpoint, IpcListener, connect, listen, write_bytes,
+    write_frame,
 };
 pub use link::{ActionSend, ConnectionAdmission, GatewayLink, InputSend};
 pub use protocol::{

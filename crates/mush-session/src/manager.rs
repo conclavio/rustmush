@@ -441,6 +441,32 @@ impl Default for SessionManager {
     }
 }
 
+/// Stack-allocated connection fan-out snapshot so the common 0- and 1-connection
+/// session paths avoid cloning `Vec<ConnId>` on every delivered event.
+enum ConnFanout {
+    Empty,
+    One(ConnId),
+    Many(Vec<ConnId>),
+}
+
+impl ConnFanout {
+    fn from_slice(conns: &[ConnId]) -> Self {
+        match conns {
+            [] => Self::Empty,
+            [one] => Self::One(*one),
+            many => Self::Many(many.to_vec()),
+        }
+    }
+
+    fn as_slice(&self) -> &[ConnId] {
+        match self {
+            Self::Empty => &[],
+            Self::One(one) => std::slice::from_ref(one),
+            Self::Many(many) => many.as_slice(),
+        }
+    }
+}
+
 impl SessionManager {
     /// Manager with default config (300 s grace, 10 lines/s, burst 30,
     /// 512-envelope resume rings) and the system clock.
@@ -942,11 +968,11 @@ impl SessionManager {
                 let Some(s) = self.sessions.get(&sess) else {
                     return SendReport::default();
                 };
-                s.conns.clone()
+                ConnFanout::from_slice(&s.conns)
             };
             let env = Arc::new(Envelope::new(0, (self.clock)(), (**ev).clone()));
             let mut report = SendReport::default();
-            for id in conn_ids {
+            for &id in conn_ids.as_slice() {
                 if let Some(e) = self.conns.get(&id) {
                     let sent = if e.handle.uses_envelopes() {
                         e.handle.try_send_envelope_ephemeral(Arc::clone(&env))
@@ -986,11 +1012,11 @@ impl SessionManager {
                     }
                 }
             }
-            (env, s.conns.clone())
+            (env, ConnFanout::from_slice(&s.conns))
         };
         let (env, conn_ids) = stamped;
         let mut report = SendReport::default();
-        for id in conn_ids {
+        for &id in conn_ids.as_slice() {
             if let Some(e) = self.conns.get(&id) {
                 let sent = if e.handle.uses_envelopes() {
                     e.handle.try_send_envelope(Arc::clone(&env))

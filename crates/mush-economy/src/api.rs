@@ -19,7 +19,7 @@ use mush_core::{
 };
 use mush_org::{
     ApprovalPolicy, AuthRequest, CapabilityId, MembershipStatus, OrgScopeId, OrgStatus,
-    PrincipalId, ScopeStatus, authorize_in_world,
+    PrincipalId, ScopeStatus, authorize_bool_in_world,
 };
 use smol_str::SmolStr;
 
@@ -273,7 +273,7 @@ pub(crate) fn holds_capability(
         now: w.now(),
         amount: None,
     };
-    authorize_in_world(w, &req).is_allow()
+    authorize_bool_in_world(w, &req)
 }
 
 /// Invariant 18's **seam half**: a scoped resource's scope must exist, belong to
@@ -421,7 +421,7 @@ impl AuthEval for WorldAuth<'_> {
                 now: self.w.now(),
                 amount: Some(amount),
             };
-            return authorize_in_world(self.w, &req).is_allow();
+            return authorize_bool_in_world(self.w, &req);
         }
         // Unscoped → own it. An unscoped **org**-owned account never reaches here:
         // the arm above returns `false` for one, deliberately (M4).
@@ -770,7 +770,7 @@ impl AuthEval for WorldAuth<'_> {
                     now: self.w.now(),
                     amount: None,
                 };
-                authorize_in_world(self.w, &req).is_allow()
+                authorize_bool_in_world(self.w, &req)
             }
             crate::AttestorSet::Staff => {
                 matches!(actor, PrincipalId::Object(o) if is_staff(self.w, *o))
@@ -2535,7 +2535,7 @@ pub fn create_sanction_obligation(
     if spec.debit_account == spec.credit_account {
         return Err(EconomyError::ScopeOwnerMismatch);
     }
-    let allowed = mush_org::authorize_in_world(
+    if !mush_org::authorize_bool_in_world(
         ctx.w,
         &mush_org::AuthRequest {
             actor: spec.levied_by,
@@ -2544,8 +2544,7 @@ pub fn create_sanction_obligation(
             now: ctx.w.now(),
             amount: Some(spec.amount.minor()),
         },
-    );
-    if !matches!(allowed, mush_org::Decision::Allow(_)) {
+    ) {
         return Err(EconomyError::Unauthorized);
     }
     let (debtor, creditor) = {

@@ -2706,6 +2706,36 @@ impl ObjectStore for InMemoryStore {
         })
     }
 
+    fn tokens_present_batch<'a>(
+        &'a self,
+        hashes: &'a [String],
+    ) -> BoxFuture<'a, Result<Vec<bool>, StoreError>> {
+        Box::pin(async move {
+            for hash in hashes {
+                validate_token_hash(hash)?;
+            }
+            let mut inner = self.lock()?;
+            let now = now_unix();
+            let mut present = Vec::with_capacity(hashes.len());
+            for hash in hashes {
+                let live = match inner.tokens.get(hash.as_str()) {
+                    Some(doc) => {
+                        let rec: TokenRecord = serde_json::from_str(doc)?;
+                        if rec.expires <= now {
+                            inner.tokens.remove(hash.as_str());
+                            false
+                        } else {
+                            true
+                        }
+                    }
+                    None => false,
+                };
+                present.push(live);
+            }
+            Ok(present)
+        })
+    }
+
     fn token_touch<'a>(
         &'a self,
         hash: &'a str,

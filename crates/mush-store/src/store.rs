@@ -656,6 +656,23 @@ pub trait ObjectStore: Send + Sync {
         hash: &'a str,
     ) -> BoxFuture<'a, Result<Option<TokenRecord>, StoreError>>;
 
+    /// Batch presence check for a slice of token hashes, returning one `bool`
+    /// per hash in input order (`true` when the token is present and unexpired).
+    /// Used by periodic web-token reconciliation so `N` live sessions check in
+    /// batched `MGET` round-trips instead of `N` sequential `GET`s.
+    fn tokens_present_batch<'a>(
+        &'a self,
+        hashes: &'a [String],
+    ) -> BoxFuture<'a, Result<Vec<bool>, StoreError>> {
+        Box::pin(async move {
+            let mut present = Vec::with_capacity(hashes.len());
+            for hash in hashes {
+                present.push(self.token_get(hash).await?.is_some());
+            }
+            Ok(present)
+        })
+    }
+
     /// Sliding-TTL refresh: move a live token's `expires` (record field
     /// *and* store TTL) to `new_expires`. Returns whether a live token was
     /// touched — a missing or already-expired token is `false`, never

@@ -339,6 +339,21 @@ impl<R: AsyncRead + Unpin> FrameReader<R> {
     }
 }
 
+/// Write an already-encoded frame buffer (one or more length-prefixed frames
+/// produced via [`crate::encode_frame_into`]) and flush it to `w`.
+///
+/// # Errors
+///
+/// Propagates the underlying write or flush error.
+pub async fn write_bytes<W>(w: &mut W, bytes: &[u8]) -> io::Result<()>
+where
+    W: AsyncWrite + Unpin,
+{
+    w.write_all(bytes).await?;
+    w.flush().await?;
+    Ok(())
+}
+
 /// Serialize `msg` into one length-prefixed frame and flush it to `w`.
 ///
 /// # Errors
@@ -351,9 +366,7 @@ where
     T: Serialize,
 {
     let bytes = encode_frame(msg).map_err(codec_io)?;
-    w.write_all(&bytes).await?;
-    w.flush().await?;
-    Ok(())
+    write_bytes(w, &bytes).await
 }
 
 #[cfg(test)]

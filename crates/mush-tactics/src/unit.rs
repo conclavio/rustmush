@@ -360,8 +360,8 @@ pub struct InstalledComponent {
 /// A composed tactical unit. Fields are private; build via
 /// [`from_spec`](Self::from_spec) or `serde` (both enforce the intrinsic
 /// invariants). A fresh unit has `revision == 0`; each APPLIED plan bumps it by 1.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "UnitRepr", into = "UnitRepr")]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "UnitRepr")]
 pub struct TacticalUnit {
     object: ObjId,
     schema: DefinitionRef,
@@ -393,21 +393,54 @@ struct UnitRepr {
     rules: RulesValue,
 }
 
-impl From<TacticalUnit> for UnitRepr {
-    fn from(u: TacticalUnit) -> UnitRepr {
-        UnitRepr {
-            object: u.object,
-            schema: u.schema,
-            sections: u.sections,
-            cells: u.cells.into_iter().collect(),
-            components: u.components,
-            capabilities: u.capabilities.into_iter().collect(),
-            mobility: u.mobility,
-            revision: u.revision,
-            rules: u.rules,
+/// Borrowing sequence serializer for `BTreeMap<K, V>` matching `Vec<(K, V)>`
+/// wire format with zero key/value clones.
+struct MapAsPairsRef<'a, K, V>(&'a BTreeMap<K, V>);
+
+impl<K: Serialize, V: Serialize> Serialize for MapAsPairsRef<'_, K, V> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(Some(self.0.len()))?;
+        for pair in self.0 {
+            seq.serialize_element(&pair)?;
         }
+        seq.end()
     }
 }
+
+/// Borrowing serialization mirror of [`UnitRepr`] so encoding a
+/// [`TacticalUnit`] (including 5 s arena snapshots) clones zero sections,
+/// cells, components, capabilities, mobility profiles, or rules blobs.
+#[derive(Serialize)]
+struct UnitReprRef<'a> {
+    object: ObjId,
+    schema: &'a DefinitionRef,
+    sections: &'a BTreeMap<SectionId, SectionState>,
+    cells: MapAsPairsRef<'a, CellAddr, ScalarCell>,
+    components: &'a BTreeMap<ComponentId, InstalledComponent>,
+    capabilities: MapAsPairsRef<'a, CapabilityKey, RulesValue>,
+    mobility: &'a Option<MobilityProfile>,
+    revision: u64,
+    rules: &'a RulesValue,
+}
+
+impl Serialize for TacticalUnit {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        UnitReprRef {
+            object: self.object,
+            schema: &self.schema,
+            sections: &self.sections,
+            cells: MapAsPairsRef(&self.cells),
+            components: &self.components,
+            capabilities: MapAsPairsRef(&self.capabilities),
+            mobility: &self.mobility,
+            revision: self.revision,
+            rules: &self.rules,
+        }
+        .serialize(serializer)
+    }
+}
+
 impl TryFrom<UnitRepr> for TacticalUnit {
     type Error = UnitError;
     fn try_from(r: UnitRepr) -> Result<TacticalUnit, UnitError> {

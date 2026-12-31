@@ -1615,6 +1615,8 @@ pub struct Records {
     pub features: BTreeMap<RecordKey, FeatureRec>,
     /// Portals.
     pub portals: BTreeMap<RecordKey, PortalRec>,
+    /// Derived exit -> portal key index for O(1) lookup in `TravelHook::move_attempt`.
+    pub(crate) exit_to_portal: std::collections::HashMap<ObjId, RecordKey>,
     /// Tiles.
     pub tiles: BTreeMap<RecordKey, TileRec>,
     /// Hooks.
@@ -1665,6 +1667,38 @@ pub fn roomgeo_key(room: ObjId) -> SmolStr {
 }
 
 impl Records {
+    /// Insert or replace a portal record while keeping `exit_to_portal` in sync.
+    pub(crate) fn insert_portal(&mut self, key: RecordKey, rec: PortalRec) {
+        if let Some(prev) = self.portals.get(&key) {
+            for &exit in &prev.exits {
+                if self.exit_to_portal.get(&exit) == Some(&key) {
+                    self.exit_to_portal.remove(&exit);
+                }
+            }
+        }
+        for &exit in &rec.exits {
+            self.exit_to_portal.insert(exit, key.clone());
+        }
+        self.portals.insert(key, rec);
+    }
+
+    /// Look up the portal owning `exit` in `O(1)` via `exit_to_portal`,
+    /// falling back to a scan only if a test populated `portals` directly
+    /// without going through `insert_portal`.
+    #[must_use]
+    pub(crate) fn portal_for_exit(&self, exit: ObjId) -> Option<&PortalRec> {
+        if let Some(key) = self.exit_to_portal.get(&exit)
+            && let Some(portal) = self.portals.get(key)
+            && portal.exits.contains(&exit)
+        {
+            return Some(portal);
+        }
+        if self.exit_to_portal.is_empty() && !self.portals.is_empty() {
+            return self.portals.values().find(|p| p.exits.contains(&exit));
+        }
+        None
+    }
+
     /// The room geometry of every room in `neighborhood`, in room order.
     pub fn rooms_in(&self, neighborhood: &RecordKey) -> impl Iterator<Item = &RoomGeo> {
         self.roomgeo

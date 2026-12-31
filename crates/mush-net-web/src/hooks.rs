@@ -343,6 +343,20 @@ pub trait WebHooks: Send + Sync {
         character: u64,
     ) -> BoxFuture<'a, Result<SessionStart, AttachErr>>;
 
+    /// Variant of [`connect_character`](Self::connect_character) that reuses
+    /// the [`TokenIdentity`] already validated during WebSocket upgrade,
+    /// avoiding redundant store round-trips while keeping post-attach
+    /// revocation verification intact. Defaults to `connect_character`.
+    fn connect_character_validated<'a>(
+        &'a self,
+        conn: NewWebConn,
+        token: &'a str,
+        _identity: &'a TokenIdentity,
+        character: u64,
+    ) -> BoxFuture<'a, Result<SessionStart, AttachErr>> {
+        self.connect_character(conn, token, character)
+    }
+
     /// Re-attach `conn` to an existing session and replay everything after
     /// `last_seq` from its resume ring.
     fn resume<'a>(
@@ -352,6 +366,21 @@ pub trait WebHooks: Send + Sync {
         character: u64,
         last_seq: u64,
     ) -> BoxFuture<'a, Result<ResumeOk, ResumeErr>>;
+
+    /// Variant of [`resume`](Self::resume) that reuses the [`TokenIdentity`]
+    /// already validated during WebSocket upgrade, avoiding redundant store
+    /// round-trips while keeping post-attach revocation verification intact.
+    /// Defaults to `resume`.
+    fn resume_validated<'a>(
+        &'a self,
+        conn: NewWebConn,
+        token: &'a str,
+        _identity: &'a TokenIdentity,
+        character: u64,
+        last_seq: u64,
+    ) -> BoxFuture<'a, Result<ResumeOk, ResumeErr>> {
+        self.resume(conn, token, character, last_seq)
+    }
 
     /// One command line from a connected (in-game) connection.
     fn line(&self, conn: u64, line: String) -> BoxFuture<'_, ()>;

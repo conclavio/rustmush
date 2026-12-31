@@ -422,6 +422,9 @@ fn run_tick(
                         .approved_texts(&cell.climate, &to, Bucket::Transition);
                     let line = pick_transition_line(climate, &from, &to, &extra, &mut st.rng);
                     for room in &scan.rooms {
+                        if !room.occupied {
+                            continue;
+                        }
                         let text = if room.sheltered {
                             muffle(&line)
                         } else {

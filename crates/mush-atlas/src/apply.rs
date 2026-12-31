@@ -1683,7 +1683,7 @@ fn create_exit(
     };
     rec.validate().map_err(|e| format!("{id}: {e}"))?;
     put_doc(ctx, record_key(KIND_PORTAL, &key), &rec);
-    state.records.portals.insert(key, rec);
+    state.records.insert_portal(key, rec);
     Ok(forward)
 }
 

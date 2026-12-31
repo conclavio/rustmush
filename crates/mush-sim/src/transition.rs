@@ -18,7 +18,7 @@ use crate::data::{
     SpaceAnchor, SpatialCounterError, SpatialParent, SpatialState, UnplacedInfo,
     checked_placement_revision, persist_domain, persist_placement, persist_space, push_op,
 };
-use crate::graph::{ancestors, project, rebuild};
+use crate::graph::{ancestors, apply_placements_incremental, project_with_override, rebuild};
 
 /// Why a transition was refused. Nothing was mutated.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -335,10 +335,11 @@ fn anchor_consistent(
 
 /// Compute the projections for `obj` (with its parent as in `st`) and every
 /// transitive attached descendant, validating each move.
-fn projections_for(
+fn projections_for_with_override(
     st: &SpatialState,
     w: &World,
     obj: ObjId,
+    override_rec: Option<&PlacementRecord>,
     out: &mut Vec<(ObjId, ObjId)>,
 ) -> Result<(), SpatialError> {
     // Bounded on records VISITED (D-LBK-5), and by ONE constant: `Place`,
@@ -353,7 +354,7 @@ fn projections_for(
             max: crate::journey::MAX_CARRIER_SUBTREE,
         })?;
     for o in subtree {
-        if let Some(dest) = project(st, w, o) {
+        if let Some(dest) = project_with_override(st, w, o, override_rec) {
             check_projection(w, o, dest)?;
             out.push((o, dest));
         }
@@ -679,8 +680,9 @@ pub(crate) fn plan_at(
             if let Some(s) = st.spaces.get(&obj) {
                 anchor_consistent(obj, &s.anchor, parent)?;
             }
-            // Build the post-state view for projection: clone the state with
-            // the new record, then project the subtree.
+            // Compute post-state projections directly over the read-only
+            // placement overlay without cloning `SpatialState` or rebuilding
+            // `Derived`.
             let prev = st.placements.get(&obj);
             let rec = PlacementRecord {
                 object: obj,
@@ -691,10 +693,7 @@ pub(crate) fn plan_at(
                 },
                 unplaced: None,
             };
-            let mut post = st.clone();
-            post.placements.insert(obj, rec.clone());
-            post.derived = rebuild(&post);
-            projections_for(&post, w, obj, &mut plan.projections)?;
+            projections_for_with_override(st, w, obj, Some(&rec), &mut plan.projections)?;
             for &(projected, _) in &plan.projections {
                 crate::deployed::refuse_if_deployed(w, projected)?;
             }
@@ -983,13 +982,10 @@ pub(crate) fn plan_at(
                     }
                 }
             };
-            // The whole subtree's projections are recomputed against the post
-            // state and pre-validated, so the move is atomic: everything hosted
-            // arrives with the root, and a refusal mutates nothing.
-            let mut post = st.clone();
-            post.placements.insert(root, rec.clone());
-            post.derived = rebuild(&post);
-            projections_for(&post, w, root, &mut plan.projections)?;
+            // The whole subtree's projections are recomputed against the
+            // read-only placement overlay and pre-validated without cloning
+            // `SpatialState` or rebuilding `Derived`.
+            projections_for_with_override(st, w, root, Some(&rec), &mut plan.projections)?;
             plan.audit = serde_json::json!({
                 "op": "carrier_move",
                 "root": root.0,
@@ -1053,29 +1049,33 @@ pub fn apply(
             reason: e.to_string(),
         })?;
     }
-    for p in &plan.set_placements {
-        st.placements.insert(p.object, p.clone());
-    }
-    for s in &plan.set_spaces {
-        st.spaces.insert(s.object, s.clone());
-    }
-    for d in &plan.retire {
-        if let Some(rec) = st.domains.get_mut(d) {
-            // Retirement is terminal. If this record has exhausted its
-            // revision space, retaining MAX while closing the domain is safer
-            // than leaving it active and permanently unretirable.
-            let revision = rec.revision.saturating_add(1);
-            if revision == rec.revision {
-                tracing::error!(
-                    domain = %d,
-                    "sim: domain revision exhausted; retiring at terminal revision"
-                );
-            }
-            rec.status = DomainStatus::Retired;
-            rec.revision = revision;
+    if plan.set_spaces.is_empty() && plan.retire.is_empty() {
+        apply_placements_incremental(st, &plan.set_placements);
+    } else {
+        for p in &plan.set_placements {
+            st.placements.insert(p.object, p.clone());
         }
+        for s in &plan.set_spaces {
+            st.spaces.insert(s.object, s.clone());
+        }
+        for d in &plan.retire {
+            if let Some(rec) = st.domains.get_mut(d) {
+                // Retirement is terminal. If this record has exhausted its
+                // revision space, retaining MAX while closing the domain is safer
+                // than leaving it active and permanently unretirable.
+                let revision = rec.revision.saturating_add(1);
+                if revision == rec.revision {
+                    tracing::error!(
+                        domain = %d,
+                        "sim: domain revision exhausted; retiring at terminal revision"
+                    );
+                }
+                rec.status = DomainStatus::Retired;
+                rec.revision = revision;
+            }
+        }
+        st.derived = rebuild(st);
     }
-    st.derived = rebuild(st);
     for p in &plan.set_placements {
         persist_placement(out, p);
     }
@@ -1195,11 +1195,8 @@ pub(crate) fn set_carrier_root_quarantine(
             revision: checked_placement_revision(root, prev.revision)?,
             unplaced: Some(unplaced),
         };
-        let mut post = st.clone();
-        post.placements.insert(root, rec.clone());
-        post.derived = rebuild(&post);
         let mut plan = Plan::default();
-        projections_for(&post, ctx.w, root, &mut plan.projections)?;
+        projections_for_with_override(st, ctx.w, root, Some(&rec), &mut plan.projections)?;
         plan.audit = serde_json::json!({
             "op": if quarantined { "journey_hold" } else { "journey_release" },
             "root": root.0,
