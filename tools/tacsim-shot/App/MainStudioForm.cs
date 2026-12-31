@@ -2971,7 +2971,7 @@ public sealed class MainStudioForm : Form
         }
         if (!_inspector.SaveUnsavedText()) return;
 
-        using var dlg = new StoryboardDialog(_store);
+        using var dlg = new StoryboardDialog(_store, _settings.RepoRootPath);
         int? jumpedSeq = null;
         dlg.JumpToShotRequested += seq =>
         {
