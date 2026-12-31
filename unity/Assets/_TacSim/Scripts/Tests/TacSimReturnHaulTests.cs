@@ -328,7 +328,7 @@ namespace TacSim.Tests
             ShipAt("stickney", 20, tank: 6);
             int buys = Trade.FuelForVoyage(Trade.Passages.To("ceres")).Value - 6;
             Assert.Greater(buys, 57);
-            Hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: false);
+            Hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.ForSale);
             StringAssert.Contains($"(+{buys}t)", string.Join("\n", Hud.GetComponentsInChildren<Text>(true).Select(text => text.text)));
         }
 

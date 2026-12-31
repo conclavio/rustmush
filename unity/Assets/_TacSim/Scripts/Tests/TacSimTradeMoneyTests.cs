@@ -271,16 +271,16 @@ namespace TacSim.Tests
             var sealedLot = Trade(hold: Lot("metals", 7, 5), listings: Listing(134, "bid", "metals", 9, 20000));
             Assert.AreEqual("+market/sell 134=5", Liquidation(sealedLot).SellLocalCommand);
             Assert.AreEqual("+market/sell 134=5", Signal(sealedLot).SellPeakCommand);
-            var offer = sealedLot.ComputeSellableCargoOffers()[0];
-            Assert.AreEqual((5, 7, false), (offer.SellQuantity, offer.HeldQuantity, offer.SellAll));
+            var row = TacSimHoldSales.Of(sealedLot, null)[0];
+            Assert.AreEqual((5, 7, 5), (row.Takes, row.Aboard, row.Free));
             var hud = Hud(sealedLot, new List<string>());
             hud.SetListingMaxQuantityForTests(134);
             Assert.AreEqual(5, hud.GetListingEffectiveQuantityForTests(134));
 
             var parts = Trade(hold: Lot(Plant, 4, 0), listings: Listing(14, "bid", Plant, 4, 300000));
             Assert.AreEqual("+market/sell 14=1", Liquidation(parts).SellLocalCommand);
-            offer = parts.ComputeSellableCargoOffers()[0];
-            Assert.AreEqual((1, false), (offer.SellQuantity, offer.SellAll));
+            row = TacSimHoldSales.Of(parts, null)[0];
+            Assert.AreEqual((1, false), (row.Takes, row.InSellAll));
         }
 
         /// <summary>The main button of a bid's card, or null when it can not be pressed, and how many sell buttons metals has in the hold.</summary>
@@ -292,9 +292,10 @@ namespace TacSim.Tests
             hud.SetListingMaxQuantityForTests(134);
             var button = hud.ListingsScrollRectForTests.content.Find("Listing_134").GetComponentInChildren<UnityEngine.UI.Button>(true);
             string label = button.GetComponentInChildren<UnityEngine.UI.Text>(true).text.Replace("\n", " ");
-            int inHold = _root.GetComponentsInChildren<Transform>(true).Single(t => t.name == "VendorHold_metals")
-                .GetComponentsInChildren<UnityEngine.UI.Button>(true).Count(b => b.gameObject.activeSelf);
-            return button.interactable ? (label, null, inHold) : (null, label, inHold);
+            bool isOn = button.interactable;
+            hud.Exchange.Pick(TacSimTradeView.InHold);
+            int inHold = _root.GetComponentsInChildren<Transform>(true).Single(t => t.name == "HoldRow_metals").GetComponentsInChildren<UnityEngine.UI.Button>().Length;
+            return isOn ? (label, null, inHold) : (null, label, inHold);
         }
 
         [Test]
@@ -306,17 +307,17 @@ namespace TacSim.Tests
             string player = Listing(134, "bid", "metals", 90, 20000, personal: true);
 
             Assert.AreEqual(("SELL 40 (+8000cr)", (string)null, 2), Desk(Trade(hold: hold, locker: locker, listings: house), out var hud));
-            Assert.IsTrue(hud.IsExchangeSellCargoVisible);
+            StringAssert.Contains("you get 8,000 cr", hud.HoldView.Words);
 
             foreach (string away in new[] { UnderWay, AtStickney })
             {
                 // A port house takes goods from no locker, so nothing is for sale.
                 Assert.AreEqual(((string)null, "NO SHIP HERE", 0), Desk(Trade(hold: hold, locker: locker, listings: house, docked: away), out hud));
-                Assert.IsFalse(hud.IsExchangeSellCargoVisible);
+                StringAssert.DoesNotContain("you get", hud.HoldView.Words);
 
                 // A player's own bid takes what the open locker holds, and nothing from a closed one.
                 Assert.AreEqual(("SELL 5 (+1000cr)", (string)null, 0), Desk(Trade(hold: hold, locker: locker, listings: player, docked: away), out hud));
-                Assert.IsFalse(hud.IsExchangeSellCargoVisible);
+                StringAssert.DoesNotContain("you get", hud.HoldView.Words);
                 Assert.AreEqual(((string)null, "NO SHIP HERE", 0), Desk(Trade(hold: hold, lockerOpen: false, listings: player, docked: away), out hud));
             }
         }

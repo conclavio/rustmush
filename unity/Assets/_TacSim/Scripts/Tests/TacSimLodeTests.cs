@@ -433,13 +433,12 @@ namespace TacSim.Tests
             Loads(86, Case("flight_recorder", "flight recorder", 1, 7, 200_000), Case("survey_rover", "lost survey rover", 1, 9, 30_000), Case("star_iron_ore", "star iron", 10, 8, 1_000), Ore(10));
             Follow();
             _sent.Clear();
-            RowButton("VendorHold_survey_rover", "SELL ALL (+300cr)").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+market/sell 9=all" }, _sent);
-            Assert.IsTrue(Trade.TryEvaluateExchangeHoldLiquidation(out var sale));
-            CollectionAssert.AreEquivalent(new[] { "star_iron_ore", "metal_ore" }, sale.Offers.Select(offer => offer.Bid.GoodCode));
-            Assert.AreEqual((2, 10 * 1_000L + 10 * 7_000L), (sale.TotalLotCount, sale.TotalGrossMinor));
+            StringAssert.Contains("a find is sold by itself", InHold("survey_rover"));
+            Sells("survey_rover", "Sell 1");
+            CollectionAssert.AreEqual(new[] { "+market/sell 9=1" }, _sent);
+            CollectionAssert.AreEqual(new[] { "star_iron_ore", "metal_ore" }, TacSimHoldSales.Of(Trade, null).Where(row => row.InSellAll).Select(row => row.Good));
             Loads(86, Case("flight_recorder", "flight recorder", 1, 7, 200_000));
-            Assert.IsFalse(Trade.TryEvaluateExchangeHoldLiquidation(out _));
+            CollectionAssert.IsEmpty(TacSimHoldSales.Of(Trade, null).Where(row => row.InSellAll));
         }
     }
 }

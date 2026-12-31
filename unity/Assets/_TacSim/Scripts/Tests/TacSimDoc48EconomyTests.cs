@@ -1365,11 +1365,10 @@ namespace TacSim.Tests
                 var card73Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_73").GetComponentsInChildren<Text>(true), t => t.text));
                 StringAssert.Contains("[Est. -100cr loss]", card73Combined);
 
-                // 3. Vendor Hold pane shows live SELL ALL payout (+1200cr for 2t Industrial Parts @ 600cr) & net P/L
-                var holdContent = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ExchangeView/OldExchange/VendorHoldPane/VendorHoldViewport/VendorHoldContent");
-                var partsHoldTexts = string.Join(" ", System.Array.ConvertAll(holdContent.Find("VendorHold_industrial_parts").GetComponentsInChildren<Text>(true), t => t.text));
-                StringAssert.Contains("SELL ALL (+1200cr)", partsHoldTexts);
-                StringAssert.Contains("(+300cr)", partsHoldTexts);
+                // 3. In hold has what all of a lot brings (1,200 cr for 2 t at 600 cr), and what is left of that after its cost
+                hud.Exchange.Pick(TacSimTradeView.InHold);
+                StringAssert.Contains("+300 cr\nyou get 1,200 cr", hud.HoldView.Words);
+                hud.Exchange.Pick(TacSimTradeView.Wanted);
 
                 // 4. Instant search filters by vendor/item/#id
                 hud.SetExchangeSearchQuery("Smelter");
@@ -2972,8 +2971,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
 
                 var soldCmds = new List<string>();
-                hud.OnMarketSellRequested += (bid, qty, all) =>
-                    soldCmds.Add(TacSimTradeAndShipState.FormatOneClickSellCommand(bid.ListingId, qty, all));
+                hud.OnCommandSubmitted += soldCmds.Add;
 
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
@@ -3009,28 +3007,28 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.InHold);
 
-                // 1. Gross = 10*600 + 20*300 = 12000cr; Basis = 0 (mined) + 4000cr = 4000cr -> Net +8000cr; Hold-Back flags Strategic Ore (+2500cr @ Stickney Yards)
-                Assert.IsTrue(hud.IsExchangeSellCargoVisible);
-                StringAssert.Contains("All 2 lots: +12000cr", hud.ExchangeHoldLiquidationSummarySnapshot);
-                StringAssert.Contains("Net +8000cr", hud.ExchangeHoldLiquidationSummarySnapshot);
-                StringAssert.Contains("HOLD BACK: Strategic Ore +2500cr @ Stickney Yards", hud.ExchangeHoldLiquidationSummarySnapshot);
+                // 1. 10 t mined at 600 cr, and 20 t that paid 200 cr at 300 cr. The other buyer of the ore stands beside it, and nobody says which is better.
+                CollectionAssert.AreEqual(new[] { 600_000L, 200_000L }, hud.HoldView.Rows.Select(row => row.GainMinor));
+                StringAssert.Contains("Stickney 850 cr, takes 200", hud.HoldView.Words);
 
                 // 2. Sell All uses 2-click armed guard: 1st click arms (no sells emitted), 2nd click dispatches both +market/sell commands
                 Assert.IsTrue(hud.IsExchangeSellAllVisible);
                 Assert.IsTrue(hud.IsExchangeSellAllInteractable);
-                Assert.AreEqual("SELL ALL 2 LOTS (+12000cr)", hud.ExchangeSellAllButtonLabelSnapshot);
+                Assert.AreEqual("Sell all 2 lots +12,000 cr", hud.ExchangeSellAllButtonLabelSnapshot);
+                Time.unscaledTime += 0.6f;
                 Assert.IsTrue(hud.TriggerExchangeSellAllForTests());
                 Assert.IsTrue(hud.IsExchangeSellAllArmed);
-                Assert.AreEqual("CONFIRM SELL ALL (2)", hud.ExchangeSellAllButtonLabelSnapshot);
+                Assert.AreEqual("Confirm sell all (2) +12,000 cr", hud.ExchangeSellAllButtonLabelSnapshot);
                 Assert.AreEqual(0, soldCmds.Count);
+                Time.unscaledTime += 0.6f;
 
                 Assert.IsTrue(hud.TriggerExchangeSellAllForTests());
                 Assert.IsFalse(hud.IsExchangeSellAllArmed);
                 CollectionAssert.AreEqual(new[] { "+market/sell 801=all", "+market/sell 802=all" }, hud.BatchQueue.CommandsForTests);
-                Assert.AreEqual(("SENT", false), (hud.ExchangeSellAllButtonLabelSnapshot, hud.IsExchangeSellAllInteractable));
-                Assert.IsFalse(hud.TriggerExchangeSellAll() || hud.TriggerExchangeSellAll());
+                Assert.AreEqual(("Selling 1 of 2 lots...", false), (hud.ExchangeSellAllButtonLabelSnapshot, hud.IsExchangeSellAllInteractable));
+                Assert.IsFalse(hud.TriggerExchangeSellAllForTests());
                 int asked = 0;
                 hud.OnRefreshTradeRequested += () => asked++;
                 hud.BatchQueue.Stop(null);
@@ -3043,9 +3041,9 @@ namespace TacSim.Tests
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
-                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.InHold);
                 Assert.IsFalse(hud.IsExchangeSellAllInteractable);
-                Assert.AreEqual("HULL WRECKED", hud.ExchangeSellAllButtonLabelSnapshot);
+                Assert.AreEqual("Hull wrecked", hud.ExchangeSellAllButtonLabelSnapshot);
             }
             finally
             {

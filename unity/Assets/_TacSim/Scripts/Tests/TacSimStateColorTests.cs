@@ -52,7 +52,6 @@ namespace TacSim.Tests
         {
             ["TacSimQuestNpcView.cs _tileImages[i]"] = "a tile keeps its colors",
             ["TacSimHudController.cs departImg"] = "the button is off while the ship docks, and says so",
-            ["TacSimHudController.Exchange.Hold.cs slot.Background (0.07 0.10 0.17 0.94)"] = "the name of the good says that it is a supply",
             ["TacSimHudController.Exchange.Sale.cs slot.Background (0.24 0.19 0.06 0.96)"] = "a bid has SELL in place of BUY",
             ["TacSimInventoryModal.cs slot.Background (0.12 0.28 0.42 0.98)"] = "the name of the good says that it is a supply",
             ["TacSimInventoryModal.cs row.Background (0.10 0.22 0.30 0.96)"] = "the bid itself, or the words No public bid",

@@ -13311,7 +13311,7 @@ namespace TacSim.Tests
                         { ""id"": 22, ""side"": ""bid"", ""good"": ""tacsim:metals"", ""good_label"": ""Metals"", ""available_qty"": 20, ""unit_price_minor"": 14500, ""price_text"": ""145.00 cr"", ""funded"": true, ""vendor_name"": ""Kasei Receiving"" }
                     ]
                 }"));
-                hud.RefreshTradeTerminal();
+                hud.Exchange.Pick(TacSim.UI.TacSimTradeView.Wanted);
                 StringAssert.Contains("SELL <b>5</b>", hud.ExchangeQuestBannerText);
                 StringAssert.DoesNotContain("BUY / SELL", hud.ExchangeQuestBannerText);
                 Assert.AreEqual(1, hud.HighlightedQuestListingCount, "Only Standing Bid must be highlighted once quest cargo is loaded in hold");
@@ -16264,7 +16264,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Exchange, autoQuery: false);
-                hud.RefreshTradeTerminal();
+                hud.Exchange.Pick(TacSim.UI.TacSimTradeView.ForSale);
                 Assert.IsFalse(hud.IsExchangeSailJumpVisible, "Haul guard must clear once docked at Stickney Yards");
                 Assert.IsFalse(hud.ExchangeQuestBannerText.Contains("do not sell here"));
             }
@@ -23826,7 +23826,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Wave172_SellCargoPaydayBannerMatchesFundedBidAndEmitsSellCommand()
+        public void Wave172_InHoldMatchesTheHighestFundedBidAndSellsIntoIt()
         {
             var rootGo = new UnityEngine.GameObject("Wave172Root");
             TacSim.Core.TacSimGameCoordinator coord = null;
@@ -23838,9 +23838,8 @@ namespace TacSim.Tests
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
                     @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
 
-                var soldCalls = new List<(ulong listingId, int qty, bool sellAll)>();
-                coord.Hud.OnMarketSellRequested += (row, qty, sellAll) =>
-                    soldCalls.Add((row.ListingId, qty, sellAll));
+                var sent = new List<string>();
+                coord.Hud.OnCommandSubmitted += sent.Add;
 
                 // 1. Arrive at Stickney carrying 30t Metal Concentrate + 10t Water Ice + 40t propellant.
                 //    Board has an unfunded higher metals bid (#500), a funded 280cr metals bid (#501),
@@ -23881,52 +23880,17 @@ namespace TacSim.Tests
                     }
                 }"));
 
-                var offers = coord.TradeState.ComputeSellableCargoOffers();
-                Assert.AreEqual(2, offers.Count, "Must skip unfunded bids and consumables, matching metals & volatiles");
-                Assert.AreEqual(501UL, offers[0].Bid.ListingId, "Must select highest-paying funded bid for metals");
-                Assert.AreEqual(30, offers[0].SellQuantity);
-                Assert.AreEqual(840000L, offers[0].GrossMinor);
-                Assert.IsTrue(offers[0].SellAll, "Full held quantity fits inside bid capacity");
-                Assert.AreEqual(503UL, offers[1].Bid.ListingId);
-                Assert.AreEqual(6, offers[1].SellQuantity, "Partial bid clamps sellQty to bid available quantity");
-                Assert.IsFalse(offers[1].SellAll, "Partial bid must not set SellAll");
+                var rows = TacSimHoldSales.Of(coord.TradeState, null);
+                CollectionAssert.AreEqual(new[] { (501UL, 30, 30, 840000L), (503UL, 6, 10, 90000L) }, rows.Select(row => (row.Bid.ListingId, row.Takes, row.Free, row.NetMinor)).ToArray(),
+                    "the highest funded bid for each lot, and no more than it takes");
 
-                coord.Hud.OpenTradeAndSailingModal("STICKNEY EXCHANGE", openSailingTab: false);
-
-                Assert.IsTrue(coord.Hud.IsExchangeSellCargoVisible, "Sell Cargo payday strip must appear for funded local cargo bids");
-                StringAssert.Contains("[SELL CARGO]", coord.Hud.ExchangeSellCargoTextSnapshot);
-                StringAssert.Contains("30 t Metal Concentrate", coord.Hud.ExchangeSellCargoTextSnapshot);
-                StringAssert.Contains("Kasei Metals", coord.Hud.ExchangeSellCargoTextSnapshot);
-                StringAssert.Contains("+8400.00cr", coord.Hud.ExchangeSellCargoTextSnapshot);
-                StringAssert.Contains("SELL 30 t (+8400.00cr)", coord.Hud.ExchangeSellCargoButtonLabelSnapshot);
-
-                // Verify non-overlapping banner stacking when both [SELL CARGO] and [CORRIDOR CARGO] are visible
-                Assert.IsTrue(coord.Hud.IsExchangeProfitLoadVisible, "Corridor cargo loader should also be visible with free hold & credits");
-                Assert.Greater(
-                    coord.Hud.ExchangeSellCargoBannerRectForTests.offsetMin.y,
-                    coord.Hud.ExchangeProfitLoadBannerRectForTests.offsetMax.y,
-                    "[SELL CARGO] banner must sit cleanly above [CORRIDOR CARGO] without vertical overlap");
-
-                Assert.IsTrue(coord.Hud.TriggerExchangeSellCargo());
-                Assert.AreEqual(1, soldCalls.Count);
-                Assert.AreEqual((501UL, 30, true), soldCalls[0]);
-
-                // 2. Step 2 Refit Dray-P suppresses [SELL CARGO] so refit clear banner stays single-source-of-truth
-                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
-                    ""schema"": 1,
-                    ""active"": [{
-                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
-                        ""title"": ""Refit Your Dray into a Prospector"",
-                        ""checkpoints"": [{
-                            ""id"": ""refit_dray_p"",
-                            ""title"": ""Refit your Dray into a Dray-P prospector"",
-                            ""instructions"": ""Empty cargo & provisions, then run +coop/refit prospector."",
-                            ""checked"": false, ""live_ready"": false
-                        }]
-                    }],
-                    ""available"": [], ""completed"": []
-                }")));
-                Assert.IsFalse(coord.Hud.IsExchangeSellCargoVisible, "Sell Cargo strip must suppress during Step 2 refit hold-clear");
+                coord.Hud.OpenTerminal(TacSim.UI.TradeTerminalTab.Exchange, view: TacSim.UI.TacSimTradeView.InHold);
+                StringAssert.Contains("you get 8,400 cr", coord.Hud.HoldView.Words);
+                StringAssert.Contains("takes 6 t", coord.Hud.HoldView.Words);
+                Assert.AreEqual("Sell all 2 lots +9,300 cr", coord.Hud.ExchangeSellAllButtonLabelSnapshot);
+                Time.unscaledTime += 0.6f;
+                coord.Hud.HoldView.ButtonOf("metals", all: true).Button.onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "+market/sell 501=all" }, sent);
             }
             finally
             {
@@ -24151,17 +24115,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpFuelVisible);
                 Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpStoresVisible);
 
-                // Verify clean 3-tier vertical stacking: [ROUTE TOP-UP] > [SELL CARGO] > [CORRIDOR CARGO]
-                Assert.IsTrue(coord.Hud.IsExchangeSellCargoVisible);
+                // Verify clean vertical stacking: [ROUTE TOP-UP] > [CORRIDOR CARGO]
                 Assert.IsTrue(coord.Hud.IsExchangeProfitLoadVisible);
                 Assert.Greater(
                     coord.Hud.ExchangeRouteTopUpBannerRectForTests.offsetMin.y,
-                    coord.Hud.ExchangeSellCargoBannerRectForTests.offsetMax.y,
-                    "[ROUTE TOP-UP] must sit cleanly above [SELL CARGO] without overlap");
-                Assert.Greater(
-                    coord.Hud.ExchangeSellCargoBannerRectForTests.offsetMin.y,
                     coord.Hud.ExchangeProfitLoadBannerRectForTests.offsetMax.y,
-                    "[SELL CARGO] must sit cleanly above [CORRIDOR CARGO] without overlap");
+                    "[ROUTE TOP-UP] must sit cleanly above [CORRIDOR CARGO] without overlap");
 
                 Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
                 CollectionAssert.IsEmpty(emitted);

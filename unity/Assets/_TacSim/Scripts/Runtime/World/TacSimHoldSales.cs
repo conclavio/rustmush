@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TacSim.UI;
+
+namespace TacSim.World
+{
+    /// <summary>A port that buys a good, by the bulletin: its best price, and how much it takes at that.</summary>
+    internal readonly struct TacSimBuyer
+    {
+        /// <summary>The venue word, such as `luna`.</summary>
+        internal readonly string Port;
+        internal readonly string Name;
+        internal readonly long PriceMinor;
+        internal readonly int Takes;
+        /// <summary>The ship lies there.</summary>
+        internal readonly bool IsWhereTheShipLies;
+
+        internal TacSimBuyer(string port, string name, long priceMinor, int takes, bool isWhereTheShipLies) =>
+            (Port, Name, PriceMinor, Takes, IsWhereTheShipLies) = (port, name, priceMinor, takes, isWhereTheShipLies);
+    }
+
+    /// <summary>A lot in the hold, and what one press of "Sell all" of it brings here.</summary>
+    internal sealed class TacSimHoldRow
+    {
+        /// <summary>The code of the good, and its name for the player.</summary>
+        public string Good, Name;
+        public string Unit;
+        /// <summary>What lies in the hold, what of it is sold already, and what one sale can take.</summary>
+        public int Aboard, GoingOut, Free;
+        /// <summary>What a unit cost, or null while that is not known. <see cref="CostWords"/> stand in place of a figure: that it was mined, or that nobody knows.</summary>
+        public long? CostMinor;
+        public string CostWords;
+        /// <summary>A part was mined, and the cost is the average of all of it.</summary>
+        public bool IsPartlyMined;
+        /// <summary>The best bid here that the player can sell into now, or null.</summary>
+        public MarketListingRow Bid;
+        /// <summary>How much of it one sale of all takes: what is free, and no more than the bid buys.</summary>
+        public int Takes;
+        /// <summary>What the player gets for that. It is worked out here when <see cref="IsAbout"/>, and not told by the server.</summary>
+        public long NetMinor;
+        public bool IsAbout;
+        /// <summary>That less what it cost, or null while the cost is not known.</summary>
+        public long? GainMinor;
+        /// <summary>Why the server takes no sale now, in its words, or null, and whether that ends by itself.</summary>
+        public string BlockedText;
+        public bool Waits;
+        public bool IsPart, IsFind;
+        /// <summary>Nothing of it is loose, or what was is sold.</summary>
+        public bool IsSealed;
+        /// <summary>All of it is sold, and lies here until it is handed over.</summary>
+        public bool IsSold;
+        /// <summary>What a quest wants of it, and at which port, or null.</summary>
+        public TacSimHoldNote? Quest;
+        public string QuestPort;
+        /// <summary>The other buyers, the nearest first.</summary>
+        public IReadOnlyList<TacSimBuyer> Elsewhere = Array.Empty<TacSimBuyer>();
+        /// <summary>The sale of the whole hold takes it.</summary>
+        public bool InSellAll;
+
+        /// <summary>It can be sold here now, or after a wait.</summary>
+        public bool Sells => Bid != null && Takes > 0;
+    }
+
+    /// <summary>What is aboard, what it brings here after the Co-op's share, and who else buys it. Pure: nothing is sent from here.</summary>
+    internal static class TacSimHoldSales
+    {
+        /// <summary>Whether goods are sold out of this hold now: the player stands at the market where the ship lies, and she is not cleared to leave.</summary>
+        internal static bool SellsNow(TacSimTradeAndShipState trade) => trade.IsShipDockedHere && !trade.HasActiveVoyage;
+
+        /// <summary>A row for each lot, in the order of the server.</summary>
+        /// <param name="wants">What the quests want of the hold (<see cref="TacSimQuestJournal.CargoOfTheQuests"/>), or null.</param>
+        internal static List<TacSimHoldRow> Of(TacSimTradeAndShipState trade, IReadOnlyDictionary<string, (TacSimHoldNote Note, string Port)> wants)
+        {
+            var rows = new List<TacSimHoldRow>();
+            if (trade == null) return rows;
+            bool sells = SellsNow(trade);
+            string lies = TacSimTradeAndShipState.VenueNamed(trade.ShipDockedPort, out _);
+            var stays = new HashSet<HoldCargoLot>(TacSimHoldStays.Of(trade, TacSimHoldStays.KeptOf(wants)).Select(one => one.Lot));
+            var inRun = new HashSet<ulong>();
+            foreach (var lot in trade.CargoLots)
+            {
+                string good = TacSimTradeAndShipState.CanonicalCargoGoodSlug(lot?.GoodId);
+                // Fuel and stores are figures of the ship, and no cargo.
+                if (lot == null || lot.IsSupply || lot.Quantity <= 0 || good == "propellant" || good == "provisions") continue;
+                var row = new TacSimHoldRow
+                {
+                    Good = good, Name = TacSimTradeWords.NameOf(trade, lot.GoodId, lot.Label, isAsset: false), Unit = lot.Unit,
+                    Aboard = lot.Quantity, GoingOut = Math.Min(lot.Quantity, lot.HandingOverQuantity), Free = lot.SellableQuantity,
+                    CostMinor = lot.UnitCostMinor, IsPart = TacSimTradeAndShipState.IsPartGood(good), IsFind = TacSimReference.IsFind(good),
+                };
+                if (row.CostMinor == null) row.CostWords = trade.NoCostWords(lot) is var words && words == TacSimFeedWords.Unknown ? "not known" : words;
+                else if (lot.CostSource == "mined") row.CostWords = "mined";
+                row.IsPartlyMined = row.CostMinor != null && lot.CostSource == "mixed";
+                row.IsSold = row.GoingOut == row.Aboard;
+                row.IsSealed = row.Free == 0 && !row.IsSold && !row.IsPart;
+                if (wants != null && wants.TryGetValue(good, out var want)) (row.Quest, row.QuestPort) = (want.Note, want.Port);
+                if (sells) Price(trade, lot, row);
+                row.InSellAll = row.Sells && (row.BlockedText == null || row.Waits) && !stays.Contains(lot) && inRun.Add(row.Bid.ListingId);
+                row.Elsewhere = BuyersOf(trade, good, lies, sells);
+                rows.Add(row);
+            }
+            return rows;
+        }
+
+        private static void Price(TacSimTradeAndShipState trade, HoldCargoLot lot, TacSimHoldRow row)
+        {
+            var bid = trade.BestBidHere(lot);
+            if (bid == null || bid.Quantity <= 0) return;
+            (row.Bid, row.Takes, row.BlockedText, row.Waits) = (bid, Math.Min(row.Free, bid.Quantity), lot.SaleBlockedText, lot.SaleWaits);
+            if (row.Takes == 0) return;
+            long gross = bid.UnitPriceMinor * row.Takes, net = trade.NetOfSale(bid, row.Takes);
+            // The share is measured by the price of the day and rounded once a sale, so the parts of a credit would be a guess (as at the counter of a talk).
+            if (net != gross && net >= 100L) net = net / 100L * 100L;
+            (row.NetMinor, row.IsAbout) = (net, net != gross || trade.CharterSharePermille > 0);
+            if (row.CostMinor is { } cost) row.GainMinor = net - cost * row.Takes;
+        }
+
+        /// <summary>Every port that buys the good by the bulletin, the nearest first, then by name. The port where the ship lies is one of them while nothing is sold out of the hold there.</summary>
+        private static List<TacSimBuyer> BuyersOf(TacSimTradeAndShipState trade, string good, string lies, bool sells)
+        {
+            var buyers = new List<TacSimBuyer>();
+            foreach (var quote in trade.GetBulletinQuotesForGood(good) ?? new List<PortBulletinQuote>())
+            {
+                if (quote == null || !(quote.BestBidMinor is { } price) || price <= 0L || quote.BidQuantity <= 0) continue;
+                string port = TacSimTradeAndShipState.ResolveCanonicalVenuePortId(string.IsNullOrEmpty(quote.PortId) ? quote.Venue : quote.PortId);
+                bool isThere = port == lies;
+                if (isThere && sells) continue;
+                buyers.Add(new TacSimBuyer(port, TacSimTradeWords.ShortPort(port, quote.PortName, null), price, quote.BidQuantity, isThere));
+            }
+            return buyers.OrderBy(one => one.IsWhereTheShipLies ? 0.0 : trade.FlightOrder(lies, one.Port)).ThenBy(one => one.Name, StringComparer.Ordinal).ToList();
+        }
+
+        /// <summary>What the player gets for all of these.</summary>
+        internal static long NetOf(IEnumerable<TacSimHoldRow> rows) => rows.Sum(row => row.NetMinor);
+
+        /// <summary>
+        /// What the second press of "Sell all" does, without its first words: what goes with its amounts, what the player gets, and what stays:
+        /// <c>sells 20 t of yard fittings and 18 t of carbon ore here. You get 12,500 cr. The metal concentrate stays aboard.</c>
+        /// </summary>
+        internal static string Deed(IReadOnlyList<TacSimHoldRow> rows)
+        {
+            var sells = rows.Where(row => row.InSellAll).ToList();
+            var stays = rows.Where(row => !row.InSellAll && !row.IsSold).Select(NameIn).ToList();
+            string deed = $"sells {Joined(sells.Select(AmountOf))} here. You get {(sells.Exists(row => row.IsAbout) ? "about " : string.Empty)}{TacSimKitWords.Credits(NetOf(sells))}.";
+            if (sells.Exists(row => row.Takes < row.Free)) deed += " What a buyer does not take stays aboard.";
+            return stays.Count == 0 ? deed : $"{deed} The {Joined(stays)} {(stays.Count == 1 ? "stays" : "stay")} aboard.";
+        }
+
+        /// <summary>In a sentence `metal ore, run-of-mine` is metal ore.</summary>
+        private static string NameIn(TacSimHoldRow row) => row.Name.Split(',')[0];
+
+        private static string AmountOf(TacSimHoldRow row) => row.Unit == "each" || TacSimTradeWords.PerUnit(row.Unit).Length == 0
+            ? $"{TacSimTradeWords.Amount(row.Takes, row.Unit)} × {NameIn(row)}" : $"{TacSimTradeWords.Amount(row.Takes, row.Unit)} of {NameIn(row)}";
+
+        private static string Joined(IEnumerable<string> words)
+        {
+            var all = words.ToList();
+            return all.Count < 2 ? string.Concat(all) : $"{string.Join(", ", all.Take(all.Count - 1))} and {all[all.Count - 1]}";
+        }
+    }
+}

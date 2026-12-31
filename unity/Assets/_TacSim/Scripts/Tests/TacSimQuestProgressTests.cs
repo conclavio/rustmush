@@ -275,7 +275,7 @@ namespace TacSim.Tests
 
             HasAboard("industrial_parts", 12, "luna", Bid.Replace("industrial_parts", "metals"));
             Hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: false);
-            Hud.RefreshTradeTerminal();
+            Hud.Exchange.Pick(TacSimTradeView.ForSale);
             string board = string.Join("\n", Hud.GetComponentsInChildren<Text>(true).Select(text => text.text));
             StringAssert.Contains("Bought at Stickney", board);
             StringAssert.DoesNotContain("Not listed here", board);

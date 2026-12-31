@@ -231,7 +231,7 @@ namespace TacSim.Tests
                 stage.Server.Frames["port.trade"]["ship"] = JsonNode.Null;
                 foreach (string key in new[] { "my_listings", "my_orders" }) stage.Server.Frames["port.finance"][key] = NoRows();
             }),
-            Trade("trade-exchange-full-hold", "Exchange", "Sells here: 70.00cr/t", null, FullHold),
+            Trade("trade-exchange-full-hold", "Exchange", "NO ROOM", null, FullHold),
             Trade("trade-listings", "History", "Choose what to sell", "[MY ASK #88]", null, "TradeTab_History", "Post Ask"),
             Trade("trade-listings-confirm", "History", "CONFIRM WITHDRAW", "[MY ASK #88]", null, "TradeTab_History", "WITHDRAW"),
             new ScreenPicture
