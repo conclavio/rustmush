@@ -210,9 +210,9 @@ pub use seller::{
     withdraw_own,
 };
 pub use store::{
-    MARKET_PAGE, MARKET_PAGE_MAX, MARKET_PAGE_VISIT, MAX_TRADES_PER_PAIR, META_KEY, MarketStore,
-    NS, catalog_key, listing_key, load, owner, quote_key, source_key, vendor_key,
-    withdrawn_hold_key,
+    MARKET_PAGE, MARKET_PAGE_MAX, MARKET_PAGE_VISIT, MAX_TRADES_PER_PAIR, META_KEY,
+    MarketSettleStats, MarketStore, NS, SETTLE_LATENCY_BUCKETS_MS, catalog_key, listing_key, load,
+    owner, quote_key, source_key, vendor_key, withdrawn_hold_key,
 };
 // Doc 48 cut EX.2: the one asset sale.
 pub use trade::{

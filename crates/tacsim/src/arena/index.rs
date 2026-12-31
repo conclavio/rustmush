@@ -465,6 +465,14 @@ pub struct SpatialIndex {
     cell_cm: u16,
     occupant: Vec<Option<ObjId>>,
     of_unit: Vec<IndexRow>,
+    /// Compact cache of cells occupied by wrecked units (in unit order),
+    /// populated during [`SpatialIndex::rebuild`] so `Arena::wreck_on_line`
+    /// avoids scanning every `UnitState` on every LOS/sensor trace.
+    wreck_cells: Vec<(u16, u16)>,
+    /// Set when a caller borrows a unit mutably via `Arena::unit_mut` outside
+    /// `SpatialIndex::rebuild`; forces `wreck_on_line` / `wreck_cells` to fall
+    /// back to scanning `Arena::units` until the next `rebuild`.
+    wrecks_dirty: bool,
 }
 
 impl SpatialIndex {
@@ -479,6 +487,8 @@ impl SpatialIndex {
             cell_cm: terrain.cell_cm(),
             occupant: vec![None; cells],
             of_unit: Vec::new(),
+            wreck_cells: Vec::new(),
+            wrecks_dirty: false,
         }
     }
 
@@ -517,11 +527,15 @@ impl SpatialIndex {
                 *slot = None;
             }
         }
+        self.wreck_cells.clear();
         self.of_unit.reserve(units.len());
         for (row, unit) in units.iter().enumerate() {
             let Some((x, y)) = terrain.cell_of(&unit.pose) else {
                 continue;
             };
+            if unit.limits.wreck {
+                self.wreck_cells.push((x, y));
+            }
             self.of_unit.push(IndexRow {
                 id: unit.id,
                 cell: (x, y),
@@ -535,6 +549,22 @@ impl SpatialIndex {
                 *slot = Some(unit.id);
             }
         }
+        self.wrecks_dirty = false;
+    }
+
+    /// Mark the cached wreck-cell list stale after a mutable unit borrow that
+    /// may have flipped `limits.wreck` or `pose`.
+    #[inline]
+    pub fn invalidate_wrecks(&mut self) {
+        self.wrecks_dirty = true;
+    }
+
+    /// Cached cells of all wrecked units in unit order, or `None` if a mutable
+    /// unit borrow occurred since the last [`SpatialIndex::rebuild`].
+    #[inline]
+    #[must_use]
+    pub fn cached_wreck_cells(&self) -> Option<&[(u16, u16)]> {
+        (!self.wrecks_dirty).then_some(self.wreck_cells.as_slice())
     }
 
     /// The unit holding `(x, y)`, or `None` for an empty or off-window cell.
@@ -619,6 +649,9 @@ impl SpatialIndex {
             && let Some(entry) = self.of_unit.get_mut(at)
         {
             entry.cell = to;
+        }
+        if !self.wreck_cells.is_empty() && self.wreck_cells.contains(&from) {
+            self.wrecks_dirty = true;
         }
     }
 

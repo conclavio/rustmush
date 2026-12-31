@@ -2615,3 +2615,149 @@ fn p2_mod_30_accept_at_rechecks_law_of_trade_after_quote() {
         "private offer must still be accepted: {accepted}"
     );
 }
+
+/// Drive a staged authoritative submission through `install_composed_action_announcing`
+/// (the exact world-task commit path that emits `WorldEvent::ActionStateChanged`
+/// and drains event-driven `ModuleWake` timers into the scheduler).
+fn land_announcing(tw: &mut TestWorld, token: u8) {
+    let submit = take(tw);
+    let (action, resolved) = {
+        let engine = tw.engine();
+        let query = engine
+            .legal_action_query(
+                mush_core::PrincipalId::Object { id: submit.actor },
+                submit.actor,
+                submit.subject.clone(),
+            )
+            .expect("legal_action_query");
+        let offers = engine
+            .project_legal_actions(&query)
+            .expect("project_legal_actions");
+        let projected = offers
+            .projected_for_action(&submit.action)
+            .expect("action is offered");
+        let submission = OfferSubmission {
+            offer: projected.offer(),
+            subject: projected.subject().clone(),
+            targets: Vec::new(),
+            parameters: submit.parameters.clone(),
+        };
+        let execution = OfferExecutionContext {
+            request: RequestUid::from_bytes([token; 16]),
+            principal: mush_core::PrincipalId::Object { id: submit.actor },
+            actor: submit.actor,
+            idempotency: ScopedIdempotencyKey::new(
+                IdempotencyScope {
+                    principal: mush_core::PrincipalId::Object { id: submit.actor },
+                    owner: submit.action.key().owner.clone(),
+                    namespace: mush_core::CanonicalId::new(submit.action.key().id.as_str())
+                        .expect("namespace"),
+                },
+                1,
+                IdempotencyKey::Request(RequestUid::from_bytes([token; 16])),
+            ),
+            viewer_scope: query.viewer_scope(),
+            now: None,
+        };
+        let resolved = engine
+            .resolve_legal_action(&offers, execution, submission)
+            .expect("resolve_legal_action");
+        let (action, resolved, _guards) = resolved.into_authoritative_parts();
+        (action, resolved)
+    };
+    let (prepared, _) = tw
+        .engine_mut()
+        .prepare_registered_resolved_authoritative_action(
+            &action,
+            &resolved,
+            CommitToken::from_bytes([token; 16]),
+        )
+        .expect("prepare");
+    let (_, installation) = prepared.into_parts();
+    let mut out = mush_core::Outbox::new();
+    let mut fx = mush_core::Effects::new();
+    let ops_before = tw.engine().module_ops().len();
+    tw.engine_mut()
+        .install_composed_action_announcing(installation.into(), &mut out, &mut fx)
+        .expect("install_composed_action_announcing");
+    assert_eq!(
+        tw.engine().module_ops().len(),
+        ops_before,
+        "ActionStateChanged observers must enqueue zero persistence ops"
+    );
+}
+
+/// Phase 0 fast-settlement proof: both a merchant bid sale (`+market/sell` ->
+/// `inventory_applied`) and a hold-backed lot purchase (`+market/accept` ->
+/// `market_lot_draws`) settle immediately on `fire_due(now * 1000)` WITHOUT
+/// advancing the clock by a single second (no 30 s `economy.sweep` or 60 s
+/// `inventory.sweep`/`market.sweep` wait), credit wallets immediately, and
+/// record latency telemetry in `MarketStore::settle_stats()`.
+#[test]
+fn phase0_merchant_sale_and_draw_fast_settle_without_sweep_advance() {
+    let mut r = rig();
+    let (sal, bea) = (r.sal, r.bea);
+
+    // 1. Bid sale (`+market/sell` -> `inventory_applied` observer -> `economy.fast_settle` wake).
+    seed_pool(&mut r.tw, &r.families, sal.vault, "iron", 20, LotId(0xf1));
+    let bid_out = ok(
+        &mut r.tw,
+        bea.who,
+        &format!(
+            "+market/bid ex1a:iron qty=10 price=500 into={} market=luna",
+            bea.vault.vault().0
+        ),
+    );
+    let bid = listed_id(&bid_out, "Bid #");
+
+    let t_before = r.tw.world().now();
+    let sold = ok(
+        &mut r.tw,
+        sal.who,
+        &format!("+market/sell {bid}=4 from={}", sal.vault.vault().0),
+    );
+    assert!(sold.contains("Sold 4"), "{sold}");
+    let sale_contract = market(&r.tw)
+        .quotes_of_seller(&PrincipalId::Object(sal.who))
+        .last()
+        .and_then(|q| q.contract)
+        .expect("the sale's contract");
+
+    // Commit the goods leg via `install_composed_action_announcing` and fire ONLY
+    // timers due at `t_before * 1000` (ZERO clock advance!).
+    land_announcing(&mut r.tw, 0xA1);
+    let _ = r.tw.fire_due(t_before * 1000);
+
+    assert!(
+        matches!(
+            state_of(&r.tw, sale_contract),
+            Some(ContractState::Settled { .. })
+        ),
+        "bid sale must settle immediately on fast-settle wake without advancing the clock: {:?}",
+        state_of(&r.tw, sale_contract)
+    );
+    assert_eq!(posted(&r.tw, sal.account), FUNDS + 2_000);
+    assert_eq!(posted(&r.tw, bea.account), FUNDS - 2_000);
+    assert_eq!(market(&r.tw).settle_stats().count, 1);
+
+    // 2. Hold-backed lot purchase (`+market/accept` -> `market_lot_draws` observer -> `economy.fast_settle` wake).
+    let lot = LotId(0xf2);
+    mint_lot(&mut r.tw, &r.families, sal.vault, "iron", 5, lot);
+    let ask = post_lot(&mut r, lot, 300, "", 0xA2);
+    let buy_contract = buy(&mut r, bea, ask, 5);
+
+    land_announcing(&mut r.tw, 0xA3);
+    let _ = r.tw.fire_due(t_before * 1000);
+
+    assert!(
+        matches!(
+            state_of(&r.tw, buy_contract),
+            Some(ContractState::Settled { .. })
+        ),
+        "draw/hold purchase must settle immediately on fast-settle wake without advancing the clock: {:?}",
+        state_of(&r.tw, buy_contract)
+    );
+    assert_eq!(posted(&r.tw, sal.account), FUNDS + 2_000 + 1_500);
+    assert_eq!(posted(&r.tw, bea.account), FUNDS - 2_000 - 1_500);
+    assert_eq!(market(&r.tw).settle_stats().count, 2);
+}

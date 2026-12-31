@@ -4207,6 +4207,9 @@ impl Engine {
                 ScheduledKind::ModuleTick { module, tag } => {
                     self.fire_module_tick(module, tag, now_ms, out);
                 }
+                ScheduledKind::ModuleWake { module, tag } => {
+                    self.fire_module_wake(module, tag, out);
+                }
                 ScheduledKind::SceneTick { module, tag, scene } => {
                     self.fire_scene_tick(module, tag, scene, now_ms, out);
                 }
@@ -4298,6 +4301,31 @@ impl Engine {
             now_ms.saturating_add(period),
             ScheduledKind::ModuleTick { module, tag },
         );
+    }
+
+    /// One-shot on-demand module wake: run the registered handler as `GOD`
+    /// without re-arming.
+    fn fire_module_wake(&mut self, module: SmolStr, tag: SmolStr, out: &mut Outbox) {
+        let Some(handler) = self.registry.wake_handler(&module, &tag) else {
+            tracing::debug!(%module, %tag, "module wake with no registration dropped");
+            return;
+        };
+        let typed_state = crate::action_state::ModuleActionState::for_dispatch(
+            crate::action_state::TypedStateLens::Live(&self.action_state),
+            Some(module.as_str()),
+            GOD,
+        );
+        let mut ctx = Ctx {
+            w: &mut self.world,
+            actor: GOD,
+            switches: SwitchSet::default(),
+            args: ParsedArgs::default(),
+            out,
+            reg: &self.registry,
+            module: Some(module),
+            typed_state,
+        };
+        handler.tick(&mut ctx, &tag, None);
     }
 
     /// One per-scene tick: runs only while the scene is alive and the tick

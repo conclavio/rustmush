@@ -201,7 +201,8 @@ pub fn render_ps(engine: &Engine, now_ms: i64) -> String {
             // their private request arguments are not shown in @ps.
             ScheduledKind::RequestTimeout { .. }
             | ScheduledKind::CommandContinuation(_)
-            | ScheduledKind::ConnectionCompletion(_) => {}
+            | ScheduledKind::ConnectionCompletion(_)
+            | ScheduledKind::ModuleWake { .. } => {}
         }
     }
     let mut ticks = Vec::new();
@@ -464,6 +465,26 @@ pub(super) fn maybe_publish_sample(
         economy_replay_ms: economy.replay_ms,
         economy_fetch_ms: economy.fetch_ms,
     });
+    if let Some(market) = engine.world.module_state::<mush_market::MarketStore>() {
+        const _: () = {
+            let a = mush_config::metrics::MARKET_SETTLE_BUCKETS_MS;
+            let b = mush_market::SETTLE_LATENCY_BUCKETS_MS;
+            assert!(a.len() == b.len());
+            let mut i = 0;
+            while i < a.len() {
+                assert!(a[i] == b[i]);
+                i += 1;
+            }
+        };
+        let stats = market.settle_stats();
+        metrics.publish_market_settle(mush_config::metrics::MarketSettleSample {
+            buckets: stats.buckets,
+            count: stats.count,
+            sum_ms: stats.sum_ms,
+            last_ms: stats.last_ms,
+            max_ms: stats.max_ms,
+        });
+    }
     if let Some(s) = llm_sample(llm) {
         metrics.publish_llm(true, s.globally_disabled, s.features, s.today);
     } else {

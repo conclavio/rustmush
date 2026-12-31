@@ -558,6 +558,12 @@ impl GameModule for InventoryModule {
                 },
             ),
         )?;
+        reg.subscribe(
+            mush_core::WorldEventKind::ActionStateChanged,
+            Arc::new(AppliedMarkerObserver {
+                applied: families.applied.clone(),
+            }),
+        );
 
         // ---- E7c2: B7 — commands ----
         crate::commands::register(reg, &families, self.move_policy.clone())?;
@@ -582,5 +588,54 @@ impl GameModule for InventoryModule {
         };
         crate::store::reconcile(ctx, &families);
         Ok(())
+    }
+}
+
+/// RAM-only `ActionStateChanged` observer that mirrors newly committed
+/// `inventory_applied` markers immediately and notifies `mush-economy` so
+/// fact-gated contracts (such as merchant bid sales) settle on the next world
+/// turn rather than waiting up to 60 s + 30 s for periodic sweeps.
+///
+/// Never queues persistence ops; `inventory.sweep` remains the recovery
+/// backstop.
+struct AppliedMarkerObserver {
+    applied: mush_core::StateFamilyHandle<SmolStr, AppliedMarker>,
+}
+
+impl mush_core::WorldObserver for AppliedMarkerObserver {
+    fn on_event(&self, ctx: &mut mush_core::Ctx<'_>, ev: &mush_core::WorldEvent) {
+        let mush_core::WorldEvent::ActionStateChanged {
+            owner,
+            family,
+            keys,
+        } = ev
+        else {
+            return;
+        };
+        if owner.as_str() != NS || family.as_str() != "inventory_applied" {
+            return;
+        }
+        if !ctx
+            .w
+            .module_state::<InventoryStore>()
+            .is_some_and(InventoryStore::is_complete)
+        {
+            return;
+        }
+        let mut newly_mirrored: Vec<(SmolStr, SmolStr)> = Vec::new();
+        for key in keys {
+            let cloned = match ctx.action_state(&self.applied, key) {
+                Ok(Some(marker)) => marker.clone(),
+                _ => continue,
+            };
+            let kind = SmolStr::new(cloned.kind());
+            if let Some(store) = ctx.w.module_state_mut::<InventoryStore>() {
+                store.record_applied_marker(key.clone(), cloned);
+                newly_mirrored.push((key.clone(), kind));
+            }
+        }
+        for (key, kind) in newly_mirrored {
+            mush_economy::notify_fact_changed(ctx, NS, kind.as_str(), key.as_str());
+        }
     }
 }

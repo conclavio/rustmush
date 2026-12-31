@@ -5610,8 +5610,21 @@ impl Arena {
             .or_else(|| self.unit(id))
     }
 
-    /// The same, mutably.
+    /// The same, mutably. Invalidates the spatial index's cached wreck-cell
+    /// list in case the caller mutates `limits.wreck` or `pose`.
     pub fn unit_mut(&mut self, id: ObjId) -> Option<&mut UnitState> {
+        let index = self
+            .units
+            .binary_search_by_key(&id, |state| state.id)
+            .ok()?;
+        self.index.invalidate_wrecks();
+        self.units.get_mut(index)
+    }
+
+    /// Mutable unit lookup for internal callers that never alter `limits.wreck`
+    /// or `pose` (e.g. updating a unit's sensor receiver status during a
+    /// perception pass), keeping the spatial index's wreck-cell cache warm.
+    pub(crate) fn unit_mut_preserving_wrecks(&mut self, id: ObjId) -> Option<&mut UnitState> {
         let index = self
             .units
             .binary_search_by_key(&id, |state| state.id)

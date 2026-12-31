@@ -2234,6 +2234,14 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     }
     let mut stats = walk(ctx, &mut state);
     stats.elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+    const PORT_TICK_SLOW_US: u64 = 50_000;
+    if stats.elapsed_us >= PORT_TICK_SLOW_US {
+        tracing::warn!(
+            elapsed_us = stats.elapsed_us,
+            fires = state.fires,
+            "port_tick exceeded 50ms budget"
+        );
+    }
     state.last_fire = Some(stats);
     if let Some(slot) = ctx.w.module_state_mut::<PortTickState>() {
         *slot = state;

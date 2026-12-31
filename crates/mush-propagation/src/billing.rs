@@ -733,7 +733,19 @@ pub fn maintain(ctx: &mut Ctx<'_>) {
             break;
         }
     }
-    save(ctx, book);
+    if changes > 0 {
+        save(ctx, book);
+    } else if let Some(billing) = ctx
+        .w
+        .module_state_mut::<crate::PropagationStore>()
+        .and_then(|store| store.transport.service.as_mut())
+        .and_then(|service| service.billing.as_mut())
+    {
+        // Keep cursor rotation progress in RAM without triggering a durable
+        // full-transport WAL write and global `CommitPending` gate every 1 s
+        // when no subscription state actually changed.
+        billing.cursor = book.cursor;
+    }
 }
 
 #[cfg(test)]

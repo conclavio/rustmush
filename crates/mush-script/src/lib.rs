@@ -187,7 +187,11 @@ fn on_attr_set(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     let WorldEvent::AttrSet { obj, name, .. } = ev else {
         return;
     };
-    if !name.to_ascii_lowercase().starts_with("script:") {
+    if !name
+        .as_bytes()
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"script:"))
+    {
         return;
     }
     recompile_script_attr(ctx.w, ctx.out, *obj, name);

@@ -155,6 +155,7 @@ impl ToGateway {
             | ToGateway::Hello { .. }
             | ToGateway::Bye => PRE_WINDOW,
             ToGateway::RevokeWebToken { .. } => 15,
+            ToGateway::WorldMetricsSnapshot(_) => 16,
         }
     }
 
@@ -362,14 +363,30 @@ mod tests {
             "v14 gateway must not receive v15 RevokeWebToken"
         );
         assert_eq!(
-            EmissionGate::new(LinkVersion::unknown()).admit(msg.clone()),
-            None,
-            "unannounced link defaults to window floor (14)"
-        );
-        assert_eq!(
             EmissionGate::new(LinkVersion::announced(15)).admit(msg.clone()),
             Some(msg),
             "v15 gateway receives RevokeWebToken"
+        );
+    }
+
+    #[test]
+    fn world_metrics_snapshot_is_gated_to_version_16() {
+        let msg = ToGateway::WorldMetricsSnapshot(Box::default());
+        assert_eq!(msg.introduced_at(), 16);
+        assert_eq!(
+            EmissionGate::new(LinkVersion::announced(15)).admit(msg.clone()),
+            None,
+            "v15 gateway must not receive v16 WorldMetricsSnapshot"
+        );
+        assert_eq!(
+            EmissionGate::new(LinkVersion::unknown()).admit(msg.clone()),
+            None,
+            "unannounced link defaults to window floor (15)"
+        );
+        assert_eq!(
+            EmissionGate::new(LinkVersion::announced(16)).admit(msg.clone()),
+            Some(msg),
+            "v16 gateway receives WorldMetricsSnapshot"
         );
     }
 }

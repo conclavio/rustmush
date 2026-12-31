@@ -150,27 +150,34 @@ pub fn is_locker(w: &World, endpoint: EndpointRef) -> bool {
 
 /// **A locker's capacity plan**: one compartment taking every stowage the goods table names,
 /// held to [`LOCKER_KG`] and [`LOCKER_L`]. `None` when the goods table does not load.
+///
+/// Built once per process (all inputs are compiled-in constants) so locker trades and moves do
+/// not re-parse and SHA-256 hash `GOODS_JSON` on every call.
 #[must_use]
 pub fn locker_plan() -> Option<HoldPlan> {
-    let goods = crate::definitions::goods::goods_table().ok()?;
-    let digest = crate::definitions::goods::goods_digest(crate::definitions::goods::GOODS_JSON)
-        .ok()?
-        .to_hex();
-    let accepts: std::collections::BTreeSet<CanonicalId> =
-        goods.goods.iter().map(|g| g.stowage.clone()).collect();
-    let mass = CanonicalId::new(MASS_KG).ok()?;
-    let volume = CanonicalId::new(VOLUME_L).ok()?;
-    Some(HoldPlan {
-        v: HOLD_PLAN_VERSION,
-        goods: digest,
-        compartments: vec![PlanCompartment {
-            id: CanonicalId::new("locker").ok()?,
-            accepts,
-            limits: [(mass, LOCKER_KG), (volume, LOCKER_L)]
-                .into_iter()
-                .collect(),
-        }],
+    static PLAN: std::sync::OnceLock<Option<HoldPlan>> = std::sync::OnceLock::new();
+    PLAN.get_or_init(|| {
+        let goods = crate::definitions::goods::goods_table().ok()?;
+        let digest = crate::definitions::goods::goods_digest(crate::definitions::goods::GOODS_JSON)
+            .ok()?
+            .to_hex();
+        let accepts: std::collections::BTreeSet<CanonicalId> =
+            goods.goods.iter().map(|g| g.stowage.clone()).collect();
+        let mass = CanonicalId::new(MASS_KG).ok()?;
+        let volume = CanonicalId::new(VOLUME_L).ok()?;
+        Some(HoldPlan {
+            v: HOLD_PLAN_VERSION,
+            goods: digest,
+            compartments: vec![PlanCompartment {
+                id: CanonicalId::new("locker").ok()?,
+                accepts,
+                limits: [(mass, LOCKER_KG), (volume, LOCKER_L)]
+                    .into_iter()
+                    .collect(),
+            }],
+        })
     })
+    .clone()
 }
 
 /// The player's locker at `venue`, when it is open.

@@ -53,17 +53,67 @@ pub(crate) const MAX_CONTAINER_DEPTH: usize = 8;
 /// Fallback formatting byte ceiling when `engine.max_string_size()` is `0`.
 const FALLBACK_MAX_FORMAT_BYTES: usize = 64 * 1024;
 
+/// Minimum container node count (`array_elems + map_entries`) before a local
+/// variable's `on_var` check result is amortized across repeated reads.
+const LOCAL_VAR_CACHE_MIN_WORK: usize = 16;
+const VAR_CHECK_MIN_TTL_OPS: u64 = 16;
+const VAR_CHECK_MAX_TTL_OPS: u64 = 64;
+const KIND_ARRAY: u8 = 1;
+const KIND_MAP: u8 = 2;
+
+#[derive(Clone, Copy, Default)]
+struct LocalVarCheckEntry {
+    name_hash: u64,
+    scope_slot: usize,
+    kind: u8,
+    len: usize,
+    next_check_ops: u64,
+}
+
+#[inline]
+fn hash_var_name(name: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in name.as_bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
 thread_local! {
     /// Latched when any container depth- or size-limit guard fires (including
     /// inside `print_with_func` / string interpolation or callback
     /// `ErrorInFunctionCall` wrappers), preventing `try`/`catch` from
     /// continuing after an overrun.
     static LIMIT_REASON: Cell<Option<&'static str>> = const { Cell::new(None) };
+    /// 8-slot direct-mapped `on_var` check cache for large local `Array`/`Map`
+    /// containers (never caches `FnPtr` or `Shared` values).
+    static LOCAL_CHECK_CACHE: Cell<[LocalVarCheckEntry; 8]> = const {
+        Cell::new([LocalVarCheckEntry {
+            name_hash: 0,
+            scope_slot: 0,
+            kind: 0,
+            len: 0,
+            next_check_ops: 0,
+        }; 8])
+    };
 }
 
-/// Clear the limit latch at the start of a script invocation.
+/// Clear the limit latch and `on_var` check cache at the start of a script
+/// invocation.
 pub(crate) fn limit_begin() {
     LIMIT_REASON.with(|flag| flag.set(None));
+    LOCAL_CHECK_CACHE.with(|c| {
+        c.set(
+            [LocalVarCheckEntry {
+                name_hash: 0,
+                scope_slot: 0,
+                kind: 0,
+                len: 0,
+                next_check_ops: 0,
+            }; 8],
+        );
+    });
 }
 
 /// Current latched limit reason, if any.
@@ -109,6 +159,14 @@ fn budget_terminated_err(reason: &'static str) -> Box<EvalAltResult> {
 
 fn check_budget() -> Result<(), Box<EvalAltResult>> {
     if let Some(reason) = runtime::budget_tripped() {
+        return Err(budget_terminated_err(reason));
+    }
+    Ok(())
+}
+
+#[inline]
+fn check_budget_fast() -> Result<(), Box<EvalAltResult>> {
+    if let Some(reason) = runtime::budget_tripped_fast() {
         return Err(budget_terminated_err(reason));
     }
     Ok(())
@@ -244,23 +302,65 @@ pub(crate) fn register(engine: &mut Engine) {
     register_pure(engine, "to_json", map_to_json);
 
     // CRIT-7 + P2-CORE-3: guard literal/index-assignment nesting, closure
-    // capture chains/cycles, and key-size bloat (`m[big_key] = 1`) on every
-    // variable read.
+    // capture chains/cycles, and key-size bloat (`m[big_key] = 1`) on variable
+    // reads without per-variable `Instant::now()` syscalls or O(N²) re-walks
+    // of large read-only containers. (`this` is disabled in `mush-script`, so
+    // `this_ptr` cannot be mutated inside script bodies.)
     #[allow(deprecated)]
-    engine.on_var(|name, _index, ctx| {
-        check_budget()?;
-        if let Some(val) = ctx.scope().get(name)
-            && (val.is_array() || val.is_map() || val.is_fnptr() || val.is_shared())
-        {
+    engine.on_var(|name, index, ctx| {
+        check_budget_fast()?;
+        let scope = ctx.scope();
+        let Some(val) = scope.get(name) else {
+            return Ok(None);
+        };
+        if val.is_fnptr() || val.is_shared() {
             check_value_limits(ctx.engine(), val)?;
+            return Ok(None);
         }
-        if let Some(this_val) = ctx.this_ptr()
-            && (this_val.is_array()
-                || this_val.is_map()
-                || this_val.is_fnptr()
-                || this_val.is_shared())
-        {
-            check_value_limits(ctx.engine(), this_val)?;
+        let Some((kind, len)) = container_shallow(val) else {
+            return Ok(None);
+        };
+        if len == 0 {
+            return Ok(None);
+        }
+        let scope_slot = if index > 0 {
+            scope.len().saturating_sub(index)
+        } else {
+            scope.len()
+        };
+        let name_hash = hash_var_name(name);
+        let slot = ((name_hash as usize) ^ scope_slot) & 7;
+        let ops = runtime::current_ops();
+        let hit = LOCAL_CHECK_CACHE.with(|c| {
+            let entries = c.get();
+            entries.get(slot).is_some_and(|e| {
+                e.kind == kind
+                    && e.len == len
+                    && e.name_hash == name_hash
+                    && e.scope_slot == scope_slot
+                    && ops < e.next_check_ops
+            })
+        });
+        if !hit {
+            let sizes = calc_sizes_bounded(val, MAX_CONTAINER_DEPTH)?;
+            check_sizes(ctx.engine(), sizes)?;
+            let work = sizes.0.saturating_add(sizes.1);
+            if work > LOCAL_VAR_CACHE_MIN_WORK {
+                let ttl = ((work as u64) / 2).clamp(VAR_CHECK_MIN_TTL_OPS, VAR_CHECK_MAX_TTL_OPS);
+                LOCAL_CHECK_CACHE.with(|c| {
+                    let mut entries = c.get();
+                    if let Some(entry) = entries.get_mut(slot) {
+                        *entry = LocalVarCheckEntry {
+                            name_hash,
+                            scope_slot,
+                            kind,
+                            len,
+                            next_check_ops: ops.saturating_add(ttl),
+                        };
+                        c.set(entries);
+                    }
+                });
+            }
         }
         Ok(None)
     });
@@ -408,6 +508,19 @@ fn check_map_depth(map: &Map, max_depth: usize) -> Result<(), Box<EvalAltResult>
         check_depth(val, max_depth - 1)?;
     }
     Ok(())
+}
+
+/// Shallow container tag and length (`O(1)`, zero traversal), or `None` for
+/// non-`Array`/non-`Map` values.
+#[inline]
+fn container_shallow(value: &Dynamic) -> Option<(u8, usize)> {
+    if let Some(arr) = value.read_lock::<Array>() {
+        return Some((KIND_ARRAY, arr.len()));
+    }
+    if let Some(map) = value.read_lock::<Map>() {
+        return Some((KIND_MAP, map.len()));
+    }
+    None
 }
 
 /// Verify both container nesting depth and key-aware cumulative sizes in one

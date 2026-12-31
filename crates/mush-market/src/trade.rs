@@ -1128,9 +1128,16 @@ pub fn accept_at(
     // and because a cancelled or expired deal gives it back below.
     charge_budgets(ctx, &q, 1);
     // The deal is in force, and only now may a cancellation give anything back (R9).
+    let needs_fast_settle = matter.is_none() && q.observed.state.is_none();
     q.activated = true;
     q.revision = q.revision.saturating_add(1);
     put_quote(ctx, q);
+    if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
+        store.note_trade_started(contract);
+    }
+    if needs_fast_settle {
+        mush_economy::request_fast_settle(ctx, contract);
+    }
     Ok(contract)
 }
 
@@ -3139,6 +3146,9 @@ pub fn sell_into_bid(ctx: &mut Ctx<'_>, req: &BidSaleRequest) -> Result<BidSale,
     q.activated = true;
     q.revision = q.revision.saturating_add(1);
     put_quote(ctx, q);
+    if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
+        store.note_trade_started(contract);
+    }
     let line = proceeds.line.clone().unwrap_or_else(|| {
         sold_generic(
             ctx,
@@ -3476,9 +3486,21 @@ pub(crate) fn stamp_settlement(
         .module_state::<EconomyStore>()
         .and_then(|s| s.transaction(transaction).map(|t| t.posted_at))
         .unwrap_or_else(|| ctx.w.now());
+    let mirrored_drawn = q.contract.and_then(|contract| {
+        ctx.w
+            .module_state_mut::<MarketStore>()
+            .and_then(|s| s.drawn_mirror.remove(&contract))
+    });
+    if let Some(contract) = q.contract
+        && let Some(store) = ctx.w.module_state_mut::<MarketStore>()
+    {
+        let fallback_secs = q.lot.as_ref().map(|lot| at.saturating_sub(lot.accepted_at));
+        store.observe_trade_settled(contract, fallback_secs);
+    }
     put_quote(
         ctx,
         Quote {
+            drawn_at: q.drawn_at.or(mirrored_drawn),
             settled: Some(Settlement { transaction, at }),
             revision: q.revision.saturating_add(1),
             ..q.clone()
@@ -3506,8 +3528,18 @@ pub(crate) fn stamp_settlement(
 /// sweep's mirror arm and its boot reconcile); the settlement ear defers it
 /// ([`awaits_receipt_read`]).
 pub(crate) fn release_quote(ctx: &mut Ctx<'_>, q: &Quote) {
+    if let Some(contract) = q.contract
+        && let Some(store) = ctx.w.module_state_mut::<MarketStore>()
+    {
+        store.active_trade_starts.remove(&contract);
+    }
     if q.activated {
         let moved = goods_moved(ctx, q);
+        if let Some(contract) = q.contract
+            && let Some(store) = ctx.w.module_state_mut::<MarketStore>()
+        {
+            store.drawn_mirror.remove(&contract);
+        }
         if moved == GoodsMoved::No {
             restore_quantity(ctx, q);
         } else if q.lot.as_ref().is_some_and(|l| l.kind == PaidKind::Deliver) {
@@ -3777,6 +3809,13 @@ fn goods_moved(ctx: &Ctx<'_>, q: &Quote) -> GoodsMoved {
         // either acceptance); one that does not cannot be checked.
         return GoodsMoved::Unknown;
     };
+    if ctx
+        .w
+        .module_state::<MarketStore>()
+        .is_some_and(|s| s.drawn_mirror.contains_key(&contract))
+    {
+        return GoodsMoved::Yes;
+    }
     match crate::lot::draw_receipt(ctx, contract) {
         Ok(Some(_)) => GoodsMoved::Yes,
         Ok(None) => GoodsMoved::No,

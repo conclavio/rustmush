@@ -232,6 +232,9 @@ fn reconcile_draws(ctx: &mut Ctx<'_>, budget: usize) {
         match crate::lot::draw_receipt(ctx, contract) {
             Ok(Some(_)) => {
                 let now = ctx.w.now();
+                if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
+                    store.drawn_mirror.remove(&contract);
+                }
                 crate::store::put_quote(
                     ctx,
                     Quote {

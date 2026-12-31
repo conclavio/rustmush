@@ -1459,10 +1459,12 @@ fn record_quote(ctx: &mut Ctx<'_>, q: &Quote) {
     let Some(book) = store.books.get_mut(&actor) else {
         return;
     };
-    if apply_receipt_in_place(book, &receipt, &paid_purchases)
-        && let Err(error) = emit_book_write(ctx.out, book)
-    {
+    let changed = apply_receipt_in_place(book, &receipt, &paid_purchases);
+    if changed && let Err(error) = emit_book_write(ctx.out, book) {
         tracing::warn!(%error, "quest trade receipt could not be retained");
+    }
+    if changed {
+        super::panel::request_push(ctx, actor);
     }
 }
 pub(crate) fn on_economic_event(ctx: &mut Ctx<'_>, event: &EconomicEvent) {

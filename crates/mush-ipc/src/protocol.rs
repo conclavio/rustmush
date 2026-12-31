@@ -125,7 +125,13 @@ pub use mush_core::ControlMsg;
 // sessions for that token on draining generations immediately. `ToGateway::
 // RevokeWebToken` is gated at version 15 in `ToGateway::introduced_at`, so a
 // 15 server serves a 14 gateway safely inside the one-step window.
-pub const IPC_VERSION: u32 = 15;
+// Version 16 adds periodic `ToGateway::WorldMetricsSnapshot` forwarding of
+// server-owned gauges, counters, and histograms so `mush-gateway`'s `/metrics`
+// Prometheus endpoint exposes live world/store/economy/market/LLM telemetry in
+// split mode. `ToGateway::WorldMetricsSnapshot` is gated at version 16 in
+// `ToGateway::introduced_at`, so a 16 server serves a 15 gateway safely inside
+// the one-step window.
+pub const IPC_VERSION: u32 = 16;
 
 /// The oldest protocol version this build still serves: the floor of the
 /// window, one step below [`IPC_VERSION`]. A server at [`IPC_VERSION`] accepts
@@ -1308,6 +1314,115 @@ pub enum ToServer {
     },
 }
 
+/// Wire representation of one cumulative per-`(feature, provider)` LLM metrics
+/// row carried inside [`WorldMetricsSnapshot`] (version 16).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorldLlmFeatureStat {
+    pub feature: String,
+    pub provider: String,
+    pub calls: u64,
+    pub refusals: u64,
+    pub budget_trips: u64,
+    pub disabled: u64,
+    pub errors: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cost_usd: f64,
+}
+
+/// Periodic snapshot of server-owned metrics forwarded to `mush-gateway` over
+/// IPC (version 16) so the gateway's `/metrics` endpoint exposes complete
+/// world-loop, store, authoritative-lane, economy, merchant-settlement, NPC,
+/// server-IPC, and LLM telemetry in split mode.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorldMetricsSnapshot {
+    pub commands_total: u64,
+    pub command_deferred_total: u64,
+    pub command_defer_timed_out_total: u64,
+    pub world_panics_total: u64,
+    pub loop_lag_last_ms: u64,
+    pub loop_lag_max_ms: u64,
+    pub lag_buckets: [u64; 12],
+    pub lag_count: u64,
+    pub lag_sum_ms: u64,
+    pub world_loop_last_iter_unix: i64,
+    pub scheduler_queue_depth: i64,
+    pub rooms: i64,
+    pub exits: i64,
+    pub things: i64,
+    pub players: i64,
+    pub npcs: i64,
+    pub store_read_only: bool,
+    pub integrity_frozen: bool,
+    pub store_write_queue_depth: i64,
+    pub store_legacy_queue_depth: i64,
+    pub store_authoritative_queue_depth: i64,
+    pub store_control_queue_depth: i64,
+    pub store_last_ack_unix: i64,
+    pub auth_slot_held: bool,
+    pub auth_slot_held_since_unix: i64,
+    pub auth_hold_last_ms: u64,
+    pub auth_hold_max_ms: u64,
+    pub auth_hold_buckets: [u64; 12],
+    pub auth_hold_count: u64,
+    pub auth_hold_sum_ms: u64,
+    pub auth_bytes_last: u64,
+    pub auth_bytes_buckets: [u64; 11],
+    pub auth_bytes_count: u64,
+    pub auth_bytes_sum: u64,
+    pub auth_writes_last: u64,
+    pub auth_writes_buckets: [u64; 11],
+    pub auth_writes_count: u64,
+    pub auth_writes_sum: u64,
+    pub auth_commits_finalized_total: u64,
+    pub auth_commits_refused_total: u64,
+    pub auth_commits_integrity_total: u64,
+    pub auth_commits_quarantined_total: u64,
+    pub npc_active: i64,
+    pub npc_thinking: i64,
+    pub npc_decisions_ready: i64,
+    pub npc_decisions_leased: i64,
+    pub npc_decisions_resolving: i64,
+    pub economy_journal_entries: i64,
+    pub economy_journal_per_hour: i64,
+    pub economy_replay_us_per_entry: i64,
+    pub economy_replay_ms: i64,
+    pub economy_fetch_ms: i64,
+    pub market_settle_buckets: [u64; 12],
+    pub market_settle_count: u64,
+    pub market_settle_sum_ms: u64,
+    pub market_settle_last_ms: u64,
+    pub market_settle_max_ms: u64,
+    pub ledger_archive_chunks: i64,
+    pub ledger_archive_purged_chunks: i64,
+    pub ledger_resident_bytes: i64,
+    pub ledger_archive_last_pass_unix: i64,
+    pub ledger_archive_last_pass_ok: i64,
+    pub ipc_to_gw_overflow_total: u64,
+    pub ipc_reannounce_protocol_violations_total: u64,
+    pub ipc_retained_claims_reaped_total: u64,
+    pub coordinator_preflight_deferred_total: u64,
+    pub ipc_queue_high_water_to_gw: u64,
+    pub ipc_links: u64,
+    pub ipc_links_total: u64,
+    pub ipc_duplicate_conn_ids_total: u64,
+    pub ipc_link_detached_conns_total: u64,
+    pub commit_pending_barrier_refused_total: u64,
+    pub commit_pending_reattach_coalesced_total: u64,
+    pub commit_pending_reattach_rejected_total: u64,
+    pub commit_pending_barriers: u64,
+    pub commit_pending_reattach_records: u64,
+    pub commit_pending_operational_bytes: u64,
+    pub commit_pending_sends: u64,
+    pub commit_pending_effects: u64,
+    pub llm_enabled: bool,
+    pub llm_globally_disabled: bool,
+    pub llm_features: Vec<WorldLlmFeatureStat>,
+    pub llm_today_input_tokens: u64,
+    pub llm_today_output_tokens: u64,
+    pub llm_today_cost_usd: f64,
+}
+
 /// Server → gateway. Everything the server half sends across the boundary.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ToGateway {
@@ -1455,6 +1570,10 @@ pub enum ToGateway {
         /// SHA-256 hex digest of the revoked bearer token.
         token_hash: String,
     },
+    /// Periodic snapshot of server-owned metrics (version 16) so the split
+    /// gateway's `/metrics` endpoint renders complete server-side telemetry
+    /// alongside its own transport/session counters.
+    WorldMetricsSnapshot(Box<WorldMetricsSnapshot>),
     /// The server is shutting the boundary down cleanly.
     Bye,
 }

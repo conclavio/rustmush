@@ -3352,6 +3352,11 @@ fn on_frames(
     // is still connected — the pose is a fact about the unit, not about who was
     // told.
     let mut poses: Vec<(ObjId, crate::match_::PoseNumbers)> = Vec::new();
+    // Pass 1: update mirrors/hints and emit each pilot's catch-up/notice lines,
+    // buffering keyframe payloads so `detachment::live::sync` and
+    // `flush_detachment_dispatches` run ONCE per batch over the complete updated
+    // `last_frames` instead of P times per batch.
+    let mut prepared = Vec::with_capacity(frames.len());
     for (pilot, frame) in frames {
         poses.push((frame.unit, crate::match_::PoseNumbers::of(&frame.pose)));
         tempo = Some(frame.tempo);
@@ -3510,8 +3515,13 @@ fn on_frames(
         for line in lines {
             ctx.out.sys_to_actor(pilot, NOTICE_SENTENCE_TAG, line);
         }
+        prepared.push((pilot, payload, watch_block, points));
+    }
+    if !prepared.is_empty() {
         crate::detachment::live::sync(ctx);
         flush_detachment_dispatches(ctx);
+    }
+    for (pilot, payload, watch_block, points) in prepared {
         let payload = crate::detachment::commands::enrich(ctx.w, pilot, payload);
         // Doc 32 cut CF.4 (Q-CF-49, Q-CF-50): a field's campaign layer, sensed ground and rig
         // panel; nothing on a simulator frame.

@@ -317,8 +317,9 @@ pub use module::{
     PanelFeedHandle, Perceive, PersistDelegation, QueryHandler, RecoveryReporter, Registrar,
     RelayRefusal, RelaySpeaker, ReplyAudience, STORE_READ_STALE_SECS, STORE_READ_TIMEOUT_MS, Scene,
     SceneId, StackedContext, StateSlotDenied, StoreReadCompletion, StoreReadError, StoreReadResult,
-    TickCadence, TickHandler, WeatherQuery, WorldEvent, WorldEventKind, WorldObserver, WxSnapshot,
-    apply_store_read_completion, can_perceive, is_concealed, perceives_via, room_ambient,
+    TickCadence, TickHandler, WakeHandle, WeatherQuery, WorldEvent, WorldEventKind, WorldObserver,
+    WxSnapshot, apply_store_read_completion, can_perceive, is_concealed, perceives_via,
+    room_ambient,
 };
 pub use obj::{GOD, LIMBO, Obj, ObjId, ObjKind};
 pub use offer::{

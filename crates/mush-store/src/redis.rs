@@ -119,6 +119,54 @@ pub const OBJ_PREFIX: &str = "obj:";
 pub const ACCOUNT_PREFIX: &str = "account:";
 /// Prefix of siteban keys.
 pub const BAN_PREFIX: &str = "ban:";
+/// Redis SET indexing active `ban:*` keys so periodic gateway siteban refreshes
+/// read O(active_bans) via `SMEMBERS` + `MGET` instead of scanning the entire
+/// keyspace with `SCAN ban:*`.
+pub const BAN_INDEX_KEY: &str = "meta:index:bans";
+/// Marker key set once legacy `ban:*` keys have been seeded into [`BAN_INDEX_KEY`].
+const BAN_INDEX_SEEDED_KEY: &str = "meta:index:bans_v1";
+/// Redis SET indexing active `tempban-lift:*` keys so periodic gateway refreshes
+/// read O(active_lifts) via `SMEMBERS` + `MGET` instead of full-DB `SCAN`.
+pub const TEMPBAN_LIFT_INDEX_KEY: &str = "meta:index:tempban_lifts";
+/// Marker key set once legacy `tempban-lift:*` keys have been seeded into
+/// [`TEMPBAN_LIFT_INDEX_KEY`].
+const TEMPBAN_LIFT_INDEX_SEEDED_KEY: &str = "meta:index:tempban_lifts_v1";
+/// Maximum raw members scanned from [`TEMPBAN_LIFT_INDEX_KEY`] (live lifts are
+/// still capped at 4,096; this bounds worst-case expired-member cleanup).
+const MAX_TEMPBAN_INDEX_MEMBERS: usize = 65_536;
+
+/// Atomically write an expiring or permanent record and add its key to its
+/// index set (`KEYS = [key, index_key]`, `ARGV = [doc, exat_or_empty]`).
+const SET_INDEXED_LUA: &str = r#"
+if ARGV[2] ~= '' then
+    redis.call('SET', KEYS[1], ARGV[1], 'EXAT', ARGV[2])
+else
+    redis.call('SET', KEYS[1], ARGV[1])
+end
+redis.call('SADD', KEYS[2], KEYS[1])
+return 1
+"#;
+
+/// Atomically delete a record and remove its key from its index set
+/// (`KEYS = [key, index_key]`). Returns the number of deleted keys (0 or 1).
+const DEL_INDEXED_LUA: &str = r#"
+local n = redis.call('DEL', KEYS[1])
+redis.call('SREM', KEYS[2], KEYS[1])
+return n
+"#;
+
+/// Atomically prune expired members from an index set only if their key no
+/// longer exists in Redis (`KEYS = [index_key]`, `ARGV = [key1, ...]`),
+/// preventing a race where a concurrent re-write is removed by a stale read.
+const PRUNE_STALE_INDEX_LUA: &str = r#"
+local pruned = 0
+for i = 1, #ARGV do
+    if redis.call('EXISTS', ARGV[i]) == 0 then
+        pruned = pruned + redis.call('SREM', KEYS[1], ARGV[i])
+    end
+end
+return pruned
+"#;
 /// Prefix of web-session token keys (`token:{sha256-hex}`).
 pub const TOKEN_PREFIX: &str = "token:";
 /// Prefix of the Discord reverse index (`discord:user:{snowflake}` → lowercase
@@ -772,6 +820,12 @@ pub struct RedisStore {
     /// one per checkpoint, ever, because the retry carries the verified
     /// indices and a second disagreement is a refusal.
     reverified_checkpoint_readbacks: std::sync::atomic::AtomicU64,
+    /// Process-local fast path avoiding redundant `EXISTS meta:index:bans_v1`
+    /// checks once the siteban index has been verified/seeded.
+    ban_index_seeded: std::sync::atomic::AtomicBool,
+    /// Process-local fast path avoiding redundant `EXISTS meta:index:tempban_lifts_v1`
+    /// checks once the tempban-lift index has been verified/seeded.
+    tempban_index_seeded: std::sync::atomic::AtomicBool,
 }
 
 impl RedisStore {
@@ -803,6 +857,8 @@ impl RedisStore {
             archive: None,
             renormalised_finalize_readbacks: std::sync::atomic::AtomicU64::new(0),
             reverified_checkpoint_readbacks: std::sync::atomic::AtomicU64::new(0),
+            ban_index_seeded: std::sync::atomic::AtomicBool::new(false),
+            tempban_index_seeded: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -844,6 +900,8 @@ impl RedisStore {
             archive: None,
             renormalised_finalize_readbacks: std::sync::atomic::AtomicU64::new(0),
             reverified_checkpoint_readbacks: std::sync::atomic::AtomicU64::new(0),
+            ban_index_seeded: std::sync::atomic::AtomicBool::new(false),
+            tempban_index_seeded: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -1347,6 +1405,51 @@ impl RedisStore {
             if !keys.is_empty() {
                 let _: i64 = self.client.del(keys).await?;
             }
+        }
+        self.ban_index_seeded
+            .store(false, std::sync::atomic::Ordering::Release);
+        self.tempban_index_seeded
+            .store(false, std::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+
+    /// One-time migration/seed for an indexed key prefix (`ban:*` or
+    /// `tempban-lift:*`). If the marker key is absent (fresh DB or upgrade
+    /// from pre-indexed keys), performs one `SCAN`, records any legacy keys in
+    /// `index_key`, and sets `seeded_key` so subsequent refreshes never `SCAN`
+    /// the full Redis keyspace again.
+    async fn ensure_prefix_index(
+        &self,
+        flag: &std::sync::atomic::AtomicBool,
+        seeded_key: &str,
+        index_key: &str,
+        pattern: &str,
+    ) -> Result<(), StoreError> {
+        if flag.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(());
+        }
+        let exists: i64 = self.client.exists(seeded_key).await?;
+        if exists == 0 {
+            let legacy = self.scan_keys(pattern).await?;
+            for chunk in legacy.chunks(MGET_PAGE) {
+                let _: i64 = self.client.sadd(index_key, chunk.to_vec()).await?;
+            }
+            let _: () = self.client.set(seeded_key, "1", None, None, false).await?;
+        }
+        flag.store(true, std::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+
+    async fn prune_stale_index(&self, index_key: &str, stale: &[String]) -> Result<(), StoreError> {
+        for chunk in stale.chunks(MGET_PAGE) {
+            let _: i64 = self
+                .client
+                .eval(
+                    PRUNE_STALE_INDEX_LUA,
+                    vec![index_key.to_owned()],
+                    chunk.to_vec(),
+                )
+                .await?;
         }
         Ok(())
     }
@@ -3239,8 +3342,15 @@ impl ObjectStore for RedisStore {
             if let Some(until) = until_unix
                 && until <= now_unix()
             {
-                // Already lapsed: equivalent to the key expiring instantly.
-                let _: i64 = self.client.del(key).await?;
+                // Already lapsed: atomically remove key and index member.
+                let _: i64 = self
+                    .client
+                    .eval(
+                        DEL_INDEXED_LUA,
+                        vec![key, BAN_INDEX_KEY.to_owned()],
+                        Vec::<String>::new(),
+                    )
+                    .await?;
                 return Ok(());
             }
             let rec = BanRec {
@@ -3249,24 +3359,51 @@ impl ObjectStore for RedisStore {
                 reason: reason.to_string(),
             };
             let doc = serde_json::to_string(&rec)?;
-            let expire = until_unix.map(Expiration::EXAT);
-            let _: () = self.client.set(key, doc, expire, None, false).await?;
+            let exat = until_unix.map_or_else(String::new, |u| u.to_string());
+            let _: i64 = self
+                .client
+                .eval(
+                    SET_INDEXED_LUA,
+                    vec![key, BAN_INDEX_KEY.to_owned()],
+                    vec![doc, exat],
+                )
+                .await?;
             Ok(())
         })
     }
 
     fn get_bans(&self) -> BoxFuture<'_, Result<Vec<BanRec>, StoreError>> {
         Box::pin(async move {
-            let keys = self.scan_keys("ban:*").await?;
+            self.ensure_prefix_index(
+                &self.ban_index_seeded,
+                BAN_INDEX_SEEDED_KEY,
+                BAN_INDEX_KEY,
+                "ban:*",
+            )
+            .await?;
+            let mut keys: Vec<String> = self.client.smembers(BAN_INDEX_KEY).await?;
+            if keys.is_empty() {
+                return Ok(Vec::new());
+            }
+            keys.sort_unstable();
             let mut out = Vec::with_capacity(keys.len());
-            for key in &keys {
-                // TTL may have fired between SCAN and GET; None is fine.
-                let doc: Option<String> = self.client.get(key.as_str()).await?;
-                let Some(doc) = doc else { continue };
-                match serde_json::from_str::<BanRec>(&doc) {
-                    Ok(rec) => out.push(rec),
-                    Err(e) => tracing::error!(key, error = %e, "skipping corrupt ban doc"),
+            let mut stale: Vec<String> = Vec::new();
+            for chunk in keys.chunks(MGET_PAGE) {
+                let docs: Vec<Option<String>> = self.client.mget(chunk.to_vec()).await?;
+                for (key, doc) in chunk.iter().zip(docs) {
+                    // TTL may have fired; prune expired member from the index atomically.
+                    let Some(doc) = doc else {
+                        stale.push(key.clone());
+                        continue;
+                    };
+                    match serde_json::from_str::<BanRec>(&doc) {
+                        Ok(rec) => out.push(rec),
+                        Err(e) => tracing::error!(key, error = %e, "skipping corrupt ban doc"),
+                    }
                 }
+            }
+            if !stale.is_empty() {
+                self.prune_stale_index(BAN_INDEX_KEY, &stale).await?;
             }
             Ok(out)
         })
@@ -3274,7 +3411,15 @@ impl ObjectStore for RedisStore {
 
     fn clear_ban<'a>(&'a self, ip: &'a str) -> BoxFuture<'a, Result<bool, StoreError>> {
         Box::pin(async move {
-            let removed: i64 = self.client.del(ban_key(ip)).await?;
+            let key = ban_key(ip);
+            let removed: i64 = self
+                .client
+                .eval(
+                    DEL_INDEXED_LUA,
+                    vec![key, BAN_INDEX_KEY.to_owned()],
+                    Vec::<String>::new(),
+                )
+                .await?;
             Ok(removed > 0)
         })
     }
@@ -3287,14 +3432,12 @@ impl ObjectStore for RedisStore {
             }
             let key = format!("tempban-lift:{}", lift.ip);
             let doc = serde_json::to_string(&lift)?;
-            let _: () = self
+            let _: i64 = self
                 .client
-                .set(
-                    key,
-                    doc,
-                    Some(Expiration::EXAT(lift.expires_unix)),
-                    None,
-                    false,
+                .eval(
+                    SET_INDEXED_LUA,
+                    vec![key, TEMPBAN_LIFT_INDEX_KEY.to_owned()],
+                    vec![doc, lift.expires_unix.to_string()],
                 )
                 .await?;
             Ok(())
@@ -3303,27 +3446,46 @@ impl ObjectStore for RedisStore {
 
     fn get_tempban_lifts(&self) -> BoxFuture<'_, Result<Vec<crate::TempbanLift>, StoreError>> {
         Box::pin(async move {
-            let mut keys = self
-                .client
-                .scan_buffered("tempban-lift:*", Some(SCAN_PAGE), None);
-            let mut seen = std::collections::BTreeSet::new();
-            while let Some(key) = keys.try_next().await? {
-                if let Some(key) = key.as_str() {
-                    seen.insert(key.to_owned());
-                }
-                if seen.len() > 4_096 {
-                    return Err(StoreError::Invalid("too many pending tempban lifts".into()));
+            self.ensure_prefix_index(
+                &self.tempban_index_seeded,
+                TEMPBAN_LIFT_INDEX_SEEDED_KEY,
+                TEMPBAN_LIFT_INDEX_KEY,
+                "tempban-lift:*",
+            )
+            .await?;
+            let mut keys: Vec<String> = self.client.smembers(TEMPBAN_LIFT_INDEX_KEY).await?;
+            if keys.len() > MAX_TEMPBAN_INDEX_MEMBERS {
+                return Err(StoreError::Invalid("too many pending tempban lifts".into()));
+            }
+            if keys.is_empty() {
+                return Ok(Vec::new());
+            }
+            keys.sort_unstable();
+            let now = now_unix();
+            let mut out = Vec::new();
+            let mut stale: Vec<String> = Vec::new();
+            for chunk in keys.chunks(MGET_PAGE) {
+                let docs: Vec<Option<String>> = self.client.mget(chunk.to_vec()).await?;
+                for (key, doc) in chunk.iter().zip(docs) {
+                    let Some(doc) = doc else {
+                        stale.push(key.clone());
+                        continue;
+                    };
+                    let lift: crate::TempbanLift = serde_json::from_str(&doc)?;
+                    lift.validate()?;
+                    if lift.expires_unix > now {
+                        out.push(lift);
+                        if out.len() > 4_096 {
+                            return Err(StoreError::Invalid(
+                                "too many pending tempban lifts".into(),
+                            ));
+                        }
+                    }
                 }
             }
-            let mut out = Vec::with_capacity(seen.len());
-            for key in seen {
-                let doc: Option<String> = self.client.get(key.as_str()).await?;
-                let Some(doc) = doc else { continue };
-                let lift: crate::TempbanLift = serde_json::from_str(&doc)?;
-                lift.validate()?;
-                if lift.expires_unix > now_unix() {
-                    out.push(lift);
-                }
+            if !stale.is_empty() {
+                self.prune_stale_index(TEMPBAN_LIFT_INDEX_KEY, &stale)
+                    .await?;
             }
             Ok(out)
         })

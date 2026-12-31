@@ -37,20 +37,28 @@ pub const QUESTS_FEED: &str = "tacsim.quests";
 pub const ROOM_MARKERS_AMBIENT_KEY: &str = "quest_markers";
 
 const MAX_FINGERPRINT_ACTORS: usize = 8_192;
+const QUEST_PUSH_WAKE_TAG: &str = "tacsim.quest_push";
 
 #[derive(Clone)]
 struct QuestPanelState {
     feed: PanelFeedHandle,
+    wake: mush_core::WakeHandle,
     fingerprints: BTreeMap<ObjId, u64>,
+    pending_push: BTreeSet<ObjId>,
+    push_armed: bool,
 }
 
 /// Register the `"tacsim.quests"` panel feed, query handler, `RoomAmbient`
 /// marker hook, and live push observers (`Moved`, `ActionStateChanged`).
 pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     let feed = reg.panel_feed(QUESTS_FEED)?;
+    let wake = reg.on_demand_wake(QUEST_PUSH_WAKE_TAG, Arc::new(flush_pending_pushes))?;
     reg.state(QuestPanelState {
         feed,
+        wake,
         fingerprints: BTreeMap::new(),
+        pending_push: BTreeSet::new(),
+        push_armed: false,
     });
     reg.query_handler(QUESTS_FEED, Arc::new(QuestsQuery))?;
     reg.hook(HookPoint::RoomAmbient, Arc::new(QuestAmbientHook));
@@ -920,6 +928,48 @@ pub(crate) fn push_connected_if_changed(ctx: &mut Ctx<'_>) {
     }
     for actor in connected {
         push_actor(ctx, actor, false, true);
+    }
+}
+
+/// Queue an immediate `"tacsim.quests"` panel push for `actor` on the next
+/// world-loop turn under `tacsim`'s module identity (so cross-module callers
+/// such as economy observers still read full `tacsim` typed state cleanly).
+pub(crate) fn request_push(ctx: &mut Ctx<'_>, actor: ObjId) {
+    if !ctx.w.is_connected(actor) {
+        return;
+    }
+    let wake = {
+        let Some(state) = ctx.w.module_state_mut::<QuestPanelState>() else {
+            return;
+        };
+        if state.pending_push.len() >= MAX_FINGERPRINT_ACTORS {
+            return;
+        }
+        state.pending_push.insert(actor);
+        if state.push_armed {
+            None
+        } else {
+            state.push_armed = true;
+            Some(state.wake.clone())
+        }
+    };
+    if let Some(wake) = wake {
+        ctx.schedule_wake(&wake, 0);
+    }
+}
+
+fn flush_pending_pushes(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core::SceneId>) {
+    let actors: Vec<ObjId> = {
+        let Some(state) = ctx.w.module_state_mut::<QuestPanelState>() else {
+            return;
+        };
+        state.push_armed = false;
+        std::mem::take(&mut state.pending_push)
+            .into_iter()
+            .collect()
+    };
+    for actor in actors {
+        push_actor(ctx, actor, false, false);
     }
 }
 

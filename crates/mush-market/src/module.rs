@@ -20,6 +20,7 @@ use mush_core::module::{GameModule, ModError, ModuleBootData, ModuleCtx, Registr
 use mush_core::{Ctx, ObjId};
 use mush_economy::{CatalogRef, ContractId, EconomicEvent, EconomyObserver};
 use mush_org::PrincipalId;
+use smol_str::SmolStr;
 
 use crate::record::{AvailabilityOutcome, AvailabilityRule, CatalogEntry, Quote, Representation};
 use crate::store::{MarketStore, NS};
@@ -1048,6 +1049,10 @@ impl GameModule for MarketModule {
                 self.state.capacity.clone(),
                 &quote_definitions,
             )?;
+            reg.subscribe(
+                mush_core::WorldEventKind::ActionStateChanged,
+                Arc::new(DrawReceiptObserver),
+            );
         }
         if let Some(config) = &self.state.original_mind_quotes {
             let gate = self.state.venue_gate.clone().ok_or_else(|| {
@@ -1520,6 +1525,70 @@ pub(crate) fn cannot_deliver(
         }
     }
     None
+}
+
+/// RAM-only `ActionStateChanged` observer for `market_lot_draws`: mirrors
+/// newly committed draw receipts into `MarketStore::drawn_mirror` immediately
+/// and wakes `mush-economy` so Draw/Hold purchases settle on the next world
+/// turn rather than waiting up to 60 s + 30 s for periodic sweeps.
+///
+/// Never queues persistence ops; `market.sweep` (`reconcile_draws`) remains
+/// the crash-recovery backstop.
+struct DrawReceiptObserver;
+
+impl mush_core::WorldObserver for DrawReceiptObserver {
+    fn on_event(&self, ctx: &mut Ctx<'_>, ev: &mush_core::WorldEvent) {
+        let mush_core::WorldEvent::ActionStateChanged {
+            owner,
+            family,
+            keys,
+        } = ev
+        else {
+            return;
+        };
+        if owner.as_str() != NS || family.as_str() != "market_lot_draws" {
+            return;
+        }
+        let mut facts_to_notify: Vec<SmolStr> = Vec::new();
+        let now = ctx.w.now();
+        for key in keys {
+            let Ok(raw_id) = u64::from_str_radix(key.as_str(), 16) else {
+                continue;
+            };
+            let contract = ContractId(raw_id);
+            if !matches!(crate::lot::draw_receipt(ctx, contract), Ok(Some(_))) {
+                continue;
+            }
+            if let Some(store) = ctx.w.module_state_mut::<MarketStore>() {
+                let fact_id = store
+                    .quote_of_contract(contract)
+                    .and_then(|quote_id| store.quote(quote_id))
+                    .filter(|q| q.activated && q.settled.is_none() && q.drawn_at.is_none())
+                    .and_then(|q| {
+                        let lot = q.lot.as_ref()?;
+                        matches!(
+                            lot.kind,
+                            crate::record::PaidKind::Draw | crate::record::PaidKind::Hold
+                        )
+                        .then(|| crate::lot::draw_fact_id(q.id, lot.accepted_at))
+                    });
+                if let Some(fact_id) = fact_id {
+                    if store.drawn_mirror.len() < crate::record::MAX_QUOTES {
+                        store.drawn_mirror.insert(contract, now);
+                    }
+                    facts_to_notify.push(fact_id.into());
+                }
+            }
+        }
+        for fact_id in facts_to_notify {
+            mush_economy::notify_fact_changed(
+                ctx,
+                NS,
+                crate::record::FACT_LOT_DRAWN,
+                fact_id.as_str(),
+            );
+        }
+    }
 }
 
 /// A purchase of goods no composed provider delivers (doc 48e, exchange G27).

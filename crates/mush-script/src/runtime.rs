@@ -862,6 +862,35 @@ pub(crate) fn budget_tripped() -> Option<&'static str> {
     })
 }
 
+/// Zero-syscall fast budget check for hot callbacks (`on_var`): checks latched
+/// limit/overrun state and op count without invoking `Instant::now()` (the wall
+/// clock is already sampled every 1024 ops in `on_progress` and inside heavy
+/// mutators).
+#[inline]
+pub(crate) fn budget_tripped_fast() -> Option<&'static str> {
+    if let Some(reason) = guards::limit_reason() {
+        return Some(reason);
+    }
+    BUDGET.with(|b| {
+        let mut bud = b.get();
+        if let Some(reason) = bud.overrun {
+            return Some(reason);
+        }
+        if bud.ops > bud.op_limit {
+            bud.overrun = Some("operation budget exceeded");
+            b.set(bud);
+            return bud.overrun;
+        }
+        None
+    })
+}
+
+/// Monotonic op counter of the active script invocation.
+#[inline]
+pub(crate) fn current_ops() -> u64 {
+    BUDGET.with(|b| b.get().ops)
+}
+
 /// Latch a resource/budget overrun so `try`/`catch` cannot swallow it and
 /// `handle_error` accrues a strike (HIGH-18).
 fn latch_budget_overrun(reason: &'static str) -> Box<EvalAltResult> {
