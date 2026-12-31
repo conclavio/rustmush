@@ -117,7 +117,13 @@ public sealed class CompareSessionsDialog : Form
         _btnTabAb.Click += (_, _) => SwitchMainTab(parity: false);
         _btnTabParity = DarkTheme.MakeScaledButton(this, "▦  3-Client Parity (Unity · Web · Terminal)");
         _btnTabParity.Click += (_, _) => SwitchMainTab(parity: true);
-        topStrip.Controls.AddRange([_btnTabAb, _btnTabParity]);
+        var btnAspectMatrix = DarkTheme.MakeScaledButton(this, "⊞  Aspect-Ratio Matrix (16:9 · 21:9 · QHD)");
+        btnAspectMatrix.Click += (_, _) =>
+        {
+            using var dlg = new AspectMatrixDialog(_sessionManager, _initialSessionFolder);
+            dlg.ShowDialog(this);
+        };
+        topStrip.Controls.AddRange([_btnTabAb, _btnTabParity, btnAspectMatrix]);
 
         var contentHost = new Panel { Dock = DockStyle.Fill, BackColor = DarkTheme.Bg };
 
