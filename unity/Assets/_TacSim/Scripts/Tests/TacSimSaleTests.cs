@@ -133,8 +133,8 @@ namespace TacSim.Tests
             Assert.AreEqual(gets, TacSimSale.Of(trade, "industrial_parts", trade.Listings).NetMinor, "the counter of a talk");
             Assert.IsTrue(trade.TryComputeBidProfitPreview(bid, 20, out _, out long gain, out _, out _));
             Assert.AreEqual(gains, gain, "the row of the board");
-            Assert.IsTrue(trade.TryEvaluateExchangeHoldLiquidation(out var all));
-            Assert.AreEqual(gains, all.EstRealizedNetPnlMinor, "all of the hold");
+            var all = TacSimHoldSales.Of(trade, null).Single();
+            Assert.AreEqual((gets, (long?)gains, true), (all.NetMinor, all.GainMinor, all.IsAbout), "the hold");
             // Stickney pays the same.
             Assert.IsTrue(trade.TryEstimateDestinationCargoNetPnl("stickney", out var there));
             Assert.AreEqual(gains, there.NetPnlMinor, "the flight to another port");
@@ -224,11 +224,11 @@ namespace TacSim.Tests
             (lot["avg_cost_minor"], lot["total_cost_minor"]) = (JsonNode.FromLong(4_000), JsonNode.FromLong(160_000));
             Loads(100, lot);
             Frames(3);
-            StringAssert.Contains("(+850cr)", Words("VendorHold_metal_ore"));
+            StringAssert.Contains("+850 cr\nyou get about 2,450 cr", InHold("metal_ore"));
             _server.Frames["port.finance"]["coop"]["share_permille"] = JsonNode.FromLong(300);
             _server.Change("port.finance/coop");
             Frames(3);
-            StringAssert.Contains("(+780cr)", Words("VendorHold_metal_ore"));
+            StringAssert.Contains("+780 cr\nyou get about 2,380 cr", InHold("metal_ore"));
         }
     }
 }

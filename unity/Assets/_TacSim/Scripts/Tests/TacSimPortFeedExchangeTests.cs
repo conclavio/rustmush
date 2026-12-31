@@ -172,7 +172,8 @@ namespace TacSim.Tests
             }
             Aboard("Ceres Freeport", "{}");
             OpenTrade(TradeTerminalTab.Exchange);
-            StringAssert.Contains("You are aboard your hull at <b>Ceres Freeport</b>", Words("EmptyNotice"));
+            string InHold() => _coord.Hud.HoldView.Words;
+            StringAssert.Contains("You are aboard. [Step ashore to trade]", InHold());
             void ShipAlone()
             {
                 _server.Asked.Clear();
@@ -183,11 +184,11 @@ namespace TacSim.Tests
             Aboard(null, @"{""docked"":false, ""berth_state"": ""under_way"",""port"":null,""voyage"":{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}}");
             ShipAlone();
             Assert.AreEqual((string.Empty, true), (Trade.AboardDockedPortHint, Trade.HasActiveVoyage));
-            StringAssert.DoesNotContain("Ceres Freeport", Words("EmptyNotice"));
+            StringAssert.Contains("Sold only in a port.", InHold());
             Aboard("Stickney Yards", @"{""docked"":true,""port"":""stickney_yards"",""voyage"":null}");
             ShipAlone();
             Assert.AreEqual(("Stickney Yards", false), (Trade.AboardDockedPortHint, Trade.HasActiveVoyage));
-            StringAssert.Contains("You are aboard your hull at <b>Stickney Yards</b>", Words("EmptyNotice"));
+            StringAssert.Contains("You are aboard. [Step ashore to trade]", InHold());
 
             // A section that is not for the player says where they stand all the same.
             trade["ship"] = JsonNode.Null;
@@ -506,8 +507,10 @@ namespace TacSim.Tests
             StringAssert.StartsWith("SELL 1", Label(Sale()));
             Sale().onClick.Invoke();
             Assert.AreEqual(("SENT", false), (Label(Sale()), Sale().interactable));
-            Card("VendorHold_metals").GetComponentsInChildren<Button>(true)[0].onClick.Invoke();
+            _coord.Hud.Exchange.Pick(TacSimTradeView.InHold);
+            Card("HoldRow_metals").GetComponentsInChildren<Button>(true)[0].onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "+market/sell 18=1" }, _sent);
+            _coord.Hud.Exchange.Pick(TacSimTradeView.Wanted);
             _server.Pass(AnsweredMs);
             Assert.IsTrue(Sale().interactable);
         }

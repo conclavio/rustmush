@@ -49,6 +49,23 @@ namespace TacSim.Tests
 
         private static JsonNode Metals(int tonnes) => FullHoldFeed.Lot("metals", "metal concentrate", tonnes, "unknown", "null");
 
+        /// <summary>What the view of the hold says of this good. The player goes there first.</summary>
+        private string InHold(string good)
+        {
+            if (_coord.Hud.Exchange.View != TacSimTradeView.InHold) _coord.Hud.Exchange.Pick(TacSimTradeView.InHold);
+            return Words(TacSimHoldView.RowName + good);
+        }
+
+        private string[] ButtonsInHold(string good) => Card(TacSimHoldView.RowName + good).GetComponentsInChildren<Button>().Select(Label).Where(label => label != null && !label.Contains(" cr, takes ")).ToArray();
+
+        /// <summary>Presses a button of a lot, a moment after its row has come.</summary>
+        private void Sells(string good, string label)
+        {
+            InHold(good);
+            Time.unscaledTime += 0.6f;
+            Card(TacSimHoldView.RowName + good).GetComponentsInChildren<Button>().Single(button => Label(button) == label).onClick.Invoke();
+        }
+
         private Button RowButton(string row, string starts) =>
             Card(row).GetComponentsInChildren<Button>(true).FirstOrDefault(b => b.gameObject.activeSelf && Label(b).StartsWith(starts));
 
@@ -59,18 +76,19 @@ namespace TacSim.Tests
         {
             OpenFullHold();
             Assert.IsFalse(Trade.Listings.Any(row => row.GoodCode == "metal_ore"), "the bid is not on the page that was read");
-            StringAssert.Contains("Sells here: 70.00cr/t", Words("VendorHold_metal_ore"));
-            StringAssert.DoesNotContain("Sells here", Words("VendorHold_metals"));
-            StringAssert.Contains("Best: Stickney Yards", Words("VendorHold_metals"));
-            RowButton("VendorHold_metal_ore", "SELL ALL (+3570cr)").onClick.Invoke();
+            StringAssert.Contains("70 cr", InHold("metal_ore"));
+            StringAssert.Contains("no buyer here", InHold("metals"));
+            StringAssert.Contains("Stickney 280 cr, takes 2,142", InHold("metals").Replace("\n", " "));
+            Sells("metal_ore", "Sell all");
             CollectionAssert.AreEqual(new[] { "+market/sell 1=all" }, _sent);
-            Assert.AreEqual(TacSimHudController.SentLabel, Label(Card("VendorHold_metal_ore").GetComponentsInChildren<Button>(true).Last()));
+            Assert.AreEqual("Sent|Sent", string.Join("|", ButtonsInHold("metal_ore")), "one lot, so neither button sells it again");
 
             // The bid takes less than there is.
             Loads(86, Ore(51, FullHoldFeed.OreBid.Replace("240", "24")), Metals(35));
             Follow();
             _sent.Clear();
-            RowButton("VendorHold_metal_ore", "SELL 24 (+1680cr)").onClick.Invoke();
+            StringAssert.Contains("takes 24 t", InHold("metal_ore"));
+            Sells("metal_ore", "Sell 24");
             CollectionAssert.AreEqual(new[] { "+market/sell 1=all" }, _sent);
         }
 
@@ -81,7 +99,12 @@ namespace TacSim.Tests
             JsonNode Lot(string good, int listing) => FullHoldFeed.Lot(good, good, 10, "mined", listing == 0 ? "null" : FullHoldFeed.OreBid.Replace(@"""listing"":1,", $@"""listing"":{listing},").Replace("240", listing == 3 ? "4" : "240"));
             Loads(86, Ore(20), Lot("ice_ore", 2), Lot("carbon_ore", 3));
             _sent.Clear();
-            Assert.IsTrue(_coord.Hud.TriggerExchangeSellAllForTests() && _coord.Hud.TriggerExchangeSellAllForTests());
+            InHold("metal_ore");
+            for (int press = 0; press < 2; press++)
+            {
+                Time.unscaledTime += 0.6f;
+                Assert.IsTrue(_coord.Hud.TriggerExchangeSellAllForTests());
+            }
             CollectionAssert.AreEqual(new[] { "+market/sell 1=all" }, _sent);
             Loads(86, Lot("ice_ore", 0), Lot("carbon_ore", 3));
             Frames(2);
@@ -96,19 +119,20 @@ namespace TacSim.Tests
             Assert.IsTrue(Trade.Listings.Any(row => row.ListingId == 1));
             // It is on the board, and perhaps the player's own.
             Loads(86, Ore(51, "null"));
-            Assert.IsNull(RowButton("VendorHold_metal_ore", "SELL"));
+            StringAssert.Contains("no buyer here", InHold("metal_ore"));
+            CollectionAssert.IsEmpty(ButtonsInHold("metal_ore"));
             Loads(86, Ore(51, null));
-            StringAssert.Contains("Sells here: 70.00cr/t", Words("VendorHold_metal_ore"));
-            Assert.IsNotNull(RowButton("VendorHold_metal_ore", "SELL ALL (+3570cr)"));
+            StringAssert.Contains("70 cr", InHold("metal_ore"));
+            CollectionAssert.AreEqual(new[] { "Sell 1", "Sell all" }, ButtonsInHold("metal_ore"));
         }
 
         [Test]
-        public void TheBestPriceCanBeThatOfThisPort()
+        public void ThePortWhereTheShipLiesIsNoOtherBuyer()
         {
             _server.Frames["port.trade"]["next_after"] = JsonNode.Null;
             FullHoldFeed.Load(_server.Frames["port.trade"], 86, Ore(51, null));
             OpenTrade(TradeTerminalTab.Exchange);
-            StringAssert.Contains("Best: Ceres Freeport 70cr", Words("VendorHold_metal_ore"));
+            StringAssert.Contains("no other buyer in the bulletin", InHold("metal_ore"));
         }
 
         [Test]
@@ -373,9 +397,9 @@ namespace TacSim.Tests
         {
             OpenFullHold();
             Loads(86, Ore(51, FullHoldFeed.OreBid.Replace(@"""net_unit_minor"":7000", @"""net_unit_minor"":6720")));
-            Assert.IsTrue(Trade.TryEvaluateExchangeHoldLiquidation(out var sale));
-            // The Co-op takes a quarter of what the price is above its own, 35 cr.
-            Assert.AreEqual((51 * 7000L, true, 51 * (6720L - 875L)), (sale.TotalGrossMinor, sale.HasCostBasis, sale.EstRealizedNetPnlMinor));
+            var sale = TacSimHoldSales.Of(Trade, null).Single();
+            // The Co-op takes a quarter of what the price is above its own, 35 cr. That is a guess, and it is said in whole credits.
+            Assert.AreEqual((51, 51 * (6720L - 875L) / 100 * 100, true, (long?)sale.NetMinor), (sale.Takes, sale.NetMinor, sale.IsAbout, sale.GainMinor));
         }
 
         [Test]
@@ -435,7 +459,7 @@ namespace TacSim.Tests
             OpenWholeBoard();
             Filter("ExchangeFilter_InHold");
             _coord.Hud.SetExchangeSearchQuery("ore");
-            Assert.Less(RowsNow.Length, 10);
+            Assert.AreEqual(1, _coord.Hud.VisibleVendorHoldRowCount);
             CloseTrade();
             OpensPlainly();
             Assert.AreEqual((TacSimTradeView.ForSale, 23, "", string.Empty), (_coord.Hud.Exchange.View, ShownRows.Length, HiddenLine, _coord.Hud.ExchangeSearchInputForTests.text));
@@ -508,12 +532,10 @@ namespace TacSim.Tests
             Assert.AreEqual((13, ""), (RowsNow.Length, HiddenLine), "the other side is no hidden row");
 
             Filter("ExchangeFilter_InHold");
-            CollectionAssert.AreEquivalent(new[] { "Listing_1", "Listing_63", "Listing_65", "Listing_66" }, RowsNow, "both sides of what is aboard, with fuel and stores");
             _coord.Hud.SetExchangeSearchQuery("ore");
-            Assert.AreEqual("Showing only what matches \"ore\". 3 rows are hidden.", HiddenLine);
-            CollectionAssert.AreEqual(new[] { "Listing_1" }, RowsNow);
+            StringAssert.Contains("1 lot does not match \"ore\". [Show all]", _coord.Hud.HoldView.Words);
             _coord.Hud.SetExchangeSearchQuery("no such good");
-            Assert.AreEqual((0, true), (RowsNow.Length, HiddenLine.EndsWith(" 4 rows are hidden.")));
+            StringAssert.Contains("No lot matches \"no such good\".", _coord.Hud.HoldView.Words);
             Filter("ExchangeFilter_Wanted");
             Assert.AreEqual((0, true), (RowsNow.Length, HiddenLine.EndsWith(" 13 bids are hidden.")), "the search stays with another view");
             Press("SHOW ALL");
@@ -580,7 +602,7 @@ namespace TacSim.Tests
             TradeFrame["ship"]["stowage"]["items"][0]["cost_source"] = JsonNode.FromString("purchased");
             Time.unscaledTime += 11f;
             Frames(2);
-            StringAssert.Contains("Paid 200cr", Words("VendorHold_metals"));
+            StringAssert.Contains("200 cr", InHold("metals"));
             _server.Asked.Clear();
             Time.unscaledTime += 11f;
             Frames(2);
@@ -595,10 +617,9 @@ namespace TacSim.Tests
             // 35 t for 200 cr each are in the books, and 41 t came aboard since.
             Loads(86, Mixed("metals", 76, 700_000));
             Frames(2);
-            string row = Words("VendorHold_metals");
-            StringAssert.Contains("cost not known yet", row);
-            StringAssert.DoesNotContain("Paid", row);
-            StringAssert.DoesNotContain("(+", row.Split('\n').Single(line => line.Contains("cost ")));
+            string row = InHold("metals");
+            StringAssert.Contains("not known yet", row);
+            StringAssert.DoesNotContain("+", row);
             Assert.IsNull(Trade.EstimateCargoLotNetProfitMinor(Trade.CargoLots[0]));
             _coord.Hud.InventoryModal.SetOpen(true);
             _coord.Hud.InventoryModal.SelectItemByGoodId("metals");
@@ -607,7 +628,7 @@ namespace TacSim.Tests
             OpensPlainly();
             // As many as before came aboard: the sum divides evenly, and is as wrong.
             Loads(86, Mixed("metals", 70, 700_000));
-            StringAssert.Contains("cost not known yet", Words("VendorHold_metals"));
+            StringAssert.Contains("not known yet", InHold("metals"));
             MetalsSettle(70);
         }
 
@@ -617,10 +638,11 @@ namespace TacSim.Tests
             OpenFullHold();
             Loads(86, Metals(60));
             Frames(2);
-            StringAssert.Contains("cost unknown", Words("VendorHold_metals"));
+            StringAssert.Contains("not known", InHold("metals"));
+            StringAssert.DoesNotContain("not known yet", InHold("metals"));
             OrderOfMetalsIs("paid");
             Frames(1);
-            StringAssert.Contains("cost not known yet", Words("VendorHold_metals"));
+            StringAssert.Contains("not known yet", InHold("metals"));
             // However long it takes, the hold is not read over and over.
             _server.Asked.Clear();
             Time.unscaledTime += 300f;
@@ -639,7 +661,7 @@ namespace TacSim.Tests
             TradeFrame["ship"]["stowage"]["items"][0]["cost_source"] = JsonNode.FromString("purchased");
             OpensPlainly();
             Frames(2);
-            StringAssert.Contains("Paid 200cr", Words("VendorHold_metals"));
+            StringAssert.Contains("200 cr", InHold("metals"));
         }
 
         [Test]
@@ -652,8 +674,8 @@ namespace TacSim.Tests
             TradeFrame["ship"]["stowage"]["supplies"] = supplies;
             Loads(86, Mixed("metals", 76, 700_000));
             Frames(2);
-            StringAssert.Contains("cost of a part unknown", Words("VendorHold_metals"));
-            StringAssert.Contains("cost of a part unknown", Words("VendorHold_provisions"));
+            StringAssert.Contains("of a part unknown", InHold("metals"));
+            Assert.IsNull(Trade.SupplyLots.Single().UnitCostMinor);
             _server.Asked.Clear();
             for (int minute = 0; minute < 3; minute++)
             {
@@ -668,9 +690,10 @@ namespace TacSim.Tests
         {
             OpenFullHold();
             Loads(86, Mixed("metal_ore", 20, 60_000));
-            StringAssert.Contains("Paid 30cr", Words("VendorHold_metal_ore"));
+            StringAssert.Contains("30 cr", InHold("metal_ore"));
+            StringAssert.Contains("partly mined", InHold("metal_ore"));
             Loads(86, Mixed("metal_ore", 21, 60_000));
-            StringAssert.Contains("cost of a part unknown", Words("VendorHold_metal_ore"));
+            StringAssert.Contains("of a part unknown", InHold("metal_ore"));
         }
     }
 }

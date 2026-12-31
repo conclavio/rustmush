@@ -75,6 +75,8 @@ namespace TacSim.World
         public bool KnowsBidHere;
         /// <summary>Why the server takes no sale into that bid now, in its words, or null.</summary>
         public string SaleBlockedText;
+        /// <summary>That ends by itself: other sales of the player have to settle first (`sell_waits`). No hint tells when.</summary>
+        public bool SaleWaits;
 
         /// <summary>
         /// Whether the cost is that of a part of these goods. The server spreads it over all of them while a purchase has yet to
@@ -168,16 +170,6 @@ namespace TacSim.World
         /// <summary>Units on offer at the best ask (`best_ask_qty`), not at every price.</summary>
         public int AskQuantity;
         public bool IsCurrentPort;
-    }
-
-    public struct SellableCargoOffer
-    {
-        public MarketListingRow Bid;
-        public int HeldQuantity;
-        public int SellQuantity;
-        public string Unit;
-        public long GrossMinor;
-        public bool SellAll;
     }
 
     public struct DestinationCargoPayout
@@ -1435,60 +1427,6 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Wave 172: Matches held non-consumable cargo lots against funded Port Bids at the current
-        /// venue so arriving traders get a 1-click `[SELL CARGO]` payday strip without hunting the
-        /// Wanted/Bids filter. Picks the highest-paying funded bid per held good, sorted by largest gross.
-        /// None while the ship is not docked at this port: a sale cannot take from its hold.
-        /// </summary>
-        public List<SellableCargoOffer> ComputeSellableCargoOffers()
-        {
-            var results = new List<SellableCargoOffer>();
-            if (!IsShipDockedHere) return results;
-
-            var heldBySlug = new Dictionary<string, (int Held, int Sellable, MarketListingRow Bid)>(StringComparer.Ordinal);
-            for (int i = 0; i < CargoLots.Count; i++)
-            {
-                var lot = CargoLots[i];
-                if (lot == null || lot.Quantity <= 0) continue;
-                string slug = CanonicalCargoGoodSlug(lot.GoodId);
-                if (string.IsNullOrEmpty(slug))
-                    slug = CanonicalCargoGoodSlug(lot.Label);
-                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions")
-                    continue;
-                heldBySlug.TryGetValue(slug, out var existing);
-                heldBySlug[slug] = (existing.Held + lot.Quantity, existing.Sellable + lot.SellableQuantity, existing.Bid ?? BestBidHere(lot));
-            }
-
-            foreach (var held in heldBySlug.Values)
-            {
-                var bid = held.Bid;
-                if (bid == null) continue;
-                int sellQty = Math.Min(held.Sellable, bid.Quantity);
-                if (sellQty <= 0) continue;
-                long grossMinor = bid.UnitPriceMinor * sellQty;
-                var goodDef = FindGoodByNameOrCode(!string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName);
-                string unit = goodDef != null && !string.IsNullOrEmpty(goodDef.LedgerUnit) ? goodDef.LedgerUnit : "t";
-
-                results.Add(new SellableCargoOffer
-                {
-                    Bid = bid,
-                    HeldQuantity = held.Held,
-                    SellQuantity = sellQty,
-                    Unit = unit,
-                    GrossMinor = grossMinor,
-                    SellAll = sellQty >= held.Held
-                });
-            }
-
-            results.Sort((a, b) =>
-            {
-                int cmp = b.GrossMinor.CompareTo(a.GrossMinor);
-                return cmp != 0 ? cmp : a.Bid.ListingId.CompareTo(b.Bid.ListingId);
-            });
-            return results;
-        }
-
-        /// <summary>
         /// The best bid of this port for these goods, or null. The server names it with the goods, whatever page of the board
         /// it is on. An older one does not, and then it is the best on the pages that were read.
         /// </summary>
@@ -1514,136 +1452,12 @@ namespace TacSim.World
             return best;
         }
 
-        public bool TryGetBestSellableCargoOffer(out SellableCargoOffer offer)
-        {
-            var offers = ComputeSellableCargoOffers();
-            if (offers.Count > 0)
-            {
-                offer = offers[0];
-                return true;
-            }
-            offer = default;
-            return false;
-        }
-
-        public struct ExchangeHoldLiquidationSummary
-        {
-            public List<SellableCargoOffer> Offers;
-            public int TotalLotCount;
-            public int TotalSellTonnes;
-            public long TotalGrossMinor;
-            public bool HasCostBasis;
-            /// <summary>Some of the cargo has an unknown cost: the net P/L leaves it out.</summary>
-            public bool HasUnknownCost;
-            public long TotalCostBasisMinor;
-            public long EstRealizedNetPnlMinor;
-            public int HoldBackCount;
-            public string TopHoldBackItemLabel;
-            public string TopHoldBackPortLabel;
-            public long TopHoldBackExtraMinor;
-        }
-
         /// <summary>
-        /// Wave MO: Evaluates all locally sellable cargo lots together — computing total bulk liquidation
-        /// revenue, cost-basis realized net P/L (treating mined ore as zero cost), and flagging any lot
-        /// where another port's live Daily Bulletin bid pays at least 15% more (Hold-Back Alert).
+        /// How the hold was read, for a list of it. A client without feeds was handed its frames by hand, as in a test, and what it has read
+        /// then is all there is.
         /// </summary>
-        public bool TryEvaluateExchangeHoldLiquidation(out ExchangeHoldLiquidationSummary summary)
-        {
-            summary = default;
-            var offers = ComputeSellableCargoOffers();
-            // A find is sold by itself, and never by the way.
-            offers.RemoveAll(offer => TacSimReference.IsFind(CanonicalCargoGoodSlug(offer.Bid?.GoodCode)));
-            if (offers.Count == 0)
-                return false;
-
-            // Pre-aggregate weighted unit cost per canonical cargo slug
-            var costBySlug = new Dictionary<string, (int costedQty, long totalCostMinor, bool hasBasis)>(StringComparer.Ordinal);
-            if (CargoLots != null)
-            {
-                for (int i = 0; i < CargoLots.Count; i++)
-                {
-                    var lot = CargoLots[i];
-                    if (lot == null || lot.Quantity <= 0 || lot.IsSupply) continue;
-                    string slug = CanonicalCargoGoodSlug(lot.GoodId);
-                    if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
-                    if (string.IsNullOrEmpty(slug)) continue;
-                    if (!lot.UnitCostMinor.HasValue) continue;
-                    long lotCost = lot.UnitCostMinor.Value == 0L
-                        ? 0L
-                        : lot.TotalCostMinor ?? (lot.UnitCostMinor.Value * lot.Quantity);
-                    if (costBySlug.TryGetValue(slug, out var cur))
-                        costBySlug[slug] = (cur.costedQty + lot.Quantity, cur.totalCostMinor + lotCost, true);
-                    else
-                        costBySlug[slug] = (lot.Quantity, lotCost, true);
-                }
-            }
-
-            long totalGross = 0;
-            int totalTonnes = 0;
-            bool hasCostBasis = false;
-            bool hasUnknownCost = false;
-            long costedGross = 0;
-            long totalBasis = 0;
-            int holdBackCount = 0;
-            string topHbItem = string.Empty;
-            string topHbPort = string.Empty;
-            long topHbExtra = 0;
-
-            for (int i = 0; i < offers.Count; i++)
-            {
-                var o = offers[i];
-                totalGross += o.GrossMinor;
-                totalTonnes += o.SellQuantity;
-                string slug = CanonicalCargoGoodSlug(o.Bid?.GoodCode);
-                if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(o.Bid?.ItemName);
-                if (!string.IsNullOrEmpty(slug))
-                {
-                    costBySlug.TryGetValue(slug, out var cb);
-                    if (cb.costedQty < o.SellQuantity) hasUnknownCost = true;
-                    if (cb.hasBasis && cb.costedQty > 0)
-                    {
-                        hasCostBasis = true;
-                        int matchedQty = Mathf.Min(o.SellQuantity, cb.costedQty);
-                        long unitCost = RoundHalfUp((double)cb.totalCostMinor / cb.costedQty);
-                        costedGross += NetOfSale(o.Bid, matchedQty);
-                        totalBasis += matchedQty * unitCost;
-                    }
-                    if (o.Bid != null && o.Bid.UnitPriceMinor > 0 &&
-                        TryGetBestBulletinBid(slug, out var otherBid, excludeCurrentPort: true, qty: o.SellQuantity) &&
-                        otherBid.BestBidMinor.HasValue &&
-                        otherBid.BestBidMinor.Value * 100L >= o.Bid.UnitPriceMinor * 115L)
-                    {
-                        holdBackCount++;
-                        long extraMinor = (otherBid.BestBidMinor.Value - o.Bid.UnitPriceMinor) *
-                                          Math.Min(o.SellQuantity, otherBid.BidQuantity);
-                        if (extraMinor > topHbExtra)
-                        {
-                            topHbExtra = extraMinor;
-                            topHbItem = !string.IsNullOrEmpty(o.Bid.ItemName) ? o.Bid.ItemName : o.Bid.GoodCode;
-                            topHbPort = !string.IsNullOrEmpty(otherBid.PortName) ? otherBid.PortName : otherBid.PortId;
-                        }
-                    }
-                }
-            }
-
-            summary = new ExchangeHoldLiquidationSummary
-            {
-                Offers = offers,
-                TotalLotCount = offers.Count,
-                TotalSellTonnes = totalTonnes,
-                TotalGrossMinor = totalGross,
-                HasCostBasis = hasCostBasis,
-                HasUnknownCost = hasUnknownCost,
-                TotalCostBasisMinor = totalBasis,
-                EstRealizedNetPnlMinor = hasCostBasis ? (costedGross - totalBasis) : 0L,
-                HoldBackCount = holdBackCount,
-                TopHoldBackItemLabel = topHbItem,
-                TopHoldBackPortLabel = topHbPort,
-                TopHoldBackExtraMinor = topHbExtra
-            };
-            return true;
-        }
+        internal PortSectionView HoldSection => _feedStore == null ? ReadByHand : ShipView;
+        private static readonly PortSectionView ReadByHand = new PortSectionView(PortSectionState.Data, JsonNode.Null);
 
         /// <summary>
         /// Wave C (P2/P3): Computes an actionable 1-click docked turnaround plan for topping up
@@ -6330,6 +6144,7 @@ namespace TacSim.World
                 IsSupply = isSupply,
                 KnowsBidHere = it.ContainsKey("bid_here"),
                 SaleBlockedText = bid.IsObject && !bid.Bool("can_sell", true) ? bid.Str("sell_blocked_text", "It cannot be sold now.") : null,
+                SaleWaits = bid.IsObject && !bid.Bool("can_sell", true) && bid.Bool("sell_waits"),
                 BidHere = !bid.IsObject || bid.Int("qty", 0) <= 0 ? null : new MarketListingRow
                 {
                     ListingId = (ulong)Math.Max(0L, bid.Long("listing")),

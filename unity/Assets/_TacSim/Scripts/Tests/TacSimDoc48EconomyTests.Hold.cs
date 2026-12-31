@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
@@ -7,11 +8,11 @@ using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
-    /// <summary>The hold beside the board.</summary>
+    /// <summary>The hold as a view of the Exchange.</summary>
     public sealed partial class TacSimDoc48EconomyTests
     {
         [Test]
-        public void SplitPaneVendorShop_UpdatesLiveHoldPane()
+        public void InHoldHasTheLotsAndNoSupplies_AndSellsOne()
         {
             var rootGo = new GameObject("SplitPaneVendorHoldTestRoot");
             try
@@ -22,10 +23,8 @@ namespace TacSim.Tests
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
 
-                MarketListingRow soldRow = null;
-                int soldQty = 0;
-                bool soldAll = false;
-                hud.OnMarketSellRequested += (r, q, all) => { soldRow = r; soldQty = q; soldAll = all; };
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += sent.Add;
 
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
@@ -68,22 +67,15 @@ namespace TacSim.Tests
                     }
                 }"));
 
-                hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
+                hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.InHold);
 
-                // Live right-pane Your Hold displays industrial_parts + propellant + provisions and offers inline SELL 1.
-                Assert.AreEqual(3, hud.VisibleVendorHoldRowCount);
-                StringAssert.Contains("industrial_parts=2", hud.VendorHoldSummarySnapshot);
-
-                var holdContent = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ExchangeView/OldExchange/VendorHoldPane/VendorHoldViewport/VendorHoldContent");
-                var partsHoldRow = holdContent.Find("VendorHold_industrial_parts");
-                Assert.IsNotNull(partsHoldRow);
-                var holdBtns = partsHoldRow.GetComponentsInChildren<Button>(true);
-                Assert.GreaterOrEqual(holdBtns.Length, 2);
-                holdBtns[0].onClick.Invoke();
-                Assert.IsNotNull(soldRow);
-                Assert.AreEqual(18UL, soldRow.ListingId);
-                Assert.AreEqual(1, soldQty);
-                Assert.IsFalse(soldAll);
+                // Fuel and stores are figures of the ship, in the head of the window.
+                Assert.AreEqual((1, "industrial_parts=2"), (hud.VisibleVendorHoldRowCount, hud.VendorHoldSummarySnapshot));
+                var row = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ExchangeView/HoldView/HoldList/ListView/ListContent/ListRows/HoldRow_industrial_parts");
+                Assert.IsNotNull(row);
+                Time.unscaledTime += 0.6f;
+                row.GetComponentsInChildren<Button>()[0].onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "+market/sell 18=1" }, sent);
             }
             finally
             {
