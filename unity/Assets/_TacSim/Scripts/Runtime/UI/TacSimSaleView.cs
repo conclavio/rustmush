@@ -36,7 +36,7 @@ namespace TacSim.UI
         private readonly RectTransform _root, _shopHead, _foot;
         private readonly Text _shopName, _shopAside, _footWords;
         private readonly TacSimKitButton _wholePort, _more, _topUp;
-        private readonly TacSimKitLine _pageFailed, _topUpLine;
+        private readonly TacSimKitLine _pageFailed, _topUpLine, _topUpRefused;
         private readonly RectTransform _listBox;
         private readonly TacSimKitList _list;
         private readonly TacSimKitField _field;
@@ -52,6 +52,8 @@ namespace TacSim.UI
         private string _drawnStop;
         private (TacSimTradeView View, string Shop, string Search)? _at;
         private TacSimSaleBoard _board;
+        private TacSimTradeTrip _trip;
+        private readonly TacSimWaitingSale _waiting = new TacSimWaitingSale();
         private ulong? _typingFor;
         private string _typing = string.Empty;
 
@@ -76,6 +78,7 @@ namespace TacSim.UI
             rule.name = "SaleFootRule";
             _pageFailed = new TacSimKitLine(_foot, font);
             _topUpLine = new TacSimKitLine(_foot, font);
+            _topUpRefused = new TacSimKitLine(_foot, font);
             _footWords = Word(_foot, 13, FontStyle.Normal, TacSimPalette.TextMuted);
             _footWords.horizontalOverflow = HorizontalWrapMode.Wrap;
             TacSimKitWords.OpenLines(_footWords);
@@ -87,7 +90,8 @@ namespace TacSim.UI
             // a frame after the engine has taken its keys away, and one that is gone by then would leave that Esc to the window.
             _field = new TacSimKitField(_root, "SaleAmountField", font, () => null, _desk);
             _fieldFade = _field.Root.gameObject.AddComponent<CanvasGroup>();
-            _field.Input.onEndEdit.AddListener(_ => TakeTyped());
+            // Enter, Esc and a press elsewhere all end it. The amount is taken already, so nothing changes under a mouse that comes down on a button.
+            _field.Input.onEndEdit.AddListener(_ => HideField());
             HideField();
             _root.gameObject.AddComponent<TacSimKitListFrame>().On = Follow;
             // After the list, which draws its rows at the same time and holds the presses for that.
@@ -115,10 +119,12 @@ namespace TacSim.UI
             else _hud.SendTrade(lines);
         }
 
-        /// <summary>In each frame while it is on the screen: a hull can be wrecked without an answer that draws the window.</summary>
+        /// <summary>In each frame while it is on the screen: a hull can be wrecked without an answer that draws the window, and a sale that waits can go again.</summary>
         internal void Follow()
         {
-            if (_isShown && _drawn && _drawnStop != _hud.ShipStop && _hud.Terminal.IsOpen) _hud.DrawTerminal();
+            if (!_isShown || !_drawn) return;
+            if (_drawnStop != _hud.ShipStop && _hud.Terminal.IsOpen) _hud.DrawTerminal();
+            if (_hud.Terminal.IsSeen) _waiting.Follow(_hud, _board?.Waits == true);
         }
 
         internal TacSimKitList List => _list;
@@ -138,10 +144,13 @@ namespace TacSim.UI
             TacSimKitWords.Switch(_root, on);
             if (on) return;
             (_drawn, _board) = (false, null);
+            _waiting.Forget();
             _words.Clear();
+            _rowDrawn = false;
         }
 
         public void Moved() => _desk.RowsMoved();
+        public void ToTop() => _list.ToTop();
 
         public void Reset()
         {
@@ -150,10 +159,25 @@ namespace TacSim.UI
             _desk.Forget();
             _list.ToTop();
             (_drawn, _at, _board) = (false, null, null);
+            _waiting.Forget();
             _words.Clear();
+            _rowDrawn = false;
         }
 
-        public string Words => string.Join("\n", _words);
+        public string Words
+        {
+            get
+            {
+                // A row that was drawn alone since then reads otherwise now.
+                for (int i = 0; _rowDrawn && i < _list.Table.Shown.Count; i++) _words[_rowsSaidAt + i] = _list.Table.Shown[i];
+                _rowDrawn = false;
+                return string.Join("\n", _words);
+            }
+        }
+
+        /// <summary>Where the words of the rows begin, and whether one of them was drawn alone since they were written.</summary>
+        private int _rowsSaidAt;
+        private bool _rowDrawn;
 
         // ---- Drawing ------------------------------------------------------------------------------------------
 
@@ -164,6 +188,7 @@ namespace TacSim.UI
             _drawn = true;
             _drawnStop = _hud.ShipStop;
             _words.Clear();
+            _rowDrawn = false;
             _noticesUsed = 0;
             (_acts, _actsBefore) = (_actsBefore, _acts);
             _acts.Clear();
@@ -228,7 +253,7 @@ namespace TacSim.UI
             var shop = trade.OpenShop;
             var state = Board(trade);
             bool isRead = state.State == PortSectionState.Data;
-            var trip = isRead && !wanted ? TacSimTradeTrip.Of(_hud) : null;
+            var trip = _trip = isRead && !wanted ? TacSimTradeTrip.Of(_hud) : null;
             _board = isRead ? TacSimSaleBoard.Of(trade, _hud.AskOfTheSale(view, trip)) : null;
 
             float y = LayShop(shop, size.x);
@@ -248,7 +273,7 @@ namespace TacSim.UI
             {
                 if (state.Trouble != null) _words.Insert(at++, state.Notice);
                 if (_desk.WhyNot != null) _words.Insert(at++, _desk.WhyNot);
-                _words.InsertRange(at, _list.Table.Shown);
+                _words.InsertRange(_rowsSaidAt = at, _list.Table.Shown);
             }
         }
 
@@ -294,7 +319,7 @@ namespace TacSim.UI
                 y = Say($"No ship of yours is here. Buys need a locker. {RentWords}", new TacSimAct { Id = "sale:locker", Label = "Open a locker", Command = LockerLine, GoesOnce = true, Reads = SomeSeconds() }, y, width);
             var quest = shop != null ? _hud.QuestRow(shop.Id) : null;
             if (quest != null && quest.Shop != shop.Id)
-                y = Say(TacSimShops.QuestLine(quest, trade.ShopNamed(quest.Shop)), new TacSimAct { Id = "sale:quest-shop", Label = "Open shop", Kind = TacSimKitKind.Way, Local = () => _hud.ShowShop(quest.Shop) }, y, width);
+                y = Say(TacSimShops.QuestLine(quest, trade.ShopNamed(quest.Shop)), new TacSimAct { Id = "sale:quest-shop", Label = "Open shop", Kind = TacSimKitKind.Way, Local = () => _hud.ShowRowOfTheQuest(quest) }, y, width);
             string search = _hud.Exchange.Search;
             if (_board.Listings.Count > 0 && _board.Hidden > 0) y = Say(TacSimSaleBoard.HiddenWords(search, _board.Hidden, wanted), ShowAll, y, width);
             else if (_board.Listings.Count == 0 && search.Length > 0 && _board.FoundInOther > 0)
@@ -382,7 +407,9 @@ namespace TacSim.UI
             if (isRead && _board.Listings.Count > 0)
                 words.Add(trade.HasMarketBulletin ? "What other ports pay is from the bulletin of the day." : "The bulletin was not read, so no row says what other ports pay.");
             var topUp = isRead ? trip?.TopUp : null;
-            bool any = more && !reads || words.Count > 0 || topUp != null && topUp.Offered;
+            // What the server said against the supplies stands here until the next press, also when nothing of them can be bought any more.
+            string refused = isRead && !wanted ? _hud.Exchange.Refusals.Of(TacSimTradeTrip.ActId) : null;
+            bool any = more && !reads || words.Count > 0 || topUp != null && topUp.Offered || refused != null;
             TacSimKitWords.Switch(_foot, any);
             if (!any)
             {
@@ -402,11 +429,14 @@ namespace TacSim.UI
             string deed = _topUp.Line != _desk.WhyNot ? _topUp.Line : string.Empty;
             float line = _topUpLine.Show(deed, _topUp.State == TacSimKitState.Armed ? TacSimKitLine.Tone.Deed : TacSimKitLine.Tone.Reason, Mathf.Min(_topUpLine.WidthOf(deed) + 2f, width - 2f * Side));
             float failed = _pageFailed.Show(more && !reads ? trade.FurtherPageNotice : null, TacSimKitLine.Tone.Refused, width - 2f * Side);
-            float over = (line > 0f ? line + Gap : 0f) + (failed > 0f ? failed + Gap : 0f), high = Foot + over;
+            float no = _topUpRefused.Show(refused, TacSimKitLine.Tone.Refused, Mathf.Min(_topUpRefused.WidthOf(refused ?? string.Empty) + 2f, width - 2f * Side));
+            float over = (line > 0f ? line + Gap : 0f) + (failed > 0f ? failed + Gap : 0f) + (no > 0f ? no + Gap : 0f), high = Foot + over;
             TacSimPanelColumn.Stand(_foot, 0f, size.y - high, width, high);
             TacSimPanelColumn.Stand((RectTransform)_foot.GetChild(0), 0f, 0f, width, 1f);
             _pageFailed.Root.anchoredPosition = new Vector2(0f, -InFoot);
-            _topUpLine.Root.anchoredPosition = new Vector2(width - _topUpLine.Root.sizeDelta.x, -InFoot - (failed > 0f ? failed + Gap : 0f));
+            float under = InFoot + (failed > 0f ? failed + Gap : 0f);
+            _topUpRefused.Root.anchoredPosition = new Vector2(width - _topUpRefused.Root.sizeDelta.x, -under);
+            _topUpLine.Root.anchoredPosition = new Vector2(width - _topUpLine.Root.sizeDelta.x, -under - (no > 0f ? no + Gap : 0f));
             float row = over + InFoot, left = 0f;
             if (topUp != null && topUp.Offered) Put(_topUp, right + 12f, row, size.y - high);
             // It can wait where it is while the page is read, and asks for the page that the board ends with now.
@@ -421,7 +451,7 @@ namespace TacSim.UI
             string says = string.Join(" ", words);
             float wide = Mathf.Max(0f, right - left), lines = WordLine * TacSimKitWords.Lines(_footWords, says, wide);
             TacSimPanelColumn.Stand(_footWords.rectTransform, left, row + Mathf.Floor((TacSimKitButton.Wide - lines) / 2f), wide, lines);
-            foreach (string one in new[] { more && !reads ? trade.FurtherPageNotice : null, _more.Says, says, _topUp.Says, deed })
+            foreach (string one in new[] { more && !reads ? trade.FurtherPageNotice : null, _more.Says, says, refused, _topUp.Says, deed })
                 if (!string.IsNullOrEmpty(one)) _words.Add(one);
             return high + Gap;
         }
@@ -432,7 +462,24 @@ namespace TacSim.UI
         internal void SetAmount(ulong id, int amount)
         {
             if (_typingFor == id) HideField();
-            _hud.SetSaleAmount(id, amount);
+            _hud.KeepSaleAmount(id, amount);
+            DrawAmount(id);
+        }
+
+        /// <summary>
+        /// The row reads another amount now. Nothing else does, so it alone is drawn. When it needs another place, such as one whose deed has gone with
+        /// the amount, all of it is.
+        /// </summary>
+        private void DrawAmount(ulong id)
+        {
+            var row = _isShown && _drawn ? _board?.Renew(_hud.Trade, _hud.AskOfTheSale(_hud.Exchange.View, _trip), id) : null;
+            if (row == null || !_list.DrawRow(row))
+            {
+                _hud.DrawTerminal();
+                return;
+            }
+            _rowDrawn = true;
+            PutField();
         }
 
         /// <summary>A press on the number of a row: the field stands there, empty, with the number for a hint.</summary>
@@ -461,21 +508,24 @@ namespace TacSim.UI
                 _field.Root.SetParent(part.Root, false);
                 _field.Root.anchoredPosition = Vector2.zero;
             }
-            _field.LayOut(new TacSimKitFieldLook { Height = TacSimSaleAmount.High, Submit = string.Empty, Most = 7, Hint = part.Says, Words = _typing, OnEdit = words => _typing = words }, part.Width);
+            _field.LayOut(new TacSimKitFieldLook { Height = TacSimSaleAmount.High, Submit = string.Empty, Most = 7, Hint = part.Says, Words = _typing, OnEdit = Typed }, part.Width);
             (_fieldFade.alpha, _fieldFade.blocksRaycasts) = (1f, true);
         }
 
-        /// <summary>Enter, Esc and a press elsewhere all take what was typed. What is no amount changes nothing.</summary>
-        private void TakeTyped()
+        /// <summary>
+        /// The words are another amount with each key, and the button beside them reads it at once: a press on it ends the typing, and takes what stands
+        /// there. While they are no amount the last one holds.
+        /// </summary>
+        private void Typed(string words)
         {
+            _typing = words;
             if (!(_typingFor is { } id)) return;
-            string typed = _typing;
-            HideField();
-            string digits = typed.Replace(",", string.Empty).Replace(" ", string.Empty);
-            if (!int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int amount) || amount <= 0) return;
+            string digits = words.Replace(",", string.Empty).Replace(" ", string.Empty);
             var row = _hud.Trade?.Listings.Find(one => one.ListingId == id);
+            if (row == null || !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int amount) || amount <= 0) return;
             // More than there can be is the most: at a later draw it would grow by itself.
-            if (row != null) _hud.SetSaleAmount(id, Math.Min(amount, TacSimTradeActs.Most(_hud.Trade, row)));
+            _hud.KeepSaleAmount(id, Math.Min(amount, TacSimTradeActs.Most(_hud.Trade, row)));
+            DrawAmount(id);
         }
 
         private void HideField()

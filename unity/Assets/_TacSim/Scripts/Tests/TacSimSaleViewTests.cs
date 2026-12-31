@@ -88,13 +88,143 @@ namespace TacSim.Tests
             Types(stage, 63, typed);
             var field = stage.Hud.Sale.Field;
             Assert.AreEqual((1f, true), (field.Root.GetComponent<CanvasGroup>().alpha, field.Root.IsChildOf(SaleRig.Amount(stage.Hud, 63).Root)));
-            Assert.AreEqual("Buy 5 1,000 cr", SaleRig.Reads(stage.Hud, 63).Says, "nothing changes while they type");
+            Assert.AreEqual((reads, true), SaleRig.Reads(stage.Hud, 63), "the button follows the words");
             Leaves(stage);
             Assert.AreEqual((reads, true), SaleRig.Reads(stage.Hud, 63));
             Assert.AreEqual((0f, string.Empty), (field.Root.GetComponent<CanvasGroup>().alpha, field.Input.text));
             Assert.AreEqual("Buy 5 500 cr", SaleRig.Reads(stage.Hud, 64).Says, "of this row alone");
             CollectionAssert.IsEmpty(Trades);
         });
+
+        /// <summary>
+        /// The mouse comes down on the button of a row. The engine takes the keys from the field first, then it tells the button, and the click counts
+        /// when the mouse comes up.
+        /// </summary>
+        private static void Clicks(ScreenStage stage, ulong id, Action meanwhile = null)
+        {
+            var field = stage.Hud.Sale.Field.Input;
+            if (field.isFocused)
+            {
+                field.DeactivateInputField();
+                Leaves(stage);
+            }
+            var button = SaleRig.Act(stage.Hud, id).Button;
+            var touch = button.GetComponent<TacSimKitTouch>();
+            touch.OnPointerDown(null);
+            meanwhile?.Invoke();
+            touch.OnPointerUp(null);
+            button.onClick.Invoke();
+        }
+
+        private static readonly Action<ScreenStage> HasFittings = stage => FullHoldFeed.Load(Trade(stage), 100, FullHoldFeed.Lot("industrial_parts", "yard fittings, crated", 20, "purchased", null));
+
+        [Test]
+        public void EachKeyChangesTheButton_AndDrawsItsRowAlone_AndTheFieldKeepsItsKeys() => With(stage =>
+        {
+            var (field, list) = (stage.Hud.Sale.Field.Input, stage.Hud.Sale.List);
+            SaleRig.AMoment();
+            Types(stage, 63, "1");
+            Assert.AreEqual("Buy 1 200 cr", SaleRig.Reads(stage.Hud, 63).Says);
+            var at = Place(stage, 63);
+            string Others() => string.Join("\n", SaleRig.Rows(stage.Hud).Where(row => !row.Contains("#63")));
+            string others = Others();
+            foreach (var (words, caret, reads) in new[] { ("17", 2, "Buy 17 3,400 cr"), ("1x7", 2, "Buy 17 3,400 cr"), ("167", 2, "Buy 100 20,000 cr"), ("67", 0, "Buy 67 13,400 cr"), ("", 0, "Buy 67 13,400 cr"), ("0", 1, "Buy 67 13,400 cr"), ("4", 1, "Buy 4 800 cr") })
+            {
+                int written = list.Table.WrittenRows, drawn = list.Drawings;
+                field.caretPosition = caret;
+                field.text = words;
+                Assert.AreEqual((reads, true), SaleRig.Reads(stage.Hud, 63), words);
+                Assert.AreEqual((true, caret, words, stage.Hud.Sale.Field.Root.parent), (field.isFocused, field.caretPosition, field.text, (Transform)SaleRig.Amount(stage.Hud, 63).Root), words);
+                Assert.LessOrEqual(list.Table.WrittenRows - written, 1, words);
+                Assert.AreEqual(drawn, list.Drawings, "the rest of the table is not drawn");
+                Assert.AreEqual(at, Place(stage, 63), "nothing moves");
+                StringAssert.Contains(reads, stage.Hud.Sale.Words);
+                Assert.AreEqual(SaleRig.Amount(stage.Hud, 63).Says, ((Text)field.placeholder).text, "an empty field shows what the button takes");
+            }
+            Assert.AreEqual(others, Others());
+            Assert.IsFalse(stage.Hud.Sale.Desk.IsHeld, "so the button can be pressed at once");
+        });
+
+        /// <summary>One click sells, and nobody can bring that back. So it needs no hold: the click that ends the typing sells what the button read before.</summary>
+        [TestCase("12", "+market/sell 18=12")]
+        [TestCase("500", "+market/sell 18=20")]
+        [TestCase("7x", "+market/sell 18=5")]
+        public void TheClickThatEndsTheTypingSellsWhatTheButtonRead(string typed, string line) => With(stage =>
+        {
+            stage.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            stage.PressNamed("ExchangeLot_5");
+            SaleRig.AMoment();
+            Types(stage, 18, typed);
+            string read = SaleRig.Reads(stage.Hud, 18).Says;
+            StringAssert.StartsWith($"Sell {line.Split('=')[1]} +", read);
+            Clicks(stage, 18, () => Assert.AreEqual(read, SaleRig.Reads(stage.Hud, 18).Says, "the end of the typing changes nothing"));
+            CollectionAssert.AreEqual(new[] { line }, Trades);
+        }, HasFittings);
+
+        /// <summary>There can be more of it by then than when it was typed.</summary>
+        [Test]
+        public void TheEndOfTheTypingDoesNotWorkItOutAnew() => With(stage =>
+        {
+            stage.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            Types(stage, 18, "500");
+            HasNow(stage, 30);
+            StringAssert.StartsWith("Sell 20 +", SaleRig.Reads(stage.Hud, 18).Says);
+            SaleRig.AMoment();
+            Clicks(stage, 18);
+            CollectionAssert.AreEqual(new[] { "+market/sell 18=20" }, Trades);
+        }, HasFittings);
+
+        private static void HasNow(ScreenStage stage, int tonnes)
+        {
+            FullHoldFeed.Load(Trade(stage), 100, FullHoldFeed.Lot("industrial_parts", "yard fittings, crated", tonnes, "purchased", null));
+            Changes(stage, "ship");
+        }
+
+        [Test]
+        public void AnAnswerThatComesWhileTheMouseIsDownSellsNothingElse() => With(stage =>
+        {
+            stage.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            stage.PressNamed("ExchangeLot_25");
+            SaleRig.AMoment();
+            StringAssert.StartsWith("Sell 20 +", SaleRig.Reads(stage.Hud, 18).Says);
+            Clicks(stage, 18, () => HasNow(stage, 12));
+            StringAssert.StartsWith("Sell 12 +", SaleRig.Reads(stage.Hud, 18).Says);
+            CollectionAssert.IsEmpty(Trades);
+            SaleRig.AMoment();
+            Clicks(stage, 18);
+            CollectionAssert.AreEqual(new[] { "+market/sell 18=12" }, Trades);
+        }, HasFittings);
+
+        [Test]
+        public void AnotherAmountTakesBackTheFirstPress_AndTheFieldStaysOpen() => With(stage =>
+        {
+            stage.PressNamed("ExchangeLot_5");
+            SaleRig.Press(stage.Hud, 63);
+            Assert.AreEqual("Confirm 1,000 cr", SaleRig.Reads(stage.Hud, 63).Says);
+            Types(stage, 63, "6");
+            Assert.AreEqual(("Buy 6 1,200 cr", true), (SaleRig.Reads(stage.Hud, 63).Says, stage.Hud.Sale.Field.Input.isFocused));
+            StringAssert.DoesNotContain("Press again", stage.Hud.Sale.Words);
+            SaleRig.AMoment();
+            Clicks(stage, 63);
+            Assert.AreEqual("Confirm 1,200 cr", SaleRig.Reads(stage.Hud, 63).Says, "the click that ends the typing asks for this amount");
+            CollectionAssert.IsEmpty(Trades);
+        });
+
+        [TestCase(TacSimTradeView.ForSale)]
+        [TestCase(TacSimTradeView.Wanted)]
+        public void BeforeTheBoxOfTheAmountIsAirForTheFigureAndItsHead(TacSimTradeView view) => With(stage =>
+        {
+            stage.Hud.Exchange.Pick(view);
+            ulong id = view == TacSimTradeView.ForSale ? 63UL : 18UL;
+            var part = SaleRig.Amount(stage.Hud, id).Root;
+            var row = (RectTransform)part.parent;
+            float Ends(IEnumerable<RectTransform> all) => all.Where(one => one != null && one.gameObject.activeSelf && one.offsetMax.x <= part.anchoredPosition.x).Max(one => one.offsetMax.x);
+            Assert.AreEqual(20f, part.anchoredPosition.x - Ends(row.GetComponentsInChildren<Text>().Where(text => text.transform.parent == row).Select(text => text.rectTransform)), 0.01f);
+            var head = (RectTransform)Part(stage, "SaleList").Find("TableHead");
+            Assert.AreEqual(20f, part.anchoredPosition.x - Ends(head.Cast<Transform>().Select(one => (RectTransform)one).Where(one => one.GetComponent<Text>() != null)), 0.01f);
+        }, HasFittings);
+
+        private static Transform Part(ScreenStage stage, string name) => stage.Hud.GetComponentsInChildren<Transform>(true).First(one => one.name == name);
 
         [Test]
         public void TheFieldGoesWhereTheNextNumberIsPressed_AndWithItsRow() => With(stage =>
@@ -435,6 +565,103 @@ namespace TacSim.Tests
             StringAssert.StartsWith("+market/buy #65=51 ", Trades[0]);
             stage.Hud.Exchange.Pick(TacSimTradeView.Wanted);
             Assert.IsEmpty(sale.TopUp.Says, "it is for what is for sale");
+        });
+
+        [Test]
+        public void WhatTheServerSaysAgainstTheSuppliesStandsWholeOverTheirButton_UntilTheNextPress() => With(stage =>
+        {
+            const string words = "That price has moved, so nothing was bought.";
+            var sale = stage.Hud.Sale;
+            stage.Hud.Trade.PickTrip("stickney");
+            stage.Hud.DrawTerminal();
+            stage.Pass(ScreenStage.SettleMs);
+            float Bottom() => ((RectTransform)sale.TopUp.Root.parent).offsetMax.y + sale.TopUp.Root.anchoredPosition.y;
+            float at = Bottom();
+            for (int press = 0; press < 2; press++)
+            {
+                SaleRig.AMoment();
+                sale.TopUp.Button.onClick.Invoke();
+            }
+            Assert.AreEqual(1, Trades.Count);
+            stage.Tell("sys", JsonNode.Parse($@"[{{""text"":""{words}"",""tag"":""error""}}]"));
+            stage.Pass(ScreenStage.SettleMs);
+            CollectionAssert.Contains(sale.Words.Split('\n'), words);
+            Assert.AreEqual(at, Bottom(), 0.01f, "it grows up over the button");
+            stage.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            StringAssert.DoesNotContain(words, sale.Words);
+        });
+
+        /// <summary>No hint tells that a sale can go again, so whoever shows it asks.</summary>
+        [Test]
+        public void ASaleThatHasToWaitIsReadAgainWhileItIsSeen_AndCanGoThen() => With(stage =>
+        {
+            int Asked() => stage.Server.Asked.Count(ask => ask == @"port.trade {""sections"":[""ship""]}");
+            void Moments(int seconds)
+            {
+                for (int i = 0; i < seconds; i++)
+                {
+                    SaleRig.AMoment();
+                    stage.Pass(ScreenStage.SettleMs);
+                    stage.Hud.Sale.Follow();
+                }
+            }
+            Moments(12);
+            int before = Asked();
+            Moments(12);
+            Assert.AreEqual(before, Asked(), "For sale shows no sale that waits");
+            stage.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            Assert.IsFalse(SaleRig.Reads(stage.Hud, 18).IsOn);
+            StringAssert.EndsWith(FullHoldFeed.TooManySales, SaleRig.Row(stage.Hud, 18));
+            Moments(12);
+            Assert.Greater(Asked(), before);
+            FullHoldFeed.Load(Trade(stage), 100, FullHoldFeed.Held("industrial_parts", 20, 52_000, FullHoldFeed.Bid(18, 60_000, 5_166)));
+            Moments(12);
+            Assert.IsTrue(SaleRig.Reads(stage.Hud, 18).IsOn, "without a word of the server that something changed");
+            before = Asked();
+            Moments(12);
+            Assert.AreEqual(before, Asked(), "nothing waits any more");
+        }, stage => FullHoldFeed.Load(Trade(stage), 100, FullHoldFeed.Held("industrial_parts", 20, 52_000, FullHoldFeed.Bid(18, 60_000, 5_166, FullHoldFeed.TooManySales, waits: true))));
+
+        [Test]
+        public void GoodsInTheLockerHereAreHeld_ThoughASaleTakesFromTheHold() => With(stage =>
+        {
+            stage.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            StringAssert.Contains(" | 20 t | in your locker", SaleRig.Row(stage.Hud, 18));
+            StringAssert.DoesNotContain("none", SaleRig.Row(stage.Hud, 18));
+            Assert.IsNull(SaleRig.Act(stage.Hud, 18), "nothing of it can go from there");
+            stage.Hud.Exchange.Pick(TacSimTradeView.ForSale);
+            StringAssert.Contains(" · you hold 3 t · in your locker: 7 t · ", SaleRig.Row(stage.Hud, 63));
+            HasNow(stage, 5);
+            stage.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            StringAssert.Contains(" | 5 t | ", SaleRig.Row(stage.Hud, 18));
+            StringAssert.DoesNotContain("locker", SaleRig.Row(stage.Hud, 18), "what can be sold here goes first");
+        }, stage =>
+        {
+            FullHoldFeed.Load(Trade(stage), 100, FullHoldFeed.Lot("metals", "metal concentrate", 3, "purchased", null));
+            Trade(stage)["locker"]["open"] = JsonNode.FromBool(true);
+            Trade(stage)["locker"]["items"] = JsonNode.NewArray();
+            Trade(stage)["locker"]["items"].Add(FullHoldFeed.Lot("industrial_parts", "yard fittings, crated", 20, "purchased", null));
+            Trade(stage)["locker"]["items"].Add(FullHoldFeed.Lot("metals", "metal concentrate", 7, "purchased", null));
+        });
+
+        /// <summary>In another shop the quest has a row that is for sale, or one that is wanted. Its `Open shop` leads to that row from either view.</summary>
+        [TestCase("market_sale", "industrial_parts", 18UL, TacSimTradeView.Wanted)]
+        [TestCase("market_purchase", "metals", 63UL, TacSimTradeView.ForSale)]
+        public void TheShopOfTheQuestOpensOnItsRow(string kind, string good, ulong id, TacSimTradeView view) => With(stage =>
+        {
+            stage.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                $@"{{""schema"":1,""available"":[],""completed"":[],""active"":[{{""key"":""a/quest"",""title"":""A sample"",""checkpoints"":[{{""id"":""trade"",""title"":""Trade it"",""checked"":false,""live_ready"":false,
+                    ""objective"":{{""kind"":""{kind}"",""market"":""ceres"",""commodity"":""{good}"",""quantity"":10}}}}]}}]}}")));
+            foreach (var from in new[] { TacSimTradeView.ForSale, TacSimTradeView.Wanted })
+            {
+                stage.Hud.OpenTerminal(TradeTerminalTab.Exchange, "ice", from);
+                SaleRig.AMoment();
+                var open = stage.Hud.Sale.ActOf("Your quest's ");
+                Assert.AreEqual(("Open shop", TacSimKitKind.Way), (open.Says, open.Kind), from.ToString());
+                open.Button.onClick.Invoke();
+                Assert.AreEqual(view, stage.Hud.Exchange.View);
+                StringAssert.Contains(" | for the quest: ", SaleRig.Row(stage.Hud, id));
+            }
         });
 
         [Test]

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using TacSim.World;
 using UnityEngine;
 
@@ -51,6 +52,10 @@ namespace TacSim.UI
         internal bool QuestOnlySellsHere =>
             _boundTradeState != null && TryResolveShopNeed(out var need, out _) && need.WantsSell && !need.IsBoughtFirst(_boundTradeState) && LeftToBuy(need) == 0 &&
             !need.CountsElsewhere(_boundTradeState) && !TryResolveExchangeHaulDestination(need, out _) && need.Aboard(_boundTradeState) > 0;
+
+        /// <summary>Whether the open shop is the one that buys that, also on a page that was not read yet.</summary>
+        internal bool QuestSellsInOpenShop =>
+            _boundTradeState?.OpenShop is { } shop && TryResolveShopNeed(out var need, out _) && _boundTradeState.RowsToFind().Any(row => row.IsWantedBid && row.Shop == shop.Id && need.MatchesListing(row, _boundTradeState));
 
         /// <summary>
         /// Sends a trade, or several that go out in turn, a line each. The desks of the views send with it. Nothing goes while one of them is on

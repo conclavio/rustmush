@@ -100,7 +100,7 @@ namespace TacSim.Tests
         {
             foreach (var (good, says) in new[]
             {
-                ("yard fittings", "5 t going out"), ("metal concentrate", "for the quest: sell it at Stickney Yards"), ("metal ore", "for the quest: the works needs it"), ("metal ore", "takes 24 t"),
+                ("yard fittings", "5 t going out"), ("metal concentrate", "for the quest: sell it at Stickney Yards"), ("metal ore", "for the quest: for the works"), ("metal ore", "takes 24 t"),
                 ("carbon ore", "the quest sells it here"), ("carbon ore", "partly mined"), ("structural alloy", "Ceres Freeport does not let you trade this good, so nothing was sold."), ("strategic ore", FullHoldFeed.TooManySales),
                 ("water ice", "6 t loose"), ("autocannon", "sold one at a time"), ("survey rover", "a find is sold by itself"), ("star iron", "a sealed lot"), ("boot clay", "sold, and still in the hold"), ("anti-armor", "no buyer here"),
             }) StringAssert.Contains(says, Row(stage, good));
@@ -512,6 +512,40 @@ namespace TacSim.Tests
             Moment(stage);
             stage.PressNamed(TacSimHoldView.ShowAllName);
             Assert.AreEqual(("4", ""), (Shown(stage), stage.Hud.Exchange.Search));
+        });
+
+        /// <summary>The search is one for all views, so what the history puts there has to find the good in each of them.</summary>
+        [TestCase("metal_ore")]
+        [TestCase("industrial_parts")]
+        [TestCase("volatiles")]
+        public void TheGoodOfTheHistoryIsFoundInEveryView_ByItsName(string good) => With("trade-hold-crowded", null, stage =>
+        {
+            string name = stage.Hud.HoldView.Rows.Single(row => row.Good == good).Name;
+            typeof(TacSimEconomyPanels).GetField("_historyLiveGoodSlug", Hidden).SetValue(stage.Hud.EconomyPanels, good);
+            Assert.IsTrue(stage.Hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: true));
+            Assert.AreEqual((TacSimTradeView.Wanted, name), (stage.Hud.Exchange.View, stage.Hud.Exchange.Search));
+            stage.Hud.Exchange.Pick(TacSimTradeView.InHold);
+            Assert.AreEqual("1", Shown(stage));
+            // Who types the code finds it as well, as on the board.
+            stage.Hud.Exchange.Find(good);
+            Assert.AreEqual("1", Shown(stage));
+        });
+
+        /// <summary>The names of the ports are as long as they are, and the column is narrow at 1600.</summary>
+        [Test]
+        public void WhatAQuestWantsOfALotTakesTwoLinesAtMost() => With("trade-hold-crowded", null, stage =>
+        {
+            // So many letters stood on one line of the real font.
+            const int letters = 30;
+            string note = Row(stage, "metal ore");
+            StringAssert.Contains("for the quest: for the works", note);
+            StringAssert.DoesNotContain("needs it", note);
+            foreach (string port in TacSimReference.MarketPortIds.Select(TacSimTradeAndShipState.FormatArrivalPortDisplayName))
+            {
+                var text = new GameObject("Line").AddComponent<Text>();
+                Assert.LessOrEqual(TacSimKitWords.Broken(text, $"for the quest: for the works at {port}", 8f * letters).Count, 2, port);
+                UnityEngine.Object.DestroyImmediate(text.gameObject);
+            }
         });
 
         // ---- Where nothing is sold ----------------------------------------------------------------------------

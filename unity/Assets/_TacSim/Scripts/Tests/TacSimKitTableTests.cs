@@ -175,8 +175,8 @@ namespace TacSim.Tests
             var part = (Amount)Table.PartOf("65");
             var stood = (part.Root.anchoredPosition, PlaceOf("65"));
             string price = Table.ButtonOf("65").Says;
-            Assert.AreEqual(Width - 312f, part.Root.anchoredPosition.x);
-            Assert.AreEqual(Width - 312f + 92f + 6f, stood.Item2.x, "the button begins 6 behind it");
+            Assert.AreEqual(Width - 312f + 12f, part.Root.anchoredPosition.x, "20 behind the figure before it, with the air of that column");
+            Assert.AreEqual(Width - 312f + 12f + 92f + 6f, stood.Item2.x, "the button begins 6 behind it");
             for (int i = 0; i < 10; i++)
             {
                 part.Plus.onClick.Invoke();
@@ -189,6 +189,31 @@ namespace TacSim.Tests
             Assert.AreEqual((stood.Item2.x, stood.Item2.z), (PlaceOf("67").x, PlaceOf("67").z), "and one with a higher price");
             Assert.Less(PlaceOf("shop").z, 100f, "the act of a group keeps its own width");
             Assert.IsNull(Table.PartOf("66"));
+        }
+
+        /// <summary>A key in a field of a row changes that row alone, and the others are not even looked at.</summary>
+        [Test]
+        public void OneRowCanBeDrawnAlone_AndSaysSoWhenThatChangesMore()
+        {
+            Table.MakePart = into => new Amount(into, _ => { });
+            TacSimKitTableRow At(string id, int amount, string under = null)
+            {
+                var row = Row(id, Buy(id, amount));
+                (row.Part, row.Under, row.Widest) = (amount, under, new[] { Buy(id, 380) });
+                return row;
+            }
+            Draw(At("1", 5), At("2", 5));
+            int written = Table.WrittenRows, drawn = _list.Drawings;
+            var stood = (PlaceOf("1"), PlaceOf("2"));
+            Assert.IsTrue(_list.DrawRow(At("1", 12)));
+            Assert.AreEqual((written + 1, drawn, 12), (Table.WrittenRows, _list.Drawings, ((Amount)Table.PartOf("1")).Shows));
+            StringAssert.StartsWith("Buy 12 ", Table.ButtonOf("1").Says);
+            Assert.AreEqual(stood, (PlaceOf("1"), PlaceOf("2")));
+            Assert.IsFalse(_list.DrawRow(At("1", 12, "a sentence under it")), "the next row stands lower then");
+            Assert.IsFalse(_list.DrawRow(At("3", 12)), "it is not there");
+            var wider = At("2", 5);
+            wider.Cells[1].Words = "1,234,567,890,123,456";
+            Assert.IsFalse(_list.DrawRow(wider), "a column gets wider then");
         }
 
         [Test]

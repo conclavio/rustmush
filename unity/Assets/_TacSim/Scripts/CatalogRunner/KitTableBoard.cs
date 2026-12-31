@@ -76,7 +76,7 @@ namespace TacSim.Tests
             }
 
             var pills = new TacSimKitPills(board, "KitViews", font, _ => { });
-            pills.Show(new[] { new TacSimKitChoice("ForSale", "For sale"), new TacSimKitChoice("Wanted", "Wanted"), new TacSimKitChoice("InHold", "In hold", "4 lots"), new TacSimKitChoice("Spreads", "Spreads", whyOff: "one shop is open") }, "ForSale");
+            pills.Show(new[] { new TacSimKitChoice("ForSale", "For sale"), new TacSimKitChoice("Wanted", "Wanted"), new TacSimKitChoice("InHold", "In hold", "4 lots"), new TacSimKitChoice("Spreads", "Spreads"), new TacSimKitChoice("Finds", "Finds", whyOff: "not read yet") }, "ForSale");
             pills.LayOut(Left, 84f);
             var lots = new TacSimKitSegments(board, "KitLots", font, _ => { });
             lots.Show(new[] { "1", "5", "10", "25", "Max" }.Select(one => new TacSimKitChoice(one, one)).ToList(), "25");
@@ -91,7 +91,7 @@ namespace TacSim.Tests
 
             // For sale: two lines in each row, an amount before the act, and every state of the act.
             Caption(board, "ROWS OF 44, WITH AN AMOUNT BEFORE THE ACT", Left, 132f);
-            var sale = List(new[] { Column("For sale, by shop", 370f, grows: true), Column("Price", 213f, true), Column("On offer", 171f, true), Column("Lot of 25", 312f) }, TacSimKitTable.Tall, Left, 152f, Wide, 398f);
+            var sale = List(new[] { Column("For sale, by shop", 370f, grows: true), Column("Price", 201f, true), Column("On offer", 171f, true), Column("Lot of 25", 324f) }, TacSimKitTable.Tall, Left, 152f, Wide, 398f);
             sale.Table.MakePart = into => new Amount(into);
             TacSimAct Buy(string id, string label, string price, string names = null) => new TacSimAct { Id = $"{id}:buy", Label = label, Price = price, Command = names == null ? null : "example", Names = names };
             TacSimKitTableRow Offer(string key, string name, string price, string unit, string offer, string second, TacSimAct act, object part) => new TacSimKitTableRow
@@ -177,7 +177,7 @@ namespace TacSim.Tests
             var board = KitBoard.Screen(stage, LongTitle);
             var desk = new TacSimKitDesk(_ => { }, () => null);
             var list = new TacSimKitList(TacSimBarParts.Box(board, "KitTable"), TacSimFonts.Base, desk, Nowhere,
-                new[] { Column("For sale, by shop", 370f, grows: true), Column("Price", 213f, true), Column("On offer", 171f, true), Column("Lot of 25", 312f) }, TacSimKitTable.Tall);
+                new[] { Column("For sale, by shop", 370f, grows: true), Column("Price", 201f, true), Column("On offer", 171f, true), Column("Lot of 25", 324f) }, TacSimKitTable.Tall);
             list.Table.MakePart = into => new Amount(into);
             list.Place(Left, 84f, 1536f, 790f);
             var rows = new List<TacSimKitTableRow>();

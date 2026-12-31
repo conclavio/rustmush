@@ -28,6 +28,9 @@ namespace TacSim.UI
         /// </summary>
         void Moved();
 
+        /// <summary>The window opens, so the list begins at its top, whatever was read in it the last time.</summary>
+        void ToTop();
+
         /// <summary>Another character plays, or the player trades at another port: nothing of before stays.</summary>
         void Reset();
 
@@ -242,7 +245,8 @@ namespace TacSim.UI
             var pills = new List<TacSimKitChoice>(4) { new TacSimKitChoice(nameof(TacSimTradeView.ForSale), "For sale"), new TacSimKitChoice(nameof(TacSimTradeView.Wanted), "Wanted") };
             int lots = trade.CargoLots.Count;
             pills.Add(new TacSimKitChoice(nameof(TacSimTradeView.InHold), "In hold", trade.HasAuthoritativeStowage ? $"{lots} {(lots == 1 ? "lot" : "lots")}" : null));
-            if (trade.OpenShop == null) pills.Add(new TacSimKitChoice(nameof(TacSimTradeView.Spreads), "Spreads"));
+            // The runs are about the whole port. Who goes there leaves the open shop.
+            pills.Add(new TacSimKitChoice(nameof(TacSimTradeView.Spreads), "Spreads"));
             _pills.Show(pills, View.ToString());
             _pills.LayOut(0f, PillTop);
 
@@ -312,6 +316,7 @@ namespace TacSim.UI
             View = view ?? ViewNow();
             // The shop has picked the view, and these two do not stand by shop.
             if (_hud.Trade != null && (View == TacSimTradeView.InHold || View == TacSimTradeView.Spreads)) _hud.Trade.OpenShopId = null;
+            foreach (var one in _views.Values.Distinct()) one.ToTop();
         }
 
         private TacSimTradeView ViewNow()
@@ -321,7 +326,8 @@ namespace TacSim.UI
             // Aboard and at sea nothing is for sale.
             if (trade.ActiveVenue.Length == 0)
                 return trade.HasNoShip || trade.HasAuthoritativeStowage && trade.CargoLots.Count == 0 ? TacSimTradeView.Spreads : TacSimTradeView.InHold;
-            if (_hud.QuestOnlySellsHere) return TacSimTradeView.InHold;
+            // Who asked for a shop that does not buy the good of the quest gets that shop.
+            if (_hud.QuestOnlySellsHere && (trade.OpenShop == null || _hud.QuestSellsInOpenShop)) return TacSimTradeView.InHold;
             return trade.OpenShop is { OwnList: true } ? TacSimTradeView.Wanted : TacSimTradeView.ForSale;
         }
 

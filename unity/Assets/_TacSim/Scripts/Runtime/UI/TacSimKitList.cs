@@ -534,6 +534,11 @@ namespace TacSim.UI
             Draw(view, rows?.Count, empty, emptyAct, page, () => Table.Draw(rows, _width, isOld: view.Trouble != null));
         }
 
+        /// <summary>Draws one row of the table anew, which its owner has put in the place of the old one in the rows that it gave.</summary>
+        /// <returns>False when more than this row changes, or the list has other reasons to draw. Then the owner draws all of it.</returns>
+        internal bool DrawRow(TacSimKitTableRow row) =>
+            !_missed && _box.gameObject.activeInHierarchy && _drawnFor == (Size, Scale) && IsUsed(_rowsBox) && Table.DrawRow(row);
+
         private void Begin()
         {
             Drawings++;

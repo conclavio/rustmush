@@ -56,7 +56,7 @@ namespace TacSim.UI
         internal const string RowName = "Listing_", GroupName = "ShopGroup_";
         private const string Between = " · ";
 
-        internal IReadOnlyList<TacSimKitTableRow> Rows { get; private set; }
+        internal IReadOnlyList<TacSimKitTableRow> Rows => _rows;
         /// <summary>The listings that it shows, in their order.</summary>
         internal IReadOnlyList<MarketListingRow> Listings { get; private set; }
         /// <summary>How many of them the quest wants.</summary>
@@ -68,6 +68,11 @@ namespace TacSim.UI
         internal int InOther { get; private set; }
         /// <summary>For some sale the player gets less than the price times the amount.</summary>
         internal bool HasShares { get; private set; }
+        /// <summary>The server says of a sale here that it has to wait, and that this ends by itself.</summary>
+        internal bool Waits { get; private set; }
+        private List<TacSimKitTableRow> _rows;
+        /// <summary>The words of the quest on its rows, by the number of the listing.</summary>
+        private Dictionary<ulong, string> _ofQuest;
 
         internal static IReadOnlyList<TacSimKitColumn> ColumnsOf(TacSimTradeView view, int lot, bool isMax, bool byShop)
         {
@@ -76,8 +81,8 @@ namespace TacSim.UI
             string name = $"{(wanted ? "Wanted" : "For sale")}{(byShop ? ", by shop" : string.Empty)}";
             TacSimKitColumn Column(string head, float least, bool isRight = false, bool grows = false) => new TacSimKitColumn { Head = head, Least = least, IsRight = isRight, Grows = grows };
             return wanted
-                ? new[] { Column(name, 206f, grows: true), Column("Pays", 140f, true), Column("Takes", 150f, true), Column("Buyer", 190f), Column("You hold", 90f, true), Column(acts, 290f) }
-                : new[] { Column(name, 370f, grows: true), Column("Price", 213f, true), Column("On offer", 171f, true), Column(acts, 312f) };
+                ? new[] { Column(name, 206f, grows: true), Column("Pays", 140f, true), Column("Takes", 150f, true), Column("Buyer", 178f), Column("You hold", 90f, true), Column(acts, 302f) }
+                : new[] { Column(name, 370f, grows: true), Column("Price", 201f, true), Column("On offer", 171f, true), Column(acts, 324f) };
         }
 
         internal static TacSimSaleBoard Of(TacSimTradeAndShipState trade, TacSimSaleAsk ask)
@@ -101,7 +106,7 @@ namespace TacSim.UI
                 {
                     listings.Add(row);
                     ofQuest.TryGetValue(row.ListingId, out string quest);
-                    rows.Add(wanted ? BidRow(trade, row, ask, quest) : OfferRow(trade, row, ask, quest));
+                    rows.Add(RowOf(trade, row, ask, quest));
                 }
             }
             if (shop != null || trade.Shops.Count == 0) Add(found);
@@ -131,10 +136,25 @@ namespace TacSim.UI
             }
             return new TacSimSaleBoard
             {
-                Rows = rows, Listings = listings, OfQuest = ofQuest.Count, Hidden = side.Count - found.Count, InOther = all.Count - side.Count,
+                _rows = rows, _ofQuest = ofQuest, Listings = listings, OfQuest = ofQuest.Count, Hidden = side.Count - found.Count, InOther = all.Count - side.Count,
                 FoundInOther = all.Count(row => row.IsWantedBid != wanted && Matches(trade, row, ask.Search)),
                 HasShares = wanted && listings.Exists(row => row.IsFunded && trade.SellableInto(row) > 0 && trade.NetOfSale(row, 100) != row.UnitPriceMinor * 100L),
+                Waits = wanted && listings.Exists(row => LotFor(trade, row)?.SaleWaits == true),
             };
+        }
+
+        private static TacSimKitTableRow RowOf(TacSimTradeAndShipState trade, MarketListingRow row, TacSimSaleAsk ask, string quest) =>
+            row.IsWantedBid ? BidRow(trade, row, ask, quest) : OfferRow(trade, row, ask, quest);
+
+        /// <summary>Works out one row anew, for another amount in it, and puts it in the place of the old one.</summary>
+        /// <returns>Null when it does not show the listing.</returns>
+        internal TacSimKitTableRow Renew(TacSimTradeAndShipState trade, TacSimSaleAsk ask, ulong id)
+        {
+            var row = Listings.FirstOrDefault(one => one.ListingId == id);
+            int at = _rows.FindIndex(one => one.Key == RowName + id);
+            if (row == null || at < 0) return null;
+            _ofQuest.TryGetValue(id, out string quest);
+            return _rows[at] = RowOf(trade, row, ask, quest);
         }
 
         /// <summary>"Rosalind Qureshi-Mbeki · Exchange Hall".</summary>
@@ -185,21 +205,24 @@ namespace TacSim.UI
             return byVolume >= byMass || per.Length == 0 ? null : $"{(good.VolumeLPerUnit / 1000.0).ToString("0.0##", CultureInfo.InvariantCulture)} m³ {per}";
         }
 
-        /// <summary>How much the player has of the good of a row: where a sale here takes from, what of that is sold already, and what lies aboard a ship that is not here.</summary>
-        private static (int Here, int Going, int Away) HeldOf(TacSimTradeAndShipState trade, MarketListingRow row)
+        /// <summary>How much the player has of the good of a row: where a sale here takes from, what of that is sold already, what lies aboard a ship that is not here, and what
+        /// lies in the locker while a sale takes from the hold.</summary>
+        private static (int Here, int Going, int Away, int Locker) HeldOf(TacSimTradeAndShipState trade, MarketListingRow row)
         {
-            if (row.IsAsset) return (0, 0, 0);
+            if (row.IsAsset) return (0, 0, 0, 0);
             string good = CodeOf(row);
             int Units(IEnumerable<HoldCargoLot> lots, Func<HoldCargoLot, int> of) => TacSimTradeAndShipState.UnitsOf(lots, good, of);
-            return (Units(trade.DeskStock, lot => lot.Quantity), Units(trade.DeskStock, lot => lot.HandingOverQuantity), trade.IsShipDockedHere ? 0 : Units(trade.HoldStock, lot => lot.Quantity));
+            return (Units(trade.DeskStock, lot => lot.Quantity), Units(trade.DeskStock, lot => lot.HandingOverQuantity), trade.IsShipDockedHere ? 0 : Units(trade.HoldStock, lot => lot.Quantity),
+                trade.IsShipDockedHere ? Units(trade.LockerStock, lot => lot.Quantity) : 0);
         }
 
+        private const string InLocker = "in your locker";
         private static string AwayWords(TacSimTradeAndShipState trade) => trade.AtBerth && trade.ShipPortName.Length > 0 ? $"aboard, at {trade.ShipPortName}" : "aboard, not here";
 
         private static TacSimKitTableRow OfferRow(TacSimTradeAndShipState trade, MarketListingRow row, TacSimSaleAsk ask, string quest)
         {
             string unit = UnitOf(trade, row);
-            var (here, _, away) = HeldOf(trade, row);
+            var (here, _, away, locker) = HeldOf(trade, row);
             // Of fuel and stores the ship says how much there is also without a lot of them.
             if (trade.IsShipDockedHere && !row.IsAsset) here = Math.Max(here, trade.GetHoldCommodityQuantity(CodeOf(row)));
             var said = new List<string>
@@ -207,6 +230,7 @@ namespace TacSim.UI
                 quest, row.VendorName,
                 here > 0 ? $"{(trade.IsShipDockedHere ? "you hold" : "in your locker:")} {TacSimTradeWords.Amount(here, unit)}" : null,
                 away > 0 ? $"you hold {TacSimTradeWords.Amount(away, unit)} {AwayWords(trade)}" : null,
+                locker > 0 ? $"in your locker: {TacSimTradeWords.Amount(locker, unit)}" : null,
                 row.SoldWhole ? "sold whole" : null, row.IsPrivate ? "offered to you" : null, VolumeOf(trade, row),
             };
             said.AddRange(Elsewhere(trade, CodeOf(row)));
@@ -256,12 +280,12 @@ namespace TacSim.UI
             int takes = row.IsFunded ? row.Quantity : 0;
             string of = row.WantedQuantity is { } asked && asked != takes ? $"{TacSimTradeWords.Count(takes)} of {TacSimTradeWords.Amount(asked, unit)}" : TacSimTradeWords.Amount(row.Quantity, unit);
 
-            var (here, going, away) = HeldOf(trade, row);
-            int held = here > 0 ? here : away;
+            var (here, going, away, locker) = HeldOf(trade, row);
+            int held = here > 0 ? here : away > 0 ? away : locker;
             var hold = new TacSimKitCell
             {
                 Words = held > 0 ? TacSimTradeWords.Amount(held, unit) : "none", IsFigure = held > 0, Ink = held > 0 ? TacSimKitInk.Plain : TacSimKitInk.Quiet,
-                Second = held <= 0 ? null : here <= 0 ? AwayWords(trade) : going > 0 ? $"{TacSimTradeWords.Amount(going, unit)} going out" : trade.IsShipDockedHere ? null : "in your locker",
+                Second = held <= 0 ? null : here <= 0 ? away > 0 ? AwayWords(trade) : InLocker : going > 0 ? $"{TacSimTradeWords.Amount(going, unit)} going out" : trade.IsShipDockedHere ? null : InLocker,
             };
             var made = new TacSimKitTableRow
             {
@@ -274,8 +298,8 @@ namespace TacSim.UI
                 // Beside a second line in the last cell, and not under it.
                 Second = Joined(said.ToArray()), SecondSpan = hold.Second == null ? 5 : 4,
             };
-            // Who has none of it can do nothing here.
-            if (held <= 0) return made;
+            // Who has none of it can do nothing here, nor who has it in the locker: with the ship here a sale takes from the hold.
+            if (here <= 0 && away <= 0) return made;
             var (amount, all, box) = AmountOf(trade, row, ask);
             string id = $"#{row.ListingId}:sell";
             var act = SaleOf(trade, row, amount, all, id, here, going, ask.Stop);
@@ -306,10 +330,15 @@ namespace TacSim.UI
                 (act.Label, act.Price, act.Command) = (stop, null, null);
                 return act;
             }
-            string good = TacSimTradeAndShipState.CanonicalCargoGoodSlug(CodeOf(row));
-            var told = trade.DeskStock.FirstOrDefault(lot => lot != null && TacSimTradeAndShipState.CanonicalCargoGoodSlug(lot.GoodId) == good && lot.BidHere?.ListingId == row.ListingId);
-            if (!string.IsNullOrEmpty(told?.SaleBlockedText)) (act.Command, act.Reason) = (null, told.SaleBlockedText);
+            if (LotFor(trade, row)?.SaleBlockedText is { Length: > 0 } blocked) (act.Command, act.Reason) = (null, blocked);
             return act;
+        }
+
+        /// <summary>The lot of which the server says how it sells into this very bid, or null.</summary>
+        private static HoldCargoLot LotFor(TacSimTradeAndShipState trade, MarketListingRow row)
+        {
+            string good = TacSimTradeAndShipState.CanonicalCargoGoodSlug(CodeOf(row));
+            return trade.DeskStock.FirstOrDefault(lot => lot != null && lot.BidHere?.ListingId == row.ListingId && TacSimTradeAndShipState.CanonicalCargoGoodSlug(lot.GoodId) == good);
         }
 
         private static TacSimKitTableRow WithRefusal(TacSimKitTableRow row, TacSimAct act, TacSimSaleAsk ask)

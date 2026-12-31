@@ -10,7 +10,8 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimTradeTrip
     {
-        private const string ActId = "trip:top-up";
+        /// <summary>The number of the act that buys the supplies.</summary>
+        internal const string ActId = "trip:top-up";
 
         public string Port, Name;
         /// <summary>In tonnes and in crew-days, for the ship as she is loaded now. 0 as well while the figures of the passage are not here.</summary>

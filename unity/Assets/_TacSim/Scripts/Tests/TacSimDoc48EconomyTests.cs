@@ -4480,7 +4480,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: false));
                 Assert.AreEqual(TradeTerminalTab.Exchange, hud.ActiveTradeTab);
                 Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
-                Assert.AreEqual("metals", hud.ActiveExchangeSearchQuery);
+                Assert.AreEqual("Refined Metals", hud.ActiveExchangeSearchQuery);
                 Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
 
                 // 3. 1-click Sell Held jump switches to Exchange Book filtered to SellBids + "metals"
@@ -4488,7 +4488,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: true));
                 Assert.AreEqual(TradeTerminalTab.Exchange, hud.ActiveTradeTab);
                 Assert.AreEqual(TacSimTradeView.Wanted, hud.Exchange.View);
-                Assert.AreEqual("metals", hud.ActiveExchangeSearchQuery);
+                Assert.AreEqual("Refined Metals", hud.ActiveExchangeSearchQuery);
                 Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
             }
             finally

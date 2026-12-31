@@ -143,6 +143,32 @@ namespace TacSim.Tests
             }
         }
 
+        /// <summary>An answer can come while the mouse is down. The player has aimed at what stood there then.</summary>
+        [Test]
+        public void AClickIsForWhatTheMouseWentDownOn()
+        {
+            var sent = new List<string>();
+            var button = Button(new TacSimKitDesk(sent.Add, () => null));
+            TacSimAct Sale(int amount, string price) => new TacSimAct { Id = "#3:sell", Label = $"Sell {amount}", Price = price, Command = $"+market/sell 3={amount}" };
+            var touch = button.Button.GetComponent<TacSimKitTouch>();
+            void Click(TacSimAct down, TacSimAct up, bool isLater = false)
+            {
+                button.Show(down);
+                touch.OnPointerDown(null);
+                button.Show(up);
+                touch.OnPointerUp(null);
+                if (isLater) Time.frameCount++;
+                button.Button.onClick.Invoke();
+            }
+            Click(Sale(5, "+250 cr"), Sale(12, "+600 cr"));
+            Click(Sale(5, "+250 cr"), Sale(5, "+200 cr"));
+            CollectionAssert.IsEmpty(sent);
+            Click(Sale(5, "+250 cr"), Sale(5, "+250 cr"));
+            CollectionAssert.AreEqual(new[] { "+market/sell 3=5" }, sent);
+            Click(Sale(5, "+250 cr"), Sale(12, "+600 cr"), isLater: true);
+            Assert.AreEqual("+market/sell 3=12", sent.Last(), "that is a press with a key, after the mouse has left the button");
+        }
+
         private static List<(Rect at, Color32 color)> Drawn(TacSimKitButton button)
         {
             var mesh = new VertexHelper();

@@ -192,7 +192,7 @@ namespace TacSim.Tests
             Invoke("OpenServiceDeskModal", "desk:shop:arms");
             Assert.AreEqual(("arms", "Arms and parts", 17), Window);
             Assert.AreEqual((TacSimTradeView.ForSale, 4), (Hud.Exchange.View, RowsNow.Length));
-            Assert.IsFalse(Pill(TacSimTradeView.Spreads).gameObject.activeSelf, "the runs are about the whole port");
+            Assert.IsTrue(Pill(TacSimTradeView.Spreads).gameObject.activeSelf && Pill(TacSimTradeView.Spreads).interactable);
             CollectionAssert.IsEmpty(Heads);
             StringAssert.StartsWith("Arms and parts | Ines Zabala-Quinn · Dockmaster's Office\n", Hud.Sale.Words);
 

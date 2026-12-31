@@ -107,7 +107,7 @@ namespace TacSim.Tests
         {
             CollectionAssert.AreEquivalent(new[] { "metals", "metal_ore" }, stage.Hud.QuestJournal.CargoToKeep());
             StringAssert.Contains("Sell 15 t of yard fittings here first", stage.Hud.ExchangeQuestBannerText);
-            StringAssert.Contains("for the quest: the works needs it", stage.Hud.HoldView.Words);
+            StringAssert.Contains("for the quest: for the works", stage.Hud.HoldView.Words);
         });
 
         [Test]
@@ -494,12 +494,17 @@ namespace TacSim.Tests
                 exchange.Pick(view);
                 Assert.AreEqual((trades, trades, true), (IsThere(TacSimExchange.LotName), IsThere(TacSimExchange.ShopName), IsThere(TacSimExchange.SearchName)), view.ToString());
             }
-            // One shop has no runs between ports, and its rows are for sale or wanted.
-            exchange.ShowShop("metals");
-            Assert.AreEqual(TacSimTradeView.ForSale, exchange.View);
-            Assert.IsFalse(IsThere("ExchangeFilter_Spreads"));
-            exchange.Pick(TacSimTradeView.Spreads);
-            Assert.IsNull(stage.Hud.Trade.OpenShopId);
+            // One shop has no runs between ports, and its rows are for sale or wanted. So the pill of the runs leads out of the shop, from each view.
+            var spreads = Part<Button>(stage, "ExchangeFilter_Spreads");
+            foreach (var from in new[] { TacSimTradeView.ForSale, TacSimTradeView.Wanted, TacSimTradeView.InHold })
+            {
+                exchange.ShowShop("metals");
+                Assert.AreEqual(TacSimTradeView.ForSale, exchange.View);
+                exchange.Pick(from);
+                Assert.AreEqual(("metals", true, true), (stage.Hud.Trade.OpenShopId, spreads.gameObject.activeInHierarchy, spreads.interactable), from.ToString());
+                spreads.onClick.Invoke();
+                Assert.AreEqual((TacSimTradeView.Spreads, (string)null), (exchange.View, stage.Hud.Trade.OpenShopId));
+            }
             int lots = stage.Hud.Trade.CargoLots.Count;
             Assert.AreEqual($"In hold · {lots} {(lots == 1 ? "lot" : "lots")}", Part<Button>(stage, "ExchangeFilter_InHold").GetComponentInChildren<Text>().text);
         });
@@ -546,7 +551,7 @@ namespace TacSim.Tests
         private sealed class Sample : ITacSimTradeView
         {
             internal bool IsShown;
-            internal int Shows, Resets, Moves;
+            internal int Shows, Resets, Moves, Tops;
             internal Vector2 Size;
             internal TacSimTradeView View;
             public void Draw(TacSimTradeView view, Vector2 size) => (View, Size) = (view, size);
@@ -556,6 +561,7 @@ namespace TacSim.Tests
                 if (on) Shows++;
             }
             public void Moved() => Moves++;
+            public void ToTop() => Tops++;
             public void Reset() => Resets++;
             public string Words => "the view";
         }
@@ -628,6 +634,38 @@ namespace TacSim.Tests
             Wants("market_purchase");
             hud.OpenTerminal(TradeTerminalTab.Exchange);
             Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
+
+            // A keeper's button names a shop, and that one opens. Only where the shop buys the good the hold is what the player needs.
+            string withShops = listings.Replace(@"""side"":""bid""", @"""side"":""bid"",""shop"":""metals""") + Shops.Replace(@"{""id"":""metals""", @"{""id"":""stores"",""name"":""Ship's stores"",""rooms"":[]},{""id"":""metals""");
+            trade.ApplyPortTradeFeed(Port(Ship(items: Metals), more: withShops));
+            Wants("market_sale");
+            foreach (var (shop, view, open) in new[]
+            {
+                (null, TacSimTradeView.InHold, null), ("metals", TacSimTradeView.InHold, null),
+                ("stores", TacSimTradeView.ForSale, "stores"), ("assay", TacSimTradeView.Wanted, "assay"),
+            })
+            {
+                hud.OpenTerminal(TradeTerminalTab.Exchange, shop);
+                Assert.AreEqual((view, open), (hud.Exchange.View, trade.OpenShopId), shop ?? "the whole port");
+            }
+        });
+
+        /// <summary>What was read the last time is no place to begin: the shop and the rows of the quest stand first.</summary>
+        [TestCase("trade-exchange-whole-port", TacSimTradeView.ForSale)]
+        [TestCase("trade-hold-crowded", TacSimTradeView.InHold)]
+        [TestCase("trade-spreads", TacSimTradeView.Spreads)]
+        public void EachListBeginsAtItsTopWhenTheWindowOpensAgain(string id, TacSimTradeView view) => With(id, stage =>
+        {
+            stage.Hud.OpenTerminal(TradeTerminalTab.Exchange, view: view);
+            string root = view == TacSimTradeView.ForSale ? "SaleView" : view == TacSimTradeView.InHold ? "HoldView" : "SpreadsView";
+            var content = Part<Transform>(stage, root).GetComponentsInChildren<RectTransform>(true).First(one => one.name == "ListContent");
+            content.anchoredPosition = new Vector2(content.anchoredPosition.x, 30f);
+            stage.Hud.DrawTerminal();
+            float down = content.anchoredPosition.y;
+            Assert.Greater(down, 0f, "a draw alone leaves it where it is read");
+            stage.Hud.CloseTradeTerminal();
+            stage.Hud.OpenTerminal(TradeTerminalTab.Exchange, view: view);
+            Assert.AreEqual(0f, content.anchoredPosition.y);
         });
 
         [Test]
