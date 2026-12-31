@@ -121,16 +121,12 @@ pub const ACCOUNT_PREFIX: &str = "account:";
 pub const BAN_PREFIX: &str = "ban:";
 /// Redis SET indexing active `ban:*` keys so periodic gateway siteban refreshes
 /// read O(active_bans) via `SMEMBERS` + `MGET` instead of scanning the entire
-/// keyspace with `SCAN ban:*`.
+/// keyspace with `SCAN ban:*`. Each process seeds once on first read so keys
+/// written out-of-band or by an older rolled-back build are always picked up.
 pub const BAN_INDEX_KEY: &str = "meta:index:bans";
-/// Marker key set once legacy `ban:*` keys have been seeded into [`BAN_INDEX_KEY`].
-const BAN_INDEX_SEEDED_KEY: &str = "meta:index:bans_v1";
 /// Redis SET indexing active `tempban-lift:*` keys so periodic gateway refreshes
 /// read O(active_lifts) via `SMEMBERS` + `MGET` instead of full-DB `SCAN`.
 pub const TEMPBAN_LIFT_INDEX_KEY: &str = "meta:index:tempban_lifts";
-/// Marker key set once legacy `tempban-lift:*` keys have been seeded into
-/// [`TEMPBAN_LIFT_INDEX_KEY`].
-const TEMPBAN_LIFT_INDEX_SEEDED_KEY: &str = "meta:index:tempban_lifts_v1";
 /// Maximum raw members scanned from [`TEMPBAN_LIFT_INDEX_KEY`] (live lifts are
 /// still capped at 4,096; this bounds worst-case expired-member cleanup).
 const MAX_TEMPBAN_INDEX_MEMBERS: usize = 65_536;
@@ -1413,31 +1409,43 @@ impl RedisStore {
         Ok(())
     }
 
-    /// One-time migration/seed for an indexed key prefix (`ban:*` or
-    /// `tempban-lift:*`). If the marker key is absent (fresh DB or upgrade
-    /// from pre-indexed keys), performs one `SCAN`, records any legacy keys in
-    /// `index_key`, and sets `seeded_key` so subsequent refreshes never `SCAN`
-    /// the full Redis keyspace again.
+    /// Per-process startup seed for an indexed key prefix (`ban:*` or
+    /// `tempban-lift:*`). Runs one `SCAN` on first read in this process so
+    /// keys written out-of-band or by an older rolled-back build are always
+    /// folded into `index_key`, then uses `SMEMBERS` + `MGET` on all subsequent
+    /// refreshes.
+    ///
+    /// If Redis refuses the best-effort `SADD` write (for example read-only
+    /// mode after a failed background save), logs a warning and returns
+    /// `Ok(Some(legacy))` so the caller still enforces every existing record
+    /// without failing the read.
     async fn ensure_prefix_index(
         &self,
         flag: &std::sync::atomic::AtomicBool,
-        seeded_key: &str,
         index_key: &str,
         pattern: &str,
-    ) -> Result<(), StoreError> {
+    ) -> Result<Option<Vec<String>>, StoreError> {
         if flag.load(std::sync::atomic::Ordering::Acquire) {
-            return Ok(());
+            return Ok(None);
         }
-        let exists: i64 = self.client.exists(seeded_key).await?;
-        if exists == 0 {
-            let legacy = self.scan_keys(pattern).await?;
-            for chunk in legacy.chunks(MGET_PAGE) {
-                let _: i64 = self.client.sadd(index_key, chunk.to_vec()).await?;
+        let legacy = self.scan_keys(pattern).await?;
+        for chunk in legacy.chunks(MGET_PAGE) {
+            if let Err(error) = self
+                .client
+                .sadd::<i64, _, _>(index_key, chunk.to_vec())
+                .await
+            {
+                tracing::warn!(
+                    index_key,
+                    pattern,
+                    %error,
+                    "failed to seed Redis prefix index; serving scanned keys without caching"
+                );
+                return Ok(Some(legacy));
             }
-            let _: () = self.client.set(seeded_key, "1", None, None, false).await?;
         }
         flag.store(true, std::sync::atomic::Ordering::Release);
-        Ok(())
+        Ok(None)
     }
 
     async fn prune_stale_index(&self, index_key: &str, stale: &[String]) -> Result<(), StoreError> {
@@ -3374,14 +3382,13 @@ impl ObjectStore for RedisStore {
 
     fn get_bans(&self) -> BoxFuture<'_, Result<Vec<BanRec>, StoreError>> {
         Box::pin(async move {
-            self.ensure_prefix_index(
-                &self.ban_index_seeded,
-                BAN_INDEX_SEEDED_KEY,
-                BAN_INDEX_KEY,
-                "ban:*",
-            )
-            .await?;
-            let mut keys: Vec<String> = self.client.smembers(BAN_INDEX_KEY).await?;
+            let fallback = self
+                .ensure_prefix_index(&self.ban_index_seeded, BAN_INDEX_KEY, "ban:*")
+                .await?;
+            let mut keys: Vec<String> = match fallback {
+                Some(scanned) => scanned,
+                None => self.client.smembers(BAN_INDEX_KEY).await?,
+            };
             if keys.is_empty() {
                 return Ok(Vec::new());
             }
@@ -3402,8 +3409,15 @@ impl ObjectStore for RedisStore {
                     }
                 }
             }
-            if !stale.is_empty() {
-                self.prune_stale_index(BAN_INDEX_KEY, &stale).await?;
+            if !stale.is_empty()
+                && let Err(error) = self.prune_stale_index(BAN_INDEX_KEY, &stale).await
+            {
+                tracing::warn!(
+                    index_key = BAN_INDEX_KEY,
+                    stale = stale.len(),
+                    %error,
+                    "failed to prune stale ban index entries; returning loaded bans"
+                );
             }
             Ok(out)
         })
@@ -3446,14 +3460,17 @@ impl ObjectStore for RedisStore {
 
     fn get_tempban_lifts(&self) -> BoxFuture<'_, Result<Vec<crate::TempbanLift>, StoreError>> {
         Box::pin(async move {
-            self.ensure_prefix_index(
-                &self.tempban_index_seeded,
-                TEMPBAN_LIFT_INDEX_SEEDED_KEY,
-                TEMPBAN_LIFT_INDEX_KEY,
-                "tempban-lift:*",
-            )
-            .await?;
-            let mut keys: Vec<String> = self.client.smembers(TEMPBAN_LIFT_INDEX_KEY).await?;
+            let fallback = self
+                .ensure_prefix_index(
+                    &self.tempban_index_seeded,
+                    TEMPBAN_LIFT_INDEX_KEY,
+                    "tempban-lift:*",
+                )
+                .await?;
+            let mut keys: Vec<String> = match fallback {
+                Some(scanned) => scanned,
+                None => self.client.smembers(TEMPBAN_LIFT_INDEX_KEY).await?,
+            };
             if keys.len() > MAX_TEMPBAN_INDEX_MEMBERS {
                 return Err(StoreError::Invalid("too many pending tempban lifts".into()));
             }
@@ -3483,9 +3500,15 @@ impl ObjectStore for RedisStore {
                     }
                 }
             }
-            if !stale.is_empty() {
-                self.prune_stale_index(TEMPBAN_LIFT_INDEX_KEY, &stale)
-                    .await?;
+            if !stale.is_empty()
+                && let Err(error) = self.prune_stale_index(TEMPBAN_LIFT_INDEX_KEY, &stale).await
+            {
+                tracing::warn!(
+                    index_key = TEMPBAN_LIFT_INDEX_KEY,
+                    stale = stale.len(),
+                    %error,
+                    "failed to prune stale tempban-lift index entries; returning loaded lifts"
+                );
             }
             Ok(out)
         })

@@ -2104,3 +2104,70 @@ redis_gated!(
         store.close().await.expect("close");
     }
 );
+
+redis_gated!(
+    ban_index_seeds_out_of_band_keys_on_fresh_connect_and_prunes_stale,
+    store,
+    {
+        use fred::prelude::{ClientLike as _, KeysInterface as _, SetsInterface as _};
+
+        // Seed an ordinary ban through the indexed path first, so the index
+        // exists on Redis, then connect a second RedisStore instance to model
+        // a process restart after an older rolled-back build (or operator)
+        // wrote a raw `ban:{ip}` key without updating `meta:index:bans`.
+        store
+            .set_ban("198.51.100.1", None, "indexed ban")
+            .await
+            .expect("set indexed ban");
+
+        let legacy_rec = mush_store::BanRec {
+            ip: "198.51.100.2".to_owned(),
+            reason: "legacy rollback ban".to_owned(),
+            until_unix: None,
+        };
+        let legacy_doc = serde_json::to_string(&legacy_rec).expect("encode legacy ban");
+        let url = std::env::var("REDIS_URL").expect("checked earlier");
+        let raw_client: fred::clients::Client = fred::types::Builder::from_config(
+            fred::types::config::Config::from_url(&url).expect("redis config"),
+        )
+        .build()
+        .expect("build raw client");
+        raw_client.init().await.expect("init raw client");
+        let _: () = raw_client
+            .set("ban:198.51.100.2", legacy_doc, None, None, false)
+            .await
+            .expect("plant out-of-band ban key");
+        // Also plant a stale member in `meta:index:bans` whose key is absent.
+        let _: i64 = raw_client
+            .sadd(mush_store::redis::BAN_INDEX_KEY, "ban:198.51.100.99")
+            .await
+            .expect("plant stale index member");
+
+        // Fresh process startup must scan once, discover the out-of-band ban,
+        // return both bans, and prune the stale index member.
+        let fresh = RedisStore::connect(&url).await.expect("fresh connect");
+        let bans = fresh.get_bans().await.expect("get_bans on fresh connect");
+        let ips: Vec<&str> = bans.iter().map(|b| b.ip.as_str()).collect();
+        assert!(
+            ips.contains(&"198.51.100.1") && ips.contains(&"198.51.100.2"),
+            "expected both indexed and out-of-band bans after fresh connect, got {ips:?}"
+        );
+        let members: Vec<String> = raw_client
+            .smembers(mush_store::redis::BAN_INDEX_KEY)
+            .await
+            .expect("smembers ban index");
+        assert!(
+            !members.iter().any(|m| m == "ban:198.51.100.99"),
+            "stale ban member should be pruned from index: {members:?}"
+        );
+        assert!(
+            members.iter().any(|m| m == "ban:198.51.100.2"),
+            "out-of-band ban should be seeded into index: {members:?}"
+        );
+
+        let _ = raw_client.quit().await;
+        fresh.close().await.expect("close fresh");
+        store.wipe_namespaces().await.expect("cleanup");
+        store.close().await.expect("close");
+    }
+);

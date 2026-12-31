@@ -4016,20 +4016,24 @@ async fn run(
             Wake::Closed => "closed",
         };
         let mut wake_detail: SmolStr = match &wake {
-            Wake::Msg(WorldMsg::Inbound(Inbound::Cmd { line, .. })) => {
-                let trimmed = line.trim_start();
-                if trimmed.starts_with('"') {
-                    SmolStr::new_static("say")
-                } else if trimmed.starts_with(':') {
-                    SmolStr::new_static("pose")
-                } else if trimmed.starts_with(';') {
-                    SmolStr::new_static("semipose")
+            Wake::Msg(WorldMsg::Inbound(Inbound::Cmd { actor, line, .. })) => {
+                if engine.world.input_depth(*actor) > 0 {
+                    SmolStr::new_static("<input_context>")
                 } else {
-                    let verb = trimmed.split_whitespace().next().unwrap_or("");
-                    if verb.is_ascii() && verb.len() <= 32 {
-                        SmolStr::new(verb)
+                    let trimmed = line.trim_start();
+                    if trimmed.starts_with('"') {
+                        SmolStr::new_static("say")
+                    } else if trimmed.starts_with(':') {
+                        SmolStr::new_static("pose")
+                    } else if trimmed.starts_with(';') {
+                        SmolStr::new_static("semipose")
                     } else {
-                        SmolStr::new_static("<non-ascii-or-long>")
+                        let first = trimmed.split_whitespace().next().unwrap_or("");
+                        let base_verb = first.split('/').next().unwrap_or("");
+                        match engine.registry.lookup(base_verb) {
+                            Ok((spec, _)) => spec.name.clone(),
+                            Err(_) => SmolStr::new_static("<unregistered>"),
+                        }
                     }
                 }
             }
@@ -4858,38 +4862,18 @@ async fn run(
                         );
                         guarded!("panel_offers", engine.send_panel_offers(&mut out));
                     } else {
-                        if let Some(kind) = engine.sched.peek_next_kind() {
-                            wake_detail = match kind {
-                                mush_core::ScheduledKind::ModuleTick { module, tag, .. } => {
-                                    SmolStr::from(format!("tick:{module}:{tag}"))
-                                }
-                                mush_core::ScheduledKind::ModuleWake { module, tag } => {
-                                    SmolStr::from(format!("wake:{module}:{tag}"))
-                                }
-                                mush_core::ScheduledKind::SceneTick { module, tag, .. } => {
-                                    SmolStr::from(format!("scene:{module}:{tag}"))
-                                }
-                                mush_core::ScheduledKind::Control(name) => {
-                                    SmolStr::from(format!("control:{name}"))
-                                }
-                                mush_core::ScheduledKind::WaitCmd { .. } => {
-                                    SmolStr::new_static("wait_cmd")
-                                }
-                                mush_core::ScheduledKind::CommandContinuation(_) => {
-                                    SmolStr::new_static("continuation")
-                                }
-                                mush_core::ScheduledKind::ConnectionCompletion(_) => {
-                                    SmolStr::new_static("conn_completion")
-                                }
-                                mush_core::ScheduledKind::RequestTimeout { .. } => {
-                                    SmolStr::new_static("request_timeout")
-                                }
-                            };
-                        }
-                        guarded!(
+                        let summary = guarded!(
                             "fire_due",
-                            engine.fire_due(time.unix_ms(), &mut out, &mut fx)
+                            engine.fire_due_timed(time.unix_ms(), &mut out, &mut fx)
                         );
+                        if summary.fired > 0 {
+                            wake_detail = SmolStr::from(format!(
+                                "{} (fired={}, max_ms={})",
+                                summary.slowest_label,
+                                summary.fired,
+                                summary.slowest_us / 1_000
+                            ));
+                        }
                     }
                 }
                 StepOutcome::Continue

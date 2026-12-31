@@ -104,8 +104,9 @@ pub fn withdrawn_hold_key(id: ListingId) -> SmolStr {
 }
 
 /// Histogram upper bounds (ms) for end-to-end merchant trade settlement
-/// latency (`accepted -> settled`), matching `mush_config::metrics::LAG_BUCKETS_MS`
-/// extended into the multi-second range (`10_000`, `30_000`, `60_000`, `120_000`).
+/// latency (`accepted -> settled`), matching
+/// `mush_config::metrics::MARKET_SETTLE_BUCKETS_MS`
+/// (`10`..`500` ms plus `1_000`, `2_500`, `5_000`, `15_000`, `30_000`, `60_000`).
 pub const SETTLE_LATENCY_BUCKETS_MS: [u64; 12] = [
     10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 15_000, 30_000, 60_000,
 ];

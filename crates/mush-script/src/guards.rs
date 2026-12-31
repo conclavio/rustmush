@@ -32,14 +32,16 @@
 //!   / `.unwrap_or`) with fallible iterative implementations that abort
 //!   immediately on the first comparator error or budget overrun.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::ops::{Range, RangeInclusive};
+use std::sync::Arc;
 
 use rhai::{
     AST, ASTNode, Array, Dynamic, Engine, EvalAltResult, Expr, FnPtr, FuncRegistration, INT,
-    ImmutableString, Map, NativeCallContext, Position, Scope,
+    ImmutableString, Map, NativeCallContext, Position, Scope, Stmt,
 };
 
 type ExclusiveRange = Range<INT>;
@@ -53,11 +55,10 @@ pub(crate) const MAX_CONTAINER_DEPTH: usize = 8;
 /// Fallback formatting byte ceiling when `engine.max_string_size()` is `0`.
 const FALLBACK_MAX_FORMAT_BYTES: usize = 64 * 1024;
 
-/// Minimum container node count (`array_elems + map_entries`) before a local
-/// variable's `on_var` check result is amortized across repeated reads.
+/// Minimum container node count (`array_elems + map_entries`) before a
+/// provably-immutable local variable's `on_var` check result is cached across
+/// repeated reads within a single script invocation.
 const LOCAL_VAR_CACHE_MIN_WORK: usize = 16;
-const VAR_CHECK_MIN_TTL_OPS: u64 = 16;
-const VAR_CHECK_MAX_TTL_OPS: u64 = 64;
 const KIND_ARRAY: u8 = 1;
 const KIND_MAP: u8 = 2;
 
@@ -67,7 +68,110 @@ struct LocalVarCheckEntry {
     scope_slot: usize,
     kind: u8,
     len: usize,
-    next_check_ops: u64,
+}
+
+/// Compile-time AST provenance profile computed once per compiled script.
+///
+/// Only variables proven completely immutable for the duration of an
+/// invocation (never assigned, never targeted by index/dot writes, never the
+/// receiver of a non-pure method call, never bound in a loop/function/closure,
+/// never shadowed, and at runtime holding no nested `Shared`/`FnPtr`) are
+/// eligible for `on_var` check caching.
+#[derive(Debug, Default)]
+pub(crate) struct AstGuardProfile {
+    non_cacheable_vars: BTreeSet<String>,
+    analyzed: bool,
+}
+
+impl AstGuardProfile {
+    pub(crate) fn analyze(ast: &AST) -> Arc<Self> {
+        let mut script_fns: BTreeSet<String> = BTreeSet::new();
+        let mut non_cacheable_vars: BTreeSet<String> = BTreeSet::new();
+        let mut has_functions = false;
+
+        for func in ast.iter_functions() {
+            has_functions = true;
+            script_fns.insert(func.name.to_owned());
+            for param in &func.params {
+                non_cacheable_vars.insert((*param).to_owned());
+            }
+        }
+
+        let mut seen_decls: BTreeSet<String> = BTreeSet::new();
+
+        let _ = ast.walk(&mut |path| {
+            let Some(&last) = path.last() else {
+                return true;
+            };
+            let inside_loop = path.iter().take(path.len().saturating_sub(1)).any(|node| {
+                matches!(
+                    node,
+                    ASTNode::Stmt(Stmt::While(..) | Stmt::Do(..) | Stmt::For(..))
+                )
+            });
+
+            match last {
+                ASTNode::Stmt(Stmt::Var(x, ..)) => {
+                    let name = x.0.name.as_str();
+                    if has_functions || inside_loop || !seen_decls.insert(name.to_owned()) {
+                        non_cacheable_vars.insert(name.to_owned());
+                    }
+                }
+                ASTNode::Stmt(Stmt::For(x, ..)) => {
+                    non_cacheable_vars.insert(x.0.name.to_string());
+                    if let Some(counter) = &x.1 {
+                        non_cacheable_vars.insert(counter.name.to_string());
+                    }
+                }
+                ASTNode::Stmt(Stmt::Assignment(x)) => {
+                    if let Some(root) = expr_root_var(&x.1.lhs) {
+                        non_cacheable_vars.insert(root.to_owned());
+                    }
+                }
+                ASTNode::Expr(Expr::Dot(x, ..)) => {
+                    if dot_rhs_has_non_pure_call(&x.rhs, &script_fns)
+                        && let Some(root) = expr_root_var(&x.lhs)
+                    {
+                        non_cacheable_vars.insert(root.to_owned());
+                    }
+                }
+                _ => {}
+            }
+            true
+        });
+
+        Arc::new(Self {
+            non_cacheable_vars,
+            analyzed: true,
+        })
+    }
+
+    #[inline]
+    fn can_cache_var(&self, name: &str) -> bool {
+        self.analyzed && !self.non_cacheable_vars.contains(name)
+    }
+}
+
+/// RAII scope installing the active compiled script's [`AstGuardProfile`] for
+/// one invocation, restoring the previous profile on drop.
+pub(crate) struct ProfileGuard {
+    prev: Option<Arc<AstGuardProfile>>,
+}
+
+impl ProfileGuard {
+    pub(crate) fn enter(profile: &Arc<AstGuardProfile>) -> Self {
+        let prev = ACTIVE_PROFILE.with(|slot| slot.borrow_mut().replace(Arc::clone(profile)));
+        Self { prev }
+    }
+}
+
+impl Drop for ProfileGuard {
+    fn drop(&mut self) {
+        let prev = self.prev.take();
+        ACTIVE_PROFILE.with(|slot| {
+            *slot.borrow_mut() = prev;
+        });
+    }
 }
 
 #[inline]
@@ -86,15 +190,17 @@ thread_local! {
     /// `ErrorInFunctionCall` wrappers), preventing `try`/`catch` from
     /// continuing after an overrun.
     static LIMIT_REASON: Cell<Option<&'static str>> = const { Cell::new(None) };
-    /// 8-slot direct-mapped `on_var` check cache for large local `Array`/`Map`
-    /// containers (never caches `FnPtr` or `Shared` values).
+    /// Active compile-time provenance profile for the script invocation running.
+    static ACTIVE_PROFILE: RefCell<Option<Arc<AstGuardProfile>>> = const { RefCell::new(None) };
+    /// Exact 8-slot direct-mapped `on_var` check cache for provably-immutable
+    /// large local `Array`/`Map` containers (never caches `FnPtr` or `Shared`
+    /// values or containers holding them).
     static LOCAL_CHECK_CACHE: Cell<[LocalVarCheckEntry; 8]> = const {
         Cell::new([LocalVarCheckEntry {
             name_hash: 0,
             scope_slot: 0,
             kind: 0,
             len: 0,
-            next_check_ops: 0,
         }; 8])
     };
 }
@@ -110,7 +216,6 @@ pub(crate) fn limit_begin() {
                 scope_slot: 0,
                 kind: 0,
                 len: 0,
-                next_check_ops: 0,
             }; 8],
         );
     });
@@ -303,9 +408,9 @@ pub(crate) fn register(engine: &mut Engine) {
 
     // CRIT-7 + P2-CORE-3: guard literal/index-assignment nesting, closure
     // capture chains/cycles, and key-size bloat (`m[big_key] = 1`) on variable
-    // reads without per-variable `Instant::now()` syscalls or O(N²) re-walks
-    // of large read-only containers. (`this` is disabled in `mush-script`, so
-    // `this_ptr` cannot be mutated inside script bodies.)
+    // reads without per-variable `Instant::now()` syscalls. Only containers
+    // proven immutable by `AstGuardProfile` (and containing no nested `Shared`
+    // or `FnPtr` values) are cached across repeated reads within one invocation.
     #[allow(deprecated)]
     engine.on_var(|name, index, ctx| {
         check_budget_fast()?;
@@ -323,6 +428,15 @@ pub(crate) fn register(engine: &mut Engine) {
         if len == 0 {
             return Ok(None);
         }
+        let cacheable = ACTIVE_PROFILE.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .is_some_and(|profile| profile.can_cache_var(name))
+        });
+        if !cacheable {
+            check_value_limits(ctx.engine(), val)?;
+            return Ok(None);
+        }
         let scope_slot = if index > 0 {
             scope.len().saturating_sub(index)
         } else {
@@ -330,7 +444,6 @@ pub(crate) fn register(engine: &mut Engine) {
         };
         let name_hash = hash_var_name(name);
         let slot = ((name_hash as usize) ^ scope_slot) & 7;
-        let ops = runtime::current_ops();
         let hit = LOCAL_CHECK_CACHE.with(|c| {
             let entries = c.get();
             entries.get(slot).is_some_and(|e| {
@@ -338,15 +451,15 @@ pub(crate) fn register(engine: &mut Engine) {
                     && e.len == len
                     && e.name_hash == name_hash
                     && e.scope_slot == scope_slot
-                    && ops < e.next_check_ops
             })
         });
         if !hit {
             let sizes = calc_sizes_bounded(val, MAX_CONTAINER_DEPTH)?;
             check_sizes(ctx.engine(), sizes)?;
             let work = sizes.0.saturating_add(sizes.1);
-            if work > LOCAL_VAR_CACHE_MIN_WORK {
-                let ttl = ((work as u64) / 2).clamp(VAR_CHECK_MIN_TTL_OPS, VAR_CHECK_MAX_TTL_OPS);
+            if work > LOCAL_VAR_CACHE_MIN_WORK
+                && !contains_shared_or_fnptr(val, MAX_CONTAINER_DEPTH)
+            {
                 LOCAL_CHECK_CACHE.with(|c| {
                     let mut entries = c.get();
                     if let Some(entry) = entries.get_mut(slot) {
@@ -355,7 +468,6 @@ pub(crate) fn register(engine: &mut Engine) {
                             scope_slot,
                             kind,
                             len,
-                            next_check_ops: ops.saturating_add(ttl),
                         };
                         c.set(entries);
                     }
@@ -521,6 +633,97 @@ fn container_shallow(value: &Dynamic) -> Option<(u8, usize)> {
         return Some((KIND_MAP, map.len()));
     }
     None
+}
+
+/// Whether `value` contains any `Shared` or `FnPtr` value anywhere inside it
+/// up to `max_depth` (closures can mutate captured `Shared` values out of band).
+fn contains_shared_or_fnptr(value: &Dynamic, max_depth: usize) -> bool {
+    if value.is_shared() || value.is_fnptr() {
+        return true;
+    }
+    if max_depth == 0 {
+        return false;
+    }
+    if let Some(arr) = value.read_lock::<Array>() {
+        return arr
+            .iter()
+            .any(|item| contains_shared_or_fnptr(item, max_depth - 1));
+    }
+    if let Some(map) = value.read_lock::<Map>() {
+        return map
+            .values()
+            .any(|val| contains_shared_or_fnptr(val, max_depth - 1));
+    }
+    false
+}
+
+fn unwrap_paren_expr(mut expr: &Expr) -> &Expr {
+    loop {
+        if let Expr::Stmt(block) = expr
+            && block.len() == 1
+            && let Some(Stmt::Expr(inner)) = block.statements().first()
+        {
+            expr = inner;
+        } else {
+            break;
+        }
+    }
+    expr
+}
+
+fn expr_root_var(expr: &Expr) -> Option<&str> {
+    match unwrap_paren_expr(expr) {
+        Expr::Variable(v, ..) => Some(v.1.as_str()),
+        Expr::Dot(x, ..) | Expr::Index(x, ..) => expr_root_var(&x.lhs),
+        _ => None,
+    }
+}
+
+fn is_pure_read_method(name: &str) -> bool {
+    matches!(
+        name,
+        "len"
+            | "is_empty"
+            | "contains"
+            | "keys"
+            | "values"
+            | "type_of"
+            | "get"
+            | "index_of"
+            | "find"
+            | "find_map"
+            | "some"
+            | "all"
+            | "map"
+            | "filter"
+            | "reduce"
+            | "reduce_rev"
+            | "zip"
+            | "extract"
+            | "order"
+            | "order_by"
+            | "order_desc"
+            | "to_string"
+            | "to_debug"
+            | "to_json"
+            | "print"
+            | "debug"
+    )
+}
+
+fn dot_rhs_has_non_pure_call(expr: &Expr, script_fns: &BTreeSet<String>) -> bool {
+    match unwrap_paren_expr(expr) {
+        Expr::Property(..) => false,
+        Expr::MethodCall(call, ..) | Expr::FnCall(call, ..) => {
+            let name = call.name.as_str();
+            script_fns.contains(name) || !is_pure_read_method(name)
+        }
+        Expr::Dot(x, ..) | Expr::Index(x, ..) => {
+            dot_rhs_has_non_pure_call(&x.lhs, script_fns)
+                || dot_rhs_has_non_pure_call(&x.rhs, script_fns)
+        }
+        _ => false,
+    }
 }
 
 /// Verify both container nesting depth and key-aware cumulative sizes in one
@@ -2995,5 +3198,68 @@ mod tests {
                 "iterative teardown panicked or overflowed"
             );
         }
+    }
+
+    #[test]
+    fn on_var_cache_preserves_exact_limit_outcomes_on_index_mutations() {
+        let mut engine = Engine::new_raw();
+        engine.set_max_array_size(8_192);
+        engine.set_max_map_size(256);
+        engine.set_max_string_size(16_384);
+        let core = rhai::packages::CorePackage::new();
+        engine.register_global_module(rhai::packages::Package::as_shared_module(&core));
+        let arr = rhai::packages::BasicArrayPackage::new();
+        engine.register_global_module(rhai::packages::Package::as_shared_module(&arr));
+        let map = rhai::packages::BasicMapPackage::new();
+        engine.register_global_module(rhai::packages::Package::as_shared_module(&map));
+        register(&mut engine);
+
+        let run_probe = |src: &str| {
+            let ast = engine.compile(src).expect("probe compiles");
+            validate_source(src)
+                .and_then(|()| validate_ast(&ast))
+                .expect("probe valid");
+            let profile = AstGuardProfile::analyze(&ast);
+            limit_begin();
+            let _guard = ProfileGuard::enter(&profile);
+            let mut scope = Scope::new();
+            let res = engine.run_ast_with_scope(&mut scope, &ast);
+            let latched = limit_take_reason();
+            (res, latched, profile)
+        };
+
+        // Probe 1: two 5,000-element arrays stored in padded `x` (cap 8,192), then read `x[5]`.
+        let (r1, l1, p1) = run_probe(
+            "let x = [0]; x.pad(128, 0); let t0 = x[0]; \
+             let a = [1]; a.pad(5000, 1); let b = [2]; b.pad(5000, 2); \
+             x[0] = a; x[1] = b; let t1 = x[5];",
+        );
+        assert!(r1.is_err() || l1.is_some(), "probe 1 must trip limit");
+        assert!(!p1.can_cache_var("x"));
+
+        // Probe 2: same, then shrink `x` after reading `x[5]`.
+        let (r2, l2, _) = run_probe(
+            "let x = [0]; x.pad(128, 0); let t0 = x[0]; \
+             let a = [1]; a.pad(5000, 1); let b = [2]; b.pad(5000, 2); \
+             x[0] = a; x[1] = b; let t1 = x[5]; x[0] = 0; x[1] = 0; let t2 = x[5];",
+        );
+        assert!(r2.is_err() || l2.is_some(), "probe 2 must trip limit");
+
+        // Probe 3: depth-8 value stored in `x` (depth 9 > cap 8), then read `x[5]`.
+        let (r3, l3, _) = run_probe(
+            "let x = [0]; x.pad(128, 0); let t0 = x[0]; \
+             let d = [[[[[[[[1]]]]]]]]; x[0] = d; let t1 = x[5];",
+        );
+        assert!(r3.is_err() || l3.is_some(), "probe 3 must trip limit");
+
+        // Control: immutable read-only local array read repeatedly is cacheable.
+        let (r4, l4, p4) = run_probe(
+            "let ro = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]; \
+             let s = 0; for i in 0..ro.len() { s += ro[i]; }",
+        );
+        assert!(r4.is_ok() && l4.is_none(), "control must pass: {r4:?}");
+        assert!(p4.can_cache_var("ro"));
+        assert!(!p4.can_cache_var("s"));
+        assert!(!p4.can_cache_var("i"));
     }
 }

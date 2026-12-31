@@ -96,10 +96,15 @@ pub(crate) fn sweep(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     let now = ctx.w.now();
     let ic_now = ctx.w.game_now_unix();
     let ratio = i64::from(ctx.w.game_clock().ic_ratio.max(1));
-    let Some(store) = ctx.w.module_state::<EconomyStore>() else {
+    let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
         // No economy in this world: nothing to sweep, and nothing to complain about.
         return;
     };
+    // Self-heal the fast-settle latch on every periodic sweep: if a caller ever
+    // returns `Err` after arming the wake (discarding deferred timers), clearing
+    // the latch and queue here ensures fast settlement resumes cleanly.
+    store.fast_settle_armed = false;
+    store.pending_fast_settle.clear();
     if store.frozen {
         // Level 3 (§4.6): the whole-economy freeze is the one world-stop. Every step
         // below is a no-op — including the sweep stamps, because a sweep that did no

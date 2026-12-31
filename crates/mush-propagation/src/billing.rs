@@ -860,4 +860,220 @@ mod tests {
         }
         assert!(b.validate().is_err());
     }
+
+    #[test]
+    fn idle_maintain_updates_cursor_in_ram_without_persisting_or_gating() {
+        use crate::service::Integration as _;
+        use mush_core::{CanonicalId, Effects, Engine, Outbox, Registry};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        #[derive(Debug)]
+        struct StubMetric;
+        impl crate::routing::Metric for StubMetric {
+            fn between(
+                &self,
+                _world: &World,
+                _from: ObjId,
+                _to: ObjId,
+            ) -> crate::routing::Measurement {
+                crate::routing::Measurement::Local
+            }
+        }
+
+        #[derive(Debug)]
+        struct StubMetricProvider;
+        impl crate::routing::MetricProvider for StubMetricProvider {
+            fn snapshot(
+                &self,
+                _world: &World,
+                _at: &mush_core::ClockStamp,
+            ) -> Box<dyn crate::routing::Metric> {
+                Box::new(StubMetric)
+            }
+        }
+
+        #[derive(Debug)]
+        struct StubIntegration {
+            arrears: AtomicBool,
+        }
+        impl service::Integration for StubIntegration {
+            fn subscription(&self, _w: &World, _s: &Subscription) -> Result<View, String> {
+                let arrears = self.arrears.load(Ordering::Relaxed);
+                Ok(View {
+                    paid: !arrears,
+                    missed: u32::from(arrears),
+                    cured: 0,
+                    terminal: false,
+                    paused: false,
+                })
+            }
+            fn seed(&self) -> Result<service::Config, String> {
+                Ok(service::Config {
+                    version: 1,
+                    bytes_per_unit: 128,
+                    short_message_bytes: 256,
+                    burst_units: 8,
+                    standard_delay_s: 30,
+                    deferred_min_s: 60,
+                    window_period_s: 300,
+                    window_start_s: 0,
+                    window_duration_s: 60,
+                    aging_s: 300,
+                })
+            }
+            fn operator(&self, _w: &World, _pair: &CanonicalId) -> Option<u64> {
+                None
+            }
+            fn principals(&self, _w: &World, endpoint: ObjId) -> Vec<Principal> {
+                vec![Principal::Object(endpoint)]
+            }
+            fn valid_principal(&self, _w: &World, _p: &Principal) -> bool {
+                true
+            }
+            fn visible(&self, _w: &World, _actor: ObjId, _r: &service::Receipt) -> bool {
+                true
+            }
+            fn authorized(
+                &self,
+                _w: &World,
+                _actor: ObjId,
+                _pair: &CanonicalId,
+                _action: &str,
+            ) -> bool {
+                false
+            }
+            fn discover(&self, _ctx: &mut Ctx<'_>, _e: &service::Evidence) -> Result<(), String> {
+                Ok(())
+            }
+            fn publish(&self, _ctx: &mut Ctx<'_>, _e: &service::Evidence) -> Result<u64, String> {
+                Ok(0)
+            }
+        }
+
+        const TEST_WAKE_TAG: &str = "test.billing_maintain";
+        struct BillingTestModule {
+            store: PropagationStore,
+            api: Arc<dyn service::Integration>,
+        }
+        impl mush_core::GameModule for BillingTestModule {
+            fn name(&self) -> &'static str {
+                crate::NS
+            }
+            fn register(
+                &mut self,
+                reg: &mut mush_core::Registrar<'_>,
+            ) -> Result<(), mush_core::ModError> {
+                reg.state(self.store.clone());
+                reg.state(crate::routing::RoutingServices(
+                    Arc::new(StubMetricProvider),
+                    Some(Arc::clone(&self.api)),
+                ));
+                let _wake = reg.on_demand_wake(
+                    TEST_WAKE_TAG,
+                    Arc::new(|ctx: &mut Ctx<'_>, _tag: &str, _scene| {
+                        maintain(ctx);
+                    }),
+                )?;
+                Ok(())
+            }
+        }
+
+        let api = Arc::new(StubIntegration {
+            arrears: AtomicBool::new(false),
+        });
+        let initial_view = View {
+            paid: true,
+            missed: 0,
+            cured: 0,
+            terminal: false,
+            paused: false,
+        };
+        let sub = Subscription {
+            id: 7,
+            issuer: ObjId(2),
+            principal: Principal::Object(ObjId(2)),
+            payer: 1,
+            class: Class::Standard,
+            amount_minor: 2500,
+            quoted_at: 1000,
+            quote_until: 1600,
+            until_ic: None,
+            phase: Phase::Active,
+            obligation: Some(9),
+            observed: Some(initial_view),
+        };
+        let cfg = api.seed().expect("stub config");
+        let mut svc = service::State::new(cfg);
+        svc.billing = Some(Book {
+            tariff: tariff(),
+            next: 8,
+            cursor: 0,
+            subscriptions: BTreeMap::from([(7, sub)]),
+            treaties: BTreeMap::new(),
+        });
+        let mut store = PropagationStore::default();
+        store.transport.service = Some(svc);
+
+        let comp = Engine::compose_modules(
+            Registry::new(),
+            vec![Box::new(BillingTestModule {
+                store,
+                api: api.clone(),
+            })],
+        )
+        .expect("compose billing test module");
+        let mut engine = Engine::from_composition(World::new_minimal(), comp);
+
+        // 1. Idle maintain: observed view matches live view -> cursor advances
+        //    in RAM, ZERO durable persistence ops and ZERO CommitPending gates.
+        let mut out = Outbox::new();
+        let mut fx = Effects::new();
+        engine.sched.insert(
+            1_000,
+            mush_core::ScheduledKind::ModuleWake {
+                module: crate::NS.into(),
+                tag: TEST_WAKE_TAG.into(),
+            },
+        );
+        engine.fire_due(1_000, &mut out, &mut fx);
+        assert!(
+            engine.take_module_ops().is_empty(),
+            "idle billing::maintain must not emit persistence ops"
+        );
+        assert!(
+            engine.take_durable_gate().is_none(),
+            "idle billing::maintain must not trip CommitPending gate"
+        );
+        assert_eq!(
+            current(&engine.world).expect("billing book").cursor,
+            7,
+            "idle billing::maintain must still advance cursor in RAM"
+        );
+
+        // 2. State transition (arrears flips): maintain persists and updates observed.
+        api.arrears.store(true, Ordering::Relaxed);
+        let _ = out.take();
+        engine.sched.insert(
+            2_000,
+            mush_core::ScheduledKind::ModuleWake {
+                module: crate::NS.into(),
+                tag: TEST_WAKE_TAG.into(),
+            },
+        );
+        engine.fire_due(2_000, &mut out, &mut fx);
+        assert!(
+            !engine.take_module_ops().is_empty(),
+            "billing::maintain must emit persistence ops when subscription status changes"
+        );
+        assert_eq!(
+            current(&engine.world)
+                .expect("billing book")
+                .subscriptions
+                .get(&7)
+                .and_then(|s| s.observed.as_ref())
+                .map(|v| v.missed),
+            Some(1)
+        );
+    }
 }

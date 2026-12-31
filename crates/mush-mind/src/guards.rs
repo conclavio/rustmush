@@ -33,10 +33,12 @@
 //!   / `.unwrap_or`) with fallible iterative implementations that abort
 //!   immediately on the first comparator error or budget trip.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::ops::{Range, RangeInclusive};
+use std::sync::Arc;
 
 use rhai::{
     AST, ASTFlags, ASTNode, Array, Dynamic, Engine, EvalAltResult, Expr, FnPtr, FuncRegistration,
@@ -57,18 +59,10 @@ pub const MAX_CONTAINER_DEPTH: usize = 8;
 /// Fallback formatting byte ceiling when `engine.max_string_size()` is `0`.
 const FALLBACK_MAX_FORMAT_BYTES: usize = 64 * 1024;
 
-/// Minimum container node count (`array_elems + map_entries`) before a local
-/// variable's `on_var` check result is amortized across repeated reads. Small
-/// containers (`<= 16` nodes, including depth-growing loops like `x = [x]`)
-/// are always checked immediately on every access.
+/// Minimum container node count (`array_elems + map_entries`) before a
+/// provably-immutable local variable's `on_var` check result is cached across
+/// repeated reads within a single think.
 const LOCAL_VAR_CACHE_MIN_WORK: usize = 16;
-
-/// Amortized op-count window bounds for `on_var` container re-checks.
-/// Keeps transient in-place overwrite drift tiny while eliminating O(N²)
-/// full-container re-walks across read-only loops and scalar reads.
-const VAR_CHECK_MIN_TTL_OPS: u64 = 16;
-const VAR_CHECK_MAX_TTL_OPS: u64 = 64;
-const THIS_CHECK_TTL_OPS: u64 = 32;
 
 const KIND_ARRAY: u8 = 1;
 const KIND_MAP: u8 = 2;
@@ -79,14 +73,146 @@ struct LocalVarCheckEntry {
     scope_slot: usize,
     kind: u8,
     len: usize,
-    next_check_ops: u64,
 }
 
 #[derive(Clone, Copy, Default)]
 struct ThisCheckEntry {
     kind: u8,
     len: usize,
-    next_check_ops: u64,
+}
+
+/// Compile-time AST provenance profile computed once per compiled mind.
+///
+/// Only variables proven completely immutable for the duration of a `think`
+/// call (never assigned, never targeted by index/dot writes, never the
+/// receiver of a non-pure method call, never bound in a loop or helper
+/// function, never shadowed) are eligible for `on_var` check caching. That
+/// keeps `on_var` 100% semantically identical to uncached evaluation (both
+/// op counts and `Ok`/`Limit` outcomes) while eliminating O(N²) re-walks of
+/// large read-only inputs such as `view` and `card`.
+#[derive(Debug, Default)]
+pub(crate) struct AstGuardProfile {
+    /// Names that MUST NOT be cached (mutated, rebound, loop-scoped, or
+    /// helper-scoped). Empty with `allow_local_cache = false` caches nothing.
+    non_cacheable_vars: BTreeSet<String>,
+    /// Whether `this` may be cached solely by `(kind, len)` (true only when
+    /// the AST never writes non-constant values to `this` or mutates `this`
+    /// via methods/nested writes).
+    this_cacheable_by_len: bool,
+    /// Set to `true` only when analyzed from a validated AST.
+    analyzed: bool,
+}
+
+impl AstGuardProfile {
+    pub(crate) fn analyze(ast: &AST) -> Arc<Self> {
+        let mut script_fns: BTreeSet<String> = BTreeSet::new();
+        let mut non_cacheable_vars: BTreeSet<String> = BTreeSet::new();
+        let mut has_helper_fns = false;
+
+        for func in ast.iter_functions() {
+            script_fns.insert(func.name.to_owned());
+            let is_think = func.name == "think" && func.params.len() == 2;
+            if !is_think {
+                has_helper_fns = true;
+                for param in &func.params {
+                    non_cacheable_vars.insert((*param).to_owned());
+                }
+            }
+        }
+
+        let mut seen_decls: BTreeSet<String> = BTreeSet::new();
+        let mut this_cacheable_by_len = true;
+
+        let _ = ast.walk(&mut |path| {
+            let Some(&last) = path.last() else {
+                return true;
+            };
+            let inside_loop = path.iter().take(path.len().saturating_sub(1)).any(|node| {
+                matches!(
+                    node,
+                    ASTNode::Stmt(Stmt::While(..) | Stmt::Do(..) | Stmt::For(..))
+                )
+            });
+
+            match last {
+                ASTNode::Stmt(Stmt::Var(x, ..)) => {
+                    let name = x.0.name.as_str();
+                    if has_helper_fns || inside_loop || !seen_decls.insert(name.to_owned()) {
+                        non_cacheable_vars.insert(name.to_owned());
+                    }
+                }
+                ASTNode::Stmt(Stmt::For(x, ..)) => {
+                    non_cacheable_vars.insert(x.0.name.to_string());
+                    if let Some(counter) = &x.1 {
+                        non_cacheable_vars.insert(counter.name.to_string());
+                    }
+                }
+                ASTNode::Stmt(Stmt::Assignment(x)) => {
+                    let (op_info, bin_expr) = x.as_ref();
+                    if let Some(root) = expr_root_var(&bin_expr.lhs) {
+                        non_cacheable_vars.insert(root.to_owned());
+                    }
+                    if let Some(depth) = this_chain_depth(&bin_expr.lhs)
+                        && (depth != 1
+                            || op_info.is_op_assignment()
+                            || !is_primitive_scalar_const(&bin_expr.rhs))
+                    {
+                        this_cacheable_by_len = false;
+                    }
+                }
+                ASTNode::Expr(Expr::Dot(x, ..))
+                    if dot_rhs_has_non_pure_call(&x.rhs, &script_fns) =>
+                {
+                    if let Some(root) = expr_root_var(&x.lhs) {
+                        non_cacheable_vars.insert(root.to_owned());
+                    }
+                    if this_chain_depth(&x.lhs).is_some() {
+                        this_cacheable_by_len = false;
+                    }
+                }
+                _ => {}
+            }
+            true
+        });
+
+        Arc::new(Self {
+            non_cacheable_vars,
+            this_cacheable_by_len,
+            analyzed: true,
+        })
+    }
+
+    #[inline]
+    fn can_cache_var(&self, name: &str) -> bool {
+        self.analyzed && !self.non_cacheable_vars.contains(name)
+    }
+
+    #[inline]
+    fn can_cache_this(&self) -> bool {
+        self.analyzed && self.this_cacheable_by_len
+    }
+}
+
+/// RAII scope installing the active compiled AST's [`AstGuardProfile`] for the
+/// duration of one think, restoring the previous profile on drop.
+pub(crate) struct ProfileGuard {
+    prev: Option<Arc<AstGuardProfile>>,
+}
+
+impl ProfileGuard {
+    pub(crate) fn enter(profile: &Arc<AstGuardProfile>) -> Self {
+        let prev = ACTIVE_PROFILE.with(|slot| slot.borrow_mut().replace(Arc::clone(profile)));
+        Self { prev }
+    }
+}
+
+impl Drop for ProfileGuard {
+    fn drop(&mut self) {
+        let prev = self.prev.take();
+        ACTIVE_PROFILE.with(|slot| {
+            *slot.borrow_mut() = prev;
+        });
+    }
 }
 
 /// Deterministic FNV-1a hash of a variable name (no heap/address dependence,
@@ -106,17 +232,19 @@ thread_local! {
     /// `print_with_func` / string interpolation or callback paths that might
     /// otherwise wrap or swallow `ErrorDataTooLarge`).
     static LIMIT_TRIPPED: Cell<bool> = const { Cell::new(false) };
-    /// Deterministic amortized `on_var` check cache for `this` (`Array`/`Map`).
-    static THIS_CHECK_CACHE: Cell<ThisCheckEntry> = const { Cell::new(ThisCheckEntry { kind: 0, len: 0, next_check_ops: 0 }) };
-    /// Deterministic 8-slot direct-mapped `on_var` check cache for large local
-    /// `Array`/`Map` containers.
+    /// Active compile-time provenance profile for the think currently running.
+    static ACTIVE_PROFILE: RefCell<Option<Arc<AstGuardProfile>>> = const { RefCell::new(None) };
+    /// Exact `on_var` check cache for `this` (`Array`/`Map`) when proven safe
+    /// by [`AstGuardProfile::can_cache_this`].
+    static THIS_CHECK_CACHE: Cell<ThisCheckEntry> = const { Cell::new(ThisCheckEntry { kind: 0, len: 0 }) };
+    /// Exact 8-slot direct-mapped `on_var` check cache for provably-immutable
+    /// large local `Array`/`Map` containers (e.g. `view`, `card`).
     static LOCAL_CHECK_CACHE: Cell<[LocalVarCheckEntry; 8]> = const {
         Cell::new([LocalVarCheckEntry {
             name_hash: 0,
             scope_slot: 0,
             kind: 0,
             len: 0,
-            next_check_ops: 0,
         }; 8])
     };
 }
@@ -125,11 +253,7 @@ thread_local! {
 pub(crate) fn limit_begin() {
     LIMIT_TRIPPED.with(|flag| flag.set(false));
     THIS_CHECK_CACHE.with(|c| {
-        c.set(ThisCheckEntry {
-            kind: 0,
-            len: 0,
-            next_check_ops: 0,
-        });
+        c.set(ThisCheckEntry { kind: 0, len: 0 });
     });
     LOCAL_CHECK_CACHE.with(|c| {
         c.set(
@@ -138,7 +262,6 @@ pub(crate) fn limit_begin() {
                 scope_slot: 0,
                 kind: 0,
                 len: 0,
-                next_check_ops: 0,
             }; 8],
         );
     });
@@ -286,80 +409,83 @@ pub(crate) fn register(engine: &mut Engine) {
 
     // CRIT-7 + P2-CORE-2 + P2-CORE-3: guard literal/index-assignment nesting
     // and map-key byte limits on variable access (for both the variable itself
-    // and `this`), amortizing repeated checks of unchanged large containers
-    // deterministically by `(slot, kind, len)` + op count so scalar reads and
-    // read-only container loops do not pay O(N²) full walks.
+    // and `this`). Only containers proven immutable by `AstGuardProfile` are
+    // cached across repeated reads within a think, preserving 100% identical
+    // outcomes and `MIND_ABI` replay determinism against uncached evaluation.
     #[allow(deprecated)]
     engine.on_var(|name, index, ctx| {
         check_budget()?;
         let scope = ctx.scope();
-        let mut ops_loaded: Option<u64> = None;
-        let mut current_ops = || *ops_loaded.get_or_insert_with(|| budget::spent().0);
 
         if let Some(val) = scope.get(name)
             && let Some((kind, len)) = container_shallow(val)
             && len > 0
         {
-            let scope_slot = if index > 0 {
-                scope.len().saturating_sub(index)
-            } else {
-                scope.len()
-            };
-            let name_hash = hash_var_name(name);
-            let slot = ((name_hash as usize) ^ scope_slot) & 7;
-            let ops = current_ops();
-            let hit = LOCAL_CHECK_CACHE.with(|c| {
-                let entries = c.get();
-                entries.get(slot).is_some_and(|e| {
-                    e.kind == kind
-                        && e.len == len
-                        && e.name_hash == name_hash
-                        && e.scope_slot == scope_slot
-                        && ops < e.next_check_ops
-                })
+            let cacheable = ACTIVE_PROFILE.with(|slot| {
+                slot.borrow()
+                    .as_ref()
+                    .is_some_and(|profile| profile.can_cache_var(name))
             });
-            if !hit {
-                let sizes = calc_sizes_bounded(val, MAX_CONTAINER_DEPTH)?;
-                check_sizes(ctx.engine(), sizes)?;
-                let work = sizes.0.saturating_add(sizes.1);
-                if work > LOCAL_VAR_CACHE_MIN_WORK {
-                    let ttl =
-                        ((work as u64) / 2).clamp(VAR_CHECK_MIN_TTL_OPS, VAR_CHECK_MAX_TTL_OPS);
-                    LOCAL_CHECK_CACHE.with(|c| {
-                        let mut entries = c.get();
-                        if let Some(entry) = entries.get_mut(slot) {
-                            *entry = LocalVarCheckEntry {
-                                name_hash,
-                                scope_slot,
-                                kind,
-                                len,
-                                next_check_ops: ops.saturating_add(ttl),
-                            };
-                            c.set(entries);
-                        }
-                    });
+            if cacheable {
+                let scope_slot = if index > 0 {
+                    scope.len().saturating_sub(index)
+                } else {
+                    scope.len()
+                };
+                let name_hash = hash_var_name(name);
+                let slot = ((name_hash as usize) ^ scope_slot) & 7;
+                let hit = LOCAL_CHECK_CACHE.with(|c| {
+                    let entries = c.get();
+                    entries.get(slot).is_some_and(|e| {
+                        e.kind == kind
+                            && e.len == len
+                            && e.name_hash == name_hash
+                            && e.scope_slot == scope_slot
+                    })
+                });
+                if !hit {
+                    let sizes = calc_sizes_bounded(val, MAX_CONTAINER_DEPTH)?;
+                    check_sizes(ctx.engine(), sizes)?;
+                    let work = sizes.0.saturating_add(sizes.1);
+                    if work > LOCAL_VAR_CACHE_MIN_WORK {
+                        LOCAL_CHECK_CACHE.with(|c| {
+                            let mut entries = c.get();
+                            if let Some(entry) = entries.get_mut(slot) {
+                                *entry = LocalVarCheckEntry {
+                                    name_hash,
+                                    scope_slot,
+                                    kind,
+                                    len,
+                                };
+                                c.set(entries);
+                            }
+                        });
+                    }
                 }
+            } else {
+                check_value_limits(ctx.engine(), val)?;
             }
         }
         if let Some(this_val) = ctx.this_ptr()
             && let Some((kind, len)) = container_shallow(this_val)
             && len > 0
         {
-            let ops = current_ops();
-            let cached = THIS_CHECK_CACHE.with(Cell::get);
-            let hit = cached.kind == kind && cached.len == len && ops < cached.next_check_ops;
-            if !hit {
-                let sizes = calc_sizes_bounded(this_val, MAX_CONTAINER_DEPTH)?;
-                check_sizes(ctx.engine(), sizes)?;
-                let work = sizes.0.saturating_add(sizes.1);
-                let ttl = ((work as u64) / 2).clamp(THIS_CHECK_TTL_OPS, VAR_CHECK_MAX_TTL_OPS);
-                THIS_CHECK_CACHE.with(|c| {
-                    c.set(ThisCheckEntry {
-                        kind,
-                        len,
-                        next_check_ops: ops.saturating_add(ttl),
+            let cacheable = ACTIVE_PROFILE.with(|slot| {
+                slot.borrow()
+                    .as_ref()
+                    .is_some_and(|profile| profile.can_cache_this())
+            });
+            if cacheable {
+                let cached = THIS_CHECK_CACHE.with(Cell::get);
+                let hit = cached.kind == kind && cached.len == len;
+                if !hit {
+                    check_value_limits(ctx.engine(), this_val)?;
+                    THIS_CHECK_CACHE.with(|c| {
+                        c.set(ThisCheckEntry { kind, len });
                     });
-                });
+                }
+            } else {
+                check_value_limits(ctx.engine(), this_val)?;
             }
         }
         Ok(None)
@@ -3312,6 +3438,80 @@ fn rhs_chain_steps(expr: &Expr) -> usize {
     }
 }
 
+/// If `expr` is a variable or a dot/index chain rooted at a variable, returns
+/// the root variable name.
+fn expr_root_var(expr: &Expr) -> Option<&str> {
+    match unwrap_paren_expr(expr) {
+        Expr::Variable(v, ..) => Some(v.1.as_str()),
+        Expr::Dot(x, ..) | Expr::Index(x, ..) => expr_root_var(&x.lhs),
+        _ => None,
+    }
+}
+
+/// Whether `expr` is a compile-time primitive scalar constant that cannot
+/// increase container depth, element count, or string bytes when stored over
+/// an existing map entry.
+fn is_primitive_scalar_const(expr: &Expr) -> bool {
+    matches!(
+        unwrap_paren_expr(expr),
+        Expr::IntegerConstant(..)
+            | Expr::FloatConstant(..)
+            | Expr::BoolConstant(..)
+            | Expr::Unit(..)
+            | Expr::CharConstant(..)
+    )
+}
+
+/// Pure read-only container methods that never mutate their receiver.
+fn is_pure_read_method(name: &str) -> bool {
+    matches!(
+        name,
+        "len"
+            | "is_empty"
+            | "contains"
+            | "keys"
+            | "values"
+            | "type_of"
+            | "get"
+            | "index_of"
+            | "find"
+            | "find_map"
+            | "some"
+            | "all"
+            | "map"
+            | "filter"
+            | "reduce"
+            | "reduce_rev"
+            | "zip"
+            | "extract"
+            | "order"
+            | "order_by"
+            | "order_desc"
+            | "to_string"
+            | "to_debug"
+            | "to_json"
+            | "print"
+            | "debug"
+    )
+}
+
+/// Whether the RHS chain of an `Expr::Dot` invokes any method call that is not
+/// in the pure read-only whitelist (or is shadowed by a script-defined `fn`).
+fn dot_rhs_has_non_pure_call(expr: &Expr, script_fns: &BTreeSet<String>) -> bool {
+    match unwrap_paren_expr(expr) {
+        Expr::Property(..) => false,
+        Expr::MethodCall(call, ..) | Expr::FnCall(call, ..) => {
+            let name = call.name.as_str();
+            script_fns.contains(name) || !is_pure_read_method(name)
+        }
+        Expr::Dot(x, ..) | Expr::Index(x, ..) => {
+            dot_rhs_has_non_pure_call(&x.lhs, script_fns)
+                || dot_rhs_has_non_pure_call(&x.rhs, script_fns)
+        }
+        _ => false,
+    }
+}
+
 /// If `expr` is `this` or a dot/index chain rooted at `this`, returns its
 /// nesting depth (`0` for bare `this`, `1` for `this.k` / `this["k"]`,
 /// `>= 2` for `this.a[0]` / `this.a.k` / `this["a"]["k"]`, etc.).
@@ -3695,5 +3895,81 @@ mod tests {
                 "iterative teardown panicked or overflowed"
             );
         }
+    }
+
+    #[test]
+    fn on_var_cache_preserves_exact_limit_outcomes_on_index_mutations() {
+        let sandbox = crate::Sandbox::new(&crate::EngineLimits::default(), |_| {});
+        let mem_limits = crate::memory::Limits {
+            keys: 128,
+            key_chars: 32,
+            string_bytes: 256,
+            array_len: 128,
+        };
+        let run_probe = |tag: u8, body: &str| {
+            let src = format!("fn think(view, card) {{ {body} }}");
+            let compiled = sandbox
+                .compile(&src, crate::Digest([tag; 32]), "test-abi")
+                .expect("probe compiles");
+            let view = Dynamic::from_map(Map::new());
+            let card = Dynamic::from_map(Map::new());
+            sandbox
+                .think(crate::Think {
+                    compiled: &compiled,
+                    memory: &[],
+                    args: vec![view, card],
+                    ops_limit: crate::MAX_OPS_ANY_CLASS,
+                    fee_per_think: 0,
+                    limits: &mem_limits,
+                })
+                .0
+        };
+
+        // Probe 1: two 5,000-element arrays stored in padded `x` (cap 8,192), then read `x[5]`.
+        let r1 = run_probe(
+            1,
+            "let x = [0]; x.pad(128, 0); let t0 = x[0]; \
+             let a = [1]; a.pad(5000, 1); let b = [2]; b.pad(5000, 2); \
+             x[0] = a; x[1] = b; let t1 = x[5];",
+        );
+        assert_eq!(r1.err(), Some(crate::Fault::Limit));
+
+        // Probe 2: same, then shrink `x` after reading `x[5]`.
+        let r2 = run_probe(
+            2,
+            "let x = [0]; x.pad(128, 0); let t0 = x[0]; \
+             let a = [1]; a.pad(5000, 1); let b = [2]; b.pad(5000, 2); \
+             x[0] = a; x[1] = b; let t1 = x[5]; x[0] = 0; x[1] = 0; let t2 = x[5];",
+        );
+        assert_eq!(r2.err(), Some(crate::Fault::Limit));
+
+        // Probe 3: depth-8 value stored in `x` (making `x` depth 9 > cap 8), then read `x[5]`.
+        let r3 = run_probe(
+            3,
+            "let x = [0]; x.pad(128, 0); let t0 = x[0]; \
+             let d = [1]; for i in 0..7 { d = [d]; } x[0] = d; let t1 = x[5];",
+        );
+        assert_eq!(r3.err(), Some(crate::Fault::Limit));
+
+        // Control: within caps and immutable `view` read repeatedly.
+        let r4 = run_probe(
+            4,
+            "let x = [0]; x.pad(128, 0); let s = 0; \
+             for i in 0..10 { s += x[i]; let t = view.len(); }",
+        );
+        assert!(r4.is_ok(), "control must succeed: {r4:?}");
+
+        // Verify immutable `view` and `card` are cache-eligible while mutated `x` is not.
+        let ast_src = "fn think(view, card) { \
+             let x = [0]; x.pad(128, 0); x[0] = 1; \
+             let s = 0; for i in 0..10 { s += x[i] + view.len() + card.len(); } \
+             }";
+        let compiled = sandbox
+            .compile(ast_src, crate::Digest([0x43; 32]), "test-abi")
+            .expect("ast compiles");
+        assert!(compiled.guard_profile.can_cache_var("view"));
+        assert!(compiled.guard_profile.can_cache_var("card"));
+        assert!(!compiled.guard_profile.can_cache_var("x"));
+        assert!(compiled.guard_profile.can_cache_this());
     }
 }
