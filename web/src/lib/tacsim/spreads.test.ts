@@ -12,8 +12,9 @@ type Bulletin = Record<string, Record<string, Quote>>;
 type Run = { good: string; from: string; to: string; load: number | null; cost_minor: number | null; left_minor: number | null; hour_minor: number | null; refined_more_minor: number };
 type Loop = { out: string; to: string; back: string; out_load: number; back_load: number; out_minor: number; back_minor: number };
 type Hold = { cargo_kg: number; cargo_limit_kg: number; cargo_l: number; cargo_limit_l: number };
-type Case = { name: string; credits_minor: number | null; hold: Hold | null; bulletin?: Bulletin; runs: Run[]; loops: Loop[] };
-type Fixture = { here: string; bulletin: Bulletin; flights: Record<string, { total_s: number; burn_t: number; crew_days: number }>; cases: Case[] };
+type Flights = Record<string, { total_s: number; burn_t: number; crew_days: number }>;
+type Case = { name: string; credits_minor: number | null; hold: Hold | null; bulletin?: Bulletin; flights?: Flights; runs: Run[]; loops: Loop[] };
+type Fixture = { here: string; bulletin: Bulletin; flights: Flights; cases: Case[] };
 
 const fixture = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/spreads.json"), "utf8")) as Fixture;
 
@@ -28,15 +29,15 @@ function bulletinOf(change: Bulletin | undefined): MarketBulletinSnapshot {
   return { publishedIcDay: 1, publishedIcSecs: 86_400, ageIcHours: 0, cadence: "daily", byGood };
 }
 
-const passages = {
+const passagesOf = (it: Case) => ({
   port: fixture.here,
-  to: Object.fromEntries(Object.entries(fixture.flights).map(([port, it]) => [port, { secs: it.total_s, burnT: it.burn_t, soloDays: it.crew_days }])),
-};
+  to: Object.fromEntries(Object.entries({ ...fixture.flights, ...it.flights }).map(([port, one]) => [port, { secs: one.total_s, burnT: one.burn_t, soloDays: one.crew_days }])),
+});
 
 function matrix(it: Case, loadNow: boolean, sortBy: "spread" | "net_per_hour" = "spread"): BulletinCommoditySpreadRow[] {
   const hold = it.hold;
   return computeBulletinSpreadMatrix({
-    marketBulletins: bulletinOf(it.bulletin), goodsById: buildFallbackGoodsTable(), hasActiveHull: true, currentVenue: fixture.here, passages, sortBy,
+    marketBulletins: bulletinOf(it.bulletin), goodsById: buildFallbackGoodsTable(), hasActiveHull: true, currentVenue: fixture.here, passages: passagesOf(it), sortBy,
     stowage: { ...emptyStowageSnapshot(), ...(hold && { cargoKg: hold.cargo_kg, cargoMaxKg: hold.cargo_limit_kg, cargoL: hold.cargo_l, cargoMaxL: hold.cargo_limit_l }) },
     ...(loadNow && { loadNow: { cashMinor: it.credits_minor, knowsHold: hold !== null } }),
   });

@@ -69,10 +69,11 @@ namespace TacSim.Tests
 
         private static string Done(string key) => $@"{{""key"":""{key}"",""title"":""Done""}}";
 
-        private void ShipAt(string port, int metals = 0, string voyage = "null", string berth = "docked", int tank = 20)
+        /// <param name="venue">Where the player stands ashore, or null aboard.</param>
+        private void ShipAt(string port, int metals = 0, string voyage = "null", string berth = "docked", int tank = 20, string venue = null)
         {
             bool docked = berth is "docked" or "settled";
-            Trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": null, ""aboard_docked_port"": {(docked ? $"\"{port}\"" : "null")}, ""credits_minor"": 1000000,
+            Trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": {(venue == null ? "null" : $"\"{venue}\"")}, ""aboard_docked_port"": {(docked ? $"\"{port}\"" : "null")}, ""credits_minor"": 1000000,
                 ""listings"": [{{ ""id"": 74, ""side"": ""ask"", ""good"": ""propellant"", ""available_qty"": 5000, ""unit_price_minor"": 6000, ""price_text"": ""60.00cr"", ""funded"": true }}],
                 ""ship"": {{ ""hull_id"": ""#77"", ""unit"": ""tacsim.unit.dray_p"", ""docked"": {(docked ? "true" : "false")}, ""berth_state"": ""{berth}"", ""port"": {(docked ? $"\"{port}\"" : "null")}, ""voyage"": {voyage},
                     ""stowage"": {{ ""cargo_kg"": {metals * 1000}, ""cargo_limit_kg"": 86000, ""tank_kg"": {tank * 1000}, ""tank_limit_kg"": 80000, ""stores_days"": 100, ""stores_limit_days"": 120,
@@ -225,7 +226,7 @@ namespace TacSim.Tests
         public void AnOptionalQuestThatIsDone_CanBeTurnedInHereWhileTheTourWaits(bool offeredHere)
         {
             Trade.StandAshore();
-            ShipAt("stickney");
+            ShipAt("stickney", venue: "stickney");
             HasQuests(Ready, offeredHere ? Offer(Return, "guided") : string.Empty, Done(Metals));
             Assert.IsNull(Journal.GetTrackedActiveQuest());
             StringAssert.Contains("Ready to hand in\nqureshi_first_readings", Journal.TrackerDetailSnapshot);
@@ -284,7 +285,7 @@ namespace TacSim.Tests
         public void TurnInOnTheTradeBoard_OpensTheNextOfferByItself()
         {
             Trade.StandAshore();
-            ShipAt("stickney");
+            ShipAt("stickney", venue: "stickney");
             HasQuests(MetalsStep($@",""turn_in_here"":true,""ready_to_finish"":true,""can_finish_now"":true,""finish_cmd"":""{Finish}""")
                 .Replace(@"""checked"":false", @"""checked"":true"));
             Hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: false);

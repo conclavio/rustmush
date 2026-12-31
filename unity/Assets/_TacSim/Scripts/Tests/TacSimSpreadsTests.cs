@@ -59,7 +59,9 @@ namespace TacSim.Tests
             $@"{{""chart"":{{""vantage"":{{""port"":""{TacSimReference.PortName(port)}"",""hull"":""{hull}""}},""routes"":[{string.Join(",", routes.Select(route => $@"{{""to"":""{route.Venue}"",""venue"":""{route.Venue}"",""full"":{route.Full}}}"))}]}}}}"));
 
         internal static TacSim.Space.TacSimSolarChartFrame ChartOfCeres(string hull = "Dray-class bulk hauler") =>
-            Chart("ceres", hull, Fixture["flights"].AsObject().Select(one => (one.Key, one.Value.ToJson())).ToArray());
+            Chart("ceres", hull, FlightsOf(null));
+
+        private static (string Venue, string Full)[] FlightsOf(JsonNode it) => Fixture["flights"].AsObject().Select(one => (one.Key, (it != null && it["flights"].IsObject ? it["flights"][one.Key] : one.Value).ToJson())).ToArray();
 
         internal static TacSimTradeAndShipState Trade(JsonNode frame, bool charted = true)
         {
@@ -84,6 +86,7 @@ namespace TacSim.Tests
             var it = Fixture["cases"].AsArray().Single(one => one.Str("name") == name);
             string hold = it["hold"].IsObject ? it["hold"].ToJson() : "{}";
             var trade = Trade(Frame(Ship(hold: hold), credits: it["credits_minor"].IsNumber ? it.Long("credits_minor") : (long?)null, change: it["bulletin"]));
+            trade.ObserveSkyChart(Chart("ceres", "Dray", FlightsOf(it)));
             CollectionAssert.AreEquivalent(
                 it["runs"].AsArray().Select(run => $"{run.Str("good")} {run.Str("from")} {run.Str("to")}: {Said(run["load"])} by {(run["limit"].IsNull ? "" : run.Str("limit"))}, {Said(run["cost_minor"])}, {Said(run["left_minor"])}, {Said(run["hour_minor"])}, refined {run.Long("refined_more_minor")}"),
                 Runs(trade).Select(run => $"{run.Good} {run.From} {run.To}: {Said(run.Load)} by {TacSimSpreads.LimitWord(run.Limit)}, {Said(run.CostMinor)}, {Said(run.LeftMinor)}, {Said(run.HourMinor)}, refined {run.RefinedMoreMinor}"));

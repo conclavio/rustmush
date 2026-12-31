@@ -342,7 +342,7 @@ namespace TacSim.UI
         /// <summary>A good leads to its offers while the player stands where it is for sale.</summary>
         private TacSimKitTableRow Head(TacSimTradeAndShipState trade, TacSimSpreadRun run)
         {
-            bool isSold = trade.ActiveVenue.Length > 0 && trade.RowsToFind().Any(row => !row.IsWantedBid && row.Quantity > 0 && TacSimTradeAndShipState.CanonicalGoodSlug(row.GoodCode) == run.Good);
+            bool isSold = trade.ActiveVenue.Length > 0 && trade.Listings.Exists(row => !row.IsWantedBid && row.Quantity > 0 && TacSimTradeAndShipState.CanonicalGoodSlug(row.GoodCode) == run.Good);
             string name = run.GoodName;
             return new TacSimKitTableRow
             {
