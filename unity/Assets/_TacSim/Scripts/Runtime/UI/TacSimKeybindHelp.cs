@@ -105,7 +105,7 @@ namespace TacSim.UI
             WalkKeybindCardSnapshot =
                 "<b>[W A S D / Arrows]</b> Walk   <b>[Shift]</b> Sprint\n" +
                 "<b>[RMB Drag]</b> Orbit Camera   <b>[Scroll]</b> Zoom\n" +
-                "<b>[E]</b> Interact (NPC / Airlock / Helm / Desk)   <b>[F]</b> Talk (Behind a Desk)\n" +
+                "<b>[E]</b> Interact (NPC / Airlock / Helm / Desk)   <b>[F]</b> Talk to a Person\n" +
                 "<b>[1–9]</b> Trigger Numbered Action Hotbar\n" +
                 "<b>[Map Click]</b> Walk There. A movement key or Esc ends WALK.\n" +
                 "<b>[Enter / Up / Down]</b> Write, Earlier Lines   <b>[PgUp / PgDn]</b> Scroll the Log\n" +

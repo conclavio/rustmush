@@ -349,6 +349,7 @@ namespace TacSim.Core
                 Hud?.SetFocusedInteractable(wi, Player.TalkPartner);
                 SyncTarget();
             };
+            Player.OnTalkPressed += PressTalkTo;
             Player.OnAutoWalkTakenOver += StopFootWalk;
             Player.OnSelectedTargetChanged += wi =>
             {
@@ -2986,7 +2987,7 @@ namespace TacSim.Core
         {
             if (_ws == null || Hud == null || TradeState == null) return;
             var feeds = _ws.PortFeeds;
-            TradeState.FollowFeed(feeds, Hud.ShowsPrices, InBerthGallery, Hud.IsTradePanelOpen && Hud.ActiveTradeTab == TradeTerminalTab.Exchange);
+            TradeState.FollowFeed(feeds, Hud.ShowsPrices, InBerthGallery, Hud.IsTradePanelOpen && Hud.ActiveTradeTab == TradeTerminalTab.Exchange, Hud.OpenTalkId);
             _simulatorFeed.Follow(InSimulatorLobby, feeds);
             Hud.FollowPortFeeds(feeds);
             SettleTrades();
@@ -3039,7 +3040,7 @@ namespace TacSim.Core
             if (!TradeState.IsRunOut) TradeState.SettleTrades();
         }
 
-        private static MarketListingRow FindBestVendorBidListing(List<MarketListingRow> listings, string goodSlug)
+        internal static MarketListingRow FindBestVendorBidListing(List<MarketListingRow> listings, string goodSlug)
         {
             if (listings == null || string.IsNullOrWhiteSpace(goodSlug)) return null;
             string want = TacSimTradeAndShipState.CanonicalGoodSlug(goodSlug);
@@ -3062,7 +3063,7 @@ namespace TacSim.Core
             return best;
         }
 
-        private static MarketListingRow FindBestVendorAskListing(List<MarketListingRow> listings, string goodSlug, string npcName)
+        internal static MarketListingRow FindBestVendorAskListing(List<MarketListingRow> listings, string goodSlug, string npcName)
         {
             if (listings == null || string.IsNullOrWhiteSpace(goodSlug)) return null;
             string want = TacSimTradeAndShipState.CanonicalGoodSlug(goodSlug);
@@ -4642,8 +4643,7 @@ namespace TacSim.Core
             string formatted = MushProtocol.NarrativeLine(nar.Kind, speaker, body);
 
             Hud.AppendLogLine(TacSimLogLine.Narrative(nar.Kind, nar.Actor?.Name, nar.Text, body, _ws?.FrameSentMs ?? 0).Numbered(_ws?.FrameSeq ?? 0));
-            if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine(formatted, playerText: true, unasked: true);
+            Hud.HearSpeech(nar.Actor?.Id, nar.Actor?.Name, formatted);
 
             if (nar.Actor != null)
             {
@@ -4873,7 +4873,7 @@ namespace TacSim.Core
                             ShipInterior?.SetActorThinking(npcId, npcName, active);
                         else
                             StationWorld?.SetActorThinking(npcId, npcName, active);
-                        Hud?.SetNpcModalThinking(npcName, active);
+                        Hud?.SetNpcModalThinking(npcId, npcName, active);
                     }
                     break;
                 case "tacsim.quests":

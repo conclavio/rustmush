@@ -316,7 +316,7 @@ namespace TacSim.Tests
                 }"));
                 hud.ShowServerRequestModal(textReq);
                 var modalBody = typeof(TacSimHudController).GetField("_modalBodyText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud) as Text;
-                StringAssert.Contains("<color=#66EEFF><b>Enter memo for </b></color>", modalBody.text, "Styled protocol prompt markup must render without double-escaping");
+                StringAssert.Contains("Enter memo for ", modalBody.text, "Styled protocol prompt markup must render without double-escaping");
                 StringAssert.DoesNotContain("‹color=#66EEFF›", modalBody.text, "Styled protocol markup must not be double-escaped");
                 StringAssert.DoesNotContain("<color=#ff0000>", modalBody.text, "Untrusted span text must escape Unity rich-text tags (U-M01)");
                 StringAssert.DoesNotContain("<size=99>", modalBody.text, "Untrusted span text must escape Unity rich-text tags (U-M01)");
@@ -324,7 +324,7 @@ namespace TacSim.Tests
                 var npcInput = typeof(TacSimHudController).GetField("_npcSayInput", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud) as InputField;
                 Assert.IsTrue(npcInput.gameObject.activeSelf, "Text request must enable modal input field");
                 npcInput.text = "Manifest verified";
-                FindButton(npcInput.transform.parent, "SUBMIT").onClick.Invoke();
+                hud.TriggerDetailModalButtonContaining("SUBMIT");
                 Assert.AreEqual(1, choices.Count);
                 Assert.AreEqual((10UL, "Manifest verified"), choices[0]);
 
@@ -458,7 +458,7 @@ namespace TacSim.Tests
                 hud.ShowServerRequestModal(confirmReq);
                 var modalBody = typeof(TacSimHudController).GetField("_modalBodyText", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud) as Text;
                 Assert.IsNotNull(modalBody);
-                StringAssert.Contains("<color=#FF7766><b>CONSENT CHECK: </b></color>", modalBody.text);
+                StringAssert.Contains("CONSENT CHECK: ", modalBody.text);
                 StringAssert.DoesNotContain("‹color=#FF7766›", modalBody.text);
                 StringAssert.DoesNotContain("<size=99>", modalBody.text);
                 StringAssert.Contains("‹size=99›‹b›inject‹/b›‹/size›", modalBody.text);
@@ -498,7 +498,7 @@ namespace TacSim.Tests
                 hud.ShowServerRequestModal(confirmReq);
                 var modalPanel = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/ModalInspector");
                 Assert.IsNotNull(modalPanel);
-                var closeBtn = FindButton(modalPanel, "CLOSE [ESC]");
+                var closeBtn = FindButton(modalPanel, "Close");
                 Assert.IsNotNull(closeBtn);
                 closeBtn.onClick.Invoke();
                 Assert.AreEqual(3, submitted.Count);

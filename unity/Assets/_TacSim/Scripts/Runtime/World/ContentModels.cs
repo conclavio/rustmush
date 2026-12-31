@@ -678,16 +678,7 @@ namespace TacSim.World
                         {
                             bool enabled = profileObj.ContainsKey("enabled") ? def["profile"].Bool("enabled", true) : true;
                             string bg = def["profile"].Str("background", string.Empty);
-                            if (!string.IsNullOrEmpty(bg))
-                            {
-                                int semi = bg.IndexOf(';');
-                                int dot = bg.IndexOf('.');
-                                int cut = semi > 0 && (dot < 0 || semi < dot) ? semi : dot;
-                                if (cut > 0 && cut <= 96)
-                                    bg = bg.Substring(0, cut).Trim();
-                                else if (bg.Length > 96)
-                                    bg = bg.Substring(0, 93).Trim() + "...";
-                            }
+                            bg = RoleOf(bg);
                             profileObj.Clear();
                             profileObj["enabled"] = JsonNode.FromBool(enabled);
                             if (!string.IsNullOrEmpty(bg))
@@ -945,15 +936,7 @@ namespace TacSim.World
                     enabled = def.Bool("enabled", true);
 
                 string fullBg = profile.IsObject ? profile.Str("background", string.Empty) : def.Str("short_desc", string.Empty);
-                string bg = fullBg;
-                if (!string.IsNullOrEmpty(bg))
-                {
-                    int semi = bg.IndexOf(';');
-                    int dot = bg.IndexOf('.');
-                    int cut = semi > 0 && (dot < 0 || semi < dot) ? semi : dot;
-                    if (cut > 0 && cut < 110) bg = bg.Substring(0, cut).Trim();
-                    else if (bg.Length > 96) bg = bg.Substring(0, 93).Trim() + "...";
-                }
+                string bg = RoleOf(fullBg);
 
                 string name = def.Str("name", kv.Key);
                 if (pack.FindSeedNpcByName(name) != null) continue;
@@ -968,6 +951,31 @@ namespace TacSim.World
                     IsMale = InferIsMale(name, fullBg)
                 });
             }
+        }
+
+        /// <summary>
+        /// What a person is, for everybody to read: the first clause of what the cast says of them, whole, up to its semicolon or full stop.
+        /// </summary>
+        internal static string RoleOf(string background)
+        {
+            string says = (background ?? string.Empty).Trim();
+            // The packs of the server come cut, in the middle of a word.
+            if (says.EndsWith("...", StringComparison.Ordinal))
+            {
+                int word = says.LastIndexOf(' ');
+                return word > 0 ? $"{says.Substring(0, word).TrimEnd(',', ' ')}…" : says;
+            }
+            for (int i = 1; i < says.Length; i++)
+            {
+                // A dot within a number ends nothing.
+                bool ends = says[i] == ';' || says[i] == '.' && (i + 1 == says.Length || char.IsWhiteSpace(says[i + 1]));
+                if (!ends) continue;
+                says = says.Substring(0, i);
+                break;
+            }
+            int open = says.LastIndexOf('(');
+            if (open > 0 && says.IndexOf(')', open) < 0) says = says.Substring(0, open);
+            return says.Trim();
         }
 
         private static int ParseSurfaceFloorIndex(JsonNode surfaceNode, Dictionary<int, AtlasFloorDef> floors)

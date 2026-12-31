@@ -109,12 +109,16 @@ namespace TacSim.Tests
         public void B442_AFieldThatSentALineIsReadyForTheNextOne()
         {
             var hud = BuildHud(null, null);
+            hud.ShowLoginOverlay(false);
             var sent = new List<string>();
             hud.OnCommandSubmitted += sent.Add;
             hud.ShowDetailModal("CLERK", "Yes?", npcName: "Clerk");
+            Time.unscaledTime += TacSimKitDesk.HoldSeconds;
             Assert.IsTrue(FocusedAfterEnter(hud, "_npcSayInput", "hello"));
             hud.ShowDetailModal("CO-OP", "Enter name:", commandPrefix: "+coop/enroll");
+            Time.unscaledTime += TacSimKitDesk.HoldSeconds;
             Assert.IsTrue(FocusedAfterEnter(hud, "_npcSayInput", "Kestrel"));
+            Time.unscaledTime += TacSimKitField.RepeatSeconds;
             Assert.IsFalse(FocusedAfterEnter(hud, "_npcSayInput", ""), "Enter on an empty field leaves it");
             CollectionAssert.AreEqual(new[] { "say Clerk, hello", "+coop/enroll Kestrel" }, sent);
 

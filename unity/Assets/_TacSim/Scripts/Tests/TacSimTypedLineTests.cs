@@ -92,21 +92,6 @@ namespace TacSim.Tests
             Assert.AreEqual(ChatLogTab.System, hud.ActiveChatTab);
         }
 
-        /// <summary>The detail window can lie over the end of the log, and the question waits for seconds only.</summary>
-        [Test]
-        public void TheQuestionOfTheDetailWindowIsSeenFromAnyTab()
-        {
-            using var stage = Stage();
-            var hud = stage.Hud;
-            hud.SelectChatLogTab(ChatLogTab.Combat);
-            hud.QuoteThenGo("+law/report 2");
-            StringAssert.Contains("Press again to send: +law/report 2 go", hud.CommsLog.Shown);
-            hud.SelectChatLogTab(ChatLogTab.Local);
-            hud.SetCommsSearchQuery("berth");
-            hud.TradeOnSecondPress("buy", "Press again to send: buys 4 t for 40.00cr", () => Assert.Fail("one press buys nothing"));
-            StringAssert.Contains("buys 4 t for 40.00cr", hud.CommsLog.Shown);
-        }
-
         // ---- Both halves of a private talk --------------------------------------------------------------------
 
         /// <summary>What `mush-core::commands::speech::echo` sends.</summary>

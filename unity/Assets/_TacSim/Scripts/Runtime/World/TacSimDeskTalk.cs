@@ -157,6 +157,9 @@ namespace TacSim.World
                     : new TacSimPromptBlock(key, one.Name, one.IsShop ? "Open shop" : one.IsDesk ? "Open desk" : one.About);
             if (one.RigFirst != null) return new TacSimPromptBlock(key, "Recover rig first", one.RigFirst, tone: TacSimPromptTone.Blocked);
 
+            // With another player one talks in the log. The key picks them, and their frame has the rest.
+            if (one.IsPilot) return new TacSimPromptBlock(key, one.Name, "Page, look or mail", TacSimNearby.Far(one.Metres));
+
             string talk = $"Talk to {one.Name}", quest = one.News?.QuestTitle ?? string.Empty;
             // A person's own line is long, and gives way. What they want of the player does not.
             string role = one.About.Length > 0 ? TacSimKitWords.Cut(one.About, LongestRole, words => words.Length) : one.Role ?? string.Empty;

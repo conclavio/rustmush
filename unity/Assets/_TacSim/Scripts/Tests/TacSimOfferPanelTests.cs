@@ -365,13 +365,13 @@ namespace TacSim.Tests
         [Test]
         public void TheWindowOfATalkHasTheSameRow_AndItsWordsStandAboveIt() => With("main-offers-talk", stage =>
         {
-            RectTransform bar = Part(stage, "ModalOfferActionBar"), words = Part(stage, "ModalViewport");
+            var panel = stage.Hud.Talks.Panel;
             Assert.IsTrue(stage.Hud.IsModalOfferRowVisible);
-            Assert.Greater(words.offsetMin.y, bar.offsetMax.y);
+            Assert.GreaterOrEqual(panel.ActsPane.Top, panel.Body.Top + panel.Body.Room);
+            Assert.IsTrue(Part(stage, "TalkOffers").IsChildOf(panel.Root));
             StringAssert.Contains("Passage · Nadia Okafor-Sato | to Stickney Yards · ", stage.Hud.ModalOfferTextsForTests.Single());
             stage.Hud.CloseDetailModal(cancelServerRequest: true);
             Assert.IsFalse(stage.Hud.IsModalOfferRowVisible);
-            Assert.AreEqual(8f, words.offsetMin.y);
         });
     }
 }

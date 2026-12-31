@@ -571,16 +571,20 @@ namespace TacSim.Tests
                 var journal = _coord.Hud.QuestJournal;
                 journal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.Mining, 0));
                 OpenVehicleBay();
-                var launch = _coord.Hud.DetailModalButton("Launch Down Stern Ramp");
-                var scan = _coord.Hud.DetailModalButton("[Q] Launch and Scan (+tv/1 scan go)");
+                bool IsOn(string label) => _coord.Hud.DetailModalButton(label).interactable;
+                const string launch = "Launch down the stern ramp", scan = "Launch and Scan";
+                Assert.AreEqual((true, true), (IsOn(launch), IsOn(scan)));
                 RigSays(1, "bay", @"{ ""kind"": ""scan"", ""started_ic"": 10000, ""due_ic"": 10900 }");
-                Assert.AreEqual(("off: Scanning, 0:38", "off: Scanning, 0:38"), (Says(launch), Says(scan)));
+                _coord.Hud.Talks.Panel.Redraw();
+                Assert.AreEqual((false, true), (IsOn(launch), _coord.Hud.DetailModalButton(scan) == null), "the quest waits for the rig, too");
+                StringAssert.Contains(_coord.Hud.RigProgress.WhyNot("+tv/1 scan go"), _coord.Hud.DetailModalBodySnapshot);
                 int slot = Enumerable.Range(0, _coord.Hud.QuickActionSlotCount).Single(at => _coord.Hud.GetQuickActionLabelForTests(at) == "Scanning, 0:38");
                 _sent.Clear();
                 Assert.IsFalse(_coord.Hud.TriggerQuickActionSlot(slot), "the bar of the bay");
                 CollectionAssert.IsEmpty(_sent);
                 RigSays(1, "out", "null");
-                Assert.AreEqual("Launch Down Stern Ramp", Says(launch));
+                _coord.Hud.Talks.Panel.Redraw();
+                Assert.IsTrue(IsOn(launch));
 
                 // The ore is mined, and the rig is on its way in.
                 ShipSays("on a pad");

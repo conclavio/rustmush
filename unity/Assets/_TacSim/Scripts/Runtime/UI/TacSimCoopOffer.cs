@@ -16,16 +16,9 @@ namespace TacSim.UI
 
         private readonly TacSimHudController _hud;
         private readonly PortFeedPane _feed = new PortFeedPane(TacSimMarketBooks.Feed, "coop_offer");
-        private readonly TacSimSecondPress _twice;
-        private TacSimActButton _button;
         private string _above = string.Empty;
-        private bool _hearsName;
 
-        public TacSimCoopOffer(TacSimHudController hud)
-        {
-            _hud = hud;
-            _twice = new TacSimSecondPress(() => IsOpen);
-        }
+        public TacSimCoopOffer(TacSimHudController hud) => _hud = hud;
 
         private bool IsOpen => _hud.IsDetailModalOpenFor(SignOnCommand);
 
@@ -34,14 +27,6 @@ namespace TacSim.UI
         public void Open(string above)
         {
             _above = above;
-            if (!_hearsName) _hud.OnDetailModalInput(Draw);
-            _hearsName = true;
-            var button = _hud.DetailModalButton(SignOn);
-            _button = button == null ? null : new TacSimActButton(button, _twice, () => _feed.View("coop_offer"), command =>
-            {
-                _hud.SendCommand(command);
-                _feed.Refresh();
-            });
             Draw();
         }
 
@@ -49,28 +34,33 @@ namespace TacSim.UI
 
         public void Draw()
         {
-            if (!IsOpen || _button == null) return;
-            var view = _feed.View("coop_offer");
-            string words;
-            if (view.Data == null)
-            {
-                _button.Show(TacSimAct.Off(SignOn, null));
-                words = view.State == PortSectionState.NotHere
-                    ? TacSimTreasury.NoOffer
-                    : $"<b>What the Co-op offers</b>\n{MushProtocol.EscapeUnityRichText(view.Notice)}";
-            }
-            else
-            {
-                var card = TacSimTreasury.OfferCard(view.Data, _hud.GetModalInputValue());
-                _button.Show(card.Acts[0]);
-                words = card.Text;
-                if (view.Notice != null) words += $"\n<i>{MushProtocol.EscapeUnityRichText(view.Notice)}</i>";
-            }
-            string line = _button.Line;
-            if (line.Length > 0) words += $"\n<color=#FFDF9E>{MushProtocol.EscapeUnityRichText(line)}</color>";
-            _hud.SetDetailModalWords($"{_above}{words}\n\nThe name of the ship is in the box below. No other ship may have it.");
+            if (IsOpen) _hud.Talks.Panel.Redraw();
         }
 
-        public bool Press() => _button != null && _button.Press(Draw);
+        private TacSimActCard Card => _feed.View("coop_offer").Data is { } offer ? TacSimTreasury.OfferCard(offer, _hud.GetModalInputValue()) : null;
+
+        /// <summary>What stands in the window now, as rich text.</summary>
+        internal string Words
+        {
+            get
+            {
+                var view = _feed.View("coop_offer");
+                string words = Card?.Text ?? (view.State == PortSectionState.NotHere ? TacSimTreasury.NoOffer
+                    : $"<b>What the Co-op offers</b>\n{MushProtocol.EscapeUnityRichText(view.Notice)}");
+                if (view.Data != null && view.Notice != null) words += $"\n<i>{MushProtocol.EscapeUnityRichText(view.Notice)}</i>";
+                return $"{_above}{words}\n\nThe name of the ship is in the box below. No other ship may have it.";
+            }
+        }
+
+        internal TacSimAct Act(bool isQuest)
+        {
+            var act = Card?.Acts[0] ?? TacSimAct.Off(SignOn, null);
+            act.Kind = isQuest ? TacSimKitKind.Quest : TacSimKitKind.Normal;
+            act.Reads = () => _feed.View("coop_offer");
+            act.After = _feed.Refresh;
+            return act;
+        }
+
+        public bool Press() => IsOpen && _hud.TriggerDetailModalButtonContaining(SignOn);
     }
 }

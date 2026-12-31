@@ -183,8 +183,6 @@ namespace TacSim.UI
 
         internal TacSimCoopOffer CoopOffer => _coopOffer ??= new TacSimCoopOffer(this);
         private TacSimCoopOffer _coopOffer;
-        internal TacSimDetailLicense DetailLicense => _detailLicense ??= new TacSimDetailLicense(this, () => _boundTradeState?.Charter);
-        private TacSimDetailLicense _detailLicense;
         internal TacSimBookedPassenger BookedPassenger => _bookedPassenger ??= new TacSimBookedPassenger(this);
         private TacSimBookedPassenger _bookedPassenger;
 
@@ -199,7 +197,7 @@ namespace TacSim.UI
             bool advisor = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry && EconomyPanels.IsProfitAdvisorOpen;
             bool charter = Panels.Wants(TacSimPanelFeeds.Charter);
             _boundTradeState?.Charter.Follow(feeds, sheet || advisor || charter,
-                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen || Panels.Wants(TacSimPanelFeeds.License),
+                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || Panels.Wants(TacSimPanelFeeds.License),
                 _boundTradeState.KnownCreditsMinor, offer: charter);
             FollowRigOffers(feeds);
             CoopOffer.Follow(feeds);
@@ -228,10 +226,8 @@ namespace TacSim.UI
             Overlays?.ReadFeeds();
             SolarMap?.ReadLicense();
             CoopOffer.Draw();
-            DetailLicense.Draw();
             QuestJournal?.ReadFeeds();
             BookedPassenger.Read();
-            DrawPerson();
             if (IsTradePanelOpen) RefreshTradeTerminal();
             Panels.Redraw();
         }
@@ -1194,20 +1190,15 @@ namespace TacSim.UI
         {
             TacSimSecondPress.DropWaiting();
             _activeServerRequest = null;
-            _activeNpcTargetName = null;
-            _modalNpcThinking = false;
             _modalCommandPrefix = null;
-            RefreshModalOfferRow();
-            _modalBaseIntro = string.Empty;
-            _modalResponseLines.Clear();
             _activeHullRef = null;
             _activePortHint = null;
             _lastListingsSignature = null;
             _composingActive = false;
 
             if (_tradePanel != null) _tradePanel.SetActive(false);
-            if (_modalPanel != null) _modalPanel.SetActive(false);
             Panels.Reset();
+            Talks?.Forget();
             if (_dockingPanel != null) _dockingPanel.SetActive(false);
             ResetPeople();
             if (_helmFlightBar != null) _helmFlightBar.SetActive(false);
@@ -1218,7 +1209,6 @@ namespace TacSim.UI
             ResetQuickBar();
             ResetNotices();
             ResetLog();
-            if (_npcSayInput != null) _npcSayInput.text = string.Empty;
             if (_passwordInput != null) _passwordInput.text = string.Empty;
 
             foreach (var kv in _tabEchoLines)
@@ -1258,6 +1248,8 @@ namespace TacSim.UI
         {
             ActiveInstance = this;
             _uiFont = TacSimFonts.Base;
+            // Before the first window that is a side panel.
+            Panels = new TacSimSidePanels();
 
             EnsureEventSystem();
 
@@ -1347,7 +1339,6 @@ namespace TacSim.UI
             QuestJournal.OnQuestsPanelUpdated += () =>
             {
                 _lastListingsSignature = null;
-                DrawPerson();
                 RefreshSailingQuestGuidance();
                 RefreshQuestTopBadgeAndRoomBanner();
                 RefreshEconomyPanelsQuestGuidance();

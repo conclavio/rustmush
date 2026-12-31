@@ -5763,7 +5763,8 @@ namespace TacSim.World
         /// <param name="desks">A window is open that compares prices or shows the locker.</param>
         /// <param name="gallery">The player stands where the hulls in their cradles are drawn.</param>
         /// <param name="board">The board itself is on the screen, not only the prices on it.</param>
-        public void FollowFeed(PortFeedStore store, bool desks, bool gallery, bool board)
+        /// <param name="keeper">The id of the keeper that the player talks with, or null. The board is read on for their shops then.</param>
+        public void FollowFeed(PortFeedStore store, bool desks, bool gallery, bool board, string keeper = null)
         {
             _feedStore = store;
             _barFeed.Follow(true, store);
@@ -5778,7 +5779,8 @@ namespace TacSim.World
                 _askedAtArrival = true;
                 store?.Refresh("port.trade", "ship");
             }
-            if (board) ReadFurtherPages();
+            if (board) ReadFurtherPages(null);
+            else if (desks && !string.IsNullOrEmpty(keeper)) ReadFurtherPages(keeper);
             if (desks) return;
             foreach (var page in _pages) page.Feed.Close();
             _pages.Clear();
@@ -5826,9 +5828,19 @@ namespace TacSim.World
         /// Asks for the next page. One goes out after another, and none while a page before it is read again: the board may end
         /// elsewhere then. A page that failed is not asked for again, for its words stand over the button.
         /// </summary>
-        private void ReadFurtherPages()
+        /// <param name="keeper">For the shops of this keeper, or null for the open shop.</param>
+        private void ReadFurtherPages(string keeper)
         {
-            if (!NextAfterListingId.HasValue || RowsOf(OpenShop).Count >= BoardReadsUpTo || _boardRead.Count == 0) return;
+            if (!NextAfterListingId.HasValue || _boardRead.Count == 0) return;
+            if (keeper == null)
+            {
+                if (RowsOf(OpenShop).Count >= BoardReadsUpTo) return;
+            }
+            else
+            {
+                var shops = Shops.Where(shop => shop.KeeperId == keeper).Select(shop => shop.Id).ToList();
+                if (shops.Count == 0 || Listings.Count(row => shops.Contains(row.Shop)) >= BoardReadsUpTo) return;
+            }
             ulong next = NextAfterListingId.Value;
             if (_barFeed.Asks("listings") || _pages.Exists(page => page.After == next || page.Feed.Asks("listings"))) return;
             AskFurtherPage(next);

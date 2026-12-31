@@ -5,6 +5,7 @@ using TacSim.Core;
 using TacSim.Net;
 using TacSim.Space;
 using TacSim.World;
+using static TacSim.Tests.TalkPress;
 
 namespace TacSim.Tests
 {
@@ -6428,7 +6429,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("thinking...", station.GetActorSpeechText("#77"), "Active npc.thinking must display 3D thinking bubble above NPC");
 
                 hud.ShowDetailModal("HARBOR CLERK", "Welcome to Ceres.", npcName: "Harbor Clerk");
-                hud.SetNpcModalThinking("Harbor Clerk", true);
+                hud.SetNpcModalThinking(null, "Harbor Clerk", true);
                 Assert.IsTrue(hud.IsNpcModalThinking, "Open NPC modal must reflect live npc.thinking active state");
 
                 // Speech arriving clears modal thinking & replaces 3D bubble; subsequent thinking=false must NOT wipe spoken line!
@@ -6436,7 +6437,7 @@ namespace TacSim.Tests
                 station.SetActorThinking("#77", "Harbor Clerk", false);
                 Assert.AreEqual("Berth four is open.", station.GetActorSpeechText("#77"), "Clearing npc.thinking must never erase the NPC's actual spoken line");
 
-                hud.AppendModalResponseLine("<b>Harbor Clerk</b> says, \"Berth four is open.\"");
+                hud.HearSpeech("#77", "Harbor Clerk", "<b>Harbor Clerk</b> says, \"Berth four is open.\"");
                 Assert.IsFalse(hud.IsNpcModalThinking, "NPC speech arriving in open dialog modal must clear thinking indicator");
 
                 // Session reset clears server command table cleanly
@@ -13110,12 +13111,12 @@ namespace TacSim.Tests
                 }")));
 
                 hud.ShowDetailModal("MAREN HALVORSEN", "Port Watch clerk", npcName: "Maren Halvorsen");
-                Assert.IsTrue(hud.TriggerDetailModalButtonContaining("[!] ACCEPT NOW"));
-                Assert.AreEqual("+quest/accept #18=tok1", sentCmd);
+                Assert.IsNull(hud.DetailModalButton("Accept"), "the terms stand on the page of the quest");
+                StringAssert.Contains("First Papers at the Registry\nGuided tour, step 1 of 8 · Quest offered", hud.DetailModalBodySnapshot);
 
                 // Re-open Talk modal and hand off directly to NPC Quest Dialog
                 hud.ShowDetailModal("MAREN HALVORSEN", "Port Watch clerk", npcName: "Maren Halvorsen");
-                Assert.IsTrue(hud.TriggerDetailModalButtonContaining("[!] QUEST DIALOG: First Papers at the Registry"));
+                Assert.IsTrue(PressInTalk(hud, "Open quest"));
                 Assert.IsTrue(hud.QuestJournal.IsQuestDialogOpen);
                 Assert.AreEqual("#18", hud.QuestJournal.DialogNpcId);
 
@@ -13144,8 +13145,8 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
                 hud.ShowDetailModal("ILSE ODUYA-BRANDT", "Co-op Registrar", npcName: "Ilse Oduya-Brandt");
-                Assert.IsTrue(hud.TriggerDetailModalButtonContaining("[?] COMPLETE NOW"));
-                Assert.AreEqual("+quest/finish #19=tok2", sentCmd);
+                StringAssert.Contains("Guided tour, step 1 of 8 · Turn in here", hud.DetailModalBodySnapshot);
+                Assert.AreEqual((true, string.Empty), (hud.DetailModalButton("Complete") == null, sentCmd));
             }
             finally
             {
@@ -14656,14 +14657,14 @@ namespace TacSim.Tests
 
                 coord.Hud.ShowDetailModal("ILSE ODUYA-BRANDT", "Co-op Registrar", npcName: "Ilse Oduya-Brandt");
                 Assert.IsTrue(
-                    coord.Hud.TriggerDetailModalButtonContaining("[?] TURN IN QUEST: First Papers at the Registry (+1 more)"),
+                    coord.Hud.DetailModalBodySnapshot.Contains("First Papers at the Registry\nOptional · Turn in here · 1 more") && PressInTalk(coord.Hud, "Open quest"),
                     "NPC Talk modal must prioritize turn-in over available offer and show (+1 more)");
                 Assert.IsTrue(coord.Hud.QuestJournal.IsQuestDialogOpen);
                 Assert.AreEqual("q.turnin", coord.Hud.QuestJournal.DialogQuestKey);
 
                 coord.Hud.ShowDetailModal("ILSE ODUYA-BRANDT", "Co-op Registrar", npcName: "Ilse Oduya-Brandt");
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[?] COMPLETE NOW"));
-                Assert.AreEqual("+quest/finish #50=tok1", emitted);
+                Assert.IsNull(coord.Hud.DetailModalButton("Complete"));
+                Assert.IsNull(emitted, "the page of the quest hands it in");
             }
             finally
             {
@@ -16210,7 +16211,7 @@ namespace TacSim.Tests
                 // NPC Detail modal button displays [Step 1/8]
                 hud.ShowDetailModal("MAREN HALVORSEN", "Port Watch Clerk", npcName: "Maren Halvorsen");
                 Assert.IsTrue(
-                    hud.TriggerDetailModalButtonContaining("[!] QUEST DIALOG: First Papers at the Registry [Step 1/8]"),
+                    hud.DetailModalBodySnapshot.Contains("First Papers at the Registry\nGuided tour, step 1 of 8"),
                     "NPC detail modal must display [Step 1/8] on guided quest button");
             }
             finally
@@ -19352,8 +19353,8 @@ namespace TacSim.Tests
                     ""active"": [], ""completed"": []
                 }")));
                 hud.ShowDetailModal("MAREN HALVORSEN", "Port Watch clerk.", null, npcName: "Maren Halvorsen");
-                StringAssert.Contains("OBJECTIVE:</b></color> Enroll your Dray hull with Ilse", hud.DetailModalBodySnapshot);
-                StringAssert.Contains("REWARD:</b></color> Guided Tour Step 1/8", hud.DetailModalBodySnapshot);
+                StringAssert.Contains("First Papers at the Registry\nGuided tour, step 1 of 8 · Quest offered", hud.DetailModalBodySnapshot);
+                StringAssert.DoesNotContain("Reward", hud.DetailModalBodySnapshot);
 
                 // 2. Active Step 2 refit with cargo & stores aboard -> NPC Talk modal body shows NEXT + [REFIT CHECK], then [READY] when cleared
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -19395,8 +19396,8 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
                 hud.ShowDetailModal("ILSE ODUYA-BRANDT", "Co-op Registry factor.", null, npcName: "Ilse Oduya-Brandt");
-                StringAssert.Contains("NEXT:</b></color> Empty hold & stores, then run +coop/refit prospector", hud.DetailModalBodySnapshot);
-                StringAssert.Contains("[REFIT CHECK]", hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Turn in to Rosalind Qureshi-Mbeki", hud.DetailModalBodySnapshot);
+                Assert.IsTrue(hud.QuestJournal.RowOf("#18", "Ilse Oduya-Brandt").IsReadyShort, hud.DetailModalBodySnapshot);
 
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
@@ -19411,7 +19412,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.ShowDetailModal("ILSE ODUYA-BRANDT", "Co-op Registry factor.", null, npcName: "Ilse Oduya-Brandt");
-                StringAssert.Contains("[READY]", hud.DetailModalBodySnapshot);
+                Assert.IsFalse(hud.QuestJournal.RowOf("#18", "Ilse Oduya-Brandt").IsReadyShort, hud.DetailModalBodySnapshot);
             }
             finally
             {
@@ -20098,9 +20099,9 @@ namespace TacSim.Tests
 
                 // NPC Talk modal suppresses [?] COMPLETE NOW & [?] TURN IN QUEST, offering RECOVER RIG (+tv/1 recover go)
                 hud.ShowDetailModal("ROSALIND QURESHI-MBEKI", "Prospecting factor", npcName: "Rosalind Qureshi-Mbeki");
-                Assert.IsFalse(hud.TriggerDetailModalButtonContaining("[?] COMPLETE NOW"));
-                Assert.IsFalse(hud.TriggerDetailModalButtonContaining("[?] TURN IN QUEST"));
-                Assert.IsTrue(hud.TriggerDetailModalButtonContaining("RECOVER RIG (+tv/1 recover go)"));
+                Assert.IsNull(hud.DetailModalButton("Complete"));
+                Assert.AreEqual(TacSim.UI.TacSimMark.InHand, hud.QuestJournal.RowOf("#31", "Rosalind Qureshi-Mbeki").Mark, "it cannot be handed in yet");
+                Assert.IsTrue(PressInTalk(hud, "Recover rig"));
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
 
                 // Ops Directory Room Presence & Active Ops show coral [! RECOVER RIG] / [RECOVER RIG FIRST] (no premature TURN IN / READY TO TURN IN)
@@ -20136,8 +20137,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("[READY TO TURN IN]", hud.OpsDirectory.OpsSummarySnapshot);
 
                 hud.ShowDetailModal("ROSALIND QURESHI-MBEKI", "Prospecting factor", npcName: "Rosalind Qureshi-Mbeki");
-                Assert.IsTrue(hud.TriggerDetailModalButtonContaining("[?] COMPLETE NOW"));
-                Assert.AreEqual("+quest/finish #31=tok6", sentCmd);
+                Assert.IsNull(hud.DetailModalButton("Recover rig"));
+                Assert.AreEqual(TacSim.UI.TacSimMark.TurnIn, hud.QuestJournal.RowOf("#31", "Rosalind Qureshi-Mbeki").Mark);
             }
             finally
             {
@@ -21758,9 +21759,8 @@ namespace TacSim.Tests
 
                 // 2. Click TALK on Target Frame -> NPC Conversation Modal body surfaces [PROVISIONS SHORT] + Co-op Chandlery
                 Assert.IsTrue(frame.Press("Talk"));
-                StringAssert.Contains("[PROVISIONS SHORT]", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("→ Freeport Commons", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("Restock provisions at Co-op Chandlery", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsTrue(coord.Hud.QuestJournal.RowOf("#31", "Rosalind Qureshi-Mbeki").IsReadyShort);
+                Assert.IsNotNull(coord.Hud.DetailModalButton("Buy provisions at Co-op Chandlery"));
                 coord.Hud.CloseDetailModal();
 
                 // 3. Provisions stocked (10d) -> Target Frame returns to [?] + QUEST action & NPC Modal shows [READY TO LEAVE]
@@ -21779,7 +21779,7 @@ namespace TacSim.Tests
                 coord.Player.SelectTarget(rosalindWi);
                 CollectionAssert.AreEqual(new[] { "Talk", "Quest", "Look" }, frame.ActWords);
                 Assert.IsTrue(frame.Press("Talk"));
-                StringAssert.Contains("[READY TO LEAVE]", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsNull(coord.Hud.DetailModalButton("Buy provisions at Co-op Chandlery"));
             }
             finally
             {
@@ -22262,10 +22262,10 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "Talk", "Exchange", "Quest" }, frame.ActWords);
 
                 Assert.IsTrue(frame.Press("Talk"));
-                StringAssert.Contains("[REFIT CHECK]", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("Stores 10d OK", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("Tank 12t OK", coord.Hud.DetailModalBodySnapshot);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Clear Hold at Exchange"));
+                Assert.IsTrue(coord.Hud.QuestJournal.RowOf("#18", "Ilse Oduya-Brandt").IsReadyShort);
+                StringAssert.Contains(coord.Hud.QuestJournal.RowOf("#18", "Ilse Oduya-Brandt").Ready, coord.Hud.DetailModalBodySnapshot);
+                Assert.IsNull(coord.Hud.DetailModalButton("Show the Co-op yard"));
+                Assert.IsTrue(PressInTalk(coord.Hud, "Clear the hold at the Exchange"));
                 coord.Hud.CloseDetailModal();
 
                 // 2. Empty cargo (provisions 10d & tank 12t OK) -> Target Frame flips to [Q] + YARD, and both lead to the desk of the Co-op's yard
@@ -22294,10 +22294,10 @@ namespace TacSim.Tests
 
                 sent.Clear();
                 Assert.IsTrue(frame.Press("Talk"));
-                StringAssert.Contains("[READY]", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("Cargo empty", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("Stores 10d OK", coord.Hud.DetailModalBodySnapshot);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Show the Co-op Yard"));
+                Assert.IsFalse(coord.Hud.QuestJournal.RowOf("#18", "Ilse Oduya-Brandt").IsReadyShort);
+                Assert.IsNull(coord.Hud.DetailModalButton("Clear the hold at the Exchange"));
+                Assert.IsNotNull(coord.Hud.DetailModalButton("Open desk: Registry & Co-op Desk"));
+                Assert.IsTrue(PressInTalk(coord.Hud, "Show the Co-op yard"));
                 ShowsTheYard();
             }
             finally
@@ -22358,7 +22358,7 @@ namespace TacSim.Tests
                 coord.Player.SelectTarget(ilseWi);
                 CollectionAssert.AreEqual(new[] { "Talk", "Enroll", "Quest" }, frame.ActWords);
                 Assert.IsTrue(frame.Press("Talk"));
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Open Co-op Desk"));
+                Assert.IsTrue(PressInTalk(coord.Hud, "Enroll a ship at the Co-op desk"));
                 coord.Hud.CloseDetailModal();
 
                 // 2. Step 6 at Ceres: 0t metals -> [!] + EXCHANGE; 5t metals + fuel/stores -> [Q] + SAIL (preselects stickney)
@@ -22470,8 +22470,8 @@ namespace TacSim.Tests
                 coord.Player.SelectTarget(jonasWi);
                 CollectionAssert.AreEqual(new[] { "Talk", "Sell", "Quest" }, frame.ActWords);
                 Assert.IsTrue(frame.Press("Talk"));
-                StringAssert.DoesNotContain("SHORT]", coord.Hud.DetailModalBodySnapshot);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Sell at Exchange"));
+                Assert.IsFalse(coord.Hud.QuestJournal.RowOf("#44", "Jonas Achterberg-Nkemelu").IsReadyShort);
+                Assert.IsTrue(PressInTalk(coord.Hud, "Sell the cargo at the Exchange"));
             }
             finally
             {
@@ -23328,7 +23328,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(openNpcMethod);
                 openNpcMethod.Invoke(coord, new object[] { wi });
                 Assert.IsTrue(coord.Hud.IsModalOpen);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("CHARTER DRAY SHIP"),
+                Assert.IsTrue(PressInTalk(coord.Hud, "Enroll a ship"),
                     "Unenrolled player talking to Ilse must see and be able to click direct [CHARTER DRAY SHIP] button");
                 Assert.IsTrue(coord.Hud.IsModalOpen, "Clicking [CHARTER DRAY SHIP] must open the Co-op Enrollment prompt");
                 StringAssert.Contains("CO-OP", coord.Hud.DetailModalBodySnapshot.ToUpperInvariant());
@@ -23393,7 +23393,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(openNpcMethod);
                 openNpcMethod.Invoke(coord, new object[] { wi });
                 Assert.IsTrue(coord.Hud.IsModalOpen);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[TOP UP] +50"),
+                Assert.IsTrue(PressInTalk(coord.Hud, "Top up 50 t Reaction Mass"),
                     "Vendor modal must offer smart +50t top-up instead of overflowing +70t buy");
 
                 // 3. Full 80/80t tank returns qty=0 with capacityFull=true
@@ -23474,15 +23474,11 @@ namespace TacSim.Tests
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 Assert.IsNotNull(openNpcMethod);
                 openNpcMethod.Invoke(coord, new object[] { rosWi });
-                // The license has a button once it was read (TacSimPortFeedTreasuryTests).
-                StringAssert.Contains("License: not read yet", coord.Hud.DetailModalBodySnapshot);
-                Assert.IsFalse(coord.Hud.TriggerDetailModalButtonContaining("BUY LICENSE"));
-
-                // Q-53-7: the first press asks the server for its price, the second pays it.
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
-                CollectionAssert.AreEqual(new[] { "+tv/lease" }, sent);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
-                CollectionAssert.AreEqual(new[] { "+tv/lease", "+tv/lease go" }, sent);
+                // Both can be pressed once they were read (TacSimTalkTests), and nothing asks the server for a price before.
+                Assert.IsFalse(PressInTalk(coord.Hud, "Buy a prospecting license"));
+                Assert.IsFalse(PressInTalk(coord.Hud, "Lease a surface rig"));
+                Assert.IsNotNull(coord.Hud.DetailModalButton("Ground chart"));
+                CollectionAssert.IsEmpty(sent);
 
                 // 3. The Exchange Hall has [Q] Buy License & [Q] Lease Rig while the fit-out asks for them
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -24450,10 +24446,10 @@ namespace TacSim.Tests
                 }
 
                 OpenVendorModal("#31", "Rosalind Qureshi-Mbeki");
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[QUEST + ROUTE] 40"));
+                Assert.IsTrue(PressInTalk(coord.Hud, "Buy 40 t Reaction Mass"));
                 CollectionAssert.IsEmpty(emitted, "the first press asks again");
                 Assert.IsTrue(
-                    coord.Hud.TriggerDetailModalButtonContaining("[QUEST + ROUTE] 40"),
+                    PressInTalk(coord.Hud, "Buy 40 t Reaction Mass"),
                     "Rosalind must boost Step 5 10t fuel quest to cover the 50t Stickney route (+40t)");
                 CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
 
@@ -24462,11 +24458,11 @@ namespace TacSim.Tests
                 emitted.Clear();
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
                     @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
-                OpenVendorModal("#32", "Margit Søndergaard");
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[BUY] 20 METALS · fuel reserved (4000.00cr)"));
+                OpenVendorModal("#32", "Margit Søndergaard-Achebe");
+                Assert.IsTrue(PressInTalk(coord.Hud, "Buy 20 t Metals") && coord.Hud.DetailModalBodySnapshot.Contains("buys 20 t Metals at Freeport Exchange for 4,000 cr, with the fuel for the trip reserved"));
                 CollectionAssert.IsEmpty(emitted, "the first press asks again");
                 Assert.IsTrue(
-                    coord.Hud.TriggerDetailModalButtonContaining("[BUY] 20 METALS · fuel reserved (4000.00cr)"),
+                    PressInTalk(coord.Hud, "Buy 20 t Metals"),
                     "Margit commercial cargo quick-buy must reserve 1600cr for missing route fuel");
                 CollectionAssert.AreEqual(new[] { "+market/buy #201=20 go max=400000" }, emitted);
 
@@ -24496,10 +24492,10 @@ namespace TacSim.Tests
                     }
                 }"));
                 OpenVendorModal("#44", "Jonas Achterberg-Nkemelu");
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[SELL] 30 METAL CONCENTRATE (+8400.00cr)"));
+                Assert.IsTrue(PressInTalk(coord.Hud, "Sell 30 t Metal Concentrate") && coord.Hud.DetailModalBodySnapshot.Contains("sells 30 t Metal Concentrate at Kasei Metals for 8,400 cr"));
                 CollectionAssert.IsEmpty(emitted, "the first press asks again");
                 Assert.IsTrue(
-                    coord.Hud.TriggerDetailModalButtonContaining("[SELL] 30 METAL CONCENTRATE (+8400.00cr)"),
+                    PressInTalk(coord.Hud, "Sell 30 t Metal Concentrate"),
                     "Vendor quick-sell must skip unfunded higher bid #500 and select funded 280cr bid #501");
                 CollectionAssert.AreEqual(new[] { "+market/sell 501=30" }, emitted);
             }

@@ -50,15 +50,12 @@ namespace TacSim.Tests
             {
                 _coord.ExecutePlayerCommand("ui:open_coop_enrol");
                 Follow();
-                return _coord.Hud.GetComponentsInChildren<Button>(true)
-                    .Single(b => b.transform.parent.name == "ModalActionButtons" && Label(b) == TacSimCoopOffer.SignOn).targetGraphic.color;
+                return _coord.Hud.CoopOffer.Act(_coord.Hud.QuestJournal.TryGetActiveCoopAction(out _, out _, out _)).Kind == TacSimKitKind.Quest ? TacSimPalette.Amber : TacSimPalette.Text;
             }
             Color plain = SignOn();
             HasQuests(QuestOf(Papers, @"{""id"":""enroll_coop"",""title"":""Enroll"",""instructions"":""+coop/enroll <ship name>"",""checked"":false,""live_ready"":false}"));
             Color quest = SignOn();
             Assert.AreNotEqual(plain, quest);
-            _coord.Hud.ShowDetailModal("A DESK", "Yes?", new List<(string, System.Action)> { ("[Q] Refit", () => { }) });
-            Assert.AreEqual(_coord.Hud.DetailModalButton("[Q] Refit").targetGraphic.color, quest);
         }
 
         [Test]
@@ -156,10 +153,10 @@ namespace TacSim.Tests
             Follow();
         }
 
-        [TestCase("propellant", 53, "[QUEST BUY] 40 ")]
-        [TestCase("propellant", 75, "[QUEST + ROUTE] 45 ")]
-        [TestCase("provisions", 53, "[QUEST BUY] 40 ")]
-        [TestCase("provisions", 75, "[QUEST + ROUTE] 45 ")]
+        [TestCase("propellant", 53, "Buy 40 ")]
+        [TestCase("propellant", 75, "Buy 45 ")]
+        [TestCase("provisions", 53, "Buy 40 ")]
+        [TestCase("provisions", 75, "Buy 45 ")]
         public void TheTalkWindowOffersAllThatTheQuestStillMisses(string good, int routeNeeds, string offer)
         {
             HasEmptyTanks();
@@ -306,8 +303,9 @@ namespace TacSim.Tests
         private void MarksNadia(bool wantsPassage) => Journal.ApplyMarks("#110", MushProtocol.ParseQuestMarkers(JsonNode.Parse(wantsPassage
             ? @"[{""npc_id"":""#805"",""npc_name"":""Nadia Okafor-Sato"",""marker"":""passenger"",""title"":""Seeking paid passage"",""command"":""+passage/offer #805""}]" : "[]")));
 
-        private string[] TalkButtons => _coord.Hud.GetComponentsInChildren<Button>(true)
-            .Where(b => b.transform.parent.name == "ModalActionButtons").Select(Label).ToArray();
+        /// <summary>The acts of the open talk without its topics.</summary>
+        private string[] TalkButtons => _coord.Hud.Talks.Panel.ActsPane.Column.Labeled().Select(one => one.Label)
+            .Concat(_coord.Hud.Talks.Panel.FootPane.Column.Labeled().Select(one => one.Label).Where(label => label == "Ask for a fare")).ToArray();
 
         [Test]
         public void AfterTheFare_TheTalkWindowInvitesThePassengerAboard()
@@ -320,16 +318,16 @@ namespace TacSim.Tests
             int pressed = 0;
             hud.ShowDetailModal("NADIA OKAFOR-SATO", "Yes?", new List<(string, System.Action)> { ("Ask", () => pressed++) }, npcName: "Nadia Okafor-Sato");
             Follow();
-            hud.AppendModalResponseLine("She nods.");
-            CollectionAssert.AreEqual(new[] { "[$] Ask for a fare", "Ask" }, TalkButtons);
+            hud.HearSpeech("#805", "Nadia Okafor-Sato", "<b>Nadia Okafor-Sato</b> nods.");
+            CollectionAssert.AreEqual(new[] { "Ask", "Ask for a fare" }, TalkButtons);
 
             _server.Client.SendLine(Fare);
             MarksNadia(false);
             BooksNadia("booked", false, "The passage must be booked and its fare reserved before boarding.");
             CollectionAssert.AreEqual(new[] { InviteNadia, "Ask" }, TalkButtons);
             Assert.IsFalse(hud.DetailModalButton(InviteNadia).interactable);
-            StringAssert.Contains($"{InviteNadia}: The passage must be booked", hud.DetailModalBodySnapshot);
-            StringAssert.Contains("She nods.", hud.DetailModalBodySnapshot);
+            StringAssert.Contains($"{InviteNadia}\nThe passage must be booked", hud.DetailModalBodySnapshot);
+            StringAssert.Contains("Nadia Okafor-Sato nods.", hud.DetailModalBodySnapshot);
             Assert.AreEqual(0, Callouts("Fare agreed."));
 
             BooksNadia("booked", true, null);
@@ -338,7 +336,7 @@ namespace TacSim.Tests
             _sent.Clear();
             var invite = hud.DetailModalButton(InviteNadia);
             Assert.IsTrue(invite.interactable);
-            invite.onClick.Invoke();
+            Assert.IsTrue(PressInPanel(InviteNadia));
             CollectionAssert.AreEqual(new[] { "+passage/board #805" }, _sent);
             Assert.IsFalse(hud.DetailModalButton(InviteNadia).interactable, "it waits for the feed");
 

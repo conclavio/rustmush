@@ -116,8 +116,13 @@ namespace TacSim.Tests
         private Transform Named(string name) => Hud.GetComponentsInChildren<Transform>(true).First(t => t.name == name);
         private static string Label(Button button) => button.GetComponentInChildren<Text>(true).text;
         private Button[] Buttons => Hud.GetComponentsInChildren<Button>().ToArray();
-        private string[] Talk => Buttons.Select(Label).Where(label => label.Contains("shop") || label.StartsWith("[")).ToArray();
-        private void Press(string label) => Buttons.First(button => Label(button) == label).onClick.Invoke();
+        private string[] Talk => Hud.Talks.Panel.ActsPane.Column.Labeled().Select(one => one.Label).ToArray();
+        private TacSimKitKind KindOf(string label) => Hud.DetailModalButton(label).GetComponent<TacSimKitTouch>().On.Kind;
+        private void Press(string label)
+        {
+            Time.unscaledTime += TacSimKitDesk.HoldSeconds;
+            Buttons.First(button => Label(button) == label).onClick.Invoke();
+        }
         private void Asks(string command) => _coord.ExecutePlayerCommand(command);
 
         private string Pill(string filter) => Label(Named("ExchangeFilter_" + filter).GetComponent<Button>());
@@ -232,7 +237,7 @@ namespace TacSim.Tests
             Assert.IsFalse(ShopButton.gameObject.activeSelf);
             Assert.IsTrue(Named("ExchangeFilter_Spreads").gameObject.activeSelf);
             TalksTo(Dov);
-            Assert.IsTrue(Talk.Contains("[SHOP] Buy & Sell — CO-OP CHANDLERY (DOV AKINTOLA)"), string.Join("|", Talk));
+            Assert.IsTrue(Talk.Contains("Open shop: Co-op Chandlery"), string.Join("|", Talk));
         }
 
         [Test]
@@ -320,14 +325,14 @@ namespace TacSim.Tests
                 TalksTo(name);
                 return string.Join("|", Talk);
             }
-            StringAssert.DoesNotContain("REACTION MASS", Offers(Dov));
-            StringAssert.Contains("PROVISIONS", Offers(Dov));
-            StringAssert.DoesNotContain("REACTION MASS", Offers(Margit));
-            StringAssert.Contains("[SELL] 10 METAL ORE", Offers(Margit));
-            StringAssert.DoesNotContain("ICE ORE", Offers(Margit));
-            StringAssert.Contains("REACTION MASS", Offers(Rosalind));
-            StringAssert.Contains("[SELL] 5 ICE ORE", Offers(Rosalind));
-            StringAssert.DoesNotContain("METAL", Offers(Rosalind));
+            StringAssert.DoesNotContain("reaction mass", Offers(Dov));
+            StringAssert.Contains("provisions", Offers(Dov));
+            StringAssert.DoesNotContain("reaction mass", Offers(Margit));
+            StringAssert.Contains("Sell 10 t metal ore", Offers(Margit));
+            StringAssert.DoesNotContain("ice ore", Offers(Margit));
+            StringAssert.Contains("reaction mass", Offers(Rosalind));
+            StringAssert.Contains("Sell 5 t ice ore", Offers(Rosalind));
+            StringAssert.DoesNotContain("metal", Offers(Rosalind));
         }
 
         [Test]
@@ -336,12 +341,13 @@ namespace TacSim.Tests
             IsAt("ceres");
             Wants((Fuel, 40));
             TalksTo(Dov);
-            StringAssert.DoesNotContain("[QUEST BUY]", string.Join("|", Talk));
+            Assert.IsFalse(Talk.Any(label => label.Contains("reaction mass")), string.Join("|", Talk));
             StringAssert.Contains("Your quest's reaction mass is at Ice and fuel, Exchange Hall.", Hud.DetailModalBodySnapshot);
-            Press("[Q] Open shop: Ice and fuel");
+            Assert.AreEqual(TacSimKitKind.Quest, KindOf("Open shop: Ice and fuel"));
+            Press("Open shop: Ice and fuel");
             Assert.AreEqual("ice", Window.Shop);
             TalksTo(Rosalind);
-            StringAssert.Contains("[QUEST BUY]", string.Join("|", Talk));
+            Assert.AreEqual(TacSimKitKind.Quest, KindOf(Talk.First(label => label.EndsWith("t reaction mass"))));
         }
 
         [TestCase("market_purchase", "provisions", "Bought at Ceres")]
@@ -356,7 +362,7 @@ namespace TacSim.Tests
                 return string.Join("|", Trade.Shops.ToList().SelectMany(shop =>
                 {
                     TalksTo(shop.KeeperName);
-                    return Talk;
+                    return Talk.Select(label => $"{KindOf(label)} {label}");
                 }));
             }
             IsAt("stickney", stores: 0);
@@ -364,7 +370,7 @@ namespace TacSim.Tests
             Assert.IsTrue(Trade.Listings.Exists(row => row.GoodCode == good && row.IsWantedBid == (kind == "market_sale")), "Stickney trades it");
             WantsOf(kind, "stickney", (good, 30));
             Assert.IsNotNull(Hud.PickShop());
-            StringAssert.Contains(kind == "market_sale" ? "[QUEST SELL]" : "[QUEST BUY]", Offers());
+            StringAssert.Contains(kind == "market_sale" ? "Quest Sell " : "Quest Buy ", Offers());
             IsAt("stickney", stores: 0);
             WantsOf(kind, "ceres", (good, 30));
             Assert.IsNull(Hud.PickShop());
@@ -374,8 +380,7 @@ namespace TacSim.Tests
             Assert.AreEqual(0, Hud.HighlightedQuestListingCount);
             StringAssert.Contains(where, Named("ExchangeQuestNeedBanner").GetComponentInChildren<Text>().text);
             string offers = Offers();
-            StringAssert.DoesNotContain("[Q] Open shop", offers);
-            StringAssert.DoesNotContain("[QUEST", offers);
+            StringAssert.DoesNotContain("Quest ", offers);
             Assert.IsFalse(Hud.QuestJournal.TradesIn(Trade, "room.p08_exchange"));
 
             // Too little money to buy it here is not in the way.

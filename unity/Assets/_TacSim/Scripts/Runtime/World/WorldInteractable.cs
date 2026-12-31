@@ -29,6 +29,8 @@ namespace TacSim.World
         public string promptSubtitle = "";
         public string commandOrKey = "";
         public string detailBody = "";
+        /// <summary>What a thing is called, for the head of its text: "Exchange Hall board". Plain text. Its prompt says what the key does.</summary>
+        public string thingName = "";
         public float maxInteractDistance = 3.4f;
         public bool isRemotePlayer;
         public string actorId = "";

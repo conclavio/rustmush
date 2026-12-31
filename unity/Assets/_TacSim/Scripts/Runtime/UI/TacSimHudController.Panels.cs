@@ -79,7 +79,6 @@ namespace TacSim.UI
 
         private void BuildPanels(Transform hud)
         {
-            Panels = new TacSimSidePanels();
             QuestionPanel = MakePanel(hud, QuestionPanelName);
             CoopPanel = MakePanel(hud, CoopPanelName);
         }
