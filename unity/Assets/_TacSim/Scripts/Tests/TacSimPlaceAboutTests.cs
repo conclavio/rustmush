@@ -161,15 +161,18 @@ namespace TacSim.Tests
             var map = _hud.SolarMap;
             map.ApplyChartFrame(TacSimSolarChartFrame.FromJson(frame));
             map.SelectBody("luna", "luna");
-            InOrder(map.DossierSnapshot, "Aitken Highport", _places["luna"].Str("kind"), _places["luna"].Str("about"), _places["luna"].Str("why"), "Orbit:", "CLEARED PASSAGE");
-            PickedAfterScrolling(map.DossierSnapshot, () => map.SelectBody("ceres", "kerwan"));
-            StringAssert.StartsWith("<color=#FFDD66><b>Kerwan Floor</b></color>", map.DossierSnapshot);
+            InOrder(map.DossierSnapshot, "Aitken Highport", _places["luna"].Str("kind"), _places["luna"].Str("about"), _places["luna"].Str("why"));
+            string Card() => map.Places.Card.Shown;
+            // It begins with the flight, and what the place is still comes before why one goes there.
+            InOrder(Card(), _places["luna"].Str("kind"), "Aitken Highport", "2.81 AU", "Launch window", _places["luna"].Str("about"), _places["luna"].Str("why"));
+            map.SelectBody("ceres", "kerwan");
+            StringAssert.StartsWith($"{_places["kerwan"].Str("kind")}\nKerwan Floor\n", Card());
             // The body where she lies means the port that she is in.
             map.SelectBody("ceres");
-            InOrder(map.DossierSnapshot, "Ceres Freeport", "Belt trading port, Ceres", "The great port.", "Buy ice.", "Orbit:");
+            InOrder(Card(), "Belt trading port, Ceres", "Ceres Freeport", "The great port.", "Buy ice.");
             map.SelectBody("phobos");
             StringAssert.DoesNotContain("Buy ice.", map.DossierSnapshot);
-            PickedAfterScrolling(map.DossierSnapshot, () => map.FocusPort("luna"));
+            map.FocusPort("luna");
             map.SelectBody("mars");
             StringAssert.DoesNotContain("Buy ice.", map.DossierSnapshot);
             map.SelectBody("ceres");

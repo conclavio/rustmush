@@ -1096,7 +1096,8 @@ namespace TacSim.Tests
                 ""routes"": [{ ""to"": ""stickney"", ""venue"": ""stickney"", ""body"": ""mars"", ""loaded"": { ""total_s"": 194400, ""burn_t"": 24, ""crew_days"": 6 } }]
             } }")));
             map.SelectBody("mars", "stickney");
-            Assert.AreEqual("STEP ASHORE TO RESTOCK", map.InlineFixButtonLabelSnapshot);
+            Assert.AreEqual("Step ashore to restock", map.InlineFixButtonLabelSnapshot);
+            ChartRig.Wait();
             Assert.IsTrue(map.TriggerInlineTurnaroundFix());
             Assert.IsFalse(map.IsOpen);
             Run(60f, () => _sent.Contains("+ship/leave"));

@@ -98,11 +98,11 @@ namespace TacSim.Tests
             map.SetOpen(true);
             Assert.AreEqual("SOLAR CHART\nSolar chart\n", map.Chart.Shown);
             map.ApplyChartFrame(Recorded());
-            Assert.AreEqual("SOLAR CHART · 0000-01-01\nFrom Ceres Freeport\n", map.Chart.Shown);
+            Assert.AreEqual("SOLAR CHART · 0000-01-01\nFrom Ceres Freeport\nDRAY-CLASS BULK HAULER · FULL HOLD", map.Chart.Shown);
             var still = TacSimChartPickTests.From("ahuna", "ceres");
             still.RatePermille = 0;
             map.ApplyChartFrame(still);
-            Assert.AreEqual("SOLAR CHART · 0000-01-01 · STANDING STILL\nFrom Ahuna Flank\n", map.Chart.Shown);
+            Assert.AreEqual("SOLAR CHART · 0000-01-01 · STANDING STILL\nFrom Ahuna Flank\nA PAD CLEARS FOR ITS HOME PORT ALONE", map.Chart.Shown);
             // The tabs take 205 of 482 in CI, and a letter 8.
             map.Chart.ShowTabLine("From Voltaire Anchorage · Dray-P · hold 100/100 t", "Dray-P · hold 100/100 t");
             StringAssert.EndsWith("\nDRAY-P · HOLD 100/100 T", map.Chart.Shown);
