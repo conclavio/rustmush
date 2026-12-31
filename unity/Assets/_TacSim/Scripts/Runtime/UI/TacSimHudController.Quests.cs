@@ -3,7 +3,7 @@ namespace TacSim.UI
     /// <summary>What the quests change around their windows: the badge of the Journal in the panel bar.</summary>
     public sealed partial class TacSimHudController
     {
-        private void BindTracker() => QuestJournal.PlayerId = () => _boundWs?.ActiveCharacter?.Id;
+        private void BindTracker() => QuestJournal.PlayerId = () => _boundWs?.ActiveCharacter is { } who && !string.IsNullOrEmpty(who.Id) ? $"{who.Id} {who.Name}" : null;
 
         /// <summary>
         /// The word Journal in the panel bar: "?" when somebody here takes a quest that is done, "!" when a rig has to come back first, when

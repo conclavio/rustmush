@@ -40,7 +40,7 @@ namespace TacSim.UI
         private bool? _isSmallByHand;
         private bool _isCompact;
 
-        /// <summary>The id of the character that plays, or null. The HUD sets it.</summary>
+        /// <summary>The id and the name of the character that plays, or null: another world can have the same ids. The HUD sets it.</summary>
         internal Func<string> PlayerId;
 
         private void BuildPinnedTrackerCard(Transform hudRoot)
@@ -295,6 +295,8 @@ namespace TacSim.UI
             else if (TryGetNextGuidedOffer(out var next)) card = CardOf(next);
             else if (TryGetGuidedTourProgress(out _, out _, out _, out bool allDone) && allDone) card = FinishedCard();
             else return null;
+            // A card without a title would not be there at all.
+            if (string.IsNullOrEmpty(card.Title)) card.Title = "A quest";
             card.Note = NoteNow(active, offer);
             return card;
         }
@@ -372,7 +374,7 @@ namespace TacSim.UI
                 Kicker = Joined("Quest offered", StepWords(offer.Key, offer.Category)),
                 // The words of the server are longer than the card, and they are never cut. They stand in the offer.
                 Words = $"{(string.IsNullOrEmpty(offer.GiverName) ? "Somebody here" : offer.GiverName)} offers a quest. It is optional.",
-                Next = Joined(offer.GiverName, "here"),
+                Next = string.IsNullOrEmpty(offer.GiverName) ? string.Empty : $"{offer.GiverName} · here",
                 Main = new TacSimAct { Id = $"offer:{offer.Key}:read", Label = "Read the offer", Kind = TacSimKitKind.Quest, Local = () => OpenPage(offer.GiverId, offer.Key) },
                 Aside = Aside("Not now"),
             };

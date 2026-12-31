@@ -65,6 +65,15 @@ namespace TacSim.Tests
             Assert.LessOrEqual(23f + TacSimDeckLayout.BadgesWidth(size, count, 8 - count, MoreWidth), hall.Box.width);
         }
 
+        [Test]
+        public void WhereTheStairIsInTheWay_TheyGoUpOverIt()
+        {
+            var yards = Port("stickney_yards");
+            var cell = TacSimDeckLayout.Lay(AtlasFloorPlan.Of(yards, yards.Rooms["room.p08_exchange"].FloorIndex, null), WidthOf).Cells.Single(one => one.Id == "room.p08_exchange");
+            Assert.AreEqual(1, cell.Stairs);
+            Assert.AreEqual(2, TacSimDeckLayout.BadgesIn(cell, 23f, 2, MoreWidth).count);
+        }
+
         // ---- What the player sees --------------------------------------------------------------------------------
 
         private static void OnAMap(Action<TacSimDeckMap, GameObject> check)
@@ -132,9 +141,10 @@ namespace TacSim.Tests
         [Test]
         public void WhereTheyDoNotFit_TheOpenOnesStay() => OnAMap((map, root) =>
         {
-            map.SetSteps(new[] { new DeckStep(1, Chandlery, true), new DeckStep(2, Chandlery, true), new DeckStep(3, Chandlery, true), new DeckStep(4, Chandlery, true), new DeckStep(5, Chandlery, true), new DeckStep(6, Chandlery, false) });
-            StringAssert.Contains(" 6", Says(root, Chandlery));
-            Assert.AreEqual(TacSimPalette.Amber, Badge(root, Chandlery, "6"));
+            map.SetSteps(Enumerable.Range(1, 12).Select(i => new DeckStep(i, Chandlery, i < 12)).ToList());
+            StringAssert.Contains(" 1 2 ", Says(root, Chandlery));
+            StringAssert.DoesNotContain(" 11", Says(root, Chandlery));
+            Assert.AreEqual(TacSimPalette.Amber, Badge(root, Chandlery, "12"));
         });
 
         [Test]
@@ -173,14 +183,14 @@ namespace TacSim.Tests
             var quest = journal.LatestPanel.Active[0];
 
             // All that is left is to hand it in: the diamond leads there.
-            foreach (var step in quest.Checkpoints) step.Checked = true;
+            foreach (var step in quest.Checkpoints) step.LiveReady = true;
             quest.ReadyToFinish = true;
             quest.NextRoomEntry = Registry;
             stage.Pass(100);
             Assert.AreEqual((string.Empty, Registry), (Steps(stage), stage.Hud.DeckMap.QuestRoom));
 
             quest.ReadyToFinish = false;
-            foreach (var step in quest.Checkpoints) step.Checked = false;
+            foreach (var step in quest.Checkpoints) step.LiveReady = step.Id == "buy_propellant";
             stage.Pass(100);
             Assert.AreEqual("2@c07 3@c08 4ready@c07", Steps(stage));
             quest.Checkpoints.RemoveRange(1, 3);

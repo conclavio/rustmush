@@ -232,12 +232,15 @@ namespace TacSim.Tests
             Journal.SetTrackerRouteBreadcrumb("Berth Gallery", "ui:walk_to room.c01_berth_gallery", 2);
             Assert.AreEqual("Guided tour 7 of 8\nNext step · 8 of 8\nA Return Load for Ceres\nSpeak to Jonas Achterberg-Nkemelu\nReceiving Counter, Stickney Yards · another port\nBerth Gallery · 2 rooms", Card.Plain);
             Assert.AreEqual("Sail to Stickney Yards", Card.Main.Label);
+            _trade.SelectedDestinationPort = "luna";
             Press(Panel.MainButton);
             Assert.AreEqual(("stickney", "ui:open_sailing"), (_trade.SelectedDestinationPort, _sent.Single()));
 
             // On her way there is nothing to prepare.
             _sent.Clear();
             Journal.SetTrackerRouteBreadcrumb(string.Empty, string.Empty, 0);
+            Ship(sails: true);
+            Assert.AreEqual("Open Journal", Card.Main.Label, "also while the feed still names the port");
             _trade.StandAboard("#99", docked: false, settledPad: false, port: string.Empty);
             Ship(string.Empty, sails: true);
             Assert.IsTrue(_trade.HasActiveVoyage);
@@ -255,6 +258,16 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+market/jobs" }, _sent);
             Show(Quest(Side, "Someone at the next table", Next("Meet Nadia", Registry), Step("Meet Nadia", Registry)), done: 8);
             Assert.AreEqual(("Quest", 0), (Card.Head, Card.Ticks.Count), "a quest after the tour has nothing of it");
+        }
+
+        [Test]
+        public void WhatTheServerDoesNotSay_LeavesNoHole()
+        {
+            Show(@"{""key"":""a/quest.bare"",""title"":""""}");
+            Assert.AreEqual("Quest\nIn hand · optional\nA quest", Card.Plain);
+            Assert.AreEqual((true, "Open quest"), (Journal.IsTrackerVisible, Card.Main.Label));
+            Show(offers: @"{""key"":""a/quest.bare"",""title"":""""}");
+            Assert.AreEqual("Quest\nQuest offered · optional\nA quest\nSomebody here offers a quest. It is optional.", Card.Plain);
         }
 
         [Test]
@@ -485,6 +498,30 @@ namespace TacSim.Tests
                 foreach (var other in parts.Where(other => other != part))
                     Assert.IsFalse(place.Overlaps(Of(other)), $"{part.name} \"{part.GetComponentInChildren<Text>()?.text}\" lies over {other.name} \"{other.GetComponentInChildren<Text>()?.text}\"");
             }
+        }
+
+        [Test]
+        public void UnderTheMinimapThereIsOnlyTheNextStep_AndTheShipStaysLongerThanTheOtherQuest()
+        {
+            Panel.LinesOf = RealLines;
+            Ship();
+            string Fuel(string title) => Quest(Side, title, Next("Buy fuel", Registry), Step("Buy 70 tonnes of propellant", Exchange, "market_purchase", more: @",""market"":""ceres"",""commodity"":""propellant"",""quantity"":70"), Step("Pay for it", Registry));
+            string done = Quest("a/quest.done", "Bolts for Dov", Next("Turn in", Registry) + @",""ready_to_finish"":true", Step("Do it", done: true));
+            string Says() => string.Join("\n", Panel.Root.GetComponentsInChildren<Text>().Select(text => text.text));
+            Show(Fuel("Fuel"));
+            Assert.AreEqual(2, Panel.StepsShown);
+            Assert.Less(Panel.Height, TacSimQuestJournal.TrackerMostUnderMap);
+            Frame(TacSimActiveStage.ShipHelmSeated);
+            Assert.AreEqual(0, Panel.StepsShown, "also where they had room");
+            Show($"{Fuel("Fuel")},{done}");
+            Frame(TacSimActiveStage.ShipHelmSeated);
+            StringAssert.Contains("Ready to hand in", Says());
+            StringAssert.Contains("Propellant 60 of 70 t", Says());
+            Show($"{Fuel(string.Join(" ", Enumerable.Repeat("A very long title", 9)))},{done}");
+            Frame(TacSimActiveStage.ShipHelmSeated);
+            Assert.LessOrEqual(Panel.Height, TacSimQuestJournal.TrackerMostUnderMap);
+            StringAssert.DoesNotContain("Ready to hand in", Says());
+            StringAssert.Contains("Propellant 60 of 70 t", Says());
         }
 
         [Test]

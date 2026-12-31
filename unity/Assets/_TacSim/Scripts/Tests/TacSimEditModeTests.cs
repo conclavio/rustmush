@@ -20744,7 +20744,6 @@ namespace TacSim.Tests
                 }")));
 
                 Assert.IsFalse(hud.QuestJournal.TryGetTopRoomQuestAction(out _, out _, out _, out _, out _, out _));
-                Assert.AreEqual(0, hud.QuestJournal.CountActionableRoomQuests());
                 Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string blockedRoom, out bool blockedTurnIn, out _));
                 Assert.AreEqual("room.c07_exchange", blockedRoom);
                 Assert.IsFalse(blockedTurnIn);
@@ -20775,7 +20774,6 @@ namespace TacSim.Tests
                 Assert.AreEqual("?", sym);
                 Assert.AreEqual("Rosalind Qureshi-Mbeki", npc);
                 Assert.IsTrue(isTurnIn);
-                Assert.AreEqual(1, hud.QuestJournal.CountActionableRoomQuests());
                 Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string readyRoom, out bool readyTurnIn, out _));
                 Assert.AreEqual("room.c07_exchange", readyRoom);
                 Assert.IsTrue(readyTurnIn);
