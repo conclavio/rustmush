@@ -22561,17 +22561,17 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.IsModalOpen, "IsModalOpen must include SolarMap");
                 StringAssert.Contains("Not connected", coord.Hud.SolarMap.DossierSnapshot);
 
-                // 2. The controls of the picture stand over it (`OrreryToolbar`), and those of the quest over the ports (`OrreryQuickBar`), so `GROUND [G]:` and `QUEST [7/8]:` never clip.
+                // 2. The controls of the picture stand over it (`ChartSky_...`), and those of the quest over the ports (`OrreryQuickBar`), so `GROUND [G]:` and `QUEST [7/8]:` never clip.
                 var overlayField = typeof(TacSim.UI.TacSimSolarSystemMap).GetField("_overlay", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 var overlayGo = overlayField?.GetValue(coord.Hud.SolarMap) as UnityEngine.GameObject;
                 Assert.IsNotNull(overlayGo);
                 var cardTr = overlayGo.transform.Find("SolarSystemMapCard");
-                var leftPaneTr = cardTr?.Find("ChartSky")?.Find("OrreryPane");
-                var toolbarTr = leftPaneTr?.Find("OrreryToolbar");
+                var skyTr = cardTr?.Find("ChartSky");
+                Assert.IsNotNull(skyTr?.Find("SkyPicture"), "the picture must exist");
                 var quickBarTr = cardTr?.Find("ChartRight")?.Find("AstrogationSidebar")?.Find("OrreryQuickBar");
-                Assert.IsNotNull(toolbarTr, "OrreryToolbar row must exist");
+                Assert.IsNotNull(skyTr.Find("ChartSky_refresh"), "the refresh stands with the controls of the picture");
                 Assert.IsNotNull(quickBarTr, "Dedicated OrreryQuickBar row must exist for GROUND [G] and QUEST buttons");
-                Assert.AreEqual(7, toolbarTr.childCount, "Top toolbar holds only the 6 compact view controls and the refresh");
+                Assert.AreEqual(7, skyTr.Cast<UnityEngine.Transform>().Count(part => part.name.StartsWith("ChartSky_")), "Over the picture stand only the 6 view controls and the refresh");
                 Assert.AreEqual(2, quickBarTr.childCount, "Quick bar gives full half-pane width to GROUND [G] and QUEST buttons");
 
                 // 3. Inject canonical `hello` via ws and verify `sky.chart` is subscribed ONCE (no duplicate burst).
