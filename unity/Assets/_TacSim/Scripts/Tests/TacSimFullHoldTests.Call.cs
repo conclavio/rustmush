@@ -108,7 +108,7 @@ namespace TacSim.Tests
             _coord.Hud.SelectCustomTradeQuantity(60);
             Time.unscaledTime += 0.6f;
             Card(TacSimTradeCallView.ActName).GetComponent<Button>().onClick.Invoke();
-            Assert.AreEqual((25, "BUY 25\n(5000cr)"), (Trade.SelectedTradeQuantity, Label(BuyMetals)));
+            Assert.AreEqual((25, "Buy 25 5,000 cr"), (Trade.SelectedTradeQuantity, BuyMetals.Says));
         }
 
         [Test]

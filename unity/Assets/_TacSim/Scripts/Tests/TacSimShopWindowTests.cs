@@ -132,9 +132,11 @@ namespace TacSim.Tests
             ShopButton.onClick.Invoke();
             Named($"{TacSimExchange.ShopName}_{id}").GetComponent<Button>().onClick.Invoke();
         }
-        private string Strip => Named("ExchangeHiddenBanner").gameObject.activeSelf ? Named("ExchangeHiddenBanner").GetComponentInChildren<Text>().text : string.Empty;
-        private string[] RowsNow => Hud.ListingsScrollRectForTests.content.Cast<Transform>().Where(card => card.gameObject.activeSelf && card.name.StartsWith("Listing_"))
-            .Select(card => card.GetComponentsInChildren<Text>().First(text => text.text.Contains("ASK #") || text.text.Contains("BID #")).text).ToArray();
+        /// <summary>What stands over the table with an act beside it, but not the way back to the whole port.</summary>
+        private string Strip => string.Join("\n", Hud.Sale.Words.Split('\n').TakeWhile(line => !line.Contains(" | #")).Where(line => line.EndsWith(" | Open shop") && line.StartsWith("Your quest") || line.StartsWith("Showing only")).Select(line => line.Split('|')[0].Trim()));
+        private string[] RowsNow => SaleRig.Rows(Hud);
+        /// <summary>The heads of the shops, as they read.</summary>
+        private string[] Heads => Hud.Sale.List.Table.Shown.Where((_, i) => Hud.Sale.Shown.Rows[i].Group != null).ToArray();
 
         /// <summary>What is for sale, and then what is wanted. The view that is open stays open.</summary>
         private string[] Rows
@@ -191,16 +193,18 @@ namespace TacSim.Tests
             Assert.AreEqual(("arms", "Arms and parts", 17), Window);
             Assert.AreEqual((TacSimTradeView.ForSale, 4), (Hud.Exchange.View, RowsNow.Length));
             Assert.IsFalse(Pill(TacSimTradeView.Spreads).gameObject.activeSelf, "the runs are about the whole port");
-            StringAssert.DoesNotContain("Dockmaster", Rows[0]);
+            CollectionAssert.IsEmpty(Heads);
+            StringAssert.StartsWith("Arms and parts | Ines Zabala-Quinn · Dockmaster's Office\n", Hud.Sale.Words);
 
-            Hud.SetExchangeSearchQuery("no such good");
-            StringAssert.Contains(" 4 offers are hidden", Strip, "rows of another shop are not hidden rows");
+            Hud.SetExchangeSearchQuery("7.62");
+            Assert.AreEqual("Showing only what matches \"7.62\". 3 offers are hidden.", Strip, "rows of another shop are not hidden rows");
             Assert.AreEqual("Arms and parts", Label(ShopButton));
             PickShop("port");
             Assert.AreEqual(((string)null, "Commodity Exchange", 29), Window);
             Assert.AreEqual("Whole port", Label(ShopButton));
             Assert.IsTrue(Pill(TacSimTradeView.Spreads).gameObject.activeSelf);
-            Assert.IsTrue(Rows.Any(row => row.Contains("[A house · Ice and fuel, Exchange Hall]")), Rows[0]);
+            CollectionAssert.AreEqual(new[] { "Metals and ore | Margit Søndergaard-Achebe · Exchange Hall", "Ice and fuel | Rosalind Qureshi-Mbeki · Exchange Hall", "Ship's stores | Dov Akintola · Co-op Chandlery",
+                "Arms and parts | Ines Zabala-Quinn · Dockmaster's Office" }, Heads);
 
             PickShop("ice");
             Assert.AreEqual(("ice", 3), (Window.Shop, Window.Rows));
@@ -211,14 +215,13 @@ namespace TacSim.Tests
         [Test]
         public void TheWholePortHasOneLineForTheMineralsThatAreNotAboard_AndItsButtonOpensTheirShop()
         {
-            string Line() => string.Join("|", Hud.ListingsScrollRectForTests.content.Cast<Transform>().Where(row => row.gameObject.activeSelf && row.name == "FoldedShopRow")
-                .Select(row => row.GetComponentsInChildren<Text>().First().text));
+            string Line() => string.Join("|", Heads.Where(head => head.EndsWith(" | Open shop")).Select(head => head.Replace(" | Open shop", string.Empty)));
             string Titles() => string.Join("|", Rows);
             IsAt("ceres");
             Asks(TacSimShops.OpenWholePort);
             Assert.AreEqual(29, Rows.Length);
             Pill(TacSimTradeView.Wanted).onClick.Invoke();
-            Assert.AreEqual("Minerals and finds: 22 bids at the Registry & Co-op Desk", Line());
+            Assert.AreEqual("Minerals and finds | 22 bids at the Registry & Co-op Desk", Line());
             Pill(TacSimTradeView.ForSale).onClick.Invoke();
             Assert.AreEqual(string.Empty, Line(), "they are bids");
 
@@ -226,15 +229,14 @@ namespace TacSim.Tests
             Asks(TacSimShops.OpenWholePort);
             Assert.AreEqual(31, Rows.Length);
             Pill(TacSimTradeView.Wanted).onClick.Invoke();
-            StringAssert.Contains("STAR IRON", RowsNow[0] + RowsNow[1]);
-            StringAssert.Contains("SMELLING SALT", RowsNow[0] + RowsNow[1]);
-            StringAssert.DoesNotContain("RUST CAKE", Titles());
-            Assert.AreEqual("Minerals and finds: 20 more bids at the Registry & Co-op Desk", Line());
+            StringAssert.Contains("star iron", Titles());
+            StringAssert.Contains("smelling salt", Titles());
+            StringAssert.DoesNotContain("rust cake", Titles());
+            Assert.AreEqual("Minerals and finds | 20 more bids at the Registry & Co-op Desk", Line());
 
-            Press("OPEN SHOP");
+            Press("Open shop");
             Assert.AreEqual(("assay", 22, string.Empty), (Window.Shop, Window.Rows, Line()));
-            StringAssert.Contains("STAR IRON", RowsNow[0] + RowsNow[1], "what is aboard stands first");
-            StringAssert.Contains("SMELLING SALT", RowsNow[0] + RowsNow[1]);
+            Assert.AreEqual(2, RowsNow.Count(row => row.Contains(" | Sell ")), "only what is aboard can be sold");
         }
 
         [Test]
@@ -258,7 +260,7 @@ namespace TacSim.Tests
             Wants((Fuel, 40));
             Invoke("OpenServiceDeskModal", "desk:shop:stores");
             Assert.AreEqual("Your quest's reaction mass is at Ice and fuel, Exchange Hall.", Strip);
-            Press("OPEN SHOP");
+            Press("Open shop");
             Assert.AreEqual(("ice", 3, string.Empty), (Window.Shop, Window.Rows, Strip));
         }
 
@@ -501,7 +503,7 @@ namespace TacSim.Tests
             TradeFrame["listings"] = first;
         }
 
-        private string ShopWords => string.Join("|", _coord.Hud.ListingsScrollRectForTests.content.GetComponentsInChildren<Text>().Select(text => text.text));
+        private string ShopWords => _coord.Hud.Sale.Words;
 
         [Test]
         public void AShopSaysThatItHasNothingOnlyWhenTheBoardIsReadToItsEnd()
@@ -534,7 +536,7 @@ namespace TacSim.Tests
             _coord.Hud.ShowShop("stores");
             Frames(3);
             Assert.IsFalse(Trade.NextAfterListingId.HasValue);
-            StringAssert.Contains("PROVISIONS", ShopWords);
+            StringAssert.Contains("provisions | ", ShopWords);
         }
 
         [Test]

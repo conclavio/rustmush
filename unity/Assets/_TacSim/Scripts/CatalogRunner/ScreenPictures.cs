@@ -217,7 +217,7 @@ namespace TacSim.Tests
 
         private static readonly ScreenPicture[] TradeWindow =
         {
-            Trade("trade-exchange", "Exchange", "24-week history", null, null),
+            Trade("trade-exchange", "Exchange", "for the quest: 5 t to buy", null, null),
             Trade("trade-exchange-whole-port", "Exchange", "Commodity Exchange", null, null, "ExchangeShopBtn", "ExchangeShopBtn_port"),
             Trade("trade-exchange-loading", "Exchange", "Loading...", null, stage => stage.Server.Silent = true),
             new ScreenPicture
@@ -229,6 +229,8 @@ namespace TacSim.Tests
             {
                 foreach (string key in new[] { "listings", "open_quotes", "market_bulletins" }) stage.Server.Frames["port.trade"][key] = JsonNode.NewArray();
                 stage.Server.Frames["port.trade"]["ship"] = JsonNode.Null;
+                // Nobody has more to read of nothing.
+                stage.Server.Frames["port.trade"]["next_after"] = JsonNode.Null;
                 foreach (string key in new[] { "my_listings", "my_orders" }) stage.Server.Frames["port.finance"][key] = NoRows();
             }),
             Trade("trade-exchange-full-hold", "Exchange", "Show what is aboard", null, FullHold),

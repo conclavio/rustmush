@@ -290,9 +290,7 @@ namespace TacSim.Tests
             hud = Hud(trade, new List<string>());
             hud.OpenVendorShopModal(string.Empty, TacSimHudController.ExchangeListingFilter.SellBids);
             hud.SetListingMaxQuantityForTests(134);
-            var button = hud.ListingsScrollRectForTests.content.Find("Listing_134").GetComponentInChildren<UnityEngine.UI.Button>(true);
-            string label = button.GetComponentInChildren<UnityEngine.UI.Text>(true).text.Replace("\n", " ");
-            bool isOn = button.interactable;
+            var (label, isOn) = SaleRig.Reads(hud, 134);
             hud.Exchange.Pick(TacSimTradeView.InHold);
             int inHold = _root.GetComponentsInChildren<Transform>(true).Single(t => t.name == "HoldRow_metals").GetComponentsInChildren<UnityEngine.UI.Button>().Length;
             return isOn ? (label, null, inHold) : (null, label, inHold);
@@ -306,34 +304,34 @@ namespace TacSim.Tests
             string house = Listing(134, "bid", "metals", 90, 20000);
             string player = Listing(134, "bid", "metals", 90, 20000, personal: true);
 
-            Assert.AreEqual(("SELL 40 (+8000cr)", (string)null, 2), Desk(Trade(hold: hold, locker: locker, listings: house), out var hud));
+            Assert.AreEqual(("Sell 40 +8,000 cr", (string)null, 2), Desk(Trade(hold: hold, locker: locker, listings: house), out var hud));
             StringAssert.Contains("you get 8,000 cr", hud.HoldView.Words);
 
             foreach (string away in new[] { UnderWay, AtStickney })
             {
                 // A port house takes goods from no locker, so nothing is for sale.
-                Assert.AreEqual(((string)null, "NO SHIP HERE", 0), Desk(Trade(hold: hold, locker: locker, listings: house, docked: away), out hud));
+                Assert.AreEqual(((string)null, "No ship here", 0), Desk(Trade(hold: hold, locker: locker, listings: house, docked: away), out hud));
                 StringAssert.DoesNotContain("you get", hud.HoldView.Words);
 
                 // A player's own bid takes what the open locker holds, and nothing from a closed one.
-                Assert.AreEqual(("SELL 5 (+1000cr)", (string)null, 0), Desk(Trade(hold: hold, locker: locker, listings: player, docked: away), out hud));
+                Assert.AreEqual(("Sell 5 +1,000 cr", (string)null, 0), Desk(Trade(hold: hold, locker: locker, listings: player, docked: away), out hud));
                 StringAssert.DoesNotContain("you get", hud.HoldView.Words);
-                Assert.AreEqual(((string)null, "NO SHIP HERE", 0), Desk(Trade(hold: hold, lockerOpen: false, listings: player, docked: away), out hud));
+                Assert.AreEqual(((string)null, "No ship here", 0), Desk(Trade(hold: hold, lockerOpen: false, listings: player, docked: away), out hud));
             }
         }
 
         [Test]
         public void TheExchangeDeskIsDrawnAgainWhenTheShipDocksElsewhere()
         {
-            var trade = Apply(ServerFrame());
+            // The board buys what is aboard.
+            string frame = ServerFrame().Replace("industrial_parts", "metals");
+            var trade = Apply(frame);
             var hud = Hud(trade, new List<string>());
             hud.OpenVendorShopModal(string.Empty, TacSimHudController.ExchangeListingFilter.SellBids);
-            UnityEngine.UI.Button Bid() =>
-                hud.ListingsScrollRectForTests.content.Find("Listing_18").GetComponentInChildren<UnityEngine.UI.Button>(true);
-            Assert.IsTrue(Bid().interactable);
-            trade.ApplyPortTradeFeed(JsonNode.Parse(ServerFrame().Replace(@"""port"": ""ceres_port""", @"""port"": ""stickney_port""")));
+            Assert.IsTrue(SaleRig.Reads(hud, 18).IsOn);
+            trade.ApplyPortTradeFeed(JsonNode.Parse(frame.Replace(@"""port"": ""ceres_port""", @"""port"": ""stickney_port""")));
             Assert.IsFalse(trade.IsShipDockedHere);
-            Assert.IsFalse(Bid().interactable);
+            Assert.AreEqual(("No ship here", false), SaleRig.Reads(hud, 18));
         }
 
         [Test]

@@ -15324,13 +15324,13 @@ namespace TacSim.Tests
                     ""venue"": ""ceres"",
                     ""balance_text"": ""5,000 cr"",
                     ""listings"": [
-                        { ""id"": 101, ""side"": ""ask"", ""good"": ""tacsim:silicates"", ""good_label"": ""Silicates"", ""available_qty"": 30, ""unit_price_minor"": 500, ""price_text"": ""5.00 cr"", ""funded"": true, ""vendor_name"": ""Ceres Depot"" },
+                        { ""id"": 101, ""side"": ""ask"", ""good"": ""tacsim:silicates"", ""good_label"": ""Clay"", ""available_qty"": 30, ""unit_price_minor"": 500, ""price_text"": ""5.00 cr"", ""funded"": true, ""vendor_name"": ""Ceres Depot"" },
                         { ""id"": 102, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""good_label"": ""Metals"", ""available_qty"": 25, ""unit_price_minor"": 1500, ""price_text"": ""15.00 cr"", ""funded"": true, ""vendor_name"": ""Ceres Exchange"" },
                         { ""id"": 103, ""side"": ""bid"", ""good"": ""tacsim:carbon_ore"", ""good_label"": ""Carbon Ore"", ""available_qty"": 20, ""unit_price_minor"": 4500, ""price_text"": ""45.00 cr"", ""funded"": true, ""vendor_name"": ""Kasei Receiving"" }
                     ]
                 }"));
 
-                // 1. Without active quest -> raw order preserved (Silicates #101 first)
+                // 1. Without active quest -> by name (#101 first)
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 Assert.AreEqual(101UL, hud.FirstExchangeListingIdSnapshot);
 
@@ -20763,7 +20763,7 @@ namespace TacSim.Tests
                 }"));
                 Assert.AreEqual(102UL, hud.FirstExchangeListingIdSnapshot);
                 Assert.AreEqual(1, hud.HighlightedQuestListingCount);
-                StringAssert.Contains("[RESTOCK]", hud.FirstExchangeListingTextSnapshot);
+                StringAssert.Contains("for the quest: there are no stores aboard", hud.FirstExchangeListingTextSnapshot);
 
                 // 3. Provisions stocked, propellant 0 -> routes to Exchange Hall & suggests Stock Propellant
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -21071,7 +21071,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
                 StringAssert.Contains("buy 10 crew-days of voyage provisions before the flight · 0 of 10 crew-days aboard", hud.ExchangeQuestBannerText);
                 Assert.AreEqual(202UL, hud.FirstExchangeListingIdSnapshot);
-                StringAssert.Contains("[RESTOCK]", hud.FirstExchangeListingTextSnapshot);
+                StringAssert.Contains("for the quest: there are no stores aboard", hud.FirstExchangeListingTextSnapshot);
                 Assert.IsTrue(hud.ApplyQuestTradeQuantity());
                 Assert.AreEqual(10, tradeState.SelectedTradeQuantity);
 
@@ -22651,24 +22651,16 @@ namespace TacSim.Tests
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(tradeJson.ToString()));
                 coord.Hud.OpenTradeAndSailingModal("OCCATOR CHANDLERY", openSailingTab: false);
 
-                Assert.IsNotNull(coord.Hud.ListingsScrollRectForTests, "ListingsViewport must have a ScrollRect");
-                Assert.IsNotNull(coord.Hud.ListingsScrollbarForTests, "ListingsViewport must have a visible vertical Scrollbar");
-                Assert.AreSame(coord.Hud.ListingsScrollbarForTests, coord.Hud.ListingsScrollRectForTests.verticalScrollbar);
                 Assert.AreEqual(8, coord.Hud.VisibleExchangeListingCardCount, "For sale has the 8 offers");
-                Assert.Greater(coord.Hud.ListingsScrollRectForTests.content.sizeDelta.y, 500f, "the list is as high as its rows");
-                var firstCard = coord.Hud.ListingsScrollRectForTests.content.Find("Listing_8");
-                Assert.IsNotNull(firstCard);
-                var firstLe = firstCard.GetComponent<UnityEngine.UI.LayoutElement>();
-                Assert.IsNotNull(firstLe, "Every pooled listing card must carry a LayoutElement for deterministic vertical layout");
-                Assert.AreEqual(58f, firstLe.preferredHeight, 0.01f);
+                Assert.GreaterOrEqual(coord.Hud.Sale.List.ContentHeight, 8 * TacSim.UI.TacSimKitTable.Tall, "the list is as high as its rows");
 
                 coord.Hud.SelectExchangeListingFilter(TacSim.UI.TacSimHudController.ExchangeListingFilter.BuyAsks);
                 Assert.AreEqual(8, coord.Hud.VisibleExchangeListingCardCount, "BUY (ASKS) filter must isolate items #8..#1 (propellant/provisions/metals)");
-                Assert.AreEqual(8UL, coord.Hud.FirstExchangeListingIdSnapshot);
+                Assert.AreEqual(3UL, coord.Hud.FirstExchangeListingIdSnapshot, "by name");
 
                 coord.Hud.SelectExchangeListingFilter(TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
                 Assert.AreEqual(4, coord.Hud.VisibleExchangeListingCardCount, "SELL (BIDS) filter must isolate items #12..#9");
-                Assert.AreEqual(12UL, coord.Hud.FirstExchangeListingIdSnapshot);
+                Assert.AreEqual(10UL, coord.Hud.FirstExchangeListingIdSnapshot);
 
                 // 2. `+` key activates chat box even while Trade panel is open, places caret at end, and deduplicates same-frame `++`
                 coord.Hud.ChatInputForTests.DeactivateInputField();
@@ -23449,21 +23441,11 @@ namespace TacSim.Tests
             var rootGo = new UnityEngine.GameObject("Wave167Root");
             try
             {
-                // 1. Pure corridor margin reference hints across Ceres <-> Stickney
-                Assert.AreEqual("→ Stickney (~280cr bid, +80cr/t ref)",
-                    TacSimTradeAndShipState.FormatCorridorMarginHint("ceres", "tacsim:metals", 20000));
-                Assert.AreEqual("→ Stickney (mill bid)",
-                    TacSimTradeAndShipState.FormatCorridorMarginHint("ceres", "carbon_ore", 10000));
-                Assert.AreEqual("→ Ceres (~600cr bid, +80cr/t ref)",
-                    TacSimTradeAndShipState.FormatCorridorMarginHint("stickney", "industrial_parts", 52000));
-                Assert.AreEqual(string.Empty,
-                    TacSimTradeAndShipState.FormatCorridorMarginHint("ceres", "propellant", 4000));
-
                 var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
                 coord.Hud.ShowLoginOverlay(false);
 
-                // 2. Exchange Ask row at Ceres includes corridor margin hint + live (Fits: N) hold capacity
+                // 2. Without a bulletin a row says nothing of other ports
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -23486,9 +23468,7 @@ namespace TacSim.Tests
                 }"));
                 coord.Hud.OpenVendorShopModal("CERES EXCHANGE", TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
                 Assert.AreEqual(202UL, coord.Hud.FirstExchangeListingIdSnapshot, "the bid for what is in the hold"); coord.Hud.Exchange.Pick(TacSim.UI.TacSimTradeView.ForSale);
-                string metalsAsk = string.Join("\n", coord.Hud.GetComponentsInChildren<UnityEngine.Transform>(true).Single(t => t.name == "Listing_201").GetComponentsInChildren<UnityEngine.UI.Text>(true).Select(t => t.text));
-                StringAssert.Contains("→ Stickney (~280cr bid, +80cr/t ref)", metalsAsk);
-                StringAssert.Contains("(Fits:", metalsAsk);
+                StringAssert.Contains(" | Freeport Exchange · you hold 5 t · #201 | ", SaleRig.Row(coord.Hud, 201));
 
                 // 3. Active Step 2 Refit Dray-P with 5t leftover metals -> [REFIT PREP] banner surfaces 1-click SELL 5 METALS (+900cr) while keeping SailJump hidden
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -24425,9 +24405,9 @@ namespace TacSim.Tests
                 }"));
                 StringAssert.Contains("Hold 20/100 t Tank 50/80 t Stores 10 d", coord.Hud.PanelBar.ShipLine);
 
-                // 2. Unfunded bid card includes (unfunded) description cue
+                // 2. The button of a bid without the money says so
                 coord.Hud.OpenVendorShopModal("CERES EXCHANGE", TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
-                StringAssert.Contains("(unfunded)", coord.Hud.FirstExchangeListingTextSnapshot);
+                StringAssert.EndsWith(" | Unfunded", coord.Hud.FirstExchangeListingTextSnapshot);
             }
             finally
             {
@@ -45305,7 +45285,7 @@ namespace TacSim.Tests
             var rootGo = new UnityEngine.GameObject("ReviewPR5_B44_B46_Root");
             try
             {
-                // 1. B-44: Unity arbitrage & ask resale profit return empty/false when no live remote bulletins exist
+                // 1. B-44: no run between ports while no bulletin of another port was read
                 var trade = new TacSimTradeAndShipState();
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 520000,
@@ -45317,8 +45297,7 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000, ""stores_days"": 40, ""stores_limit_days"": 120, ""items"": [] }
                     }
                 }"));
-                Assert.IsFalse(trade.TryComputeAskResaleProfit("ceres", trade.Listings[0], 10, out _, out _),
-                    "B-44: Must not fabricate hard-coded 28000cr resale profit without live bulletins");
+                Assert.AreEqual(0, trade.ComputeBulletinSpreadMatrix().Count, "B-44: no run is made up while no bulletin of another port was read");
 
                 // 4. B-46 (4): Control-char command drop notifies via OnCommandRejected while preserving drop
                 var ws = new MushWsClient();

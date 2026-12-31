@@ -138,9 +138,6 @@ namespace TacSim.Tests
             // Stickney pays the same.
             Assert.IsTrue(trade.TryEstimateDestinationCargoNetPnl("stickney", out var there));
             Assert.AreEqual(gains, there.NetPnlMinor, "the flight to another port");
-            var ask = new MarketListingRow { GoodCode = "industrial_parts", UnitPriceMinor = 52_000, Quantity = 60 };
-            Assert.IsTrue(trade.TryComputeAskResaleProfit("ceres", ask, 20, out long resold, out _));
-            Assert.AreEqual(gains, resold, "a purchase that is sold on");
             // Posted at the same price it pays 1 % for the listing, and 4 % when it is sold.
             Assert.IsTrue(trade.TryEvaluatePersonalPostPricing("industrial_parts", 600m, out var post));
             Assert.AreEqual(gets - 60_000, post.EstHoldProceedsMinor, "an offer of the player's own");

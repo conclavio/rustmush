@@ -16,7 +16,7 @@ namespace TacSim.Tests
             new ScreenPicture
             {
                 Id = "trade-top-up", At = "trade Exchange", Words = "Press again to send: buys 51 t of reaction mass and 10 crew-days of provisions for 2,140 cr",
-                Go = Ways(stage => stage.Game.ExecutePlayerCommand(TacSimShops.TopUpFor("stickney")), Press("Top up for Stickney Yards")),
+                Go = Ways(stage => stage.Game.ExecutePlayerCommand(TacSimShops.TopUpFor("stickney")), _ => ScreenStage.AMoment(), Press("Top up for Stickney Yards")),
             },
         };
     }

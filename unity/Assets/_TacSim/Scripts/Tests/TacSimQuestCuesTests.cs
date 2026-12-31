@@ -40,7 +40,7 @@ namespace TacSim.Tests
 
         private TacSim.World.MarketListingRow FuelAsk => Trade.Listings.Single(row => !row.IsWantedBid && row.GoodCode == "propellant");
 
-        private string FuelRow => Words($"Listing_{FuelAsk.ListingId}");
+        private string FuelRow => SaleRig.Row(_coord.Hud, FuelAsk.ListingId);
 
         [Test]
         public void SignOnHasTheQuestColorWhileTheQuestAsksForIt()
@@ -68,19 +68,18 @@ namespace TacSim.Tests
             HasFuel(0);
             _coord.Hud.SelectCustomTradeQuantity(30);
             ulong fuel = FuelAsk.ListingId, other = Trade.Listings.First(row => row.GoodCode == "carbon_ore").ListingId;
-            StringAssert.Contains("[QUEST: 66 more needed]", FuelRow);
-            StringAssert.Contains("PROPELLANT (REACTION MASS)", FuelRow);
-            StringAssert.Contains("BUY 66", FuelRow);
+            StringAssert.StartsWith("reaction mass | 40 cr a tonne | 5,000 t | for the quest: 66 t to buy · Occator Water & Propellant · ", FuelRow);
+            StringAssert.EndsWith(" | Buy 66 2,640 cr", FuelRow);
             Assert.AreEqual((66, 30), (_coord.Hud.GetListingEffectiveQuantityForTests(fuel), _coord.Hud.GetListingEffectiveQuantityForTests(other)));
 
             HasFuel(30);
-            StringAssert.Contains("[QUEST: 66, 30 aboard]", FuelRow);
-            StringAssert.Contains("BUY 36", FuelRow);
+            StringAssert.Contains("for the quest: 36 t to buy · Occator Water & Propellant · you hold 30 t · ", FuelRow);
+            StringAssert.Contains("Buy 36 ", FuelRow);
             // A step goes from there, and the player's own number stays.
             _coord.Hud.StepListingQuantityForTests(fuel, -1);
-            StringAssert.Contains("BUY 35", FuelRow);
+            StringAssert.Contains("Buy 35 ", FuelRow);
             HasFuel(31);
-            StringAssert.Contains("BUY 35", FuelRow);
+            StringAssert.Contains("Buy 35 ", FuelRow);
 
             Assert.IsTrue(_coord.Hud.ApplyQuestTradeQuantity());
             Assert.AreEqual(35, Trade.SelectedTradeQuantity);
@@ -89,8 +88,12 @@ namespace TacSim.Tests
 
             // No more than there is room for.
             HasQuests(Fuel(95));
-            StringAssert.Contains("[QUEST: 95, 40 aboard]", FuelRow);
-            StringAssert.Contains("BUY 40", FuelRow);
+            StringAssert.Contains("for the quest: 55 t to buy · ", FuelRow);
+            StringAssert.Contains("Buy 40 ", FuelRow);
+            // All of it is aboard, so nothing in the row is about the quest any more.
+            HasQuests(Fuel(40));
+            StringAssert.DoesNotContain("for the quest", FuelRow);
+            Assert.AreEqual(0, _coord.Hud.HighlightedQuestListingCount);
         }
 
         [Test]
@@ -98,28 +101,28 @@ namespace TacSim.Tests
         {
             OpenTrade(TradeTerminalTab.Exchange);
             HasQuests(Fuel(66));
-            StringAssert.Contains("BUY 66", FuelRow);
+            StringAssert.Contains("Buy 66 ", FuelRow);
             PressQuantity("25");
-            StringAssert.Contains("BUY 25", FuelRow);
+            StringAssert.Contains("Buy 25 ", FuelRow);
             Assert.AreEqual(25, _coord.Hud.GetListingEffectiveQuantityForTests(FuelAsk.ListingId));
             HasFuel(10);
-            StringAssert.Contains("BUY 25", FuelRow);
+            StringAssert.Contains("Buy 25 ", FuelRow);
             Assert.IsTrue(_coord.Hud.ApplyQuestTradeQuantity());
-            StringAssert.Contains("BUY 56", FuelRow);
+            StringAssert.Contains("Buy 56 ", FuelRow);
             HasFuel(20);
-            StringAssert.Contains("BUY 46", FuelRow);
+            StringAssert.Contains("Buy 46 ", FuelRow);
 
             PressQuantity("5");
-            StringAssert.Contains("BUY 5\n", FuelRow + "\n");
+            StringAssert.Contains("Buy 5 ", FuelRow);
             HasQuests(Fuel(67));
-            StringAssert.Contains("BUY 47", FuelRow);
+            StringAssert.Contains("Buy 47 ", FuelRow);
 
             HasMetalsAndABid(40);
             _coord.Hud.Exchange.Pick(TacSimTradeView.Wanted);
             HasQuests(QuestOf(Stock, @"{""id"":""sell_metals"",""title"":""Sell at least 1 tonne of metals"",""checked"":false,""live_ready"":false}"));
-            StringAssert.Contains("SELL 1\n", Words("Listing_901") + "\n");
+            Assert.AreEqual("Sell 1 +500 cr", Reads(901).Says);
             PressQuantity("25");
-            StringAssert.Contains("SELL 25", Words("Listing_901"));
+            Assert.AreEqual("Sell 25 +12,500 cr", Reads(901).Says);
             Assert.AreEqual(25, _coord.Hud.GetListingEffectiveQuantityForTests(901));
         }
 
@@ -130,11 +133,11 @@ namespace TacSim.Tests
             HasMetalsAndABid(50);
             _coord.Hud.Exchange.Pick(TacSimTradeView.Wanted);
             HasQuests(QuestOf(Stock, @"{""id"":""deliver_metals"",""title"":""Buy 60 tonnes of metals and deliver them to Stickney Yards"",""checked"":false,""live_ready"":false}"));
-            StringAssert.Contains("SELL 50", Words("Listing_901"));
+            Assert.AreEqual("Sell 50 +25,000 cr", Reads(901).Says);
             Assert.AreEqual(50, _coord.Hud.GetListingEffectiveQuantityForTests(901));
             StringAssert.Contains("sell 60 t of metal concentrate here · 50 of 60 t aboard", _coord.Hud.ExchangeQuestBannerText);
             Assert.IsTrue(_coord.Hud.ApplyQuestTradeQuantity());
-            StringAssert.Contains("SELL 50", Words("Listing_901"));
+            Assert.AreEqual("Sell 50 +25,000 cr", Reads(901).Says);
         }
 
         private void PressQuantity(string label) => Card("ExchangeLot_" + label).GetComponent<Button>().onClick.Invoke();

@@ -68,7 +68,6 @@ namespace TacSim.UI
         public event Action<bool> OnComposingChanged;
         public event Action OnRefreshTradeRequested;
         public event Action<ulong> OnLoadMoreTradeRequested;
-        public event Action<MarketListingRow, int, bool> OnMarketBuyRequested;
         public event Action<MarketListingRow, int, bool> OnMarketSellRequested;
         public event Action<CameraRigMode> OnCameraModeRequested;
         public event Action OnStandFromHelmRequested;
