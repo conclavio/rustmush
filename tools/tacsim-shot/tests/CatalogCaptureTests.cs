@@ -290,5 +290,57 @@ public sealed class CatalogCaptureTests
 
         using var dlg = new App.BuildToolsDialog(repoRoot, initialAssetVault: null);
         Assert.That(dlg.SelectedRepoRoot, Is.EqualTo(repoRoot));
+        Assert.That(dlg.SelectedAssetVaultPath, Is.Not.Null.And.Not.Empty);
+        if (Directory.Exists(WorkspaceBuildTools.DefaultAssetVaultPath) &&
+            string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TACSIM_3D_ASSETS")))
+        {
+            Assert.That(dlg.SelectedAssetVaultPath, Is.EqualTo(Path.GetFullPath(WorkspaceBuildTools.DefaultAssetVaultPath)));
+        }
+    }
+
+    [Test]
+    public async Task WorkspaceBuildTools_TailLogFileAsync_StreamsIncrementalAndFinalLines()
+    {
+        string tmpDir = Path.Combine(Path.GetTempPath(), "tacsim_tail_log_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            string logPath = Path.Combine(tmpDir, "studio-asset-import.log");
+            var seen = new List<string>();
+            using var cts = new CancellationTokenSource();
+
+            Task tail = WorkspaceBuildTools.TailLogFileAsync(
+                logPath,
+                line => { lock (seen) seen.Add(line); },
+                cts.Token,
+                pollIntervalMs: 30);
+
+            await Task.Delay(60);
+            using (var fs = new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+            using (var sw = new StreamWriter(fs) { AutoFlush = true })
+            {
+                await sw.WriteLineAsync("[AssetPackImporter] Starting batch import...");
+                await Task.Delay(90);
+                await sw.WriteAsync("Importing Heavy Station Kit");
+                await Task.Delay(90);
+                await sw.WriteLineAsync(" (done)");
+                await sw.WriteAsync("Final line without trailing newline");
+            }
+
+            cts.Cancel();
+            await tail;
+
+            Assert.That(seen, Is.EqualTo(new[]
+            {
+                "[AssetPackImporter] Starting batch import...",
+                "Importing Heavy Station Kit (done)",
+                "Final line without trailing newline"
+            }));
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir))
+                Directory.Delete(tmpDir, recursive: true);
+        }
     }
 }

@@ -300,7 +300,8 @@ public sealed class UnityStandaloneCatalogRunner : IScreenCatalogRunner
         {
             string tmpLog = Path.Combine(logsDir, "catalog-player-tmp-import.log");
             log?.Report("Importing Unity TextMeshPro essential resources (first-time worktree setup)...");
-            int tmpExit = await RunUnityBatchAsync(
+            log?.Report($"Log: {tmpLog}");
+            int tmpExit = await WorkspaceBuildTools.RunUnityHeadlessAsync(
                 editorExe,
                 unityProject,
                 repoRoot,
@@ -308,7 +309,8 @@ public sealed class UnityStandaloneCatalogRunner : IScreenCatalogRunner
                 logPath: tmpLog,
                 quitOnFinish: false,
                 extraEnv: null,
-                ct);
+                log: log,
+                ct: ct);
             if (tmpExit != 0 || !File.Exists(tmpSettings))
                 throw new InvalidOperationException($"TextMeshPro import failed (exit {tmpExit}). See log: {tmpLog}");
         }
@@ -316,8 +318,9 @@ public sealed class UnityStandaloneCatalogRunner : IScreenCatalogRunner
         // Step 2: Build dev Standalone Catalog Player headlessly
         string buildLog = Path.Combine(logsDir, "catalog-player-build.log");
         log?.Report($"Building standalone catalog player via Unity {expectedVer} (-batchmode -nographics) -> {targetExe}...");
+        log?.Report($"Log: {buildLog}");
 
-        int buildExit = await RunUnityBatchAsync(
+        int buildExit = await WorkspaceBuildTools.RunUnityHeadlessAsync(
             editorExe,
             unityProject,
             repoRoot,
@@ -328,7 +331,8 @@ public sealed class UnityStandaloneCatalogRunner : IScreenCatalogRunner
             {
                 ["TACSIM_CATALOG_PLAYER_OUT"] = targetExe
             },
-            ct);
+            log: log,
+            ct: ct);
 
         if (buildExit != 0 || !File.Exists(targetExe))
             throw new InvalidOperationException($"Standalone catalog player build failed (exit {buildExit}). See log: {buildLog}");
@@ -336,55 +340,6 @@ public sealed class UnityStandaloneCatalogRunner : IScreenCatalogRunner
         var info = ReadBuildInfo(targetExe);
         log?.Report($"Built {targetExe} ({(info?.ModelsImported == true ? "bought 3D models" : "graybox models")}, commit {info?.Commit ?? "?"}).");
         return targetExe;
-    }
-
-    private static async Task<int> RunUnityBatchAsync(
-        string editorExe,
-        string unityProject,
-        string workingDir,
-        string executeMethod,
-        string logPath,
-        bool quitOnFinish,
-        Dictionary<string, string>? extraEnv,
-        CancellationToken ct)
-    {
-        var psi = new ProcessStartInfo
-        {
-            FileName = editorExe,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WorkingDirectory = workingDir
-        };
-        psi.ArgumentList.Add("-batchmode");
-        psi.ArgumentList.Add("-nographics");
-        if (quitOnFinish) psi.ArgumentList.Add("-quit");
-        psi.ArgumentList.Add("-projectPath");
-        psi.ArgumentList.Add(unityProject);
-        psi.ArgumentList.Add("-executeMethod");
-        psi.ArgumentList.Add(executeMethod);
-        psi.ArgumentList.Add("-logFile");
-        psi.ArgumentList.Add(logPath);
-
-        if (extraEnv != null)
-        {
-            foreach (var kv in extraEnv)
-                psi.Environment[kv.Key] = kv.Value;
-        }
-
-        using Process proc = Process.Start(psi)
-            ?? throw new InvalidOperationException($"Failed to launch Unity Editor at '{editorExe}'.");
-
-        try
-        {
-            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
-            try { proc.WaitForExit(3000); } catch { }
-            throw;
-        }
-        return proc.ExitCode;
     }
 
     private static void TryDelete(string path)
