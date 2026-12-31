@@ -6578,12 +6578,7 @@ namespace TacSim.UI
             TacSimTradeAndShipState trade,
             ParsedCoopStatement coopStatement = null)
         {
-            // The server's flag means that each sale from this hold pays the share, also while a buyout waits (`is_chartered_hold`).
-            int sharePermille = trade?.ShipHoldCharterLocked != true
-                ? 0
-                : coopStatement != null && coopStatement.HasStatement && coopStatement.SharePermille > 0
-                    ? coopStatement.SharePermille
-                    : TacSimTradeAndShipState.CoopDefaultSharePermille;
+            int sharePermille = TacSimTradeAndShipState.SharePermilleOf(trade?.ShipHoldCharterLocked == true, coopStatement);
             var plan = new BidVsAskNetProceedsPlan { CoopSharePermille = sharePermille };
 
             var held = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

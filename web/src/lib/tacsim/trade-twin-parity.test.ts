@@ -355,7 +355,10 @@ describe("Review T-11: Shared Web/Unity Trade Twin Parity Fixtures", () => {
           },
         ],
       ]);
-      const coopRef = resolveGoodReferencePriceMinor(c.good, null, goodsById);
+      // A lot of the good is aboard, with the price of the catalog that the feed gives it.
+      const lot = c.hold_lot_reference_minor;
+      const aboard = lot === null ? null : { cargoLines: [{ good: c.good, label: c.good, referenceMinor: lot }] };
+      const coopRef = resolveGoodReferencePriceMinor(c.good, aboard, goodsById);
       const dutyRef = resolveImportDutyReferencePriceMinor(c.good, null, goodsById);
       expect(coopRef, c.name).toBe(c.expected_coop_ref_minor);
       expect(dutyRef, c.name).toBe(c.expected_duty_ref_minor);
@@ -365,6 +368,7 @@ describe("Review T-11: Shared Web/Unity Trade Twin Parity Fixtures", () => {
         referenceMinor: coopRef,
         dutyReferenceMinor: dutyRef,
         charterLocked: true,
+        coopSharePermille: c.pilot_share_permille ?? undefined,
         importDutyPermille: c.import_duty_permille,
       });
       expect(res.coopShareMinor, c.name).toBe(c.expected_coop_share_minor);

@@ -210,9 +210,12 @@ namespace TacSim.Tests
             Assert.IsTrue(Trade.PortLockerOpen);
         }
 
-        [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}")]
+        /// <summary>The recorded ship is on the charter, and the share of a sale stands in the papers.</summary>
+        private const string CharterPapers = "|port.finance {\"sections\":[\"coop\",\"credit\"]}";
+
+        [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}" + CharterPapers)]
         [TestCase(TradeTerminalTab.History, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|" + Books + "|port.finance {\"good\":\"volatiles\",\"sections\":[\"market_history\",\"order_depth\"]}")]
-        [TestCase(TradeTerminalTab.Sailing, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}")]
+        [TestCase(TradeTerminalTab.Sailing, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}" + CharterPapers)]
         public void ATradeTabAsksOnceWhenItOpens_AndTheMovedOnesSendNoCommand(TradeTerminalTab tab, string stillText, string asks)
         {
             OpenClient();

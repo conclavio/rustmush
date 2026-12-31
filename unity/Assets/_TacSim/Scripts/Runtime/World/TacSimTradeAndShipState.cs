@@ -431,6 +431,17 @@ namespace TacSim.World
         /// what a port locker holds (`locker.rs`).
         /// </summary>
         public static readonly int CoopDefaultSharePermille = Ref.Int("coop", "share_permille");
+
+        /// <summary>
+        /// What the Co-op takes of a sale out of this hold: nothing without a charter, else the share of the pilot's own papers (300 for one
+        /// who signed while the Republic held the approach), else the usual one while the papers are not read. The server's flag of the hold
+        /// is what counts, also while a buyout waits.
+        /// </summary>
+        internal static int SharePermilleOf(bool isChartered, ParsedCoopStatement papers) =>
+            !isChartered ? 0 : papers != null && papers.HasStatement && papers.SharePermille > 0 ? papers.SharePermille : CoopDefaultSharePermille;
+
+        internal int CharterSharePermille => ShipHoldCharterLocked ? SharePermilleOf(true, Charter.Statement) : 0;
+
         public static readonly int PersonalListingFeePermille = Ref.Constant("listing_fee_permille");
         /// <summary>The least listing fee at a port.</summary>
         public static readonly long PersonalListingFeeFloorMinor = Ref.Constant("listing_fee_floor_minor");
@@ -904,7 +915,7 @@ namespace TacSim.World
             if (unitMinor <= 0) return false;
 
             grossMinor = unitMinor * sellQty;
-            long netProceeds = NetProceeds(row, unitMinor, sellQty);
+            long netProceeds = NetOfSale(row, sellQty);
             if (TryGetHoldCostBasis(row.GoodCode, out long avgBasis, out string src) ||
                 TryGetHoldCostBasis(row.ItemName, out avgBasis, out src))
             {
@@ -918,23 +929,19 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// What a sale from the hold into a bid brings, less the Co-op's share. What the port and a duty take is the server's to
-        /// say (53a B-336). An answer without it shows the price as it is.
+        /// What the player gets for so many units sold into this bid: the one figure for it in every window. What the port and a duty take is
+        /// the server's to say (53a B-336), and an answer without it shows the price as it is. The Co-op takes its share of what leaves the
+        /// hold of a chartered ship that lies here. With the ship elsewhere the goods come out of the locker, which no charter governs. The
+        /// server measures the share by the price of the day, so it can differ a little.
         /// </summary>
-        private long NetProceeds(MarketListingRow bid, long unitMinor, int quantity) =>
-            Math.Max(0L, (bid.NetUnitMinor ?? unitMinor) * quantity - CoopShareOf(bid, unitMinor, quantity));
-
-        /// <summary>
-        /// What the Co-op takes of a sale out of the hold of a ship on its charter, and nothing of another. The share is that of the player's
-        /// own papers where they were read. The server measures it by the price of the day, so it can differ a little.
-        /// </summary>
-        internal long CoopShareOf(MarketListingRow bid, long unitMinor, int quantity)
+        internal long NetOfSale(MarketListingRow bid, int quantity)
         {
-            if (!ShipHoldCharterLocked) return 0L;
-            var papers = Charter.Coop.Data;
-            int? share = papers != null && papers["share_permille"].IsNumber ? papers.Int("share_permille") : (int?)null;
+            long unitMinor = bid.UnitPriceMinor > 0 ? bid.UnitPriceMinor : RoundHalfUp(bid.UnitPriceMajor * 100m);
+            long left = (bid.NetUnitMinor ?? unitMinor) * quantity;
+            int permille = IsShipDockedHere ? CharterSharePermille : 0;
+            if (permille == 0) return Math.Max(0L, left);
             long refMinor = ResolveGoodReferencePriceMinor(!string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName, unitMinor);
-            return ComputeSaleNetProceeds(unitMinor, quantity, referenceMinor: refMinor, charterLocked: true, coopSharePermille: share).CoopShareMinor;
+            return Math.Max(0L, left - ComputeSaleNetProceeds(unitMinor, quantity, referenceMinor: refMinor, coopSharePermille: permille).CoopShareMinor);
         }
 
         /// <summary>
@@ -966,7 +973,7 @@ namespace TacSim.World
                     bestBid.BestBidMinor.Value,
                     sellQty,
                     referenceMinor: refMinor,
-                    charterLocked: ShipHoldCharterLocked);
+                    coopSharePermille: CharterSharePermille);
                 long netProfit = proceeds.NetProceedsMinor - unitMinor * sellQty;
                 if (netProfit <= 0L) return false;
                 projectedProfitMinor = netProfit;
@@ -1681,7 +1688,7 @@ namespace TacSim.World
                         hasCostBasis = true;
                         int matchedQty = Mathf.Min(o.SellQuantity, cb.costedQty);
                         long unitCost = RoundHalfUp((double)cb.totalCostMinor / cb.costedQty);
-                        costedGross += NetProceeds(o.Bid, o.Bid.UnitPriceMinor, matchedQty);
+                        costedGross += NetOfSale(o.Bid, matchedQty);
                         totalBasis += matchedQty * unitCost;
                     }
                     if (o.Bid != null && o.Bid.UnitPriceMinor > 0 &&
@@ -2247,7 +2254,7 @@ namespace TacSim.World
                         refBidMinor,
                         matchedQty,
                         referenceMinor: goodRefMinor,
-                        charterLocked: ShipHoldCharterLocked).NetProceedsMinor;
+                        coopSharePermille: CharterSharePermille).NetProceedsMinor;
                     if (!string.Equals(costSource, "mined", StringComparison.OrdinalIgnoreCase))
                         totalBasisMinor += matchedQty * avgCostMinor;
                 }
@@ -4256,7 +4263,7 @@ namespace TacSim.World
                     draftMinor,
                     holdQty,
                     referenceMinor: ResolveGoodReferencePriceMinor(slug, draftMinor),
-                    charterLocked: ShipHoldCharterLocked,
+                    coopSharePermille: CharterSharePermille,
                     isPersonal: true);
                 estHoldProceedsMinor = Math.Max(0L, postSaleNet.NetProceedsMinor - estListingFeeMinor);
             }
@@ -6814,10 +6821,13 @@ namespace TacSim.World
         /// tell, and then the server decides: with no ship here, with figures that are not known, and for what is not in the
         /// table of goods, for a hull passes by title and takes no room.
         /// </summary>
-        public int? RoomFor(string goodCode)
+        public int? RoomFor(string goodCode) => IsShipElsewhere ? null : RoomAboard(goodCode);
+
+        /// <summary>The same for a plan and not for a purchase: how much more of it she can take, in whatever port she lies.</summary>
+        internal int? RoomAboard(string goodCode)
         {
             string stowage = FindGoodByNameOrCode(goodCode)?.Stowage;
-            if (stowage == null || string.IsNullOrEmpty(ShipHullId) || IsShipElsewhere) return null;
+            if (stowage == null || string.IsNullOrEmpty(ShipHullId)) return null;
             bool known = stowage == "stow.propellant" ? _knowsTank : stowage == "stow.provisions" ? _knowsStores : _knowsHoldMass && _knowsHoldVolume;
             return known ? ComputeMaxAdditionalUnitsForHold(goodCode) : (int?)null;
         }

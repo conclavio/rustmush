@@ -49,6 +49,7 @@
   import PlaceText from "./PlaceText.svelte";
   import {
     computeDockedTurnaroundPlan,
+    coopSharePermilleOf,
     estimateDestinationCargoNetPnl,
     evaluateOrbitalMiningClusters,
     filterOrbitalMiningClusters,
@@ -59,6 +60,8 @@
     formatMinorCredits,
     PORT_TRADE_FEED,
   } from "$lib/tacsim/trade";
+  import { coopStatement } from "$lib/tacsim/treasury";
+  import { FINANCE_FEED } from "$lib/tacsim/worldFeeds";
 
   let { app }: { app: GameApp } = $props();
 
@@ -243,6 +246,12 @@
     return r.to.toLowerCase() === pid || r.venue.toLowerCase() === pid;
   }
 
+  /** The player's charter, where the trade window has read it: the runs here are paid by the same share. */
+  const papers = $derived.by(() => {
+    const view = app.portFeeds?.view(FINANCE_FEED, "coop");
+    return coopStatement(view?.state === "data" ? view.data : undefined, undefined);
+  });
+
   const orderedRouteItems = $derived.by(() => {
     if (!chart) return [];
     const canScanOutbound =
@@ -263,6 +272,7 @@
               r.venue || r.to,
               liveStowage,
               app.tacsim?.trade?.marketBulletins ?? null,
+              { coopSharePermille: coopSharePermilleOf(liveStowage, papers) },
             )
           : null;
       const cargoPayout = cargoNetPnl?.payout ?? null;

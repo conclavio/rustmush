@@ -5826,8 +5826,11 @@ namespace TacSim.Tests
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""goods"": [
                         {{ ""id"": ""{good}"", ""label"": ""{good}"", ""category"": ""ore"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""mass_kg_per_unit"": 1000, ""volume_l_per_unit"": 500, ""reference_price_cr"": {c.Int("goods_json_ref_cr", 0)} }}
-                    ]
+                    ],
+                    ""ship"": {{ ""hull_id"": ""#905"", ""docked"": true, ""port"": ""ceres_port"", ""stowage"": {{ ""charter_locked"": true, ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""items"": [
+                        {(c["hold_lot_reference_minor"].IsNumber ? $@"{{ ""good"": ""{good}"", ""label"": ""{good}"", ""unit"": ""t"", ""qty"": 1, ""movable_qty"": 1, ""reference_minor"": {c.Long("hold_lot_reference_minor")} }}" : string.Empty)} ] }} }}
                 }}"));
+                if (c["pilot_share_permille"].IsNumber) CharterFeed.Give(rs, $@"{{""share_permille"":{c.Int("pilot_share_permille")}}}");
                 long coopRef = rs.ResolveGoodReferencePriceMinor(good);
                 long dutyRef = rs.ResolveImportDutyReferencePriceMinor(good);
                 Assert.AreEqual(c.Long("expected_coop_ref_minor", 0), coopRef, cname);
@@ -5836,10 +5839,12 @@ namespace TacSim.Tests
                     c.Long("sale_unit_minor", 0),
                     c.Int("quantity", 0),
                     referenceMinor: coopRef,
-                    charterLocked: true,
+                    coopSharePermille: rs.CharterSharePermille,
                     importDutyPermille: c.Int("import_duty_permille", 0),
                     dutyReferenceMinor: dutyRef);
                 Assert.AreEqual(c.Long("expected_coop_share_minor", 0), res.CoopShareMinor, cname);
+                Assert.AreEqual(res.GrossMinor - c.Long("expected_coop_share_minor", 0),
+                    rs.NetOfSale(new MarketListingRow { GoodCode = good, UnitPriceMinor = c.Long("sale_unit_minor", 0) }, c.Int("quantity", 0)), cname);
                 Assert.AreEqual(c.Long("expected_import_duty_minor", 0), res.ImportDutyMinor, cname);
             }
         }

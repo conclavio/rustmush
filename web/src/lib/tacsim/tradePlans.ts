@@ -1323,6 +1323,7 @@ export function computeAskTradePreview(
   goodsById: ReadonlyMap<string, GoodItemDef>,
   stowage: StowageSnapshot,
   hasActiveHull: boolean,
+  opts?: { coopSharePermille?: number },
 ): AskTradePreview {
   const safeQty = Math.max(1, Math.trunc(qty || 1));
   const lineTotalMinor = row.unitPriceMinor > 0 ? row.unitPriceMinor * safeQty : 0;
@@ -1347,6 +1348,7 @@ export function computeAskTradePreview(
       quantity: sellQty,
       referenceMinor: refMinor,
       charterLocked: Boolean(stowage?.charterLocked),
+      coopSharePermille: opts?.coopSharePermille,
     });
     projectedProfitMinor = proceeds.netProceedsMinor - row.unitPriceMinor * sellQty;
   }
@@ -1368,6 +1370,7 @@ export function matchesExchangeSearchAndFilter(
   stowage: StowageSnapshot,
   trade: Pick<PortTradeSnapshot, "marketBulletins" | "creditsMinor">,
   venue: string | null | undefined,
+  opts?: { coopSharePermille?: number },
 ): boolean {
   const q = (query ?? "").trim().toLowerCase();
   if (q.length > 0) {
@@ -1388,13 +1391,13 @@ export function matchesExchangeSearchAndFilter(
 
   if (quickFilter === "profitable") {
     if (row.side === "ask") {
-      const preview = computeAskTradePreview(trade, venue, row, 1, new Map(), stowage, false);
+      const preview = computeAskTradePreview(trade, venue, row, 1, new Map(), stowage, false, opts);
       return (preview.projectedProfitMinor ?? 0) > 0;
     }
     if (!row.funded) return false;
     const owned = getOwnedQuantity(stowage, row.goodId, row.itemName);
     if (owned <= 0) return false;
-    return (computeBidProfitPreview(row, 1, stowage).profitMinor ?? 0) > 0;
+    return (computeBidProfitPreview(row, 1, stowage, opts).profitMinor ?? 0) > 0;
   }
 
   return true;
@@ -1870,6 +1873,7 @@ export function evaluateSailingTripEconomics(params: {
   stowage: StowageSnapshot | null | undefined;
   asks?: readonly PortListingRow[] | null;
   marketBulletins?: MarketBulletinSnapshot | null;
+  coopSharePermille?: number;
 }): SailingTripEconomics {
   const safeFuel = Math.max(0, Math.ceil(params.needFuelTonnes || 0));
   const safeStores = Math.max(0, Math.ceil(params.needStoresDays || 0));
@@ -1889,6 +1893,7 @@ export function evaluateSailingTripEconomics(params: {
     params.destPort,
     params.stowage,
     params.marketBulletins,
+    params,
   );
   const baseReturn = cargoNetPnl
     ? cargoNetPnl.hasBasis
@@ -2443,6 +2448,7 @@ export function evaluatePersonalPostPricing(
   draftPriceCr: number,
   trade: Pick<PortTradeSnapshot, "asks" | "bids" | "marketBulletins" | "venueId"> | null | undefined,
   stowage: StowageSnapshot | null | undefined,
+  opts?: { coopSharePermille?: number },
 ): PersonalPostPricingHint | null {
   if (!targetRef) return null;
   const slug = canonicalCargoGoodSlug(targetRef);
@@ -2532,6 +2538,7 @@ export function evaluatePersonalPostPricing(
     quantity: holdQty,
     referenceMinor: resolveGoodReferencePriceMinor(slug, stowage, null, draftMinor),
     charterLocked: Boolean(stowage?.charterLocked),
+    coopSharePermille: opts?.coopSharePermille,
     isPersonal: true,
   });
   const estHoldProceedsMinor =
@@ -2803,13 +2810,14 @@ export interface ExchangeHoldLiquidationSummary {
 
 /**
  * Wave MO: Evaluates all locally sellable cargo lots together — computing total bulk liquidation
- * revenue, realized net P/L against paid cost basis (treating mined ore as zero cost), and flagging
+ * revenue, realized net P/L after the Co-op's share against paid cost basis (treating mined ore as zero cost), and flagging
  * any lot where another port's live Daily Bulletin bid pays at least 15% more (Hold-Back Alert). Finds are left out.
  */
 export function evaluateExchangeHoldLiquidation(
   allOffers: readonly SellableCargoOffer[],
   trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
   stowage: StowageSnapshot | null | undefined,
+  opts?: { coopSharePermille?: number },
 ): ExchangeHoldLiquidationSummary | null {
   const offers = allOffers.filter((offer) => !isFindOffer(offer));
   if (offers.length === 0) return null;
@@ -2834,7 +2842,7 @@ export function evaluateExchangeHoldLiquidation(
   let totalSellTonnes = 0;
   let hasCostBasis = false;
   let hasUnknownCost = false;
-  let costedGrossMinor = 0;
+  let costedNetMinor = 0;
   let totalCostBasisMinor = 0;
   let holdBackCount = 0;
   let topHoldBackItemLabel = "";
@@ -2852,7 +2860,7 @@ export function evaluateExchangeHoldLiquidation(
       hasCostBasis = true;
       const matchedQty = Math.min(o.sellQty, cb.costedQty);
       const unitCost = Math.round(cb.totalCostMinor / cb.costedQty);
-      costedGrossMinor += matchedQty * o.bid.unitPriceMinor;
+      costedNetMinor += computeBidProfitPreview(o.bid, matchedQty, stowage, opts).netProceedsMinor;
       totalCostBasisMinor += matchedQty * unitCost;
     }
     if (o.bid.unitPriceMinor > 0) {
@@ -2882,7 +2890,7 @@ export function evaluateExchangeHoldLiquidation(
     hasCostBasis,
     hasUnknownCost,
     totalCostBasisMinor,
-    estRealizedNetPnlMinor: hasCostBasis ? costedGrossMinor - totalCostBasisMinor : 0,
+    estRealizedNetPnlMinor: hasCostBasis ? costedNetMinor - totalCostBasisMinor : 0,
     holdBackCount,
     topHoldBackItemLabel,
     topHoldBackPortLabel,

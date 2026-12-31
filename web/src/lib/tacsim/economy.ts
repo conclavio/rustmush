@@ -53,7 +53,7 @@ import {
   BEFORE_WORKS_FEE,
   bestPaying,
   BULK_MATERIALS_ONLY,
-  COOP_DEFAULT_SHARE_PERMILLE,
+  coopSharePermilleOf,
   type MillBatch,
   millBatch,
   PERSONAL_SALE_CUT_PERMILLE,
@@ -7491,12 +7491,7 @@ export function buildBidVsAskNetProceedsAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   coopStatement?: ParsedCoopStatement | null,
 ): BidVsAskNetProceedsPlan {
-  // The server's flag means that each sale from this hold pays the share, also while a buyout waits (`is_chartered_hold`).
-  const sharePermille = !trade?.stowage?.charterLocked
-    ? 0
-    : coopStatement?.hasStatement && coopStatement.sharePermille > 0
-      ? coopStatement.sharePermille
-      : COOP_DEFAULT_SHARE_PERMILLE;
+  const sharePermille = coopSharePermilleOf(trade?.stowage, coopStatement);
 
   const held = new Map<string, number>();
   const inCoopHold = new Map<string, number>();

@@ -376,7 +376,7 @@ namespace TacSim.UI
             }
             foreach (var lot in _boundTradeState.CargoLots.Concat(_boundTradeState.SupplyLots))
                 sb.Append("|C:").Append(lot.GoodId).Append('=').Append(lot.UnitCostMinor?.ToString(CultureInfo.InvariantCulture) ?? _boundTradeState.NoCostWords(lot));
-            sb.Append(_boundTradeState.IsShipDockedHere ? "|HERE" : "|AWAY");
+            sb.Append(_boundTradeState.IsShipDockedHere ? "|HERE" : "|AWAY").Append('|').Append(_boundTradeState.CharterSharePermille);
             foreach (var lot in _boundTradeState.DeskStock)
                 if (lot != null) sb.Append("|D:").Append(lot.GoodId).Append('=').Append(lot.SellableQuantity);
             ResolveExchangeRouteNeeds(out string sigDestCode, out _, out int sigNeedFuel, out int sigNeedStores);

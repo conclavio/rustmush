@@ -445,6 +445,26 @@ namespace TacSim.Tests
             Assert.Greater(drawn, before, "what a quest asks for has changed");
         });
 
+        /// <summary>The counter of a talk says what the player gets, and the trade window is closed there.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void APageWithPricesReadsThePapersOfACharteredHold(bool isChartered) => With("main-log", stage =>
+        {
+            stage.Server.Frames["port.trade"]["ship"]["stowage"]["charter_locked"] = JsonNode.FromBool(isChartered);
+            stage.Server.Change("port.trade/ship");
+            stage.Pass(ScreenStage.SettleMs);
+            Open(stage, () =>
+            {
+                var page = Page();
+                page.Feeds = TacSimPanelFeeds.Board;
+                return page;
+            });
+            stage.Pass(ScreenStage.SettleMs);
+            stage.Pass(ScreenStage.SettleMs);
+            var charter = stage.Game.TradeState.Charter;
+            Assert.AreEqual((isChartered, true), (charter.Coop.Data != null, charter.Offer.Data == null));
+        });
+
         [Test]
         public void AnotherCharacterFindsNoPanel() => With("main-log", stage =>
         {

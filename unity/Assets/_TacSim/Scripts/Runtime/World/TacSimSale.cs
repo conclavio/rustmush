@@ -16,12 +16,13 @@ namespace TacSim.World
         public MarketListingRow OnBoard;
         /// <summary>The loose units that the bid takes. A part goes alone.</summary>
         public int Units;
-        /// <summary>What the bid pays, and what of that the port and the Co-op take.</summary>
-        public long GrossMinor, PortTakesMinor, CoopTakesMinor;
+        /// <summary>What the bid pays, what the player gets of it, and what the port takes.</summary>
+        public long GrossMinor, NetMinor, PortTakesMinor;
         /// <summary>Why the server takes no such sale now, in its words, or null.</summary>
         public string BlockedText;
 
-        public long NetMinor => Math.Max(0L, GrossMinor - PortTakesMinor - CoopTakesMinor);
+        /// <summary>The share of the Co-op: the rest that the player does not get.</summary>
+        public long CoopTakesMinor => Math.Max(0L, GrossMinor - PortTakesMinor - NetMinor);
         /// <summary>
         /// Something is taken off the price. What is left is not told by the server before the sale: it rounds once a sale, and measures the
         /// share of the Co-op by the price of the day.
@@ -52,7 +53,7 @@ namespace TacSim.World
             return new TacSimSale
             {
                 Bid = bid, OnBoard = bids.Find(row => row.ListingId == bid.ListingId), Units = units, GrossMinor = gross,
-                PortTakesMinor = Math.Max(0L, gross - (bid.NetUnitMinor ?? bid.UnitPriceMinor) * units), CoopTakesMinor = trade.CoopShareOf(bid, bid.UnitPriceMinor, units),
+                NetMinor = trade.NetOfSale(bid, units), PortTakesMinor = Math.Max(0L, gross - (bid.NetUnitMinor ?? bid.UnitPriceMinor) * units),
                 BlockedText = told?.SaleBlockedText,
             };
         }

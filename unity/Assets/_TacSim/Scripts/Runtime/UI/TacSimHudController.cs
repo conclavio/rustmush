@@ -191,7 +191,10 @@ namespace TacSim.UI
             bool sheet = CharacterSheet != null && CharacterSheet.IsOpen;
             bool advisor = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry && EconomyPanels.IsProfitAdvisorOpen;
             bool charter = Panels.Wants(TacSimPanelFeeds.Charter);
-            _boundTradeState?.Charter.Follow(feeds, sheet || advisor || charter,
+            // What a sale from a chartered hold brings goes by the share in the papers, in the trade window as at the counter of a talk.
+            bool sells = _boundTradeState != null && _boundTradeState.ShipHoldCharterLocked && (Panels.Wants(TacSimPanelFeeds.Board) ||
+                IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Sailing));
+            _boundTradeState?.Charter.Follow(feeds, sheet || advisor || charter || sells,
                 sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || Panels.Wants(TacSimPanelFeeds.License),
                 _boundTradeState.KnownCreditsMinor, offer: charter);
             FollowRigOffers(feeds);

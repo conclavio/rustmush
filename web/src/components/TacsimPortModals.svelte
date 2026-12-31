@@ -255,6 +255,7 @@
     computeSellableCargoOffers,
     type BulletinCommoditySpreadRow,
     computeVendorQuickBuyPlan,
+    coopSharePermilleOf,
     bestLoad,
     bestRun,
     type PortPayout,
@@ -1034,12 +1035,17 @@
   // forecast ask here.
   const showsCharter = $derived(app.tacsim.activeModal === "coop" || onAdvisor);
   $effect(() => (showsCharter ? app.portFeeds.show(FINANCE_FEED, ["coop", "credit"]) : undefined));
+  // What a sale from a chartered hold brings goes by the share in the papers.
+  const sellsOnCharter = $derived((onBook || app.tacsim.activeModal === "sailing") && Boolean(app.tacsim.trade.stowage?.charterLocked));
+  $effect(() => (sellsOnCharter ? app.portFeeds.show(FINANCE_FEED, ["coop"]) : undefined));
   $effect(() => (onAdvisor ? app.portFeeds.show(FINANCE_FEED, TREASURY) : undefined));
   $effect(() => (onAdvisor ? app.portFeeds.show(OPERATIONS_FEED, ["license"]) : undefined));
   const sectionData = (view: SectionView): unknown => (view.state === "data" ? view.data : view.state === "not_here" ? null : undefined);
   const parsedCoopStatement = $derived(
     coopStatement(sectionData(app.portFeeds.view(FINANCE_FEED, "coop")), sectionData(creditView)),
   );
+  /** The Co-op's share of what is sold from this stock, for the sums of a sale. */
+  const shareOf = (stock: typeof app.tacsim.trade.stowage) => ({ coopSharePermille: coopSharePermilleOf(stock, parsedCoopStatement) });
   const licenseStanding = $derived(licenseStands(sectionData(app.portFeeds.view(OPERATIONS_FEED, "license"))));
   const treasuryViews = $derived(TREASURY.map((list) => [list, app.portFeeds.view(FINANCE_FEED, list)] as const));
   const listingsView = $derived(app.portFeeds.view(FINANCE_FEED, "my_listings"));
@@ -2094,7 +2100,7 @@
   /** The best two lots, and then every find, for Sell All leaves those out. */
   const stripOffers = $derived([...sellableCargoOffers.filter((offer) => !isFindOffer(offer)).slice(0, 2), ...sellableCargoOffers.filter(isFindOffer)]);
   const holdLiquidation = $derived.by(() =>
-    evaluateExchangeHoldLiquidation(sellableCargoOffers, trade, st),
+    evaluateExchangeHoldLiquidation(sellableCargoOffers, trade, st, shareOf(st)),
   );
   // The server says whether `=all` can go out, and it sells as much as the buyer can pay for by then.
   const sellAllHoldCmds = $derived(
@@ -2134,6 +2140,7 @@
       stock,
       trade,
       currentVenueId || trade.venueId || trade.venueLabel,
+      shareOf(stock),
     );
   /** What stands in place of the rows of a side that has none. A page that is still to come can have rows of the shop. */
   const emptySide = (words: string, does: string): string =>
@@ -2493,7 +2500,7 @@
     return computeRouteSupplyTopUps(sailPassage, trade.asks, app.tacsim.goodsById, st, trade.creditsMinor);
   });
   const selectedDestCargoNetPnl = $derived(
-    sailTo ? estimateDestinationCargoNetPnl(sailTo, st, trade.marketBulletins) : null,
+    sailTo ? estimateDestinationCargoNetPnl(sailTo, st, trade.marketBulletins, shareOf(st)) : null,
   );
   const selectedDestCargoPayout = $derived(selectedDestCargoNetPnl?.payout ?? null);
   const selectedRouteTripEcon = $derived(
@@ -2505,6 +2512,7 @@
           stowage: st,
           asks: trade.asks,
           marketBulletins: trade.marketBulletins,
+          ...shareOf(st),
         })
       : null,
   );
@@ -3744,6 +3752,7 @@
                   postPriceCrDraft,
                   app.tacsim.trade,
                   app.tacsim.trade.stowage,
+                  shareOf(app.tacsim.trade.stowage),
                 )}
                 <div class="post-listing-row" aria-label="post personal market listing">
                   <ChoiceBox label="what to list" choices={postChoices} value={postTarget} choose={choosePostTarget} />
@@ -4557,6 +4566,7 @@
                         app.tacsim.goodsById,
                         st,
                         Boolean(app.tacsim.activeHullRef || trade.hullId),
+                        shareOf(st),
                       )}
                       {@const fitsNow = askPreview.fitsNow}
                       {@const lineTotalMinor = askPreview.lineTotalMinor}
@@ -4715,7 +4725,7 @@
                       {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, true)}
                       {@const isRefitClear = !isTradeMatch && isRefitClearBid(row)}
                       {@const isQuestMatch = isTradeMatch || isRefitClear}
-                      {@const bidPreview = computeBidProfitPreview(row, qty, sellStock)}
+                      {@const bidPreview = computeBidProfitPreview(row, qty, sellStock, shareOf(sellStock))}
                       {@const sellBlock = !row.funded
                         ? "Buyer is not currently funded"
                         : activeSellFromVaultId && !row.isPersonal
@@ -4860,7 +4870,7 @@
                     {@const localBid = sale?.bid ?? null}
                     {@const bestPort = item.bidHere ? null : getBestBulletinBid(trade, item.good, false, item.qty)}
                     {@const localSellQty = sale?.qty ?? 0}
-                    {@const localBidPreview = localBid && localSellQty > 0 ? computeBidProfitPreview(localBid, localSellQty, st) : null}
+                    {@const localBidPreview = localBid && localSellQty > 0 ? computeBidProfitPreview(localBid, localSellQty, st, shareOf(st)) : null}
                     <div class="hold-row">
                       <div class="hold-row-top">
                         <span class="item-badge sm" data-tone={badge.tone} aria-hidden="true">{badge.glyph}</span>

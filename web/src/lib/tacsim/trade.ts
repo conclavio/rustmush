@@ -2260,6 +2260,19 @@ export const PERSONAL_SALE_LEVY_PERMILLE = CONSTANTS.sale_levy_permille;
 const COOP_FIXED_REFERENCE_MINOR: Readonly<Record<string, number>> = COOP.fixed_reference_minor;
 const COOP_REFERENCE_MINOR: Readonly<Record<string, number>> = COOP.reference_minor;
 
+/**
+ * What the Co-op takes of a sale out of this hold: nothing without a charter, else the share of the pilot's own papers
+ * (300 for one who signed while the Republic held the approach), else the usual one while the papers are not read. The
+ * server's flag of the hold is what counts, also while a buyout waits.
+ */
+export function coopSharePermilleOf(
+  stowage: { charterLocked?: boolean } | null | undefined,
+  statement?: { hasStatement: boolean; sharePermille: number } | null,
+): number {
+  if (!stowage?.charterLocked) return 0;
+  return statement?.hasStatement && statement.sharePermille > 0 ? statement.sharePermille : COOP_DEFAULT_SHARE_PERMILLE;
+}
+
 export function resolveGoodReferencePriceMinor(
   goodSlug: string | null | undefined,
   stowage?: { cargoLines?: readonly { good: string; label?: string | null; referenceMinor?: number }[] } | null,
@@ -2271,15 +2284,17 @@ export function resolveGoodReferencePriceMinor(
   // 1. The programme's fixed price.
   const fixed = COOP_FIXED_REFERENCE_MINOR[slug];
   if (typeof fixed === "number" && fixed > 0) return fixed;
-  // 2. Explicit reference carried on live stowage line.
+  // 2. The ask of the house that the programme names. The lot carries the catalog's price, which is another one for some goods.
+  const named = COOP_REFERENCE_MINOR[slug];
+  if (typeof named === "number" && named > 0) return named;
+  // 3. The catalog's price, on a lot or built in.
   for (const line of stowage?.cargoLines ?? []) {
     const g = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
     if (g === slug && typeof line.referenceMinor === "number" && line.referenceMinor > 0) {
       return Math.round(line.referenceMinor);
     }
   }
-  // 3. The ask of the house that the programme names, else the catalog's price.
-  const builtIn = COOP_REFERENCE_MINOR[slug] ?? goodRef(slug)?.reference_minor;
+  const builtIn = goodRef(slug)?.reference_minor;
   if (typeof builtIn === "number" && builtIn > 0) return builtIn;
   // 4. A good that only the server's own table has.
   if (goodsById) {
@@ -2593,6 +2608,7 @@ export function estimateDestinationCargoNetPnl(
   destPort: string | null | undefined,
   stowage: StowageSnapshot | null | undefined,
   marketBulletins?: MarketBulletinSnapshot | null,
+  opts?: { coopSharePermille?: number },
 ): DestinationCargoNetPnl | null {
   if (!destPort || !stowage) return null;
   const payout = estimateDestinationCargoPayout(destPort, stowage, marketBulletins);
@@ -2631,6 +2647,7 @@ export function estimateDestinationCargoNetPnl(
         quantity: matchedQty,
         referenceMinor: refMinor,
         charterLocked: Boolean(stowage.charterLocked),
+        coopSharePermille: opts?.coopSharePermille,
       }).netProceedsMinor;
       costedNetProceedsMinor += netMatch;
       if (basis.costSource !== "mined") {
