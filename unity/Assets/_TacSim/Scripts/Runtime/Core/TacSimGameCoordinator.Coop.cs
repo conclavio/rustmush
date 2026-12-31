@@ -10,7 +10,12 @@ namespace TacSim.Core
 
         private void WireCoopDesk() => Hud.CoopDesk.Place = PlaceOfCoopDesk;
 
-        private void OpenCoopDesk() => Hud?.CoopDesk.Open();
+        private void OpenCoopDesk()
+        {
+            // The desk takes the place of the talk that leads to it.
+            Hud?.CloseDetailModal();
+            Hud?.CoopDesk.Open();
+        }
 
         private TacSimCoopPlace PlaceOfCoopDesk()
         {

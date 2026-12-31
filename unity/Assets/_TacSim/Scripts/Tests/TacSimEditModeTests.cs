@@ -23285,7 +23285,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("CHARTER DRAY SHIP"),
                     "Unenrolled player talking to Ilse must see and be able to click direct [CHARTER DRAY SHIP] button");
                 Assert.IsTrue(coord.Hud.IsModalOpen, "Clicking [CHARTER DRAY SHIP] must open the Co-op Enrollment prompt");
-                StringAssert.Contains("CO-OP", coord.Hud.DetailModalBodySnapshot.ToUpperInvariant());
+                Assert.AreEqual((true, false), (coord.Hud.CoopPanel.IsOpen, coord.Hud.IsDetailModalOpen), "the desk takes the place of the talk");
             }
             finally
             {
