@@ -1578,6 +1578,8 @@ impl InitialFilingParticipant {
             fold,
             chunk_firsts,
             chunk_first_ids,
+            seq_to_chunk,
+            id_to_chunk,
             debit_window,
             key_filter,
             ..
@@ -1611,6 +1613,8 @@ impl InitialFilingParticipant {
             fold,
             chunk_firsts,
             chunk_first_ids,
+            seq_to_chunk,
+            id_to_chunk,
             debit_window,
             delta,
             transaction,
@@ -2110,6 +2114,8 @@ pub struct BoundInitialFiling<'a> {
     fold: &'a mut FoldState,
     chunk_firsts: &'a mut BTreeMap<u64, u64>,
     chunk_first_ids: &'a mut BTreeMap<u64, TransactionId>,
+    seq_to_chunk: &'a mut BTreeMap<u64, u64>,
+    id_to_chunk: &'a mut BTreeMap<TransactionId, u64>,
     debit_window: &'a mut BTreeMap<AccountId, WindowTail>,
     delta: Delta,
     transaction: EconomicTransaction,
@@ -2134,6 +2140,8 @@ impl BoundParticipant for BoundInitialFiling<'_> {
             fold,
             chunk_firsts,
             chunk_first_ids,
+            seq_to_chunk,
+            id_to_chunk,
             debit_window,
             delta,
             transaction,
@@ -2150,8 +2158,14 @@ impl BoundParticipant for BoundInitialFiling<'_> {
         snapshot.managed_titles.install_prepared(object, birth);
         *next_transaction = after_next;
         *posts_since_boot = next_posts;
-        chunk_firsts.entry(chunk).or_insert(transaction.journal_seq);
-        chunk_first_ids.entry(chunk).or_insert(transaction.id);
+        if let std::collections::btree_map::Entry::Vacant(e) = chunk_firsts.entry(chunk) {
+            e.insert(transaction.journal_seq);
+            seq_to_chunk.insert(transaction.journal_seq, chunk);
+        }
+        if let std::collections::btree_map::Entry::Vacant(e) = chunk_first_ids.entry(chunk) {
+            e.insert(transaction.id);
+            id_to_chunk.insert(transaction.id, chunk);
+        }
         tx_index.insert(
             transaction.id,
             TxRef {

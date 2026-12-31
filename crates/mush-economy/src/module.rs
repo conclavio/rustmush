@@ -278,6 +278,10 @@ pub struct EconomyStore {
     /// an id the window evicted is still locatable: ids and sequences advance
     /// together, and the cold reverse reads that chunk and finds the body.
     pub(crate) chunk_first_ids: BTreeMap<u64, TransactionId>,
+    /// Derived (Phase 2): reverse maps `first_seq -> chunk` and `first_id -> chunk`
+    /// so `chunk_of_seq` and `chunk_of_id` answer in `O(log K)` instead of scanning.
+    pub(crate) seq_to_chunk: BTreeMap<u64, u64>,
+    pub(crate) id_to_chunk: BTreeMap<TransactionId, u64>,
     /// In-flight cold journal reads, one per requesting actor (J2). Transient.
     pub(crate) pending_reads: std::collections::HashMap<ObjId, PendingEconomyRead>,
     /// Doc 13 (W-D3): every key ever posted, as a scalable Bloom filter — built by
@@ -815,6 +819,8 @@ impl EconomyStore {
             idem_backfilled: p.idem_backfilled,
             heal_wanted: p.heal_wanted,
             fold: p.fold,
+            seq_to_chunk: p.chunk_firsts.iter().map(|(&c, &s)| (s, c)).collect(),
+            id_to_chunk: p.chunk_first_ids.iter().map(|(&c, &id)| (id, c)).collect(),
             chunk_firsts: p.chunk_firsts,
             chunk_first_ids: p.chunk_first_ids,
             pending_reads: std::collections::HashMap::new(),
@@ -1061,27 +1067,31 @@ impl EconomyStore {
     /// map (J2); `None` before any entry.
     #[must_use]
     pub fn chunk_of_seq(&self, seq: u64) -> Option<u64> {
-        self.chunk_firsts
-            .iter()
-            .rev()
-            .find(|(_, first)| **first <= seq)
-            .map(|(chunk, _)| *chunk)
+        self.seq_to_chunk
+            .range(..=seq)
+            .next_back()
+            .map(|(_, &chunk)| chunk)
     }
     /// Record that `seq` opened `chunk` (the first entry a chunk received): the
     /// post path calls it with the open chunk the append went into.
     pub(crate) fn note_chunk(&mut self, chunk: u64, seq: u64, id: TransactionId) {
-        self.chunk_firsts.entry(chunk).or_insert(seq);
-        self.chunk_first_ids.entry(chunk).or_insert(id);
+        if let std::collections::btree_map::Entry::Vacant(e) = self.chunk_firsts.entry(chunk) {
+            e.insert(seq);
+            self.seq_to_chunk.insert(seq, chunk);
+        }
+        if let std::collections::btree_map::Entry::Vacant(e) = self.chunk_first_ids.entry(chunk) {
+            e.insert(id);
+            self.id_to_chunk.insert(id, chunk);
+        }
     }
     /// Doc 13 W2 (W-D6): the chunk holding transaction `id`, from the chunk map
     /// the window's eviction never touches.
     #[must_use]
     pub fn chunk_of_id(&self, id: TransactionId) -> Option<u64> {
-        self.chunk_first_ids
-            .iter()
-            .rev()
-            .find(|(_, first)| **first <= id)
-            .map(|(chunk, _)| *chunk)
+        self.id_to_chunk
+            .range(..=id)
+            .next_back()
+            .map(|(_, &chunk)| chunk)
     }
     /// Whether the allocator has minted `id`: the journal has it, whether or
     /// not the RAM index still does.

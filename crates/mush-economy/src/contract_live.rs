@@ -4051,22 +4051,9 @@ fn has_no_economic_history(c: &EconomicContract, snap: &crate::snapshot::Economy
         && c.pending.is_none()
         && c.canon_published.is_none()
         && qualifying_escrow(c, snap).holds.is_empty()
-        && !snap
-            .holds()
-            .any(|h| h.purpose == HoldPurpose::Escrow { contract: c.id })
-        && !snap
-            .obligations()
-            .any(|o| o.cause == ObligationCause::Contract(c.id))
-        && !snap.assets().any(|a| {
-            a.encumbrances.iter().any(|e| {
-                matches!(
-                    e,
-                    crate::record::Encumbrance::Collateral { contract }
-                        | crate::record::Encumbrance::Lease { contract, .. }
-                        if *contract == c.id
-                )
-            })
-        })
+        && !snap.has_escrow_hold_for_contract(c.id)
+        && !snap.has_obligation_for_contract(c.id)
+        && !snap.has_encumbered_asset_for_contract(c.id)
 }
 
 /// A terminal unmanaged tombstone (`Cancelled`, `Expired`, or zero-value/no-tx
@@ -4117,7 +4104,7 @@ pub(crate) fn excess_scoped_fact_tombstones(
     let mut global: Vec<ContractId> = Vec::new();
     let mut by_issuer: std::collections::BTreeMap<_, Vec<ContractId>> =
         std::collections::BTreeMap::new();
-    for c in snap.contracts() {
+    for c in snap.zero_history_terminal_contracts() {
         if c.consent.fact_consent.is_none() || !is_prunable_zero_history_terminal(c, snap) {
             continue;
         }
@@ -4170,10 +4157,10 @@ fn prune_excess_cancelled_drafts(ctx: &mut Ctx<'_>, keep: ContractId) {
         }
         let scoped = just_cancelled.consent.fact_consent.is_some();
         let issuer = &just_cancelled.issuer;
-        // `snap.contracts()` yields in ascending `ContractId` order (oldest first).
+        // `snap.zero_history_terminal_contracts()` yields in ascending `ContractId` order (oldest first).
         let mut global: Vec<ContractId> = Vec::new();
         let mut by_issuer: Vec<ContractId> = Vec::new();
-        for c in snap.contracts() {
+        for c in snap.zero_history_terminal_contracts() {
             if c.consent.fact_consent.is_some() != scoped
                 || !is_prunable_zero_history_terminal(c, snap)
             {
@@ -7170,7 +7157,7 @@ pub fn pause_real_time_deadlines(ctx: &mut Ctx<'_>, frozen_real_unix: i64) -> us
         };
         store
             .snapshot()
-            .contracts()
+            .live_contracts()
             .filter(|c| {
                 !c.state.is_terminal()
                     && c.consent.managed.is_none()
@@ -7212,7 +7199,7 @@ pub fn resume_real_time_deadlines(ctx: &mut Ctx<'_>, unavailable_secs: i64) -> u
         };
         store
             .snapshot()
-            .contracts()
+            .live_contracts()
             .filter(|c| {
                 !c.state.is_terminal()
                     && c.consent.managed.is_none()
@@ -7388,7 +7375,7 @@ fn salvage_claim_of(
 pub fn live_salvage_claim(w: &World, claimant: ObjId, hull: ObjId) -> Option<ContractId> {
     w.module_state::<EconomyStore>()?
         .snapshot()
-        .contracts()
+        .live_contracts()
         .find(|c| {
             !c.state.is_terminal()
                 && c.issuer == PrincipalId::Object(claimant)

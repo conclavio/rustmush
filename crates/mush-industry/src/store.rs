@@ -342,6 +342,11 @@ pub struct IndustryStore {
     claim_pages: BTreeMap<(crate::record::ClaimId, u8), i64>,
     /// P2-MOD-49: total deduplicated level-2 `@claim/*` staff pages emitted since boot.
     claim_pages_emitted: u64,
+    /// Phase 2: `(action_state_rev, economy_store_rev)` from the last complete
+    /// reconciliation, plus whether any deposit carries an external provider, so
+    /// idle 60 s sweeps short-circuit in O(1).
+    last_reconcile_revs: Option<(u64, u64)>,
+    has_external_deposits: bool,
 }
 
 impl IndustryStore {
@@ -773,6 +778,44 @@ pub fn persist_survey(out: &mut Outbox, doc: &SurveyDoc) {
 /// one question no ingress asks — whether a `Draft`'s pinned lines are still the
 /// ones the pack publishes. `None` (a server that composed no authority, which
 /// can draft nothing anyway) marks nothing rather than guessing.
+/// Revision-gated wrapper for the periodic 60 s `industry.sweep` tick: skips
+/// full-family scans when neither typed action state nor `EconomyStore` has
+/// changed since the last clean pass and no open drafts or external deposits
+/// require re-checking against live recipe/draw tables.
+pub(crate) fn reconcile_if_changed(
+    ctx: &mut mush_core::ModuleCtx<'_>,
+    families: &crate::IndustryFamilies,
+    recipes: Option<&dyn crate::workorder::RecipeAuthority>,
+    draws: Option<&dyn crate::seams::ExternalDraws>,
+) {
+    let cur_revs = ctx.typed_state.store_revision().map(|action_rev| {
+        (
+            action_rev,
+            ctx.w.module_state_rev::<mush_economy::EconomyStore>(),
+        )
+    });
+    if let Some(revs) = cur_revs
+        && ctx.w.module_state::<IndustryStore>().is_some_and(|s| {
+            s.complete
+                && !s.orders_truncated
+                && s.reconciliations > 0
+                && s.quarantined.is_empty()
+                && s.facility_quarantined.is_empty()
+                && !s.has_external_deposits
+                && s.open_orders.is_empty()
+                && s.drifted_drafts.is_empty()
+                && s.last_reconcile_revs == Some(revs)
+        })
+    {
+        if let Some(store) = ctx.w.module_state_mut::<IndustryStore>() {
+            store.reconciliations = store.reconciliations.saturating_add(1);
+        }
+        return;
+    }
+    reconcile(ctx, families, recipes, draws);
+}
+
+/// Rebuild the RAM projection from the typed families.
 pub fn reconcile(
     ctx: &mut mush_core::ModuleCtx<'_>,
     families: &crate::IndustryFamilies,
@@ -1095,6 +1138,17 @@ pub fn reconcile(
         );
     }
 
+    let reconcile_revs = if complete && orders_complete {
+        ctx.typed_state.store_revision().map(|action_rev| {
+            (
+                action_rev,
+                ctx.w.module_state_rev::<mush_economy::EconomyStore>(),
+            )
+        })
+    } else {
+        None
+    };
+
     let Some(store) = ctx.w.module_state_mut::<IndustryStore>() else {
         return;
     };
@@ -1142,6 +1196,8 @@ pub fn reconcile(
     store.applied = applied;
     store.wo_applied = wo_applied;
     store.complete = complete;
+    store.has_external_deposits = !externals.is_empty();
+    store.last_reconcile_revs = reconcile_revs;
     store.reconciliations = store.reconciliations.saturating_add(1);
 }
 

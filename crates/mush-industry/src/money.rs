@@ -223,8 +223,8 @@ pub fn live_hold_in(world: &mush_core::World, order: WorkOrderId) -> Option<Hold
     world
         .module_state::<EconomyStore>()?
         .snapshot()
-        .holds()
-        .find(|h| h.purpose == want && h.status.is_held())
+        .held_reservations(WORK_ORDER_PURPOSE)
+        .find(|h| h.purpose == want)
         .cloned()
 }
 
@@ -1060,14 +1060,46 @@ pub fn sweep(ctx: &mut Ctx<'_>, families: &crate::IndustryFamilies) {
     if ctx.w.module_state::<EconomyStore>().is_none() {
         return;
     }
+    // Phase 2 fast path: inspect work orders that currently carry a live budget
+    // reservation directly via `EconomySnapshot::held_reservations` so newly
+    // completed, cancelled, or orphaned work orders settle on the very first
+    // sweep rather than waiting behind thousands of historical terminal orders.
+    let held_order_ids: Vec<WorkOrderId> = ctx
+        .w
+        .module_state::<EconomyStore>()
+        .map(|store| {
+            let mut ids: Vec<WorkOrderId> = store
+                .snapshot()
+                .held_reservations(WORK_ORDER_PURPOSE)
+                .filter_map(|h| match &h.purpose {
+                    HoldPurpose::Reservation { id, .. } => Some(WorkOrderId(*id)),
+                    _ => None,
+                })
+                .take(MAX_WO_VISITED_PER_FIRE)
+                .collect();
+            ids.sort_unstable();
+            ids.dedup();
+            ids
+        })
+        .unwrap_or_default();
+    let mut visited_ids: std::collections::BTreeSet<WorkOrderId> =
+        std::collections::BTreeSet::new();
+    let mut orders: Vec<WorkOrder> = Vec::with_capacity(held_order_ids.len());
+    for id in held_order_ids {
+        if let Ok(Some(order)) = ctx.action_state(&families.work_orders, &id) {
+            visited_ids.insert(id);
+            orders.push(order.clone());
+        }
+    }
+
     let cursor = ctx
         .w
         .module_state::<crate::store::IndustryStore>()
         .and_then(|s| s.settle_cursor().map(ToOwned::to_owned));
 
-    // One bounded page, from the rotation cursor. A separate read borrow, dropped
-    // before the first post.
-    let (orders, next) = {
+    // One bounded page, from the rotation cursor, to cover `budget_missing`
+    // checks on reserving orders and `ack_order` on finished escalations.
+    let (page_orders, next) = {
         let page = match ctx.scan_action_state(
             &families.work_orders,
             cursor.as_deref(),
@@ -1083,9 +1115,15 @@ pub fn sweep(ctx: &mut Ctx<'_>, families: &crate::IndustryFamilies) {
                 return;
             }
         };
-        let rows: Vec<WorkOrder> = page.entries().iter().map(|e| e.value().clone()).collect();
+        let rows: Vec<WorkOrder> = page
+            .entries()
+            .iter()
+            .filter(|e| !visited_ids.contains(&e.value().id()))
+            .map(|e| e.value().clone())
+            .collect();
         (rows, page.next_after().map(ToString::to_string))
     };
+    orders.extend(page_orders);
     // The rotation restarts at the head when the walk runs off the end, so no order
     // is ever permanently past the cursor.
     if let Some(store) = ctx.w.module_state_mut::<crate::store::IndustryStore>() {

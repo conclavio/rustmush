@@ -494,6 +494,22 @@ pub trait ObjectStore: Send + Sync {
     /// later milestone; the key layout already supports it.)
     fn list_accounts(&self) -> BoxFuture<'_, Result<Vec<AccountRec>, StoreError>>;
 
+    /// Look up the account record owning `character`, if any.
+    ///
+    /// Backends with a character-to-account index answer in O(1); the default
+    /// implementation scans [`Self::list_accounts`].
+    fn account_for_character(
+        &self,
+        character: ObjId,
+    ) -> BoxFuture<'_, Result<Option<AccountRec>, StoreError>> {
+        Box::pin(async move {
+            let accounts = self.list_accounts().await?;
+            Ok(accounts
+                .into_iter()
+                .find(|a| a.characters.iter().any(|c| c.id == character)))
+        })
+    }
+
     /// Replace an account's password hash (`@newpassword`, future
     /// self-serve reset). Atomic per call (Redis: a single server-side
     /// `JSON.SET $.argon2_hash` on the existing doc). Returns whether the

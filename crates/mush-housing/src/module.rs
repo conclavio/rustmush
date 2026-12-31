@@ -290,6 +290,13 @@ pub struct HousingStore {
     /// a live tenancy on a property that is *not* loaded gets one too, so the orphan
     /// is visible here rather than nowhere.
     pub(crate) live_index: BTreeMap<PropertyId, LiveEntry>,
+    /// **contract → tenancies** (Phase 2): reverse index over `Funding::Exact { contract, .. }`
+    /// so economy `ContractChanged` observers run in `O(log N)` instead of scanning every
+    /// lifetime tenancy on every contract transition world-wide.
+    pub(crate) by_contract: BTreeMap<mush_economy::ContractId, BTreeSet<TenancyId>>,
+    /// **obligation → tenancies** (Phase 2): reverse index over `Funding::Exact { obligation, .. }`
+    /// so economy `ObligationChanged` observers run in `O(log N)`.
+    pub(crate) by_obligation: BTreeMap<mush_economy::ObligationId, BTreeSet<TenancyId>>,
     /// The fail-closed quarantine (D-LBK-1): recomputed from the projections on every
     /// boot and after every write, never persisted.
     pub(crate) quarantine: BTreeMap<crate::quarantine::QuarantineKey, crate::quarantine::Conflict>,
@@ -355,12 +362,59 @@ impl HousingStore {
             .collect();
     }
 
-    /// **Rebuild both projections from the records** (D-LBK-4a) — at boot, and in a
+    /// **Rebuild all projections from the records** (D-LBK-4a) — at boot, and in a
     /// debug build after every write to prove the maintained copy equivalent.
     pub(crate) fn rebuild_projections(&mut self) {
         let (room_index, live_index) = self.derive_projections();
         self.room_index = room_index;
         self.live_index = live_index;
+        let (by_contract, by_obligation) = self.derive_funding_indexes();
+        self.by_contract = by_contract;
+        self.by_obligation = by_obligation;
+    }
+
+    fn derive_funding_indexes(
+        &self,
+    ) -> (
+        BTreeMap<mush_economy::ContractId, BTreeSet<TenancyId>>,
+        BTreeMap<mush_economy::ObligationId, BTreeSet<TenancyId>>,
+    ) {
+        let mut by_contract: BTreeMap<mush_economy::ContractId, BTreeSet<TenancyId>> =
+            BTreeMap::new();
+        let mut by_obligation: BTreeMap<mush_economy::ObligationId, BTreeSet<TenancyId>> =
+            BTreeMap::new();
+        for t in self.tenancies.values() {
+            if let crate::record::Funding::Exact {
+                contract,
+                obligation,
+            } = t.funding
+            {
+                by_contract.entry(contract).or_default().insert(t.id);
+                by_obligation.entry(obligation).or_default().insert(t.id);
+            }
+        }
+        (by_contract, by_obligation)
+    }
+
+    /// Look up the lowest-id tenancy standing on `contract`, in `O(log N)`.
+    #[must_use]
+    pub fn tenancy_under_contract(&self, contract: mush_economy::ContractId) -> Option<&Tenancy> {
+        self.by_contract
+            .get(&contract)?
+            .iter()
+            .find_map(|id| self.tenancies.get(id))
+    }
+
+    /// Look up the lowest-id tenancy funded by `obligation`, in `O(log N)`.
+    #[must_use]
+    pub fn tenancy_funded_by_obligation(
+        &self,
+        obligation: mush_economy::ObligationId,
+    ) -> Option<&Tenancy> {
+        self.by_obligation
+            .get(&obligation)?
+            .iter()
+            .find_map(|id| self.tenancies.get(id))
     }
 
     /// The projections as a pure function of the records.
@@ -408,6 +462,13 @@ impl HousingStore {
                 "live-tenancy index drifted from the records at {first:?}"
             ));
         }
+        let (by_contract, by_obligation) = self.derive_funding_indexes();
+        if by_contract != self.by_contract {
+            return Err("contract funding index drifted from the records".to_owned());
+        }
+        if by_obligation != self.by_obligation {
+            return Err("obligation funding index drifted from the records".to_owned());
+        }
         Ok(())
     }
 
@@ -429,11 +490,39 @@ impl HousingStore {
     fn index_tenancy(&mut self, old: Option<&Tenancy>, new: &Tenancy) -> bool {
         let was_live = old.is_some_and(|o| o.status.is_live());
         let is_live = new.status.is_live();
-        if let Some(old) = old
-            && was_live
-            && (!is_live || old.property != new.property)
+        if let Some(old) = old {
+            if was_live && (!is_live || old.property != new.property) {
+                live_index_remove(&mut self.live_index, old.property, old.id, &self.properties);
+            }
+            if let crate::record::Funding::Exact {
+                contract,
+                obligation,
+            } = old.funding
+            {
+                if let Some(set) = self.by_contract.get_mut(&contract) {
+                    set.remove(&old.id);
+                    if set.is_empty() {
+                        self.by_contract.remove(&contract);
+                    }
+                }
+                if let Some(set) = self.by_obligation.get_mut(&obligation) {
+                    set.remove(&old.id);
+                    if set.is_empty() {
+                        self.by_obligation.remove(&obligation);
+                    }
+                }
+            }
+        }
+        if let crate::record::Funding::Exact {
+            contract,
+            obligation,
+        } = new.funding
         {
-            live_index_remove(&mut self.live_index, old.property, old.id, &self.properties);
+            self.by_contract.entry(contract).or_default().insert(new.id);
+            self.by_obligation
+                .entry(obligation)
+                .or_default()
+                .insert(new.id);
         }
         if is_live && (!was_live || old.is_some_and(|o| o.property != new.property)) {
             live_index_add(&mut self.live_index, new.property, new.id);

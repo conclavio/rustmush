@@ -548,6 +548,41 @@ fn disposition(e: &EconomyError) -> Disposition {
 /// [`crate::MAX_POSTS_PER_SWEEP`] settlement posts per fire. Work left over waits for
 /// the next fire — and if an obligation is starved often enough, the forgiveness it
 /// eventually takes is classified `Overload`, which escalates on repeat.
+fn select_due_obligations(
+    snap: &crate::snapshot::EconomySnapshot,
+    now: i64,
+    ic_now: i64,
+) -> Vec<ObligationId> {
+    let clocks = Clocks::new(now, ic_now);
+    let mut pool: Vec<(i64, ObligationId)> = snap
+        .obligations()
+        // The due pool is `Active` + `Grace` ONLY (D-E4-3): that, not the per-fire
+        // cap, is what stops a long-suspended obligation starving live ones.
+        // Filter to actionable obligations (due periods, grace transitions, expired
+        // service terms, or unresolvable cadence clocks that must page) BEFORE sorting
+        // and truncating so non-due Cadence/Manual obligations with small `next_due`
+        // integers cannot starve due RealUtc/WorldIc obligations.
+        .filter(|o| {
+            if !o.status.in_due_pool() {
+                return false;
+            }
+            match clocks.now_on(o.schedule.clock, snap, o.schedule.manual_now) {
+                None => true,
+                Some(clock_now) => {
+                    o.service_terms
+                        .as_ref()
+                        .is_some_and(|t| t.until_ic.is_some_and(|end| ic_now >= end))
+                        || !plan_sweep(o, clock_now).is_empty()
+                }
+            }
+        })
+        .map(|o| (o.schedule.next_due, o.id))
+        .collect();
+    pool.sort_unstable();
+    pool.truncate(crate::MAX_OBLIGATIONS_PER_SWEEP);
+    pool.into_iter().map(|(_, id)| id).collect()
+}
+
 fn settle_obligations(ctx: &mut Ctx<'_>, ev: Evidence) {
     // Doc 48 cut EX.4 (Q-48-54): a delinquent player-owed record whose account is funded
     // returns to the due pool first, so this fire attempts it.
@@ -556,17 +591,7 @@ fn settle_obligations(ctx: &mut Ctx<'_>, ev: Evidence) {
         let Some(store) = ctx.w.module_state::<EconomyStore>() else {
             return;
         };
-        let mut pool: Vec<(i64, ObligationId)> = store
-            .snapshot()
-            .obligations()
-            // The due pool is `Active` + `Grace` ONLY (D-E4-3): that, not the per-fire
-            // cap, is what stops a long-suspended obligation starving live ones.
-            .filter(|o| o.status.in_due_pool())
-            .map(|o| (o.schedule.next_due, o.id))
-            .collect();
-        pool.sort_unstable();
-        pool.truncate(crate::MAX_OBLIGATIONS_PER_SWEEP);
-        pool.into_iter().map(|(_, id)| id).collect()
+        select_due_obligations(store.snapshot(), ev.now, ev.ic_now)
     };
     let mut posts = 0usize;
     for id in due {
@@ -2326,7 +2351,7 @@ fn collect_prunable_contracts(ctx: &mut Ctx<'_>) {
             return;
         };
         let snap = store.snapshot();
-        snap.contracts()
+        snap.zero_history_terminal_contracts()
             .filter(|c| crate::contract_live::is_prunable_cancelled_draft(c, snap))
             .map(|c| c.id)
             .chain(crate::contract_live::excess_scoped_fact_tombstones(snap))
@@ -2504,5 +2529,57 @@ mod tests {
         let other = ObligationId(8);
         let (run, _) = bump_run(&mut runs, other, MAX_CONSECUTIVE_DEFERS);
         assert_eq!(run, 1);
+    }
+
+    #[test]
+    fn non_due_manual_obligations_do_not_starve_due_real_utc_obligations() {
+        let mut snap = crate::snapshot::EconomySnapshot::new();
+        let principal = PrincipalId::Object(mush_core::ObjId(1));
+        let make = |id: u64, clock: crate::clock::EconomicClock, next_due: i64| Obligation {
+            id: ObligationId(id),
+            debtor: principal.clone(),
+            creditor: principal.clone(),
+            debit_account: crate::ids::AccountId(1),
+            credit_account: crate::ids::AccountId(2),
+            amount: crate::amount::Amount::from_minor(10),
+            schedule: crate::clock::EconomicSchedule {
+                clock,
+                cadence: Some(1),
+                next_due,
+                manual_now: 0,
+                maximum_catch_up: 1,
+            },
+            grace: crate::obligation::GracePolicy::default(),
+            notify_on_success: false,
+            status: ObligationStatus::Active,
+            cause: crate::obligation::ObligationCause::Staff {
+                reason: smol_str::SmolStr::new_static("test"),
+            },
+            minted_by: None,
+            periods_settled: 0,
+            history: Vec::new(),
+            settled_total: 0,
+            missed_total: 0,
+            service_terms: None,
+            forgiven_total: 0,
+            suspensions: std::collections::BTreeSet::new(),
+            arrears: None,
+            revision: 1,
+        };
+        // Seed 100 non-due Manual obligations (`next_due = 5 > manual_now = 0`).
+        // Previously their small raw `next_due = 5` sorted ahead of every
+        // RealUtc unix timestamp (~1.7e9) and filled all 64 sweep slots.
+        for i in 1..=100 {
+            snap.put_obligation(make(i, crate::clock::EconomicClock::Manual, 5));
+        }
+        // Seed 1 due RealUtc obligation (`next_due = 1_700_000_000 <= now`).
+        let real_id = ObligationId(101);
+        snap.put_obligation(make(
+            real_id.0,
+            crate::clock::EconomicClock::RealUtc,
+            1_700_000_000,
+        ));
+        let selected = select_due_obligations(&snap, 1_700_000_060, 1_700_000_060);
+        assert_eq!(selected, vec![real_id]);
     }
 }

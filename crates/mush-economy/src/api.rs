@@ -249,7 +249,7 @@ fn approver_live(w: &World, who: ObjId) -> bool {
 
 /// Staff: `SIM_ADMIN` or `Royalty` — the one staff predicate the whole crate uses.
 #[must_use]
-pub(crate) fn is_staff(w: &World, who: ObjId) -> bool {
+pub fn is_staff(w: &World, who: ObjId) -> bool {
     perm::has_power(w, who, Powers::SIM_ADMIN) || perm::has_role(w, who, Role::Royalty)
 }
 

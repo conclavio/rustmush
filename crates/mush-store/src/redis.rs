@@ -90,7 +90,7 @@ use serde::{Deserialize, Serialize};
 use fred::clients::Client;
 use fred::error::Error as FredError;
 use fred::interfaces::{
-    ClientLike, ConfigInterface, KeysInterface, LuaInterface, RediSearchInterface,
+    ClientLike, ConfigInterface, HashesInterface, KeysInterface, LuaInterface, RediSearchInterface,
     RedisJsonInterface, ServerInterface, SetsInterface, StreamsInterface, TransactionInterface,
 };
 use fred::prelude::{Builder, Config, Expiration, ReconnectPolicy, SetOptions};
@@ -914,6 +914,33 @@ async fn json_doc_text(client: &Client, key: &str) -> Result<Option<String>, Sto
 
 /// Keys per `JSON.MGET` page in a namespace listing (J4).
 const MGET_PAGE: usize = 256;
+/// Best-effort Redis HASH mapping `ObjId` (decimal string) -> account name so
+/// `account_for_character` resolves in 2 RTTs instead of scanning all accounts.
+/// Every lookup verifies the target account still links that character.
+const IDX_CHAR_ACCOUNT: &str = "idx:char_account";
+
+/// Fetch raw `JSON.MGET keys... $` reply strings in one round trip without
+/// parsing individual documents so callers can classify corrupt/over-deep docs
+/// per key without aborting the whole page.
+async fn json_mget_raw(
+    client: &Client,
+    keys: &[String],
+) -> Result<Vec<Option<String>>, StoreError> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let raws: Vec<Option<String>> = client
+        .json_mget::<Vec<Option<String>>, _, &str>(keys.to_vec(), "$")
+        .await?;
+    if raws.len() != keys.len() {
+        return Err(StoreError::Corrupt(format!(
+            "JSON.MGET answered {} of {} keys",
+            raws.len(),
+            keys.len()
+        )));
+    }
+    Ok(raws)
+}
 
 /// [`json_doc_text`] for a page of keys in one round trip: `JSON.MGET keys… $`,
 /// each answer the root document's text or `None` for a key that is gone or
@@ -3187,36 +3214,37 @@ impl ObjectStore for RedisStore {
 
             let mut objects = Vec::with_capacity(keys.len());
             let mut corrupt = 0usize;
-            for key in &keys {
-                // Transport and decode are separate on purpose: a read
-                // failure is the load's (propagate), an undecodable document
-                // is one key's (count it, name it, keep going). Folding the
-                // two together let one over-deep `locks` tree abort the whole
-                // world load naming no key at all.
-                let Some(reply) = json_doc_reply(&self.client, key).await? else {
-                    // Key vanished between SCAN and GET: fine, skip.
-                    continue;
-                };
-                let doc = match decode_json_doc(&reply) {
-                    // The path matched nothing: same as gone.
-                    Ok(None) => continue,
-                    Ok(Some(doc)) => doc,
-                    Err(e) => {
-                        corrupt += 1;
-                        tracing::error!(key, error = %e, "skipping undecodable object doc");
+            for chunk in keys.chunks(MGET_PAGE) {
+                // Transport and decode stay separate per key: a transport error
+                // aborts the load, while an undecodable/over-deep JSON document
+                // is counted and skipped naming that exact key.
+                let replies = json_mget_raw(&self.client, chunk).await?;
+                for (key, reply) in chunk.iter().zip(replies) {
+                    let Some(reply) = reply else {
+                        // Key vanished between SCAN and MGET: fine, skip.
                         continue;
-                    }
-                };
-                match serde_json::from_value::<Obj>(doc) {
-                    Ok(obj) => {
-                        if obj_key(obj.id) != *key {
-                            tracing::warn!(key, id = %obj.id, "object doc id/key mismatch");
+                    };
+                    let doc = match decode_json_doc(&reply) {
+                        // The path matched nothing: same as gone.
+                        Ok(None) => continue,
+                        Ok(Some(doc)) => doc,
+                        Err(e) => {
+                            corrupt += 1;
+                            tracing::error!(key, error = %e, "skipping undecodable object doc");
+                            continue;
                         }
-                        objects.push(obj);
-                    }
-                    Err(e) => {
-                        corrupt += 1;
-                        tracing::error!(key, error = %e, "skipping corrupt object doc");
+                    };
+                    match serde_json::from_value::<Obj>(doc) {
+                        Ok(obj) => {
+                            if obj_key(obj.id) != *key {
+                                tracing::warn!(key, id = %obj.id, "object doc id/key mismatch");
+                            }
+                            objects.push(obj);
+                        }
+                        Err(e) => {
+                            corrupt += 1;
+                            tracing::error!(key, error = %e, "skipping corrupt object doc");
+                        }
                     }
                 }
             }
@@ -3348,6 +3376,12 @@ impl ObjectStore for RedisStore {
             if outcome.is_none() {
                 return Err(StoreError::AccountExists);
             }
+            for ch in &rec.characters {
+                let _ = self
+                    .client
+                    .hset::<i64, _, _>(IDX_CHAR_ACCOUNT, (ch.id.0.to_string(), rec.name.as_str()))
+                    .await;
+            }
             Ok(())
         })
     }
@@ -3370,6 +3404,12 @@ impl ObjectStore for RedisStore {
                 .await?;
             if created == 0 {
                 return Err(StoreError::AccountExists);
+            }
+            for ch in &rec.characters {
+                let _ = self
+                    .client
+                    .hset::<i64, _, _>(IDX_CHAR_ACCOUNT, (ch.id.0.to_string(), rec.name.as_str()))
+                    .await;
             }
             Ok(())
         })
@@ -3424,6 +3464,10 @@ impl ObjectStore for RedisStore {
                     "account doc for {account:?} has no characters array"
                 )));
             }
+            let _ = self
+                .client
+                .hset::<i64, _, _>(IDX_CHAR_ACCOUNT, (id.0.to_string(), account))
+                .await;
             Ok(())
         })
     }
@@ -3432,16 +3476,56 @@ impl ObjectStore for RedisStore {
         Box::pin(async move {
             let keys = self.scan_keys("account:*").await?;
             let mut out = Vec::with_capacity(keys.len());
-            for key in &keys {
-                match json_doc(&self.client, key).await? {
-                    None => {}
-                    Some(doc) => match serde_json::from_value::<AccountRec>(doc) {
+            for chunk in keys.chunks(MGET_PAGE) {
+                let replies = json_mget_raw(&self.client, chunk).await?;
+                for (key, reply) in chunk.iter().zip(replies) {
+                    let Some(reply) = reply else {
+                        continue;
+                    };
+                    let doc = match decode_json_doc(&reply) {
+                        Ok(None) => continue,
+                        Ok(Some(doc)) => doc,
+                        Err(e) => {
+                            tracing::error!(key, error = %e, "skipping undecodable account doc");
+                            continue;
+                        }
+                    };
+                    match serde_json::from_value::<AccountRec>(doc) {
                         Ok(rec) => out.push(rec),
                         Err(e) => tracing::error!(key, error = %e, "skipping corrupt account doc"),
-                    },
+                    }
                 }
             }
             Ok(out)
+        })
+    }
+
+    fn account_for_character(
+        &self,
+        character: ObjId,
+    ) -> BoxFuture<'_, Result<Option<AccountRec>, StoreError>> {
+        Box::pin(async move {
+            let field = character.0.to_string();
+            if let Ok(Some(name)) = self
+                .client
+                .hget::<Option<String>, _, _>(IDX_CHAR_ACCOUNT, field.as_str())
+                .await
+                && let Some(rec) = self.get_account(&name).await?
+                && rec.characters.iter().any(|c| c.id == character)
+            {
+                return Ok(Some(rec));
+            }
+            let accounts = self.list_accounts().await?;
+            let found = accounts
+                .into_iter()
+                .find(|a| a.characters.iter().any(|c| c.id == character));
+            if let Some(rec) = &found {
+                let _ = self
+                    .client
+                    .hset::<i64, _, _>(IDX_CHAR_ACCOUNT, (field.as_str(), rec.name.as_str()))
+                    .await;
+            }
+            Ok(found)
         })
     }
 

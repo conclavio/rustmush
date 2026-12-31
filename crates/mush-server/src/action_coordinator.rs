@@ -263,6 +263,25 @@ impl ActionCoordinator {
             .map_err(ActionStatusError::Receipt)
     }
 
+    /// Borrowing variant of [`Self::project_finalized_receipt`] for single-writer
+    /// callers that already hold `&ActionProviderRegistry`, avoiding a full
+    /// [`ReceiptProjectionTable`] clone on every command HIT.
+    pub fn project_finalized_receipt_with_registry(
+        providers: &mush_core::ActionProviderRegistry,
+        viewer: &PrincipalId,
+        status: ActionStatusId,
+        receipt: &AuthoritativeReceipt,
+    ) -> Result<ProjectedActionReceipt, ActionStatusError> {
+        if !receipt.eligible_witnesses().contains(viewer) {
+            return Err(ActionStatusError::Forbidden);
+        }
+        let projected = providers
+            .project_receipt(receipt.action(), receipt.outcome(), viewer)
+            .map_err(|source| ActionStatusError::Projection(source.to_string()))?;
+        ProjectedActionReceipt::new(status, receipt.token().to_string(), projected)
+            .map_err(ActionStatusError::Receipt)
+    }
+
     /// Authorized public status lookup. A guessed reference for an absent or
     /// inaccessible request returns the same `Unknown` projection.
     pub async fn projected_status(

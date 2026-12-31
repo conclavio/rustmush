@@ -784,6 +784,28 @@ pub fn spawn_store_writer(
     quarantine_spool: QuarantineSpool,
     integrity: PersistenceIntegrityLatch,
 ) -> (StoreWriter, JoinHandle<()>) {
+    spawn_store_writer_with_outbox_wake(
+        store,
+        signals,
+        metrics,
+        high_water,
+        quarantine_spool,
+        integrity,
+        None,
+    )
+}
+
+/// Variant of [`spawn_store_writer`] that notifies `outbox_wake` immediately
+/// whenever an authoritative bundle carrying durable outbox work finalizes.
+pub fn spawn_store_writer_with_outbox_wake(
+    store: Arc<dyn ObjectStore>,
+    signals: WriterSignalSender,
+    metrics: Arc<Metrics>,
+    high_water: Arc<AtomicU64>,
+    quarantine_spool: QuarantineSpool,
+    integrity: PersistenceIntegrityLatch,
+    outbox_wake: Option<Arc<tokio::sync::Notify>>,
+) -> (StoreWriter, JoinHandle<()>) {
     let (tx, rx) = store_writer_channels(Arc::clone(&metrics));
     let join = tokio::spawn(writer_loop(
         store,
@@ -793,10 +815,12 @@ pub fn spawn_store_writer(
         high_water,
         quarantine_spool,
         integrity,
+        outbox_wake,
     ));
     (tx, join)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn writer_loop(
     store: Arc<dyn ObjectStore>,
     mut rx: StoreWriterReceivers,
@@ -805,6 +829,7 @@ async fn writer_loop(
     high_water: Arc<AtomicU64>,
     quarantine_spool: QuarantineSpool,
     integrity: PersistenceIntegrityLatch,
+    outbox_wake: Option<Arc<tokio::sync::Notify>>,
 ) {
     tracing::info!("store writer running");
     let mut healthy = true;
@@ -927,6 +952,7 @@ async fn writer_loop(
                 notify,
             } => {
                 let token = bundle.token();
+                let has_outbox = !bundle.durable_outbox().is_empty();
                 let result = if let Some(reason) = &integrity_halt {
                     integrity.latch();
                     let failure = AuthoritativeCommitFailure::Integrity(format!(
@@ -961,6 +987,9 @@ async fn writer_loop(
                 };
                 if result.is_ok() {
                     metrics.set_store_last_ack_unix(unix_now_s());
+                    if has_outbox && let Some(wake) = &outbox_wake {
+                        wake.notify_one();
+                    }
                 }
                 let _ = notify.send(result);
             }

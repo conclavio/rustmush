@@ -324,6 +324,12 @@ pub(super) async fn flush_dirty(
         persist::preserve_unqueued_batch(quarantine_spool, &batch, &detail).await;
         return FlushOutcome::Rejected(detail);
     }
+    // Phase 2: after retained-seal conflict validation succeeds, collapse
+    // duplicate `JsonSet` writes to the same `(ns, key)` within this batch when
+    // no intervening `Del` or `StreamAppend` touches that key (keeping the last
+    // `JsonSet`). Avoids redundant Redis `JSON.SET`s (e.g. double `market:quote`
+    // or `market:meta` writes inside a single command step).
+    coalesce_duplicate_json_sets(&mut batch.module_ops);
     // Bind acknowledgements to the actual nonempty batch, regardless of which
     // wake produced it. Private proving/bench precharges can originate from a
     // command or maintenance tick with no live arena traffic at all. A rejected
@@ -1123,4 +1129,79 @@ pub(super) fn send_commit_failure(gateway: &Gateway, actor: ObjId, detail: &str)
             bounded_failure_detail(detail)
         ),
     );
+}
+
+/// Collapse duplicate `ModuleWrite::JsonSet` operations targeting the same
+/// `(ns, key)` within a single legacy `WriteBatch`, retaining the latest write
+/// whenever no intervening `Del` or `StreamAppend` touches that `(ns, key)`.
+pub(super) fn coalesce_duplicate_json_sets(ops: &mut Vec<mush_core::ModuleOp>) {
+    if ops.len() <= 1 {
+        return;
+    }
+    let mut later_json_set: std::collections::HashSet<(SmolStr, SmolStr)> =
+        std::collections::HashSet::with_capacity(ops.len());
+    let mut keep = vec![true; ops.len()];
+    for (idx, op) in ops.iter().enumerate().rev() {
+        match &op.op {
+            mush_core::ModuleWrite::JsonSet { key, .. } => {
+                if !later_json_set.insert((op.ns.clone(), key.clone()))
+                    && let Some(slot) = keep.get_mut(idx)
+                {
+                    *slot = false;
+                }
+            }
+            mush_core::ModuleWrite::Del { key }
+            | mush_core::ModuleWrite::StreamAppend { key, .. } => {
+                later_json_set.remove(&(op.ns.clone(), key.clone()));
+            }
+        }
+    }
+    let mut keep_iter = keep.into_iter();
+    ops.retain(|_| keep_iter.next().unwrap_or(true));
+}
+
+#[cfg(test)]
+mod coalesce_tests {
+    use super::coalesce_duplicate_json_sets;
+    use mush_core::{ModuleOp, ModuleWrite};
+    use smol_str::SmolStr;
+
+    fn json_set(ns: &str, key: &str, n: i64) -> ModuleOp {
+        ModuleOp {
+            ns: SmolStr::new(ns),
+            op: ModuleWrite::JsonSet {
+                key: SmolStr::new(key),
+                value: serde_json::json!(n),
+            },
+        }
+    }
+
+    fn del(ns: &str, key: &str) -> ModuleOp {
+        ModuleOp {
+            ns: SmolStr::new(ns),
+            op: ModuleWrite::Del {
+                key: SmolStr::new(key),
+            },
+        }
+    }
+
+    #[test]
+    fn coalesces_duplicate_json_sets_keeping_latest_and_preserving_del_barriers() {
+        let mut ops = vec![
+            json_set("market", "market:quote:7", 1),
+            json_set("market", "market:listing:3", 10),
+            json_set("market", "market:quote:7", 2),
+            json_set("market", "market:temp:1", 100),
+            del("market", "market:temp:1"),
+            json_set("market", "market:temp:1", 200),
+            json_set("market", "market:quote:7", 3),
+        ];
+        coalesce_duplicate_json_sets(&mut ops);
+        assert_eq!(ops.len(), 5);
+        assert_eq!(ops[0], json_set("market", "market:listing:3", 10));
+        assert_eq!(ops[1], json_set("market", "market:temp:1", 100));
+        assert_eq!(ops[2], del("market", "market:temp:1"));
+        assert_eq!(ops[3], json_set("market", "market:temp:1", 200));
+        assert_eq!(ops[4], json_set("market", "market:quote:7", 3));
+    }
 }

@@ -563,7 +563,7 @@ impl GameModule for InventoryModule {
             TickCadence::Coarse(Duration::from_secs(SWEEP_PERIOD_SECS)),
             Arc::new(
                 move |ctx: &mut ModuleCtx<'_>, _tag: &str, _scene: Option<mush_core::SceneId>| {
-                    crate::store::reconcile(ctx, &sweep_families);
+                    crate::store::reconcile_if_changed(ctx, &sweep_families);
                 },
             ),
         )?;

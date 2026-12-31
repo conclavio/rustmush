@@ -171,7 +171,7 @@ use crate::decision_dispatch::{
 };
 use crate::durable_outbox::{
     DecisionWakeDispatch, DecisionWakeOutboxAdapter, DurableOutboxPolicy, DurableOutboxRegistry,
-    decision_wake_mailbox, run_authoritative_outbox_worker,
+    decision_wake_mailbox, run_authoritative_outbox_worker_with_wake,
 };
 use crate::gateway_sink::GatewaySink;
 use crate::persist::{
@@ -1824,24 +1824,27 @@ fn spawn_persist_with_gateway_mode(
     // The writer publishes the commit high-water, stamps the metrics registry
     // (write-queue depth + last-ack age) as it drains each batch, and sends its
     // control signals over `signal_tx`.
-    let (writer_tx, writer_join) = persist::spawn_store_writer(
+    let outbox_wake = Arc::new(tokio::sync::Notify::new());
+    let (writer_tx, writer_join) = persist::spawn_store_writer_with_outbox_wake(
         Arc::clone(&deps.store),
         signal_tx,
         Arc::clone(&deps.metrics),
         Arc::clone(&high_water),
         deps.quarantine_spool.clone(),
         persistence_integrity.clone(),
+        Some(Arc::clone(&outbox_wake)),
     );
     // The delivery worker is independent of the world/write FIFO: finalized
     // items survive crashes in the store and are safe to rediscover. Its
     // lifetime sender is owned by the world task, so every world exit stops
     // the worker without keeping the inbound channel alive.
     let (outbox_lifetime, outbox_stop) = watch::channel(false);
-    let outbox_join = tokio::spawn(run_authoritative_outbox_worker(
+    let outbox_join = tokio::spawn(run_authoritative_outbox_worker_with_wake(
         Arc::clone(&deps.store),
         durable_outbox,
         DurableOutboxPolicy::default(),
         outbox_stop,
+        outbox_wake,
     ));
     // Sequential executor for store-backed staff & player self-service ops:
     // ONE task draining TWO priority lanes (`staff_rx` prioritized over
@@ -1967,6 +1970,11 @@ enum Wake {
     Closed,
 }
 
+/// Bounded page size per poll for durable decision/schedule discovery so due
+/// entries behind N non-due records are found in O(N/32) wakes instead of
+/// N * 250 ms while still staging at most one authoritative action per step.
+const DURABLE_DISCOVERY_PAGE: usize = 32;
+
 struct DurableDecisionDriver {
     cursor: Option<mush_core::DecisionSourceCursor>,
     recovery_audit: mush_core::DecisionAdmissionIndex,
@@ -1976,6 +1984,11 @@ struct DurableDecisionDriver {
     fallback_trigger: Option<mush_core::DecisionFallbackTriggerCandidate>,
     fallback: Option<mush_core::DecisionFallbackCandidate>,
     compaction: Option<mush_core::DecisionCompactionCandidate>,
+    pending_retries: VecDeque<mush_core::DecisionDispatchCandidate>,
+    pending_reconciliations: VecDeque<mush_core::DecisionReconciliationCandidate>,
+    pending_fallback_triggers: VecDeque<mush_core::DecisionFallbackTriggerCandidate>,
+    pending_fallbacks: VecDeque<mush_core::DecisionFallbackCandidate>,
+    pending_compactions: VecDeque<mush_core::DecisionCompactionCandidate>,
     failure_owner: Option<mush_core::OwnerId>,
     idempotency_epoch: u64,
     dispatcher: Arc<DecisionDispatcher>,
@@ -1992,9 +2005,36 @@ impl DurableDecisionDriver {
             fallback_trigger: None,
             fallback: None,
             compaction: None,
+            pending_retries: VecDeque::new(),
+            pending_reconciliations: VecDeque::new(),
+            pending_fallback_triggers: VecDeque::new(),
+            pending_fallbacks: VecDeque::new(),
+            pending_compactions: VecDeque::new(),
             failure_owner: None,
             idempotency_epoch,
             dispatcher,
+        }
+    }
+
+    fn has_buffered(&self) -> bool {
+        !self.pending_compactions.is_empty()
+            || !self.pending_fallbacks.is_empty()
+            || !self.pending_fallback_triggers.is_empty()
+            || !self.pending_reconciliations.is_empty()
+            || !self.pending_retries.is_empty()
+    }
+
+    fn pop_next_buffered(&mut self) {
+        if let Some(c) = self.pending_compactions.pop_front() {
+            self.compaction = Some(c);
+        } else if let Some(f) = self.pending_fallbacks.pop_front() {
+            self.fallback = Some(f);
+        } else if let Some(t) = self.pending_fallback_triggers.pop_front() {
+            self.fallback_trigger = Some(t);
+        } else if let Some(r) = self.pending_reconciliations.pop_front() {
+            self.reconciliation = Some(r);
+        } else if let Some(d) = self.pending_retries.pop_front() {
+            self.retry = Some(d);
         }
     }
 
@@ -2044,19 +2084,29 @@ impl DurableDecisionDriver {
                     }
                 };
             } else {
-                let page = match engine.discover_decision_dispatches(self.cursor.as_ref(), 1) {
-                    Ok(page) => page,
-                    Err(error) => {
-                        self.failure_owner = error.owner().cloned();
-                        return Err(error.to_string());
-                    }
-                };
-                self.cursor = page.next_cursor().cloned();
-                self.retry = page.candidates().first().cloned();
-                self.reconciliation = page.reconciliations().first().cloned();
-                self.fallback_trigger = page.fallback_triggers().first().cloned();
-                self.fallback = page.fallbacks().first().cloned();
-                self.compaction = page.compactions().first().cloned();
+                if !self.has_buffered() {
+                    let page = match engine
+                        .discover_decision_dispatches(self.cursor.as_ref(), DURABLE_DISCOVERY_PAGE)
+                    {
+                        Ok(page) => page,
+                        Err(error) => {
+                            self.failure_owner = error.owner().cloned();
+                            return Err(error.to_string());
+                        }
+                    };
+                    self.cursor = page.next_cursor().cloned();
+                    self.pending_retries
+                        .extend(page.candidates().iter().cloned());
+                    self.pending_reconciliations
+                        .extend(page.reconciliations().iter().cloned());
+                    self.pending_fallback_triggers
+                        .extend(page.fallback_triggers().iter().cloned());
+                    self.pending_fallbacks
+                        .extend(page.fallbacks().iter().cloned());
+                    self.pending_compactions
+                        .extend(page.compactions().iter().cloned());
+                }
+                self.pop_next_buffered();
             }
         }
         if let Some(candidate) = self.compaction.clone() {
@@ -2651,7 +2701,7 @@ fn resolve_and_stage_offer(
     )
     .map_err(|error| error.to_string())?;
     let offers = engine
-        .project_legal_actions(&query)
+        .project_legal_action_for_route(submission.offer.route_id(), &query)
         .map_err(|error| error.to_string())?;
     let resolved = engine
         .resolve_legal_action(
@@ -2691,7 +2741,7 @@ fn command_offer_submission(
     )
     .map_err(|error| error.to_string())?;
     let offers = engine
-        .project_legal_actions(&query)
+        .project_single_legal_action(&submit.action, &query)
         .map_err(|error| error.to_string())?;
     let projected = offers
         .projected_for_action(&submit.action)
@@ -3026,6 +3076,7 @@ async fn command_submit_ready(retry_after: Option<tokio::time::Instant>) {
 struct DurableScheduleDriver {
     cursor: Option<mush_core::ScheduleSourceCursor>,
     retry: Option<mush_core::ScheduledActionCandidate>,
+    pending: VecDeque<mush_core::ScheduledActionCandidate>,
     cause: mush_core::ScheduleDriveCause,
     idempotency_epoch: u64,
 }
@@ -3035,6 +3086,7 @@ impl DurableScheduleDriver {
         Self {
             cursor: None,
             retry: None,
+            pending: VecDeque::new(),
             cause: mush_core::ScheduleDriveCause::Restart,
             idempotency_epoch,
         }
@@ -3053,19 +3105,27 @@ impl DurableScheduleDriver {
             return Ok(DurableScheduleDrive::DeferredByLegacyPredecessor);
         }
         if self.retry.is_none() {
-            let page = match engine.discover_scheduled_actions(self.cause, self.cursor.as_ref(), 1)
-            {
-                Ok(page) => page,
-                Err(error) if schedule_discovery_retryable(&error) => {
-                    return Ok(DurableScheduleDrive::Transient(error.to_string()));
+            if let Some(next) = self.pending.pop_front() {
+                self.retry = Some(next);
+            } else {
+                let page = match engine.discover_scheduled_actions(
+                    self.cause,
+                    self.cursor.as_ref(),
+                    DURABLE_DISCOVERY_PAGE,
+                ) {
+                    Ok(page) => page,
+                    Err(error) if schedule_discovery_retryable(&error) => {
+                        return Ok(DurableScheduleDrive::Transient(error.to_string()));
+                    }
+                    Err(error) => return Err(error.to_string()),
+                };
+                self.cursor = page.next_cursor().cloned();
+                if page.records_scanned() == 0 && self.cursor.is_none() {
+                    self.cause = mush_core::ScheduleDriveCause::Live;
                 }
-                Err(error) => return Err(error.to_string()),
-            };
-            self.cursor = page.next_cursor().cloned();
-            if page.records_scanned() == 0 && self.cursor.is_none() {
-                self.cause = mush_core::ScheduleDriveCause::Live;
+                self.pending.extend(page.candidates().iter().cloned());
+                self.retry = self.pending.pop_front();
             }
-            self.retry = page.candidates().first().cloned();
         }
         let Some(candidate) = self.retry.as_ref() else {
             return Ok(DurableScheduleDrive::Idle);
@@ -3641,7 +3701,7 @@ async fn run(
     // Throttle the world-owned metrics sample (object scan, NPC/LLM
     // aggregation) so it never rides the hot path more than once a second.
     // `None` forces a sample on the first iteration.
-    let mut last_sample: Option<Instant> = None;
+    let mut sample_cache = SampleCache::default();
     let mut outage_countdown = OutageCountdownState::default();
     // W-clock / Q-R4: the cadence an idle world checkpoints on. The boot policy
     // wrote the checkpoint at boot and every batch carries the one of its own
@@ -5005,14 +5065,12 @@ async fn run(
                     }) => {
                         // A HIT. The confirmation is projected from the DURABLE
                         // receipt — no provider, no RNG and no second commit.
-                        let projections = engine
+                        let line = engine
                             .registry
                             .action_providers()
-                            .map(mush_core::ActionProviderRegistry::receipt_projection_table);
-                        let line = projections
-                            .and_then(|projections| {
-                                ActionCoordinator::project_finalized_receipt(
-                                    &projections,
+                            .and_then(|providers| {
+                                ActionCoordinator::project_finalized_receipt_with_registry(
+                                    providers,
                                     &PrincipalId::Object { id: actor },
                                     status,
                                     &receipt,
@@ -6114,7 +6172,7 @@ async fn run(
             &health,
             llm.as_ref(),
             &metrics,
-            &mut last_sample,
+            &mut sample_cache,
         );
         if outcome == StepOutcome::Shutdown && pending_commit.is_none() {
             tracing::info!("world task shut down cleanly");

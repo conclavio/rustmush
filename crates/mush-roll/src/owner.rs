@@ -207,6 +207,12 @@ pub struct RollStore {
     occupied: BTreeSet<String>,
     /// Exact encoded size for every occupied document; None is unreadable/oversized.
     sizes: BTreeMap<String, Option<usize>>,
+    /// Phase 2: incremental aggregates over `sizes` so `current_usage()` is O(1)
+    /// instead of summing up to 65,536 entries on every `prepare()`.
+    total_document_bytes: u64,
+    total_key_bytes: u64,
+    unreadable_sizes: usize,
+    size_overflow: bool,
     quarantine: BTreeMap<String, String>,
 }
 
@@ -506,8 +512,7 @@ impl RollStore {
         let library = usize::from(self.libraries.contains_key(&actor));
         let minds = self
             .minds
-            .keys()
-            .filter(|(character, _)| *character == actor)
+            .range((actor, u64::MIN)..=(actor, u64::MAX))
             .count();
         let revisions = self
             .revisions
@@ -1205,6 +1210,49 @@ impl RollStore {
         Ok(())
     }
 
+    fn set_recorded_size(&mut self, key: String, next: Option<Option<usize>>) {
+        let key_len = key.len() as u64;
+        let prev = match next {
+            Some(size) => self.sizes.insert(key, size),
+            None => self.sizes.remove(&key),
+        };
+        if let Some(old) = prev {
+            match old {
+                Some(old_bytes) => {
+                    if !self.size_overflow {
+                        self.total_document_bytes =
+                            self.total_document_bytes.saturating_sub(old_bytes as u64);
+                        self.total_key_bytes = self.total_key_bytes.saturating_sub(key_len);
+                    }
+                }
+                None => {
+                    self.unreadable_sizes = self.unreadable_sizes.saturating_sub(1);
+                }
+            }
+        }
+        if let Some(size) = next {
+            match size {
+                Some(new_bytes) => {
+                    if !self.size_overflow {
+                        match (
+                            self.total_document_bytes.checked_add(new_bytes as u64),
+                            self.total_key_bytes.checked_add(key_len),
+                        ) {
+                            (Some(doc_b), Some(key_b)) => {
+                                self.total_document_bytes = doc_b;
+                                self.total_key_bytes = key_b;
+                            }
+                            _ => self.size_overflow = true,
+                        }
+                    }
+                }
+                None => {
+                    self.unreadable_sizes = self.unreadable_sizes.saturating_add(1);
+                }
+            }
+        }
+    }
+
     fn apply_checked(&mut self, prepared: PreparedChange) {
         if let Some(follow) = prepared.follow {
             // prepare_follow and check_prepared establish the audited latch
@@ -1216,9 +1264,9 @@ impl RollStore {
         }
         for (key, size) in prepared.sizes {
             if let Some(size) = size {
-                self.sizes.insert(key, Some(size));
+                self.set_recorded_size(key, Some(Some(size)));
             } else {
-                self.sizes.remove(&key);
+                self.set_recorded_size(key, None);
             }
         }
         for change in prepared.changes {
@@ -2377,19 +2425,17 @@ impl RollStore {
     }
 
     pub(crate) fn current_usage(&self) -> Option<RollUsage> {
-        if self.sizes.len() != self.occupied.len() {
+        if self.sizes.len() != self.occupied.len()
+            || self.unreadable_sizes > 0
+            || self.size_overflow
+        {
             return None;
         }
-        let mut usage = RollUsage {
+        Some(RollUsage {
             records: self.occupied.len(),
-            document_bytes: 0,
-            key_bytes: 0,
-        };
-        for (key, bytes) in &self.sizes {
-            usage.document_bytes = usage.document_bytes.checked_add((*bytes)? as u64)?;
-            usage.key_bytes = usage.key_bytes.checked_add(key.len() as u64)?;
-        }
-        Some(usage)
+            document_bytes: self.total_document_bytes,
+            key_bytes: self.total_key_bytes,
+        })
     }
 
     fn editable(&self, actor: ObjId, name: &str, base: EditBase) -> Result<Mind, RollError> {
@@ -2575,7 +2621,7 @@ impl RollStore {
                     .insert(key, "duplicate persistence key".into());
                 continue;
             }
-            store.sizes.insert(key.clone(), encoded_len(value));
+            store.set_recorded_size(key.clone(), Some(encoded_len(value)));
             let result = encoded(value, &key, MAX_DOCUMENT_BYTES)
                 .and_then(|value| store.load_one(&key, value));
             if let Err(error) = result {
