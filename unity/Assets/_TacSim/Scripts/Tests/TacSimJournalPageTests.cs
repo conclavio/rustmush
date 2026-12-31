@@ -319,7 +319,7 @@ namespace TacSim.Tests
             Quests(stage, Quest("side", "A side job"), completed: Done("guide_01_coop_enroll"));
             journal.TrackQuest("side");
             var panel = Open(stage);
-            StringAssert.Contains("GUIDED TOUR · NEXT STEP 2 OF 8\nSpeak to Ilse Oduya-Brandt · Registry & Co-op Desk, ", panel.Words);
+            StringAssert.Contains($"\n{TacSimQuestJournal.TourTitleOf(2)}\nGUIDED TOUR · NEXT STEP 2 OF 8\nSpeak to Ilse Oduya-Brandt · Registry & Co-op Desk, ", panel.Words);
             StringAssert.Contains("In progress 4", panel.Words, "with the plan and the charter of the samples");
             string way = null;
             journal.OnWayfinderRoomRequested += room => way = room;
