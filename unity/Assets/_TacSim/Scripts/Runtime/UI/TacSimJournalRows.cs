@@ -85,11 +85,9 @@ namespace TacSim.UI
     /// <summary>A quest in hand, as much as its row needs.</summary>
     internal sealed class TacSimJournalQuest
     {
-        public string Key, Title, NextStep, TurnInName;
-        /// <summary>Its number in the guided tour, or 0.</summary>
-        public int TourStep;
+        public string Key, Title, Category, NextStep, TurnInName;
         public bool IsReady, IsOnHud;
-        /// <summary>The rig has to come back first: what is out, in plain words. Else null.</summary>
+        /// <summary>The rig has to come back first: what the hold still lacks, in plain words. Else null.</summary>
         public string RigFirst;
         public IReadOnlyList<TacSimStepState> Steps = Array.Empty<TacSimStepState>();
         public TacSimJournalPlace Place;
@@ -111,7 +109,7 @@ namespace TacSim.UI
         /// <param name="next">The next step of the tour with its place, or null.</param>
         internal static List<TacSimJournalRow> InProgress(IEnumerable<TacSimJournalQuest> quests, (GuidedTourRoadmapStep Step, TacSimJournalPlace Place)? next, string room, string port)
         {
-            var rows = quests.Select(quest => (quest.Place, Rank: quest.IsOnHud ? 0 : quest.IsReady && quest.RigFirst == null ? 1 : quest.TourStep > 0 ? 2 : 3, Row: Of(quest))).ToList();
+            var rows = quests.Select(quest => (quest.Place, Rank: quest.IsOnHud ? 0 : quest.IsReady && quest.RigFirst == null ? 1 : TacSimQuestJournal.IsOfTour(quest.Category, quest.Key) ? 2 : 3, Row: Of(quest))).ToList();
             if (next is { } step) rows.Add((step.Place, 2, Of(step.Step, step.Place)));
             foreach (var (place, _, row) in rows) row.Group = GroupOf(place, room, port);
             // A port stays together, also when there are several.
@@ -127,8 +125,8 @@ namespace TacSim.UI
             string word = quest.Steps.Any(step => step == TacSimStepState.Ready || step == TacSimStepState.Checking) ? "ready" : "recorded";
             return new TacSimJournalRow
             {
-                Kind = TacSimJournalKind.Quest, Key = quest.Key, Title = quest.Title, IsOnHud = quest.IsOnHud,
-                Kicker = rigFirst ? "Recover rig first" : ready ? "Ready to hand in" : quest.TourStep > 0 ? $"Guided tour · step {quest.TourStep} of {TacSimQuestJournal.TourSteps}" : "Optional",
+                Kind = TacSimJournalKind.Quest, Key = quest.Key, Title = Named(quest.Title), IsOnHud = quest.IsOnHud,
+                Kicker = rigFirst ? "Recover rig first" : ready ? "Ready to hand in" : KindOf(quest.Key, quest.Category),
                 Tone = rigFirst ? TacSimJournalTone.Trouble : ready ? TacSimJournalTone.Ready : TacSimJournalTone.Quest,
                 Mark = ready ? TacSimMark.TurnIn : TacSimMark.None,
                 Line = rigFirst ? quest.RigFirst : ready && !string.IsNullOrEmpty(quest.TurnInName) ? $"Turn in to {quest.TurnInName}" : string.IsNullOrEmpty(quest.NextStep) ? string.Empty : $"Next: {quest.NextStep}",
@@ -137,6 +135,13 @@ namespace TacSim.UI
                 Figure = parts.Count > 0 ? $"{met} of {parts.Count} {word}" : null,
             };
         }
+
+        /// <summary>`Guided tour · step 3 of 8`, `Guided tour` for a step that this client does not know, or `Optional`.</summary>
+        private static string KindOf(string key, string category) =>
+            TacSimQuestJournal.GuidedStepNumber(key) is var step && step > 0 ? $"Guided tour · step {step} of {TacSimQuestJournal.TourSteps}"
+            : TacSimQuestJournal.IsOfTour(category, key) ? "Guided tour" : "Optional";
+
+        private static string Named(string title) => string.IsNullOrEmpty(title) ? "A quest" : title;
 
         private static bool IsMet(TacSimStepState step) => step == TacSimStepState.Recorded || step == TacSimStepState.Ready || step == TacSimStepState.Checking;
 
@@ -230,10 +235,11 @@ namespace TacSim.UI
 
         /// <summary>What people in this room offer, the tour first.</summary>
         internal static List<TacSimJournalRow> Here(MushQuestsPanel panel) => panel.Available
-            .OrderBy(offer => TacSimQuestJournal.GuidedStepNumber(offer.Key) > 0 ? 0 : 1)
+            .OrderBy(offer => TacSimQuestJournal.IsOfTour(offer.Category, offer.Key) ? 0 : 1)
             .Select(offer => new TacSimJournalRow
             {
-                Kind = TacSimJournalKind.Offer, Key = offer.Key, Title = offer.Title, Mark = TacSimMark.Offer, Kicker = $"Quest offered · {StepOr(offer.Key, "optional")}",
+                Kind = TacSimJournalKind.Offer, Key = offer.Key, Title = Named(offer.Title), Mark = TacSimMark.Offer,
+                Kicker = $"Quest offered · {(TacSimQuestJournal.GuidedStepNumber(offer.Key) is var step && step > 0 ? $"step {step} of {TacSimQuestJournal.TourSteps}" : TacSimQuestJournal.IsOfTour(offer.Category, offer.Key) ? "guided tour" : "optional")}",
                 Line = string.IsNullOrEmpty(offer.GiverName) ? string.Empty : $"From {offer.GiverName}",
             }).ToList();
 
@@ -242,8 +248,7 @@ namespace TacSim.UI
         {
             var rows = panel.Completed.Select(quest => new TacSimJournalRow
             {
-                Kind = TacSimJournalKind.Done, Key = quest.Key, Title = quest.Title, IsDone = true, Tone = TacSimJournalTone.Plain,
-                Kicker = TacSimQuestJournal.GuidedStepNumber(quest.Key) > 0 ? $"Guided tour · {StepOr(quest.Key, null)}" : "Optional",
+                Kind = TacSimJournalKind.Done, Key = quest.Key, Title = Named(quest.Title), IsDone = true, Tone = TacSimJournalTone.Plain, Kicker = KindOf(quest.Key, quest.Category),
                 Line = quest.Completion, Reward = string.IsNullOrEmpty(quest.RewardSummary) ? null : $"Reward: {quest.RewardSummary}",
             }).ToList();
             if (charter is { Has: true, IsBought: true })
@@ -263,8 +268,5 @@ namespace TacSim.UI
             Kind = TacSimJournalKind.TourDone, Key = TourKey, IsDone = true, Tone = TacSimJournalTone.Ready,
             Kicker = $"Guided tour · {steps} of {steps}", Title = "Corridor Captain", Line = "Guided Tour Complete",
         };
-
-        private static string StepOr(string key, string other) =>
-            TacSimQuestJournal.GuidedStepNumber(key) is var step && step > 0 ? $"step {step} of {TacSimQuestJournal.TourSteps}" : other;
     }
 }

@@ -238,11 +238,14 @@ namespace TacSim.UI
 
         private TacSimJournalQuest RowFactsOf(MushActiveQuest quest)
         {
-            var readiness = QuestNeedsRigRecovery(quest) ? ReadinessOf(quest) : null;
+            // The kicker of the row says the first words of it.
+            const string rigFirst = "Recover rig first: ";
+            string rig = QuestNeedsRigRecovery(quest) ? ReadinessOf(quest)?.Words : null;
+            if (rig != null && rig.StartsWith(rigFirst, StringComparison.Ordinal)) rig = TacSimFeedWords.Capital(rig.Substring(rigFirst.Length));
             return new TacSimJournalQuest
             {
-                Key = quest.Key, Title = quest.Title, NextStep = quest.NextStep, TurnInName = quest.TurnInName, TourStep = GuidedStepNumber(quest.Key),
-                IsReady = quest.CanFinishNow || quest.ReadyToFinish, IsOnHud = IsOnHud(quest.Key), RigFirst = readiness?.Words,
+                Key = quest.Key, Title = quest.Title, Category = quest.Category, NextStep = quest.NextStep, TurnInName = quest.TurnInName,
+                IsReady = quest.CanFinishNow || quest.ReadyToFinish, IsOnHud = IsOnHud(quest.Key), RigFirst = rig,
                 Steps = StepsOf(quest).Select(step => step.State).ToList(), Place = PlaceOf(quest),
             };
         }
@@ -250,16 +253,20 @@ namespace TacSim.UI
         /// <summary>Where the player goes for this quest next, by the kind of its next step: not each of them is done in the room that the server names.</summary>
         private TacSimJournalPlace PlaceOf(MushActiveQuest quest)
         {
+            bool rigFirst = QuestNeedsRigRecovery(quest);
             var next = quest.CanFinishNow || quest.ReadyToFinish ? null : NextStepOf(quest);
+            if ((next != null || rigFirst) && TryGetPadAct(quest, out _)) return new TacSimJournalPlace(TacSimJournalPlace.Kind.Here, null, null);
+            // The rig stands where it dug, and not in the room that the server names for later.
+            if (rigFirst) return new TacSimJournalPlace(TacSimJournalPlace.Kind.Away, null, null);
             if (next != null)
             {
-                if (TryGetPadAct(quest, out _)) return new TacSimJournalPlace(TacSimJournalPlace.Kind.Here, null, null);
                 var place = TacSimStepPlace.Of(next);
                 if (place.Is == TacSimStepPlace.Kind.Anywhere) return new TacSimJournalPlace(TacSimJournalPlace.Kind.Here, null, "anywhere");
                 // The work at a landing site. No feed names the site.
                 if (place.Is == TacSimStepPlace.Kind.None && !string.IsNullOrEmpty(next.RoomEntry)) return new TacSimJournalPlace(TacSimJournalPlace.Kind.Away, null, null);
             }
             string entry = WayOf(quest);
+            if (entry.Length == 0 && !IsSaleSettling(quest) && !string.IsNullOrEmpty(next?.RoomEntry)) return PlaceOf(next.RoomEntry, next.RoomName);
             // Nothing says that the player has to go anywhere.
             if (entry.Length == 0) return new TacSimJournalPlace(TacSimJournalPlace.Kind.Here, null, null);
             return PlaceOf(entry, entry == quest.NextRoomEntry ? quest.NextRoomName : LatestPanel.RoomName);

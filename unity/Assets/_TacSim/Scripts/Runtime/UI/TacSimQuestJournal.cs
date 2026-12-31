@@ -1909,7 +1909,7 @@ namespace TacSim.UI
         private void ShowMarks() =>
             RoomMarkers = _shownRoomId == null || _shownRoomId == _marksRoomId ? _marks : Array.Empty<MushNpcQuestMarker>();
 
-        private static bool IsOfTour(string category, string key) =>
+        internal static bool IsOfTour(string category, string key) =>
             string.Equals(category, "guided", StringComparison.OrdinalIgnoreCase) || GuidedStepNumber(key) > 0;
 
         /// <summary>

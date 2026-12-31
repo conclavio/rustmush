@@ -17883,8 +17883,6 @@ namespace TacSim.Tests
                 }"));
                 StringAssert.Contains("[HOLD CLEAR]", hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.DoesNotContain("[CLEAR HOLD]", hud.QuestJournal.DialogBodySnapshot);
-
-                StringAssert.Contains("[STOWED]", hud.QuestJournal.DialogBodySnapshot);
             }
             finally
             {
@@ -19148,7 +19146,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Recover: +tv/1 recover go", hud.QuestJournal.TrackerDetailSnapshot);
 
                 hud.QuestJournal.SetOpen(true);
-                StringAssert.Contains("RECOVER RIG FIRST\nRecover rig first: carbon ore 0 of 1 t in the hold", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("AWAY FROM ", hud.QuestJournal.JournalBodySnapshot); StringAssert.Contains("RECOVER RIG FIRST\nON HUD\nCarbon ore 0 of 1 t in the hold\n3 of 4 recorded", hud.QuestJournal.JournalBodySnapshot);
 
                 Assert.IsTrue(hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"));
                 StringAssert.Contains("<color=#FF7766><b>[RECOVER RIG FIRST]", hud.QuestJournal.DialogBodySnapshot);

@@ -127,6 +127,26 @@ namespace TacSim.Tests
             Assert.IsFalse(journal.IsOpen);
         });
 
+        [TestCase("prospecting_license", false, "HERE IN THE EXCHANGE HALL\n1\nWork\nOPTIONAL\nON HUD\nNext: Do it · anywhere\n")]
+        [TestCase("market_purchase", false, "ELSEWHERE ON CERES FREEPORT\n1\nWork\nOPTIONAL\nON HUD\nNext: Do it · Co-op Chandlery, 1 room away\n")]
+        [TestCase("survey", false, "AWAY FROM CERES FREEPORT\n1\nWork\nOPTIONAL\nON HUD\nNext: Do it\n")]
+        [TestCase("surface_mine", true, "ELSEWHERE ON CERES FREEPORT\n1\nWork\nOPTIONAL\nON HUD\nNext: Do it · Co-op Chandlery, 1 room away\n1 of 1 ready\n")]
+        public void WhereAStepIsDoneGoesByItsKind(string kind, bool isReady, string words) => With("main-log", (stage, journal) =>
+        {
+            Quests(stage, $@"{{""key"":""work"",""title"":""Work"",""next_step"":""Do it"",""next_room_entry"":""room.c08_chandlery"",""next_room_name"":""Co-op Chandlery"",""checkpoints"":[
+                {{""id"":""a"",""title"":""Do it"",""room_entry"":""room.c08_chandlery"",""live_ready"":{(isReady ? "true" : "false")},""objective"":{{""kind"":""{kind}""}}}}]}}");
+            StringAssert.Contains(words, Open(stage).Words);
+        });
+
+        [Test]
+        public void WithoutTheRoomOfTheQuestTheRoomOfItsStepCounts() => With("main-log", (stage, journal) =>
+        {
+            Quests(stage, @"{""key"":""work"",""title"":""Work"",""next_step"":""Do it"",""checkpoints"":[{""id"":""a"",""title"":""Do it"",""room_entry"":""room.c08_chandlery"",""room_name"":""Co-op Chandlery""}]}");
+            StringAssert.Contains("\nNext: Do it · Co-op Chandlery, 1 room away\n", Open(stage).Words);
+            Quests(stage, @"{""key"":""work"",""title"":"""",""checkpoints"":[]}");
+            StringAssert.Contains("HERE IN THE EXCHANGE HALL\n1\nA quest\nOPTIONAL\nPLAN", journal.JournalBodySnapshot);
+        });
+
         /// <summary>Greedy, as the engine breaks lines, with the letters of the font.</summary>
         private static TacSimLinesOf RealLines()
         {
@@ -238,12 +258,12 @@ namespace TacSim.Tests
         [Test]
         public void ARowKeepsItsPartOfTheSceneWhenAnotherComesBeforeIt() => With("main-log", (stage, journal) =>
         {
-            Quests(stage, Quest("a", "First"));
+            Quests(stage, Quest("a", "On the HUD") + "," + Quest("z", "Last"));
             var panel = Open(stage);
-            var button = panel.ButtonOf("First");
-            Quests(stage, Quest("b", "Ready", @",""ready_to_finish"":true") + "," + Quest("a", "First"));
-            Assert.AreSame(button, panel.ButtonOf("First"));
-            Assert.AreNotSame(button, panel.ButtonOf("Ready"));
+            var button = panel.ButtonOf("Last");
+            Quests(stage, Quest("a", "On the HUD") + "," + Quest("z", "Last") + "," + Quest("b", "Ready", @",""ready_to_finish"":true"));
+            CollectionAssert.AreEqual(new[] { "On the HUD", "Ready", "Last" }, RowsOf(panel).Take(3).Select(row => row.GetComponentInChildren<Text>(true).text).ToList());
+            Assert.AreSame(button, panel.ButtonOf("Last"));
         });
 
         [Test]

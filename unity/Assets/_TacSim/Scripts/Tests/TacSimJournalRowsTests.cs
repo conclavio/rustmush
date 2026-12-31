@@ -27,9 +27,9 @@ namespace TacSim.Tests
         private static readonly TacSimJournalPlace Shop = TacSimJournalPlace.Of("Co-op Chandlery", TacSimWay.Away(1), "Ceres Freeport");
         private static readonly TacSimJournalPlace Yard = TacSimJournalPlace.Of("Receiving Counter", TacSimWay.At("Stickney Yards"), "Stickney Yards");
 
-        private static TacSimJournalQuest Quest(string key, TacSimJournalPlace place, int tour = 0, bool ready = false, bool onHud = false, string rig = null, params TacSimStepState[] steps) => new TacSimJournalQuest
+        private static TacSimJournalQuest Quest(string key, TacSimJournalPlace place, string category = "optional", bool ready = false, bool onHud = false, string rig = null, params TacSimStepState[] steps) => new TacSimJournalQuest
         {
-            Key = key, Title = key, NextStep = "Do it", TurnInName = "Ilse Oduya-Brandt", Place = place, TourStep = tour, IsReady = ready, IsOnHud = onHud, RigFirst = rig, Steps = steps,
+            Key = key, Title = key, NextStep = "Do it", TurnInName = "Ilse Oduya-Brandt", Place = place, Category = category, IsReady = ready, IsOnHud = onHud, RigFirst = rig, Steps = steps,
         };
 
         private static List<TacSimJournalRow> Rows(params TacSimJournalQuest[] quests) => TacSimJournalRows.InProgress(quests, null, "Exchange Hall", "Ceres Freeport");
@@ -46,7 +46,7 @@ namespace TacSim.Tests
         [Test]
         public void InAPlaceTheQuestOnTheHudComesFirst_ThenWhatCanBeHandedIn_ThenTheTour()
         {
-            var rows = Rows(Quest("other", Hall), Quest("tour", Hall, tour: 3), Quest("ready", Hall, ready: true), Quest("hud", Hall, onHud: true));
+            var rows = Rows(Quest("other", Hall), Quest("tour", Hall, category: "guided"), Quest("ready", Hall, ready: true), Quest("hud", Hall, onHud: true));
             CollectionAssert.AreEqual(new[] { "hud", "ready", "tour", "other" }, rows.Select(row => row.Key));
             Assert.IsTrue(rows[0].IsOnHud);
         }
@@ -54,12 +54,13 @@ namespace TacSim.Tests
         [Test]
         public void TheKickerSaysTheState()
         {
-            var ready = Rows(Quest("a", Hall, tour: 8, ready: true)).Single();
+            var ready = Rows(Quest("a", Hall, ready: true)).Single();
             Assert.AreEqual(("Ready to hand in", TacSimMark.TurnIn, "Turn in to Ilse Oduya-Brandt", TacSimJournalTone.Ready), (ready.Kicker, ready.Mark, ready.Line, ready.Tone));
             // What the quest needs first goes before what it is ready for.
-            var rig = Rows(Quest("a", Hall, tour: 4, ready: true, rig: "Recover rig first: carbon ore 0 of 1 t in the hold")).Single();
-            Assert.AreEqual(("Recover rig first", TacSimMark.None, "Recover rig first: carbon ore 0 of 1 t in the hold", TacSimJournalTone.Trouble), (rig.Kicker, rig.Mark, rig.Line, rig.Tone));
-            Assert.AreEqual("Guided tour · step 3 of 8", Rows(Quest("a", Hall, tour: 3)).Single().Kicker);
+            var rig = Rows(Quest("a", Hall, ready: true, rig: "Carbon ore 0 of 1 t in the hold")).Single();
+            Assert.AreEqual(("Recover rig first", TacSimMark.None, "Carbon ore 0 of 1 t in the hold", TacSimJournalTone.Trouble), (rig.Kicker, rig.Mark, rig.Line, rig.Tone));
+            Assert.AreEqual("Guided tour · step 3 of 8", Rows(Quest($"{Tour}guide_08_preflight", Hall)).Single().Kicker);
+            Assert.AreEqual("Guided tour", Rows(Quest("a", Hall, category: "guided")).Single().Kicker, "a step that this client does not know yet");
             Assert.AreEqual(("Optional", "Next: Do it"), (Rows(Quest("a", Hall)).Single().Kicker, Rows(Quest("a", Hall)).Single().Line));
         }
 

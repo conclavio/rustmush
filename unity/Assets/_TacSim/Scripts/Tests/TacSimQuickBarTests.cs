@@ -278,7 +278,7 @@ namespace TacSim.Tests
         public void AQuestThatWaitsToBeAbandonedIsAFilledButton() => With("main-log", stage =>
         {
             var journal = stage.Hud.QuestJournal;
-            journal.SetOpen(true);
+            journal.OpenQuestDialogByKey(journal.LatestPanel.Active[0].Key);
             var button = stage.Hud.GetComponentsInChildren<Button>(true).First(one => one.gameObject.activeInHierarchy && Word(one)?.text == "ABANDON QUEST");
             Color Fill() => button.GetComponent<TacSimChrome>().SkinFor(button.GetComponent<Image>().color, 100f, 30f).Fill;
             Color rest = Fill();
