@@ -5453,8 +5453,8 @@ namespace TacSim.Tests
                     ""bodies"": [{ ""id"": ""ceres"", ""name"": ""Ceres"", ""x_km"": 414000000, ""y_km"": 0, ""z_km"": 0, ""radius_km"": 470 }],
                     ""ports"": [{ ""id"": ""ceres"", ""name"": ""Ceres Freeport"", ""body"": ""ceres"" }]
                 }")));
-                Assert.IsFalse(solar.IsClusterAutopilotInteractable, "Belt Autopilot must disable during an active port voyage");
-                StringAssert.Contains("UNDER WAY", solar.ClusterAutopilotButtonLabelSnapshot);
+                solar.SelectOrbitalCluster("ceres_halo");
+                Assert.AreEqual((false, "Under way"), (solar.IsClusterAutopilotInteractable, solar.ClusterAutopilotButtonLabelSnapshot));
 
                 // B-141a + B-141c + B-141h: Drones out disables rock approach buttons; laser busy on B disables Extract on A; IC fill time labeled
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
@@ -5511,8 +5511,8 @@ namespace TacSim.Tests
                     }
                 },
                 ""ship"": {
-                    ""hull_id"": ""#100"", ""docked"": true, ""port"": ""ceres"",
-                    ""stowage"": { ""cargo_kg"": 86000, ""cargo_limit_kg"": 86000, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""stores_days"": 2, ""stores_limit_days"": 120, ""items"": [] }
+                    ""hull_id"": ""#100"", ""unit"": ""tacsim.unit.dray_p"", ""docked"": true, ""port"": ""ceres"",
+                    ""stowage"": { ""cargo_kg"": 86000, ""cargo_limit_kg"": 86000, ""cargo_l"": 0, ""cargo_limit_l"": 103200, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""stores_days"": 2, ""stores_limit_days"": 120, ""items"": [] }
                 }
             }"));
             // B-199: 0cr known balance clamps quick-buy qty to 0 and never reports CanBuyAll = true.
@@ -5521,9 +5521,9 @@ namespace TacSim.Tests
             Assert.IsFalse(topUpZero.CanBuyAll, "B-199: 0cr known balance must report CanBuyAll = false");
             var turnaroundZero = st.ComputeDockedTurnaroundPlan(50, 5);
             Assert.IsFalse(turnaroundZero.CanBuyAll, "B-199: 0cr known balance turnaround must report CanBuyAll = false");
-            var clustersFull = st.EvaluateOrbitalMiningClusters();
-            Assert.AreEqual(0, clustersFull[0].FreeHoldTonnes, "B-201: Full 86/86t hold must report 0t free, not 100t");
-            Assert.AreEqual(0L, clustersFull[0].EstFullHoldMinor);
+            TacSimBeltLoad Kirkwood() => TacSimBelts.LoadOf(st, TacSimBelts.Of(st, null).Find(belt => belt.Id == "kirkwood_gap_3_1"));
+            Assert.AreEqual(TacSimBeltLoads.NoRoom, Kirkwood().State, "B-201: Full 86/86t hold must report 0t free, not 100t");
+
 
             st.ApplyPortTradeFeed(JsonNode.Parse(@"{
                 ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 5000, ""balance_text"": ""50.00cr""
@@ -5542,14 +5542,13 @@ namespace TacSim.Tests
                     }
                 },
                 ""ship"": {
-                    ""hull_id"": ""#100"", ""docked"": true, ""port"": ""ceres"",
-                    ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 86000, ""items"": [] }
+                    ""hull_id"": ""#100"", ""unit"": ""tacsim.unit.dray_p"", ""docked"": true, ""port"": ""ceres"",
+                    ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 86000, ""cargo_l"": 0, ""cargo_limit_l"": 103200, ""items"": [] }
                 }
             }"));
-            var clustersOpen = st.EvaluateOrbitalMiningClusters();
-            var kirkwood = clustersOpen.Find(c => c.ClusterId == "kirkwood_gap_3_1");
-            Assert.AreEqual(86, kirkwood.FreeHoldTonnes);
-            Assert.AreEqual(70000L * 12L, kirkwood.EstFullHoldMinor, "B-203: Strategic ore payout must cap at 12t bid_qty");
+            var kirkwood = Kirkwood();
+            Assert.AreEqual((12, true), (kirkwood.Tonnes, kirkwood.IsCut));
+            Assert.AreEqual(70000L * 12L, kirkwood.NetMinor, "B-203: Strategic ore payout must cap at 12t bid_qty");
         }
 
         [Test]

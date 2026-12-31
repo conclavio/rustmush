@@ -174,7 +174,7 @@ namespace TacSim.Tests
             StringAssert.DoesNotContain("Buy ice.", map.DossierSnapshot);
             map.SelectBody("ceres");
             map.SelectOrbitalCluster("ceres_halo");
-            StringAssert.StartsWith("<color=#FFDD55><b>[ORBITAL CLUSTER]", map.DossierSnapshot);
+            StringAssert.Contains("\nCeres Halo\nFlight from here ", map.DossierSnapshot);
         }
     }
 }
