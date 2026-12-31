@@ -138,6 +138,7 @@ namespace TacSim.Tests
         [TestCase("Counter hand; knows all.", "Counter hand")]
         [TestCase("The clerk of the Yard's one listing, the fittings ask (doc 18 §4.3; signs only that).", "The clerk of the Yard's one listing, the fittings ask")]
         [TestCase("Signs the offers (ice and fuel); quotes the board", "Signs the offers (ice and fuel)")]
+        [TestCase("Sells at 1.5 times the list. Knows all.", "Sells at 1.5 times the list")]
         [TestCase("Registrar of the Concord's Registry at Ceres", "Registrar of the Concord's Registry at Ceres")]
         [TestCase("The server cut this in the mid...", "The server cut this in the…")]
         [TestCase("", "")]
@@ -380,6 +381,9 @@ namespace TacSim.Tests
             StringAssert.Contains(TacSimCounter.OneIsOut, Words(stage));
             Assert.AreEqual(TacSimKitState.Sent, Kit(stage, "reaction mass").State);
             Assert.AreEqual(TacSimKitState.Off, Kit(stage, "water ice").State);
+            stage.Tell("sys", JsonNode.Parse(@"[{""text"":""The ask has moved."",""tag"":""error""}]"));
+            stage.Pass(20);
+            StringAssert.Contains("The ask has moved.", Words(stage), "a refusal stands where the player looks");
             int sent = stage.Server.Commands.Count;
             Assert.IsFalse(Press(stage, "reaction mass") || Press(stage, "water ice"));
             Assert.AreEqual(sent, stage.Server.Commands.Count);
@@ -515,7 +519,7 @@ namespace TacSim.Tests
             string row = stage.Hud.ModalOfferTextsForTests.Single();
             StringAssert.Contains("Press again to send: ", row);
             Assert.AreEqual(before, stage.Hud.Talks.TopOfOffer(id), 0.5f);
-            Assert.AreEqual(stage.Hud.Talks.Offers[0].Id, Panel(stage).ActsPane.Column.Armed?.Id.Substring("offer:".Length), "the pane brings it into sight");
+            Assert.AreEqual(stage.Hud.Talks.Offers[0].Id, Panel(stage).ActsPane.Column.Armed?.Id, "the pane brings it into sight");
             Assert.IsTrue(stage.Hud.TriggerModalOfferButtonForTests());
             StringAssert.Contains("#803", Sent(stage));
         });

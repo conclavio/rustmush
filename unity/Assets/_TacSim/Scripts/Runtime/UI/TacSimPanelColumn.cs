@@ -166,15 +166,13 @@ namespace TacSim.UI
         /// A part that only its owner has. The column puts it in place, gives it its width, and switches it off when it is not put again.
         /// </summary>
         /// <param name="toEdges">It is <see cref="Whole"/> wide, and stands on the one before it without a gap when that goes to the edges too.</param>
-        /// <param name="armed">The row in it that waits for its second press: how far down in the part it is, and how high with its line.</param>
-        internal void Put(RectTransform part, float height, bool toEdges = false, (string Id, float Top, float Height)? armed = null)
+        internal void Put(RectTransform part, float height, bool toEdges = false)
         {
             if (part == null) return;
             var block = Take(0, () => new PartBlock(this));
             block.Part = part;
             block.High = height;
             block.IsWide = toEdges;
-            block.Waits = armed;
             _parts.Add(part);
         }
 
@@ -826,7 +824,6 @@ namespace TacSim.UI
             public RectTransform Part;
             public float High;
             public bool IsWide;
-            public (string Id, float Top, float Height)? Waits;
 
             public PartBlock(TacSimPanelColumn on) : base(on, null) { }
 
@@ -838,7 +835,6 @@ namespace TacSim.UI
                 if (!Part.gameObject.activeSelf) Part.gameObject.SetActive(true);
                 Part.localScale = Vector3.one;
                 Stand(Part, IsWide ? 0f : Side, y, IsWide ? Whole : Inner, High);
-                if (Waits is { } row) On.Armed = (row.Id, y + row.Top, row.Height);
                 return High;
             }
 

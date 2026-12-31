@@ -50,6 +50,8 @@ namespace TacSim.UI
         /// does. One that can be sent again and again, such as a look at a person, never does.
         /// </summary>
         public bool GoesOnce;
+        /// <summary>The server did not say whether the player can. That is neither yes nor no.</summary>
+        public bool IsUnknown;
         /// <summary>The player gets the price. It is green then, and has a plus before it.</summary>
         public bool IsIncome;
         /// <summary>
@@ -58,8 +60,6 @@ namespace TacSim.UI
         public Func<PortSectionView> Reads;
         /// <summary>Called right after the act, to ask the server again for what it changes.</summary>
         public Action After;
-        /// <summary>The server did not say whether the player can. That is neither yes nor no.</summary>
-        public bool IsUnknown;
 
         public bool IsOn => Command != null || Local != null;
 

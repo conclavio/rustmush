@@ -164,6 +164,8 @@ namespace TacSim.UI
         private View Make()
         {
             var view = new View { Root = TacSimBarParts.Box(_into, "KitRow") };
+            // It hangs from its upper left corner, as a panel wants it that looks where its buttons are.
+            view.Root.pivot = Vector2.up;
             view.Fade = view.Root.gameObject.AddComponent<CanvasGroup>();
             view.Open = TacSimBarParts.Flat(view.Root, "RowOpen", () => view.Row?.Open?.Invoke());
             view.Rule = TacSimBarParts.Box(view.Root, "Rule").gameObject.AddComponent<Image>();

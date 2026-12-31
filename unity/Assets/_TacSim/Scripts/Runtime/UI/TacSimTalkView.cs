@@ -296,7 +296,7 @@ namespace TacSim.UI
         {
             float height = _offerRows.Draw(Offers.Select(_hud.RowOfOffer).ToList(), TacSimPanelColumn.Inner);
             if (Offers.Count == 0) return;
-            column.Put(_offerBox, height, armed: _offerRows.Armed is { } row ? ($"offer:{row.Key}", row.Top, row.Height) : ((string, float, float)?)null);
+            column.Put(_offerBox, height);
         }
 
         // ---- A thing and a desk -------------------------------------------------------------------------------
