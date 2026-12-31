@@ -74,6 +74,10 @@ namespace TacSim.UI
         public bool IsOut(string sends, PortSectionView board) =>
             _sent.IsOut(board) && !string.IsNullOrEmpty(sends) && Array.Exists(sends.Split('\n'), _commands.Contains);
 
+        /// <summary>The same by the listing that each command trades: 5 of a lot are on their way, so nobody sells all of it.</summary>
+        public bool IsSent(string sends, PortSectionView board) =>
+            _sent.IsOut(board) && !string.IsNullOrEmpty(sends) && Array.Exists(sends.Split('\n'), line => _commands.Exists(sent => TacSimTradeActs.ListingOf(sent) == TacSimTradeActs.ListingOf(line)));
+
         public string All(PortSectionView board) => _sent.IsOut(board) ? string.Join("\n", _commands) : string.Empty;
 
         public void Send(string sends, PortSectionView board)

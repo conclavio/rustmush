@@ -19,6 +19,8 @@ namespace TacSim.World
         /// <summary>What stands small over the title. Aboard, <see cref="KickerWith"/> adds where the ship is.</summary>
         public string Kicker => _kicker ?? string.Empty;
         public string Title => _title ?? string.Empty;
+        /// <summary>Ashore, the name of the port or the site alone, without its deck.</summary>
+        public string Port => _port ?? string.Empty;
         /// <summary>Aboard, the compartment. The title is the ship then.</summary>
         public string Compartment => _compartment ?? string.Empty;
         public bool Aboard { get; }
@@ -26,15 +28,16 @@ namespace TacSim.World
         public string Trouble => _trouble ?? string.Empty;
 
         // The place that nobody has told yet is the empty one, and has none of them.
-        private readonly string _kicker, _title, _compartment, _trouble;
+        private readonly string _kicker, _title, _compartment, _trouble, _port;
 
-        private TacSimPlaceLine(string kicker, string title, string compartment = "", bool aboard = false, string trouble = "")
+        private TacSimPlaceLine(string kicker, string title, string compartment = "", bool aboard = false, string trouble = "", string port = "")
         {
             _kicker = kicker;
             _title = title;
             _compartment = compartment;
             Aboard = aboard;
             _trouble = trouble;
+            _port = port;
         }
 
         /// <param name="entry">The room where the player's body is. It can be one step ahead of <paramref name="view"/>, the last room that the server told of.</param>
@@ -44,7 +47,7 @@ namespace TacSim.World
             if (pack != null && !string.IsNullOrEmpty(entry)) pack.Rooms.TryGetValue(entry, out room);
             string told = view?.Atlas != null && view.Atlas.Entry == entry ? view.Name : null;
             string title = !string.IsNullOrEmpty(told) ? told : room?.Name ?? view?.Name;
-            return new TacSimPlaceLine(room == null ? pack?.Name : Join(pack.Name, AtlasFloorPlan.DeckName(pack, room.FloorIndex)), title);
+            return new TacSimPlaceLine(room == null ? pack?.Name : Join(pack.Name, AtlasFloorPlan.DeckName(pack, room.FloorIndex)), title, port: pack?.Name);
         }
 
         /// <param name="compartment">Its name, as the map of the hull has it.</param>

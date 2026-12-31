@@ -96,7 +96,7 @@ namespace TacSim.UI
         }
 
         /// <summary>Whether a way on foot can begin here: not at another port, and not from a ship that lies at none.</summary>
-        private bool LeadsTo(string entry)
+        internal bool LeadsTo(string entry)
         {
             if (string.IsNullOrEmpty(entry)) return false;
             var way = WayTo(entry);
@@ -165,15 +165,15 @@ namespace TacSim.UI
                 case CoopStep when isHere: return Opens(id + ":enroll", "Enroll a ship", "ui:open_coop_enrol");
                 case "ship_refit" when isHere:
                     return _boundTradeState != null && !QuestRefitHoldReadiness.Of(_boundTradeState).CargoEmpty
-                        ? Opens(id + ":clear", "Clear the hold", OpenTrade) : Opens(id + ":yard", "Open yard", "ui:open_yard");
-                case "market_purchase" when isHere: return Opens(id + ":shop", "Open shop", OpenTrade);
+                        ? Opens(id + ":clear", "Clear the hold", TacSimShops.OpenHold) : Opens(id + ":yard", "Open yard", "ui:open_yard");
+                case "market_purchase" when isHere: return BuysElsewhere(step.Of) ? null : Opens(id + ":shop", "Open shop", OpenTrade);
                 // By the goods aboard, as the tracker does, also while the purchase before the sale is still open. At another port no room buys them.
                 case "market_sale" when isHere || HasNoneToSell(step.Of):
                 case "trade" when isHere || BuysHere(step.Of) || BuysElsewhere(step.Of):
-                    return TryGetSaleHere(quest, out var sale) && sale == step.Of ? isHere ? Opens(id + ":sell", "Sell here", OpenTrade) : RouteOf()
+                    return TryGetSaleHere(quest, out var sale) && sale == step.Of ? isHere ? Opens(id + ":sell", "Sell here", TacSimShops.OpenHold) : RouteOf()
                         : BuysHere(step.Of) ? Opens(id + ":shop", "Open shop", OpenTrade) : null;
                 case TacSimQuestProgress.WorksStep when isHere:
-                    return step.Of.Progress?.Stage == "working" ? null : Opens(id + ":works", "Open works", TacSimQuestProgress.OpenWorks);
+                    return step.Of.Progress?.Stage == "working" || CollectsLater(step.Of) ? null : Opens(id + ":works", "Open works", TacSimQuestProgress.OpenWorks);
                 case "survey":
                 case "surface_mine": return isNext && TryGetSiteAct(quest, out var pad) ? PadAct(quest, id, pad) : null;
             }
@@ -192,8 +192,8 @@ namespace TacSim.UI
             step?.Objective?.Kind == "market_sale" && _boundTradeState != null && _boundTradeState.ShipHullId.Length > 0 && !TacSimQuestProgress.IsSaleSettling(step) &&
             TryExtractTradeNeedFromCheckpoint(string.Empty, step, out var need) && need.Aboard(_boundTradeState) <= 0;
 
-        /// <summary>The goods of this run are still to be bought, and the player stands in the port where that counts. Every room of it has the board.</summary>
-        private bool BuysHere(MushQuestCheckpoint step) => TacSimQuestProgress.IsBuying(step) && step.Progress.Left > 0 && InferStationPortFromRoomEntry(_shownRoomEntry) is { } port && port == step.Objective.Origin;
+        /// <summary>The goods of this run are still to be bought, and the player and the ship are in the port where that counts. Every room of it has the board.</summary>
+        private bool BuysHere(MushQuestCheckpoint step) => TacSimQuestProgress.IsBuying(step) && step.Progress.Left > 0 && InferStationPortFromRoomEntry(_shownRoomEntry) is { } port && port == step.Objective.Origin && !BuysElsewhere(step);
 
         /// <summary>They are still to be bought, and at another port than the one where the ship lies.</summary>
         private bool BuysElsewhere(MushQuestCheckpoint step) => TryExtractTradeNeedFromCheckpoint(string.Empty, step, out var need) && need.IsBoughtElsewhere(_boundTradeState);

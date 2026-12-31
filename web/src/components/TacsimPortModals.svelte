@@ -255,6 +255,7 @@
     computeSellableCargoOffers,
     type BulletinCommoditySpreadRow,
     computeVendorQuickBuyPlan,
+    coopSharePermilleOf,
     bestLoad,
     bestRun,
     type PortPayout,
@@ -659,7 +660,7 @@
   let exchangeQuickFilter = $state<ExchangeQuickFilter>("all");
   let exchangeShowSpreads = $state(false);
   let exchangeSpreadsFromHere = $state(false);
-  let exchangeSpreadSort = $state<"spread" | "net_per_day">("spread");
+  let exchangeSpreadSort = $state<"spread" | "net_per_hour">("spread");
   let invCategory = $state<InventoryCategory>("all");
   let invSellHereOnly = $state(false);
   let invSearchQuery = $state<string>("");
@@ -1034,12 +1035,17 @@
   // forecast ask here.
   const showsCharter = $derived(app.tacsim.activeModal === "coop" || onAdvisor);
   $effect(() => (showsCharter ? app.portFeeds.show(FINANCE_FEED, ["coop", "credit"]) : undefined));
+  // What a sale from a chartered hold brings goes by the share in the papers.
+  const sellsOnCharter = $derived((onBook || app.tacsim.activeModal === "sailing") && Boolean(app.tacsim.trade.stowage?.charterLocked));
+  $effect(() => (sellsOnCharter ? app.portFeeds.show(FINANCE_FEED, ["coop"]) : undefined));
   $effect(() => (onAdvisor ? app.portFeeds.show(FINANCE_FEED, TREASURY) : undefined));
   $effect(() => (onAdvisor ? app.portFeeds.show(OPERATIONS_FEED, ["license"]) : undefined));
   const sectionData = (view: SectionView): unknown => (view.state === "data" ? view.data : view.state === "not_here" ? null : undefined);
   const parsedCoopStatement = $derived(
     coopStatement(sectionData(app.portFeeds.view(FINANCE_FEED, "coop")), sectionData(creditView)),
   );
+  /** The Co-op's share of what is sold from this stock, for the sums of a sale. */
+  const shareOf = (stock: typeof app.tacsim.trade.stowage) => ({ coopSharePermille: coopSharePermilleOf(stock, parsedCoopStatement) });
   const licenseStanding = $derived(licenseStands(sectionData(app.portFeeds.view(OPERATIONS_FEED, "license"))));
   const treasuryViews = $derived(TREASURY.map((list) => [list, app.portFeeds.view(FINANCE_FEED, list)] as const));
   const listingsView = $derived(app.portFeeds.view(FINANCE_FEED, "my_listings"));
@@ -2094,7 +2100,7 @@
   /** The best two lots, and then every find, for Sell All leaves those out. */
   const stripOffers = $derived([...sellableCargoOffers.filter((offer) => !isFindOffer(offer)).slice(0, 2), ...sellableCargoOffers.filter(isFindOffer)]);
   const holdLiquidation = $derived.by(() =>
-    evaluateExchangeHoldLiquidation(sellableCargoOffers, trade, st),
+    evaluateExchangeHoldLiquidation(sellableCargoOffers, trade, st, shareOf(st)),
   );
   // The server says whether `=all` can go out, and it sells as much as the buyer can pay for by then.
   const sellAllHoldCmds = $derived(
@@ -2134,6 +2140,7 @@
       stock,
       trade,
       currentVenueId || trade.venueId || trade.venueLabel,
+      shareOf(stock),
     );
   /** What stands in place of the rows of a side that has none. A page that is still to come can have rows of the shop. */
   const emptySide = (words: string, does: string): string =>
@@ -2168,7 +2175,7 @@
     ].join(" and ");
     return `Showing only ${only}. ${hidden} ${asks + bids === 1 ? "is" : "are"} hidden.`;
   });
-  const spreadRows = (searchQuery = "", onlyFromCurrentPort = false): BulletinCommoditySpreadRow[] =>
+  const spreadRows = (searchQuery = "", onlyFromCurrentPort = false, cutByCash = true): BulletinCommoditySpreadRow[] =>
     computeBulletinSpreadMatrix({
       marketBulletins: trade.marketBulletins,
       goodsById: app.tacsim.goodsById,
@@ -2177,8 +2184,8 @@
       currentVenue: currentVenueId || trade.venueId || trade.portName,
       passages: trade.passages,
       searchQuery,
-      onlyFromCurrentPort,
-      sortBy: exchangeSpreadSort,
+      onlyFromCurrentPort, sortBy: exchangeSpreadSort,
+      loadNow: cutByCash ? { cashMinor: hasKnownTradeBalance ? trade.creditsMinor : null, knowsHold: trade.hasAuthoritativeStowage !== false } : undefined, knowsSupplies: trade.hasAuthoritativeStowage !== false,
     });
   /** Behind a run from here: its flight, when the chart in view shows it. */
   const flightText = (port: string): string => {
@@ -2197,7 +2204,9 @@
   $effect(() => showPassages(app.portFeeds, portsAsked.split(" ")));
   const visibleBulletinSpreads = $derived(spreadRows(exchangeSearchQuery, exchangeSpreadsFromHere));
   const topRoundTripLoop = $derived(
-    computeBestRoundTripBulletinLoops(allBulletinSpreads, exchangeSpreadsFromHere).find(
+    computeBestRoundTripBulletinLoops(spreadRows("", false, false), exchangeSpreadsFromHere, hasKnownTradeBalance ? trade.creditsMinor : 0, {
+      ...shareOf(st), stowage: st, goodsById: app.tacsim.goodsById,
+    }).find(
       (loop) => !loop.startsAtCurrentPort || canClearFor(loop.portBId),
     ) ?? null,
   );
@@ -2493,7 +2502,7 @@
     return computeRouteSupplyTopUps(sailPassage, trade.asks, app.tacsim.goodsById, st, trade.creditsMinor);
   });
   const selectedDestCargoNetPnl = $derived(
-    sailTo ? estimateDestinationCargoNetPnl(sailTo, st, trade.marketBulletins) : null,
+    sailTo ? estimateDestinationCargoNetPnl(sailTo, st, trade.marketBulletins, shareOf(st)) : null,
   );
   const selectedDestCargoPayout = $derived(selectedDestCargoNetPnl?.payout ?? null);
   const selectedRouteTripEcon = $derived(
@@ -2505,6 +2514,7 @@
           stowage: st,
           asks: trade.asks,
           marketBulletins: trade.marketBulletins,
+          ...shareOf(st),
         })
       : null,
   );
@@ -3744,6 +3754,7 @@
                   postPriceCrDraft,
                   app.tacsim.trade,
                   app.tacsim.trade.stowage,
+                  shareOf(app.tacsim.trade.stowage),
                 )}
                 <div class="post-listing-row" aria-label="post personal market listing">
                   <ChoiceBox label="what to list" choices={postChoices} value={postTarget} choose={choosePostTarget} />
@@ -4327,7 +4338,7 @@
                     Back: {topRoundTripLoop.backQty}t {topRoundTripLoop.backGoodLabel} (+{Math.round(topRoundTripLoop.backProfitMinor / 100)}cr)
                   </span>
                   <span class="rtl-total">
-                    Combined: +{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr before fuel
+                    Combined: +{Math.round(topRoundTripLoop.combinedProfitMinor / 100)}cr before fuel{topRoundTripLoop.coopShareMinor > 0 ? " and the Co-op's share" : ""}
                   </span>
                 </div>
                 <button
@@ -4392,11 +4403,11 @@
                   <button
                     type="button"
                     class="qchip"
-                    class:on={exchangeSpreadSort === "net_per_day"}
-                    aria-pressed={exchangeSpreadSort === "net_per_day"}
-                    onclick={() => (exchangeSpreadSort = "net_per_day")}
+                    class:on={exchangeSpreadSort === "net_per_hour"}
+                    aria-pressed={exchangeSpreadSort === "net_per_hour"}
+                    onclick={() => (exchangeSpreadSort = "net_per_hour")}
                   >
-                    Sort: Net cr/day
+                    Sort: Net cr/hour
                   </button>
                 </div>
               </div>
@@ -4428,12 +4439,15 @@
                           <div class="spread-row-sub muted">
                             Buy {sp.buyPortName} @ {Math.floor(sp.buyAskMinor / 100)}cr → Sell {sp.sellPortName} @ {Math.floor(sp.sellBidMinor / 100)}cr
                             {#if sp.holdLoadQty > 0}
-                              {" "}· <strong class="spread-load">Hold {sp.holdLoadQty}t → Est. +{Math.floor(sp.estLoadProfitMinor / 100)}cr</strong>{#if sp.estNetLoadProfitMinor === null}{" "}before fuel{/if}
+                              {" "}· <strong class="spread-load">Load {sp.holdLoadQty}t → Est. +{Math.floor(sp.estLoadProfitMinor / 100)}cr</strong>{#if sp.estNetLoadProfitMinor === null}{" "}before fuel{/if}
                             {:else}
                               {" "}· Book {sp.bookDepthQty}t
                             {/if}
+                            {#if hasKnownTradeBalance && (sp.suppliesShortMinor ?? 0) > 0 && (sp.holdLoadQty + 1) * sp.buyAskMinor > trade.creditsMinor - (sp.suppliesShortMinor ?? 0)}
+                              {" "}· {Math.floor((sp.suppliesShortMinor ?? 0) / 100)}cr kept for the fuel and stores that are missing
+                            {/if}
                             {#if (sp.routeDays ?? 0) > 0}
-                              {" "}· ~{(sp.routeDays ?? 0).toFixed(1)}d ({sp.estBurnTonnes}t fuel with a full hold, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr) → Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerDayMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.netProfitPerDayMinor ?? 0) / 100)}cr/d</strong>)
+                              {" "}· {formatRealTransitDuration((sp.routeDays ?? 0) * 86_400)} ({(sp.routeDays ?? 0).toFixed(1)} game days, {sp.estBurnTonnes}t fuel with a full hold, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr){#if sp.estNetLoadProfitMinor !== null}{" "}→ Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerHourMinor ?? 0) >= 0 ? "+" : ""}{(sp.netProfitPerHourMinor ?? 0) / 100}cr/hour</strong>){/if}
                             {/if}
                             {#if sp.refinedProductLabel && (sp.refinedExtraPerInputMinor ?? 0) > 0}
                               {" "}· <span class="ppa-pill">Refine → {sp.refinedProductLabel} (+{Math.floor((sp.refinedExtraPerInputMinor ?? 0) / 100)}cr/t {BEFORE_WORKS_FEE})</span>
@@ -4467,9 +4481,10 @@
                               type="button"
                               class="ghost sm"
                               disabled={portSailBlocked}
-                              title={portSailBlocked ? "Hull wrecked or docking active" : `Queue buy ${sp.holdLoadQty} ${sp.goodLabel}, depart ${sp.sellPortName}, sell all`}
+                              title={portSailBlocked ? "Hull wrecked or docking active" : `Queue buy ${sp.holdLoadQty} ${sp.goodLabel}, depart ${sp.sellPortName}, sell it`}
                               onclick={() => {
                                 if (portSailBlocked) return;
+                                app.tacsim.selectedDestination = sp.sellPortId;
                                 draftRun(`${sp.goodLabel} → ${sp.sellPortName}`, spCmds, sp.buyPortId);
                               }}
                             >
@@ -4557,6 +4572,7 @@
                         app.tacsim.goodsById,
                         st,
                         Boolean(app.tacsim.activeHullRef || trade.hullId),
+                        shareOf(st),
                       )}
                       {@const fitsNow = askPreview.fitsNow}
                       {@const lineTotalMinor = askPreview.lineTotalMinor}
@@ -4715,7 +4731,7 @@
                       {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, true)}
                       {@const isRefitClear = !isTradeMatch && isRefitClearBid(row)}
                       {@const isQuestMatch = isTradeMatch || isRefitClear}
-                      {@const bidPreview = computeBidProfitPreview(row, qty, sellStock)}
+                      {@const bidPreview = computeBidProfitPreview(row, qty, sellStock, shareOf(sellStock))}
                       {@const sellBlock = !row.funded
                         ? "Buyer is not currently funded"
                         : activeSellFromVaultId && !row.isPersonal
@@ -4860,7 +4876,7 @@
                     {@const localBid = sale?.bid ?? null}
                     {@const bestPort = item.bidHere ? null : getBestBulletinBid(trade, item.good, false, item.qty)}
                     {@const localSellQty = sale?.qty ?? 0}
-                    {@const localBidPreview = localBid && localSellQty > 0 ? computeBidProfitPreview(localBid, localSellQty, st) : null}
+                    {@const localBidPreview = localBid && localSellQty > 0 ? computeBidProfitPreview(localBid, localSellQty, st, shareOf(st)) : null}
                     <div class="hold-row">
                       <div class="hold-row-top">
                         <span class="item-badge sm" data-tone={badge.tone} aria-hidden="true">{badge.glyph}</span>

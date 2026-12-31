@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -15,8 +16,8 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimKitButton
     {
-        /// <summary>The heights: the first act of a card, any other, one over the whole width, one in a card, and one in a row.</summary>
-        public const float Primary = 44f, Normal = 40f, Wide = 36f, InCard = 32f, InRow = 30f;
+        /// <summary>The heights: the first act of a card, any other, one over the whole width, one in a card, one in a row, one in a low row of a table, and one beside the name of a group.</summary>
+        public const float Primary = 44f, Normal = 40f, Wide = 36f, InCard = 32f, InRow = 30f, InTable = 26f, InGroup = 24f;
         /// <summary>On both sides of the line before the price.</summary>
         private const float Gap = 10f;
         private const float LineGap = 6f;
@@ -40,16 +41,20 @@ namespace TacSim.UI
         private bool _focused;
         private (TacSimKitState state, float timeLeft)? _posed;
         private (string words, float scale, float width) _widest;
+        /// <summary>What the act does and for how much when the mouse went down on it, and the frame in which the mouse came up again.</summary>
+        private string _aimedAt;
+        private int _upIn = -1;
 
         /// <param name="name">The name of the button in the scene. It never begins with `Btn_`: those make their letters smaller.</param>
         /// <param name="ownLine">The deed or the reason stands under the button. Without it the caller shows <see cref="Line"/> where it wants.</param>
         /// <param name="half">It shares its row with others of the same width: its words are smaller, stand nearer to its ends and in its middle.</param>
-        public TacSimKitButton(Transform parent, string name, Font font, TacSimKitDesk desk, float height = Normal, bool ownLine = true, bool half = false)
+        /// <param name="listens">It draws itself when the desk says that something changed. Without it the owner draws it with <see cref="Show(TacSimAct, float)"/>.</param>
+        public TacSimKitButton(Transform parent, string name, Font font, TacSimKitDesk desk, float height = Normal, bool ownLine = true, bool half = false, bool listens = true)
         {
             _desk = desk;
             _height = height;
-            bool small = height <= InCard;
-            _pad = half ? HalfPad : small ? 10f : 14f;
+            bool small = height <= InCard, smallest = height <= InTable;
+            _pad = half || smallest ? HalfPad : small ? 10f : 14f;
             Fills = half || height == Wide;
 
             Root = TacSimBarParts.Box(parent, $"{name}_Box");
@@ -66,16 +71,16 @@ namespace TacSim.UI
                 normalColor = Color.white, highlightedColor = Color.white, pressedColor = Color.white, selectedColor = Color.white, disabledColor = Color.white,
                 colorMultiplier = 1f,
             };
-            Button.onClick.AddListener(() => _desk.Press(_act));
+            Button.onClick.AddListener(Press);
             box.gameObject.AddComponent<TacSimKitTouch>().On = this;
 
-            _label = TacSimBarParts.Word(box, font, string.Empty, small || half ? 13 : 14, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text);
+            _label = TacSimBarParts.Word(box, font, string.Empty, smallest ? 12 : small || half ? 13 : 14, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text);
             _rule = TacSimBarParts.Box(box, "PriceRule").gameObject.AddComponent<Image>();
             _rule.raycastTarget = false;
-            _price = TacSimBarParts.Word(box, font, string.Empty, 13, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.Text);
+            _price = TacSimBarParts.Word(box, font, string.Empty, smallest ? 12 : 13, FontStyle.Normal, TextAnchor.MiddleLeft, TacSimPalette.Text);
             TacSimFonts.Wear(_price, TacSimFace.Number);
             if (ownLine) _line = new TacSimKitLine(Root, font);
-            _desk.OnChanged += Changed;
+            if (listens) _desk.OnChanged += Changed;
             Show(null);
         }
 
@@ -93,10 +98,14 @@ namespace TacSim.UI
         internal string Label => _act != null && _act.Offered ? _act.Label ?? string.Empty : string.Empty;
         /// <summary>What its act goes by, or null while there is no button.</summary>
         internal string Id => _act != null && _act.Offered ? _act.Id ?? _act.Label : null;
+        /// <summary>Whether that is a number of its own, so that the desk can hold its press (<see cref="TacSimKitDesk.IsHeld"/>).</summary>
+        internal bool HasOwnId => _act != null && _act.Offered && _act.Id != null;
         /// <summary>The width with the whole name.</summary>
         public float PreferredWidth { get; private set; }
         /// <summary>Whether the button takes all of the width that it gets, with the price at its right end. One of <see cref="Wide"/> does.</summary>
         public bool Fills { get; set; }
+        /// <summary>In a table: when the name and the price have no room together, the price goes, and the name keeps all of its letters.</summary>
+        internal bool KeepsName { get; set; }
 
         /// <summary>Draws the ring of the keyboard around it.</summary>
         public bool Focused
@@ -115,6 +124,16 @@ namespace TacSim.UI
             _act = act;
             Draw();
         }
+
+        /// <summary>The same with <see cref="LayOut"/>, in one go.</summary>
+        internal void Show(TacSimAct act, float width)
+        {
+            _width = width;
+            Show(act);
+        }
+
+        /// <summary>The same act anew, for a button that stands there with these words already (<see cref="TacSimAct.ReadsAs"/>). It writes nothing.</summary>
+        internal void Take(TacSimAct act) => _act = act;
 
         /// <summary>
         /// The width that this act needs in all its states. A button that gets it stays as wide while it waits and after it has gone, so
@@ -157,6 +176,23 @@ namespace TacSim.UI
             return Lay();
         }
 
+        /// <summary>
+        /// A click counts when the mouse comes up. What the act sends, or its price, can have changed since the mouse went down: then the player has
+        /// aimed at another one, and nothing goes.
+        /// </summary>
+        private void Press()
+        {
+            // The engine tells of the mouse that came up and of the click in one frame. A press with a key has no such frame.
+            bool isOther = _aimedAt != null && _upIn == Time.frameCount && _aimedAt != AimOf(_act);
+            _aimedAt = null;
+            if (!isOther) _desk.Press(_act);
+        }
+
+        private static string AimOf(TacSimAct act) => act == null ? string.Empty : act.Local != null ? $"{act.Id ?? act.Label}" : string.Join("\n", act.Id, act.Command, act.Names, act.Price, act.Total);
+
+        internal void MouseDown() => _aimedAt = AimOf(_act);
+        internal void MouseUp() => _upIn = Time.frameCount;
+
         internal void Touch(bool over, bool held)
         {
             if (_posed != null || _over == over && _held == held) return;
@@ -168,7 +204,7 @@ namespace TacSim.UI
         internal void Follow()
         {
             if (_posed != null) return;
-            _desk.Tick();
+            _desk.TickInFrame();
             if (State == TacSimKitState.Armed) Paint();
         }
 
@@ -178,26 +214,30 @@ namespace TacSim.UI
             else Draw();
         }
 
-        private TacSimKitState StateNow =>
-            _posed?.state ??
-            (_desk.IsOut(_act) ? TacSimKitState.Sent
-            : _act.IsUnknown ? TacSimKitState.Unknown
-            : !_desk.CanGo(_act) ? TacSimKitState.Off
-            : _desk.IsArmed(_act) ? TacSimKitState.Armed
-            : TacSimKitState.Rest);
+        /// <summary>The state of an act on this button now, and <see cref="Line"/> for it. It draws nothing.</summary>
+        internal (TacSimKitState State, string Line) StandingOf(TacSimAct act)
+        {
+            if (act == null || !act.Offered) return (TacSimKitState.Rest, string.Empty);
+            var state = _posed?.state ??
+                (_desk.IsOut(act) ? TacSimKitState.Sent
+                : act.IsUnknown ? TacSimKitState.Unknown
+                : !_desk.CanGo(act) ? TacSimKitState.Off
+                : _desk.IsArmed(act) ? TacSimKitState.Armed
+                : TacSimKitState.Rest);
+            return (state, state switch
+            {
+                TacSimKitState.Armed => $"Press again{(act.Local == null ? " to send" : string.Empty)}: {act.Names}",
+                TacSimKitState.Off => (string.IsNullOrEmpty(act.Reason) ? _desk.WhyNot : act.Reason) ?? string.Empty,
+                TacSimKitState.Unknown => act.Reason ?? string.Empty,
+                _ => string.Empty,
+            });
+        }
 
         private void Draw()
         {
             bool offered = _act != null && _act.Offered;
             Root.gameObject.SetActive(offered);
-            State = offered ? StateNow : TacSimKitState.Rest;
-            Line = !offered ? string.Empty : State switch
-            {
-                TacSimKitState.Armed => $"Press again{(_act.Local == null ? " to send" : string.Empty)}: {_act.Names}",
-                TacSimKitState.Off => (string.IsNullOrEmpty(_act.Reason) ? _desk.WhyNot : _act.Reason) ?? string.Empty,
-                TacSimKitState.Unknown => _act.Reason ?? string.Empty,
-                _ => string.Empty,
-            };
+            (State, Line) = StandingOf(_act);
             if (!offered)
             {
                 Says = string.Empty;
@@ -224,16 +264,17 @@ namespace TacSim.UI
             if (_act == null || !_act.Offered) return 0f;
             string price = State == TacSimKitState.Sent ? null : State == TacSimKitState.Armed ? _act.Total ?? _act.Price : _act.Price;
             bool priced = !string.IsNullOrEmpty(price);
-            _price.gameObject.SetActive(priced);
-            _rule.gameObject.SetActive(priced);
             _price.text = price ?? string.Empty;
             float figure = priced ? Mathf.Ceil(_price.preferredWidth) : 0f;
             float after = priced ? Gap + 1f + Gap + figure : 0f;
 
             string name = (State == TacSimKitState.Armed ? _act.Asks : State == TacSimKitState.Sent ? _act.OutWords : _act.Label) ?? string.Empty;
-            Says = priced ? $"{name} {price}" : name;
             PreferredWidth = 2f * _pad + WidthOf(name) + after;
             float room = _width > 0f ? _width : PreferredWidth;
+            if (KeepsName && priced && PreferredWidth > room) (priced, after) = (false, 0f);
+            _price.gameObject.SetActive(priced);
+            _rule.gameObject.SetActive(priced);
+            Says = priced ? $"{name} {price}" : name;
             float width = Fills ? room : Mathf.Min(PreferredWidth, room);
             float forName = width - 2f * _pad - after;
             _label.text = TacSimKitWords.Cut(name, forName, WidthOf);
@@ -278,8 +319,17 @@ namespace TacSim.UI
 
         public void OnPointerEnter(PointerEventData eventData) => Set(true, _held);
         public void OnPointerExit(PointerEventData eventData) => Set(false, _held);
-        public void OnPointerDown(PointerEventData eventData) => Set(_over, true);
-        public void OnPointerUp(PointerEventData eventData) => Set(_over, false);
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            On?.MouseDown();
+            Set(_over, true);
+        }
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            On?.MouseUp();
+            Set(_over, false);
+        }
 
         // A window that closes under the pointer sends no exit.
         private void OnDisable() => Set(false, false);
@@ -320,6 +370,13 @@ namespace TacSim.UI
         }
 
         public RectTransform Root { get; }
+
+        /// <summary>How wide it is with these words on one line.</summary>
+        internal float WidthOf(string plain)
+        {
+            _words.text = plain;
+            return Inset + Mathf.Ceil(_words.preferredWidth);
+        }
 
         /// <returns>The height, and 0 for empty words: then it is hidden.</returns>
         public float Show(string plain, Tone tone, float width)
@@ -387,12 +444,23 @@ namespace TacSim.UI
             // Without an engine nothing tells the height.
             float high = text is TacSimText ours ? ours.Measure(words, text.fontSize, width).y : 0f;
             if (high > 1f) return Mathf.Max(1, Mathf.RoundToInt(high / (text.fontSize * TacSimFonts.PlexLine)));
+            int lines = Broken(text, words, width).Count;
+            text.text = words;
+            return lines;
+        }
+
+        /// <summary>
+        /// The words on lines of this width, broken between two words. For words that need to know where each line ends, such as a link with a
+        /// line under it: a text that wraps by itself does not tell.
+        /// </summary>
+        internal static List<string> Broken(Text text, string words, float width)
+        {
             float WidthOf(string part)
             {
                 text.text = part;
                 return text.preferredWidth;
             }
-            int lines = 0;
+            var lines = new List<string>();
             foreach (string paragraph in words.Split('\n'))
             {
                 string line = string.Empty;
@@ -401,15 +469,20 @@ namespace TacSim.UI
                     string longer = line.Length == 0 ? word : $"{line} {word}";
                     if (line.Length > 0 && WidthOf(longer) > width)
                     {
-                        lines++;
+                        lines.Add(line);
                         line = word;
                     }
                     else line = longer;
                 }
-                lines++;
+                lines.Add(line);
             }
-            text.text = words;
             return lines;
+        }
+
+        /// <summary>Puts a part on the screen or takes it off, and does nothing when it is so already.</summary>
+        internal static void Switch(Component part, bool on)
+        {
+            if (part.gameObject.activeSelf != on) part.gameObject.SetActive(on);
         }
 
         /// <summary>Puts a part so far from the upper left corner of what it is in, and tells it its size.</summary>

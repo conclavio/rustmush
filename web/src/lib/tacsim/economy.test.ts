@@ -522,7 +522,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "+ship/order buy propellant fill short=partial",
       "+ship/order buy provisions fill short=partial",
       "+ship/order depart stickney",
-      "+ship/order sell metals all min=270 short=partial",
+      "+ship/order sell metals 10 min=270 short=partial",
     ]);
   });
 
@@ -721,7 +721,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
           estBurnTonnes: null,
           estTripCostMinor: null,
           estNetLoadProfitMinor: null,
-          netProfitPerDayMinor: null,
+          netProfitPerHourMinor: null,
         },
         {
           goodSlug: "metals",
@@ -744,7 +744,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
           estBurnTonnes: null,
           estTripCostMinor: null,
           estNetLoadProfitMinor: null,
-          netProfitPerDayMinor: null,
+          netProfitPerHourMinor: null,
         },
       ]),
     ).toHaveLength(0);
@@ -2053,8 +2053,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(seqReady.sourceKind).toBe("round_trip");
     expect(seqReady.status).toBe("ready_to_queue");
     expect(seqReady.canQueueAll).toBe(true);
-    // Outbound: buy metals + buy propellant fill + buy provisions fill + depart stickney + sell metals all (5)
-    // Backhaul: buy volatiles + depart ceres + sell volatiles all (3) => 8 orders total!
+    // Outbound: buy metals + buy propellant fill + buy provisions fill + depart stickney + sell metals (5)
+    // Backhaul: buy volatiles + depart ceres + sell volatiles (3) => 8 orders total!
     expect(seqReady.orderCount).toBe(8);
     expect(seqReady.commands[0]).toContain("+ship/order buy metals");
     expect(seqReady.commands[0]).toContain("short=hold");

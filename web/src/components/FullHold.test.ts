@@ -412,3 +412,32 @@ it("shows a step as done only when the server has recorded it", async () => {
   expect(strip.textContent).toContain("[HOLD READY]");
   expect(strip.classList.contains("ready")).toBe(false);
 });
+
+const asksCharter = () =>
+  server.asked.some(({ feed, params }) => feed === "port.finance" && (params["sections"] as string[] | undefined)?.includes("coop"));
+
+it("takes the Co-op's share by the pilot's own papers, and asks for them only where a chartered hold sells", async () => {
+  const finance = server.frames["port.finance"]!;
+  finance["coop"] = { ...(finance["coop"] as Json), share_permille: 300 };
+  // Twenty tonnes that paid 520 cr each go for 600. The program's house asks 520, and the catalog that is on the lot says 400.
+  const [metals] = stowage()["items"] as Json[];
+  const gate = { listing: 18, qty: 40, unit_price_minor: 60_000, net_unit_minor: 60_000, price_text: "600.00cr" };
+  stowage()["items"] = [
+    {
+      ...metals, good: "industrial_parts", label: "yard fittings, crated", qty: 20, movable_qty: 20, reference_minor: 40_000,
+      avg_cost_minor: 52_000, avg_cost_text: "520.00cr", total_cost_minor: 1_040_000, cost_source: "purchased", bid_here: gate,
+    },
+  ];
+  stowage()["charter_locked"] = true;
+  await open("trade", null);
+  expect(asksCharter()).toBe(true);
+  // The row of the hold and the strip over the board say the same.
+  expect(text()).toContain("Local sell: Est. +1,120.00 Cr profit");
+  expect(text()).toContain("Est. Net +1120cr");
+});
+
+it("asks for no papers where the hold is the player's own", async () => {
+  stowage()["charter_locked"] = false;
+  await open("trade", null);
+  expect(asksCharter()).toBe(false);
+});

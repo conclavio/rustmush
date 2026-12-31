@@ -560,6 +560,12 @@ namespace TacSim.Tests
             Ship(stage, "ceres", "docked", "industrial_parts", 10);
             journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(QuestFrames.Frame(new[] { row })));
             Assert.AreEqual(("Sell here", "Sell here"), (Act(), journal.TrackerActionLabelSnapshot));
+            var asked = new List<string>();
+            journal.OnCommandRequested += asked.Add;
+            ScreenStage.AMoment();
+            journal.TriggerTrackerQuickAction();
+            CollectionAssert.AreEqual(new[] { TacSimShops.OpenHold }, asked);
+            Assert.AreEqual((true, TacSimTradeView.InHold), (stage.Hud.IsTradePanelOpen, stage.Hud.Exchange.View));
         });
 
         // ---- The goods, on every window -----------------------------------------------------------------------

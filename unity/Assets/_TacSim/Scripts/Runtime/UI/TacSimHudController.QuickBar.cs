@@ -898,7 +898,7 @@ namespace TacSim.UI
                     if (canEnrollNow || questWantsEnroll) AddQuickBtn("Enroll a ship", "ui:open_coop_enrol", questWantsEnroll);
                     if (refitHoldBlocked)
                     {
-                        AddQuickBtn("Clear the hold", "ui:open_exchange", isQuest: true, tone: TacSimQuickTone.Warn);
+                        AddQuickBtn("Clear the hold", TacSimShops.OpenHold, isQuest: true, tone: TacSimQuickTone.Warn);
                         AddQuickBtn("Co-op yard", "ui:open_yard");
                     }
                     else
@@ -952,7 +952,12 @@ namespace TacSim.UI
                 case "room.l01_berth_gallery":
                     if (!needsRigRecoveryNow && berthLowSuppliesNow)
                     {
-                        AddQuickBtn("Top up supplies", "ui:open_exchange", tone: TacSimQuickTone.Warn);
+                        // The bar stays while she is bound for another port that she is short for as well, so the port is that of the press.
+                        AddQuickBtn(new TacSimQuickSlot
+                        {
+                            Word = "Top up supplies", Tone = TacSimQuickTone.Warn,
+                            Press = () => OnCommandSubmitted?.Invoke(BoundPort is { } bound ? TacSimShops.TopUpFor(bound) : TacSimShops.OpenWholePort),
+                        });
                     }
                     if (!crumbIsBoard)
                     {

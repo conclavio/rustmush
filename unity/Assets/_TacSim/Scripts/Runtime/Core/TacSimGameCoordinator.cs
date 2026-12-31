@@ -566,9 +566,16 @@ namespace TacSim.Core
             Hud.OnCharacterSelected += HandleCharacterSelected;
             Hud.OnCommandSubmitted += cmd =>
             {
-                if (Hud.SendsTypedLine || !IsRigInTheWay(cmd)) ExecutePlayerCommand(cmd);
+                if (!Hud.SendsTypedLine && IsRigInTheWay(cmd)) return;
+                // What the windows buy and sell comes through here, a line at a time.
+                if (!Hud.SendsTypedLine && Audio != null && TacSimTradeActs.IsTrade(cmd)) Audio.PlayMarketChime();
+                ExecutePlayerCommand(cmd);
             };
             Hud.OnQuestDeskChanged += (room, good) => StationWorld?.MarkQuestDesk(room, good);
+            Hud.OnSkyChartWanted += () =>
+            {
+                if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("sky.chart")) _ws.SendPanelSubscribe("sky.chart");
+            };
             Hud.OnComposingChanged += active =>
             {
                 if (_ws != null && _ws.IsConnected)
@@ -576,7 +583,6 @@ namespace TacSim.Core
             };
             Hud.OnRefreshTradeRequested += RequestPortTradeRefresh;
             Hud.OnLoadMoreTradeRequested += after => TradeState?.AskFurtherPage(after);
-            Hud.OnMarketBuyRequested += HandleMarketBuyRequested;
             Hud.OnMarketSellRequested += HandleMarketSellRequested;
             Hud.SendsAnswer = (asked, answer) => _ws != null && _ws.SendAnswer(asked, answer);
             Hud.OnCameraModeRequested += SetCameraMode;
@@ -687,8 +693,8 @@ namespace TacSim.Core
                 Hud.SolarMap.OnOpenSailingPlanRequested += destPort =>
                 {
                     if (!string.IsNullOrEmpty(destPort) && TradeState != null)
-                        TradeState.SelectedDestinationPort = destPort;
-                    OpenVisualTradeTerminal("SAILING PLAN & CORRIDOR ROUTE BUILDER", openSailingTab: true);
+                        TradeState.PickTrip(destPort);
+                    OpenTerminal(TradeTerminalTab.Sailing);
                 };
                 Hud.SolarMap.OnOpenGroundChartRequested += () =>
                 {
@@ -696,7 +702,7 @@ namespace TacSim.Core
                     Hud.GroundChart?.SetOpen(true);
                 };
                 Hud.SolarMap.OnOpenExchangeRequested += () =>
-                    OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
+                    OpenTerminal(TradeTerminalTab.Exchange);
                 Hud.SolarMap.OnTurnaroundCommandsRequested += BuySupplies;
             }
 
@@ -719,8 +725,8 @@ namespace TacSim.Core
                 Hud.GroundChart.OnOpenSailingPlanRequested += destVenue =>
                 {
                     if (!string.IsNullOrEmpty(destVenue) && TradeState != null)
-                        TradeState.SelectedDestinationPort = destVenue;
-                    OpenVisualTradeTerminal("SAILING PLAN & CORRIDOR ROUTE BUILDER", openSailingTab: true);
+                        TradeState.PickTrip(destVenue);
+                    OpenTerminal(TradeTerminalTab.Sailing);
                 };
             }
 
@@ -777,10 +783,10 @@ namespace TacSim.Core
                 Hud.CharacterSheet.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.CharacterSheet.OnArenaActionRequested += HandleArenaCockpitVerb;
                 Hud.CharacterSheet.OnOpenTradeTerminalRequested += () =>
-                    OpenVisualTradeTerminal("CERES PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
+                    OpenTerminal(TradeTerminalTab.Exchange);
                 Hud.CharacterSheet.OnOpenInventoryRequested += () => Hud.InventoryModal?.SetOpen(true);
                 Hud.CharacterSheet.OnOpenSailingPlanRequested += () =>
-                    OpenVisualTradeTerminal("SAILING PLAN & CORRIDOR ROUTE BUILDER", openSailingTab: true);
+                    OpenTerminal(TradeTerminalTab.Sailing);
                 Hud.CharacterSheet.OnOpenSolarChartRequested += () => Hud.SolarMap?.SetOpen(true);
                 Hud.CharacterSheet.OnOpenQuestJournalRequested += () => Hud.QuestJournal?.SetOpen(true);
                 Hud.CharacterSheet.OnRefreshSheetRequested += RequestLiveSheetHydration;
@@ -790,14 +796,14 @@ namespace TacSim.Core
             {
                 Hud.InventoryModal.OnRefreshRequested += RequestPortTradeRefresh;
                 Hud.InventoryModal.OnOpenExchangeRequested += () =>
-                    OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
+                    OpenTerminal(TradeTerminalTab.Exchange);
                 Hud.InventoryModal.OnSellAtCurrentPortRequested += _ =>
-                    OpenVendorShop("PORT EXCHANGE — SELL CARGO", TacSimHudController.ExchangeListingFilter.SellBids, 0);
+                    OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.InHold);
                 Hud.InventoryModal.OnPlotCourseRequested += portId =>
                 {
                     if (!string.IsNullOrWhiteSpace(portId) && TradeState != null)
-                        TradeState.SelectedDestinationPort = portId.Trim();
-                    OpenVisualTradeTerminal("SAILING PLAN & CORRIDOR ROUTE BUILDER", openSailingTab: true);
+                        TradeState.PickTrip(portId);
+                    OpenTerminal(TradeTerminalTab.Sailing);
                 };
                 Hud.InventoryModal.OnTurnaroundCommandsRequested += BuySupplies;
                 Hud.InventoryModal.OnTransferCommandRequested += cmd =>
@@ -806,8 +812,7 @@ namespace TacSim.Core
                     {
                         // The debts are a desk of the Trade window.
                         Hud.InventoryModal.SetOpen(false);
-                        OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
-                        Hud.SwitchTradeTerminalTab(TradeTerminalTab.History);
+                        OpenTerminal(TradeTerminalTab.History);
                     }
                     else if (!string.IsNullOrWhiteSpace(cmd))
                     {
@@ -830,8 +835,7 @@ namespace TacSim.Core
                     }
                     else if (string.Equals(section, "jobs", StringComparison.OrdinalIgnoreCase))
                     {
-                        OpenVisualTradeTerminal("JOBS & CREW ROSTER", openSailingTab: false);
-                        Hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: true);
+                        OpenTerminal(TradeTerminalTab.Jobs);
                     }
                 };
             }
@@ -1142,6 +1146,7 @@ namespace TacSim.Core
                 Hud?.BookedPassenger.LineSent(line);
                 // Here, and not where a button sends: a step through a door and the look at a plaque go out as well, and without a connection nothing does.
                 Hud?.Panels.Sent(line);
+                Hud?.Exchange?.Refusals.Sent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
                 if (line.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && line.IndexOf("lease", StringComparison.OrdinalIgnoreCase) >= 0 &&
                     line.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) TradeState?.NoteLease();
@@ -2934,10 +2939,10 @@ namespace TacSim.Core
                 OnCommandDispatched?.Invoke(ceresExitCmd);
         }
 
-        /// <param name="shopId">The shop whose rows the board lists, or null for the whole port.</param>
-        private void OpenVisualTradeTerminal(string title, bool openSailingTab, string shopId = null)
+        /// <summary>Opens the trade terminal, and asks at once for the feeds that it shows. For the parameters see <see cref="TacSimHudController.OpenTerminal"/>.</summary>
+        private void OpenTerminal(TradeTerminalTab tab, string shopId = null, TacSimTradeView? view = null, int lot = 0)
         {
-            Hud.OpenTradeAndSailingModal(title, openSailingTab, shopId);
+            Hud.OpenTerminal(tab, shopId, view, lot);
             if ((_ws == null || !_ws.IsConnected) && !_simulateConnectedForTests)
                 return;
 
@@ -2992,8 +2997,7 @@ namespace TacSim.Core
         /// <summary>The works, the yard and the ship's bay.</summary>
         private void OpenIndustryDesk()
         {
-            OpenVisualTradeTerminal("WORKS & SHIPYARD", openSailingTab: false);
-            Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: true);
+            OpenTerminal(TradeTerminalTab.Industry);
             Hud.EconomyPanels?.ShowWorks();
         }
 
@@ -3029,33 +3033,7 @@ namespace TacSim.Core
             return best;
         }
 
-        private void OpenShop(TacSimShop shop, int suggestedQty = 0) =>
-            OpenVendorShop("PORT EXCHANGE & SHIP LOGISTICS", TacSimHudController.ExchangeListingFilter.All, suggestedQty, shop.Id);
-
-        private void OpenVendorShop(string title, TacSimHudController.ExchangeListingFilter defaultFilter, int suggestedQty, string shopId = null)
-        {
-            Hud.OpenVendorShopModal(title, defaultFilter, suggestedQty, shopId);
-            if (_ws == null || !_ws.IsConnected)
-                return;
-
-            FlushPendingRoomMovesBeforeAction();
-            FollowPortFeeds();
-        }
-
-        private void HandleMarketBuyRequested(MarketListingRow row, int quantity, bool maxFit)
-        {
-            if (row == null) return;
-            if (Audio != null) Audio.PlayMarketChime();
-            long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
-            string atomicCmd = TradeState.FormatOneClickAtomicBuyCommand(row.ListingId, quantity, unitMinor);
-            if (string.IsNullOrEmpty(atomicCmd))
-            {
-                Hud.AppendLogLine(TacSimLogLine.Note("Market", "The price of this row is not known, so nothing was bought. Refresh the trade board first."));
-                return;
-            }
-            ExecutePlayerCommand(atomicCmd);
-            RequestPortTradeRefresh();
-        }
+        private void OpenShop(TacSimShop shop, int suggestedQty = 0) => OpenTerminal(TradeTerminalTab.Exchange, shop.Id, lot: suggestedQty);
 
         private void HandleMarketSellRequested(MarketListingRow row, int quantity, bool sellAll)
         {
@@ -3233,13 +3211,26 @@ namespace TacSim.Core
             if (cmd == "ui:open_exchange")
             {
                 if (Audio != null) Audio.PlayUiClick();
-                OpenVisualTradeTerminal("PORT EXCHANGE & HOLD LOGISTICS", openSailingTab: false, Hud.PickShop());
+                OpenTerminal(TradeTerminalTab.Exchange, Hud.PickShop());
+                return;
+            }
+            if (cmd == TacSimShops.OpenHold)
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.InHold);
+                return;
+            }
+            if (TacSimShops.TopUpPort(cmd) is { Length: > 0 } trip)
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                TradeState.PickTrip(trip);
+                OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.ForSale);
                 return;
             }
             if (cmd == TacSimShops.OpenWholePort)
             {
                 if (Audio != null) Audio.PlayUiClick();
-                OpenVisualTradeTerminal("PORT EXCHANGE & HOLD LOGISTICS", openSailingTab: false);
+                OpenTerminal(TradeTerminalTab.Exchange);
                 return;
             }
             if (cmd == "ui:open_industry" || cmd == "ui:open_yard")
@@ -3252,7 +3243,7 @@ namespace TacSim.Core
             if (cmd == "ui:open_sailing")
             {
                 if (Audio != null) Audio.PlayUiClick();
-                OpenVisualTradeTerminal("SAILING PLAN & CORRIDOR ROUTE BUILDER", openSailingTab: true);
+                OpenTerminal(TradeTerminalTab.Sailing);
                 return;
             }
             if (cmd == "ui:cycle_holo")
@@ -4622,7 +4613,11 @@ namespace TacSim.Core
             Hud.AppendLogLine(line);
             if (helps) return;
             if (Hud.IsModalOpen) Hud.AppendModalResponseLine(display, playerText: playerText, unasked: unasked);
-            if (!playerText && !unasked) Hud.Panels.Hear(line);
+            if (!playerText && !unasked)
+            {
+                Hud.Panels.Hear(line);
+                Hud.Exchange?.Refusals.Hear(line);
+            }
 
             // What another person wrote stays off the walls: it can be a letter.
             if (playerText) return;

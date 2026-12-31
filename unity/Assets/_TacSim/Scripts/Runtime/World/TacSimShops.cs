@@ -45,6 +45,13 @@ namespace TacSim.World
     {
         /// <summary>Opens the Trade window on all that the port trades. `ui:open_exchange` picks the shop that the player needs.</summary>
         public const string OpenWholePort = "ui:open_whole_port";
+        /// <summary>The same with what is in the hold.</summary>
+        public const string OpenHold = "ui:open_hold_sales";
+        private const string TopUp = "ui:top_up ";
+        /// <summary>Picks a trip to this port and opens what is for sale, where the supplies for it can be bought.</summary>
+        internal static string TopUpFor(string port) => TopUp + port;
+        /// <summary>The port of <see cref="TopUpFor"/>, or null for any other command.</summary>
+        internal static string TopUpPort(string command) => command != null && command.StartsWith(TopUp, StringComparison.Ordinal) ? command.Substring(TopUp.Length).Trim() : null;
         /// <summary>What a counter does, with the id of its shop behind it.</summary>
         public const string Desk = "desk:shop:";
 
@@ -123,18 +130,19 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// `Minerals and finds: 22 bids at the Registry & Co-op Desk`, or `20 more bids` with some of them shown. Plain text.
+        /// `22 bids at the Registry & Co-op Desk`, or `20 more bids` with some of them shown: what a shop with a list of its own has that the
+        /// whole port does not list. Plain text.
         /// </summary>
         /// <param name="unread">Whether there are pages that were not read.</param>
-        public static string FoldLine(TacSimShop shop, int count, bool isMore, bool unread) =>
-            $"{shop.Name}: {count}{(unread ? "+" : string.Empty)}{(isMore ? " more" : string.Empty)} {(count == 1 && !unread ? "bid" : "bids")}{(shop.RoomName.Length > 0 ? $" at the {shop.RoomName}" : string.Empty)}";
+        internal static string FoldWords(TacSimShop shop, int count, bool isMore, bool unread) =>
+            $"{count}{(unread ? "+" : string.Empty)}{(isMore ? " more" : string.Empty)} {(count == 1 && !unread ? "bid" : "bids")}{(shop.RoomName.Length > 0 ? $" at the {shop.RoomName}" : string.Empty)}";
 
         /// <summary>
         /// `Your quest's reaction mass is at Ice and fuel, Exchange Hall.` Of a bid: `... is bought at ...`. Plain text.
         /// </summary>
-        public static string QuestLine(MarketListingRow row, TacSimShop shop)
+        internal static string QuestLine(TacSimTradeAndShipState trade, MarketListingRow row, TacSimShop shop)
         {
-            string good = ShortLabel(row.ItemName);
+            string good = ShortLabel(TacSimTradeWords.NameOf(trade, row.GoodCode, row.ItemName, row.IsAsset, row.ListingId));
             bool many = good.EndsWith("s", StringComparison.Ordinal) && !good.EndsWith("ss", StringComparison.Ordinal);
             return $"Your quest's {good} {(many ? "are" : "is")} {(row.IsWantedBid ? "bought " : string.Empty)}at {shop.Place}.";
         }

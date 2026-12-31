@@ -37,6 +37,12 @@ namespace TacSim.World
         public long? NetUnitMinor;
         /// <summary>The server did not say how much there is. That is not "sold out".</summary>
         public bool QuantityUnknown;
+        /// <summary>A hull or a facility (`supply_kind`). It passes by title, so it needs neither a hold nor a locker.</summary>
+        public bool IsAsset;
+        /// <summary>How many a bid was posted for (`wanted_qty`): <see cref="Quantity"/> is what it still takes. Null for an ask, and from a server that does not say.</summary>
+        public int? WantedQuantity;
+        /// <summary>It is for this player alone (`is_private`).</summary>
+        public bool IsPrivate;
     }
 
     [Serializable]
@@ -73,6 +79,8 @@ namespace TacSim.World
         public bool KnowsBidHere;
         /// <summary>Why the server takes no sale into that bid now, in its words, or null.</summary>
         public string SaleBlockedText;
+        /// <summary>That ends by itself: other sales of the player have to settle first (`sell_waits`). No hint tells when.</summary>
+        public bool SaleWaits;
 
         /// <summary>
         /// Whether the cost is that of a part of these goods. The server spreads it over all of them while a purchase has yet to
@@ -166,30 +174,6 @@ namespace TacSim.World
         /// <summary>Units on offer at the best ask (`best_ask_qty`), not at every price.</summary>
         public int AskQuantity;
         public bool IsCurrentPort;
-    }
-
-    public struct ProfitableCorridorLoadPlan
-    {
-        public MarketListingRow Ask;
-        public int Quantity;
-        public string DestinationPortId;
-        public string DestinationLabel;
-        public long TotalCostMinor;
-        public long EstimatedProfitMinor;
-        public long UnitProfitCr;
-        public long ReservedFuelMinor;
-        public long RemoteUnitBidMinor;
-        public bool IsBulletinBacked;
-    }
-
-    public struct SellableCargoOffer
-    {
-        public MarketListingRow Bid;
-        public int HeldQuantity;
-        public int SellQuantity;
-        public string Unit;
-        public long GrossMinor;
-        public bool SellAll;
     }
 
     public struct DestinationCargoPayout
@@ -372,6 +356,34 @@ namespace TacSim.World
                 _selectedDestinationPort = value;
             }
         }
+        /// <summary>
+        /// The port of a trip that somebody picked, or null. <see cref="SelectedDestinationPort"/> is one of the ports from the start, and
+        /// some windows set it by themselves, so it does not say that.
+        /// </summary>
+        internal string PickedTrip { get; private set; }
+        /// <summary>The last port that the quest named, for the pick that was made beside it.</summary>
+        private string _questPort = string.Empty;
+
+        /// <summary>The player goes on about a trip to this port, or to none for null.</summary>
+        internal void PickTrip(string port)
+        {
+            PickedTrip = string.IsNullOrWhiteSpace(port) ? null : ResolveCanonicalVenuePortId(port);
+            if (PickedTrip != null) SelectedDestinationPort = PickedTrip;
+        }
+
+        /// <summary>
+        /// The pick is over when she lies at that port, and when the quest names another one than before. Call it when the ship or the quests
+        /// have changed.
+        /// </summary>
+        /// <param name="questPort">Where the quest goes on, or null while it names no port. That alone ends nothing.</param>
+        internal void FollowTrip(string questPort)
+        {
+            if (PickedTrip != null && AtBerth && PickedTrip == PlanningPort) PickedTrip = null;
+            if (string.IsNullOrEmpty(questPort) || questPort == _questPort) return;
+            if (_questPort.Length > 0) PickedTrip = null;
+            _questPort = questPort;
+        }
+
         /// <summary>A place on the way that the player picked, from `via_options` of `port.passage`. It holds where a route calls there.</summary>
         public string PreferredVia { get; set; }
 
@@ -382,6 +394,8 @@ namespace TacSim.World
         /// <summary>`CLEARED_INFLIGHT` in `crates/tacsim/src/port/orders.rs`.</summary>
 
         public string ActiveVenue { get; private set; } = string.Empty;
+        /// <summary>Whether the server has said where the player stands. Until then an empty <see cref="ActiveVenue"/> does not mean that there is no market.</summary>
+        internal bool KnowsPort { get; private set; }
         private string _portName = string.Empty;
         /// <summary>The port here by the server's name for it, or nothing away from a port. A command takes the id instead.</summary>
         public string PortHereName =>
@@ -431,6 +445,17 @@ namespace TacSim.World
         /// what a port locker holds (`locker.rs`).
         /// </summary>
         public static readonly int CoopDefaultSharePermille = Ref.Int("coop", "share_permille");
+
+        /// <summary>
+        /// What the Co-op takes of a sale out of this hold: nothing without a charter, else the share of the pilot's own papers (300 for one
+        /// who signed while the Republic held the approach), else the usual one while the papers are not read. The server's flag of the hold
+        /// is what counts, also while a buyout waits.
+        /// </summary>
+        internal static int SharePermilleOf(bool isChartered, ParsedCoopStatement papers) =>
+            !isChartered ? 0 : papers != null && papers.HasStatement && papers.SharePermille > 0 ? papers.SharePermille : CoopDefaultSharePermille;
+
+        internal int CharterSharePermille => ShipHoldCharterLocked ? SharePermilleOf(true, Charter.Statement) : 0;
+
         public static readonly int PersonalListingFeePermille = Ref.Constant("listing_fee_permille");
         /// <summary>The least listing fee at a port.</summary>
         public static readonly long PersonalListingFeeFloorMinor = Ref.Constant("listing_fee_floor_minor");
@@ -570,6 +595,7 @@ namespace TacSim.World
         private bool _knowsStores;
         /// <summary>Whether the server has said it of this ship. A line with little room leaves a gauge out that is not known.</summary>
         public bool KnowsHoldMass => _knowsHoldMass;
+        public bool KnowsHoldVolume => _knowsHoldVolume;
         public bool KnowsTank => _knowsTank;
         public bool KnowsStores => _knowsStores;
         private string Gauge(bool known, string text) => known ? text : HasNoShip ? "no ship" : TacSim.UI.TacSimFeedWords.Unknown;
@@ -792,30 +818,6 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Formats a daily published resale hint for an Ask row using live `market_bulletins`,
-        /// falling back cleanly to static corridor hints if no daily bulletin has arrived yet.
-        /// </summary>
-        public string FormatBulletinResaleHint(string venue, string goodSlug, long askUnitPriceMinor = 0)
-        {
-            if (TryGetBestBulletinBid(goodSlug, out var bestBid, excludeCurrentPort: true) &&
-                bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > 0)
-            {
-                long bidMinor = bestBid.BestBidMinor.Value;
-                string bidTxt = !string.IsNullOrEmpty(bestBid.BestBidText)
-                    ? bestBid.BestBidText
-                    : $"{bidMinor / 100.0:0}cr";
-                if (askUnitPriceMinor > 0)
-                {
-                    long deltaMinor = bidMinor - askUnitPriceMinor;
-                    if (deltaMinor > 0)
-                        return $"→ {bestBid.PortName} ({bidTxt} bid, +{deltaMinor / 100.0:0}cr)";
-                }
-                return $"→ {bestBid.PortName} ({bidTxt} bid)";
-            }
-            return FormatCorridorMarginHint(venue, goodSlug, askUnitPriceMinor);
-        }
-
-        /// <summary>
         /// Wave LU: Resolves the weighted average unit cost basis and source ("purchased" / "mined")
         /// for a held cargo or supply commodity so Standing Bids and the Vendor Hold pane can display
         /// live P/L previews before selling.
@@ -884,96 +886,19 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Wave LU / Review B-78: Computes live gross revenue and estimated net P/L vs paid/mined
-        /// cost basis after server Co-op share and personal-market fee deductions.
+        /// What the player gets for so many units sold into this bid: the one figure for it in every window. What the port and a duty take is
+        /// the server's to say (53a B-336), and an answer without it shows the price as it is. The Co-op takes its share of what leaves the
+        /// hold of a chartered ship that lies here. With the ship elsewhere the goods come out of the locker, which no charter governs. The
+        /// server measures the share by the price of the day, so it can differ a little.
         /// </summary>
-        public bool TryComputeBidProfitPreview(
-            MarketListingRow row,
-            int sellQty,
-            out long grossMinor,
-            out long netProfitMinor,
-            out string costSource,
-            out bool hasBasis)
+        internal long NetOfSale(MarketListingRow bid, int quantity)
         {
-            grossMinor = 0;
-            netProfitMinor = 0;
-            costSource = "unknown";
-            hasBasis = false;
-            if (row == null || sellQty <= 0) return false;
-            long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : RoundHalfUp(row.UnitPriceMajor * 100m);
-            if (unitMinor <= 0) return false;
-
-            grossMinor = unitMinor * sellQty;
-            long netProceeds = NetProceeds(row, unitMinor, sellQty);
-            if (TryGetHoldCostBasis(row.GoodCode, out long avgBasis, out string src) ||
-                TryGetHoldCostBasis(row.ItemName, out avgBasis, out src))
-            {
-                hasBasis = true;
-                costSource = src;
-                netProfitMinor = string.Equals(src, "mined", StringComparison.OrdinalIgnoreCase)
-                    ? netProceeds
-                    : netProceeds - avgBasis * sellQty;
-            }
-            return true;
-        }
-
-        /// <summary>
-        /// What a sale from the hold into a bid brings, less the Co-op's share. What the port and a duty take is the server's to
-        /// say (53a B-336). An answer without it shows the price as it is.
-        /// </summary>
-        private long NetProceeds(MarketListingRow bid, long unitMinor, int quantity) =>
-            Math.Max(0L, (bid.NetUnitMinor ?? unitMinor) * quantity - CoopShareOf(bid, unitMinor, quantity));
-
-        /// <summary>
-        /// What the Co-op takes of a sale out of the hold of a ship on its charter, and nothing of another. The share is that of the player's
-        /// own papers where they were read. The server measures it by the price of the day, so it can differ a little.
-        /// </summary>
-        internal long CoopShareOf(MarketListingRow bid, long unitMinor, int quantity)
-        {
-            if (!ShipHoldCharterLocked) return 0L;
-            var papers = Charter.Coop.Data;
-            int? share = papers != null && papers["share_permille"].IsNumber ? papers.Int("share_permille") : (int?)null;
+            long unitMinor = bid.UnitPriceMinor > 0 ? bid.UnitPriceMinor : RoundHalfUp(bid.UnitPriceMajor * 100m);
+            long left = (bid.NetUnitMinor ?? unitMinor) * quantity;
+            int permille = IsShipDockedHere ? CharterSharePermille : 0;
+            if (permille == 0) return Math.Max(0L, left);
             long refMinor = ResolveGoodReferencePriceMinor(!string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName, unitMinor);
-            return ComputeSaleNetProceeds(unitMinor, quantity, referenceMinor: refMinor, charterLocked: true, coopSharePermille: share).CoopShareMinor;
-        }
-
-        /// <summary>
-        /// Wave LU / Review B-78 / B-80: Computes projected total resale profit for buying
-        /// <paramref name="buyQty"/> units of an Ask and reselling at the best remote daily bulletin
-        /// bid, capped by destination `bid_qty` and net of Co-op charter deductions.
-        /// </summary>
-        public bool TryComputeAskResaleProfit(
-            string venue,
-            MarketListingRow row,
-            int buyQty,
-            out long projectedProfitMinor,
-            out string destPortName)
-        {
-            projectedProfitMinor = 0;
-            destPortName = string.Empty;
-            if (row == null || row.IsWantedBid || buyQty <= 0) return false;
-            long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : RoundHalfUp(row.UnitPriceMajor * 100m);
-            if (unitMinor <= 0) return false;
-
-            // Review B-44: Only report projected resale profit backed by live remote Daily Bulletin bids;
-            // show nothing when remote prices are unknown (never invent hard-coded corridor bids).
-            if (TryGetBestBulletinBid(row.GoodCode, out var bestBid, excludeCurrentPort: true, qty: buyQty) &&
-                bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > unitMinor && bestBid.BidQuantity > 0)
-            {
-                int sellQty = Math.Min(buyQty, bestBid.BidQuantity);
-                long refMinor = ResolveGoodReferencePriceMinor(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName, bestBid.BestBidMinor.Value);
-                var proceeds = ComputeSaleNetProceeds(
-                    bestBid.BestBidMinor.Value,
-                    sellQty,
-                    referenceMinor: refMinor,
-                    charterLocked: ShipHoldCharterLocked);
-                long netProfit = proceeds.NetProceedsMinor - unitMinor * sellQty;
-                if (netProfit <= 0L) return false;
-                projectedProfitMinor = netProfit;
-                destPortName = bestBid.PortName;
-                return true;
-            }
-            return false;
+            return Math.Max(0L, left - ComputeSaleNetProceeds(unitMinor, quantity, referenceMinor: refMinor, coopSharePermille: permille).CoopShareMinor);
         }
 
         public string FormatBulletinAgeSummary()
@@ -982,50 +907,6 @@ namespace TacSim.World
                 return "Daily Port Bulletin: awaiting feed";
             string age = BulletinAgeIcHours <= 0 ? "fresh" : $"{BulletinAgeIcHours}h IC ago";
             return $"Daily Port Bulletin · IC Day {BulletinPublishedIcDay} ({age})";
-        }
-
-        /// <summary>
-        /// Honest corridor reference margin hint for Exchange Ask listings so new traders
-        /// can immediately spot profitable Ceres &lt;-&gt; Stickney trade cargo.
-        /// </summary>
-        public static string FormatCorridorMarginHint(string venue, string goodSlug, long askUnitPriceMinor = 0)
-        {
-            if (string.IsNullOrWhiteSpace(venue) || string.IsNullOrWhiteSpace(goodSlug))
-                return string.Empty;
-            string v = venue.Trim().ToLowerInvariant();
-            string g = goodSlug.Trim().ToLowerInvariant();
-            int colon = g.LastIndexOf(':');
-            if (colon >= 0) g = g.Substring(colon + 1);
-            g = g.Replace(' ', '_').Replace('-', '_');
-
-            bool isCeres = v.Contains("ceres") || v.Contains("occator") || v.Contains("freeport");
-            bool isStickney = v.Contains("stickney") || v.Contains("phobos");
-
-            if (isCeres)
-            {
-                if (g == "metals" || g == "metal_concentrate" || g == "refined_metals")
-                {
-                    return PostedHint("Stickney", "stickney", "metals", askUnitPriceMinor);
-                }
-                if (g == "carbon_ore")
-                    return "→ Stickney (mill bid)";
-            }
-            else if (isStickney)
-            {
-                if (g == "industrial_parts")
-                {
-                    return PostedHint("Ceres", "ceres", "industrial_parts", askUnitPriceMinor);
-                }
-            }
-            return string.Empty;
-        }
-
-        private static string PostedHint(string name, string port, string good, long askMinor)
-        {
-            long bid = Ref.PostedBid(port, good).PriceMinor;
-            return askMinor > 0L && askMinor < bid
-                ? $"→ {name} (~{bid / 100L}cr bid, +{(bid - askMinor) / 100L}cr/t ref)"
-                : $"→ {name} (~{bid / 100L}cr bid ref)";
         }
 
         /// <summary>`+ship/undock ceres via=kirkwood_depot arrive=+8h`: the voyage as it is on the sailing desk.</summary>
@@ -1166,7 +1047,7 @@ namespace TacSim.World
 
         /// <summary>
         /// Wave 171: Estimates minor-unit credits to hold back for missing route fuel &amp; provisions
-        /// so the 1-click corridor cargo loader never spends a new player's fuel money on cargo.
+        /// so that a purchase of cargo never spends a new player's fuel money.
         /// The prices are those of the asks that the top-up buys from.
         /// </summary>
         public long EstimateRouteSupplyReserveMinor(int needFuelTonnes, int needStoresDays)
@@ -1188,114 +1069,6 @@ namespace TacSim.World
                 reserve += (PickCheapestAsk("provisions")?.UnitPriceMinor ?? 0L) * buyStores;
             }
             return reserve;
-        }
-
-        /// <summary>
-        /// Wave E / Review B-44: Scans all in-stock local Asks against Daily Published Port Bulletins at remote ports,
-        /// clamping to hold mass/volume and liquid credits minus `routeReserveMinor`, and returns the best goods, at most
-        /// <paramref name="maxResults"/>, each with all its buyers, the nearest first.
-        /// Returns empty when no live remote bulletin bid is known (never falls back to hard-coded bids).
-        /// </summary>
-        public List<ProfitableCorridorLoadPlan> ComputeBulletinArbitrageOpportunities(
-            int maxResults = 3,
-            long routeReserveMinor = 0)
-        {
-            var results = new List<ProfitableCorridorLoadPlan>();
-            if (Listings == null || Listings.Count == 0 || CreditsMinor <= 0)
-                return results;
-
-            long reserved = Math.Max(0L, routeReserveMinor);
-            long spendable = Math.Max(0L, CreditsMinor - reserved);
-            if (spendable <= 0) return results;
-
-            int freeKg = Math.Max(0, (HoldMassLimitTonnes - HoldMassTonnes) * 1000);
-            int freeL = Math.Max(0, Mathf.RoundToInt((HoldVolumeLimitM3 - HoldVolumeM3) * 1000f));
-            if (freeKg <= 0 || freeL <= 0) return results;
-
-            var bestByKey = new Dictionary<string, ProfitableCorridorLoadPlan>(StringComparer.OrdinalIgnoreCase);
-
-            for (int i = 0; i < Listings.Count; i++)
-            {
-                var row = Listings[i];
-                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
-                    continue;
-                string canon = GoodOf(row);
-                if (string.IsNullOrEmpty(canon) || canon == "propellant" || canon == "provisions")
-                    continue;
-
-                var goodDef = FindGoodByNameOrCode(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
-                int massPerUnit = goodDef != null && goodDef.MassKgPerUnit > 0 ? goodDef.MassKgPerUnit : 1000;
-                int volPerUnit = goodDef != null && goodDef.VolumeLPerUnit > 0 ? goodDef.VolumeLPerUnit : 1200;
-                int fitUnits = Math.Min(freeKg / massPerUnit, freeL / volPerUnit);
-                if (fitUnits <= 0) continue;
-                int affordUnits = (int)Math.Min(int.MaxValue, spendable / row.UnitPriceMinor);
-                if (affordUnits <= 0) continue;
-
-                var quotes = GetBulletinQuotesForGood(canon);
-                if (quotes != null && quotes.Count > 0)
-                {
-                    for (int qIdx = 0; qIdx < quotes.Count; qIdx++)
-                    {
-                        var q = quotes[qIdx];
-                        if (q == null || q.IsCurrentPort || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= row.UnitPriceMinor || q.BidQuantity <= 0)
-                            continue;
-                        long unitMargin = q.BestBidMinor.Value - row.UnitPriceMinor;
-                        int qty = Math.Min(row.Quantity, Math.Min(q.BidQuantity, Math.Min(fitUnits, affordUnits)));
-                        if (qty <= 0 || (row.SoldWhole && qty < row.Quantity)) continue;
-                        string destId = !string.IsNullOrEmpty(q.PortId) ? q.PortId : q.Venue;
-                        string destLbl = !string.IsNullOrEmpty(q.PortName) ? q.PortName : FormatArrivalPortDisplayName(destId);
-                        var candidate = new ProfitableCorridorLoadPlan
-                        {
-                            Ask = row,
-                            Quantity = qty,
-                            DestinationPortId = destId,
-                            DestinationLabel = destLbl,
-                            TotalCostMinor = row.UnitPriceMinor * qty,
-                            EstimatedProfitMinor = unitMargin * qty,
-                            UnitProfitCr = unitMargin / 100,
-                            ReservedFuelMinor = reserved,
-                            RemoteUnitBidMinor = q.BestBidMinor.Value,
-                            IsBulletinBacked = true
-                        };
-                        string key = $"{canon}->{destId}";
-                        if (!bestByKey.TryGetValue(key, out var existing) ||
-                            candidate.EstimatedProfitMinor > existing.EstimatedProfitMinor)
-                        {
-                            bestByKey[key] = candidate;
-                        }
-                    }
-                }
-            }
-
-            foreach (var kv in bestByKey)
-                results.Add(kv.Value);
-            results.Sort((a, b) =>
-            {
-                int cmp = b.EstimatedProfitMinor.CompareTo(a.EstimatedProfitMinor);
-                if (cmp != 0) return cmp;
-                return b.UnitProfitCr.CompareTo(a.UnitProfitCr);
-            });
-            return ListByGood(results, run => GoodOf(run.Ask), run => FlightOrder(PlanningPort, run.DestinationPortId), maxResults > 0 ? maxResults : int.MaxValue);
-        }
-
-        private static string GoodOf(MarketListingRow row)
-        {
-            string good = CanonicalCargoGoodSlug(row.GoodCode);
-            return string.IsNullOrEmpty(good) ? CanonicalCargoGoodSlug(row.ItemName) : good;
-        }
-
-        /// <summary>
-        /// Wave 171 + Wave E: Computes the best fuel-safe profitable trade cargo load for the current port,
-        /// preferring live Daily Port Bulletins across all ports &amp; commodities and falling back to
-        /// Ceres &lt;-&gt; Stickney corridor reference rates when bulletins are absent.
-        /// </summary>
-        public bool TryComputeProfitableCorridorLoad(long routeReserveMinor, out ProfitableCorridorLoadPlan plan)
-        {
-            plan = default;
-            var ops = ComputeBulletinArbitrageOpportunities(maxResults: 1, routeReserveMinor: routeReserveMinor);
-            if (ops.Count == 0) return false;
-            plan = ops.OrderByDescending(run => run.EstimatedProfitMinor).First();
-            return true;
         }
 
         public static string CanonicalGoodSlug(string raw) => CanonicalCargoGoodSlug(raw);
@@ -1379,6 +1152,12 @@ namespace TacSim.World
         private readonly List<string> _chartVenues = new List<string>();
         private readonly Dictionary<string, (double Seconds, int SoloDays, int BurnT)> _chartPassages = new Dictionary<string, (double, int, int)>();
         private string _chartAskedFor = string.Empty;
+        /// <summary>The ship that its passages with a full hold are of, as the server names it: hers while she lies here, else a hull that the server picks.</summary>
+        internal string ChartHull { get; private set; } = string.Empty;
+        /// <summary>When it was read, in unscaled seconds.</summary>
+        internal float ChartReadAt { get; private set; }
+        /// <summary>Whether the chart in view is of <see cref="PlanningPort"/>.</summary>
+        internal bool HasChartHere => _chartPort.Length > 0 && _chartPort == PlanningPort;
 
         /// <summary>The port where the ship is docked, or else the port here.</summary>
         public string PlanningPort => VenueNamed(!string.IsNullOrEmpty(ShipDockedPort) ? ShipDockedPort : ActiveVenue, out _);
@@ -1414,6 +1193,7 @@ namespace TacSim.World
         public void ObserveSkyChart(TacSim.Space.TacSimSolarChartFrame chart)
         {
             _chartPort = VenueNamed(chart.Vantage.Port, out _);
+            (ChartHull, ChartReadAt) = (chart.Vantage.Hull, Time.unscaledTime);
             _chartVenues.Clear();
             _chartPassages.Clear();
             foreach (var route in chart.Routes)
@@ -1445,8 +1225,22 @@ namespace TacSim.World
             !string.IsNullOrEmpty(ShipDockedPort) &&
             ResolveCanonicalVenuePortId(ShipDockedPort) == ResolveCanonicalVenuePortId(ActiveVenue);
 
+        /// <summary>The ship lies here and is cleared to leave. The server takes nothing into the hold and nothing out of it then (`HOLD_CLEARED`).</summary>
+        internal bool IsClearedToLeave => IsShipDockedHere && HasActiveVoyage;
+
         /// <summary>The player is at a port without the feed's ship, so goods go to the locker there. Aboard there is no venue.</summary>
         public bool IsShipElsewhere => ActiveVenue.Length > 0 && !IsShipDockedHere;
+
+        /// <summary>The same as far as the server has said where she is: at another port, or on her way. Then what is aboard is not sold here, and what is bought here does not come aboard.</summary>
+        internal bool IsShipKnownElsewhere => IsShipElsewhere && (ShipDockedPort.Length > 0 || HasActiveVoyage);
+
+        /// <summary>
+        /// Nothing in the hold can be sold where the player is: the ship is known to be elsewhere, or she is cleared to leave. What lies in the
+        /// locker does not help a quest: the houses of a port buy only out of a hold (`HOLD_ONLY_SOURCE`), and what a person buys does not count.
+        /// </summary>
+        internal bool IsHoldOutOfReach => IsShipKnownElsewhere || HasActiveVoyage;
+        /// <summary>What the words about a load end with at the port where it is handled, while the hold is out of reach.</summary>
+        internal string OnceInReach => IsShipElsewhere ? " once your ship is here" : ", but your ship is cleared to leave";
 
         /// <summary>
         /// The stock that a sale or a delivery takes from when its command names none, as the server picks
@@ -1510,60 +1304,6 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Wave 172: Matches held non-consumable cargo lots against funded Port Bids at the current
-        /// venue so arriving traders get a 1-click `[SELL CARGO]` payday strip without hunting the
-        /// Wanted/Bids filter. Picks the highest-paying funded bid per held good, sorted by largest gross.
-        /// None while the ship is not docked at this port: a sale cannot take from its hold.
-        /// </summary>
-        public List<SellableCargoOffer> ComputeSellableCargoOffers()
-        {
-            var results = new List<SellableCargoOffer>();
-            if (!IsShipDockedHere) return results;
-
-            var heldBySlug = new Dictionary<string, (int Held, int Sellable, MarketListingRow Bid)>(StringComparer.Ordinal);
-            for (int i = 0; i < CargoLots.Count; i++)
-            {
-                var lot = CargoLots[i];
-                if (lot == null || lot.Quantity <= 0) continue;
-                string slug = CanonicalCargoGoodSlug(lot.GoodId);
-                if (string.IsNullOrEmpty(slug))
-                    slug = CanonicalCargoGoodSlug(lot.Label);
-                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions")
-                    continue;
-                heldBySlug.TryGetValue(slug, out var existing);
-                heldBySlug[slug] = (existing.Held + lot.Quantity, existing.Sellable + lot.SellableQuantity, existing.Bid ?? BestBidHere(lot));
-            }
-
-            foreach (var held in heldBySlug.Values)
-            {
-                var bid = held.Bid;
-                if (bid == null) continue;
-                int sellQty = Math.Min(held.Sellable, bid.Quantity);
-                if (sellQty <= 0) continue;
-                long grossMinor = bid.UnitPriceMinor * sellQty;
-                var goodDef = FindGoodByNameOrCode(!string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName);
-                string unit = goodDef != null && !string.IsNullOrEmpty(goodDef.LedgerUnit) ? goodDef.LedgerUnit : "t";
-
-                results.Add(new SellableCargoOffer
-                {
-                    Bid = bid,
-                    HeldQuantity = held.Held,
-                    SellQuantity = sellQty,
-                    Unit = unit,
-                    GrossMinor = grossMinor,
-                    SellAll = sellQty >= held.Held
-                });
-            }
-
-            results.Sort((a, b) =>
-            {
-                int cmp = b.GrossMinor.CompareTo(a.GrossMinor);
-                return cmp != 0 ? cmp : a.Bid.ListingId.CompareTo(b.Bid.ListingId);
-            });
-            return results;
-        }
-
-        /// <summary>
         /// The best bid of this port for these goods, or null. The server names it with the goods, whatever page of the board
         /// it is on. An older one does not, and then it is the best on the pages that were read.
         /// </summary>
@@ -1589,136 +1329,12 @@ namespace TacSim.World
             return best;
         }
 
-        public bool TryGetBestSellableCargoOffer(out SellableCargoOffer offer)
-        {
-            var offers = ComputeSellableCargoOffers();
-            if (offers.Count > 0)
-            {
-                offer = offers[0];
-                return true;
-            }
-            offer = default;
-            return false;
-        }
-
-        public struct ExchangeHoldLiquidationSummary
-        {
-            public List<SellableCargoOffer> Offers;
-            public int TotalLotCount;
-            public int TotalSellTonnes;
-            public long TotalGrossMinor;
-            public bool HasCostBasis;
-            /// <summary>Some of the cargo has an unknown cost: the net P/L leaves it out.</summary>
-            public bool HasUnknownCost;
-            public long TotalCostBasisMinor;
-            public long EstRealizedNetPnlMinor;
-            public int HoldBackCount;
-            public string TopHoldBackItemLabel;
-            public string TopHoldBackPortLabel;
-            public long TopHoldBackExtraMinor;
-        }
-
         /// <summary>
-        /// Wave MO: Evaluates all locally sellable cargo lots together — computing total bulk liquidation
-        /// revenue, cost-basis realized net P/L (treating mined ore as zero cost), and flagging any lot
-        /// where another port's live Daily Bulletin bid pays at least 15% more (Hold-Back Alert).
+        /// How the hold was read, for a list of it. A client without feeds was handed its frames by hand, as in a test, and what it has read
+        /// then is all there is.
         /// </summary>
-        public bool TryEvaluateExchangeHoldLiquidation(out ExchangeHoldLiquidationSummary summary)
-        {
-            summary = default;
-            var offers = ComputeSellableCargoOffers();
-            // A find is sold by itself, and never by the way.
-            offers.RemoveAll(offer => TacSimReference.IsFind(CanonicalCargoGoodSlug(offer.Bid?.GoodCode)));
-            if (offers.Count == 0)
-                return false;
-
-            // Pre-aggregate weighted unit cost per canonical cargo slug
-            var costBySlug = new Dictionary<string, (int costedQty, long totalCostMinor, bool hasBasis)>(StringComparer.Ordinal);
-            if (CargoLots != null)
-            {
-                for (int i = 0; i < CargoLots.Count; i++)
-                {
-                    var lot = CargoLots[i];
-                    if (lot == null || lot.Quantity <= 0 || lot.IsSupply) continue;
-                    string slug = CanonicalCargoGoodSlug(lot.GoodId);
-                    if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
-                    if (string.IsNullOrEmpty(slug)) continue;
-                    if (!lot.UnitCostMinor.HasValue) continue;
-                    long lotCost = lot.UnitCostMinor.Value == 0L
-                        ? 0L
-                        : lot.TotalCostMinor ?? (lot.UnitCostMinor.Value * lot.Quantity);
-                    if (costBySlug.TryGetValue(slug, out var cur))
-                        costBySlug[slug] = (cur.costedQty + lot.Quantity, cur.totalCostMinor + lotCost, true);
-                    else
-                        costBySlug[slug] = (lot.Quantity, lotCost, true);
-                }
-            }
-
-            long totalGross = 0;
-            int totalTonnes = 0;
-            bool hasCostBasis = false;
-            bool hasUnknownCost = false;
-            long costedGross = 0;
-            long totalBasis = 0;
-            int holdBackCount = 0;
-            string topHbItem = string.Empty;
-            string topHbPort = string.Empty;
-            long topHbExtra = 0;
-
-            for (int i = 0; i < offers.Count; i++)
-            {
-                var o = offers[i];
-                totalGross += o.GrossMinor;
-                totalTonnes += o.SellQuantity;
-                string slug = CanonicalCargoGoodSlug(o.Bid?.GoodCode);
-                if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(o.Bid?.ItemName);
-                if (!string.IsNullOrEmpty(slug))
-                {
-                    costBySlug.TryGetValue(slug, out var cb);
-                    if (cb.costedQty < o.SellQuantity) hasUnknownCost = true;
-                    if (cb.hasBasis && cb.costedQty > 0)
-                    {
-                        hasCostBasis = true;
-                        int matchedQty = Mathf.Min(o.SellQuantity, cb.costedQty);
-                        long unitCost = RoundHalfUp((double)cb.totalCostMinor / cb.costedQty);
-                        costedGross += NetProceeds(o.Bid, o.Bid.UnitPriceMinor, matchedQty);
-                        totalBasis += matchedQty * unitCost;
-                    }
-                    if (o.Bid != null && o.Bid.UnitPriceMinor > 0 &&
-                        TryGetBestBulletinBid(slug, out var otherBid, excludeCurrentPort: true, qty: o.SellQuantity) &&
-                        otherBid.BestBidMinor.HasValue &&
-                        otherBid.BestBidMinor.Value * 100L >= o.Bid.UnitPriceMinor * 115L)
-                    {
-                        holdBackCount++;
-                        long extraMinor = (otherBid.BestBidMinor.Value - o.Bid.UnitPriceMinor) *
-                                          Math.Min(o.SellQuantity, otherBid.BidQuantity);
-                        if (extraMinor > topHbExtra)
-                        {
-                            topHbExtra = extraMinor;
-                            topHbItem = !string.IsNullOrEmpty(o.Bid.ItemName) ? o.Bid.ItemName : o.Bid.GoodCode;
-                            topHbPort = !string.IsNullOrEmpty(otherBid.PortName) ? otherBid.PortName : otherBid.PortId;
-                        }
-                    }
-                }
-            }
-
-            summary = new ExchangeHoldLiquidationSummary
-            {
-                Offers = offers,
-                TotalLotCount = offers.Count,
-                TotalSellTonnes = totalTonnes,
-                TotalGrossMinor = totalGross,
-                HasCostBasis = hasCostBasis,
-                HasUnknownCost = hasUnknownCost,
-                TotalCostBasisMinor = totalBasis,
-                EstRealizedNetPnlMinor = hasCostBasis ? (costedGross - totalBasis) : 0L,
-                HoldBackCount = holdBackCount,
-                TopHoldBackItemLabel = topHbItem,
-                TopHoldBackPortLabel = topHbPort,
-                TopHoldBackExtraMinor = topHbExtra
-            };
-            return true;
-        }
+        internal PortSectionView HoldSection => _feedStore == null ? ReadByHand : ShipView;
+        private static readonly PortSectionView ReadByHand = new PortSectionView(PortSectionState.Data, JsonNode.Null);
 
         /// <summary>
         /// Wave C (P2/P3): Computes an actionable 1-click docked turnaround plan for topping up
@@ -2247,7 +1863,7 @@ namespace TacSim.World
                         refBidMinor,
                         matchedQty,
                         referenceMinor: goodRefMinor,
-                        charterLocked: ShipHoldCharterLocked).NetProceedsMinor;
+                        coopSharePermille: CharterSharePermille).NetProceedsMinor;
                     if (!string.Equals(costSource, "mined", StringComparison.OrdinalIgnoreCase))
                         totalBasisMinor += matchedQty * avgCostMinor;
                 }
@@ -2412,87 +2028,25 @@ namespace TacSim.World
             public int SellBidQty;
             public long UnitSpreadMinor;
             public float RoiPercent;
-            public int BookDepthQty;
             public int HoldLoadQty;
             public long EstLoadProfitMinor;
-            // Wave NY: Route & refining-adjusted arbitrage metrics
-            // Null when no passage of the run was asked for.
-            public double? RouteDays;
-            public double? EstBurnTonnes;
-            public long? EstTripCostMinor;
-            public long? EstNetLoadProfitMinor;
-            public long? NetProfitPerDayMinor;
-            public string RefinedProductSlug;
-            public string RefinedProductLabel;
-            public long RefinedExtraPerInputMinor;
-        }
-
-        private static string MilledLabel(string good)
-        {
-            switch (good)
-            {
-                case "metals": return "Refined Metals";
-                case "volatiles": return "Volatiles & Ice";
-                case "carbon_feedstock": return "Carbon Feedstock";
-                default: return "Structural Alloys";
-            }
         }
 
         /// <summary>The run that earns the most, or null. In a list of goods it need not be the first, since the nearest buyer comes first.</summary>
         internal static BulletinCommoditySpreadRow? BestRun(IEnumerable<BulletinCommoditySpreadRow> runs) =>
             runs.OrderByDescending(run => run.EstLoadProfitMinor).Select(run => (BulletinCommoditySpreadRow?)run).FirstOrDefault();
 
-        private long LookupBulletinConsumableMinor(string slug, string portId)
-        {
-            if (BulletinByGood != null && BulletinByGood.TryGetValue(slug, out var qs) && qs != null)
-            {
-                for (int i = 0; i < qs.Count; i++)
-                {
-                    var q = qs[i];
-                    if (q != null && q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L &&
-                        string.Equals((q.PortId ?? q.Venue ?? string.Empty).Trim(), portId, StringComparison.OrdinalIgnoreCase))
-                        return q.BestAskMinor.Value;
-                }
-                for (int i = 0; i < qs.Count; i++)
-                {
-                    var q = qs[i];
-                    if (q != null && q.BestAskMinor.HasValue && q.BestAskMinor.Value > 0L)
-                        return q.BestAskMinor.Value;
-                }
-            }
-            var def = FindGoodByNameOrCode(slug);
-            return def != null && def.ReferencePriceCr > 0m ? (long)Math.Round(def.ReferencePriceCr * 100m) : Ref.GoodPrice(slug);
-        }
-
-        /// <summary>The best bid for a good at one port, or 0 when that port has none (53a B-347).</summary>
-        private long LookupBulletinBestBidMinor(string slug, string portId)
-        {
-            if (BulletinByGood == null || !BulletinByGood.TryGetValue(slug, out var qs) || qs == null) return 0L;
-            for (int i = 0; i < qs.Count; i++)
-            {
-                var q = qs[i];
-                if (q == null || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0L) continue;
-                if (string.Equals((q.PortId ?? q.Venue ?? string.Empty).Trim(), portId, StringComparison.OrdinalIgnoreCase))
-                    return q.BestBidMinor.Value;
-            }
-            return 0L;
-        }
-
         /// <summary>
-        /// Wave MA / NY: Every run of the Daily Port Bulletin that pays more than it costs: one row for each good, buying port and
-        /// selling port, with route fuel/provisions burn, net cr/day, and refining value-add. The goods come with the best first, and
-        /// the buyers of each with the nearest first.
+        /// Every pair of ports of the bulletin where a good sells for more than it costs: one row for each good, buying port and selling port.
+        /// What a flight takes and what is left then, <see cref="TacSim.UI.TacSimSpreads"/> works out. The goods come with the largest gain
+        /// first, and the buyers of each with the nearest first.
         /// </summary>
-        public List<BulletinCommoditySpreadRow> ComputeBulletinSpreadMatrix(
-            string searchQuery = null,
-            bool onlyFromCurrentPort = false,
-            bool sortByNetPerDay = false)
+        public List<BulletinCommoditySpreadRow> ComputeBulletinSpreadMatrix(bool onlyFromCurrentPort = false)
         {
             var results = new List<BulletinCommoditySpreadRow>();
             if (BulletinByGood == null || BulletinByGood.Count == 0)
                 return results;
 
-            string q = (searchQuery ?? string.Empty).Trim();
             string curVenue = (ActiveVenue ?? string.Empty).Trim().ToLowerInvariant();
             if (string.IsNullOrEmpty(curVenue))
                 curVenue = (AboardDockedPortHint ?? string.Empty).Trim().ToLowerInvariant();
@@ -2551,38 +2105,6 @@ namespace TacSim.World
                         float roi = RoundHalfUpInt(spreadMinor * 100.0 / askMinor);
                         string normBuy = buyPortId.Trim().ToLowerInvariant();
                         string normSell = sellPortId.Trim().ToLowerInvariant();
-                        var transit = PassageInView(normBuy, normSell);
-                        double? flightDays = transit?.Seconds / 86_400.0;
-                        long fuelPriceMinor = LookupBulletinConsumableMinor("propellant", normBuy);
-                        long storesPriceMinor = LookupBulletinConsumableMinor("provisions", normBuy);
-                        long? estTripCostMinor = transit.HasValue
-                            ? transit.Value.BurnT * fuelPriceMinor + transit.Value.SoloDays * storesPriceMinor
-                            : (long?)null;
-                        long? estNetLoadProfitMinor = estProfit - estTripCostMinor;
-                        long? netPerDayMinor = transit.HasValue
-                            ? RoundHalfUp(estNetLoadProfitMinor.Value / Math.Max(0.5, flightDays.Value))
-                            : (long?)null;
-
-                        string refinedSlug = string.Empty;
-                        string refinedLabel = string.Empty;
-                        long refinedExtraPerInput = 0L;
-                        var upg = Ref.MillOf(slug);
-                        if (upg != null)
-                        {
-                            long prodBid = LookupBulletinBestBidMinor(upg.Output, normSell);
-                            if (prodBid > 0L)
-                            {
-                                long refinedPerInput = RoundHalfUp(prodBid * upg.OutputQty / (double)upg.Inputs[0].Qty);
-                                long delta = refinedPerInput - bidMinor;
-                                if (delta > 0L)
-                                {
-                                    refinedSlug = upg.Output;
-                                    refinedLabel = MilledLabel(upg.Output);
-                                    refinedExtraPerInput = delta;
-                                }
-                            }
-                        }
-
                         if (!runs.TryGetValue((normBuy, normSell), out var other) || estProfit > other.EstLoadProfitMinor)
                         {
                             runs[(normBuy, normSell)] = new BulletinCommoditySpreadRow
@@ -2600,36 +2122,18 @@ namespace TacSim.World
                                 SellBidQty = sellQ.BidQuantity,
                                 UnitSpreadMinor = spreadMinor,
                                 RoiPercent = roi,
-                                BookDepthQty = bookDepth,
                                 HoldLoadQty = holdLoad,
-                                EstLoadProfitMinor = estProfit,
-                                RouteDays = flightDays,
-                                EstBurnTonnes = transit?.BurnT,
-                                EstTripCostMinor = estTripCostMinor,
-                                EstNetLoadProfitMinor = estNetLoadProfitMinor,
-                                NetProfitPerDayMinor = netPerDayMinor,
-                                RefinedProductSlug = refinedSlug,
-                                RefinedProductLabel = refinedLabel,
-                                RefinedExtraPerInputMinor = refinedExtraPerInput
+                                EstLoadProfitMinor = estProfit
                             };
                         }
                     }
                 }
 
-                results.AddRange(runs.Values.Where(run => new[] { run.GoodLabel, run.GoodSlug, run.BuyPortName, run.BuyPortId, run.SellPortName, run.SellPortId }
-                    .Any(name => name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)));
+                results.AddRange(runs.Values);
             }
 
             results.Sort((a, b) =>
             {
-                if (sortByNetPerDay)
-                {
-                    // A run whose passage is not known comes last.
-                    int ndCmp = (b.NetProfitPerDayMinor ?? long.MinValue).CompareTo(a.NetProfitPerDayMinor ?? long.MinValue);
-                    if (ndCmp != 0) return ndCmp;
-                    int npCmp = (b.EstNetLoadProfitMinor ?? long.MinValue).CompareTo(a.EstNetLoadProfitMinor ?? long.MinValue);
-                    if (npCmp != 0) return npCmp;
-                }
                 int pCmp = b.EstLoadProfitMinor.CompareTo(a.EstLoadProfitMinor);
                 if (pCmp != 0) return pCmp;
                 int sCmp = b.UnitSpreadMinor.CompareTo(a.UnitSpreadMinor);
@@ -2642,28 +2146,6 @@ namespace TacSim.World
                 return hCmp != 0 ? hCmp : string.CompareOrdinal($"{a.BuyPortId} {a.SellPortId}", $"{b.BuyPortId} {b.SellPortId}");
             });
             return ListByGood(results, run => run.GoodSlug, run => FlightOrder(run.BuyPortId, run.SellPortId));
-        }
-
-        public struct BulletinRoundTripLoop
-        {
-            public string PortAId;
-            public string PortAName;
-            public string PortBId;
-            public string PortBName;
-            public bool StartsAtCurrentPort;
-            public string OutGoodSlug;
-            public string OutGoodLabel;
-            public int OutQty;
-            public long OutBuyAskMinor;
-            public long OutSellBidMinor;
-            public long OutProfitMinor;
-            public string BackGoodSlug;
-            public string BackGoodLabel;
-            public int BackQty;
-            public long BackBuyAskMinor;
-            public long BackSellBidMinor;
-            public long BackProfitMinor;
-            public long CombinedProfitMinor;
         }
 
         public struct DestinationTopBidEntry
@@ -2997,116 +2479,6 @@ namespace TacSim.World
                     $"Buy {brief.GoodLabel} @ {RoundHalfUp(brief.BuyAskMinor / 100.0)}cr → {brief.SellPortName} @ {RoundHalfUp(brief.SellBidMinor / 100.0)}cr (+{RoundHalfUp(brief.UnitSpreadMinor / 100.0)}cr/t · +{brief.RoiPct}% · Est. +{RoundHalfUp(brief.EstProfitMinor / 100.0)}cr for {brief.LoadableQty}t, before fuel)";
             }
             return true;
-        }
-
-        /// <summary>
-        /// Wave MP: Pairs profitable outbound (`Port A -> Port B`) and return (`Port B -> Port A`)
-        /// Daily Port Bulletin commodity spreads to find two-leg round-trip trade loops without deadheading.
-        /// Prioritizes loops starting at the player's current port, then highest combined profit.
-        /// </summary>
-        public List<BulletinRoundTripLoop> ComputeBestRoundTripBulletinLoops(bool onlyFromCurrentPort = false)
-        {
-            var loops = new List<BulletinRoundTripLoop>();
-            var spreads = ComputeBulletinSpreadMatrix();
-            if (spreads == null || spreads.Count < 2)
-                return loops;
-
-            var seenPairs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < spreads.Count; i++)
-            {
-                var outLeg = spreads[i];
-                if (onlyFromCurrentPort && !outLeg.IsBuyAtCurrentPort)
-                    continue;
-                if (string.IsNullOrEmpty(outLeg.BuyPortId) || string.IsNullOrEmpty(outLeg.SellPortId))
-                    continue;
-                if (!IsOrderableTradeGood(outLeg.GoodSlug, FindGoodByNameOrCode(outLeg.GoodSlug)))
-                    continue;
-                if (!Ref.HasRoute(outLeg.BuyPortId, outLeg.SellPortId) || !Ref.HasRoute(outLeg.SellPortId, outLeg.BuyPortId))
-                    continue;
-
-                int outQty = outLeg.HoldLoadQty > 0
-                    ? outLeg.HoldLoadQty
-                    : Math.Min(25, Math.Max(1, outLeg.BookDepthQty));
-                long outProfit = outLeg.HoldLoadQty > 0
-                    ? outLeg.EstLoadProfitMinor
-                    : outLeg.UnitSpreadMinor * outQty;
-                if (outProfit <= 0L) continue;
-
-                BulletinCommoditySpreadRow bestBack = default;
-                int bestBackQty = 0;
-                long bestBackProfit = 0L;
-                bool foundBack = false;
-
-                for (int j = 0; j < spreads.Count; j++)
-                {
-                    if (i == j) continue;
-                    var retLeg = spreads[j];
-                    if (!IsOrderableTradeGood(retLeg.GoodSlug, FindGoodByNameOrCode(retLeg.GoodSlug)))
-                        continue;
-                    if (!string.Equals(retLeg.BuyPortId, outLeg.SellPortId, StringComparison.OrdinalIgnoreCase) ||
-                        !string.Equals(retLeg.SellPortId, outLeg.BuyPortId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-                    int bQty = retLeg.HoldLoadQty > 0
-                        ? retLeg.HoldLoadQty
-                        : Math.Min(25, Math.Max(1, retLeg.BookDepthQty));
-                    long bProfit = retLeg.HoldLoadQty > 0
-                        ? retLeg.EstLoadProfitMinor
-                        : retLeg.UnitSpreadMinor * bQty;
-                    if (bProfit <= 0L) continue;
-                    if (!foundBack || bProfit > bestBackProfit)
-                    {
-                        foundBack = true;
-                        bestBack = retLeg;
-                        bestBackQty = bQty;
-                        bestBackProfit = bProfit;
-                    }
-                }
-
-                if (!foundBack) continue;
-
-                // Deduplicate A->B->A vs B->A->B when not filtered by current port
-                string pairKey = string.Compare(outLeg.BuyPortId, outLeg.SellPortId, StringComparison.OrdinalIgnoreCase) <= 0
-                    ? $"{outLeg.BuyPortId}:{outLeg.SellPortId}:{outLeg.GoodSlug}:{bestBack.GoodSlug}"
-                    : $"{outLeg.SellPortId}:{outLeg.BuyPortId}:{bestBack.GoodSlug}:{outLeg.GoodSlug}";
-                if (!outLeg.IsBuyAtCurrentPort && !seenPairs.Add(pairKey))
-                    continue;
-                if (outLeg.IsBuyAtCurrentPort)
-                    seenPairs.Add(pairKey);
-
-                loops.Add(new BulletinRoundTripLoop
-                {
-                    PortAId = outLeg.BuyPortId,
-                    PortAName = outLeg.BuyPortName,
-                    PortBId = outLeg.SellPortId,
-                    PortBName = outLeg.SellPortName,
-                    StartsAtCurrentPort = outLeg.IsBuyAtCurrentPort,
-                    OutGoodSlug = outLeg.GoodSlug,
-                    OutGoodLabel = outLeg.GoodLabel,
-                    OutQty = outQty,
-                    OutBuyAskMinor = outLeg.BuyAskMinor,
-                    OutSellBidMinor = outLeg.SellBidMinor,
-                    OutProfitMinor = outProfit,
-                    BackGoodSlug = bestBack.GoodSlug,
-                    BackGoodLabel = bestBack.GoodLabel,
-                    BackQty = bestBackQty,
-                    BackBuyAskMinor = bestBack.BuyAskMinor,
-                    BackSellBidMinor = bestBack.SellBidMinor,
-                    BackProfitMinor = bestBackProfit,
-                    CombinedProfitMinor = outProfit + bestBackProfit
-                });
-            }
-
-            loops.Sort((a, b) =>
-            {
-                int curCmp = b.StartsAtCurrentPort.CompareTo(a.StartsAtCurrentPort);
-                if (curCmp != 0) return curCmp;
-                int pCmp = b.CombinedProfitMinor.CompareTo(a.CombinedProfitMinor);
-                if (pCmp != 0) return pCmp;
-                return string.Compare(a.PortAId, b.PortAId, StringComparison.OrdinalIgnoreCase);
-            });
-            return loops;
         }
 
         public struct SailingTripEconomics
@@ -4256,7 +3628,7 @@ namespace TacSim.World
                     draftMinor,
                     holdQty,
                     referenceMinor: ResolveGoodReferencePriceMinor(slug, draftMinor),
-                    charterLocked: ShipHoldCharterLocked,
+                    coopSharePermille: CharterSharePermille,
                     isPersonal: true);
                 estHoldProceedsMinor = Math.Max(0L, postSaleNet.NetProceedsMinor - estListingFeeMinor);
             }
@@ -5725,6 +5097,7 @@ namespace TacSim.World
             HasAuthoritativeBerthFeed = false;
             HasMarketBulletin = false;
             ActiveVenue = string.Empty;
+            KnowsPort = false;
             _portName = string.Empty;
             _chartPort = string.Empty;
             _chartAskedFor = string.Empty;
@@ -5732,6 +5105,8 @@ namespace TacSim.World
             NextAfterListingId = null;
             Shops = Array.Empty<TacSimShop>();
             OpenShopId = null;
+            PickedTrip = null;
+            _questPort = string.Empty;
             HasAuthoritativeStowage = false;
             HoldMassKg = 0L;
             HoldMassLimitKg = 0L;
@@ -5861,6 +5236,18 @@ namespace TacSim.World
             AskFurtherPage(next);
         }
 
+        /// <summary>Whether the next page of the board is on its way, or goes out by itself. Without that only the player asks for more.</summary>
+        internal bool IsReadingOn
+        {
+            get
+            {
+                if (_feedStore == null || !NextAfterListingId.HasValue) return false;
+                ulong next = NextAfterListingId.Value;
+                var asked = _pages.Find(page => page.After == next).Feed;
+                return asked != null ? asked.Asks("listings") : RowsOf(OpenShop).Count < BoardReadsUpTo;
+            }
+        }
+
         /// <summary>Asks again for what is on the screen: after the player's own act, after a walk to another place, and for a Refresh button.</summary>
         public void RefreshFeed()
         {
@@ -5880,8 +5267,17 @@ namespace TacSim.World
         /// <summary>No hint tells of a locker that was opened.</summary>
         public void RefreshLocker() => _feedStore?.Refresh("port.trade", "locker");
 
-        /// <summary>Whether a purchase or a sale of this press is on its way. Several commands stand on a line each.</summary>
-        public bool IsTradeOut(string sends) => !string.IsNullOrEmpty(sends) && (IsRunOut || _sentTrades.IsOut(sends, BoardView));
+        /// <summary>
+        /// Whether a purchase or a sale of this press cannot go out now, since it is on its way or a run is. Several commands stand on a line
+        /// each.
+        /// </summary>
+        public bool IsTradeOut(string sends) => !string.IsNullOrEmpty(sends) && (IsRunOut || IsSent(sends));
+
+        /// <summary>
+        /// Whether one of these commands is on its way. A trade goes by its listing (<see cref="TacSim.UI.TacSimTradeActs.ListingOf"/>), and
+        /// not by its amount: a lot that one window has sold in part is not sold by another one until the board was read again.
+        /// </summary>
+        internal bool IsSent(string sends) => _sentTrades.IsSent(sends, BoardView);
 
         /// <summary>The same for fuel and stores. They wait in a queue of their own, so more of them can be bought behind the first.</summary>
         public bool AreSuppliesOut(string sends) => !string.IsNullOrEmpty(sends) && (IsWindowRunOut || _sentTrades.IsOut(sends, BoardView));
@@ -5941,6 +5337,8 @@ namespace TacSim.World
         private string PageTrouble(bool hasRows) => _pages.ConvertAll(page => page.Feed.View("listings"))
             .Find(view => view.Trouble != null && (view.State == PortSectionState.Data) == hasRows)?.Notice;
         public PortSectionView ShipView => _barFeed.View("ship");
+        /// <summary>The free bulletin, which is also read aboard and at sea.</summary>
+        internal PortSectionView BulletinView => _barFeed.View("market_bulletins");
 
         /// <summary>Takes in what the feed has brought since the last call. False when there is nothing new.</summary>
         public bool ReadFeed()
@@ -5976,23 +5374,25 @@ namespace TacSim.World
             var newest = _feedStore?.NewestAnswer("port.trade");
             bool moved = newest != null && !ReferenceEquals(newest, _portRead) && ReadPort(newest);
             _portRead = newest ?? _portRead;
-            foreach (var (frame, sections) in fresh) Apply(frame, false, sections);
+            foreach (var (frame, sections) in fresh) Apply(frame, false, sections, tells: false);
             foreach (string section in gone)
             {
                 var none = JsonNode.NewObject();
                 none[section] = JsonNode.Null;
-                Apply(none, false, new[] { section });
+                Apply(none, false, new[] { section }, tells: false);
             }
             bool board = ReadBoard();
-            bool applied = board || fresh.Count > 0 || gone.Count > 0;
-            if (moved && !applied) OnStateChanged?.Invoke();
-            return applied || moved;
+            bool news = board || moved || fresh.Count > 0 || gone.Count > 0;
+            // Once for all of it: a window that is drawn for each page shows 20 rows, and then 40.
+            if (news) OnStateChanged?.Invoke();
+            return news;
         }
 
         /// <summary>
         /// The board is its first page and the further ones under it. A page holds only when it starts where the one before it
         /// ends. So after a change of the board the pages behind it go, and the player asks for them again.
         /// </summary>
+        /// <returns>Whether it is another board. Nobody was told of it yet.</returns>
         private bool ReadBoard()
         {
             var first = _barFeed.View("listings");
@@ -6014,7 +5414,7 @@ namespace TacSim.World
             }
             if (frames.Count == _boardRead.Count && frames.TrueForAll(frame => ReferenceEquals(frame, _boardRead[frames.IndexOf(frame)]))) return false;
             _boardRead = frames;
-            for (int i = 0; i < frames.Count; i++) Apply(frames[i], i > 0, new[] { "listings" });
+            for (int i = 0; i < frames.Count; i++) Apply(frames[i], i > 0, new[] { "listings" }, tells: false);
             return true;
         }
 
@@ -6144,7 +5544,8 @@ namespace TacSim.World
         }
 
         /// <summary>The same for these sections of it alone, or for all that it has.</summary>
-        private void Apply(JsonNode data, bool appendPage, ICollection<string> sections)
+        /// <param name="tells">False when more of the same answer comes, and the caller says at its end that something changed.</param>
+        private void Apply(JsonNode data, bool appendPage, ICollection<string> sections, bool tells = true)
         {
             bool Has(string section) => sections == null ? data.ContainsKey(section) : sections.Contains(section);
 
@@ -6218,7 +5619,10 @@ namespace TacSim.World
                         IsWantedBid = isBid,
                         IsFunded = funded,
                         SoldWhole = l.Bool("is_exact_lot", false),
-                        QuantityUnknown = !l["available_qty"].IsNumber
+                        QuantityUnknown = !l["available_qty"].IsNumber,
+                        IsAsset = l.Str("supply_kind", string.Empty) == "asset",
+                        WantedQuantity = l["wanted_qty"].IsNumber ? l.Int("wanted_qty") : (int?)null,
+                        IsPrivate = l.Bool("is_private", false)
                     };
 
                     int existing = Listings.FindIndex(r => r.ListingId == id);
@@ -6424,7 +5828,7 @@ namespace TacSim.World
                 _hasHydratedPortTradeBaseline = true;
             if (Has("ship")) _hasShipBaseline = true;
 
-            OnStateChanged?.Invoke();
+            if (tells) OnStateChanged?.Invoke();
         }
 
         /// <summary>What the player has to spend, or null while the server has not said.</summary>
@@ -6454,6 +5858,7 @@ namespace TacSim.World
         /// <summary>Where the player stands. False when that is no news.</summary>
         private bool ReadPort(JsonNode data)
         {
+            KnowsPort = true;
             var before = (ActiveVenue, _portName, AboardDockedPortHint);
             ActiveVenue = data.Str("venue", string.Empty);
             _portName = data.Str("port_name", string.Empty);
@@ -6628,6 +6033,7 @@ namespace TacSim.World
                 IsSupply = isSupply,
                 KnowsBidHere = it.ContainsKey("bid_here"),
                 SaleBlockedText = bid.IsObject && !bid.Bool("can_sell", true) ? bid.Str("sell_blocked_text", "It cannot be sold now.") : null,
+                SaleWaits = bid.IsObject && !bid.Bool("can_sell", true) && bid.Bool("sell_waits"),
                 BidHere = !bid.IsObject || bid.Int("qty", 0) <= 0 ? null : new MarketListingRow
                 {
                     ListingId = (ulong)Math.Max(0L, bid.Long("listing")),
@@ -6814,13 +6220,38 @@ namespace TacSim.World
         /// tell, and then the server decides: with no ship here, with figures that are not known, and for what is not in the
         /// table of goods, for a hull passes by title and takes no room.
         /// </summary>
-        public int? RoomFor(string goodCode)
+        public int? RoomFor(string goodCode) => IsShipElsewhere ? null : RoomAboard(goodCode);
+
+        /// <summary>The same for a plan and not for a purchase: how much more of it she can take, in whatever port she lies.</summary>
+        internal int? RoomAboard(string goodCode)
         {
             string stowage = FindGoodByNameOrCode(goodCode)?.Stowage;
-            if (stowage == null || string.IsNullOrEmpty(ShipHullId) || IsShipElsewhere) return null;
+            if (stowage == null || string.IsNullOrEmpty(ShipHullId)) return null;
             bool known = stowage == "stow.propellant" ? _knowsTank : stowage == "stow.provisions" ? _knowsStores : _knowsHoldMass && _knowsHoldVolume;
             return known ? ComputeMaxAdditionalUnitsForHold(goodCode) : (int?)null;
         }
+
+        /// <summary>Whether the locker that was read last is one of this port, and open.</summary>
+        private bool HasOpenLockerHere => PortLockerOpen && ActiveVenue.Length > 0 && ResolveCanonicalVenuePortId(PortLockerVenue) == ResolveCanonicalVenuePortId(ActiveVenue);
+
+        /// <summary>
+        /// How many more units of a good fit into the player's locker here, which takes what is for the tank and the galley too. Null without
+        /// an open locker, and for what is not in the table of goods.
+        /// </summary>
+        internal int? LockerRoomFor(string goodCode)
+        {
+            var good = HasOpenLockerHere ? FindGoodByNameOrCode(goodCode) : null;
+            if (good == null) return null;
+            long byMass = good.MassKgPerUnit > 0 ? Math.Max(0L, PortLockerMassLimitKg - PortLockerMassKg) / good.MassKgPerUnit : int.MaxValue;
+            long byVolume = good.VolumeLPerUnit > 0 ? Math.Max(0L, PortLockerVolumeLimitL - PortLockerVolumeL) / good.VolumeLPerUnit : int.MaxValue;
+            return (int)Math.Min(int.MaxValue, Math.Min(byMass, byVolume));
+        }
+
+        /// <summary>
+        /// Whether goods that are bought here have a place to go to: the ship that lies here, or an open locker. Null while the locker was not
+        /// read.
+        /// </summary>
+        internal bool? CanTakeGoodsHere => IsShipDockedHere || HasOpenLockerHere ? true : ActiveVenue.Length == 0 || HasPortLocker ? false : (bool?)null;
 
         /// <summary>`Short 6,769 cr` for what the player's money does not cover of a price, or nothing.</summary>
         public string ShortText(long costMinor)

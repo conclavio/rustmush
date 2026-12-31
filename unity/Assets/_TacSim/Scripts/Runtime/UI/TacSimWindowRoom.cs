@@ -35,7 +35,7 @@ namespace TacSim.UI
         {
             "SolarSystemMapOverlay", "PlanetaryGroundChartModal", "OocArenaLobbyModal", "CharacterShipSheetModal", "InventoryManifestModal",
             "OpsDirectoryModal", "QuestAndOpsJournalModal", "NpcQuestDialogModal", "SceneAndSignalIntelModal", "SocialMailCommsModal",
-            "KeybindsAndMacrosModal", "CommandPaletteModal", "ModalInspector", "TradeAndSailingTerminal",
+            "KeybindsAndMacrosModal", "CommandPaletteModal", "ModalInspector", TacSimTerminal.Name,
             TacSimHudController.QuestionPanelName, TacSimHudController.CoopPanelName,
         };
 
@@ -194,13 +194,17 @@ namespace TacSim.UI
             int at = windows.FindIndex(one => one.Window == SidePanel);
             if (at >= 0)
             {
-                bool Lies(RectTransform window) => window == minds ? !MindsAreBehind : window.GetSiblingIndex() > SidePanel.GetSiblingIndex();
-                bool isAway = windows.Exists(one => one.Window != SidePanel && Lies(one.Window) && one.Place.Overlaps(windows[at].Place));
+                bool isAway = IsUnder(windows[at]);
                 if (!isAway) panel = windows[at].Place;
-                foreach (var (window, place) in windows)
-                    StepBack(window.gameObject, window == SidePanel ? isAway : !isAway && !Lies(window) && place.Overlaps(windows[at].Place));
+                foreach (var one in windows)
+                    StepBack(one.Window.gameObject, one.Window == SidePanel ? isAway
+                        : !isAway && !Lies(one.Window, SidePanel) && one.Place.Overlaps(windows[at].Place) || one.Window.name == TacSimTerminal.Name && IsUnder(one));
             }
-            else foreach (var (window, _) in windows) StepBack(window.gameObject, false);
+            // The trade terminal is larger than every other window, and would look out behind it. So it goes whole too.
+            else foreach (var one in windows) StepBack(one.Window.gameObject, one.Window.name == TacSimTerminal.Name && IsUnder(one));
+
+            bool Lies(RectTransform window, RectTransform other) => window == minds ? !MindsAreBehind : other == minds ? MindsAreBehind : window.GetSiblingIndex() > other.GetSiblingIndex();
+            bool IsUnder((RectTransform Window, Rect Place) one) => windows.Exists(other => other.Window != one.Window && Lies(other.Window, one.Window) && other.Place.Overlaps(one.Place));
             open.AddRange(windows.Where(one => !IsAway(one.Window)).Select(one => one.Place));
             foreach (var window in others)
             {
@@ -209,6 +213,10 @@ namespace TacSim.UI
             }
             bool isOpen = open.Count > 0;
             if (_shield.activeSelf != (isOpen && !PanelIsFree)) _shield.SetActive(isOpen && !PanelIsFree);
+            // Behind the terminal the world is dark. The other windows get that with their own cuts.
+            var behind = Shown(TacSimTerminal.Name) && !IsAway(Named(TacSimTerminal.Name)) ? TacSimPalette.WorldDim : Color.clear;
+            var shield = _shield.GetComponent<Image>();
+            if (!shield.color.Equals(behind)) shield.color = behind;
             // The way that is shown and the scene have a row each, under the figures of the ship or the frame of the target. Both are for the
             // walk, and stand between the column and the tracker, or a side panel.
             MiddleFoot = UnderFigures;

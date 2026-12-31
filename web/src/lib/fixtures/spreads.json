@@ -1,0 +1,418 @@
+{
+  "doc": "The runs of the free bulletin as both clients work them out: `computeBulletinSpreadMatrix` in tradePlans.ts and TacSimSpreads.cs in Unity. The prices are [minor units, tonnes] of the best offer and the best bid of a port, and the flights are those from Ceres with a full hold. Only the ports with a flight have a route. `lacks_minor` is what the fuel and the stores cost that the ship still lacks for the flight: no cargo is bought with that money. `load` is null while the hold or the money is not known. `bulletin` and `flights` of a case replace the prices and the flight of a port. `loops` has every way out and home, its gains before the fuel and before the Co-op's share. `share_permille` is that of a chartered hold, and `share_minor` is what the Co-op takes of both sales: the part of the first one buys nothing for the way home.",
+  "ic_rate": 24,
+  "here": "ceres",
+  "bulletin": {
+    "metals": {
+      "stickney": {"bid": [28000, 2142]},
+      "luna": {"bid": [27000, 800]},
+      "ceres": {"ask": [20000, 4000]}
+    },
+    "volatiles": {
+      "stickney": {"bid": [20000, 3000]},
+      "luna": {"bid": [19500, 4100]},
+      "deimos": {"bid": [19000, 900]},
+      "titan": {"ask": [4000, 1800]},
+      "ceres": {"ask": [10000, 9600]}
+    },
+    "structural_alloys": {
+      "titan": {"bid": [76000, 720]},
+      "ceres": {"bid": [52000, 7000]},
+      "deimos": {"bid": [46000, 2400]},
+      "stickney": {"ask": [45000, 6995], "bid": [44900, 10]},
+      "luna": {"ask": [40000, 3120]}
+    },
+    "industrial_parts": {
+      "ceres": {"bid": [60000, 5166]},
+      "stickney": {"ask": [52000, 5400]}
+    },
+    "propellant": {
+      "isidis": {"bid": [5000, 2000]},
+      "titan": {"ask": [3000, 5000]},
+      "ceres": {"ask": [4000, 5000]},
+      "luna": {"ask": [6000, 5000]},
+      "stickney": {"ask": [6000, 5000]},
+      "deimos": {"ask": [6000, 5000]}
+    },
+    "provisions": {
+      "luna": {"ask": [1000, 3600]},
+      "ceres": {"ask": [1000, 2600]},
+      "stickney": {"ask": [1000, 2600]},
+      "deimos": {"ask": [1000, 2600]},
+      "titan": {"ask": [2000, 3600]}
+    }
+  },
+  "flights": {
+    "luna": {"total_s": 396419, "burn_t": 49, "crew_days": 5},
+    "stickney": {"total_s": 462258, "burn_t": 56, "crew_days": 6}
+  },
+  "cases": [
+    {
+      "name": "the recorded bulletin with an empty hold and 25,000 cr",
+      "credits_minor": 2500000,
+      "hold": {"cargo_kg": 0, "cargo_limit_kg": 100000, "cargo_l": 0, "cargo_limit_l": 120000, "tank_kg": 80000, "tank_limit_kg": 80000, "stores_days": 60, "stores_limit_days": 120},
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": 100, "limit": "hold", "lacks_minor": 0, "cost_minor": 230000, "left_minor": 570000, "hour_minor": 106500, "refined_more_minor": 7920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": 100, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 499000, "hour_minor": 108800, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 230000, "left_minor": 620000, "hour_minor": 115900, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 606500, "hour_minor": 132200, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": 10, "limit": "buyer", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": 48, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": [
+        {"out": "metals", "to": "stickney", "back": "structural_alloys", "out_load": 100, "back_load": 73, "out_minor": 800000, "back_minor": 511000, "share_minor": 0},
+        {"out": "metals", "to": "stickney", "back": "industrial_parts", "out_load": 100, "back_load": 52, "out_minor": 800000, "back_minor": 416000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "structural_alloys", "out_load": 85, "back_load": 74, "out_minor": 850000, "back_minor": 518000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "industrial_parts", "out_load": 85, "back_load": 52, "out_minor": 850000, "back_minor": 416000, "share_minor": 0}
+      ]
+    },
+    {
+      "name": "15,800 cr buy less than the hold takes",
+      "credits_minor": 1580000,
+      "hold": {"cargo_kg": 0, "cargo_limit_kg": 100000, "cargo_l": 0, "cargo_limit_l": 120000, "tank_kg": 80000, "tank_limit_kg": 80000, "stores_days": 60, "stores_limit_days": 120},
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": 79, "limit": "cash", "lacks_minor": 0, "cost_minor": 230000, "left_minor": 402000, "hour_minor": 75100, "refined_more_minor": 7920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": 79, "limit": "cash", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 352000, "hour_minor": 76700, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 230000, "left_minor": 620000, "hour_minor": 115900, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 606500, "hour_minor": 132200, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": 10, "limit": "buyer", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": 30, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": [
+        {"out": "metals", "to": "stickney", "back": "structural_alloys", "out_load": 79, "back_load": 49, "out_minor": 632000, "back_minor": 343000, "share_minor": 0},
+        {"out": "metals", "to": "stickney", "back": "industrial_parts", "out_load": 79, "back_load": 42, "out_minor": 632000, "back_minor": 336000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "structural_alloys", "out_load": 85, "back_load": 54, "out_minor": 850000, "back_minor": 378000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "industrial_parts", "out_load": 85, "back_load": 46, "out_minor": 850000, "back_minor": 368000, "share_minor": 0}
+      ]
+    },
+    {
+      "name": "15,800 cr, with 10 t in the tank and 2 days of stores",
+      "credits_minor": 1580000,
+      "hold": {"cargo_kg": 0, "cargo_limit_kg": 100000, "cargo_l": 0, "cargo_limit_l": 120000, "tank_kg": 10000, "tank_limit_kg": 80000, "stores_days": 2, "stores_limit_days": 120},
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": 69, "limit": "cash", "lacks_minor": 188000, "cost_minor": 230000, "left_minor": 322000, "hour_minor": 60200, "refined_more_minor": 7920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": 71, "limit": "cash", "lacks_minor": 159000, "cost_minor": 201000, "left_minor": 296000, "hour_minor": 64500, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 188000, "cost_minor": 230000, "left_minor": 620000, "hour_minor": 115900, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 159000, "cost_minor": 201000, "left_minor": 606500, "hour_minor": 132200, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": 10, "limit": "buyer", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": 30, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": [
+        {"out": "metals", "to": "stickney", "back": "structural_alloys", "out_load": 69, "back_load": 43, "out_minor": 552000, "back_minor": 301000, "share_minor": 0},
+        {"out": "metals", "to": "stickney", "back": "industrial_parts", "out_load": 69, "back_load": 37, "out_minor": 552000, "back_minor": 296000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "structural_alloys", "out_load": 85, "back_load": 49, "out_minor": 850000, "back_minor": 343000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "industrial_parts", "out_load": 85, "back_load": 43, "out_minor": 850000, "back_minor": 344000, "share_minor": 0}
+      ]
+    },
+    {
+      "name": "money for the supplies and for nothing else",
+      "credits_minor": 200000,
+      "hold": {"cargo_kg": 0, "cargo_limit_kg": 100000, "cargo_l": 0, "cargo_limit_l": 120000, "tank_kg": 0, "tank_limit_kg": 80000, "stores_days": 0, "stores_limit_days": 120},
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": 0, "limit": "cash", "lacks_minor": 230000, "cost_minor": 230000, "left_minor": null, "hour_minor": null, "refined_more_minor": 7920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": 0, "limit": "cash", "lacks_minor": 201000, "cost_minor": 201000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": 50, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": 50, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": 50, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": 0, "limit": "cash", "lacks_minor": 230000, "cost_minor": 230000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": 0, "limit": "cash", "lacks_minor": 201000, "cost_minor": 201000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": 20, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": 4, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": 4, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": 4, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": 5, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": 5, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": 5, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": 5, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": 3, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": []
+    },
+    {
+      "name": "a bid that does not pay for the flight",
+      "credits_minor": 2500000,
+      "hold": {"cargo_kg": 0, "cargo_limit_kg": 100000, "cargo_l": 0, "cargo_limit_l": 120000, "tank_kg": 80000, "tank_limit_kg": 80000, "stores_days": 60, "stores_limit_days": 120},
+      "bulletin": {"metals": {"luna": {"bid": [20900, 800]}, "stickney": {"bid": [20500, 2142]}}},
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": 100, "limit": "hold", "lacks_minor": 0, "cost_minor": 230000, "left_minor": -180000, "hour_minor": -33600, "refined_more_minor": 15420},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": 100, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": -111000, "hour_minor": -24200, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 230000, "left_minor": 620000, "hour_minor": 115900, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 606500, "hour_minor": 132200, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": 10, "limit": "buyer", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": 48, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": [
+        {"out": "metals", "to": "stickney", "back": "structural_alloys", "out_load": 100, "back_load": 56, "out_minor": 50000, "back_minor": 392000, "share_minor": 0},
+        {"out": "metals", "to": "stickney", "back": "industrial_parts", "out_load": 100, "back_load": 49, "out_minor": 50000, "back_minor": 392000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "structural_alloys", "out_load": 85, "back_load": 74, "out_minor": 850000, "back_minor": 518000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "industrial_parts", "out_load": 85, "back_load": 52, "out_minor": 850000, "back_minor": 416000, "share_minor": 0}
+      ]
+    },
+    {
+      "name": "little stock, and a buyer who takes little",
+      "credits_minor": 2500000,
+      "hold": {"cargo_kg": 0, "cargo_limit_kg": 100000, "cargo_l": 0, "cargo_limit_l": 120000, "tank_kg": 80000, "tank_limit_kg": 80000, "stores_days": 60, "stores_limit_days": 120},
+      "bulletin": {"volatiles": {"ceres": {"ask": [10000, 30]}, "stickney": {"bid": [20000, 12]}}},
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": 100, "limit": "hold", "lacks_minor": 0, "cost_minor": 230000, "left_minor": 570000, "hour_minor": 106500, "refined_more_minor": 7920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": 100, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 499000, "hour_minor": 108800, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": 12, "limit": "buyer", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": 12, "limit": "buyer", "lacks_minor": 0, "cost_minor": 230000, "left_minor": -110000, "hour_minor": -20600, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": 30, "limit": "stock", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 84000, "hour_minor": 18300, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": 30, "limit": "stock", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": 10, "limit": "buyer", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": 48, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": [
+        {"out": "metals", "to": "stickney", "back": "structural_alloys", "out_load": 100, "back_load": 73, "out_minor": 800000, "back_minor": 511000, "share_minor": 0},
+        {"out": "metals", "to": "stickney", "back": "industrial_parts", "out_load": 100, "back_load": 52, "out_minor": 800000, "back_minor": 416000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "structural_alloys", "out_load": 12, "back_load": 58, "out_minor": 120000, "back_minor": 406000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "industrial_parts", "out_load": 12, "back_load": 50, "out_minor": 120000, "back_minor": 400000, "share_minor": 0}
+      ]
+    },
+    {
+      "name": "hops of 15 and 40 real minutes",
+      "credits_minor": 2500000,
+      "hold": {"cargo_kg": 0, "cargo_limit_kg": 100000, "cargo_l": 0, "cargo_limit_l": 120000, "tank_kg": 80000, "tank_limit_kg": 80000, "stores_days": 60, "stores_limit_days": 120},
+      "flights": {"stickney": {"total_s": 57600, "burn_t": 6, "crew_days": 1}, "luna": {"total_s": 21600, "burn_t": 3, "crew_days": 1}},
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": 100, "limit": "hold", "lacks_minor": 0, "cost_minor": 25000, "left_minor": 775000, "hour_minor": 1162500, "refined_more_minor": 7920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": 100, "limit": "hold", "lacks_minor": 0, "cost_minor": 13000, "left_minor": 687000, "hour_minor": 2748000, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 25000, "left_minor": 825000, "hour_minor": 1237500, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 13000, "left_minor": 794500, "hour_minor": 3178000, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": 55, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": 62, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": 10, "limit": "buyer", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": 48, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": [
+        {"out": "metals", "to": "stickney", "back": "structural_alloys", "out_load": 100, "back_load": 73, "out_minor": 800000, "back_minor": 511000, "share_minor": 0},
+        {"out": "metals", "to": "stickney", "back": "industrial_parts", "out_load": 100, "back_load": 52, "out_minor": 800000, "back_minor": 416000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "structural_alloys", "out_load": 85, "back_load": 74, "out_minor": 850000, "back_minor": 518000, "share_minor": 0},
+        {"out": "volatiles", "to": "stickney", "back": "industrial_parts", "out_load": 85, "back_load": 52, "out_minor": 850000, "back_minor": 416000, "share_minor": 0}
+      ]
+    },
+    {
+      "name": "15,800 cr on a charter, and a short hop: the share of the first sale buys nothing",
+      "credits_minor": 1580000,
+      "hold": {"cargo_kg": 0, "cargo_limit_kg": 100000, "cargo_l": 0, "cargo_limit_l": 120000, "tank_kg": 80000, "tank_limit_kg": 80000, "stores_days": 60, "stores_limit_days": 120},
+      "flights": {"stickney": {"total_s": 57600, "burn_t": 6, "crew_days": 1}},
+      "share_permille": 250,
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": 79, "limit": "cash", "lacks_minor": 0, "cost_minor": 25000, "left_minor": 607000, "hour_minor": 910500, "refined_more_minor": 7920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": 79, "limit": "cash", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 352000, "hour_minor": 76700, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 25000, "left_minor": 825000, "hour_minor": 1237500, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 606500, "hour_minor": 132200, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": 10, "limit": "buyer", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": 30, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": [
+        {"out": "metals", "to": "stickney", "back": "structural_alloys", "out_load": 79, "back_load": 45, "out_minor": 632000, "back_minor": 315000, "share_minor": 236750},
+        {"out": "metals", "to": "stickney", "back": "industrial_parts", "out_load": 79, "back_load": 39, "out_minor": 632000, "back_minor": 312000, "share_minor": 236000},
+        {"out": "volatiles", "to": "stickney", "back": "structural_alloys", "out_load": 85, "back_load": 49, "out_minor": 850000, "back_minor": 343000, "share_minor": 298250},
+        {"out": "volatiles", "to": "stickney", "back": "industrial_parts", "out_load": 85, "back_load": 42, "out_minor": 850000, "back_minor": 336000, "share_minor": 296500}
+      ]
+    },
+    {
+      "name": "the same with papers that say 300",
+      "credits_minor": 1580000,
+      "hold": {"cargo_kg": 0, "cargo_limit_kg": 100000, "cargo_l": 0, "cargo_limit_l": 120000, "tank_kg": 80000, "tank_limit_kg": 80000, "stores_days": 60, "stores_limit_days": 120},
+      "flights": {"stickney": {"total_s": 57600, "burn_t": 6, "crew_days": 1}},
+      "share_permille": 300,
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": 79, "limit": "cash", "lacks_minor": 0, "cost_minor": 25000, "left_minor": 607000, "hour_minor": 910500, "refined_more_minor": 7920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": 79, "limit": "cash", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 352000, "hour_minor": 76700, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 25000, "left_minor": 825000, "hour_minor": 1237500, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 606500, "hour_minor": 132200, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": 10, "limit": "buyer", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": 30, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": [
+        {"out": "metals", "to": "stickney", "back": "structural_alloys", "out_load": 79, "back_load": 44, "out_minor": 632000, "back_minor": 308000, "share_minor": 282000},
+        {"out": "metals", "to": "stickney", "back": "industrial_parts", "out_load": 79, "back_load": 38, "out_minor": 632000, "back_minor": 304000, "share_minor": 280800},
+        {"out": "volatiles", "to": "stickney", "back": "structural_alloys", "out_load": 85, "back_load": 48, "out_minor": 850000, "back_minor": 336000, "share_minor": 355800},
+        {"out": "volatiles", "to": "stickney", "back": "industrial_parts", "out_load": 85, "back_load": 41, "out_minor": 850000, "back_minor": 328000, "share_minor": 353400}
+      ]
+    },
+    {
+      "name": "a charter, and a first sale at the price that the share begins at",
+      "credits_minor": 1580000,
+      "hold": {"cargo_kg": 0, "cargo_limit_kg": 100000, "cargo_l": 0, "cargo_limit_l": 120000, "tank_kg": 80000, "tank_limit_kg": 80000, "stores_days": 60, "stores_limit_days": 120},
+      "bulletin": {"metals": {"ceres": {"ask": [15000, 4000]}, "stickney": {"bid": [20000, 2142]}}},
+      "flights": {"stickney": {"total_s": 57600, "burn_t": 6, "crew_days": 1}},
+      "share_permille": 250,
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": 100, "limit": "hold", "lacks_minor": 0, "cost_minor": 25000, "left_minor": 475000, "hour_minor": 712500, "refined_more_minor": 15920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": 100, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 999000, "hour_minor": 217700, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 25000, "left_minor": 825000, "hour_minor": 1237500, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": 606500, "hour_minor": 132200, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": 85, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": 35, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": 39, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": 10, "limit": "buyer", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": 30, "limit": "cash", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": [
+        {"out": "metals", "to": "stickney", "back": "structural_alloys", "out_load": 100, "back_load": 46, "out_minor": 500000, "back_minor": 322000, "share_minor": 80500},
+        {"out": "metals", "to": "stickney", "back": "industrial_parts", "out_load": 100, "back_load": 40, "out_minor": 500000, "back_minor": 320000, "share_minor": 80000},
+        {"out": "volatiles", "to": "stickney", "back": "structural_alloys", "out_load": 85, "back_load": 49, "out_minor": 850000, "back_minor": 343000, "share_minor": 298250},
+        {"out": "volatiles", "to": "stickney", "back": "industrial_parts", "out_load": 85, "back_load": 42, "out_minor": 850000, "back_minor": 336000, "share_minor": 296500}
+      ]
+    },
+    {
+      "name": "a full hold",
+      "credits_minor": 2500000,
+      "hold": {"cargo_kg": 100000, "cargo_limit_kg": 100000, "cargo_l": 40000, "cargo_limit_l": 120000, "tank_kg": 80000, "tank_limit_kg": 80000, "stores_days": 60, "stores_limit_days": 120},
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": 230000, "left_minor": null, "hour_minor": null, "refined_more_minor": 7920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": 230000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": 201000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": 0, "limit": "hold", "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": []
+    },
+    {
+      "name": "a hold that nobody has told of",
+      "credits_minor": 2500000,
+      "hold": null,
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": 230000, "left_minor": null, "hour_minor": null, "refined_more_minor": 7920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": 201000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": 230000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": 201000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": []
+    },
+    {
+      "name": "money that nobody has told of",
+      "credits_minor": null,
+      "hold": {"cargo_kg": 0, "cargo_limit_kg": 100000, "cargo_l": 0, "cargo_limit_l": 120000, "tank_kg": 80000, "tank_limit_kg": 80000, "stores_days": 60, "stores_limit_days": 120},
+      "runs": [
+        {"good": "metals", "from": "ceres", "to": "stickney", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": 230000, "left_minor": null, "hour_minor": null, "refined_more_minor": 7920},
+        {"good": "metals", "from": "ceres", "to": "luna", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": 201000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "stickney", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "luna", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "titan", "to": "deimos", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "stickney", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": 230000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "luna", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": 201000, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "volatiles", "from": "ceres", "to": "deimos", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "titan", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "ceres", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "stickney", "to": "deimos", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "titan", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "ceres", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "deimos", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "structural_alloys", "from": "luna", "to": "stickney", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0},
+        {"good": "industrial_parts", "from": "stickney", "to": "ceres", "load": null, "limit": null, "lacks_minor": 0, "cost_minor": null, "left_minor": null, "hour_minor": null, "refined_more_minor": 0}
+      ],
+      "loops": []
+    }
+  ]
+}

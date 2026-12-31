@@ -77,6 +77,10 @@ namespace TacSim.Tests
 
         private string Words(string card) => string.Join("\n", Card(card).GetComponentsInChildren<Text>(true).Select(t => t.text));
 
+        /// <summary>What stands on the button of a row of the board, and whether it can be pressed.</summary>
+        private (string Says, bool IsOn) Reads(ulong listing) => SaleRig.Reads(_coord.Hud, listing);
+        private void Presses(ulong listing) => SaleRig.Press(_coord.Hud, listing);
+
         private JsonNode Section(string feed, string section) => _server.Frames[feed][section];
 
         /// <summary>An order of the player's is paid and its goods are in, and the hint of the orders says so.</summary>
@@ -172,7 +176,10 @@ namespace TacSim.Tests
             }
             Aboard("Ceres Freeport", "{}");
             OpenTrade(TradeTerminalTab.Exchange);
-            StringAssert.Contains("You are aboard your hull at <b>Ceres Freeport</b>", Words("EmptyNotice"));
+            string InHold() => _coord.Hud.HoldView.Words;
+            StringAssert.Contains("You are aboard. [Step ashore to trade]", InHold());
+            _coord.Hud.Exchange.Pick(TacSimTradeView.ForSale);
+            Assert.AreEqual("You are aboard. | Step ashore to trade", _coord.Hud.Sale.Words);
             void ShipAlone()
             {
                 _server.Asked.Clear();
@@ -183,11 +190,17 @@ namespace TacSim.Tests
             Aboard(null, @"{""docked"":false, ""berth_state"": ""under_way"",""port"":null,""voyage"":{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}}");
             ShipAlone();
             Assert.AreEqual((string.Empty, true), (Trade.AboardDockedPortHint, Trade.HasActiveVoyage));
-            StringAssert.DoesNotContain("Ceres Freeport", Words("EmptyNotice"));
+            _coord.Hud.Exchange.Pick(TacSimTradeView.InHold);
+            StringAssert.Contains("Sold only in a port.", InHold());
+            _coord.Hud.Exchange.Pick(TacSimTradeView.ForSale);
+            Assert.AreEqual("There is no market here.", _coord.Hud.Sale.Words);
             Aboard("Stickney Yards", @"{""docked"":true,""port"":""stickney_yards"",""voyage"":null}");
             ShipAlone();
             Assert.AreEqual(("Stickney Yards", false), (Trade.AboardDockedPortHint, Trade.HasActiveVoyage));
-            StringAssert.Contains("You are aboard your hull at <b>Stickney Yards</b>", Words("EmptyNotice"));
+            _coord.Hud.Exchange.Pick(TacSimTradeView.ForSale);
+            Assert.AreEqual("You are aboard. | Step ashore to trade", _coord.Hud.Sale.Words);
+            _coord.Hud.Exchange.Pick(TacSimTradeView.InHold);
+            StringAssert.Contains("You are aboard. [Step ashore to trade]", InHold());
 
             // A section that is not for the player says where they stand all the same.
             trade["ship"] = JsonNode.Null;
@@ -210,9 +223,12 @@ namespace TacSim.Tests
             Assert.IsTrue(Trade.PortLockerOpen);
         }
 
-        [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}")]
+        /// <summary>The recorded ship is on the charter, and the share of a sale stands in the papers.</summary>
+        private const string CharterPapers = "|port.finance {\"sections\":[\"coop\",\"credit\"]}";
+
+        [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}" + CharterPapers)]
         [TestCase(TradeTerminalTab.History, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|" + Books + "|port.finance {\"good\":\"volatiles\",\"sections\":[\"market_history\",\"order_depth\"]}")]
-        [TestCase(TradeTerminalTab.Sailing, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}")]
+        [TestCase(TradeTerminalTab.Sailing, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}" + CharterPapers)]
         public void ATradeTabAsksOnceWhenItOpens_AndTheMovedOnesSendNoCommand(TradeTerminalTab tab, string stillText, string asks)
         {
             OpenClient();
@@ -240,10 +256,13 @@ namespace TacSim.Tests
             _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
             _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.History);
             Follow(GatherMs + 2 * AnswerMs);
-            foreach (string card in new[] { "DebtLine", "ListingsLine", "OrdersLine", "EmptyNotice", "HistoryMarketDepthCard" })
+            foreach (string card in new[] { "DebtLine", "ListingsLine", "OrdersLine", "HistoryMarketDepthCard" })
                 StringAssert.Contains("No answer from the game.", Words(card), card);
             StringAssert.Contains("No answer from the game.", Desk.HistorySparkSummarySnapshot);
-            Assert.AreEqual("unknown, unknown, unknown, unknown", Gauges());
+            Assert.AreEqual("hold unknown · tank unknown · stores unknown", ShipLine);
+            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Exchange);
+            StringAssert.Contains("No answer from the game.\nTry again", _coord.Hud.Sale.Words);
+            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.History);
 
             _server.Silent = false;
             Press("REFRESH");
@@ -275,14 +294,15 @@ namespace TacSim.Tests
             more["next_after"] = JsonNode.Null;
             _server.Frames["port.trade after"] = more;
             Assert.AreEqual(9UL, Trade.NextAfterListingId);
-            Press("LOAD MORE LISTINGS");
-            Press("LOAD MORE LISTINGS");
-            _server.Pass(AnsweredMs);
+            // The client reads on by itself, and has no button for that.
+            StringAssert.Contains("Reading the rest of the board...", _coord.Hud.Sale.Words);
+            StringAssert.DoesNotContain("Load more", _coord.Hud.Sale.Words);
+            Follow();
             CollectionAssert.AreEqual(new[] { @"port.trade {""after"":9,""sections"":[""listings""]}" }, _server.Asked);
             Assert.AreEqual((21, 8UL, (ulong?)null), (Trade.Listings.Count, Trade.Listings.Last().ListingId, Trade.NextAfterListingId));
 
             // A refresh brings both pages anew, and nothing stands there twice.
-            Press("REFRESH BOARD");
+            Press("Refresh");
             _server.Pass(AnsweredMs);
             Assert.AreEqual(21, Trade.Listings.Select(l => l.ListingId).Distinct().Count());
             Assert.AreEqual(21, Trade.Listings.Count);
@@ -290,11 +310,11 @@ namespace TacSim.Tests
             // The first page now ends elsewhere, so there may be rows between the two.
             _server.Frames["port.trade"]["next_after"] = JsonNode.FromLong(11);
             _server.Frames["port.trade"]["listings"].AsArray().RemoveAt(19);
-            Press("REFRESH BOARD");
+            Press("Refresh");
             _server.Pass(AnsweredMs);
             Assert.AreEqual((19, (ulong?)11), (Trade.Listings.Count, Trade.NextAfterListingId));
             _server.Asked.Clear();
-            Press("REFRESH BOARD");
+            Press("Refresh");
             _server.Pass(AnsweredMs);
             Assert.AreEqual(0, _server.Asked.Count(ask => ask.Contains("after")), "a page that went is not asked for");
         }
@@ -303,20 +323,22 @@ namespace TacSim.Tests
         [TestCase(true, "No answer from the game.")]
         public void AFurtherPageThatFailsSaysSo_AndTheButtonStays(bool silent, string says)
         {
+            // There is a second page now, and nobody has read it.
+            HasOnePageOfTheBoard();
             OpenTrade(TradeTerminalTab.Exchange);
-            // The words belong in the row of the button. The top of the list is out of view for the player who presses it.
-            var board = _coord.Hud.ListingsScrollRectForTests;
-            string Seen() => string.Join("\n", board.content.Find("LoadMoreRow").GetComponentsInChildren<Text>().Select(text => text.text));
-            board.verticalNormalizedPosition = silent ? 1f : 0f;
-            float stood = board.content.anchoredPosition.y;
+            _server.Frames["port.trade"]["next_after"] = JsonNode.FromLong(9);
+            Press("Refresh");
+            _server.Pass(AnsweredMs);
+            var sale = _coord.Hud.Sale;
             if (silent) _server.Silent = true;
             else _server.Refusal = "No more board.";
-            Press("LOAD MORE LISTINGS");
-            _server.Pass(1);
-            StringAssert.DoesNotContain("Loading...", Seen(), "the board stands there meanwhile");
+            Follow(1);
+            StringAssert.DoesNotContain("Loading...", sale.Words, "the board stands there meanwhile");
+            StringAssert.Contains("Reading the rest of the board...", sale.Words);
+            Assert.IsEmpty(sale.LoadMore.Says);
             _server.Pass(silent ? AnsweredMs + 2 * AnswerMs : AnsweredMs);
-            StringAssert.Contains(says, Seen());
-            Assert.AreEqual(silent ? 0f : 36f, board.content.anchoredPosition.y - stood, "only a view at the end of the list moves, and stays there");
+            Follow(0);
+            StringAssert.Contains($"{says}\nLoad more\n20 rows of this board are read. More can be loaded.", sale.Words);
             Assert.AreEqual((20, (ulong?)9), (Trade.Listings.Count, Trade.NextAfterListingId));
 
             // A second press asks for the page again, and the words go when it comes.
@@ -329,18 +351,20 @@ namespace TacSim.Tests
             more["listings"].Add(row);
             more["next_after"] = JsonNode.Null;
             _server.Frames["port.trade after"] = more;
-            Press("LOAD MORE LISTINGS");
+            Time.unscaledTime += 0.6f;
+            Press("Load more");
             _server.Pass(AnsweredMs);
-            Assert.IsFalse(board.content.Find("LoadMoreRow").gameObject.activeSelf);
+            Assert.IsEmpty(sale.LoadMore.Says);
             Assert.IsNull(Trade.FurtherPageNotice);
             Assert.AreEqual(21, Trade.Listings.Count);
 
             // When a page that stands there cannot be read again, its rows may be old. The top of the board says that.
             more["schema"]["version"] = JsonNode.FromLong(99);
-            Press("REFRESH BOARD");
+            Press("Refresh");
             _server.Pass(AnsweredMs);
             Assert.IsNull(Trade.FurtherPageNotice);
-            StringAssert.StartsWith("This may be out of date.", board.content.Find("EmptyNotice").GetComponentInChildren<Text>().text);
+            StringAssert.StartsWith("This may be out of date.", sale.Words.Split('\n').First(line => line.Contains("out of date")));
+            StringAssert.Contains(" | Try again\n", sale.Words);
             Assert.AreEqual(21, Trade.Listings.Count);
         }
 
@@ -348,57 +372,55 @@ namespace TacSim.Tests
         public void APurchaseShowsItsTotal_AsksAgain_AndGoesOutOnce()
         {
             OpenTrade(TradeTerminalTab.Exchange);
-            Button Buy() => Card("Listing_63").GetComponentsInChildren<Button>(true)[0];
-            Assert.AreEqual("BUY 1\n(200cr)", Label(Buy()));
-            Buy().onClick.Invoke();
+            Assert.AreEqual(("Buy 1 200 cr", true), Reads(63));
+            Presses(63);
             CollectionAssert.IsEmpty(_sent);
-            Assert.AreEqual("CONFIRM (200.00cr)", Label(Buy()));
+            Assert.AreEqual("Confirm 200 cr", Reads(63).Says);
+            StringAssert.EndsWith(" | Press again to send: buys 1 t of metal concentrate from Freeport Exchange for 200 cr", SaleRig.Row(_coord.Hud, 63));
             // A hint in between draws the cards again, and the wait stays.
             Section("port.trade", "ship")["stowage"]["tank_kg"] = JsonNode.FromLong(5_000);
             _server.Change("port.trade/ship");
             Follow();
-            Assert.AreEqual("CONFIRM (200.00cr)", Label(Buy()));
-            Buy().onClick.Invoke();
+            Assert.AreEqual("Confirm 200 cr", Reads(63).Says);
+            Presses(63);
             CollectionAssert.AreEqual(new[] { "+market/buy #63=1 go max=20000" }, _sent);
-            Assert.AreEqual(("SENT", false), (Label(Buy()), Buy().interactable));
-            Buy().onClick.Invoke();
-            Buy().onClick.Invoke();
+            Assert.AreEqual(("Sent", false), Reads(63));
+            Presses(63);
+            Presses(63);
             Assert.AreEqual(1, _sent.Count);
             _server.Pass(AnsweredMs);
-            Assert.AreEqual(("BUY 1\n(200cr)", true), (Label(Buy()), Buy().interactable));
+            Assert.AreEqual(("Buy 1 200 cr", true), Reads(63));
         }
 
         [Test]
         public void AButtonThatNowBuysMore_KeepsItsOwnLabelWhenTheFirstPressRunsOut()
         {
             OpenTrade(TradeTerminalTab.Exchange);
-            Button Buy() => Card("Listing_63").GetComponentsInChildren<Button>(true)[0];
             void RunOut()
             {
                 Time.unscaledTime += TacSimSecondPress.WindowSeconds + 1f;
                 TacSimSecondPress.Tick();
+                _coord.Hud.Sale.Desk.Tick();
             }
-            Buy().onClick.Invoke();
-            Assert.AreEqual("CONFIRM (200.00cr)", Label(Buy()));
+            Presses(63);
+            Assert.AreEqual("Confirm 200 cr", Reads(63).Says);
             _coord.Hud.StepListingQuantityForTests(63, +1);
-            Assert.AreEqual("BUY 2\n(400cr)", Label(Buy()));
+            Assert.AreEqual("Buy 2 400 cr", Reads(63).Says);
             RunOut();
-            Assert.AreEqual("BUY 2\n(400cr)", Label(Buy()));
+            Assert.AreEqual("Buy 2 400 cr", Reads(63).Says);
 
-            // The cards are used again, so after a search the same label can be that of another row.
-            Buy().onClick.Invoke();
-            var card = Card("Listing_63");
+            // The row that waited goes with a search, and another one stands in its place.
+            Presses(63);
             _coord.Hud.SetExchangeSearchQuery("reaction mass");
-            string other = Label(Card("Listing_65").GetComponentsInChildren<Button>(true)[0]);
-            StringAssert.StartsWith("BUY 1", other);
+            Assert.AreEqual(((string)null, "Buy 1 40 cr"), (Reads(63).Says, Reads(65).Says));
             RunOut();
-            Assert.AreEqual(other, Label(Card("Listing_65").GetComponentsInChildren<Button>(true)[0]));
+            Assert.AreEqual("Buy 1 40 cr", Reads(65).Says);
 
-            // A button that was not drawn again goes back to its label.
-            Card("Listing_65").GetComponentsInChildren<Button>(true)[0].onClick.Invoke();
-            StringAssert.StartsWith("CONFIRM", Label(Card("Listing_65").GetComponentsInChildren<Button>(true)[0]));
+            // One that was not drawn again goes back to its label.
+            Presses(65);
+            Assert.AreEqual("Confirm 40 cr", Reads(65).Says);
             RunOut();
-            Assert.AreEqual(other, Label(Card("Listing_65").GetComponentsInChildren<Button>(true)[0]));
+            Assert.AreEqual("Buy 1 40 cr", Reads(65).Says);
         }
 
         [Test]
@@ -456,31 +478,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TwoPurchasesOfTheExchangeAreOnTheirWay_UntilTheBoardWasReadAfterThem()
-        {
-            HasOnePageOfTheBoard();
-            HasEmptyTanks();
-            OpenTrade(TradeTerminalTab.Exchange);
-            Follow();
-            _server.Asked.Clear();
-            string Shown() => _coord.Hud.ExchangeRouteTopUpAllLabelSnapshot;
-            string rest = Shown();
-            StringAssert.StartsWith("Top Up All", rest);
-            _coord.Hud.TriggerExchangeRouteTopUpAll();
-            _coord.Hud.TriggerExchangeRouteTopUpAll();
-            Follow();
-            // The answer to the request that went out with the first purchase is here before the second is over.
-            Settles(101);
-            Assert.AreEqual((2, "SENT"), (_sent.Count, Shown()));
-            _server.Asked.Clear();
-            Settles(102);
-            Assert.AreEqual("SENT", Shown());
-            Assert.IsFalse(_coord.Hud.TriggerExchangeRouteTopUpAll());
-            Follow();
-            Assert.AreEqual((2, 1, rest), (_sent.Count, _server.Asked.Count(ask => ask.StartsWith("port.trade")), Shown()));
-        }
-
-        [Test]
         public void TheSolarMapBuysSuppliesOnce_AndSaysSo()
         {
             HasEmptyTanks();
@@ -520,14 +517,16 @@ namespace TacSim.Tests
             var trade = _server.Frames["port.trade"];
             trade["listings"][10]["good"] = JsonNode.FromString("metals");
             OpenTrade(TradeTerminalTab.Exchange);
-            Button Sale() => Card("Listing_18").GetComponentsInChildren<Button>(true)[0];
-            StringAssert.StartsWith("SELL 1", Label(Sale()));
-            Sale().onClick.Invoke();
-            Assert.AreEqual(("SENT", false), (Label(Sale()), Sale().interactable));
-            Card("VendorHold_metals").GetComponentsInChildren<Button>(true)[0].onClick.Invoke();
+            _coord.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            Assert.AreEqual(("Sell 1 +500 cr", true), Reads(18));
+            Presses(18);
+            Assert.AreEqual(("Sent", false), Reads(18));
+            _coord.Hud.Exchange.Pick(TacSimTradeView.InHold);
+            Card("HoldRow_metals").GetComponentsInChildren<Button>(true)[0].onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "+market/sell 18=1" }, _sent);
+            _coord.Hud.Exchange.Pick(TacSimTradeView.Wanted);
             _server.Pass(AnsweredMs);
-            Assert.IsTrue(Sale().interactable);
+            Assert.IsTrue(Reads(18).IsOn);
         }
 
         [Test]
@@ -598,15 +597,14 @@ namespace TacSim.Tests
             Follow();
             foreach (int id in new[] { 63, 64 })
             {
-                var buy = Card($"Listing_{id}").GetComponentsInChildren<Button>(true)[0];
-                Assert.AreEqual(("UNKNOWN", false), (Label(buy), buy.interactable), id.ToString());
-                StringAssert.Contains(TacSimFeedWords.Unknown, Words($"Listing_{id}"));
+                Assert.AreEqual(("Unknown", false), Reads((ulong)id), id.ToString());
+                StringAssert.Contains($" | {TacSimFeedWords.Unknown} | ", SaleRig.Row(_coord.Hud, (ulong)id));
             }
-            Assert.AreEqual("0.0 / 100 t, 0.0 / 120 m³, unknown, 0 / 120 d", Gauges());
+            Assert.AreEqual("hold 0/100 t · 0/120 m³ · tank unknown · stores 0 d", ShipLine);
             _server.Frames["port.trade"]["ship"] = JsonNode.Null;
             _server.Change("port.trade/ship");
             Follow();
-            Assert.AreEqual("no ship, no ship, no ship, no ship", Gauges());
+            Assert.AreEqual("No ship of yours is here", ShipLine);
         }
 
         [Test]
@@ -616,16 +614,15 @@ namespace TacSim.Tests
             stowage["cargo_kg"] = JsonNode.FromLong(300);
             stowage["tank_kg"] = JsonNode.FromLong(1_900);
             OpenTrade(TradeTerminalTab.Exchange);
-            StringAssert.StartsWith("0.3 / 100 t, ", Gauges());
-            StringAssert.Contains(", 1.9 / 80 t, ", Gauges());
+            StringAssert.StartsWith("hold 0.3/100 t · ", ShipLine);
+            StringAssert.Contains(" · tank 1/80 t · ", ShipLine);
             _coord.Hud.InventoryModal.SetOpen(true);
             Follow();
             StringAssert.Contains(" 0.3/100t (", _coord.Hud.InventoryModal.HoldCrateBarSnapshot);
         }
 
-        /// <summary>The four gauges of the Trade window.</summary>
-        private string Gauges() => string.Join(", ", new[] { "HOLD MASS", "PACKED VOL", "REACTION TANK", "CREW STORES" }.Select(title =>
-            _coord.Hud.GetComponentsInChildren<Transform>().First(t => t.name == "Gauge_" + title).GetComponentsInChildren<Text>().Last().text));
+        /// <summary>What the head of the Trade window says of the ship.</summary>
+        private string ShipLine => string.Join(" ", Enumerable.Range(0, 3).Select(part => Card($"TerminalShipLine_{part}").GetComponent<Text>().text).Where(words => words.Length > 0));
 
         [Test]
         public void TheNextPortAsksForTheSkyChartAgain()

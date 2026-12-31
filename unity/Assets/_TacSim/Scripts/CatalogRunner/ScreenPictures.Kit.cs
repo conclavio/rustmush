@@ -8,6 +8,17 @@ namespace TacSim.Tests
         private static ScreenPicture[] KitPictures() => new[]
         {
             new ScreenPicture { Id = "kit-buttons", At = "StationWalk", Words = KitBoard.Title, Go = Ways(KitBoard.Buttons) },
+            new ScreenPicture
+            {
+                Id = "kit-table", At = "StationWalk", Words = "Press again to send: buys 25 t of reaction mass",
+                Go = Ways(KitTableBoard.Tables, stage =>
+                {
+                    ScreenStage.AMoment();
+                    stage.Press("Buy 25");
+                    stage.PressNamed(KitTableBoard.Shops);
+                }),
+            },
+            new ScreenPicture { Id = "kit-table-long", At = "StationWalk", Words = KitTableBoard.LongTitle, Go = Ways(KitTableBoard.Long) },
         };
     }
 }

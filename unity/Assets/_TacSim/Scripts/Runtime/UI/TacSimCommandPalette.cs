@@ -1360,7 +1360,7 @@ namespace TacSim.UI
                                 _trade.HasMarketBulletin
                                     ? $"{localPay.ItemSummary} — Funded bids in the daily bulletin at {localPay.DestinationLabel} Exchange"
                                     : $"{localPay.ItemSummary} — Reference prices at {localPay.DestinationLabel} Exchange, no bid was read",
-                                () => OnCommandRequested?.Invoke(TacSimShops.OpenWholePort),
+                                () => OnCommandRequested?.Invoke(TacSimShops.OpenHold),
                                 $"sell cargo payday exchange market {localPay.DestinationLabel} {localPay.ItemSummary}"));
                         }
                     }
@@ -1377,7 +1377,7 @@ namespace TacSim.UI
                             string detail = $"{passage.Supplies} for {destLabel}{eta}";
                             string keywords = $"fuel refuel stores provisions resupply supply exchange market ashore {destLabel}";
                             if (!aboardShipForCorridor)
-                                _allEntries.Add(new PaletteEntry("SUPPLY", $"Top Up Supplies ({passage.Missing}) at Exchange", detail, () => OnCommandRequested?.Invoke(TacSimShops.OpenWholePort), keywords));
+                                _allEntries.Add(new PaletteEntry("SUPPLY", $"Top Up Supplies ({passage.Missing}) at Exchange", detail, () => OnCommandRequested?.Invoke(TacSimShops.TopUpFor(destCode)), keywords));
                             else if (!paletteAshoreBlocked && !HasQuestCommandAlready("+ship/leave"))
                                 _allEntries.Add(new PaletteEntry("SUPPLY", $"Step Ashore — Resupply ({passage.Missing})", $"{detail} · +ship/leave", () => OnCommandRequested?.Invoke("+ship/leave"), keywords));
                         }

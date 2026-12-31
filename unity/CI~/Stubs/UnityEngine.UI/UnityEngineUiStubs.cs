@@ -18,6 +18,12 @@ namespace UnityEngine
         }
         public class BaseInputModule : UIBehaviour { }
         public class StandaloneInputModule : BaseInputModule { }
+        public class BaseEventData
+        {
+            public BaseEventData(EventSystem eventSystem) { }
+            public bool used { get; private set; }
+            public void Use() => used = true;
+        }
         public class PointerEventData
         {
             public Vector2 position { get; set; }
@@ -260,11 +266,47 @@ namespace UnityEngine
             public void SetTextWithoutNotify(string input) => SetText(input, sendCallback: false);
             public void ActivateInputField()
             {
-                _selects |= !_isFocused;
-                _isFocused = true;
+                if (_isFocused) return;
+                _isFocused = _selects = true;
+                _textBefore = _text;
+                wasCanceled = false;
             }
-            public void DeactivateInputField() => _isFocused = _selects = false;
+            /// <summary>Shows the text in the box. A single key does not: only a new text and the end of the keys of a frame do.</summary>
+            public void ForceLabelUpdate()
+            {
+                if (textComponent != null) textComponent.text = _text;
+            }
+            /// <summary>After Esc the old text comes back, as if it was typed. Each way out ends the edit.</summary>
+            public void DeactivateInputField()
+            {
+                if (!_isFocused) return;
+                _isFocused = _selects = false;
+                if (wasCanceled) text = _textBefore;
+                onEndEdit.Invoke(_text);
+            }
+            private string _textBefore = string.Empty;
             private bool _selects;
+            /// <summary>The selected field gets the keys of a frame here, before any `Update`.</summary>
+            public virtual void OnUpdateSelected(EventSystems.BaseEventData eventData)
+            {
+                if (!_isFocused) return;
+                var key = new Event();
+                while (Event.PopEvent(key))
+                {
+                    if (key.rawType != EventType.KeyDown) continue;
+                    ProcessEvent(key);
+                    if (key.keyCode == KeyCode.Return && !wasCanceled) onSubmit.Invoke(_text);
+                    if (key.keyCode == KeyCode.Return || key.keyCode == KeyCode.Escape) DeactivateInputField();
+                }
+                ForceLabelUpdate();
+                eventData.Use();
+            }
+            /// <summary>One key. Esc only notes that the typing was canceled.</summary>
+            public void ProcessEvent(Event e)
+            {
+                if (e.keyCode == KeyCode.Escape) wasCanceled = true;
+                else if (e.keyCode != KeyCode.Return && e.character != 0) onValueChanged.Invoke(_text += e.character);
+            }
             /// <summary>The engine gives the keys to the field at the end of the frame, and selects all that stands in it.</summary>
             protected virtual void LateUpdate()
             {
@@ -292,6 +334,7 @@ namespace UnityEngine
                 _text = normalized;
                 if (sendCallback)
                     onValueChanged.Invoke(_text);
+                ForceLabelUpdate();
             }
         }
 

@@ -131,6 +131,8 @@ Nothing here holds up the next cuts.
 | What a draft lacks to leave, as a field of `port.plan`. Today it is a line in the log | Plan | M |
 | When a charter lapses | Journal | S |
 | The chart from the port ahead while under way | Chart | S |
+| What a sale brings after the port's part and the Co-op's share, as a field of `bid_here`. The server works it out already. Until then the client does, and says `about` | In hold, Wanted, talks | S |
+| The flight home of a pair of runs | Spreads, runs | with DP.3 |
 | Offers that wait in other rooms, and a site on the survey and mining objectives | Tour, quests | M |
 | Source, place and meaning of silence on a question | Questions | S |
 | That a question was answered elsewhere, and the open questions after a new sign-in | Questions | S |
@@ -145,16 +147,17 @@ Nothing here holds up the next cuts.
 | 3 | Typed log lines, panel bar and Esc menu, windows beside the left column | M + M + M | written |
 | 4 | Kit of buttons and lists, left column, deck map, offers, target frame, talk prompt | XL | written |
 | 5 | Side panel: talks, offers, questions, tracker, Journal, Co-op desk | XL | written |
-| 6 | Terminal shell, Exchange, Spreads | L + L | ready |
+| 6 | Terminal shell, Exchange, Spreads | L + L | written |
 | 7 | Chart and belts | L | after 4 and the drawing of §4 |
-| 8 | Sailing: departure and plan. The runs list without its money columns | L + L | after 6 and the drawing of §4 |
+| 8 | Sailing: departure and plan. The runs list without its money columns | L + L | after the drawing of §4 |
 | 9 | Works, Dossier, simulator, helm, rig, combat | XL | after batches 3 to 5 |
 
-## 7. What cuts 2 to 5 leave for the later ones
+## 7. What cuts 2 to 6 leave for the later ones
 
 - **Colors.** The windows still write their old colors into the code. `TacSimSkin` gives each one its role when it is drawn. A cut that
   rebuilds a window writes `TacSimPalette` roles itself. Gold that never meant a quest, such as "4x DRONES", stays a dim amber until then.
-- **Texts.** The colors inside rich text are the old ones. Figures are not in Plex Mono yet, since it is wider.
+- **Texts.** The colors inside rich text are the old ones. Figures are in Plex Mono only in what cuts 4 to 6
+  rebuilt, since it is wider.
 - **The left column at the controls.** The player's frame and the minimap keep their old measures and looks at the helm, on the
   ground and in the arena. On foot the header and the map of the deck stand in their place.
 - **The log.** The words before a line of the server (Quest, Ledger, Clearance) need a topic from the server. The player's half
@@ -163,14 +166,20 @@ Nothing here holds up the next cuts.
   the distance alone.
 - **Short names of rooms** were in the data after all, as the labels of the exits (`Tycho` for `Tycho Mutual`). Compartments have the
   names of the data. Rooms for the staff are left out of the map.
-- **The list of the kit** is built and has a picture (`kit-lists`), but no window uses it yet. The first one comes in cut 6. The
-  time that is left of an offer is in Unity only.
+- **The time that is left of an offer** is in Unity only.
 - **The Journal** has no page for a filed plan nor for a charter. Their rows open the desks that have the acts. The buyout and
   the hand-back of a ship stay in the sheet until the board of the Dossier.
 - **The vehicle bay, the hold and the crew quarters** have the plain form of the side panel, with all their acts and no board of
   their own. The jobs board, the haul board and the escort jobs are still in the trade terminal.
-- **The sum of a sale.** The counter of a talk shows what the player gets. The trade terminal and the quick act `Sell ashore` still
-  show the sum before the port's part and the Co-op's share. Cut 6 takes the rule of the counter (`TacSimSale`).
+- **The sum of a sale.** The counter of a talk, the trade terminal and the `SELL` of the cargo window show what the player gets
+  (`TacSimSale`). The other sums of the cargo window and the quick act `Sell ashore` are still before the port's part and the Co-op's
+  share. The cargo window has its own board in a later batch.
+- **The four other tabs of the terminal** have their old rows, words and buttons in the new window. Only their heights are new. The
+  help page is in the new look.
+- **Two buttons still pick a run for the player**, `Queue Top Loop` and `Queue Backhaul` on the sailing plan. The second one does not look
+  at the money either. They go with cut 8. The advisors of the works reckon a way home with the whole price of the first sale.
+- **The sale of the whole hold on the web and in the terminal client** takes parts, munitions and kits, and what a quest wants
+  elsewhere. In Unity they stay aboard.
 - **The other two clients.** On the web and in the terminal Esc still answers a question. They say `0/5 collected` where Unity says
   `0 of 5 runs collected`, and days of the game first.
 - **The words of the content.** The instructions of a step still name commands to type, such as `+license/buy`. The client shows
@@ -239,3 +248,67 @@ What it said stands on the page of the quest, in the tracker, or in a line that 
 11. **A sale shows what the player gets**, and says what the port and the Co-op take off.
 12. **An act that cannot work is not there**, or it is off with its reason: no `Enroll a ship` with a charter in force, no
     `Open shop` at a person who keeps none.
+
+## 9. Cut 6 as it is built
+
+The trade terminal has the frame of the boards, and the Exchange its four views, the band of the quest and the supplies for a picked trip.
+What it does is in [07](07-unity-client.md#the-trade-terminal). The pictures to put beside the boards:
+
+| Board | Pictures |
+|---|---|
+| Exchange | `trade-exchange`, `trade-exchange-whole-port`, `trade-quest-lot`, `trade-wanted`, `trade-shop` |
+| Exchange-states | `trade-sale-*`, `trade-exchange-loading`, `trade-exchange-no-answer`, `trade-exchange-empty`, `trade-exchange-full-hold`, `trade-quest-ready`, `trade-quest-works`, `trade-top-up` |
+| Exchange-hold | `trade-hold*` |
+| Spreads | `trade-spreads*` |
+| The other tabs and the help | `trade-history`, `trade-jobs*`, `trade-works`, `sailing-*`, `trade-help` |
+| The table alone, with pills, segments and a chooser | `kit-table`, `kit-table-long` |
+
+### What differs from the boards
+
+This comes on top of §3. The owner can overrule each.
+
+| Board | Drawn | Built | Why |
+|---|---|---|---|
+| All with the terminal | `Freeport Commodity Exchange` | `Commodity Exchange`, or the name of the open shop | No feed has the name of a market |
+| All with the terminal | Credits alone in the head | Beside them hold, volume, tank and stores of the ship, on all five tabs | §3 asks for that line, and the row of the views has no room for it on Spreads |
+| All with the terminal | `Help` alone at the right of the tabs | `Refresh` beside it, on the Exchange | The player has it today |
+| Exchange | Rows of 31 with one line | Rows of 44 with a second line that wraps and is never cut | §3 asks for the seller and the other prices |
+| Exchange | The button as wide as its words | The amount and the button at one place in all rows | A press on `+` must not move what lies under the pointer |
+| Exchange | A lot for all rows | The lot, and in each row an amount to step or type. 20 lie between the last figure and that box | The amount can be typed today |
+| Exchange | `have 5 t of propellant aboard · 0 of 5 t` | `buy 5 t of reaction mass · 0 of 5 t aboard`, by the name that the row has | A figure says what it counts, and the band and its row say the same |
+| Exchange | `Top up fuel and stores` | `Top up for Stickney Yards`, or `Fuel for ...` when the money covers that alone. Nothing without a picked trip | §3 |
+| Exchange, foot | How many rows are read | Also where the other prices come from, and in Wanted that the figure on `Sell` is after what is taken off | The second line needs its source |
+| Exchange-hold | "Showing only what is in your hold. 10 offers to buy are hidden." | Nothing | It is a view and no filter, and the count is wrong while pages are missing |
+| Exchange-hold | "the highest price is here", `Sail to the buyer` | Every other buyer on a line of its own, each a link to the sailing plan | A button for one buyer picks for the player |
+| Exchange-hold | A gain in place of an unknown cost | No gain, and `you get` stands under it | §3 |
+| Exchange-hold | A lot and a chooser of shops | Neither | The view has the whole hold, and each lot its own buttons |
+| Spreads | `Her load` | `Load`, with what limits it: `79 t · cash` | No label says he or she |
+| Spreads | `By what is left a day` | `By what is left an hour`, and a column `An hour` | The player's own time |
+| Spreads | "Refine first" beside the good, by the price here | Under a run, by what the port of that run pays for the refined good | It promised a gain at a port that buys none |
+| Spreads | One row `Out and back`, without an act | Every pair of runs, each with `Load plan` | One row would pick for the player |
+| Spreads | `Runs from here` | Not there | The list comes with cut 8 |
+
+### What a designer has to know for the next boards
+
+1. **The window is 1116 by 802 at 1600 by 900** and grows with the screen, in both directions. Say which column grows. In the tables it is
+   the name, and in In hold "Where else it sells".
+2. **The head and the tabs stand on every tab.** What is under them has 1066 by 663 on the four other tabs, and the Exchange also has its
+   row of views there.
+3. **The head of the columns stands while the rows scroll.** Name each order there: `by shop`, `by flight time`.
+4. **No order is a rank.** No row is marked, faded or colored as the best or the worst. Green is any gain and red any loss, always with
+   the sign.
+5. **What the second press does stands under its row in a table and over the buttons in a foot**, so nothing moves away from the
+   pointer. A sentence about the picked trip can follow it.
+6. **A reason that is short stands on the button** in place of its name. The words of the server stand whole under the row.
+7. **The quest speaks once**, in the band over the views, with one act at most. The rows that it means have the diamond and the fill, and say
+   it in words. The diamond is 10 wide in the terminal, wherever it stands.
+8. **Any window over the terminal hides it whole.** Do not draw the terminal behind another window. The world behind the terminal is dark.
+9. **A shop is a filter of For sale and Wanted.** In hold and Spreads have none. All four pills are always there.
+10. **A state for "nobody has told" is not a zero.** Draw `unknown` for the hold, the tank, the money and an amount.
+
+### Left
+
+- The money that a run keeps for its flight is an estimate by the bulletin, and leaves out the berth, the duty and the fuel for the way home.
+- A plan that `Load plan` drafts buys no fuel. The player tops up in For sale or on the sailing plan.
+- What has to be looked at in a running client: the caret while a number is typed, a click on `Sell` right behind the typing, and
+  the time that a long board takes to draw.

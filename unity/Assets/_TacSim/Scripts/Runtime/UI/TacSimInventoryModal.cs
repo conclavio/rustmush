@@ -335,7 +335,7 @@ namespace TacSim.UI
             label.resizeTextForBestFit = true;
             label.resizeTextMinSize = 8;
             label.resizeTextMaxSize = 10;
-            label.text = isOut ? TacSimHudController.SentLabel : $"SELL {units} (+{bid.UnitPriceMinor * units / 100.0:0}cr)";
+            label.text = isOut ? TacSimHudController.SentLabel : $"SELL {units} (+{TacSimSale.Said(_trade, bid, units) / 100.0:0}cr)";
             if (!button.interactable) return null;
             return () =>
             {

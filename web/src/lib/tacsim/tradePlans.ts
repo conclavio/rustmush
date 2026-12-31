@@ -3,6 +3,7 @@
 // as well is in `trade.ts`, which loads with the login page and may not import from here.
 
 import { bestPostedBid, CONSTANTS, type GoodId, goodRef, GOODS, lockerCrewDays, type PortId, portRef, PORTS, postedBid, UNITS } from "./reference";
+import { icRate } from "./icRate.svelte";
 import type { Passage } from "./passage";
 import { type CargoLine, type SimulatorDebriefSummary, type StowageSnapshot } from "./spatial";
 import {
@@ -1323,6 +1324,7 @@ export function computeAskTradePreview(
   goodsById: ReadonlyMap<string, GoodItemDef>,
   stowage: StowageSnapshot,
   hasActiveHull: boolean,
+  opts?: { coopSharePermille?: number },
 ): AskTradePreview {
   const safeQty = Math.max(1, Math.trunc(qty || 1));
   const lineTotalMinor = row.unitPriceMinor > 0 ? row.unitPriceMinor * safeQty : 0;
@@ -1347,6 +1349,7 @@ export function computeAskTradePreview(
       quantity: sellQty,
       referenceMinor: refMinor,
       charterLocked: Boolean(stowage?.charterLocked),
+      coopSharePermille: opts?.coopSharePermille,
     });
     projectedProfitMinor = proceeds.netProceedsMinor - row.unitPriceMinor * sellQty;
   }
@@ -1368,6 +1371,7 @@ export function matchesExchangeSearchAndFilter(
   stowage: StowageSnapshot,
   trade: Pick<PortTradeSnapshot, "marketBulletins" | "creditsMinor">,
   venue: string | null | undefined,
+  opts?: { coopSharePermille?: number },
 ): boolean {
   const q = (query ?? "").trim().toLowerCase();
   if (q.length > 0) {
@@ -1388,13 +1392,13 @@ export function matchesExchangeSearchAndFilter(
 
   if (quickFilter === "profitable") {
     if (row.side === "ask") {
-      const preview = computeAskTradePreview(trade, venue, row, 1, new Map(), stowage, false);
+      const preview = computeAskTradePreview(trade, venue, row, 1, new Map(), stowage, false, opts);
       return (preview.projectedProfitMinor ?? 0) > 0;
     }
     if (!row.funded) return false;
     const owned = getOwnedQuantity(stowage, row.goodId, row.itemName);
     if (owned <= 0) return false;
-    return (computeBidProfitPreview(row, 1, stowage).profitMinor ?? 0) > 0;
+    return (computeBidProfitPreview(row, 1, stowage, opts).profitMinor ?? 0) > 0;
   }
 
   return true;
@@ -1569,16 +1573,21 @@ export interface BulletinCommoditySpreadRow {
   routeDays: number | null;
   estBurnTonnes: number | null;
   estTripCostMinor: number | null;
+  /** What the fuel and the stores cost that she still lacks for the passage, or 0 when nobody knows. A plan buys no cargo with this money. */
+  suppliesShortMinor?: number;
+  /** Null for a load of nothing too. */
   estNetLoadProfitMinor: number | null;
-  netProfitPerDayMinor: number | null;
+  /** The same for an hour of the player's own time, in whole credits. */
+  netProfitPerHourMinor: number | null;
   refinedProductSlug?: string | null;
   refinedProductLabel?: string | null;
   refinedExtraPerInputMinor?: number;
 }
 
 export interface CorridorTransitEstimate {
-  /** The flight time in IC days. */
+  /** The flight time in IC days, and in IC seconds. */
   days: number;
+  secs: number;
   burnTonnes: number;
   crewDays: number;
 }
@@ -1597,13 +1606,13 @@ export function estimateCorridorTransitEconomics(
   passages?: PassagesInView | null,
 ): CorridorTransitEstimate | null {
   const passage = passages?.port === resolveCanonicalVenuePortId(buyPortId) ? passages.to[resolveCanonicalVenuePortId(sellPortId)] : undefined;
-  return passage ? { days: passage.secs / 86_400, burnTonnes: passage.burnT, crewDays: passage.soloDays } : null;
+  return passage ? { days: passage.secs / 86_400, secs: passage.secs, burnTonnes: passage.burnT, crewDays: passage.soloDays } : null;
 }
 
 /**
  * Wave MA: Every run of the Daily Port Bulletin that pays more than it costs: one row for each good, buying port and
  * selling port, scaled to remaining ship hold capacity when a hull is active. The goods come with the best first, and the
- * buyers of each with the nearest first.
+ * buyers of each with the nearest first. Unity has the same sums (`TacSimSpreads.cs`), and `fixtures/spreads.json` holds both to them.
  */
 export function computeBulletinSpreadMatrix(params: {
   marketBulletins: MarketBulletinSnapshot | null | undefined;
@@ -1615,7 +1624,14 @@ export function computeBulletinSpreadMatrix(params: {
   onlyFromCurrentPort?: boolean;
   /** The passages of the chart in view, with a full hold. */
   passages?: PassagesInView | null;
-  sortBy?: "spread" | "net_per_day";
+  sortBy?: "spread" | "net_per_hour";
+  /**
+   * For the view of the runs: the load is what she can take and pay for now. While the money (null), her hold or the ship is not
+   * known there is none. Without this a load is what the hold and the books have room for.
+   */
+  loadNow?: { cashMinor: number | null; knowsHold: boolean };
+  /** Whether the tank and the locker in `stowage` are what the server has said. What nobody has said is not missing. */
+  knowsSupplies?: boolean;
 }): BulletinCommoditySpreadRow[] {
   const {
     marketBulletins,
@@ -1627,7 +1643,10 @@ export function computeBulletinSpreadMatrix(params: {
     onlyFromCurrentPort,
     passages,
     sortBy = "spread",
+    loadNow,
+    knowsSupplies = true,
   } = params;
+  const hasNoLoad = loadNow !== undefined && (loadNow.cashMinor === null || !loadNow.knowsHold || !hasActiveHull);
   if (!marketBulletins?.byGood) return [];
 
   const q = (searchQuery ?? "").trim().toLowerCase();
@@ -1648,17 +1667,9 @@ export function computeBulletinSpreadMatrix(params: {
     return def && def.referencePriceCr > 0 ? Math.round(def.referencePriceCr * 100) : fallbackMinor;
   };
 
-  const lookupBestBidAtPortOrAny = (slug: string, portId: string): number => {
-    const qs = marketBulletins.byGood?.[slug];
-    if (!Array.isArray(qs)) return 0;
-    const atPort = qs.find((x) => (x.portId || x.venue || "").toLowerCase() === portId && x.bestBidMinor && x.bestBidMinor > 0);
-    if (atPort?.bestBidMinor) return atPort.bestBidMinor;
-    let best = 0;
-    for (const x of qs) {
-      if (x.bestBidMinor && x.bestBidMinor > best) best = x.bestBidMinor;
-    }
-    return best;
-  };
+  /** What this port pays for a good, or 0 when it buys none. Another port's bid is no gain on this run (53a B-347). */
+  const bidAtPort = (slug: string, portId: string): number =>
+    marketBulletins.byGood?.[slug]?.find((x) => (x.portId || x.venue || "").toLowerCase() === portId && (x.bestBidMinor ?? 0) > 0)?.bestBidMinor ?? 0;
 
   for (const [rawKey, quotes] of Object.entries(marketBulletins.byGood)) {
     if (!Array.isArray(quotes) || quotes.length < 2) continue;
@@ -1721,18 +1732,25 @@ export function computeBulletinSpreadMatrix(params: {
         const bidMinor = sellQ.bestBidMinor;
         const unitSpreadMinor = bidMinor - askMinor;
         const bookDepthQty = Math.min(buyQ.askQty, sellQ.bidQty);
-        const holdLoadQty = holdFit !== null ? Math.min(bookDepthQty, holdFit) : bookDepthQty;
-        const estLoadProfitMinor = holdLoadQty > 0 ? unitSpreadMinor * holdLoadQty : 0;
-        const roiPct = Math.round((unitSpreadMinor * 100) / askMinor);
         const transit = estimateCorridorTransitEconomics(buyPortId, sellPortId, passages);
         const fuelPriceMinor = lookupConsumableMinor("propellant", GOODS.propellant.reference_minor, buyPortId);
         const storesPriceMinor = lookupConsumableMinor("provisions", GOODS.provisions.reference_minor, buyPortId);
+        const suppliesShortMinor =
+          transit && stowage && hasActiveHull && knowsSupplies
+            ? Math.max(0, transit.burnTonnes - Math.floor(stowage.propellantKg / 1000)) * fuelPriceMinor +
+              Math.max(0, Math.ceil(transit.crewDays) - stowage.provisionsCrewDays) * storesPriceMinor
+            : 0;
+        // The server keeps that money back, and does not buy at all when the rest is too little for the order.
+        const affordable = loadNow?.cashMinor != null ? Math.floor(Math.max(0, loadNow.cashMinor - suppliesShortMinor) / askMinor) : Number.POSITIVE_INFINITY;
+        const holdLoadQty = hasNoLoad ? 0 : Math.min(bookDepthQty, holdFit ?? bookDepthQty, affordable);
+        const estLoadProfitMinor = holdLoadQty > 0 ? unitSpreadMinor * holdLoadQty : 0;
+        const roiPct = Math.round((unitSpreadMinor * 100) / askMinor);
         const estTripCostMinor =
           transit && transit.burnTonnes * fuelPriceMinor + Math.ceil(transit.crewDays) * storesPriceMinor;
-        const estNetLoadProfitMinor = estTripCostMinor === null ? null : estLoadProfitMinor - estTripCostMinor;
-        const netProfitPerDayMinor =
-          transit && estNetLoadProfitMinor !== null
-            ? Math.round(estNetLoadProfitMinor / Math.max(0.5, transit.days))
+        const estNetLoadProfitMinor = estTripCostMinor === null || holdLoadQty === 0 ? null : estLoadProfitMinor - estTripCostMinor;
+        const netProfitPerHourMinor =
+          transit && transit.secs > 0 && estNetLoadProfitMinor !== null
+            ? 100 * Math.round(((estNetLoadProfitMinor / 100) * 3_600 * icRate()) / transit.secs)
             : null;
 
         let refinedProductSlug: string | null = null;
@@ -1740,7 +1758,7 @@ export function computeBulletinSpreadMatrix(params: {
         let refinedExtraPerInputMinor = 0;
         const upg = millBatch(slug);
         if (upg) {
-          const prodBid = lookupBestBidAtPortOrAny(upg.outGood, sellPortId);
+          const prodBid = bidAtPort(upg.outGood, sellPortId);
           if (prodBid > 0) {
             // Works conversion value per input tonne vs direct raw resale, before the works fee.
             const refinedGrossPerInput = Math.round((prodBid * upg.outQty) / upg.inQty);
@@ -1775,8 +1793,9 @@ export function computeBulletinSpreadMatrix(params: {
             routeDays: transit?.days ?? null,
             estBurnTonnes: transit?.burnTonnes ?? null,
             estTripCostMinor,
+            suppliesShortMinor,
             estNetLoadProfitMinor,
-            netProfitPerDayMinor,
+            netProfitPerHourMinor,
             refinedProductSlug,
             refinedProductLabel,
             refinedExtraPerInputMinor,
@@ -1799,11 +1818,11 @@ export function computeBulletinSpreadMatrix(params: {
   }
 
   results.sort((a, b) => {
-    if (sortBy === "net_per_day") {
+    if (sortBy === "net_per_hour") {
       // A run whose passage is not known here comes after every run that has one.
-      const bNpd = b.netProfitPerDayMinor ?? Number.NEGATIVE_INFINITY;
-      const aNpd = a.netProfitPerDayMinor ?? Number.NEGATIVE_INFINITY;
-      if (bNpd !== aNpd) return bNpd - aNpd;
+      const bNet = b.netProfitPerHourMinor ?? Number.NEGATIVE_INFINITY;
+      const aNet = a.netProfitPerHourMinor ?? Number.NEGATIVE_INFINITY;
+      if (bNet !== aNet) return bNet - aNet;
     }
     if (b.estLoadProfitMinor !== a.estLoadProfitMinor) {
       return b.estLoadProfitMinor - a.estLoadProfitMinor;
@@ -1870,6 +1889,7 @@ export function evaluateSailingTripEconomics(params: {
   stowage: StowageSnapshot | null | undefined;
   asks?: readonly PortListingRow[] | null;
   marketBulletins?: MarketBulletinSnapshot | null;
+  coopSharePermille?: number;
 }): SailingTripEconomics {
   const safeFuel = Math.max(0, Math.ceil(params.needFuelTonnes || 0));
   const safeStores = Math.max(0, Math.ceil(params.needStoresDays || 0));
@@ -1889,6 +1909,7 @@ export function evaluateSailingTripEconomics(params: {
     params.destPort,
     params.stowage,
     params.marketBulletins,
+    params,
   );
   const baseReturn = cargoNetPnl
     ? cargoNetPnl.hasBasis
@@ -2443,6 +2464,7 @@ export function evaluatePersonalPostPricing(
   draftPriceCr: number,
   trade: Pick<PortTradeSnapshot, "asks" | "bids" | "marketBulletins" | "venueId"> | null | undefined,
   stowage: StowageSnapshot | null | undefined,
+  opts?: { coopSharePermille?: number },
 ): PersonalPostPricingHint | null {
   if (!targetRef) return null;
   const slug = canonicalCargoGoodSlug(targetRef);
@@ -2532,6 +2554,7 @@ export function evaluatePersonalPostPricing(
     quantity: holdQty,
     referenceMinor: resolveGoodReferencePriceMinor(slug, stowage, null, draftMinor),
     charterLocked: Boolean(stowage?.charterLocked),
+    coopSharePermille: opts?.coopSharePermille,
     isPersonal: true,
   });
   const estHoldProceedsMinor =
@@ -2803,13 +2826,14 @@ export interface ExchangeHoldLiquidationSummary {
 
 /**
  * Wave MO: Evaluates all locally sellable cargo lots together — computing total bulk liquidation
- * revenue, realized net P/L against paid cost basis (treating mined ore as zero cost), and flagging
+ * revenue, realized net P/L after the Co-op's share against paid cost basis (treating mined ore as zero cost), and flagging
  * any lot where another port's live Daily Bulletin bid pays at least 15% more (Hold-Back Alert). Finds are left out.
  */
 export function evaluateExchangeHoldLiquidation(
   allOffers: readonly SellableCargoOffer[],
   trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
   stowage: StowageSnapshot | null | undefined,
+  opts?: { coopSharePermille?: number },
 ): ExchangeHoldLiquidationSummary | null {
   const offers = allOffers.filter((offer) => !isFindOffer(offer));
   if (offers.length === 0) return null;
@@ -2834,7 +2858,7 @@ export function evaluateExchangeHoldLiquidation(
   let totalSellTonnes = 0;
   let hasCostBasis = false;
   let hasUnknownCost = false;
-  let costedGrossMinor = 0;
+  let costedNetMinor = 0;
   let totalCostBasisMinor = 0;
   let holdBackCount = 0;
   let topHoldBackItemLabel = "";
@@ -2852,7 +2876,7 @@ export function evaluateExchangeHoldLiquidation(
       hasCostBasis = true;
       const matchedQty = Math.min(o.sellQty, cb.costedQty);
       const unitCost = Math.round(cb.totalCostMinor / cb.costedQty);
-      costedGrossMinor += matchedQty * o.bid.unitPriceMinor;
+      costedNetMinor += computeBidProfitPreview(o.bid, matchedQty, stowage, opts).netProceedsMinor;
       totalCostBasisMinor += matchedQty * unitCost;
     }
     if (o.bid.unitPriceMinor > 0) {
@@ -2882,7 +2906,7 @@ export function evaluateExchangeHoldLiquidation(
     hasCostBasis,
     hasUnknownCost,
     totalCostBasisMinor,
-    estRealizedNetPnlMinor: hasCostBasis ? costedGrossMinor - totalCostBasisMinor : 0,
+    estRealizedNetPnlMinor: hasCostBasis ? costedNetMinor - totalCostBasisMinor : 0,
     holdBackCount,
     topHoldBackItemLabel,
     topHoldBackPortLabel,
@@ -2910,19 +2934,35 @@ export interface BulletinRoundTripLoop {
   backBuyAskMinor: number;
   backSellBidMinor: number;
   backProfitMinor: number;
+  /** Before the fuel, and before the Co-op's share of a chartered hold. */
   combinedProfitMinor: number;
+  /** What the Co-op takes of both sales: nothing without a charter. */
+  coopShareMinor: number;
 }
 
 /**
  * Wave MP: Pairs profitable outbound (`Port A -> Port B`) and return (`Port B -> Port A`)
  * Daily Port Bulletin commodity spreads to find two-leg round-trip trade loops without deadheading.
  * Prioritizes loops starting at the player's current port, then highest combined profit.
+ *
+ * `cashMinor` cuts each load by the money: the way out by what is there now, and the way back by what is there after the first
+ * sale. For that the spreads have to come without a cut of their own. A leg with a load of nothing makes no loop.
+ * `sales` tells what the Co-op takes out of a chartered hold: that money buys nothing for the way back.
  */
 export function computeBestRoundTripBulletinLoops(
   spreads: readonly BulletinCommoditySpreadRow[],
   onlyFromCurrentPort = false,
+  cashMinor = Number.POSITIVE_INFINITY,
+  sales: { coopSharePermille?: number; stowage?: StowageSnapshot | null; goodsById?: ReadonlyMap<string, GoodItemDef> } = {},
 ): BulletinRoundTripLoop[] {
   if (!spreads || spreads.length < 2) return [];
+  const shareOf = (leg: BulletinCommoditySpreadRow, quantity: number): number =>
+    computeSaleNetProceeds({
+      unitPriceMinor: leg.sellBidMinor,
+      quantity,
+      referenceMinor: resolveGoodReferencePriceMinor(leg.goodSlug, sales.stowage, sales.goodsById, leg.sellBidMinor),
+      coopSharePermille: sales.coopSharePermille,
+    }).coopShareMinor;
 
   const loops: BulletinRoundTripLoop[] = [];
   const seenPairs = new Set<string>();
@@ -2934,15 +2974,11 @@ export function computeBestRoundTripBulletinLoops(
     if (!isOrderableTradeGood(outLeg.goodSlug)) continue;
     if (!hasRoute(outLeg.buyPortId, outLeg.sellPortId) || !hasRoute(outLeg.sellPortId, outLeg.buyPortId)) continue;
 
-    const outQty =
-      outLeg.holdLoadQty > 0
-        ? outLeg.holdLoadQty
-        : Math.min(25, Math.max(1, outLeg.bookDepthQty));
-    const outProfitMinor =
-      outLeg.holdLoadQty > 0
-        ? outLeg.estLoadProfitMinor
-        : outLeg.unitSpreadMinor * outQty;
+    const freeMinor = Math.max(0, cashMinor - (outLeg.suppliesShortMinor ?? 0));
+    const outQty = Math.min(outLeg.holdLoadQty, Math.floor(freeMinor / outLeg.buyAskMinor));
+    const outProfitMinor = outLeg.unitSpreadMinor * outQty;
     if (outProfitMinor <= 0) continue;
+    const outShareMinor = shareOf(outLeg, outQty);
 
     let bestBack: BulletinCommoditySpreadRow | null = null;
     let bestBackQty = 0;
@@ -2958,14 +2994,8 @@ export function computeBestRoundTripBulletinLoops(
       ) {
         continue;
       }
-      const bQty =
-        retLeg.holdLoadQty > 0
-          ? retLeg.holdLoadQty
-          : Math.min(25, Math.max(1, retLeg.bookDepthQty));
-      const bProfit =
-        retLeg.holdLoadQty > 0
-          ? retLeg.estLoadProfitMinor
-          : retLeg.unitSpreadMinor * bQty;
+      const bQty = Math.min(retLeg.holdLoadQty, Math.floor((freeMinor + outProfitMinor - outShareMinor) / retLeg.buyAskMinor));
+      const bProfit = retLeg.unitSpreadMinor * bQty;
       if (bProfit <= 0) continue;
       if (!bestBack || bProfit > bestBackProfitMinor) {
         bestBack = retLeg;
@@ -3004,6 +3034,7 @@ export function computeBestRoundTripBulletinLoops(
       backSellBidMinor: bestBack.sellBidMinor,
       backProfitMinor: bestBackProfitMinor,
       combinedProfitMinor: outProfitMinor + bestBackProfitMinor,
+      coopShareMinor: outShareMinor + shareOf(bestBack, bestBackQty),
     });
   }
 

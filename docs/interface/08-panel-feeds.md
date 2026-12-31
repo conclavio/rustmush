@@ -2331,6 +2331,12 @@ Each row of `checkpoints` in `active` has two more keys:
 The server pushes the feed when any of these numbers changes, with the write that moves the goods. It is the
 reader's own business and nobody else gets it.
 
+**Where a load counts is in `objective`**, and never in the words of the quest: `market` of a `market_purchase` and of a `market_sale`,
+`origin` and `destination` of a `trade`. A client marks a bid for the quest only at the port of the sale, however much is aboard, and
+an offer only at the port of the purchase. A `trade` is of one hold, so what is bought for it into a locker does not count: mark its
+offers only while the ship is there. A sale for a quest needs the ship too, and she must not be cleared to leave: the houses of a port buy
+only out of a hold, and what a person buys counts for no quest. What the flight of a quest lacks comes from [`port.passage`](#a-voyage-before-it-is-filed).
+
 The steps can be met in any order. `live_ready` of a row says that it is met now, and the server pushes the
 feed when that changes for any row. A step that is met is recorded by `check_cmd`, in the order of the
 list: one check records every step up to the first that is not met.
@@ -2593,8 +2599,8 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
 - **The sale of a hold row.** `can_sell` of `bid_here` is the gate of `+market/sell <listing>=all`, and
   `sell_blocked_text` says why it is closed. `sell_waits` is true when it opens by itself: the player has
   as many sales open as are taken at once, 12 with one buyer and 16 in all, and those settle in a minute or two. That
-  comes without a hint, so a client that waits asks for `ship` again. `handing_over_qty` of the row is how
-  much of its `qty` is sold and has not left the hold yet, 0 most of the time. The next sweep of the
+  comes without a hint, so a client that waits asks for `ship` again. Unity does that every 5 seconds while a row that it shows has to
+  wait. `handing_over_qty` of the row is how much of its `qty` is sold and has not left the hold yet, 0 most of the time. The next sweep of the
   market, within about a minute, asks again for goods that did not leave. So a sale is taken when `qty` less
   `handing_over_qty` is smaller than before it, and nobody has to sell those goods again. Those goods can still be in
   `movable_qty`, so take `handing_over_qty` off it before you offer a sale.
@@ -2602,6 +2608,14 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
   newest 64 by their `id`: `net_minor` is what the player gets for it, after the Co-op's share and the fees. It is
   there as soon as the sale is made, before the money comes. A sale that is given back leaves the list. So the sales of
   a run are those with an `id` above all that were there when it began.
+- **What a sale out of a chartered hold brings.** While `charter_locked` is true, the Co-op takes its share of what the sale pays over a
+  reference price: the fixed price of the program where it names one, else the ask of the house that it names, else the price of the
+  table of goods. `reference_minor` of a lot is the last of these, so do not take it before the other two. The share is
+  `share_permille` of the player's own `coop` in `port.finance`, which can differ from that of `coop_offer`. A sale out of a locker pays none.
+- **The runs of the bulletins** need no question for each: `market_bulletins` has the prices, and [`sky.chart`](#skychart) the flights
+  from the port where the ship lies. Unity asks for either once more when it is too old while the player looks at them.
+  `web/src/lib/fixtures/spreads.json` holds the sums of the web and of Unity to each other. Its `share_permille` makes the hold of a case a
+  chartered one, and `share_minor` is what the Co-op takes of both sales of a round trip.
 - **`stays_aboard`** in `stowage` is why the cargo cannot go into a locker, in the words that `@inv/move` refuses it
   with, and null when it can. `charter_locked` is true with it.
 - **`ship`** is the ship that the player is aboard, whoever's she is, and then the one they act from. Her

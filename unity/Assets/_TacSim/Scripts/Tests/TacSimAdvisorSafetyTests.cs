@@ -15,7 +15,7 @@ namespace TacSim.Tests
     /// Unit CL.1: the trade loops are hidden (53a B-002), the preflight clears nothing (B-027), and
     /// nothing named for a check can write (B-028).
     /// </summary>
-    public sealed class TacSimAdvisorSafetyTests
+    public sealed partial class TacSimAdvisorSafetyTests
     {
         /// <summary>
         /// Commands the server answers without writing. Read off each handler in `crates/`: a bare
@@ -66,7 +66,7 @@ namespace TacSim.Tests
                 ""ship"": {
                     ""hull_id"": ""#99"", ""hull_name"": ""Starling"", ""docked"": true,
                     ""stowage"": {
-                        ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 80000, ""tank_limit_kg"": 80000,
+                        ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 80000, ""tank_limit_kg"": 80000,
                         ""stores_days"": 120, ""stores_limit_days"": 120, ""items"": []
                     }
                 }
@@ -118,13 +118,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(on, panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
                     Assert.AreEqual(on, hud.PlanDraft.IsOpen);
                     Assert.IsFalse(emitted.Exists(c => c.StartsWith("+ship/order ") && !c.StartsWith("+ship/order check ")));
-
-                    hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                    hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
-                    Assert.AreEqual(on, hud.IsBulletinRoundTripInteractable);
-                    Assert.AreEqual(on, ButtonIsShown(root, "LOAD PLAN"));
-                    if (!on) Assert.IsFalse(hud.TriggerQueueBulletinRoundTripForTests());
-                    if (!on) Assert.IsFalse(hud.TriggerBulletinSpreadLoadPlanForTests(0));
                 }
                 finally
                 {
@@ -133,8 +126,8 @@ namespace TacSim.Tests
             }
         }
 
-        [Test]
-        public void TradeRuns_GoToTheDeskWhereTheyAreCheckedAndFiledWhole()
+        /// <summary>A client with a run to offer. The test presses, and `Sends` looks at what went out.</summary>
+        private static void WithRuns(System.Action<TacSimHudController, List<string>, System.Action<bool>> presses)
         {
             var root = new GameObject("AdvisorSafetyRuns");
             PassageFeed.Lists(("luna", "ceres"));
@@ -160,27 +153,25 @@ namespace TacSim.Tests
                     emitted.Clear();
                 }
 
-                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: true);
-                StringAssert.Contains("BACKHAUL", hud.SailingBackhaulSummarySnapshot);
-                Assert.IsTrue(hud.IsSailingBackhaulButtonVisible);
-                Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
-                emitted.Clear();
-                Sends(hud.TriggerQueueDestinationBackhaulForTests());
-                Sends(hud.TriggerQueueTopBulletinLoopForTests());
-
-                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                Assert.IsTrue(ButtonIsShown(root, "QUEUE LOOP"));
-                Sends(hud.TriggerExchangeProfitLoadQueueLoopForTests());
-
-                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
-                Sends(Enumerable.Range(0, 4).Any(hud.TriggerBulletinSpreadLoadPlanForTests));
+                presses(hud, emitted, Sends);
             }
             finally
             {
                 Object.DestroyImmediate(root);
             }
         }
+
+        [Test]
+        public void TradeRuns_GoToTheDeskWhereTheyAreCheckedAndFiledWhole() => WithRuns((hud, emitted, Sends) =>
+        {
+            hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: true);
+            StringAssert.Contains("BACKHAUL", hud.SailingBackhaulSummarySnapshot);
+            Assert.IsTrue(hud.IsSailingBackhaulButtonVisible);
+            Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
+            emitted.Clear();
+            Sends(hud.TriggerQueueDestinationBackhaulForTests());
+            Sends(hud.TriggerQueueTopBulletinLoopForTests());
+        });
 
         private static bool ButtonIsShown(GameObject root, string label)
         {

@@ -180,6 +180,25 @@ namespace TacSim.UI
         public bool IsInFlight => _isOn;
 
         /// <summary>
+        /// The sale of a whole hold that is on, or null: at which lot it is, of how many, and whether what is left has to wait for the buyers. It
+        /// counts lots and never acts, since a lot can go out in two parts. One that was left out counts as passed.
+        /// </summary>
+        internal (int At, int Of, bool Waits)? HoldRun
+        {
+            get
+            {
+                if (!_isOn || _lots.Count == 0) return null;
+                int waiting = _acts.Skip(_sent).Where(act => act.Sale != null && !act.IsRest).Select(act => act.Sale.Good).Distinct().Count();
+                // With none on its way it is at the next one.
+                return (Math.Min(_lots.Count, _lots.Count - waiting + (_saleOut == null ? 1 : 0)), _lots.Count, _room.HasValue);
+            }
+        }
+
+        /// <summary>Whether the run that is on has one of these commands, a line each. It does not count what went out by itself.</summary>
+        internal bool Goes(string lines) =>
+            _isOn && !string.IsNullOrEmpty(lines) && Array.Exists(lines.Split('\n'), line => _acts.Exists(act => act.Command == line.Trim()));
+
+        /// <summary>
         /// Adds acts behind those that wait. <paramref name="onEnd"/> hears null when every act is done, and otherwise what
         /// <see cref="OnStopped"/> hears. <paramref name="sales"/> names the goods of the commands that sell the whole hold.
         /// </summary>

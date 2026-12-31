@@ -192,7 +192,7 @@ describe("a best price covers only the units at it (B-041)", () => {
     expect(row).toMatchObject({ bookDepthQty: 1, estLoadProfitMinor: 51_900 });
   });
 
-  it("gives a run that the chart does not show no net a day, and lists it after those that have one", () => {
+  it("gives a run that the chart does not show no net an hour, and lists it after those that have one", () => {
     const quote = (port: string, bid: number | null, ask: number | null) => ({
       venue: port, portId: port, portName: port, bestBidMinor: bid, bestBidText: null, bidQty: bid ? 20 : 0,
       bestAskMinor: ask, bestAskText: null, askQty: ask ? 20 : 0, isCurrentPort: port === "ceres",
@@ -204,17 +204,17 @@ describe("a best price covers only the units at it (B-041)", () => {
         instrument_boards: [quote("luna", null, 90_000), quote("titan", 150_000, null)],
       },
     };
-    const matrix = (sortBy: "spread" | "net_per_day", routes: boolean) =>
+    const matrix = (sortBy: "spread" | "net_per_hour", routes: boolean) =>
       computeBulletinSpreadMatrix({
         marketBulletins, currentVenue: "ceres", sortBy,
         passages: routes ? { port: "ceres", to: { stickney: { secs: 6 * 86_400, soloDays: 7, burnT: 18 } } } : null,
       });
-    expect(matrix("net_per_day", false).map((row) => row.netProfitPerDayMinor)).toEqual([null, null]);
-    expect(matrix("net_per_day", false)[0]!.goodSlug).toBe("instrument_boards");
-    const [first, second] = matrix("net_per_day", true);
+    expect(matrix("net_per_hour", false).map((row) => row.netProfitPerHourMinor)).toEqual([null, null]);
+    expect(matrix("net_per_hour", false)[0]!.goodSlug).toBe("instrument_boards");
+    const [first, second] = matrix("net_per_hour", true);
     expect(first).toMatchObject({
-      // The days of the flight, and not the crew-days: those are the stores.
-      goodSlug: "metals", routeDays: 6, estTripCostMinor: 18 * 4_000 + 7 * 1_000, netProfitPerDayMinor: Math.round((200_000 - 79_000) / 6),
+      // The hours of the flight, and not the crew-days: those are the stores. A day of the game is a real hour.
+      goodSlug: "metals", routeDays: 6, estTripCostMinor: 18 * 4_000 + 7 * 1_000, netProfitPerHourMinor: 100 * Math.round((2_000 - 790) / 6),
     });
     expect(second).toMatchObject({ goodSlug: "instrument_boards", routeDays: null, estTripCostMinor: null });
   });

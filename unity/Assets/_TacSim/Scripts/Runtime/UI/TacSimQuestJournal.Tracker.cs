@@ -479,7 +479,7 @@ namespace TacSim.UI
         {
             Id = $"sail:{to.PortId}", Label = $"Sail to {to.PortLabel}", Kind = TacSimKitKind.Way, Local = () =>
             {
-                if (_boundTradeState != null) _boundTradeState.SelectedDestinationPort = to.PortId;
+                _boundTradeState?.PickTrip(to.PortId);
                 OnCommandRequested?.Invoke(OpenSailing);
             },
         };

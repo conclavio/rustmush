@@ -176,9 +176,8 @@ namespace TacSim.Tests
             Assert.AreEqual(steps, PlanRows.Buttons("Strike").Count);
 
             RectTransform Named(string name) => hud.GetComponentsInChildren<RectTransform>(true).Single(rect => rect.name == name);
-            // The window is 620 high, and the tab leaves 168 of it to the header and the edge.
-            float room = 452f + Named("SailingOutputViewport").offsetMax.y;
-            Assert.AreEqual(quest ? 202f : 234f, room);
+            float room = hud.Terminal.BodyHeight + Named("SailingOutputViewport").offsetMax.y;
+            Assert.AreEqual(quest ? 413f : 445f, room);
             float planEnds = -Named("SailingOrdersCardsPanel").offsetMin.y, answersBegin = -Named("SailingTextScrollViewport").offsetMax.y;
             Assert.LessOrEqual(planEnds, answersBegin);
             Assert.GreaterOrEqual(room - answersBegin, 80f, "some lines of the answers show");

@@ -13,7 +13,14 @@ namespace TacSim.UI
     /// </summary>
     internal sealed class TacSimLogButton
     {
-        internal enum Look { Tab, Mode, Lined, Chip, Bar }
+        internal enum Look
+        {
+            Tab, Mode, Lined, Chip, Bar,
+            /// <summary>A choice of a window that stands by itself, and one in a box with the others (`TacSimKitPills.cs`).</summary>
+            Pill, Segment,
+            /// <summary>In the list of a chooser: no line, and a light under the mouse.</summary>
+            Row
+        }
 
         private static readonly Color Clear = new Color(0f, 0f, 0f, 0f);
 
@@ -122,6 +129,18 @@ namespace TacSim.UI
                     if (over || held) fill = TacSimPalette.OnPanel(TacSimPalette.Cyan, held ? 0.24f : 0.12f);
                     line = _off ? TacSimPalette.Raised(0.22f) : TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.40f);
                     words = _off ? TacSimPalette.TextOff : TacSimPalette.CyanLight;
+                    break;
+                case Look.Pill:
+                    if (_isOn) fill = held ? TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.30f) : over ? TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.20f) : TacSimPalette.SelectedFill;
+                    line = _isOn ? TacSimPalette.Cyan : TacSimPalette.Raised(_off ? 0.16f : over || held ? 0.60f : 0.30f);
+                    words = _off ? TacSimPalette.TextOff : _isOn ? TacSimPalette.Text : TacSimPalette.TextSecondary;
+                    break;
+                case Look.Row:
+                    words = _off ? TacSimPalette.TextOff : TacSimPalette.Text;
+                    break;
+                case Look.Segment:
+                    if (_isOn) fill = TacSimPalette.Text;
+                    words = _isOn ? TacSimPalette.OnLight : _off ? TacSimPalette.TextOff : TacSimPalette.TextSecondary;
                     break;
                 default:
                     fill = TacSimPalette.OnPanel(TacSimPalette.Cyan, held ? 0.30f : over ? 0.20f : 0.12f);

@@ -108,8 +108,8 @@ namespace TacSim.Tests
             var chips = Chips();
             Assert.AreEqual(FromCeres.Length, chips.Count);
             var strip = Named("CorridorPortBar");
-            // The window is 1040 wide. The tab leaves 32 of it to its edges, and the strip 152 to its label.
-            const float Width = 1040f - 32f - 152f;
+            // The strip leaves 152 of the body to its label.
+            float Width = _hud.Terminal.BodyWidth - 152f;
             float height = strip.offsetMax.y - strip.offsetMin.y - 8f;
             var places = chips.Select(chip => chip.GetComponent<RectTransform>())
                 .Select(at => Rect.MinMaxRect(at.anchorMin.x * Width + at.offsetMin.x, at.offsetMin.y, at.anchorMax.x * Width + at.offsetMax.x, at.offsetMax.y)).ToList();
@@ -128,9 +128,8 @@ namespace TacSim.Tests
             var output = Named("SailingOutputViewport");
             Assert.LessOrEqual(output.offsetMax.y, below.Last().offsetMin.y);
             if (!told) Assert.AreEqual(quest ? -250f : -218f, output.offsetMax.y, "an older server has the desk as it was");
-            // The tab is 452 high.
             var answers = Named("SailingTextScrollViewport");
-            float Room() => 452f + output.offsetMax.y + answers.offsetMax.y;
+            float Room() => _hud.Terminal.BodyHeight + output.offsetMax.y + answers.offsetMax.y;
             Assert.GreaterOrEqual(Room(), 80f, "some lines of the answers show");
             Assert.Greater(answers.GetComponent<ScrollRect>().scrollSensitivity, 20f, "the wheel moves it as it moves the other texts");
 

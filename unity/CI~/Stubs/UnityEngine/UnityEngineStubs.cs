@@ -415,6 +415,25 @@ namespace UnityEngine
         public static float GetAxisRaw(string axisName) => 0f;
     }
 
+    public enum EventType { KeyDown = 4, KeyUp = 5 }
+
+    /// <summary>A key as the fields of the engine read it.</summary>
+    public sealed class Event
+    {
+        /// <summary>The keys that a test presses in this frame, in their order. A key that is no letter has none.</summary>
+        public static readonly System.Collections.Generic.Queue<Event> Coming = new System.Collections.Generic.Queue<Event>();
+        public EventType rawType { get; set; } = EventType.KeyDown;
+        public KeyCode keyCode { get; set; }
+        public char character { get; set; }
+        public static bool PopEvent(Event outEvent)
+        {
+            if (Coming.Count == 0) return false;
+            var next = Coming.Dequeue();
+            (outEvent.rawType, outEvent.keyCode, outEvent.character) = (next.rawType, next.keyCode, next.character);
+            return true;
+        }
+    }
+
     public static class Cursor
     {
         public static CursorLockMode lockState { get; set; }
@@ -728,8 +747,18 @@ namespace UnityEngine
 
         public T GetComponent<T>() => gameObject != null ? gameObject.GetComponent<T>() : default;
         public T GetComponentInChildren<T>(bool includeInactive = false) => gameObject != null ? gameObject.GetComponentInChildren<T>(includeInactive) : default;
-        public T GetComponentInParent<T>() => GetComponent<T>();
+        public T GetComponentInParent<T>()
+        {
+            for (var at = transform; at != null; at = at.parent)
+                if (at.gameObject.GetComponent<T>() is { } found) return found;
+            return default;
+        }
         public T[] GetComponentsInChildren<T>(bool includeInactive = false) => gameObject != null ? gameObject.GetComponentsInChildren<T>(includeInactive) : Array.Empty<T>();
+        public void GetComponentsInChildren<T>(bool includeInactive, List<T> result)
+        {
+            result.Clear();
+            result.AddRange(GetComponentsInChildren<T>(includeInactive));
+        }
         public T[] GetComponents<T>() => gameObject != null ? gameObject.GetComponents<T>() : Array.Empty<T>();
     }
 
@@ -872,7 +901,18 @@ namespace UnityEngine
             foreach (var t in components) AddComponent(t);
         }
 
-        public void SetActive(bool value) => activeSelf = value;
+        /// <summary>
+        /// Hears of each object that goes on or off. In the engine a component of it, or of anything in it, gets OnDisable then, and here none
+        /// does. A test that needs to know finds this by its name, since Unity has nothing like it.
+        /// </summary>
+        public static Action<GameObject> Switched;
+
+        public void SetActive(bool value)
+        {
+            if (activeSelf == value) return;
+            activeSelf = value;
+            Switched?.Invoke(this);
+        }
 
         public Component AddComponent(Type componentType)
         {

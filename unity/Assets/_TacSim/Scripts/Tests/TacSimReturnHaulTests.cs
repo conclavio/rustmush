@@ -69,10 +69,11 @@ namespace TacSim.Tests
 
         private static string Done(string key) => $@"{{""key"":""{key}"",""title"":""Done""}}";
 
-        private void ShipAt(string port, int metals = 0, string voyage = "null", string berth = "docked", int tank = 20)
+        /// <param name="venue">Where the player stands ashore, or null aboard.</param>
+        private void ShipAt(string port, int metals = 0, string voyage = "null", string berth = "docked", int tank = 20, string venue = null)
         {
             bool docked = berth is "docked" or "settled";
-            Trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": null, ""aboard_docked_port"": {(docked ? $"\"{port}\"" : "null")}, ""credits_minor"": 1000000,
+            Trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": {(venue == null ? "null" : $"\"{venue}\"")}, ""aboard_docked_port"": {(docked ? $"\"{port}\"" : "null")}, ""credits_minor"": 1000000,
                 ""listings"": [{{ ""id"": 74, ""side"": ""ask"", ""good"": ""propellant"", ""available_qty"": 5000, ""unit_price_minor"": 6000, ""price_text"": ""60.00cr"", ""funded"": true }}],
                 ""ship"": {{ ""hull_id"": ""#77"", ""unit"": ""tacsim.unit.dray_p"", ""docked"": {(docked ? "true" : "false")}, ""berth_state"": ""{berth}"", ""port"": {(docked ? $"\"{port}\"" : "null")}, ""voyage"": {voyage},
                     ""stowage"": {{ ""cargo_kg"": {metals * 1000}, ""cargo_limit_kg"": 86000, ""tank_kg"": {tank * 1000}, ""tank_limit_kg"": 80000, ""stores_days"": 100, ""stores_limit_days"": 120,
@@ -225,14 +226,14 @@ namespace TacSim.Tests
         public void AnOptionalQuestThatIsDone_CanBeTurnedInHereWhileTheTourWaits(bool offeredHere)
         {
             Trade.StandAshore();
-            ShipAt("stickney");
+            ShipAt("stickney", venue: "stickney");
             HasQuests(Ready, offeredHere ? Offer(Return, "guided") : string.Empty, Done(Metals));
             Assert.IsNull(Journal.GetTrackedActiveQuest());
             StringAssert.Contains("Ready to hand in\nqureshi_first_readings", Journal.TrackerDetailSnapshot);
             Hud.RefreshContextualQuickActions("room.p07_receiving", isSeatedAtHelm: false);
             Assert.IsTrue(Bar.Contains("[Q] Turn in: qureshi_first_readings"), string.Join("|", Bar));
             Hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: false);
-            Assert.AreEqual("TURN IN (?)", Hud.ExchangeSailJumpLabelSnapshot);
+            Assert.AreEqual("Turn in", Hud.ExchangeSailJumpLabelSnapshot);
         }
 
         [Test]
@@ -284,14 +285,18 @@ namespace TacSim.Tests
         public void TurnInOnTheTradeBoard_OpensTheNextOfferByItself()
         {
             Trade.StandAshore();
-            ShipAt("stickney");
+            ShipAt("stickney", venue: "stickney");
             HasQuests(MetalsStep($@",""turn_in_here"":true,""ready_to_finish"":true,""can_finish_now"":true,""finish_cmd"":""{Finish}""")
                 .Replace(@"""checked"":false", @"""checked"":true"));
             Hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: false);
-            Assert.AreEqual("TURN IN (?)", Hud.ExchangeSailJumpLabelSnapshot);
+            Assert.AreEqual("Turn in", Hud.ExchangeSailJumpLabelSnapshot);
             Assert.IsTrue(Hud.TriggerExchangeQuestTurnIn());
+            // The page of the quest has the closing words and hands it in.
+            Assert.AreEqual((true, Metals), (Journal.IsQuestDialogOpen, Journal.DialogQuestKey));
+            CollectionAssert.DoesNotContain(_sent, Finish);
+            Time.unscaledTime += 0.6f;
+            Assert.IsTrue(Journal.QuestPanel.Press("Complete quest"), Journal.QuestPanel.Words);
             CollectionAssert.Contains(_sent, Finish);
-            Assert.IsFalse(Journal.IsQuestDialogOpen);
             HasQuests(available: Offer(Return, "guided"), completed: Done(Metals));
             Assert.IsTrue(Journal.IsQuestDialogOpen);
             Assert.AreEqual(Return, Journal.DialogQuestKey);
@@ -325,11 +330,13 @@ namespace TacSim.Tests
             PassageFeed.ClearsOnlyFor("ceres");
             PassageFeed.Need("ceres", 58, 10);
             Trade.StandAshore();
-            ShipAt("stickney", 20, tank: 6);
+            ShipAt("stickney", 20, tank: 6, venue: "stickney");
             int buys = Trade.FuelForVoyage(Trade.Passages.To("ceres")).Value - 6;
             Assert.Greater(buys, 57);
             Hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: false);
-            StringAssert.Contains($"(+{buys}t)", string.Join("\n", Hud.GetComponentsInChildren<Text>(true).Select(text => text.text)));
+            Assert.IsFalse(Hud.IsExchangeRouteTopUpVisible, "nobody has picked a trip");
+            Trade.PickTrip("ceres");
+            StringAssert.StartsWith($"buys {buys} t of reaction mass for ", TacSimTradeTrip.Of(Hud).TopUp.Names);
         }
 
         // ---- The arrival ----

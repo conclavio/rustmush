@@ -1254,9 +1254,16 @@ fn the_clients_shared_sums_follow_the_servers_rules() {
             "{name}"
         );
         assert_eq!(signed(case, "/expected_duty_ref_minor"), catalog, "{name}");
+        // The feed gives a lot aboard the price of the catalog, which is not always that of the program.
+        if let Some(lot) = at(case, "/hold_lot_reference_minor").as_i64() {
+            assert_eq!(lot, catalog, "{name}");
+        }
+        let pilot = at(case, "/pilot_share_permille")
+            .as_u64()
+            .map_or(share, |own| u32::try_from(own).expect("permille"));
         let sale = (signed(case, "/sale_unit_minor"), number(case, "/quantity"));
         let duty = duty_permille(case);
-        let [_, coop, _, _, duty, _] = proceeds(sale, (programme, catalog), share, false, duty);
+        let [_, coop, _, _, duty, _] = proceeds(sale, (programme, catalog), pilot, false, duty);
         assert_eq!(signed(case, "/expected_coop_share_minor"), coop, "{name}");
         assert_eq!(signed(case, "/expected_import_duty_minor"), duty, "{name}");
     }

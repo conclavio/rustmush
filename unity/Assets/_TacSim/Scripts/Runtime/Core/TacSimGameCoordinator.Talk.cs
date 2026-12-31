@@ -167,12 +167,12 @@ namespace TacSim.Core
             if (isElsewhere)
             {
                 var other = TradeState.ShopNamed(questRow.Shop);
-                groups.Goods = TacSimShops.QuestLine(questRow, other);
+                groups.Goods = TacSimShops.QuestLine(TradeState, questRow, other);
                 groups.Next = Does($"shop:{other.Id}", other.OpenLabel, () => OpenShop(other), TacSimKitKind.Quest);
             }
-            string oldTitle = null, oldName = null;
+            string oldName = null;
             string[] goods = null;
-            bool isOld = shops.Count == 0 && (TradeState == null || TradeState.Shops.Count == 0) && TryResolveVendorShopInfo(name, out oldName, out oldTitle, out goods);
+            bool isOld = shops.Count == 0 && (TradeState == null || TradeState.Shops.Count == 0) && TryResolveVendorShopInfo(name, out oldName, out _, out goods);
             if (shops.Count > 0 || isOld)
             {
                 var rows = TradeState == null ? new List<MarketListingRow>() : isOld ? TradeState.Listings : TradeState.Listings.FindAll(row => shops.Exists(shop => shop.Id == row.Shop));
@@ -180,13 +180,7 @@ namespace TacSim.Core
                 {
                     Trade = TradeState, Rows = rows, Player = _ws?.ActiveCharacter?.Name, Ask = Hud.AskForTrade, Goods = goods ?? rows.Where(row => !row.IsWantedBid).Select(row => row.GoodCode).Distinct().ToArray(),
                 };
-                if (TradeState != null && Hud.QuestJournal != null && !isElsewhere &&
-                    Hud.QuestJournal.TryResolveContextualTradeNeed(TradeState, out var need, out _, shops.Count > 0 ? shops[0].Id : null) && !need.CountsElsewhere(TradeState))
-                {
-                    counter.QuestGood = need.CommoditySlug ?? string.Empty;
-                    counter.QuestSells = need.WantsSell && !need.WantsBuy;
-                    if (need.WantsBuy) counter.QuestAmount = Mathf.Max(1, need.StillNeeded(TradeState));
-                }
+                if (!isElsewhere) (counter.QuestGood, counter.QuestSells, counter.QuestAmount) = Hud.QuestOfTheCounter(rows, shops.Count > 0 ? shops[0].Id : null);
                 if (TradeState != null)
                 {
                     string questPort = Hud.QuestJournal != null && Hud.QuestJournal.TryGetActiveDestinationPort(out var bound) ? bound.PortId : null;
@@ -197,9 +191,9 @@ namespace TacSim.Core
                 counter.AddTo(groups);
                 if (isOld)
                 {
-                    var filter = counter.QuestSells ? TacSimHudController.ExchangeListingFilter.SellBids : TacSimHudController.ExchangeListingFilter.BuyAsks;
+                    var view = counter.QuestSells ? TacSimTradeView.Wanted : TacSimTradeView.ForSale;
                     int amount = counter.QuestAmount;
-                    groups.Pairs.Add(Does("shop:old", $"Open shop: {oldName}", () => OpenVendorShop(oldTitle, filter, amount)));
+                    groups.Pairs.Add(Does("shop:old", $"Open shop: {oldName}", () => OpenTerminal(TradeTerminalTab.Exchange, view: view, lot: amount)));
                 }
                 foreach (var shop in shops)
                 {
@@ -461,15 +455,15 @@ namespace TacSim.Core
                     break;
 
                 case "desk:exchange":
-                    OpenVisualTradeTerminal("FREEPORT COMMODITY EXCHANGE", openSailingTab: false);
+                    OpenTerminal(TradeTerminalTab.Exchange);
                     break;
 
                 case "desk:chandlery":
-                    OpenVisualTradeTerminal("CO-OP CHANDLERY & OCCATOR BUNKERING", openSailingTab: false);
+                    OpenTerminal(TradeTerminalTab.Exchange);
                     break;
 
                 case "desk:dockmaster":
-                    OpenVisualTradeTerminal("DOCKMASTER — SAILING PLANS & CLEARANCES", openSailingTab: true);
+                    OpenTerminal(TradeTerminalTab.Sailing);
                     break;
 
                 case "desk:refit":
@@ -495,7 +489,7 @@ namespace TacSim.Core
                     break;
 
                 case string shopDesk when shopDesk.StartsWith(TacSimShops.Desk, StringComparison.Ordinal):
-                    OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false, shopDesk.Substring(TacSimShops.Desk.Length));
+                    OpenTerminal(TradeTerminalTab.Exchange, shopDesk.Substring(TacSimShops.Desk.Length));
                     break;
 
                 default:

@@ -67,9 +67,11 @@ namespace TacSim.Tests
                     hud.SwitchTradeTerminalTab(tab, autoQuery: false);
                     emitted.Clear();
                     Button help = FindButton(root, "TradeHelpBtn");
-                    Assert.AreEqual($"HELP: {page.ToUpperInvariant()}", help.GetComponentInChildren<Text>().text);
+                    Assert.AreEqual("Help", help.GetComponentInChildren<Text>().text);
                     help.onClick.Invoke();
                     CollectionAssert.AreEqual(new[] { $"help {page}" }, emitted);
+                    // Two tabs have the same page, and a question that is still on its way is not asked again.
+                    Time.unscaledTime += TacSimTerminalHelp.AnswerSeconds + 1f;
                 }
             }
             finally
@@ -136,7 +138,7 @@ namespace TacSim.Tests
                         StringAssert.Contains("Picked: armor:hull", panels.BayDeskTextForTests, "the ticked bay work stays");
                     }
                 }
-                FindButton(hud, "Btn_CLOSE HELP").onClick.Invoke();
+                FindButton(hud, TacSimTerminalHelp.CloseName).onClick.Invoke();
                 Assert.IsFalse(FindPart(hud, "TradeHelpView").activeSelf);
             }
             finally

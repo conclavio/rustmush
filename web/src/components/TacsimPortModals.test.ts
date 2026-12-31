@@ -4475,7 +4475,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // 1. Click Queue Full Run on Daily Bulletin Arbitrage banner -> queues buy, depart, sell all & switches to Sailing Plan
     const r1 = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Queue Full Run" }));
-    expect(checked(onCmd)).toEqual(["buy volatiles 20 short=hold max=95", "depart luna", "sell volatiles all short=partial min=162"]);
+    expect(checked(onCmd)).toEqual(["buy volatiles 20 short=hold max=95", "depart luna", "sell volatiles 20 short=partial min=162"]);
     expect(onCmd).toHaveBeenCalledTimes(1);
     expect(app.tacsim.activeModal).toBe("sailing");
     r1.unmount();
@@ -5521,6 +5521,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       provisionsMaxCrewDays: 120,
       cargoLines: [],
     });
+    app.tacsim.trade.hullId = "#42";
     app.tacsim.trade.venueId = "ceres";
     app.tacsim.trade.asks = [
       {
@@ -5563,16 +5564,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.getByLabelText("corridor trade risk matrix").textContent).toMatch(/over cost, before fuel \(50% ROI\) · ~5h 21m real/);
     await fireEvent.click(screen.getByRole("button", { name: "Commodity Exchange" }));
 
-    // 1. Toggle Spreads (2) -> displays both corridors sorted by hold-scaled profit
+    // 1. Toggle Spreads (2) -> both runs, sorted by profit, each with the load that 5,000 cr buy
     const spreadsToggle = screen.getByRole("button", { name: "Spreads (2)" });
     await fireEvent.click(spreadsToggle);
     const matrix = screen.getByLabelText("multi-port bulletin spread matrix");
     expect(matrix.textContent).toContain("Metals");
     expect(matrix.textContent).toContain("+100cr/t (+50%)");
-    expect(matrix.textContent).toMatch(/Hold 60t → Est\. \+6000cr +· ~5\.3d/);
+    expect(matrix.textContent).toMatch(/Load 23t → Est\. \+2300cr +· 240cr kept for the fuel and stores that are missing +· ~5h 21m real \(5\.3 game days, 66t fuel with a full hold, -2700cr\) → Net -400cr \(-75cr\/hour\)/);
     expect(matrix.textContent).toContain("Industrial Parts");
     expect(matrix.textContent).toContain("+220cr/t (+55%)");
-    expect(matrix.textContent).toContain("Hold 25t → Est. +5500cr before fuel");
+    expect(matrix.textContent).toContain("Load 12t → Est. +2640cr before fuel");
 
     // 2. Buy From Here scope isolates Ceres-origin Metals run
     const scopeGroup = within(matrix).getByRole("group", { name: "spread matrix scope" });
@@ -6136,7 +6137,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(orders[0]).toBe("depart ceres");
     expect(orders[1]).toMatch(/^buy metals 25 /);
     expect(orders[2]).toBe("depart stickney");
-    expect(orders[3]).toMatch(/^sell metals all /);
+    expect(orders[3]).toMatch(/^sell metals 25 /);
     r1.unmount();
 
     // 2. Wrecked hull disables Queue Top Loop button
@@ -6312,6 +6313,72 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenLastCalledWith("+market/sell 802=all");
   });
 
+  /** Ceres sells metal and buys yard fittings, and Stickney the other way round. The tank is empty: 10 t of fuel at 40 cr are missing. */
+  const spreadsAtCeres = (cargoKg = 0, charterLocked = false) => {
+    const app = makeApp(new QuestsStore(), "trade", {
+      cargoKg, cargoMaxKg: 100_000, cargoL: 0, cargoMaxL: 120_000, propellantKg: 0, propellantMaxKg: 80_000, provisionsCrewDays: 40, provisionsMaxCrewDays: 120, cargoLines: [],
+    });
+    app.tacsim.trade.stowage.charterLocked = charterLocked;
+    app.tacsim.goodsById = buildFallbackGoodsTable();
+    app.tacsim.trade.hullId = "#42";
+    app.tacsim.trade.venueId = "ceres";
+    const quote = (port: string, ask: number | null, bid: number | null) => ({
+      venue: port, portId: port, portName: port === "ceres" ? "Ceres Freeport" : "Stickney Yards", isCurrentPort: port === "ceres",
+      bestAskMinor: ask, bestAskText: null, askQty: ask === null ? 0 : 500, bestBidMinor: bid, bestBidText: null, bidQty: bid === null ? 0 : 500,
+    });
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 27, publishedIcSecs: 2_332_800, ageIcHours: 1, cadence: "daily",
+      byGood: { metals: [quote("ceres", 20_000, null), quote("stickney", null, 30_000)], industrial_parts: [quote("stickney", 52_000, null), quote("ceres", null, 60_000)] },
+    };
+    app.tacsim.trade.passages = { port: "ceres", to: { stickney: { secs: 462_000, soloDays: 6, burnT: 10 } } };
+    return app;
+  };
+  const metalRun = async (app: ReturnType<typeof spreadsAtCeres>): Promise<string> => {
+    const r = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    await fireEvent.click(screen.getByRole("button", { name: "Spreads (2)" }));
+    const says = r.container.querySelector(".spread-matrix-row.buy-here")!.textContent!.replace(/\s+/g, " ");
+    r.unmount();
+    return says;
+  };
+
+  it("shows the flight, the fuel and the cost of a run that has no load, in real time first", async () => {
+    const flight = "· ~5h 21m real (5.3 game days, 10t fuel with a full hold, -460cr)";
+    const loaded = spreadsAtCeres();
+    loaded.tacsim.trade.creditsMinor = 500_000;
+    expect(await metalRun(loaded)).toContain(`Load 23t → Est. +2300cr · 400cr kept for the fuel and stores that are missing ${flight} → Net +1840cr (+344cr/hour)`);
+
+    const full = spreadsAtCeres(100_000);
+    full.tacsim.trade.creditsMinor = 500_000;
+    const poor = spreadsAtCeres();
+    poor.tacsim.trade.creditsMinor = 41_000;
+    // Nobody has said how much money there is, so none is kept.
+    const unknown = spreadsAtCeres();
+    unknown.tacsim.trade.creditsMinor = 0;
+    unknown.tacsim.trade.creditsText = "unknown";
+    unknown.tacsim.trade.hasCreditBalance = false;
+    for (const [app, kept] of [[full, ""], [poor, " 400cr kept for the fuel and stores that are missing"], [unknown, ""]] as const) {
+      const says = await metalRun(app);
+      expect(says).toContain(`· Book 500t${kept && ` ·${kept}`} ${flight}`);
+      expect(says).not.toMatch(/Net|cr\/hour|before fuel/);
+      if (!kept) expect(says).not.toContain("kept for");
+    }
+  });
+
+  it("buys the load home on a charter with what the player gets for the first sale", async () => {
+    const loop = (): string => screen.getByRole("status", { name: "best round-trip trade loop" }).textContent!.replace(/\s+/g, " ");
+    // 23 t of metal and 400 cr for the fuel. 23 x 300 cr are back, less a quarter of what is over 200 cr for the Co-op: 575 cr.
+    for (const [charterLocked, back, before] of [[false, "Back: 13t", "before fuel "], [true, "Back: 12t", "before fuel and the Co-op's share"]] as const) {
+      const app = spreadsAtCeres(0, charterLocked);
+      app.tacsim.trade.creditsMinor = 500_000;
+      const r = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+      await fireEvent.click(screen.getByRole("button", { name: "Spreads (2)" }));
+      expect(loop()).toContain("Out: 23t");
+      expect(loop()).toContain(back);
+      expect(loop()).toContain(before);
+      r.unmount();
+    }
+  });
+
   it("Wave MP: Multi-Port Bulletin Spread Matrix finds two-leg Round-Trip Trade Loops (A -> B -> A) and queues both legs", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
@@ -6351,19 +6418,19 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const spreadsTabBtn = screen.getByRole("button", { name: /Spreads \(2\)/i });
     await fireEvent.click(spreadsTabBtn);
 
-    // 1. Shows Round-Trip Loop: Ceres Freeport → Stickney Yards → Ceres Freeport (Out +2500cr, Back +3000cr, Combined +5500cr)
+    // 1. Shows Round-Trip Loop: Ceres Freeport → Stickney Yards → Ceres Freeport (Out +2500cr, and then 7,500 cr buy 18t for the way back)
     const rtBar = screen.getByRole("status", { name: "best round-trip trade loop" });
     expect(rtBar.textContent).toContain("Ceres Freeport → Stickney Yards → Ceres Freeport");
     expect(rtBar.textContent).toContain("Out: 25t metal concentrate (+2500cr)");
-    expect(rtBar.textContent).toContain("Back: 20t yard fittings, crated (+3000cr)");
-    expect(rtBar.textContent).toContain("Combined: +5500cr before fuel");
+    expect(rtBar.textContent).toContain("Back: 18t yard fittings, crated (+2700cr)");
+    expect(rtBar.textContent).toContain("Combined: +5200cr before fuel");
 
-    // 2. Queue Round-Trip (+5500cr) opens the sailing window and asks what all six orders would do
-    const qBtn = within(rtBar).getByRole("button", { name: /Queue Round-Trip \(\+5500cr\)/i }) as HTMLButtonElement;
+    // 2. Queue Round-Trip opens the sailing window and asks what all six orders would do
+    const qBtn = within(rtBar).getByRole("button", { name: /Queue Round-Trip \(\+5200cr\)/i }) as HTMLButtonElement;
     expect(qBtn.disabled).toBe(false);
     await fireEvent.click(qBtn);
     expect(checked(onCmd).map((order) => order.split(" ").slice(0, 3).join(" "))).toEqual([
-      "buy metals 25", "depart stickney", "sell metals all", "buy industrial_parts 20", "depart ceres", "sell industrial_parts all",
+      "buy metals 25", "depart stickney", "sell metals 25", "buy industrial_parts 18", "depart ceres", "sell industrial_parts 18",
     ]);
     expect(onCmd).toHaveBeenCalledTimes(1);
     expect(app.tacsim.activeModal).toBe("sailing");
@@ -6416,7 +6483,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(qBtn.disabled).toBe(false);
     await fireEvent.click(qBtn);
     expect(checked(onCmd).map((order) => order.split(" ").slice(0, 3).join(" "))).toEqual([
-      "depart stickney", "buy industrial_parts 100", "depart ceres", "sell industrial_parts all",
+      "depart stickney", "buy industrial_parts 100", "depart ceres", "sell industrial_parts 100",
     ]);
     r1.unmount();
 
@@ -7612,25 +7679,29 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Remote Quote" }));
     expect(onCmd).toHaveBeenCalledWith("+market/quote 301=1 remote");
 
-    // 2. Spread Matrix shows route days, fuel cost, Net cr/day, Refining upgrade hint, Net cr/day sort, and 2-click Load Plan
+    // 2. Spread Matrix shows route days, fuel cost, what is left an hour, Refining upgrade hint, the sort by it, and 2-click Load Plan
     await fireEvent.click(screen.getByRole("button", { name: /Spreads \(2\)/i }));
     const spreadBox = screen.getByLabelText("multi-port bulletin spread matrix");
     // The chart of Ceres shows the way to Stickney, and not the one from there to Deimos.
     const [toStickney, toDeimos] = [...spreadBox.querySelectorAll(".spread-matrix-row")].map((row) => row.textContent);
     // The days are those of the flight, with a full hold.
-    expect(toStickney).toContain("~5.0d (18t fuel with a full hold, -");
-    expect(toStickney).toContain("cr/d)");
+    expect(toStickney).toContain("~5h real (5.0 game days, 18t fuel with a full hold, -");
+    // 1,230 cr in 5 h of the player's time.
+    expect(toStickney).toContain("Net +1230cr (+246cr/hour)");
     expect(toDeimos).toContain("Industrial Parts");
-    expect(toDeimos).not.toContain("cr/d)");
+    expect(toDeimos).not.toContain("cr/hour");
     expect(spreadBox.textContent).toContain("Refine → Structural Alloys");
-    await fireEvent.click(within(spreadBox).getByRole("button", { name: "Sort: Net cr/day" }));
+    await fireEvent.click(within(spreadBox).getByRole("button", { name: "Sort: Net cr/hour" }));
     expect(spreadBox.querySelector(".spread-matrix-row")?.textContent).toContain("Metals");
 
     // Load Plan puts the whole run on the desk of the sailing window
     onCmd.mockClear();
     const loadPlanBtn = within(spreadBox).getByRole("button", { name: "Load Plan" });
+    app.tacsim.selectedDestination = "luna";
     await fireEvent.click(loadPlanBtn);
     expect(checked(onCmd)[0]).toBe("buy metals 20 short=hold max=210");
+    // The desk and its supplies are for that flight, whatever port was on it before.
+    expect(app.tacsim.selectedDestination).toBe("stickney");
     app.tacsim.activeModal = "trade";
 
     // 3. 24-Week History includes Raw Ores & Munitions, and the venue is of the depth alone

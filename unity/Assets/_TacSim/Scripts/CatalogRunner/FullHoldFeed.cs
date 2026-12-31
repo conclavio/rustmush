@@ -64,6 +64,86 @@ namespace TacSim.Tests
             stowage["cargo_limit_kg"] = JsonNode.FromLong(limit * 1000L);
         }
 
+        /// <summary>What the server says while sales of the player have to settle first, and that ends by itself.</summary>
+        public const string TooManySales = "That buyer is still settling your last sales, so nothing was sold. Sell more in a minute or two.";
+
+        /// <summary>The bid of the port for a good, as the hold names it. <paramref name="blocked"/> is why the server takes no sale now.</summary>
+        public static string Bid(int listing, long priceMinor, int takes, string blocked = null, bool waits = false, long? netMinor = null) =>
+            $@"{{""can_sell"":{(blocked == null ? "true" : "false")},""sell_blocked_text"":{(blocked == null ? "null" : JsonNode.FromString(blocked).ToJson())},""sell_waits"":{(waits ? "true" : "false")},
+                ""listing"":{listing},""unit_price_minor"":{priceMinor},""price_text"":""{priceMinor / 100}.{priceMinor % 100:00}cr"",""qty"":{takes},""net_unit_minor"":{netMinor ?? priceMinor}}}";
+
+        /// <summary>A good of the real table in the hold, with what a unit cost, or null for a cost that nobody knows.</summary>
+        /// <param name="loose">How much of it can be moved, or all.</param>
+        /// <param name="goingOut">How much of it is sold already.</param>
+        public static JsonNode Held(string good, int quantity, long? costMinor, string bidHere = "null", int? loose = null, int goingOut = 0, string source = null)
+        {
+            var row = World.TacSimReference.At("goods", good);
+            var lot = Lot(good, row.Str("label"), quantity, source ?? (costMinor == null ? "unknown" : "purchased"), bidHere);
+            bool isPart = row.Str("class") == "part";
+            lot["category"] = JsonNode.FromString(row.Str("class"));
+            lot["unit"] = JsonNode.FromString(row.Str("unit"));
+            lot["movable_qty"] = JsonNode.FromLong(loose ?? (isPart ? 0 : quantity));
+            lot["handing_over_qty"] = JsonNode.FromLong(goingOut);
+            lot["reference_minor"] = JsonNode.FromLong(row.Long("reference_minor"));
+            foreach (string measure in new[] { "mass_kg", "volume_l" })
+            {
+                lot[$"unit_{measure}"] = JsonNode.FromLong(row.Long(measure));
+                lot[$"total_{measure}"] = JsonNode.FromLong(row.Long(measure) * quantity);
+            }
+            if (costMinor is { } cost) (lot["avg_cost_minor"], lot["total_cost_minor"]) = (JsonNode.FromLong(cost), JsonNode.FromLong(cost * quantity));
+            return lot;
+        }
+
+        /// <summary>The hold of the board Exchange-hold: a gain, a loss, a cost that is not known, and a lot that nobody here buys.</summary>
+        public static JsonNode[] FourLots() => new[]
+        {
+            Held("industrial_parts", 20, 52_000, Bid(18, 60_000, 5_166)), Held("volatiles", 10, 10_000, Bid(31, 9_700, 400)), Held("carbon_ore", 18, null, Bid(3, 5_000, 120)), Held("metals", 3, 20_000),
+        };
+
+        /// <summary>Twelve lots with everything that the hold can say of one. The quests are <see cref="ThreeWants"/>.</summary>
+        public static JsonNode[] TwelveLots() => new[]
+        {
+            Held("industrial_parts", 20, 52_000, Bid(18, 60_000, 5_166), goingOut: 5), Held("metals", 35, 20_000), Held("metal_ore", 51, 0, Bid(1, 7_000, 24), source: "mined"),
+            Held("carbon_ore", 18, 4_000, Bid(3, 5_000, 120), source: "mixed"), Held("structural_alloys", 12, 45_000, Bid(8, 52_000, 7_000, "Ceres Freeport does not let you trade this good, so nothing was sold.")),
+            Held("strategic_ore", 9, 80_000, Bid(5, 60_000, 12, TooManySales, waits: true)), Held("volatiles", 10, 10_000, Bid(31, 9_700, 400), loose: 6), Held("tacsim.part.weapon.autocannon_30", 2, 400_000, Bid(7, 420_000, 1)),
+            Held("survey_rover", 1, null, Bid(9, 30_000, 1)), Held("star_iron_ore", 10, null, loose: 0), Held("ammo_missile", 40, 150_000), Held("boot_clay_ore", 8, null, goingOut: 8),
+        };
+
+        /// <summary>One quest wants the metals sold at Stickney, one the metal ore in the works here, and one the carbon ore sold here.</summary>
+        public static JsonNode ThreeWants()
+        {
+            var quests = Quest();
+            var delivery = quests["active"][0]["checkpoints"][1]["objective"];
+            (delivery["origin"], delivery["destination"]) = (JsonNode.FromString("ceres"), JsonNode.FromString("stickney"));
+            quests["active"].Add(JsonNode.Parse(@"{""key"":""tacsim.quests.guided_onboarding/quest.guide_06"",""title"":""Work for the works"",""category"":""guided"",""checkpoints"":[
+                {""id"":""mill_ore"",""title"":""Mill 5 runs of ore"",""checked"":false,""live_ready"":false,""objective"":{""kind"":""works_order"",""market"":""ceres"",""recipe"":""metals"",""runs"":5}},
+                {""id"":""sell_carbon_ore"",""title"":""Sell carbon ore"",""checked"":false,""live_ready"":false,""objective"":{""kind"":""market_sale"",""market"":""ceres"",""commodity"":""carbon_ore"",""quantity"":1}}]}"));
+            return quests;
+        }
+
+        /// <summary>She lies at Ceres and can clear for these ports, so each buyer there is a link.</summary>
+        public static void ClearsFor(RecordedPortServer server, params string[] ports)
+        {
+            var passage = server.Frames[Net.PortFeedStore.PassageFeed];
+            passage["from"] = JsonNode.Parse(@"{""port"":""ceres_port"",""port_name"":""Ceres Freeport"",""venue"":""ceres""}");
+            passage["aboard_docked_port_name"] = JsonNode.FromString("Ceres Freeport");
+            passage["destinations"] = JsonNode.NewArray();
+            foreach (string port in ports)
+                passage["destinations"].Add(JsonNode.Parse($@"{{""venue"":""{port}"",""port"":""{port}_port"",""port_name"":""{World.TacSimReference.PortName(port)}"",""is_site"":false,""about"":null,""via_options"":[]}}"));
+        }
+
+        /// <summary>The player is aboard at the berth, where nothing has a price but what the bulletin says.</summary>
+        public static void StepAboard(JsonNode trade)
+        {
+            foreach (string key in new[] { "venue", "port_name", "locker" }) trade[key] = JsonNode.Null;
+            trade["aboard_docked_port"] = JsonNode.FromString("Ceres Freeport");
+            trade["listings"] = JsonNode.NewArray();
+            trade["next_after"] = JsonNode.Null;
+            foreach (var lot in trade["ship"]["stowage"]["items"].AsArray()) lot["bid_here"] = JsonNode.Null;
+            foreach (var good in trade["market_bulletins"]["by_good"].AsObject())
+                foreach (var quote in good.Value.AsArray()) quote["is_current_port"] = JsonNode.FromBool(false);
+        }
+
         /// <summary>The quest that wants the metals bought here and sold at Stickney.</summary>
         public static JsonNode Quest() => JsonNode.Parse(@"{""schema"":1,""available"":[],""completed"":[],""active"":[{
             ""key"":""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",""title"":""Metals Down the Corridor"",""category"":""guided"",

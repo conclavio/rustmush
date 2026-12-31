@@ -23,10 +23,10 @@ namespace TacSim.Tests
             $@"{{""id"":{id},""side"":""{side}"",""good"":""{good}"",""good_label"":""{good.Replace('_', ' ')}"",""shop"":""metals"",""vendor_name"":""{person ?? "Freeport Works"}"",
                 ""is_personal"":{(person == null ? "false" : "true")},""funded"":true,""unit_price_minor"":{minor},""net_unit_minor"":{(side == "ask" ? "null" : (net ?? minor).ToString())},""price_text"":""x"",""available_qty"":{qty}}}";
 
-        private static TacSimTradeAndShipState Port(string lots, string rows, bool charter = false, bool here = true)
+        private static TacSimTradeAndShipState Port(string lots, string rows, bool charter = false, bool here = true, string more = "")
         {
             var trade = new TacSimTradeAndShipState();
-            trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{""enabled"":true,""venue"":""ceres"",""balance_minor"":9000000,""next_after"":null,""listings"":[{rows}],
+            trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{""enabled"":true,""venue"":""ceres"",""balance_minor"":9000000,""next_after"":null{more},""listings"":[{rows}],
                 ""shops"":[{{""id"":""metals"",""name"":""Metals and ore"",""keeper_id"":""#327"",""keeper_name"":""Margit"",""rooms"":[]}}],
                 ""ship"":{{""hull_id"":""#412"",""hull_name"":""Salt Moth"",""docked"":true,""berth_state"":""docked"",""port"":""{(here ? "ceres_port" : "stickney_port")}"",""voyage"":null,
                 ""stowage"":{{""vault_id"":167,""charter_locked"":{(charter ? "true" : "false")},""cargo_kg"":30000,""cargo_limit_kg"":100000,""cargo_l"":1,""cargo_limit_l"":120000,
@@ -113,6 +113,61 @@ namespace TacSim.Tests
             Assert.AreEqual(24_000, TacSimSale.Of(trade, "metals", trade.Listings).CoopTakesMinor);
         }
 
+        /// <summary>Twenty tonnes that paid 520 cr each go for 600. The program's house asks 520, and the catalog on the lot says 400.</summary>
+        private static TacSimTradeAndShipState Fittings(bool here = true)
+        {
+            string lot = Lot("industrial_parts", 20, 20, here ? Bid(5, 60, 60_000) : null).Replace(@"""reference_minor"":20000",
+                @"""reference_minor"":40000,""avg_cost_minor"":52000,""total_cost_minor"":1040000,""cost_source"":""purchased""");
+            return Port(lot, Row(5, "industrial_parts", 60_000), charter: true, here: here, more: @",""market_bulletins"":{""by_good"":{""industrial_parts"":[
+                {""venue"":""stickney"",""port_id"":""stickney"",""port_name"":""Stickney Yards"",""best_bid_minor"":60000,""best_bid_qty"":60,""is_current_port"":false}]}}");
+        }
+
+        [TestCase(0, 1_160_000, 120_000, Description = "the papers are not read, and a quarter is the usual share")]
+        [TestCase(300, 1_152_000, 112_000, Description = "signed while the Republic held the approach")]
+        public void EveryWindowSaysTheSameOfASaleFromACharteredHold(int share, long gets, long gains)
+        {
+            var trade = Fittings();
+            if (share > 0) CharterFeed.Give(trade, charter: $@"{{""share_permille"":{share}}}");
+            var bid = trade.Listings.Single();
+            Assert.AreEqual((share > 0 ? share : 250, gets), (trade.CharterSharePermille, trade.NetOfSale(bid, 20)));
+            Assert.AreEqual(gets, TacSimSale.Of(trade, "industrial_parts", trade.Listings).NetMinor, "the counter of a talk");
+            var all = TacSimHoldSales.Of(trade, null).Single();
+            Assert.AreEqual((gets, (long?)gains, true), (all.NetMinor, all.GainMinor, all.IsAbout), "the hold");
+            // Stickney pays the same.
+            Assert.IsTrue(trade.TryEstimateDestinationCargoNetPnl("stickney", out var there));
+            Assert.AreEqual(gains, there.NetPnlMinor, "the flight to another port");
+            // Posted at the same price it pays 1 % for the listing, and 4 % when it is sold.
+            Assert.IsTrue(trade.TryEvaluatePersonalPostPricing("industrial_parts", 600m, out var post));
+            Assert.AreEqual(gets - 60_000, post.EstHoldProceedsMinor, "an offer of the player's own");
+            Assert.AreEqual(share > 0 ? share : 250, TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(trade, trade.Charter.Statement).CoopSharePermille);
+        }
+
+        /// <summary>The server goes by where the goods lie. With the ship elsewhere they come out of the locker, and no charter takes a share of that.</summary>
+        [Test]
+        public void OfASaleOutOfTheLockerTheCoopTakesNothing()
+        {
+            var trade = Fittings(here: false);
+            Assert.IsTrue(trade.ShipHoldCharterLocked);
+            var bid = trade.Listings.Single();
+            Assert.AreEqual((250, 1_200_000), (trade.CharterSharePermille, trade.NetOfSale(bid, 20)));
+            // What the port takes comes off here too.
+            bid.NetUnitMinor = 57_600;
+            Assert.AreEqual(1_152_000, trade.NetOfSale(bid, 20));
+        }
+
+        [Test]
+        public void ForAPlanTheRoomAboardCountsInWhateverPortSheLies()
+        {
+            Assert.AreEqual((70, 70), (Fittings().RoomFor("metals"), Fittings().RoomAboard("metals")));
+            // Goods that are bought here go to the locker, so her hold is no limit to a purchase.
+            Assert.AreEqual(((int?)null, 70), (Fittings(here: false).RoomFor("metals"), Fittings(here: false).RoomAboard("metals")));
+            Assert.IsNull(Fittings().RoomAboard("hull.dray"), "a hull takes no room");
+            Assert.IsNull(new TacSimTradeAndShipState().RoomAboard("metals"), "no ship");
+            var trade = new TacSimTradeAndShipState();
+            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#412"",""docked"":true,""port"":""ceres_port"",""stowage"":null}}"));
+            Assert.IsNull(trade.RoomAboard("metals"), "a hold that was not read");
+        }
+
         [Test]
         public void ASaleThatTheServerDoesNotTakeNowIsOff_InItsWords()
         {
@@ -132,6 +187,43 @@ namespace TacSim.Tests
             StringAssert.StartsWith("Buy 10 t volatiles 1,000 cr +market/buy #10=10", Said(Counter(Port(string.Empty, rows), Ann, "volatiles")).Single());
             Assert.AreEqual("buys 10 t volatiles from Ann Reyes for 900 cr", Counter(Port(string.Empty, rows), "Bob", "volatiles").Single().Names);
             CollectionAssert.IsEmpty(Counter(Port(string.Empty, Row(9, "volatiles", 9_000, Ann, side: "ask")), Ann, "volatiles"));
+        }
+    }
+
+    public sealed partial class TacSimPortFeedTests
+    {
+        /// <summary>A chartered hold pays the share in the papers, so they are read where a sale from it is shown. The recorded ship is on the charter.</summary>
+        [TestCase(TradeTerminalTab.Exchange, true, true)]
+        [TestCase(TradeTerminalTab.Sailing, true, true)]
+        [TestCase(TradeTerminalTab.Jobs, true, false)]
+        [TestCase(TradeTerminalTab.Exchange, false, false)]
+        public void ThePapersAreReadWhereASaleFromACharteredHoldIsShown(TradeTerminalTab tab, bool isChartered, bool isAsked)
+        {
+            TradeFrame["ship"]["stowage"]["charter_locked"] = JsonNode.FromBool(isChartered);
+            _server.Frames["port.finance"]["coop"]["share_permille"] = JsonNode.FromLong(300);
+            OpenClient();
+            Follow();
+            _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
+            _coord.Hud.SwitchTradeTerminalTab(tab);
+            Follow();
+            Follow();
+            Assert.AreEqual(!isChartered ? 0 : isAsked ? 300 : 250, Trade.CharterSharePermille);
+        }
+
+        /// <summary>40 t at 70 cr that paid 40, less the share of the 35 cr over the price of the program.</summary>
+        [Test]
+        public void TheRowsAreDrawnAgainWhenTheShareIsAnother()
+        {
+            OpenFullHold();
+            var lot = FullHoldFeed.Lot("metal_ore", "metal ore, run-of-mine", 40, "purchased", FullHoldFeed.OreBid);
+            (lot["avg_cost_minor"], lot["total_cost_minor"]) = (JsonNode.FromLong(4_000), JsonNode.FromLong(160_000));
+            Loads(100, lot);
+            Frames(3);
+            StringAssert.Contains("+850 cr\nyou get about 2,450 cr", InHold("metal_ore"));
+            _server.Frames["port.finance"]["coop"]["share_permille"] = JsonNode.FromLong(300);
+            _server.Change("port.finance/coop");
+            Frames(3);
+            StringAssert.Contains("+780 cr\nyou get about 2,380 cr", InHold("metal_ore"));
         }
     }
 }

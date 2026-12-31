@@ -42,6 +42,18 @@ namespace TacSim.Tests
             stage.CheckPlace(picture);
             // The log has marks for code. A panel shows them as they are.
             if (stage.Hud.Panels.Shown is { } panel) StringAssert.DoesNotContain("`", panel.Words);
+            if (!stage.Hud.IsTradePanelOpen) return;
+            // The picture is taken in each size, and a wide terminal has longer words in places.
+            foreach (var (width, height) in ScreenRun.Sizes)
+            {
+                // The canvas is 900 high at least, as the smallest window is.
+                float scale = Mathf.Min(width / 1600f, height / 900f);
+                var screen = new Vector2(width / scale, height / scale);
+                ((RectTransform)stage.Hud.Terminal.Root.transform.parent).sizeDelta = screen;
+                stage.Hud.Terminal.LayOut(screen);
+                stage.Hud.DrawTerminal();
+                stage.CheckPlace(picture);
+            }
         }
 
         private static void Frames(int count) => Time.frameCount += count;

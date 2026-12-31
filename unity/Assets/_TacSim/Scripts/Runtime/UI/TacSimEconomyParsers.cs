@@ -648,7 +648,8 @@ namespace TacSim.UI
             }
             string depCmd = FormatSailingOrderLegCommand("depart", destPortId: dest);
             if (!string.IsNullOrEmpty(depCmd)) cmds.Add(depCmd);
-            string sellCmd = FormatSailingOrderLegCommand("sell", good, quantity, "all", minMajor, "partial");
+            // The load of this run and no more: another lot of the good can be aboard for a quest.
+            string sellCmd = FormatSailingOrderLegCommand("sell", good, quantity, "count", minMajor, "partial");
             if (!string.IsNullOrEmpty(sellCmd)) cmds.Add(sellCmd);
             return cmds;
         }
@@ -6578,12 +6579,7 @@ namespace TacSim.UI
             TacSimTradeAndShipState trade,
             ParsedCoopStatement coopStatement = null)
         {
-            // The server's flag means that each sale from this hold pays the share, also while a buyout waits (`is_chartered_hold`).
-            int sharePermille = trade?.ShipHoldCharterLocked != true
-                ? 0
-                : coopStatement != null && coopStatement.HasStatement && coopStatement.SharePermille > 0
-                    ? coopStatement.SharePermille
-                    : TacSimTradeAndShipState.CoopDefaultSharePermille;
+            int sharePermille = TacSimTradeAndShipState.SharePermilleOf(trade?.ShipHoldCharterLocked == true, coopStatement);
             var plan = new BidVsAskNetProceedsPlan { CoopSharePermille = sharePermille };
 
             var held = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

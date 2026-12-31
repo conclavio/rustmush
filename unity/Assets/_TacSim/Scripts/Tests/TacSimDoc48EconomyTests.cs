@@ -14,7 +14,7 @@ using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
-    public sealed class TacSimDoc48EconomyTests
+    public sealed partial class TacSimDoc48EconomyTests
     {
         private static Transform FindPath(Transform root, string slashPath)
         {
@@ -332,7 +332,7 @@ namespace TacSim.Tests
                 FindButton(rootGo.transform, "Co-op yard").onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "ui:open_yard" }, emitted);
 
-                // 5. `U-M12`: Listing cards reuse pooled GameObjects across refreshes & disable BUY on full hold (`HOLD FULL`).
+                // 5. `U-M12`: A row keeps its object when it is drawn again, and with a full hold its button is off and says so.
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
                 hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
@@ -341,16 +341,10 @@ namespace TacSim.Tests
                     ""listings"": [{ ""id"": 101, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""available_qty"": 50, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Freeport"" }],
                     ""ship"": { ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"", ""stowage"": { ""cargo_kg"": 100000, ""cargo_limit_kg"": 100000, ""cargo_l"": 120000, ""cargo_limit_l"": 120000, ""tank_kg"": 0, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120 } }
                 }"));
-                var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
-                var cardBefore = listingsRoot.Find("Listing_101").gameObject;
-
-                // Select MAX FIT / ALL while hold is 100% full -> button must say HOLD FULL and be non-interactable, reusing the SAME pooled card!
-                FindButton(rootGo.transform, "MAX FIT / ALL").onClick.Invoke();
-                var cardAfter = listingsRoot.Find("Listing_101").gameObject;
-                Assert.AreSame(cardBefore, cardAfter, "Listing cards must be pooled/reused across refreshes");
-                var buyBtn = cardAfter.GetComponentInChildren<Button>(true);
-                Assert.IsFalse(buyBtn.interactable, "Full hold must disable BUY instead of clamping to BUY 1");
-                Assert.AreEqual("HOLD FULL", buyBtn.GetComponentInChildren<Text>().text);
+                var before = SaleRig.Act(hud, 101);
+                rootGo.GetComponentsInChildren<Button>(true).Single(button => button.name == "ExchangeLot_Max").onClick.Invoke();
+                Assert.AreSame(before, SaleRig.Act(hud, 101));
+                Assert.AreEqual(("Hold full", false), SaleRig.Reads(hud, 101));
 
                 // 6. `U-H12`: Password cleared on SubmitAuth & ShowLoginOverlay(true) resets HUD session state.
                 var passInput = typeof(TacSimHudController).GetField("_passwordInput", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(hud) as InputField;
@@ -417,7 +411,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SplitPaneVendorShop_DefaultsBuy1_StepsPerRow_AndUpdatesLiveHoldPane()
+        public void SplitPaneVendorShop_DefaultsBuy1_AndStepsPerRow()
         {
             var rootGo = new GameObject("SplitPaneVendorShopTestRoot");
             try
@@ -429,13 +423,8 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
                 Assert.AreEqual(1, trade.SelectedTradeQuantity, "Vendor shop must default to Buy 1");
 
-                MarketListingRow boughtRow = null;
-                int boughtQty = 0;
-                MarketListingRow soldRow = null;
-                int soldQty = 0;
-                bool soldAll = false;
-                hud.OnMarketBuyRequested += (r, q, _) => { boughtRow = r; boughtQty = q; };
-                hud.OnMarketSellRequested += (r, q, all) => { soldRow = r; soldQty = q; soldAll = all; };
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += sent.Add;
 
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
@@ -480,11 +469,11 @@ namespace TacSim.Tests
 
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
 
-                // The bid for what is in the hold stands first. Listing #63 defaults to BUY 1, shows Owned: 0 and live daily bulletin Stickney resale hint.
+                hud.Exchange.Pick(TacSimTradeView.Wanted);
                 Assert.AreEqual(18UL, hud.FirstExchangeListingIdSnapshot);
-                string metals = string.Join("\n", hud.GetComponentsInChildren<Transform>(true).Single(t => t.name == "Listing_63").GetComponentsInChildren<Text>(true).Select(t => t.text));
-                StringAssert.Contains("[Owned: 0]", metals);
-                StringAssert.Contains("Stickney Yards", metals);
+                hud.Exchange.Pick(TacSimTradeView.ForSale);
+                // It begins with 1, and names who else buys the good.
+                Assert.AreEqual("metal concentrate | 200 cr a tonne | 50 t | Freeport Exchange · Stickney 280, takes 4,000 · #63 | Buy 1 200 cr", SaleRig.Row(hud, 63));
                 Assert.AreEqual(1, hud.GetListingEffectiveQuantityForTests(63UL));
 
                 // Stepping listing #63 up twice moves ONLY listing #63 to 3, leaving listing #18 at 1.
@@ -492,37 +481,17 @@ namespace TacSim.Tests
                 Assert.AreEqual(3, hud.GetListingEffectiveQuantityForTests(63UL));
                 Assert.AreEqual(1, hud.GetListingEffectiveQuantityForTests(18UL));
 
-                // Clicking listing #63's primary BUY button dispatches qty 3.
-                var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
-                var card63 = listingsRoot.Find("Listing_63").gameObject;
-                var buyBtn = card63.GetComponentInChildren<Button>(true);
-                StringAssert.Contains("BUY 3", buyBtn.GetComponentInChildren<Text>().text);
-                buyBtn.onClick.Invoke();
-                Assert.IsNull(boughtRow);
-                Assert.AreEqual("CONFIRM (600.00cr)", buyBtn.GetComponentInChildren<Text>().text);
-                buyBtn.onClick.Invoke();
-                Assert.IsNotNull(boughtRow);
-                Assert.AreEqual(63UL, boughtRow.ListingId);
-                Assert.AreEqual(3, boughtQty);
+                // Its button buys 3, on the second press.
+                Assert.AreEqual("Buy 3 600 cr", SaleRig.Act(hud, 63).Says);
+                SaleRig.Press(hud, 63);
+                CollectionAssert.IsEmpty(sent);
+                Assert.AreEqual("Confirm 600 cr", SaleRig.Act(hud, 63).Says);
+                SaleRig.Press(hud, 63);
+                CollectionAssert.AreEqual(new[] { "+market/buy #63=3 go max=60000" }, sent);
 
-                // MAX button clamps to liquid credits (1000cr / 200cr = 5).
+                // The most is what the money pays (1000cr / 200cr = 5).
                 hud.SetListingMaxQuantityForTests(63UL);
                 Assert.AreEqual(5, hud.GetListingEffectiveQuantityForTests(63UL));
-
-                // Live right-pane Your Hold displays industrial_parts + propellant + provisions and offers inline SELL 1.
-                Assert.AreEqual(3, hud.VisibleVendorHoldRowCount);
-                StringAssert.Contains("industrial_parts=2", hud.VendorHoldSummarySnapshot);
-
-                var holdContent = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/VendorHoldPane/VendorHoldViewport/VendorHoldContent");
-                var partsHoldRow = holdContent.Find("VendorHold_industrial_parts");
-                Assert.IsNotNull(partsHoldRow);
-                var holdBtns = partsHoldRow.GetComponentsInChildren<Button>(true);
-                Assert.GreaterOrEqual(holdBtns.Length, 2);
-                holdBtns[0].onClick.Invoke();
-                Assert.IsNotNull(soldRow);
-                Assert.AreEqual(18UL, soldRow.ListingId);
-                Assert.AreEqual(1, soldQty);
-                Assert.IsFalse(soldAll);
             }
             finally
             {
@@ -919,80 +888,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveE_BulletinArbitragePlanner_AndInteractiveSailingPlanCards()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveEArbitrageAndSailingTest");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-                hud.CharacterSheet.OnCommandRequested += cmd => emitted.Add(cmd);
-
-                // 1. Live Daily Bulletin Arbitrage ranks top remote opportunities across commodities & ports
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true,
-                    ""venue"": ""ceres"",
-                    ""credits_minor"": 300000,
-                    ""credits_text"": ""3000.00cr"",
-                    ""listings"": [
-                        { ""id"": 701, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""available_qty"": 15, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Freeport Metals"" },
-                        { ""id"": 702, ""side"": ""ask"", ""good"": ""volatiles"", ""good_label"": ""Volatiles & Ice"", ""available_qty"": 20, ""unit_price_minor"": 9000, ""price_text"": ""90.00cr"", ""vendor_name"": ""Occator Ice"" }
-                    ],
-                    ""market_bulletins"": {
-                        ""published_ic_day"": 25,
-                        ""age_ic_hours"": 2,
-                        ""cadence"": ""daily"",
-                        ""by_good"": {
-                            ""metals"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 27000, ""best_bid_text"": ""270.00cr"", ""best_bid_qty"": 40, ""is_current_port"": false }
-                            ],
-                            ""volatiles"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 30, ""is_current_port"": false }
-                            ]
-                        }
-                    },
-                    ""ship"": {
-                        ""hull_id"": ""#99"",
-                        ""hull_name"": ""Salt Moth"",
-                        ""docked"": true,
-                        ""port"": ""ceres"",
-                        ""stowage"": {
-                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
-                            ""cargo_l"": 0, ""cargo_limit_l"": 120000,
-                            ""tank_kg"": 60000, ""tank_limit_kg"": 80000,
-                            ""stores_days"": 40, ""stores_limit_days"": 120,
-                            ""items"": []
-                        }
-                    }
-                }"));
-
-                var opps = trade.ComputeBulletinArbitrageOpportunities(maxResults: 3);
-                Assert.AreEqual(2, opps.Count);
-                Assert.IsTrue(opps[0].IsBulletinBacked);
-                // Volatiles -> Luna: 20 units * 90cr/u = +1800cr profit > Metals -> Stickney: 15 units * 70cr/u = +1050cr
-                Assert.AreEqual("luna", opps[0].DestinationPortId);
-                Assert.AreEqual(20, opps[0].Quantity);
-                Assert.AreEqual(180000L, opps[0].EstimatedProfitMinor);
-                Assert.AreEqual("stickney", opps[1].DestinationPortId);
-                Assert.AreEqual(15, opps[1].Quantity);
-
-                // Exchange banner surfaces the #1 bulletin run and 1-click Plot -> Luna switches to Sailing Plan + plans route
-                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
-                Assert.IsTrue(hud.TriggerExchangeProfitLoadPlotForTests());
-                Assert.AreEqual((TradeTerminalTab.Sailing, "luna"), (hud.ActiveTradeTab, trade.SelectedDestinationPort));
-
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void WaveG_ActiveContractsPortfolio_AndPersonalMarketDeskCards()
         {
             var rootGo = new UnityEngine.GameObject("WaveGContractsAndMarketDeskTest");
@@ -1142,40 +1037,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/order stop",
                     TacSimEconomyParsers.FormatSailingOrderLegCommand("stop"));
 
-                // 2. 1-click Queue Full Loop from Daily Bulletin Arbitrage queues buy -> depart -> sell all
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
-                    ""enabled"": true,
-                    ""venue"": ""ceres"",
-                    ""credits_minor"": 300000,
-                    ""listings"": [
-                        { ""id"": 702, ""side"": ""ask"", ""good"": ""volatiles"", ""good_label"": ""Volatiles & Ice"", ""available_qty"": 20, ""unit_price_minor"": 9000, ""price_text"": ""90.00cr"", ""vendor_name"": ""Occator Ice"" }
-                    ],
-                    ""market_bulletins"": {
-                        ""published_ic_day"": 25,
-                        ""age_ic_hours"": 2,
-                        ""cadence"": ""daily"",
-                        ""by_good"": {
-                            ""volatiles"": [
-                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""best_bid_qty"": 30, ""is_current_port"": false }
-                            ]
-                        }
-                    },
-                    ""ship"": {
-                        ""hull_id"": ""#99"",
-                        ""docked"": true,
-                        ""port"": ""ceres"",
-                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000, ""stores_days"": 40, ""stores_limit_days"": 120, ""items"": [] }
-                    }
-                }"));
-                TacSimSecondPressTests.ReadEmptyPlan(hud);
-                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
-                Assert.IsTrue(hud.TriggerExchangeProfitLoadQueueLoopForTests(includeConsumableFill: true));
+                // 2. A run with fuel and stores: buy, depart, sell all.
                 // Review B-171: Buy leg uses `short=hold` so 0-fill buys pause instead of sailing empty.
                 CollectionAssert.AreEqual(new[]
                 {
-                    "+ship/order buy volatiles 20 short=hold max=95", "+ship/order buy propellant fill short=partial", "+ship/order buy provisions fill short=partial",
-                    "+ship/order depart luna", "+ship/order sell volatiles all short=partial min=162"
-                }, PassageFeed.Checked(emitted));
+                    "+ship/order buy volatiles 20 max=95 short=hold", "+ship/order buy propellant fill short=partial", "+ship/order buy provisions fill short=partial",
+                    "+ship/order depart luna", "+ship/order sell volatiles 20 min=162 short=partial"
+                }, TacSimEconomyParsers.BuildArbitrageLoopCommands("volatiles", 20, 9000, "luna", 18000, includeConsumableFill: true));
             }
             finally
             {
@@ -1352,39 +1220,28 @@ namespace TacSim.Tests
                 }"));
 
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
-                Assert.AreEqual(5, hud.VisibleExchangeListingCardCount);
+                Assert.AreEqual(2, hud.VisibleExchangeListingCardCount);
 
-                // 1. Stepping Metals ask (#63) to qty 2 shows [Est. +160cr total]; selecting lot preset 5 (1000cr > 500cr balance) shows [Short 500cr] and [Est. +400cr total]
+                // 1. The price of the lot stands on the button, also when the money is short, and the row names who else buys the good.
                 hud.StepListingQuantityForTests(63UL, +1);
-                var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
-                string card63Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_63").GetComponentsInChildren<Text>(true), t => t.text));
-                StringAssert.Contains("[Est. +160cr total, before fuel]", card63Combined);
-                StringAssert.DoesNotContain("[Short ", card63Combined);
-
+                Assert.AreEqual(("Buy 2 400 cr", true), SaleRig.Reads(hud, 63));
+                StringAssert.Contains(" · Stickney 280, takes 500 · #63", SaleRig.Row(hud, 63));
                 hud.SelectCustomTradeQuantity(5);
-                card63Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_63").GetComponentsInChildren<Text>(true), t => t.text));
-                StringAssert.Contains("[Short 500cr]", card63Combined);
-                StringAssert.Contains("[Est. +400cr total, before fuel]", card63Combined);
+                Assert.AreEqual(("Short 500 cr 1,000 cr", false), SaleRig.Reads(hud, 63));
                 hud.SelectCustomTradeQuantity(1);
 
-                // 2. Standing bids show live P/L vs paid/mined cost basis
-                var card71Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_71").GetComponentsInChildren<Text>(true), t => t.text));
-                StringAssert.Contains("[Est. +150cr profit]", card71Combined);
+                // 2. A bid has what the player gets for the lot on its button
+                hud.Exchange.Pick(TacSimTradeView.Wanted);
+                Assert.AreEqual(3, hud.VisibleExchangeListingCardCount);
+                Assert.AreEqual(("Sell 1 +600 cr", true), SaleRig.Reads(hud, 71));
                 hud.StepListingQuantityForTests(71UL, +1);
-                card71Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_71").GetComponentsInChildren<Text>(true), t => t.text));
-                StringAssert.Contains("[Est. +300cr profit]", card71Combined);
+                Assert.AreEqual(("Sell 2 +1,200 cr", true), SaleRig.Reads(hud, 71));
+                Assert.AreEqual(("Sell 1 +80 cr", true), SaleRig.Reads(hud, 72));
 
-                var card72Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_72").GetComponentsInChildren<Text>(true), t => t.text));
-                StringAssert.Contains("[Mined: +80cr net]", card72Combined);
-
-                var card73Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_73").GetComponentsInChildren<Text>(true), t => t.text));
-                StringAssert.Contains("[Est. -100cr loss]", card73Combined);
-
-                // 3. Vendor Hold pane shows live SELL ALL payout (+1200cr for 2t Industrial Parts @ 600cr) & net P/L
-                var holdContent = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/VendorHoldPane/VendorHoldViewport/VendorHoldContent");
-                var partsHoldTexts = string.Join(" ", System.Array.ConvertAll(holdContent.Find("VendorHold_industrial_parts").GetComponentsInChildren<Text>(true), t => t.text));
-                StringAssert.Contains("SELL ALL (+1200cr)", partsHoldTexts);
-                StringAssert.Contains("(+300cr)", partsHoldTexts);
+                // 3. In hold has what all of a lot brings (1,200 cr for 2 t at 600 cr), and what is left of that after its cost
+                hud.Exchange.Pick(TacSimTradeView.InHold);
+                StringAssert.Contains("+300 cr\nyou get 1,200 cr", hud.HoldView.Words);
+                hud.Exchange.Pick(TacSimTradeView.Wanted);
 
                 // 4. Instant search filters by vendor/item/#id
                 hud.SetExchangeSearchQuery("Smelter");
@@ -1394,19 +1251,8 @@ namespace TacSim.Tests
                 hud.SetExchangeSearchQuery("does_not_exist_xyz");
                 Assert.AreEqual(0, hud.VisibleExchangeListingCardCount);
 
-                hud.ResetExchangeSearchFilters();
-                Assert.AreEqual(5, hud.VisibleExchangeListingCardCount);
-
-                // 5. Quick filter: IN HOLD isolates the 3 held commodities (listings 71, 72, 73)
-                hud.SetExchangeOnlyInHold(true);
+                hud.SetExchangeSearchQuery(string.Empty);
                 Assert.AreEqual(3, hud.VisibleExchangeListingCardCount);
-
-                // 6. Quick filter: PROFITABLE (with IN HOLD off) keeps Metals ask (#63, +80cr/u), Industrial Parts bid (#71, +150cr/u), and Mined Carbon Ore bid (#72), excluding Water Ice ask (#64, loss) and Structural Alloys bid (#73, loss)
-                hud.SetExchangeOnlyInHold(false);
-                hud.SetExchangeOnlyProfitable(true);
-                Assert.AreEqual(3, hud.VisibleExchangeListingCardCount);
-                Assert.IsNull(listingsRoot.Find("Listing_64")?.gameObject.activeSelf == true ? "64" : null);
-                Assert.IsNull(listingsRoot.Find("Listing_73")?.gameObject.activeSelf == true ? "73" : null);
             }
             finally
             {
@@ -1957,37 +1803,37 @@ namespace TacSim.Tests
                 }"));
 
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
 
-                // 1. Both corridors appear sorted by hold-scaled Est. Profit: Metals (60t * 100cr = +6000cr) vs Industrial Parts (25t * 220cr = +5500cr)
+                // 1. Both runs are there, the one that starts here first. The buyer takes 60 t, the hold has room for 80 t, and 5,000 cr buy 25 t.
                 Assert.AreEqual(2, hud.VisibleBulletinSpreadCardCount);
-                StringAssert.Contains("Metal Concentrate", hud.FirstBulletinSpreadSummarySnapshot);
-                StringAssert.Contains("+100cr/t (+50%)", hud.FirstBulletinSpreadSummarySnapshot);
-                StringAssert.Contains("+6000cr", hud.FirstBulletinSpreadSummarySnapshot);
+                StringAssert.StartsWith("metal concentrate | Ceres → Stickney | 200 | 300 | +100 · 50% | 60 t | 25 t · cash | ", hud.FirstBulletinSpreadSummarySnapshot);
 
-                // 2. Search narrows to Industrial Parts (remote corridor Stickney -> Ceres, +220cr/t, +55%)
+                // 2. The search finds a port and a good.
                 hud.SetExchangeSearchQuery("stickney");
                 Assert.AreEqual(2, hud.VisibleBulletinSpreadCardCount);
                 hud.SetExchangeSearchQuery("industrial");
                 Assert.AreEqual(1, hud.VisibleBulletinSpreadCardCount);
-                StringAssert.Contains("+220cr/t (+55%)", hud.FirstBulletinSpreadSummarySnapshot);
+                StringAssert.StartsWith("yard fittings, crated | Stickney → Ceres | 400 | 620 | +220 · 55% | 40 t | ", hud.FirstBulletinSpreadSummarySnapshot);
 
-                // 3. Plot Sell button on remote corridor switches to Sailing & emits +ship/plan ceres
-                Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: true));
-                Assert.AreEqual((TradeTerminalTab.Sailing, "ceres"), (hud.ActiveTradeTab, trade.SelectedDestinationPort));
+                // 3. Its port is a link to the sailing desk. The port where she lies is none: the desk would open on another one.
+                Assert.IsFalse(hud.TriggerBulletinSpreadActionForTests(0, sellPort: true));
+                trade.SelectedDestinationPort = "luna";
+                Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: false));
+                Assert.AreEqual((TradeTerminalTab.Sailing, "stickney"), (hud.ActiveTradeTab, trade.SelectedDestinationPort));
 
-                // 4. Reopen Spreads + toggle Buy From Here -> isolates Metals (buy at Ceres), and clicking FILTER BUY jumps to BuyAsks filtered to Metal Concentrate
+                // 4. From here only the metals stay, and their name leads to their offers.
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
                 hud.SetExchangeSearchQuery(string.Empty);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
                 hud.SetExchangeSpreadsFromHereOnly(true);
                 Assert.AreEqual(1, hud.VisibleBulletinSpreadCardCount);
                 Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: false));
-                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.BuyAsks, hud.ActiveExchangeListingFilter);
-                Assert.AreEqual("Metal Concentrate", hud.ActiveExchangeSearchQuery);
+                Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
+                Assert.AreEqual("metal concentrate", hud.ActiveExchangeSearchQuery);
                 Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
 
-                // 5. Wrecked hull disables Plot Buy / Plot Sell on spread cards
+                // 5. No port of a wreck is a link.
                 var spaceGo = new GameObject("WaveMASpaceStage");
                 spaceGo.transform.SetParent(rootGo.transform, false);
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
@@ -1996,7 +1842,7 @@ namespace TacSim.Tests
                 hud.BindSpaceStage(space);
                 hud.SetExchangeSearchQuery(string.Empty);
                 hud.SetExchangeSpreadsFromHereOnly(false);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
                 Assert.IsFalse(hud.TriggerBulletinSpreadActionForTests(0, sellPort: true));
             }
             finally
@@ -2761,7 +2607,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/order depart ceres", run[0]);
                 StringAssert.StartsWith("+ship/order buy metals 25", run[1]);
                 Assert.AreEqual("+ship/order depart stickney", run[2]);
-                StringAssert.StartsWith("+ship/order sell metals all", run[3]);
+                StringAssert.StartsWith("+ship/order sell metals 25 ", run[3]);
 
                 // 3. Wrecked hull disables Queue Top Loop button
                 var spaceGo = new GameObject("WaveMLSpaceStage");
@@ -2994,8 +2840,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
 
                 var soldCmds = new List<string>();
-                hud.OnMarketSellRequested += (bid, qty, all) =>
-                    soldCmds.Add(TacSimTradeAndShipState.FormatOneClickSellCommand(bid.ListingId, qty, all));
+                hud.OnCommandSubmitted += soldCmds.Add;
 
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
@@ -3025,34 +2870,34 @@ namespace TacSim.Tests
                             ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 30, ""stores_limit_days"": 120,
                             ""items"": [
-                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""movable_qty"": 10, ""cost_source"": ""mined"" },
-                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 20, ""movable_qty"": 20, ""cost_source"": ""purchased"", ""avg_cost_minor"": 20000, ""total_cost_minor"": 400000 }
+                                { ""good"": ""strategic_ore"", ""label"": ""Strategic Ore"", ""qty"": 10, ""movable_qty"": 10, ""cost_source"": ""mined"", ""bid_here"": { ""listing"": 801, ""qty"": 50, ""unit_price_minor"": 60000, ""price_text"": ""600.00cr"" } },
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 20, ""movable_qty"": 20, ""cost_source"": ""purchased"", ""avg_cost_minor"": 20000, ""total_cost_minor"": 400000, ""bid_here"": { ""listing"": 802, ""qty"": 50, ""unit_price_minor"": 30000, ""price_text"": ""300.00cr"" } }
                             ]
                         }
                     }
                 }"));
-                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.InHold);
 
-                // 1. Gross = 10*600 + 20*300 = 12000cr; Basis = 0 (mined) + 4000cr = 4000cr -> Net +8000cr; Hold-Back flags Strategic Ore (+2500cr @ Stickney Yards)
-                Assert.IsTrue(hud.IsExchangeSellCargoVisible);
-                StringAssert.Contains("All 2 lots: +12000cr", hud.ExchangeHoldLiquidationSummarySnapshot);
-                StringAssert.Contains("Net +8000cr", hud.ExchangeHoldLiquidationSummarySnapshot);
-                StringAssert.Contains("HOLD BACK: Strategic Ore +2500cr @ Stickney Yards", hud.ExchangeHoldLiquidationSummarySnapshot);
+                // 1. 10 t mined at 600 cr, and 20 t that paid 200 cr at 300 cr. The other buyer of the ore stands beside it, and nobody says which is better.
+                CollectionAssert.AreEqual(new[] { 600_000L, 200_000L }, hud.HoldView.Rows.Select(row => row.GainMinor));
+                StringAssert.Contains("Stickney 850 cr, takes 200", hud.HoldView.Words);
 
                 // 2. Sell All uses 2-click armed guard: 1st click arms (no sells emitted), 2nd click dispatches both +market/sell commands
                 Assert.IsTrue(hud.IsExchangeSellAllVisible);
                 Assert.IsTrue(hud.IsExchangeSellAllInteractable);
-                Assert.AreEqual("SELL ALL 2 LOTS (+12000cr)", hud.ExchangeSellAllButtonLabelSnapshot);
+                Assert.AreEqual("Sell all 2 lots +12,000 cr", hud.ExchangeSellAllButtonLabelSnapshot);
+                Time.unscaledTime += 0.6f;
                 Assert.IsTrue(hud.TriggerExchangeSellAllForTests());
                 Assert.IsTrue(hud.IsExchangeSellAllArmed);
-                Assert.AreEqual("CONFIRM SELL ALL (2)", hud.ExchangeSellAllButtonLabelSnapshot);
+                Assert.AreEqual("Confirm sell all (2) +12,000 cr", hud.ExchangeSellAllButtonLabelSnapshot);
                 Assert.AreEqual(0, soldCmds.Count);
+                Time.unscaledTime += 0.6f;
 
                 Assert.IsTrue(hud.TriggerExchangeSellAllForTests());
                 Assert.IsFalse(hud.IsExchangeSellAllArmed);
                 CollectionAssert.AreEqual(new[] { "+market/sell 801=all", "+market/sell 802=all" }, hud.BatchQueue.CommandsForTests);
-                Assert.AreEqual(("SENT", false), (hud.ExchangeSellAllButtonLabelSnapshot, hud.IsExchangeSellAllInteractable));
-                Assert.IsFalse(hud.TriggerExchangeSellAll() || hud.TriggerExchangeSellAll());
+                Assert.AreEqual(("Selling 1 of 2 lots...", false), (hud.ExchangeSellAllButtonLabelSnapshot, hud.IsExchangeSellAllInteractable));
+                Assert.IsFalse(hud.TriggerExchangeSellAllForTests());
                 int asked = 0;
                 hud.OnRefreshTradeRequested += () => asked++;
                 hud.BatchQueue.Stop(null);
@@ -3065,9 +2910,9 @@ namespace TacSim.Tests
                 space.BuildSpaceStage(null);
                 hud.BindSpaceStage(space);
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
-                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.InHold);
                 Assert.IsFalse(hud.IsExchangeSellAllInteractable);
-                Assert.AreEqual("HULL WRECKED", hud.ExchangeSellAllButtonLabelSnapshot);
+                Assert.AreEqual("Hull wrecked", hud.ExchangeSellAllButtonLabelSnapshot);
             }
             finally
             {
@@ -3108,38 +2953,33 @@ namespace TacSim.Tests
                     ""ship"": {
                         ""hull_id"": ""#980"", ""hull_name"": ""Round-Trip Dray"", ""docked"": true,
                         ""stowage"": {
-                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000,
                             ""tank_kg"": 60000, ""tank_limit_kg"": 80000,
                             ""stores_days"": 40, ""stores_limit_days"": 120,
                             ""items"": []
                         }
                     }
                 }"));
-                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
-
-                // 1. Round-trip pairs Outbound 25t Metal Concentrate (+2500cr) + Return 20t Industrial Parts (+3000cr) = Total +5500cr
-                Assert.IsTrue(hud.IsBulletinRoundTripVisible);
-                Assert.IsTrue(hud.IsBulletinRoundTripInteractable);
-                StringAssert.Contains("ROUND-TRIP LOOP: Ceres Freeport -> Stickney Yards -> Ceres Freeport", hud.BulletinRoundTripSummarySnapshot);
-                StringAssert.Contains("Out 25t Metal Concentrate (+2500cr)", hud.BulletinRoundTripSummarySnapshot);
-                StringAssert.Contains("Back 20t Yard Fittings, Crated (+3000cr)", hud.BulletinRoundTripSummarySnapshot);
-                StringAssert.Contains("Total +5500cr, before fuel", hud.BulletinRoundTripSummarySnapshot);
-                Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr, before fuel)", hud.BulletinRoundTripButtonLabelSnapshot);
-
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
+
+                // 1. 25 t of metals go out, and with what they bring 18 t of fittings come home: 7,500 cr buy no more of them.
+                Assert.AreEqual("Out with 25 t of metal concentrate, back with 18 t of yard fittings, crated: +2,500 and +2,700, 5,200 cr before fuel. The way back has no flight time yet.",
+                    TacSimSpreads.TripWords(hud.Spreads.Trips.Single()));
+
                 // 2. The whole round trip goes to the sailing desk in one check
                 Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
                 var run = PassageFeed.Checked(emitted);
                 Assert.AreEqual((1, 6), (emitted.Count, run.Count));
                 StringAssert.StartsWith("+ship/order buy metals 25", run[0]);
                 Assert.AreEqual("+ship/order depart stickney", run[1]);
-                StringAssert.StartsWith("+ship/order sell metals all", run[2]);
-                StringAssert.StartsWith("+ship/order buy industrial_parts 20", run[3]);
+                StringAssert.StartsWith("+ship/order sell metals 25 ", run[2]);
+                StringAssert.StartsWith("+ship/order buy industrial_parts 18", run[3]);
                 Assert.AreEqual("+ship/order depart ceres", run[4]);
-                StringAssert.StartsWith("+ship/order sell industrial_parts all", run[5]);
+                StringAssert.StartsWith("+ship/order sell industrial_parts 18 ", run[5]);
 
-                // 3. Wrecked hull disables Queue Round-Trip button
+                // 3. A wreck files nothing, and its button says why.
                 var spaceGo = new GameObject("WaveMPSpaceStage");
                 spaceGo.transform.SetParent(rootGo.transform, false);
                 var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
@@ -3147,9 +2987,9 @@ namespace TacSim.Tests
                 hud.BindSpaceStage(space);
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
-                Assert.IsFalse(hud.IsBulletinRoundTripInteractable);
-                Assert.AreEqual("Hull Wrecked", hud.BulletinRoundTripButtonLabelSnapshot);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
+                Assert.IsFalse(hud.TriggerQueueBulletinRoundTripForTests());
+                Assert.AreEqual("Hull wrecked", hud.Spreads.List.Table.ButtonOf(hud.Spreads.Trips.Single().Key).Says);
             }
             finally
             {
@@ -3732,7 +3572,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/order depart stickney", run[0]);
                 StringAssert.StartsWith("+ship/order buy industrial_parts 100", run[1]);
                 Assert.AreEqual("+ship/order depart ceres", run[2]);
-                StringAssert.StartsWith("+ship/order sell industrial_parts all", run[3]);
+                StringAssert.StartsWith("+ship/order sell industrial_parts 100 ", run[3]);
 
                 // She leaves for it as the desk has it.
                 (trade.Passages.Arrive, trade.Passages.Throttle) = ("+8h", 520);
@@ -4639,16 +4479,16 @@ namespace TacSim.Tests
                 // 2. 1-click Buy jump switches to Exchange Book filtered to BuyAsks + "metals"
                 Assert.IsTrue(hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: false));
                 Assert.AreEqual(TradeTerminalTab.Exchange, hud.ActiveTradeTab);
-                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.BuyAsks, hud.ActiveExchangeListingFilter);
-                Assert.AreEqual("metals", hud.ActiveExchangeSearchQuery);
+                Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
+                Assert.AreEqual("Refined Metals", hud.ActiveExchangeSearchQuery);
                 Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
 
                 // 3. 1-click Sell Held jump switches to Exchange Book filtered to SellBids + "metals"
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
                 Assert.IsTrue(hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: true));
                 Assert.AreEqual(TradeTerminalTab.Exchange, hud.ActiveTradeTab);
-                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.SellBids, hud.ActiveExchangeListingFilter);
-                Assert.AreEqual("metals", hud.ActiveExchangeSearchQuery);
+                Assert.AreEqual(TacSimTradeView.Wanted, hud.Exchange.View);
+                Assert.AreEqual("Refined Metals", hud.ActiveExchangeSearchQuery);
                 Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
             }
             finally
@@ -5577,7 +5417,7 @@ namespace TacSim.Tests
             Assert.AreEqual(600000L, cappedArb.TotalCostMinor);
             Assert.AreEqual("+market/buy #701=12 go max=600000", cappedArb.AtomicBuyCommand);
 
-            // B-64: Standing orders reject parts/kits, and Round-Trip button is disabled when best loop starts at another port
+            // B-64: Standing orders reject parts/kits, and no round trip is offered that starts at another port
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.part.weapon.cannon_105", 2, 10000, "stickney", 20000).Count);
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.hull_kit.dray", 1, 100000, "stickney", 200000).Count);
             PassageFeed.Lists(("luna", "stickney"));
@@ -5607,10 +5447,8 @@ namespace TacSim.Tests
                     ""ship"": { ""hull_id"": ""#902"", ""hull_name"": ""Dray"", ""docked"": true, ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000 } }
                 }"));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
-                Assert.IsTrue(hud.IsBulletinRoundTripVisible);
-                Assert.IsFalse(hud.IsBulletinRoundTripInteractable);
-                StringAssert.Contains("STARTS AT", hud.BulletinRoundTripButtonLabelSnapshot);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
+                Assert.AreEqual((2, 0), (hud.VisibleBulletinSpreadCardCount, hud.Spreads.Trips.Count));
                 Assert.IsFalse(hud.TriggerQueueBulletinRoundTripForTests());
                 Assert.AreEqual(0, emitted.Count);
             }
@@ -5845,8 +5683,11 @@ namespace TacSim.Tests
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""goods"": [
                         {{ ""id"": ""{good}"", ""label"": ""{good}"", ""category"": ""ore"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""mass_kg_per_unit"": 1000, ""volume_l_per_unit"": 500, ""reference_price_cr"": {c.Int("goods_json_ref_cr", 0)} }}
-                    ]
+                    ],
+                    ""ship"": {{ ""hull_id"": ""#905"", ""docked"": true, ""port"": ""ceres_port"", ""stowage"": {{ ""charter_locked"": true, ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""items"": [
+                        {(c["hold_lot_reference_minor"].IsNumber ? $@"{{ ""good"": ""{good}"", ""label"": ""{good}"", ""unit"": ""t"", ""qty"": 1, ""movable_qty"": 1, ""reference_minor"": {c.Long("hold_lot_reference_minor")} }}" : string.Empty)} ] }} }}
                 }}"));
+                if (c["pilot_share_permille"].IsNumber) CharterFeed.Give(rs, $@"{{""share_permille"":{c.Int("pilot_share_permille")}}}");
                 long coopRef = rs.ResolveGoodReferencePriceMinor(good);
                 long dutyRef = rs.ResolveImportDutyReferencePriceMinor(good);
                 Assert.AreEqual(c.Long("expected_coop_ref_minor", 0), coopRef, cname);
@@ -5855,10 +5696,12 @@ namespace TacSim.Tests
                     c.Long("sale_unit_minor", 0),
                     c.Int("quantity", 0),
                     referenceMinor: coopRef,
-                    charterLocked: true,
+                    coopSharePermille: rs.CharterSharePermille,
                     importDutyPermille: c.Int("import_duty_permille", 0),
                     dutyReferenceMinor: dutyRef);
                 Assert.AreEqual(c.Long("expected_coop_share_minor", 0), res.CoopShareMinor, cname);
+                Assert.AreEqual(res.GrossMinor - c.Long("expected_coop_share_minor", 0),
+                    rs.NetOfSale(new MarketListingRow { GoodCode = good, UnitPriceMinor = c.Long("sale_unit_minor", 0) }, c.Int("quantity", 0)), cname);
                 Assert.AreEqual(c.Long("expected_import_duty_minor", 0), res.ImportDutyMinor, cname);
             }
         }

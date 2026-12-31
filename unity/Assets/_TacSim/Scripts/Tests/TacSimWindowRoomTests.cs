@@ -54,8 +54,7 @@ namespace TacSim.Tests
             {
                 var window = room.Windows.Single(one => one.gameObject.activeSelf);
                 room.Arrange(screen, false);
-                var made = stage.Hud.Room.MadeSize(window);
-                var place = Shown(window, made, screen);
+                var place = window.anchorMin != window.anchorMax ? room.Place(window, screen) : Shown(window, room.MadeSize(window), screen);
                 Assert.GreaterOrEqual(place.yMin, 0f, id);
                 Assert.LessOrEqual(place.yMax, screen.y - TacSimWindowRoom.BelowTopStrip + 0.01f, "the strip at the top stays whole");
                 foreach (string name in TacSimWindowRoom.PartNames.Where(name => Seen(room.Named(name))))
@@ -481,10 +480,10 @@ namespace TacSim.Tests
                     var body = new[] { stage.Hud.EconomyPanels.HistoryTabBody, stage.Hud.EconomyPanels.IndustryTabBody }.Single(tab => tab.activeSelf);
                     var panes = body.transform.Cast<Transform>().Select(pane => (RectTransform)pane).Where(Seen).ToList();
                     foreach (var pane in panes.Where(pane => pane.anchorMin.y == 1f))
-                        Assert.GreaterOrEqual(pane.offsetMin.y, -TacSimEconomyPanels.BodyHeight - 0.01f, $"{id}: {pane.name}");
+                        Assert.GreaterOrEqual(pane.offsetMin.y, -stage.Hud.Terminal.BodyHeight - 0.01f, $"{id}: {pane.name}");
                     // What the server answers to a button of the pane stands below it.
                     var log = panes.Single(pane => pane.name == "HistoryViewport" || pane.name == "IndustryViewport");
-                    float height = (log.anchorMax.y - log.anchorMin.y) * TacSimEconomyPanels.BodyHeight + log.offsetMax.y - log.offsetMin.y;
+                    float height = (log.anchorMax.y - log.anchorMin.y) * stage.Hud.Terminal.BodyHeight + log.offsetMax.y - log.offsetMin.y;
                     Assert.GreaterOrEqual(height, 40f, id);
                 });
         }

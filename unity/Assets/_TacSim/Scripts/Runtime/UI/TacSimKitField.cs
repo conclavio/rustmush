@@ -17,6 +17,11 @@ namespace TacSim.UI
         public string Submit;
         /// <summary>For the name of a thing, in larger letters.</summary>
         public bool IsName;
+        /// <summary>
+        /// It finds something in what the window shows: with a glass before the words and a button behind them that empties it. It sends nothing,
+        /// so it has no cap, and Enter only leaves it. The owner keeps <see cref="Words"/>.
+        /// </summary>
+        public bool IsSearch;
         public float Height = 42f;
         /// <summary>The most letters that it takes, or 0.</summary>
         public int Most;
@@ -57,6 +62,8 @@ namespace TacSim.UI
         private readonly RectTransform _cap;
         private readonly Text _capWord;
         private readonly TacSimKitLine _line;
+        private Image _glass;
+        private TacSimLogButton _clear;
         private readonly Dictionary<float, TacSimKitButton> _besides = new Dictionary<float, TacSimKitButton>();
         private TacSimKitFieldLook _look = new TacSimKitFieldLook();
         private string _typed = string.Empty;
@@ -169,11 +176,11 @@ namespace TacSim.UI
             }
             TacSimPanelColumn.Stand(_frame, 0f, y, wide, high);
             bool refused = !string.IsNullOrEmpty(look.Refused);
-            var line = refused ? TacSimPalette.Red : look.IsName ? TacSimPalette.Raised(0.40f) : TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.60f);
-            var fill = look.IsName ? TacSimPalette.Raised(0.07f) : TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.07f);
+            var line = refused ? TacSimPalette.Red : look.IsName ? TacSimPalette.Raised(0.40f) : look.IsSearch ? TacSimPalette.Raised(0.35f) : TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.60f);
+            var fill = look.IsName ? TacSimPalette.Raised(0.07f) : look.IsSearch ? TacSimPalette.Raised(0.05f) : TacSimPalette.OnPanel(TacSimPalette.Cyan, 0.07f);
             _chrome.Wear(new TacSimSkin(fill, line));
 
-            string cap = look.IsName && look.Submit == null ? string.Empty : look.Submit ?? "Enter";
+            string cap = (look.IsName || look.IsSearch) && look.Submit == null ? string.Empty : look.Submit ?? "Enter";
             bool capped = cap.Length > 0;
             _enter.gameObject.SetActive(capped);
             float forWords = wide - 6f;
@@ -187,11 +194,12 @@ namespace TacSim.UI
                 TacSimPanelColumn.Stand((RectTransform)_enter.transform, wide - 9f - capWide, Mathf.Floor((high - 22f) / 2f), capWide, 22f);
                 TacSimPanelColumn.Stand(_cap, 0f, 0f, capWide, 22f);
             }
+            if (look.IsSearch) forWords = LayOutSearch(look, wide, high);
             TacSimPanelColumn.Stand((RectTransform)Input.transform, 0f, 0f, forWords, high);
-            float pad = look.IsName ? 12f : 14f;
+            float pad = look.IsName ? 12f : look.IsSearch ? 28f : 14f;
             foreach (var text in new[] { _hint, Input.textComponent })
             {
-                int size = look.IsName ? 18 : 14;
+                int size = look.IsName ? 18 : look.IsSearch ? 13 : 14;
                 if (text.fontSize != size)
                 {
                     text.fontSize = size;
@@ -213,6 +221,29 @@ namespace TacSim.UI
             if (under > 0f) y += Under + under;
             Root.sizeDelta = new Vector2(width, y);
             return y;
+        }
+
+        /// <returns>The width that is left for the words.</returns>
+        private float LayOutSearch(TacSimKitFieldLook look, float wide, float high)
+        {
+            const float glass = 15f, clear = 22f;
+            if (_glass == null)
+            {
+                _glass = TacSimBarParts.Box(_frame, "Glass").gameObject.AddComponent<Image>();
+                _glass.sprite = TacSimBarParts.Of(TacSimBarParts.Shape.Glass);
+                _glass.color = TacSimPalette.TextMuted;
+                _glass.raycastTarget = false;
+                _clear = new TacSimLogButton(_frame, $"{_name}_Clear", _font, "×", 16, FontStyle.Normal, TacSimLogButton.Look.Tab);
+                _clear.Button.onClick.AddListener(() =>
+                {
+                    Write(string.Empty);
+                    _look.OnEdit?.Invoke(string.Empty);
+                });
+            }
+            TacSimPanelColumn.Stand(_glass.rectTransform, 7f, Mathf.Floor((high - glass) / 2f), glass, glass);
+            TacSimPanelColumn.Stand(_clear.Root, wide - clear - 2f, 0f, clear, high);
+            TacSimKitWords.Switch(_clear.Root, Input.text.Length > 0);
+            return wide - clear - 4f;
         }
 
         private void ShowBeside(TacSimAct act, float high)

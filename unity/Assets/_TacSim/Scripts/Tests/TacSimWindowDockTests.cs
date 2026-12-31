@@ -114,6 +114,11 @@ namespace TacSim.Tests
             Assert.IsTrue(Seen(map));
             Assert.IsFalse(room.Place(map, Smallest).Overlaps(room.Place(room.Named("CommsDrawer"), Smallest)), "the high log");
 
+            // The terminal fills a wide screen too. A window that keeps its size leaves the corner free there.
+            room.Arrange(Wide, false);
+            Assert.IsTrue(stage.Hud.Minimap.IsBesideWindow);
+            stage.Hud.TryCloseTopmostModal();
+            stage.Hud.InventoryModal.SetOpen(true);
             room.Arrange(Wide, false);
             Assert.IsFalse(stage.Hud.Minimap.IsBesideWindow, "there is room for both");
             Assert.AreEqual(stage.Hud.Minimap.CornerPlace(Wide), room.Place(map, Wide));
@@ -281,7 +286,7 @@ namespace TacSim.Tests
         [Test]
         public void TheEnterThatEndsALineInAWindowStaysThere() => With("trade-exchange", (stage, _) =>
         {
-            var filter = stage.Hud.GetComponentsInChildren<InputField>().First(field => ((Text)field.placeholder).text.StartsWith("Filter listings", StringComparison.Ordinal));
+            var filter = stage.Hud.GetComponentsInChildren<InputField>().First(field => ((Text)field.placeholder).text == "good, seller or #id");
             filter.ActivateInputField();
             TakesTheKeyFirst(stage, filter);
             Assert.IsFalse(Enter(stage));

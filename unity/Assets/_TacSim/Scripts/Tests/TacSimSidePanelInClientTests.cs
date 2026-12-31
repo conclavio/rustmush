@@ -182,13 +182,19 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void OnAWideScreenBothStandBesideEachOther() => With("main-log", stage =>
+        public void OnAWideScreenAWindowStandsBesideIt_ButTheTerminalFillsThatToo() => With("main-log", stage =>
         {
             var wide = new Vector2(2133f, 900f);
-            stage.Hud.OpenTradeAndSailingModal("TRADE", openSailingTab: false);
+            stage.Hud.InventoryModal.SetOpen(true);
             var panel = Open(stage);
             Frame(stage, wide);
-            Assert.AreEqual((true, true), (IsSeen(stage, Trade), IsSeen(stage, panel.Root.name)));
+            Assert.AreEqual((true, true), (IsSeen(stage, "InventoryManifestModal"), IsSeen(stage, panel.Root.name)));
+            stage.Hud.InventoryModal.SetOpen(false);
+            panel.Close();
+            stage.Hud.OpenTradeAndSailingModal("TRADE", openSailingTab: false);
+            panel = Open(stage);
+            Frame(stage, wide);
+            Assert.AreEqual((false, true), (IsSeen(stage, Trade), IsSeen(stage, panel.Root.name)));
         });
 
         [Test]
@@ -443,6 +449,26 @@ namespace TacSim.Tests
             before = drawn;
             hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{""schema"":1,""available"":[],""completed"":[],""active"":[]}")));
             Assert.Greater(drawn, before, "what a quest asks for has changed");
+        });
+
+        /// <summary>The counter of a talk says what the player gets, and the trade window is closed there.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void APageWithPricesReadsThePapersOfACharteredHold(bool isChartered) => With("main-log", stage =>
+        {
+            stage.Server.Frames["port.trade"]["ship"]["stowage"]["charter_locked"] = JsonNode.FromBool(isChartered);
+            stage.Server.Change("port.trade/ship");
+            stage.Pass(ScreenStage.SettleMs);
+            Open(stage, () =>
+            {
+                var page = Page();
+                page.Feeds = TacSimPanelFeeds.Board;
+                return page;
+            });
+            stage.Pass(ScreenStage.SettleMs);
+            stage.Pass(ScreenStage.SettleMs);
+            var charter = stage.Game.TradeState.Charter;
+            Assert.AreEqual((isChartered, true), (charter.Coop.Data != null, charter.Offer.Data == null));
         });
 
         [Test]
