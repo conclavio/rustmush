@@ -28,6 +28,7 @@ namespace TacSim.UI
         private readonly TacSimKitButton _button;
         private TacSimTradeCall _call;
         private (string Id, float X) _stood;
+        private (TacSimTradeView View, float Width) _drawn;
         /// <summary>Where the words began at the last draw.</summary>
         private float _top = Over;
 
@@ -66,6 +67,7 @@ namespace TacSim.UI
 
         public float Draw(TacSimTradeView view, float width)
         {
+            _drawn = (view, width);
             _call = TacSimTradeCall.Of(_hud, view);
             if (_call == null)
             {
@@ -104,15 +106,22 @@ namespace TacSim.UI
             return height;
         }
 
-        /// <summary>The reason of an act that is off can say how long that still takes.</summary>
+        /// <summary>The reason of an act that is off can say how long that still takes, and so can the words. For those the band alone is drawn again.</summary>
         internal void Tick()
         {
             if (_call?.Act?.Reason != null) Redraw();
+            else if (_call is { CountsDown: true } && IsSeen)
+            {
+                float height = _root.sizeDelta.y;
+                if (Draw(_drawn.View, _drawn.Width) != height) Redraw();
+            }
         }
+
+        private bool IsSeen => _hud.Terminal != null && _hud.Terminal.IsSeen;
 
         private void Redraw()
         {
-            if (_hud.Terminal != null && _hud.Terminal.IsSeen) _hud.Exchange.Draw();
+            if (IsSeen) _hud.Exchange.Draw();
         }
     }
 

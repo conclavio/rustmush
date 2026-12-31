@@ -92,6 +92,13 @@ namespace TacSim.UI
             EconomyPanels?.ShowYard();
         }
 
+        /// <summary>The desk that the button of the tracker opens.</summary>
+        internal void ShowTheWorks()
+        {
+            SwitchTradeTerminalTab(TradeTerminalTab.Industry);
+            EconomyPanels?.ShowWorks();
+        }
+
         // ---- For the tests ------------------------------------------------------------------------------------
 
         public bool IsExchangeQuestBannerVisible => _tradeCall?.Call != null;

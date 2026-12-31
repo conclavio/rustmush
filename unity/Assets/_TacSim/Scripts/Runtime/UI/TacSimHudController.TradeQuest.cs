@@ -33,7 +33,8 @@ namespace TacSim.UI
 
         /// <summary>
         /// The same with a shop. What another quest trades waits while the tracked one has an act of its own here, so that the band over the
-        /// board and the marks in it are about one quest.
+        /// board and the marks in it are about one quest. While the works is busy for the tracked one there is only to wait, so what another one
+        /// trades here does not.
         /// </summary>
         private bool TryResolveNeedIn(string shopId, out QuestTradeNeed need, out List<QuestTradeNeed> all)
         {
@@ -45,18 +46,21 @@ namespace TacSim.UI
             if (tracked != null && found.QuestTitle != tracked.Title &&
                 (tracked.CanFinishNow || tracked.ReadyToFinish || QuestJournal.TryGetRefitHoldReadiness(_boundTradeState, out _) || TryResolveRestock(tracked, out _) || QuestJournal.IsQuestRigRecoveryRequired(tracked)))
                 return false;
+            if (tracked != null && found.QuestTitle != tracked.Title && QuestJournal.WorksStepNow is { } works &&
+                !(TacSimQuestProgress.IsWorksBusy(works) && _boundTradeState != null && _boundTradeState.RowsToFind().Any(row => found.MatchesListing(row, _boundTradeState))))
+                return false;
             (need, all) = (found, others);
             return true;
         }
 
         /// <summary>
         /// What a quest that goes to a landing site still needs aboard for the flight, before anything is mined, and first what the open shop has.
-        /// With the ship at another port it would go to the locker here.
+        /// With the ship at another port it would go to the locker here, and what is next at the works comes before the flight.
         /// </summary>
         internal bool TryResolveRestock(MushActiveQuest quest, out List<QuestTradeNeed> supplies)
         {
             supplies = null;
-            if (quest == null || !TacSimQuestJournal.TryGetSurfaceMiningStatusForQuest(quest, out var mining) || mining.MineDone || _boundTradeState?.IsShipKnownElsewhere == true) return false;
+            if (quest == null || !TacSimQuestJournal.TryGetSurfaceMiningStatusForQuest(quest, out var mining) || mining.MineDone || _boundTradeState?.IsShipKnownElsewhere == true || QuestJournal.WorksStepNow != null) return false;
             string shop = _boundTradeState?.OpenShop?.Id;
             supplies = QuestJournal.SuppliesFor(quest).OrderBy(need => shop != null && _boundTradeState.Listings.Exists(row => row.Shop == shop && need.MatchesListing(row, _boundTradeState)) ? 0 : 1).ToList();
             return supplies.Count > 0;

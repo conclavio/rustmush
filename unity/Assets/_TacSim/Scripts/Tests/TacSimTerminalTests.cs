@@ -131,6 +131,7 @@ namespace TacSim.Tests
         [TestCase("trade-quest-lot", "Set the lot to 5")]
         [TestCase("trade-exchange-full-hold", "Show what is aboard")]
         [TestCase("trade-quest-ready", "Turn in")]
+        [TestCase("trade-quest-works", "Show the way")]
         [TestCase("trade-top-up", "~Confirm ")]
         [TestCase("trade-help", "Close help")]
         public void WhatTheOldTerminalCouldDoHasItsPlace(string id, string acts) => With(id, stage =>
