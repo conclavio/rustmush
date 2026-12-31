@@ -10823,7 +10823,7 @@ namespace TacSim.Tests
                     ],
                     ""completed"": []
                 }");
-                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(step7Json));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(step7Json)); hud.Exchange.Pick(TacSim.UI.TacSimTradeView.Wanted);
                 Assert.AreEqual(1, hud.HighlightedQuestListingCount, "Carbon ore BID listing must be highlighted for Step 4");
                 Assert.IsTrue(hud.ApplyQuestTradeQuantity());
                 Assert.AreEqual(1, tradeState.SelectedTradeQuantity);
@@ -15367,7 +15367,7 @@ namespace TacSim.Tests
                     }],
                     ""available"": [],
                     ""completed"": []
-                }")));
+                }"))); hud.Exchange.Pick(TacSim.UI.TacSimTradeView.Wanted);
                 Assert.AreEqual(103UL, hud.FirstExchangeListingIdSnapshot);
             }
             finally
@@ -16675,7 +16675,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                hud.OpenTradeAndSailingModal("PORT EXCHANGE", openSailingTab: false);
+                hud.OpenVendorShopModal("PORT EXCHANGE", TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
                 hud.RefreshTradeTerminal();
 
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
@@ -22665,9 +22665,9 @@ namespace TacSim.Tests
                 Assert.IsNotNull(coord.Hud.ListingsScrollRectForTests, "ListingsViewport must have a ScrollRect");
                 Assert.IsNotNull(coord.Hud.ListingsScrollbarForTests, "ListingsViewport must have a visible vertical Scrollbar");
                 Assert.AreSame(coord.Hud.ListingsScrollbarForTests, coord.Hud.ListingsScrollRectForTests.verticalScrollbar);
-                Assert.AreEqual(12, coord.Hud.VisibleExchangeListingCardCount, "ALL filter must render all 12 listings");
-                Assert.Greater(coord.Hud.ListingsScrollRectForTests.content.sizeDelta.y, 600f, "ListingsContent height must exceed viewport so ScrollRect scrolls to items #8..#1");
-                var firstCard = coord.Hud.ListingsScrollRectForTests.content.Find("Listing_12");
+                Assert.AreEqual(8, coord.Hud.VisibleExchangeListingCardCount, "For sale has the 8 offers");
+                Assert.Greater(coord.Hud.ListingsScrollRectForTests.content.sizeDelta.y, 500f, "the list is as high as its rows");
+                var firstCard = coord.Hud.ListingsScrollRectForTests.content.Find("Listing_8");
                 Assert.IsNotNull(firstCard);
                 var firstLe = firstCard.GetComponent<UnityEngine.UI.LayoutElement>();
                 Assert.IsNotNull(firstLe, "Every pooled listing card must carry a LayoutElement for deterministic vertical layout");
@@ -22680,9 +22680,6 @@ namespace TacSim.Tests
                 coord.Hud.SelectExchangeListingFilter(TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
                 Assert.AreEqual(4, coord.Hud.VisibleExchangeListingCardCount, "SELL (BIDS) filter must isolate items #12..#9");
                 Assert.AreEqual(12UL, coord.Hud.FirstExchangeListingIdSnapshot);
-
-                coord.Hud.SelectExchangeListingFilter(TacSim.UI.TacSimHudController.ExchangeListingFilter.All);
-                Assert.AreEqual(12, coord.Hud.VisibleExchangeListingCardCount);
 
                 // 2. `+` key activates chat box even while Trade panel is open, places caret at end, and deduplicates same-frame `++`
                 coord.Hud.ChatInputForTests.DeactivateInputField();
@@ -23498,8 +23495,8 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                Assert.AreEqual(202UL, coord.Hud.FirstExchangeListingIdSnapshot, "the bid for what is in the hold");
+                coord.Hud.OpenVendorShopModal("CERES EXCHANGE", TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
+                Assert.AreEqual(202UL, coord.Hud.FirstExchangeListingIdSnapshot, "the bid for what is in the hold"); coord.Hud.Exchange.Pick(TacSim.UI.TacSimTradeView.ForSale);
                 string metalsAsk = string.Join("\n", coord.Hud.GetComponentsInChildren<UnityEngine.Transform>(true).Single(t => t.name == "Listing_201").GetComponentsInChildren<UnityEngine.UI.Text>(true).Select(t => t.text));
                 StringAssert.Contains("→ Stickney (~280cr bid, +80cr/t ref)", metalsAsk);
                 StringAssert.Contains("(Fits:", metalsAsk);
@@ -24611,7 +24608,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Hold 20/100 t Tank 50/80 t Stores 10 d", coord.Hud.PanelBar.ShipLine);
 
                 // 2. Unfunded bid card includes (unfunded) description cue
-                coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                coord.Hud.OpenVendorShopModal("CERES EXCHANGE", TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
                 StringAssert.Contains("(unfunded)", coord.Hud.FirstExchangeListingTextSnapshot);
             }
             finally
@@ -24831,7 +24828,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("[!] Board: low fuel", coord.Hud.GetQuickActionLabelForTests(1));
                 Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(0));
                 Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(1));
-                CollectionAssert.AreEqual(new[] { "ui:open_exchange", "+ship/board" }, emitted);
+                CollectionAssert.AreEqual(new[] { "ui:top_up stickney", "+ship/board" }, emitted);
 
                 // 2. Live stowage refresh with 55/50t fuel, 10/5d stores, and 30t Metals + 10t Water Ice ->
                 //    Auto-updates Berth Gallery quick actions to Board Ship and summary with ETA + Cargo ~10400cr

@@ -183,7 +183,7 @@ namespace TacSim.Tests
         {
             OpenBay(TacSimBayRows.Row(string.Empty, Unjam()));
             _server.Asked.Clear();
-            _coord.Hud.GetComponentsInChildren<Button>(true).First(button => Label(button) == "REFRESH BOARD").onClick.Invoke();
+            _coord.Hud.GetComponentsInChildren<Button>(true).First(button => button.name == TacSimTerminal.RefreshName).onClick.Invoke();
             Follow();
             CollectionAssert.Contains(_server.Asked, BayAndFrontsAsk);
         }

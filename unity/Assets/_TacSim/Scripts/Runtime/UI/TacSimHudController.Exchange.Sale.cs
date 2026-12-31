@@ -64,8 +64,7 @@ namespace TacSim.UI
             int cur = GetListingEffectiveQuantityForTests(listingId);
             int next = Mathf.Clamp(cur + delta, 1, Mathf.Max(1, maxQty));
             _listingRowQuantities[listingId] = next;
-            _lastListingsSignature = null;
-            RebuildListingCards();
+            DrawOldBoardAgain();
         }
 
         public void SetListingMaxQuantityForTests(ulong listingId)
@@ -74,8 +73,7 @@ namespace TacSim.UI
             var row = _boundTradeState.Listings.Find(r => r.ListingId == listingId);
             int maxQty = ComputeMaxStepperQuantity(row);
             _listingRowQuantities[listingId] = Mathf.Max(1, maxQty);
-            _lastListingsSignature = null;
-            RebuildListingCards();
+            DrawOldBoardAgain();
         }
 
         private int ComputeMaxStepperQuantity(MarketListingRow row)
@@ -210,6 +208,11 @@ namespace TacSim.UI
             row.IsWantedBid && row.IsFunded && row.Quantity > 0 &&
             TacSimTradeAndShipState.UnitsOf(_boundTradeState.CargoLots, !string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName, lot => lot.Quantity) > 0;
 
+        partial void HideOldCards()
+        {
+            foreach (var card in _listingCardPool) card.Root.SetActive(false);
+        }
+
         partial void ForgetOldSale()
         {
             _listingCardPool.Clear();
@@ -256,7 +259,7 @@ namespace TacSim.UI
                     ? $"You are aboard your hull at <b>{safePortHint}</b> — step ashore (<b>+ship/leave</b>) to trade on the port exchange."
                     : _boundTradeState.ActiveVenue.Length > 0
                     ? "Nothing is for sale."
-                    : "No cached listings yet — visit a port exchange/chandlery or click <b>REFRESH BOARD</b>.";
+                    : "No cached listings yet — visit a port exchange/chandlery or press Refresh.";
                 _emptyListingsRow.SetActive(true);
                 if (d.contentRt != null)
                 {
@@ -280,16 +283,11 @@ namespace TacSim.UI
                 for (int i = 0; i < _listingCardPool.Count; i++)
                     _listingCardPool[i].Root.SetActive(false);
                 _loadMoreListingsRow.SetActive(false);
-                if (_exchangeSearchQuery.Length > 0 || _exchangeOnlyInHold || _exchangeOnlyProfitable)
-                {
-                    _emptyListingsText.text = $"No listings match the current search/filter ({d.totalListingCount} total at this desk) — clear the filter bar to show all.";
-                }
-                else
-                {
-                    _emptyListingsText.text = _exchangeListingFilter == ExchangeListingFilter.BuyAsks
-                        ? "No <b>BUY (ASK)</b> listings at this desk — click <b>ALL</b> or <b>SELL</b> to view bids."
-                        : "No <b>SELL (BID)</b> listings at this desk — click <b>ALL</b> or <b>BUY</b> to view asks.";
-                }
+                _emptyListingsText.text =
+                    Exchange.Search.Length > 0 ? "No listings match the current search."
+                    : Exchange.View == TacSimTradeView.ForSale ? "Nothing is for sale here. What is bought here stands under Wanted."
+                    : Exchange.View == TacSimTradeView.Wanted ? "Nobody buys anything here. What can be bought stands under For sale."
+                    : "Nothing that is in your hold is traded here.";
                 _emptyListingsRow.SetActive(true);
                 if (d.contentRt != null)
                 {

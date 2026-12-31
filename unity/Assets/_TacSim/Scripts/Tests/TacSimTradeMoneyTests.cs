@@ -288,7 +288,7 @@ namespace TacSim.Tests
         {
             if (_root != null) Object.DestroyImmediate(_root);
             hud = Hud(trade, new List<string>());
-            hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: false);
+            hud.OpenVendorShopModal(string.Empty, TacSimHudController.ExchangeListingFilter.SellBids);
             hud.SetListingMaxQuantityForTests(134);
             var button = hud.ListingsScrollRectForTests.content.Find("Listing_134").GetComponentInChildren<UnityEngine.UI.Button>(true);
             string label = button.GetComponentInChildren<UnityEngine.UI.Text>(true).text.Replace("\n", " ");
@@ -326,7 +326,7 @@ namespace TacSim.Tests
         {
             var trade = Apply(ServerFrame());
             var hud = Hud(trade, new List<string>());
-            hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: false);
+            hud.OpenVendorShopModal(string.Empty, TacSimHudController.ExchangeListingFilter.SellBids);
             UnityEngine.UI.Button Bid() =>
                 hud.ListingsScrollRectForTests.content.Find("Listing_18").GetComponentInChildren<UnityEngine.UI.Button>(true);
             Assert.IsTrue(Bid().interactable);

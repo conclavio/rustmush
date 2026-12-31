@@ -618,10 +618,9 @@ namespace TacSim.UI
             CoopDesk?.Forget();
             _activeHullRef = null;
             _activePortHint = null;
-            _lastListingsSignature = null;
             _composingActive = false;
 
-            if (_tradePanel != null) _tradePanel.SetActive(false);
+            CloseTradeTerminal();
             Panels.Reset();
             Talks?.Forget();
             if (_dockingPanel != null) _dockingPanel.SetActive(false);
@@ -640,7 +639,7 @@ namespace TacSim.UI
                 kv.Value.Clear();
 
             ResetSailing();
-            ResetOldExchange();
+            Exchange?.Reset();
 
             EconomyPanels?.ResetSessionState();
             Overlays?.ResetSessionState();
@@ -681,7 +680,6 @@ namespace TacSim.UI
             }
             _avatarButtons.Clear();
             _destPortImages.Clear();
-            _tradeTabBtnImages.Clear();
             ForgetOldSale();
             ForgetOldHold();
             ForgetOldExchange();
@@ -747,7 +745,6 @@ namespace TacSim.UI
             CharacterSheet?.BindQuestJournal(QuestJournal);
             QuestJournal.OnQuestsPanelUpdated += () =>
             {
-                _lastListingsSignature = null;
                 RefreshSailingQuestGuidance();
                 RefreshJournalBadge();
                 RefreshEconomyPanelsQuestGuidance();
@@ -918,7 +915,7 @@ namespace TacSim.UI
             // 6. Modal Inspector / NPC Conversation / Station Desk Window
             BuildModalInspector(_hudRoot.transform);
 
-            // 7. Slice 1C: Visual Commodity Exchange, Dual Hold Capacity Bars & Sailing Plan Builder
+            // 7. The trade terminal
             BuildTradeAndSailingTerminal(_hudRoot.transform);
         }
 
@@ -1645,6 +1642,7 @@ namespace TacSim.UI
                 LayOutChat();
                 WindowStack.Follow();
                 Panels.Follow(OnFoot);
+                FollowTerminal();
                 Room.NoContacts = Overlays.ShownContactRows == 0;
                 Room.SidePanel = Panels.Shown?.Root;
                 Room.PanelIsFree = Panels.Shown != null && !HoldsControls;
@@ -1690,9 +1688,9 @@ namespace TacSim.UI
                 _commsSearchInput?.DeactivateInputField();
                 EventSystem.current?.SetSelectedGameObject(null);
             }
-            // A field of a side panel holds words that the player means to send, so the first Esc is for the field. In a palette, where
+            // A field of a side panel or of the Exchange holds words that the player still needs, so the first Esc is for the field. In a palette, where
             // the player types all the time, it closes the window.
-            else if (_windowFieldHadKeys && Panels.LeavesField()) _windowFieldHadKeys = false;
+            else if (_windowFieldHadKeys && (Panels.LeavesField() || Terminal != null && Terminal.IsSeen && Exchange.LeavesField())) _windowFieldHadKeys = false;
             else if (!TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
             {
                 PanelBar?.Menu.SetOpen(true);
@@ -2347,15 +2345,14 @@ namespace TacSim.UI
             OpsDirectory?.BindTradeState(state);
             CharacterSheet?.BindTradeState(state);
             InventoryModal?.BindTradeState(state);
-            _lastListingsSignature = null;
-            _listingRowQuantities.Clear();
+            ForgetOldBoard();
             if (_boundTradeState != null)
             {
                 _boundTradeState.KnowRuns(BatchQueue, EconomyPanels?.BatchQueue, InventoryModal?.BatchQueue, GroundChart?.BatchQueue);
                 _boundTradeState.OnStateChanged += HandleBoundTradeStateChanged;
                 _boundTradeState.OnTradeDeltasDetected += HandleBoundTradeDeltasDetected;
             }
-            SelectTradeQuantityPreset(0, 1);
+            SelectCustomTradeQuantity(1);
             SelectDestinationPort(state?.SelectedDestinationPort);
         }
 

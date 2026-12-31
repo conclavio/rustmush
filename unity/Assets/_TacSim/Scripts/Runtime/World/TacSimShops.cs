@@ -45,6 +45,13 @@ namespace TacSim.World
     {
         /// <summary>Opens the Trade window on all that the port trades. `ui:open_exchange` picks the shop that the player needs.</summary>
         public const string OpenWholePort = "ui:open_whole_port";
+        /// <summary>The same with what is in the hold.</summary>
+        public const string OpenHold = "ui:open_hold_sales";
+        private const string TopUp = "ui:top_up ";
+        /// <summary>Picks a trip to this port and opens what is for sale, where the supplies for it can be bought.</summary>
+        internal static string TopUpFor(string port) => TopUp + port;
+        /// <summary>The port of <see cref="TopUpFor"/>, or null for any other command.</summary>
+        internal static string TopUpPort(string command) => command != null && command.StartsWith(TopUp, StringComparison.Ordinal) ? command.Substring(TopUp.Length).Trim() : null;
         /// <summary>What a counter does, with the id of its shop behind it.</summary>
         public const string Desk = "desk:shop:";
 

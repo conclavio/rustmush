@@ -181,9 +181,10 @@ namespace TacSim.UI
             return _vendorHoldRowPool[index];
         }
 
-        private void RebuildVendorHoldPane()
+        partial void DrawOldHoldPane(float top)
         {
             if (_vendorHoldContentRoot == null || _boundTradeState == null) return;
+            _vendorHoldPaneRect.offsetMax = new Vector2(0f, top);
             var allHeld = _boundTradeState.GetAllStowedItems();
             VisibleVendorHoldRowCount = allHeld.Count;
 
@@ -304,7 +305,7 @@ namespace TacSim.UI
         partial void BuildOldHold()
         {
             // Wave 172: 1-click arrival `[SELL CARGO]` payday strip for held cargo matching funded Port Bids
-            _exchangeSellCargoBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeSellCargoBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.24f, 0.17f, 0.05f, 0.96f));
+            _exchangeSellCargoBanner = CreatePanel(_oldBoard, "ExchangeSellCargoBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.24f, 0.17f, 0.05f, 0.96f));
             _exchangeSellCargoBannerRt = _exchangeSellCargoBanner.GetComponent<RectTransform>();
             CreatePanel(_exchangeSellCargoBanner.transform, "SellCargoAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.98f, 0.76f, 0.22f, 1f));
             _exchangeSellCargoText = CreateText(_exchangeSellCargoBanner.transform, "[SELL CARGO]", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.95f, 0.78f));
@@ -329,7 +330,7 @@ namespace TacSim.UI
         partial void BuildOldHoldPane()
         {
             // Split-Pane Right Pane: Live Your Cargo Hold & Supplies (updates live as you buy/sell!)
-            var holdPane = CreatePanel(_exchangeTabBody.transform, "VendorHoldPane", new Vector2(0.66f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), new Vector2(0f, -78f), new Color(0.03f, 0.07f, 0.12f, 0.94f));
+            var holdPane = CreatePanel(_oldBoard, "VendorHoldPane", new Vector2(0.66f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), new Vector2(0f, -78f), new Color(0.03f, 0.07f, 0.12f, 0.94f));
             _vendorHoldPaneRect = holdPane.GetComponent<RectTransform>();
 
             var holdHdr = CreatePanel(holdPane.transform, "VendorHoldHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -34f), Vector2.zero, new Color(0.06f, 0.13f, 0.20f, 0.96f));
@@ -339,7 +340,7 @@ namespace TacSim.UI
 
             var inspectHoldBtn = CreateButton(holdHdr.transform, "INSPECT [I]", new Color(0.16f, 0.44f, 0.48f), () =>
             {
-                _tradePanel.SetActive(false);
+                CloseTradeTerminal();
                 InventoryModal?.SetOpen(true);
             });
             SetRect(inspectHoldBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-6f, -4f));

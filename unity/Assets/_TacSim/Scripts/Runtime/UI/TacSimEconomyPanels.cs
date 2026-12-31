@@ -2565,8 +2565,20 @@ namespace TacSim.UI
 
         private static bool IsShown(GameObject tab) => tab != null && tab.activeInHierarchy;
 
-        /// <summary>How high the body of a tab is. The port window keeps its size, and what is longer scrolls in its pane.</summary>
-        internal const float BodyHeight = 452f;
+        /// <summary>How high the body of a tab is. The window says it, and what is longer scrolls in its pane.</summary>
+        internal float BodyHeight
+        {
+            get => _bodyHeight;
+            set
+            {
+                if (_bodyHeight == value) return;
+                _bodyHeight = value;
+                UpdateHistoryVerticalLayout();
+                UpdateJobsVerticalLayout();
+                UpdateIndustryVerticalLayout();
+            }
+        }
+        private float _bodyHeight = 663f;
         /// <summary>The strip for the server's words at the foot of a tab whose pane takes the rest.</summary>
         private const float ReplyHeight = 72f;
         /// <summary>The same below lists that have little room themselves.</summary>

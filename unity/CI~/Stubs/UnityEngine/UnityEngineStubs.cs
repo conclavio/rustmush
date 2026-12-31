@@ -730,6 +730,11 @@ namespace UnityEngine
         public T GetComponentInChildren<T>(bool includeInactive = false) => gameObject != null ? gameObject.GetComponentInChildren<T>(includeInactive) : default;
         public T GetComponentInParent<T>() => GetComponent<T>();
         public T[] GetComponentsInChildren<T>(bool includeInactive = false) => gameObject != null ? gameObject.GetComponentsInChildren<T>(includeInactive) : Array.Empty<T>();
+        public void GetComponentsInChildren<T>(bool includeInactive, List<T> result)
+        {
+            result.Clear();
+            result.AddRange(GetComponentsInChildren<T>(includeInactive));
+        }
         public T[] GetComponents<T>() => gameObject != null ? gameObject.GetComponents<T>() : Array.Empty<T>();
     }
 

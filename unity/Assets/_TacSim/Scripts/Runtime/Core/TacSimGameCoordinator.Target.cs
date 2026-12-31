@@ -328,7 +328,7 @@ namespace TacSim.Core
             if (journal.TryGetSuggestedCommand(quest, out _, out string next) && next.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase) &&
                 journal.TryGetQuestHoldReadinessSummary(quest, out _, out bool isClear))
                 return isClear ? ("The hold is clear for the refit.", OpensDesk("Refit", "ui:open_yard"), "Show the Co-op yard")
-                    : ("Clear the hold first: sell the cargo and the stores.", OpensDesk("Exchange", "ui:open_exchange"), "Clear the hold at the Exchange");
+                    : ("Clear the hold first: sell the cargo and the stores.", OpensDesk("Exchange", TacSimShops.OpenHold), "Clear the hold at the Exchange");
             if (!journal.TryGetNpcQuestQuickAction(quest, out var kind, out string port, out string portName)) return default;
             switch (kind)
             {
@@ -337,7 +337,7 @@ namespace TacSim.Core
                 case TacSimQuestJournal.NpcQuestQuickActionKind.ExchangeBuy:
                     return ("Buy the cargo at the Exchange.", OpensDesk("Buy", "ui:open_exchange"), "Buy the cargo at the Exchange");
                 case TacSimQuestJournal.NpcQuestQuickActionKind.DestSell:
-                    return ("Sell the cargo at the Exchange.", OpensDesk("Sell", "ui:open_exchange"), "Sell the cargo at the Exchange");
+                    return ("Sell the cargo at the Exchange.", OpensDesk("Sell", TacSimShops.OpenHold), "Sell the cargo at the Exchange");
                 case TacSimQuestJournal.NpcQuestQuickActionKind.SailPlan:
                     return ($"Sail to {portName}.", Opens("Sail", () =>
                     {

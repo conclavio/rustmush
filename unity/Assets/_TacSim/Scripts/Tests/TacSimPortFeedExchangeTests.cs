@@ -243,10 +243,13 @@ namespace TacSim.Tests
             _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
             _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.History);
             Follow(GatherMs + 2 * AnswerMs);
-            foreach (string card in new[] { "DebtLine", "ListingsLine", "OrdersLine", "EmptyNotice", "HistoryMarketDepthCard" })
+            foreach (string card in new[] { "DebtLine", "ListingsLine", "OrdersLine", "HistoryMarketDepthCard" })
                 StringAssert.Contains("No answer from the game.", Words(card), card);
             StringAssert.Contains("No answer from the game.", Desk.HistorySparkSummarySnapshot);
-            Assert.AreEqual("unknown, unknown, unknown, unknown", Gauges());
+            Assert.AreEqual("hold unknown · tank unknown · stores unknown", ShipLine);
+            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Exchange);
+            StringAssert.Contains("No answer from the game.", Words("EmptyNotice"));
+            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.History);
 
             _server.Silent = false;
             Press("REFRESH");
@@ -285,7 +288,7 @@ namespace TacSim.Tests
             Assert.AreEqual((21, 8UL, (ulong?)null), (Trade.Listings.Count, Trade.Listings.Last().ListingId, Trade.NextAfterListingId));
 
             // A refresh brings both pages anew, and nothing stands there twice.
-            Press("REFRESH BOARD");
+            Press("Refresh");
             _server.Pass(AnsweredMs);
             Assert.AreEqual(21, Trade.Listings.Select(l => l.ListingId).Distinct().Count());
             Assert.AreEqual(21, Trade.Listings.Count);
@@ -293,11 +296,11 @@ namespace TacSim.Tests
             // The first page now ends elsewhere, so there may be rows between the two.
             _server.Frames["port.trade"]["next_after"] = JsonNode.FromLong(11);
             _server.Frames["port.trade"]["listings"].AsArray().RemoveAt(19);
-            Press("REFRESH BOARD");
+            Press("Refresh");
             _server.Pass(AnsweredMs);
             Assert.AreEqual((19, (ulong?)11), (Trade.Listings.Count, Trade.NextAfterListingId));
             _server.Asked.Clear();
-            Press("REFRESH BOARD");
+            Press("Refresh");
             _server.Pass(AnsweredMs);
             Assert.AreEqual(0, _server.Asked.Count(ask => ask.Contains("after")), "a page that went is not asked for");
         }
@@ -340,7 +343,7 @@ namespace TacSim.Tests
 
             // When a page that stands there cannot be read again, its rows may be old. The top of the board says that.
             more["schema"]["version"] = JsonNode.FromLong(99);
-            Press("REFRESH BOARD");
+            Press("Refresh");
             _server.Pass(AnsweredMs);
             Assert.IsNull(Trade.FurtherPageNotice);
             StringAssert.StartsWith("This may be out of date.", board.content.Find("EmptyNotice").GetComponentInChildren<Text>().text);
@@ -498,6 +501,7 @@ namespace TacSim.Tests
             var trade = _server.Frames["port.trade"];
             trade["listings"][10]["good"] = JsonNode.FromString("metals");
             OpenTrade(TradeTerminalTab.Exchange);
+            _coord.Hud.Exchange.Pick(TacSimTradeView.Wanted);
             Button Sale() => Card("Listing_18").GetComponentsInChildren<Button>(true)[0];
             StringAssert.StartsWith("SELL 1", Label(Sale()));
             Sale().onClick.Invoke();
@@ -580,11 +584,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(("UNKNOWN", false), (Label(buy), buy.interactable), id.ToString());
                 StringAssert.Contains(TacSimFeedWords.Unknown, Words($"Listing_{id}"));
             }
-            Assert.AreEqual("0.0 / 100 t, 0.0 / 120 m³, unknown, 0 / 120 d", Gauges());
+            Assert.AreEqual("hold 0/100 t · 0/120 m³ · tank unknown · stores 0 d", ShipLine);
             _server.Frames["port.trade"]["ship"] = JsonNode.Null;
             _server.Change("port.trade/ship");
             Follow();
-            Assert.AreEqual("no ship, no ship, no ship, no ship", Gauges());
+            Assert.AreEqual("No ship of yours is here", ShipLine);
         }
 
         [Test]
@@ -594,16 +598,15 @@ namespace TacSim.Tests
             stowage["cargo_kg"] = JsonNode.FromLong(300);
             stowage["tank_kg"] = JsonNode.FromLong(1_900);
             OpenTrade(TradeTerminalTab.Exchange);
-            StringAssert.StartsWith("0.3 / 100 t, ", Gauges());
-            StringAssert.Contains(", 1.9 / 80 t, ", Gauges());
+            StringAssert.StartsWith("hold 0.3/100 t · ", ShipLine);
+            StringAssert.Contains(" · tank 1/80 t · ", ShipLine);
             _coord.Hud.InventoryModal.SetOpen(true);
             Follow();
             StringAssert.Contains(" 0.3/100t (", _coord.Hud.InventoryModal.HoldCrateBarSnapshot);
         }
 
-        /// <summary>The four gauges of the Trade window.</summary>
-        private string Gauges() => string.Join(", ", new[] { "HOLD MASS", "PACKED VOL", "REACTION TANK", "CREW STORES" }.Select(title =>
-            _coord.Hud.GetComponentsInChildren<Transform>().First(t => t.name == "Gauge_" + title).GetComponentsInChildren<Text>().Last().text));
+        /// <summary>What the head of the Trade window says of the ship.</summary>
+        private string ShipLine => string.Join(" ", Enumerable.Range(0, 3).Select(part => Card($"TerminalShipLine_{part}").GetComponent<Text>().text).Where(words => words.Length > 0));
 
         [Test]
         public void TheNextPortAsksForTheSkyChartAgain()

@@ -58,8 +58,12 @@ namespace TacSim.UI
             UnitFrames?.ShowPlayer(!OnFoot);
         }
 
+        /// <summary>The place that the header showed last. The head of the trade terminal says it too.</summary>
+        private TacSimPlaceLine _place;
+
         internal void ShowPlace(in TacSimPlaceLine place)
         {
+            _place = place;
             _placeHeader.Show(place);
             _placeHeader.Refresh(_boundTradeState);
         }
@@ -73,6 +77,7 @@ namespace TacSim.UI
 
         partial void ResetPlace()
         {
+            _place = default;
             _placeHeader?.Forget();
             DeckMap.Forget();
         }

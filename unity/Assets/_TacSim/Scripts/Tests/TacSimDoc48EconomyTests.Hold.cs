@@ -74,7 +74,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(3, hud.VisibleVendorHoldRowCount);
                 StringAssert.Contains("industrial_parts=2", hud.VendorHoldSummarySnapshot);
 
-                var holdContent = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/VendorHoldPane/VendorHoldViewport/VendorHoldContent");
+                var holdContent = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ExchangeView/OldExchange/VendorHoldPane/VendorHoldViewport/VendorHoldContent");
                 var partsHoldRow = holdContent.Find("VendorHold_industrial_parts");
                 Assert.IsNotNull(partsHoldRow);
                 var holdBtns = partsHoldRow.GetComponentsInChildren<Button>(true);

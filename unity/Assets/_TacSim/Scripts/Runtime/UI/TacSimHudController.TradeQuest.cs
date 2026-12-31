@@ -55,9 +55,16 @@ namespace TacSim.UI
 
         public void SelectCustomTradeQuantity(int qty)
         {
-            int safeQty = Mathf.Max(1, qty);
-            int matchedIdx = safeQty == 1 ? 0 : (safeQty == 5 ? 1 : (safeQty == 10 ? 2 : (safeQty == 25 ? 3 : -1)));
-            SelectTradeQuantityPreset(matchedIdx, safeQty);
+            _listingRowQuantities.Clear();
+            _presetPressedFor = null;
+            Exchange?.SetLot(qty);
+        }
+
+        /// <summary>The player picked a lot on the strip, so that of the quest gives way until its next need.</summary>
+        private void LotPicked()
+        {
+            _listingRowQuantities.Clear();
+            _presetPressedFor = TryResolveShopNeed(out var need, out _) ? NeedKey(need) : null;
         }
 
         private bool TryResolveExchangeHaulDestination(QuestTradeNeed questNeed, out QuestDestinationHint haulDest)
@@ -88,34 +95,6 @@ namespace TacSim.UI
         {
             SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
             EconomyPanels?.ShowYard();
-        }
-
-        public bool TriggerExchangeQuestTurnIn()
-        {
-            if (_exchangeJumpMode != ExchangeQuestJumpMode.TurnInNow || string.IsNullOrEmpty(_exchangeTurnInCmd))
-                return false;
-            string cmd = _exchangeTurnInCmd;
-            if (_tradePanel != null) _tradePanel.SetActive(false);
-            OnCommandSubmitted?.Invoke(cmd);
-            return true;
-        }
-
-        public bool TriggerExchangeQuestWayfinder()
-        {
-            if (_exchangeJumpMode != ExchangeQuestJumpMode.TurnInWayfinder || QuestJournal == null)
-                return false;
-            string roomEntry = _exchangeWayfinderRoomEntry;
-            if (_tradePanel != null) _tradePanel.SetActive(false);
-            return QuestJournal.TriggerWayfinderToRoom(roomEntry);
-        }
-
-        public bool TriggerExchangeQuestRecoverRig()
-        {
-            if (_exchangeJumpMode != ExchangeQuestJumpMode.RecoverRig)
-                return false;
-            if (_tradePanel != null) _tradePanel.SetActive(false);
-            OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command);
-            return true;
         }
 
         private bool IsRestockAsk(MarketListingRow row, bool showSailJump)
@@ -190,29 +169,7 @@ namespace TacSim.UI
             }
             if (!hasNeed || QuestQuantityHere(need) <= 0)
                 return false;
-            _listingRowQuantities.Clear();
-            _presetPressedFor = null;
-            _boundTradeState.SelectedSellAll = false;
-            _boundTradeState.SelectedTradeQuantity = QuestQuantityHere(need);
-            int[] presets = { 1, 5, 10, 25 };
-            int matchIdx = -1;
-            for (int i = 0; i < presets.Length; i++)
-            {
-                if (presets[i] == _boundTradeState.SelectedTradeQuantity)
-                {
-                    matchIdx = i;
-                    break;
-                }
-            }
-            for (int i = 0; i < _qtyPresetImages.Count; i++)
-            {
-                _qtyPresetImages[i].color = (i == matchIdx)
-                    ? new Color(0.22f, 0.66f, 0.88f, 1f)
-                    : new Color(0.13f, 0.24f, 0.35f, 0.92f);
-            }
-            _lastListingsSignature = null;
-            if (_tradePanel != null && _tradePanel.activeSelf)
-                RebuildListingCards();
+            SelectCustomTradeQuantity(QuestQuantityHere(need));
             return true;
         }
 
@@ -224,7 +181,7 @@ namespace TacSim.UI
         private int QuestRowQuantity(MarketListingRow row, QuestTradeNeed need)
         {
             if (row == null || !need.MatchesListing(row, _boundTradeState) || _presetPressedFor == NeedKey(need)) return 0;
-            if (row.IsWantedBid) return Mathf.Min(need.TargetQuantity, ComputeMaxStepperQuantity(row));
+            if (row.IsWantedBid) return Mathf.Min(need.TargetQuantity, TacSimTradeActs.Most(_boundTradeState, row));
             return Mathf.Min(need.StillNeeded(_boundTradeState), Mathf.Min(row.Quantity, _boundTradeState.RoomFor(row.GoodCode) ?? row.Quantity));
         }
 
@@ -244,14 +201,5 @@ namespace TacSim.UI
         }
 
         private int LeftToBuy(QuestTradeNeed need) => need.WantsBuy && !need.IsBoughtElsewhere(_boundTradeState) ? need.StillNeeded(_boundTradeState) : 0;
-
-        private void DrawQuestQuantityButton(QuestTradeNeed need)
-        {
-            int quantity = QuestQuantityHere(need);
-            if (_exchangeQuestQtyBtnLbl != null) _exchangeQuestQtyBtnLbl.text = quantity > 0 ? $"SET QUEST QTY ({quantity})" : "NO ROOM";
-            if (_exchangeQuestQtyBtn == null) return;
-            _exchangeQuestQtyBtn.gameObject.SetActive(quantity > 0 || LeftToBuy(need) > 0);
-            _exchangeQuestQtyBtn.interactable = quantity > 0;
-        }
     }
 }

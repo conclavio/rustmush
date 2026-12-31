@@ -197,13 +197,14 @@ namespace TacSim.Tests
         private static ScreenPicture Trade(string id, string at, string words, string top, Action<ScreenStage> before, params string[] presses) => new ScreenPicture
         {
             Id = id, At = $"trade {at}", Words = words, Top = top, Before = before,
-            Go = new[] { Board }.Concat(presses).Select(label => Press(label)).ToArray(),
+            // A tab goes by its name, since the quick bar has an act with the same words. So does a part of the row under the tabs.
+            Go = new[] { Board }.Concat(presses).Select(one => one.StartsWith("TradeTab_") || one.StartsWith("Exchange") || one == TacSimTerminal.HelpName ? Named(one) : Press(one)).ToArray(),
         };
 
         private static ScreenPicture Works(string id, string words, string top, Action<ScreenStage> before, params string[] presses) =>
-            Trade(id, "Industry", words, top, before, new[] { "WORKS & YARD" }.Concat(presses).ToArray());
+            Trade(id, "Industry", words, top, before, new[] { "TradeTab_Industry" }.Concat(presses).ToArray());
 
-        private static ScreenPicture Jobs(string id, string words, Action<ScreenStage> before = null) => Trade(id, "Jobs", words, words, before, "JOBS & CREW");
+        private static ScreenPicture Jobs(string id, string words, Action<ScreenStage> before = null) => Trade(id, "Jobs", words, words, before, "TradeTab_Jobs");
 
         private static Action<ScreenStage> Take(string feed, string file, params string[] sections) => stage => stage.Take(feed, file, sections);
 
@@ -216,8 +217,8 @@ namespace TacSim.Tests
 
         private static readonly ScreenPicture[] TradeWindow =
         {
-            Trade("trade-exchange", "Exchange", "LOT QTY:", null, null),
-            Trade("trade-exchange-whole-port", "Exchange", "Ice and fuel, Exchange Hall", null, null, "WHOLE PORT"),
+            Trade("trade-exchange", "Exchange", "24-week history", null, null),
+            Trade("trade-exchange-whole-port", "Exchange", "Commodity Exchange", null, null, "ExchangeShopBtn", "ExchangeShopBtn_port"),
             Trade("trade-exchange-loading", "Exchange", "Loading...", null, stage => stage.Server.Silent = true),
             new ScreenPicture
             {
@@ -231,18 +232,18 @@ namespace TacSim.Tests
                 foreach (string key in new[] { "my_listings", "my_orders" }) stage.Server.Frames["port.finance"][key] = NoRows();
             }),
             Trade("trade-exchange-full-hold", "Exchange", "Sells here: 70.00cr/t", null, FullHold),
-            Trade("trade-listings", "History", "Choose what to sell", "[MY ASK #88]", null, "24W HISTORY", "Post Ask"),
-            Trade("trade-listings-confirm", "History", "CONFIRM WITHDRAW", "[MY ASK #88]", null, "24W HISTORY", "WITHDRAW"),
+            Trade("trade-listings", "History", "Choose what to sell", "[MY ASK #88]", null, "TradeTab_History", "Post Ask"),
+            Trade("trade-listings-confirm", "History", "CONFIRM WITHDRAW", "[MY ASK #88]", null, "TradeTab_History", "WITHDRAW"),
             new ScreenPicture
             {
                 Id = "trade-listings-refused", At = "trade History", Words = "Too many requests.",
-                Go = Ways(Press(Board), stage => { stage.Server.Refusal = "Too many requests. Wait a moment."; stage.Press("24W HISTORY"); }),
+                Go = Ways(Press(Board), stage => { stage.Server.Refusal = "Too many requests. Wait a moment."; stage.PressNamed("TradeTab_History"); }),
             },
-            Trade("trade-history", "History", "24-WEEK HOUSE SERIES", null, null, "24W HISTORY"),
-            Trade("trade-depth", "History", "[PUBLIC DEPTH", "[PUBLIC DEPTH", null, "24W HISTORY"),
-            Trade("trade-debts", "History", "Debt #52", "Debt #52", null, "24W HISTORY"),
-            Trade("trade-help", "Exchange", "The trade run in one paragraph", null, null, "HELP: TRADE"),
-            Trade("trade-jobs", "Jobs", "Haul 19", null, null, "JOBS & CREW"),
+            Trade("trade-history", "History", "24-WEEK HOUSE SERIES", null, null, "TradeTab_History"),
+            Trade("trade-depth", "History", "[PUBLIC DEPTH", "[PUBLIC DEPTH", null, "TradeTab_History"),
+            Trade("trade-debts", "History", "Debt #52", "Debt #52", null, "TradeTab_History"),
+            Trade("trade-help", "Exchange", "The trade run in one paragraph", null, null, TacSimTerminal.HelpName),
+            Trade("trade-jobs", "Jobs", "Haul 19", null, null, "TradeTab_Jobs"),
             Jobs("trade-jobs-work", "Haul 18"),
             Jobs("trade-jobs-crew", "Rook Adeyemi", Take("port.jobs", "port_jobs_crew.json", "crew_for_hire", "crew")),
             Jobs("trade-jobs-passengers", "Leila Mensah"),
@@ -296,21 +297,21 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "cargo-hold-full", At = "hold", Words = "Sells here: 70.00cr/t", Before = FullHold, Go = Ways(Named("Nav_Cargo")) },
             new ScreenPicture { Id = "cargo-charter", At = "hold", Words = FullHoldFeed.StaysAboard, Before = FullHold, Go = Ways(Named("Nav_Cargo"), Press("PORT LOCKER")) },
             new ScreenPicture { Id = "coop-charter", At = "sheet ShipCargo", Words = "BUY HER OUT", Go = Ways(Named("Nav_Sheet"), Press("SHIP & CARGO")) },
-            Trade("coop-treasury", "History", "MONEY SET ASIDE", null, null, "24W HISTORY", "Treasury"),
-            Trade("coop-vaults", "History", "VAULTS", null, Take("port.finance", "port_finance_lost_ship.json", "vaults", "lots"), "24W HISTORY", "Assets", "Vaults"),
-            Trade("coop-assets", "History", "sextant (#835)", null, Take("port.finance", "port_finance_assets.json", "assets"), "24W HISTORY", "Assets"),
-            Trade("coop-loans", "History", "UNIT GRANTS", "UNIT GRANTS", Take("port.fleet", "port_fleet_grants.json", "unit_grants"), "24W HISTORY", "Assets"),
+            Trade("coop-treasury", "History", "MONEY SET ASIDE", null, null, "TradeTab_History", "Treasury"),
+            Trade("coop-vaults", "History", "VAULTS", null, Take("port.finance", "port_finance_lost_ship.json", "vaults", "lots"), "TradeTab_History", "Assets", "Vaults"),
+            Trade("coop-assets", "History", "sextant (#835)", null, Take("port.finance", "port_finance_assets.json", "assets"), "TradeTab_History", "Assets"),
+            Trade("coop-loans", "History", "UNIT GRANTS", "UNIT GRANTS", Take("port.fleet", "port_fleet_grants.json", "unit_grants"), "TradeTab_History", "Assets"),
         };
 
         private static JsonNode NoRows() => JsonNode.Parse(@"{""rows"":[],""total"":0,""truncated"":false}");
 
-        private static ScreenPicture Sailing(string id, Action<ScreenStage> before, string words, string top) => Trade(id, "Sailing", words, top, before, "SAILING PLAN");
+        private static ScreenPicture Sailing(string id, Action<ScreenStage> before, string words, string top) => Trade(id, "Sailing", words, top, before, "TradeTab_Sailing");
 
         /// <summary>A run of orders that the player is about to file, and the server's check of it.</summary>
         private static ScreenPicture Draft(string id, string file, string words) => new ScreenPicture
         {
             Id = id, At = "trade Sailing", Words = words, Top = words,
-            Go = Ways(Press(Board), Press("SAILING PLAN"), stage =>
+            Go = Ways(Press(Board), Named("TradeTab_Sailing"), stage =>
             {
                 var frame = RecordedPortServer.Sample(file);
                 stage.Hud.PlanDraft.Start("Trade run", frame["orders"].AsArray().Select(row => $"+ship/order {row.Str("typed_text")}").ToList());
@@ -435,7 +436,8 @@ namespace TacSim.Tests
 
         public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(Desks).Concat(StudioWindow)
             .Concat(LogPictures()).Concat(PlacePictures()).Concat(OfferPictures()).Concat(PeoplePictures()).Concat(ActPictures()).Concat(KitPictures())
-            .Concat(PanelPictures()).Concat(TalkPictures()).Concat(AskPictures()).Concat(QuestPictures()).Concat(JournalPictures()).Concat(TrackerPictures()).ToArray();
+            .Concat(PanelPictures()).Concat(TalkPictures()).Concat(AskPictures()).Concat(QuestPictures()).Concat(JournalPictures()).Concat(TrackerPictures())
+            .Concat(SalePictures()).Concat(HoldPictures()).Concat(SpreadsPictures()).Concat(CallPictures()).Concat(TabsPictures()).ToArray();
     }
 }
 #endif

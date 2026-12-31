@@ -193,8 +193,7 @@ namespace TacSim.Tests
             var second = _server.Frames["port.trade after"];
             var pages = new System.Collections.Generic.Dictionary<long, JsonNode>();
             Assert.AreEqual((20, (ulong?)9), (Trade.Listings.Count, Trade.NextAfterListingId));
-            string tabs = Words("ExchangeTabBody");
-            foreach (string count in new[] { "ALL (20+)", "BUY (10+)", "SELL (10+)" }) StringAssert.Contains(count, tabs);
+            Assert.AreEqual(20, ShownRows.Length);
             second["next_after"] = JsonNode.FromLong(1);
             Follow();
             CollectionAssert.AreEqual(new[] { @"port.trade {""after"":9,""sections"":[""listings""]}" }, _server.Asked);
@@ -205,8 +204,7 @@ namespace TacSim.Tests
             Follow();
             CollectionAssert.AreEqual(new[] { @"port.trade {""after"":9,""sections"":[""listings""]}", @"port.trade {""after"":1,""sections"":[""listings""]}" }, _server.Asked);
             Assert.AreEqual((23, (ulong?)null), (Trade.Listings.Count, Trade.NextAfterListingId));
-            tabs = Words("ExchangeTabBody");
-            foreach (string count in new[] { "ALL (23)", "BUY (10)", "SELL (13)" }) StringAssert.Contains(count, tabs);
+            Assert.AreEqual(23, ShownRows.Length);
             Frames(5);
             Assert.AreEqual(2, _server.Asked.Count, "all was read");
         }
@@ -220,21 +218,21 @@ namespace TacSim.Tests
             // The first page ends elsewhere now. The page behind it goes, and the one that follows is read.
             TradeFrame["next_after"] = JsonNode.FromLong(11);
             _server.Asked.Clear();
-            Press("REFRESH BOARD");
+            Press("Refresh");
             Frames(8);
             Assert.AreEqual(1, _server.Asked.Count(ask => ask.Contains(@"""after"":9")), "it was on the screen when the player asked");
             Assert.AreEqual(1, _server.Asked.Count(ask => ask.Contains(@"""after"":11")));
             Assert.AreEqual(23, Trade.Listings.Count);
 
             TradeFrame["next_after"] = JsonNode.FromLong(12);
-            Press("REFRESH BOARD");
+            Press("Refresh");
             _server.Pass(AnsweredMs);
             _server.Refusal = "No more board.";
             _server.Asked.Clear();
             Frames(8);
             Assert.AreEqual(1, _server.Asked.Count(ask => ask.Contains(@"""after"":12")));
             StringAssert.Contains("No more board.", Words("LoadMoreRow"));
-            StringAssert.Contains("ALL (20+)", Words("ExchangeTabBody"));
+            Assert.AreEqual(20, ShownRows.Length);
         }
 
         [Test]
@@ -254,7 +252,7 @@ namespace TacSim.Tests
             OpenTrade(TradeTerminalTab.Exchange);
             Frames(5);
             Assert.AreEqual((TacSimTradeAndShipState.BoardReadsUpTo, 1, (ulong?)1001), (Trade.Listings.Count, _server.Asked.Count, Trade.NextAfterListingId));
-            StringAssert.Contains("ALL (100+)", Words("ExchangeTabBody"));
+            Assert.AreEqual(100, ShownRows.Length);
             Press("LOAD MORE LISTINGS");
             _server.Pass(AnsweredMs);
             Assert.AreEqual(2, _server.Asked.Count, "the player reads on");
@@ -274,11 +272,11 @@ namespace TacSim.Tests
         {
             OpenFullHold();
             Frames(2);
-            string[] Shown() => _coord.Hud.ListingsScrollRectForTests.content.Cast<Transform>().Where(card => card.gameObject.activeSelf && card.name.StartsWith("Listing_")).Select(card => card.name).ToArray();
-            CollectionAssert.AreEqual(new[] { "Listing_1", "Listing_72" }, Shown().Take(2));
             Journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(FullHoldFeed.Quest()));
             _coord.Hud.RefreshTradeTerminal();
-            CollectionAssert.AreEqual(new[] { "Listing_63", "Listing_1", "Listing_72" }, Shown().Take(3));
+            Assert.AreEqual("Listing_63", RowsNow[0], "the quest buys it");
+            _coord.Hud.Exchange.Pick(TacSimTradeView.Wanted);
+            Assert.AreEqual("Listing_1", RowsNow[0], "it is in the hold");
         }
 
         // ---- What is in the way -----------------------------------------------------------------------------
@@ -305,7 +303,7 @@ namespace TacSim.Tests
             // A part of it fits.
             Loads(50, Metals(35));
             _coord.Hud.SelectCustomTradeQuantity(20);
-            Card("QuantitySelectorBar").GetComponentsInChildren<Button>(true).Single(b => Label(b) == "25").onClick.Invoke();
+            Filter("ExchangeLot_25");
             Assert.AreEqual(("Room for 15 t", false), (Label(BuyMetals), BuyMetals.interactable));
 
             Loads(100, Metals(0));
@@ -329,7 +327,7 @@ namespace TacSim.Tests
             Button Buy() => Card("Listing_500").GetComponentsInChildren<Button>(true)[0];
             Assert.AreEqual(("BUY 1\n(5000cr)", true), (Label(Buy()), Buy().interactable));
             StringAssert.DoesNotContain("Fits:", Words("Listing_500"));
-            Card("QuantitySelectorBar").GetComponentsInChildren<Button>(true).Single(b => Label(b) == "MAX FIT / ALL").onClick.Invoke();
+            Filter("ExchangeLot_Max");
             Assert.AreEqual(("BUY 1\n(5000cr)", true), (Label(Buy()), Buy().interactable));
             Assert.AreEqual(("HOLD FULL", false), (Label(BuyMetals), BuyMetals.interactable));
             HasMoney(400_000);
@@ -390,14 +388,31 @@ namespace TacSim.Tests
             StringAssert.Contains("No room: 25 t more to buy", Journal.TrackerDetailSnapshot, "this port sells the metals");
             // At the buyer's, a part of the load is sold already.
             TradeFrame["listings"].AsArray().RemoveAll(row => row.Str("good") == "metals");
-            Press("REFRESH BOARD");
+            Press("Refresh");
             Frames(3);
             StringAssert.DoesNotContain("No room", Journal.TrackerDetailSnapshot);
         }
 
-        // ---- What a filter hides ----------------------------------------------------------------------------
+        // ---- What a view and a search hide ------------------------------------------------------------------
 
-        private string[] ShownRows => _coord.Hud.ListingsScrollRectForTests.content.Cast<Transform>().Where(card => card.gameObject.activeSelf && card.name.StartsWith("Listing_")).Select(card => card.name).ToArray();
+        /// <summary>The rows of the view that is open.</summary>
+        private string[] RowsNow => _coord.Hud.ListingsScrollRectForTests.content.Cast<Transform>().Where(card => card.gameObject.activeSelf && card.name.StartsWith("Listing_")).Select(card => card.name).ToArray();
+
+        /// <summary>Those of what is for sale, and then those of what is wanted.</summary>
+        private string[] ShownRows
+        {
+            get
+            {
+                var view = _coord.Hud.Exchange.View;
+                var both = new[] { TacSimTradeView.ForSale, TacSimTradeView.Wanted }.SelectMany(one =>
+                {
+                    _coord.Hud.Exchange.Pick(one);
+                    return RowsNow;
+                }).ToArray();
+                _coord.Hud.Exchange.Pick(view);
+                return both;
+            }
+        }
 
         /// <summary>The line above the list, or nothing.</summary>
         private string HiddenLine => Card("ExchangeHiddenBanner").gameObject.activeInHierarchy ? Card("ExchangeHiddenBanner").GetComponentInChildren<Text>().text : string.Empty;
@@ -411,64 +426,65 @@ namespace TacSim.Tests
         {
             OpenFullHold();
             Frames(2);
-            Assert.AreEqual((23, ""), (ShownRows.Length, HiddenLine));
+            Assert.AreEqual((TacSimTradeView.ForSale, 10, 23, ""), (_coord.Hud.Exchange.View, RowsNow.Length, ShownRows.Length, HiddenLine));
         }
 
         [Test]
         public void ABoardThatIsOpenedPlainlyShowsAllOfItsRows()
         {
             OpenWholeBoard();
-            Filter("ExchangeFilter_SellBids");
-            Filter("ExchangeQuickInHoldBtn");
+            Filter("ExchangeFilter_InHold");
             _coord.Hud.SetExchangeSearchQuery("ore");
-            Assert.Less(ShownRows.Length, 23);
+            Assert.Less(RowsNow.Length, 10);
             CloseTrade();
             OpensPlainly();
-            Assert.AreEqual((23, "", string.Empty), (ShownRows.Length, HiddenLine, _coord.Hud.ExchangeSearchInputForTests.text));
+            Assert.AreEqual((TacSimTradeView.ForSale, 23, "", string.Empty), (_coord.Hud.Exchange.View, ShownRows.Length, HiddenLine, _coord.Hud.ExchangeSearchInputForTests.text));
 
-            // What a button of the cargo window set ends with the window that it opened.
+            // What a button of the cargo window opened ends with the window.
             CloseTrade();
             _coord.Hud.InventoryModal.SetOpen(true);
             Follow();
             _coord.Hud.InventoryModal.SelectItemByGoodId("metal_ore");
             Press("SELL HERE");
             Follow();
-            Assert.AreEqual(TacSimHudController.ExchangeListingFilter.SellBids, _coord.Hud.ActiveExchangeListingFilter);
-            StringAssert.StartsWith("Showing only bids you can sell to.", HiddenLine);
+            Assert.AreEqual((TacSimTradeView.InHold, ""), (_coord.Hud.Exchange.View, HiddenLine));
             CloseTrade();
             OpensPlainly();
-            Assert.AreEqual((23, ""), (ShownRows.Length, HiddenLine));
+            Assert.AreEqual((TacSimTradeView.ForSale, 23, ""), (_coord.Hud.Exchange.View, ShownRows.Length, HiddenLine));
 
             // And so does what the History tab set.
             _coord.Hud.JumpFromHistoryToExchange("metals");
-            Assert.AreEqual("Showing only offers to buy and what matches \"metals\". 9 offers to buy and 13 bids to sell to are hidden.", HiddenLine);
+            Assert.AreEqual("Showing only what matches \"metals\". 9 offers are hidden.", HiddenLine);
             CloseTrade();
             OpensPlainly();
             Assert.AreEqual((23, ""), (ShownRows.Length, HiddenLine));
         }
 
         [Test]
-        public void AFilterEndsWhereThePlayerComesToAnotherPort()
+        public void AViewEndsWhereThePlayerComesToAnotherPort()
         {
             OpenWholeBoard();
             void StandsAt(string venue)
             {
                 foreach (var page in new[] { TradeFrame, _server.Frames["port.trade after"] }) page["venue"] = venue == null ? JsonNode.Null : JsonNode.FromString(venue);
-                Press("REFRESH BOARD");
+                Press("Refresh");
                 Frames(3);
                 Assert.AreEqual(venue ?? string.Empty, Trade.ActiveVenue);
             }
-            Filter("ExchangeFilter_SellBids");
+            Filter("ExchangeFilter_Wanted");
+            _coord.Hud.SetExchangeSearchQuery("ore");
+            _coord.Hud.Exchange.SetLot(25);
             // Aboard there is no board, and back ashore at this port it is the same one.
             StandsAt(null);
+            Assert.AreEqual(TacSimTradeView.Wanted, _coord.Hud.Exchange.View, "a step aboard moves nobody");
             StandsAt("ceres");
-            Assert.AreEqual(TacSimHudController.ExchangeListingFilter.SellBids, _coord.Hud.ActiveExchangeListingFilter);
+            Assert.AreEqual((TacSimTradeView.Wanted, "ore", 25), (_coord.Hud.Exchange.View, _coord.Hud.Exchange.Search, _coord.Hud.Exchange.Lot));
             StandsAt("stickney");
-            Assert.AreEqual((TacSimHudController.ExchangeListingFilter.All, ""), (_coord.Hud.ActiveExchangeListingFilter, HiddenLine));
+            Assert.AreEqual((TacSimTradeView.ForSale, "", 1, ""), (_coord.Hud.Exchange.View, _coord.Hud.Exchange.Search, _coord.Hud.Exchange.Lot, HiddenLine));
         }
 
         [Test]
-        public void ASideThatAButtonSetHoldsAtAPortWhoseBoardWasNotOpenYet()
+        public void AViewThatAButtonOpensHoldsAtAPortWhoseBoardWasNotOpenYet()
         {
             OpenWholeBoard();
             CloseTrade();
@@ -481,64 +497,57 @@ namespace TacSim.Tests
             _coord.Hud.InventoryModal.SelectItemByGoodId("metal_ore");
             Press("SELL HERE");
             Frames(2);
-            Assert.AreEqual(TacSimHudController.ExchangeListingFilter.SellBids, _coord.Hud.ActiveExchangeListingFilter);
+            Assert.AreEqual(TacSimTradeView.InHold, _coord.Hud.Exchange.View);
         }
 
         [Test]
-        public void ALineSaysWhatTheFilterHides_AndShowsItAgain()
+        public void ALineSaysWhatTheSearchHides_AndShowsItAgain()
         {
             OpenWholeBoard();
-            Filter("ExchangeFilter_SellBids");
-            Assert.AreEqual((13, "Showing only bids you can sell to. 10 offers to buy are hidden."), (ShownRows.Length, HiddenLine));
-            Press("SHOW ALL");
-            Assert.AreEqual((23, "", TacSimHudController.ExchangeListingFilter.All), (ShownRows.Length, HiddenLine, _coord.Hud.ActiveExchangeListingFilter));
+            Filter("ExchangeFilter_Wanted");
+            Assert.AreEqual((13, ""), (RowsNow.Length, HiddenLine), "the other side is no hidden row");
 
-            Filter("ExchangeQuickInHoldBtn");
+            Filter("ExchangeFilter_InHold");
+            CollectionAssert.AreEquivalent(new[] { "Listing_1", "Listing_63", "Listing_65", "Listing_66" }, RowsNow, "both sides of what is aboard, with fuel and stores");
             _coord.Hud.SetExchangeSearchQuery("ore");
-            Assert.AreEqual("Showing only what is in your hold and what matches \"ore\". 10 offers to buy and 12 bids to sell to are hidden.", HiddenLine);
-            CollectionAssert.AreEqual(new[] { "Listing_1" }, ShownRows);
+            Assert.AreEqual("Showing only what matches \"ore\". 3 rows are hidden.", HiddenLine);
+            CollectionAssert.AreEqual(new[] { "Listing_1" }, RowsNow);
             _coord.Hud.SetExchangeSearchQuery("no such good");
-            Assert.AreEqual((0, true), (ShownRows.Length, HiddenLine.EndsWith("10 offers to buy and 13 bids to sell to are hidden.")));
+            Assert.AreEqual((0, true), (RowsNow.Length, HiddenLine.EndsWith(" 4 rows are hidden.")));
+            Filter("ExchangeFilter_Wanted");
+            Assert.AreEqual((0, true), (RowsNow.Length, HiddenLine.EndsWith(" 13 bids are hidden.")), "the search stays with another view");
             Press("SHOW ALL");
-            Assert.AreEqual((23, "", false, string.Empty), (ShownRows.Length, HiddenLine, _coord.Hud.ExchangeOnlyInHold, _coord.Hud.ActiveExchangeSearchQuery));
+            Assert.AreEqual((13, "", string.Empty), (RowsNow.Length, HiddenLine, _coord.Hud.ActiveExchangeSearchQuery));
 
             // The line stands above the list and covers none of it.
             float top = Card("ListingsViewport").GetComponent<RectTransform>().offsetMax.y;
-            Filter("ExchangeFilter_BuyAsks");
+            _coord.Hud.SetExchangeSearchQuery("ore");
             Assert.AreEqual(top - 36f, Card("ListingsViewport").GetComponent<RectTransform>().offsetMax.y);
             Assert.GreaterOrEqual(Card("ExchangeHiddenBanner").GetComponent<RectTransform>().offsetMin.y, top - 36f);
-            // The runs between the ports are no filter of the board.
+            // The runs between the ports are no rows of the board.
             Filter("ExchangeFilter_Spreads");
             Assert.IsEmpty(HiddenLine);
         }
 
         [Test]
-        public void TheRowOfTheQuestStandsFirstUnderAnySideOfTheBoard()
+        public void TheRowOfTheQuestStandsFirst()
         {
             // Nobody pays more for metals than they cost here.
             TradeFrame["market_bulletins"]["by_good"]["metals"] = JsonNode.NewArray();
             OpenWholeBoard();
             WantsMetals();
-            Filter("ExchangeFilter_SellBids");
-            Assert.AreEqual(("Listing_63", 14), (ShownRows[0], ShownRows.Length));
-            Assert.AreEqual("Showing only bids you can sell to. 9 offers to buy are hidden.", HiddenLine);
-            Filter("ExchangeQuickProfitableBtn");
-            Assert.AreEqual("Listing_63", ShownRows[0]);
-            Filter("ExchangeQuickProfitableBtn");
+            Assert.AreEqual(("Listing_63", 10), (RowsNow[0], RowsNow.Length));
             // A search hides it, and the line says so.
             _coord.Hud.SetExchangeSearchQuery("ice");
-            CollectionAssert.DoesNotContain(ShownRows, "Listing_63");
-            StringAssert.Contains("10 offers to buy", HiddenLine);
+            CollectionAssert.DoesNotContain(RowsNow, "Listing_63");
+            StringAssert.Contains(" are hidden.", HiddenLine);
 
-            // The load is aboard for Stickney: neither side of this board trades it.
+            // The load is aboard for Stickney: this board sells none of it any more.
             Press("SHOW ALL");
-            TradeFrame["listings"].AsArray().First(row => row.Long("id") == 18)["good"] = JsonNode.FromString("metals");
             Loads(100, Metals(60));
-            Press("REFRESH BOARD");
+            Press("Refresh");
             Frames(3);
-            Filter("ExchangeFilter_BuyAsks");
-            Assert.AreEqual(10, ShownRows.Length);
-            CollectionAssert.DoesNotContain(ShownRows, "Listing_18");
+            Assert.AreNotEqual("Listing_63", RowsNow[0]);
         }
 
         // ---- What only the server knows ---------------------------------------------------------------------

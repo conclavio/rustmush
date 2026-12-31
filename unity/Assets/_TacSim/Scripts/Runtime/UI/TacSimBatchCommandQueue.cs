@@ -179,6 +179,10 @@ namespace TacSim.UI
         /// <summary>Whether a run is on.</summary>
         public bool IsInFlight => _isOn;
 
+        /// <summary>Whether the run that is on has one of these commands, a line each. It does not count what went out by itself.</summary>
+        internal bool Goes(string lines) =>
+            _isOn && !string.IsNullOrEmpty(lines) && Array.Exists(lines.Split('\n'), line => _acts.Exists(act => act.Command == line.Trim()));
+
         /// <summary>
         /// Adds acts behind those that wait. <paramref name="onEnd"/> hears null when every act is done, and otherwise what
         /// <see cref="OnStopped"/> hears. <paramref name="sales"/> names the goods of the commands that sell the whole hold.

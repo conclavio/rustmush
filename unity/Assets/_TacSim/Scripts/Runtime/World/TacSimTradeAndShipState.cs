@@ -37,6 +37,8 @@ namespace TacSim.World
         public long? NetUnitMinor;
         /// <summary>The server did not say how much there is. That is not "sold out".</summary>
         public bool QuantityUnknown;
+        /// <summary>A hull or a facility (`supply_kind`). It passes by title, so it needs neither a hold nor a locker.</summary>
+        public bool IsAsset;
     }
 
     [Serializable]
@@ -372,6 +374,19 @@ namespace TacSim.World
                 _selectedDestinationPort = value;
             }
         }
+        /// <summary>
+        /// The port of a trip that somebody picked, or null. <see cref="SelectedDestinationPort"/> is one of the ports from the start, and
+        /// some windows set it by themselves, so it does not say that.
+        /// </summary>
+        internal string PickedTrip { get; private set; }
+
+        /// <summary>The player goes on about a trip to this port, or to none for null.</summary>
+        internal void PickTrip(string port)
+        {
+            PickedTrip = string.IsNullOrWhiteSpace(port) ? null : port.Trim();
+            if (PickedTrip != null) SelectedDestinationPort = PickedTrip;
+        }
+
         /// <summary>A place on the way that the player picked, from `via_options` of `port.passage`. It holds where a route calls there.</summary>
         public string PreferredVia { get; set; }
 
@@ -382,6 +397,8 @@ namespace TacSim.World
         /// <summary>`CLEARED_INFLIGHT` in `crates/tacsim/src/port/orders.rs`.</summary>
 
         public string ActiveVenue { get; private set; } = string.Empty;
+        /// <summary>Whether the server has said where the player stands. Until then an empty <see cref="ActiveVenue"/> does not mean that there is no market.</summary>
+        internal bool KnowsPort { get; private set; }
         private string _portName = string.Empty;
         /// <summary>The port here by the server's name for it, or nothing away from a port. A command takes the id instead.</summary>
         public string PortHereName =>
@@ -581,6 +598,7 @@ namespace TacSim.World
         private bool _knowsStores;
         /// <summary>Whether the server has said it of this ship. A line with little room leaves a gauge out that is not known.</summary>
         public bool KnowsHoldMass => _knowsHoldMass;
+        public bool KnowsHoldVolume => _knowsHoldVolume;
         public bool KnowsTank => _knowsTank;
         public bool KnowsStores => _knowsStores;
         private string Gauge(bool known, string text) => known ? text : HasNoShip ? "no ship" : TacSim.UI.TacSimFeedWords.Unknown;
@@ -5732,6 +5750,7 @@ namespace TacSim.World
             HasAuthoritativeBerthFeed = false;
             HasMarketBulletin = false;
             ActiveVenue = string.Empty;
+            KnowsPort = false;
             _portName = string.Empty;
             _chartPort = string.Empty;
             _chartAskedFor = string.Empty;
@@ -5739,6 +5758,7 @@ namespace TacSim.World
             NextAfterListingId = null;
             Shops = Array.Empty<TacSimShop>();
             OpenShopId = null;
+            PickedTrip = null;
             HasAuthoritativeStowage = false;
             HoldMassKg = 0L;
             HoldMassLimitKg = 0L;
@@ -5887,8 +5907,17 @@ namespace TacSim.World
         /// <summary>No hint tells of a locker that was opened.</summary>
         public void RefreshLocker() => _feedStore?.Refresh("port.trade", "locker");
 
-        /// <summary>Whether a purchase or a sale of this press is on its way. Several commands stand on a line each.</summary>
-        public bool IsTradeOut(string sends) => !string.IsNullOrEmpty(sends) && (IsRunOut || _sentTrades.IsOut(sends, BoardView));
+        /// <summary>
+        /// Whether a purchase or a sale of this press cannot go out now, since it is on its way or a run is. Several commands stand on a line
+        /// each.
+        /// </summary>
+        public bool IsTradeOut(string sends) => !string.IsNullOrEmpty(sends) && (IsRunOut || IsSent(sends));
+
+        /// <summary>
+        /// Whether one of these commands is on its way. A trade goes by its listing (<see cref="TacSim.UI.TacSimTradeActs.ListingOf"/>), and
+        /// not by its amount: a lot that one window has sold in part is not sold by another one until the board was read again.
+        /// </summary>
+        internal bool IsSent(string sends) => _sentTrades.IsSent(sends, BoardView);
 
         /// <summary>The same for fuel and stores. They wait in a queue of their own, so more of them can be bought behind the first.</summary>
         public bool AreSuppliesOut(string sends) => !string.IsNullOrEmpty(sends) && (IsWindowRunOut || _sentTrades.IsOut(sends, BoardView));
@@ -5983,23 +6012,25 @@ namespace TacSim.World
             var newest = _feedStore?.NewestAnswer("port.trade");
             bool moved = newest != null && !ReferenceEquals(newest, _portRead) && ReadPort(newest);
             _portRead = newest ?? _portRead;
-            foreach (var (frame, sections) in fresh) Apply(frame, false, sections);
+            foreach (var (frame, sections) in fresh) Apply(frame, false, sections, tells: false);
             foreach (string section in gone)
             {
                 var none = JsonNode.NewObject();
                 none[section] = JsonNode.Null;
-                Apply(none, false, new[] { section });
+                Apply(none, false, new[] { section }, tells: false);
             }
             bool board = ReadBoard();
-            bool applied = board || fresh.Count > 0 || gone.Count > 0;
-            if (moved && !applied) OnStateChanged?.Invoke();
-            return applied || moved;
+            bool news = board || moved || fresh.Count > 0 || gone.Count > 0;
+            // Once for all of it: a window that is drawn for each page shows 20 rows, and then 40.
+            if (news) OnStateChanged?.Invoke();
+            return news;
         }
 
         /// <summary>
         /// The board is its first page and the further ones under it. A page holds only when it starts where the one before it
         /// ends. So after a change of the board the pages behind it go, and the player asks for them again.
         /// </summary>
+        /// <returns>Whether it is another board. Nobody was told of it yet.</returns>
         private bool ReadBoard()
         {
             var first = _barFeed.View("listings");
@@ -6021,7 +6052,7 @@ namespace TacSim.World
             }
             if (frames.Count == _boardRead.Count && frames.TrueForAll(frame => ReferenceEquals(frame, _boardRead[frames.IndexOf(frame)]))) return false;
             _boardRead = frames;
-            for (int i = 0; i < frames.Count; i++) Apply(frames[i], i > 0, new[] { "listings" });
+            for (int i = 0; i < frames.Count; i++) Apply(frames[i], i > 0, new[] { "listings" }, tells: false);
             return true;
         }
 
@@ -6151,7 +6182,8 @@ namespace TacSim.World
         }
 
         /// <summary>The same for these sections of it alone, or for all that it has.</summary>
-        private void Apply(JsonNode data, bool appendPage, ICollection<string> sections)
+        /// <param name="tells">False when more of the same answer comes, and the caller says at its end that something changed.</param>
+        private void Apply(JsonNode data, bool appendPage, ICollection<string> sections, bool tells = true)
         {
             bool Has(string section) => sections == null ? data.ContainsKey(section) : sections.Contains(section);
 
@@ -6225,7 +6257,8 @@ namespace TacSim.World
                         IsWantedBid = isBid,
                         IsFunded = funded,
                         SoldWhole = l.Bool("is_exact_lot", false),
-                        QuantityUnknown = !l["available_qty"].IsNumber
+                        QuantityUnknown = !l["available_qty"].IsNumber,
+                        IsAsset = l.Str("supply_kind", string.Empty) == "asset"
                     };
 
                     int existing = Listings.FindIndex(r => r.ListingId == id);
@@ -6431,7 +6464,7 @@ namespace TacSim.World
                 _hasHydratedPortTradeBaseline = true;
             if (Has("ship")) _hasShipBaseline = true;
 
-            OnStateChanged?.Invoke();
+            if (tells) OnStateChanged?.Invoke();
         }
 
         /// <summary>What the player has to spend, or null while the server has not said.</summary>
@@ -6461,6 +6494,7 @@ namespace TacSim.World
         /// <summary>Where the player stands. False when that is no news.</summary>
         private bool ReadPort(JsonNode data)
         {
+            KnowsPort = true;
             var before = (ActiveVenue, _portName, AboardDockedPortHint);
             ActiveVenue = data.Str("venue", string.Empty);
             _portName = data.Str("port_name", string.Empty);
@@ -6831,6 +6865,28 @@ namespace TacSim.World
             bool known = stowage == "stow.propellant" ? _knowsTank : stowage == "stow.provisions" ? _knowsStores : _knowsHoldMass && _knowsHoldVolume;
             return known ? ComputeMaxAdditionalUnitsForHold(goodCode) : (int?)null;
         }
+
+        /// <summary>Whether the locker that was read last is one of this port, and open.</summary>
+        private bool HasOpenLockerHere => PortLockerOpen && ActiveVenue.Length > 0 && ResolveCanonicalVenuePortId(PortLockerVenue) == ResolveCanonicalVenuePortId(ActiveVenue);
+
+        /// <summary>
+        /// How many more units of a good fit into the player's locker here, which takes what is for the tank and the galley too. Null without
+        /// an open locker, and for what is not in the table of goods.
+        /// </summary>
+        internal int? LockerRoomFor(string goodCode)
+        {
+            var good = HasOpenLockerHere ? FindGoodByNameOrCode(goodCode) : null;
+            if (good == null) return null;
+            long byMass = good.MassKgPerUnit > 0 ? Math.Max(0L, PortLockerMassLimitKg - PortLockerMassKg) / good.MassKgPerUnit : int.MaxValue;
+            long byVolume = good.VolumeLPerUnit > 0 ? Math.Max(0L, PortLockerVolumeLimitL - PortLockerVolumeL) / good.VolumeLPerUnit : int.MaxValue;
+            return (int)Math.Min(int.MaxValue, Math.Min(byMass, byVolume));
+        }
+
+        /// <summary>
+        /// Whether goods that are bought here have a place to go to: the ship that lies here, or an open locker. Null while the locker was not
+        /// read.
+        /// </summary>
+        internal bool? CanTakeGoodsHere => IsShipDockedHere || HasOpenLockerHere ? true : ActiveVenue.Length == 0 || HasPortLocker ? false : (bool?)null;
 
         /// <summary>`Short 6,769 cr` for what the player's money does not cover of a price, or nothing.</summary>
         public string ShortText(long costMinor)

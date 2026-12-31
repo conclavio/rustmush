@@ -341,11 +341,11 @@ namespace TacSim.Tests
                     ""listings"": [{ ""id"": 101, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""available_qty"": 50, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Freeport"" }],
                     ""ship"": { ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"", ""stowage"": { ""cargo_kg"": 100000, ""cargo_limit_kg"": 100000, ""cargo_l"": 120000, ""cargo_limit_l"": 120000, ""tank_kg"": 0, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120 } }
                 }"));
-                var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
+                var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ExchangeView/OldExchange/ListingsViewport/ListingsContent");
                 var cardBefore = listingsRoot.Find("Listing_101").gameObject;
 
                 // Select MAX FIT / ALL while hold is 100% full -> button must say HOLD FULL and be non-interactable, reusing the SAME pooled card!
-                FindButton(rootGo.transform, "MAX FIT / ALL").onClick.Invoke();
+                rootGo.GetComponentsInChildren<Button>(true).Single(button => button.name == "ExchangeLot_Max").onClick.Invoke();
                 var cardAfter = listingsRoot.Find("Listing_101").gameObject;
                 Assert.AreSame(cardBefore, cardAfter, "Listing cards must be pooled/reused across refreshes");
                 var buyBtn = cardAfter.GetComponentInChildren<Button>(true);
@@ -477,7 +477,9 @@ namespace TacSim.Tests
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
 
                 // The bid for what is in the hold stands first. Listing #63 defaults to BUY 1, shows Owned: 0 and live daily bulletin Stickney resale hint.
+                hud.Exchange.Pick(TacSimTradeView.Wanted);
                 Assert.AreEqual(18UL, hud.FirstExchangeListingIdSnapshot);
+                hud.Exchange.Pick(TacSimTradeView.ForSale);
                 string metals = string.Join("\n", hud.GetComponentsInChildren<Transform>(true).Single(t => t.name == "Listing_63").GetComponentsInChildren<Text>(true).Select(t => t.text));
                 StringAssert.Contains("[Owned: 0]", metals);
                 StringAssert.Contains("Stickney Yards", metals);
@@ -489,7 +491,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, hud.GetListingEffectiveQuantityForTests(18UL));
 
                 // Clicking listing #63's primary BUY button dispatches qty 3.
-                var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
+                var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ExchangeView/OldExchange/ListingsViewport/ListingsContent");
                 var card63 = listingsRoot.Find("Listing_63").gameObject;
                 var buyBtn = card63.GetComponentInChildren<Button>(true);
                 StringAssert.Contains("BUY 3", buyBtn.GetComponentInChildren<Text>().text);
@@ -1333,11 +1335,11 @@ namespace TacSim.Tests
                 }"));
 
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
-                Assert.AreEqual(5, hud.VisibleExchangeListingCardCount);
+                Assert.AreEqual(2, hud.VisibleExchangeListingCardCount);
 
                 // 1. Stepping Metals ask (#63) to qty 2 shows [Est. +160cr total]; selecting lot preset 5 (1000cr > 500cr balance) shows [Short 500cr] and [Est. +400cr total]
                 hud.StepListingQuantityForTests(63UL, +1);
-                var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
+                var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ExchangeView/OldExchange/ListingsViewport/ListingsContent");
                 string card63Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_63").GetComponentsInChildren<Text>(true), t => t.text));
                 StringAssert.Contains("[Est. +160cr total, before fuel]", card63Combined);
                 StringAssert.DoesNotContain("[Short ", card63Combined);
@@ -1349,6 +1351,8 @@ namespace TacSim.Tests
                 hud.SelectCustomTradeQuantity(1);
 
                 // 2. Standing bids show live P/L vs paid/mined cost basis
+                hud.Exchange.Pick(TacSimTradeView.Wanted);
+                Assert.AreEqual(3, hud.VisibleExchangeListingCardCount);
                 var card71Combined = string.Join(" ", System.Array.ConvertAll(listingsRoot.Find("Listing_71").GetComponentsInChildren<Text>(true), t => t.text));
                 StringAssert.Contains("[Est. +150cr profit]", card71Combined);
                 hud.StepListingQuantityForTests(71UL, +1);
@@ -1362,7 +1366,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[Est. -100cr loss]", card73Combined);
 
                 // 3. Vendor Hold pane shows live SELL ALL payout (+1200cr for 2t Industrial Parts @ 600cr) & net P/L
-                var holdContent = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/VendorHoldPane/VendorHoldViewport/VendorHoldContent");
+                var holdContent = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ExchangeView/OldExchange/VendorHoldPane/VendorHoldViewport/VendorHoldContent");
                 var partsHoldTexts = string.Join(" ", System.Array.ConvertAll(holdContent.Find("VendorHold_industrial_parts").GetComponentsInChildren<Text>(true), t => t.text));
                 StringAssert.Contains("SELL ALL (+1200cr)", partsHoldTexts);
                 StringAssert.Contains("(+300cr)", partsHoldTexts);
@@ -1375,19 +1379,12 @@ namespace TacSim.Tests
                 hud.SetExchangeSearchQuery("does_not_exist_xyz");
                 Assert.AreEqual(0, hud.VisibleExchangeListingCardCount);
 
-                hud.ResetExchangeSearchFilters();
-                Assert.AreEqual(5, hud.VisibleExchangeListingCardCount);
-
-                // 5. Quick filter: IN HOLD isolates the 3 held commodities (listings 71, 72, 73)
-                hud.SetExchangeOnlyInHold(true);
+                hud.SetExchangeSearchQuery(string.Empty);
                 Assert.AreEqual(3, hud.VisibleExchangeListingCardCount);
 
-                // 6. Quick filter: PROFITABLE (with IN HOLD off) keeps Metals ask (#63, +80cr/u), Industrial Parts bid (#71, +150cr/u), and Mined Carbon Ore bid (#72), excluding Water Ice ask (#64, loss) and Structural Alloys bid (#73, loss)
-                hud.SetExchangeOnlyInHold(false);
-                hud.SetExchangeOnlyProfitable(true);
+                // 5. In hold there are the 3 held commodities (listings 71, 72, 73)
+                hud.Exchange.Pick(TacSimTradeView.InHold);
                 Assert.AreEqual(3, hud.VisibleExchangeListingCardCount);
-                Assert.IsNull(listingsRoot.Find("Listing_64")?.gameObject.activeSelf == true ? "64" : null);
-                Assert.IsNull(listingsRoot.Find("Listing_73")?.gameObject.activeSelf == true ? "73" : null);
             }
             finally
             {
@@ -1964,7 +1961,7 @@ namespace TacSim.Tests
                 hud.SetExchangeSpreadsFromHereOnly(true);
                 Assert.AreEqual(1, hud.VisibleBulletinSpreadCardCount);
                 Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: false));
-                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.BuyAsks, hud.ActiveExchangeListingFilter);
+                Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
                 Assert.AreEqual("Metal Concentrate", hud.ActiveExchangeSearchQuery);
                 Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
 
@@ -4620,7 +4617,7 @@ namespace TacSim.Tests
                 // 2. 1-click Buy jump switches to Exchange Book filtered to BuyAsks + "metals"
                 Assert.IsTrue(hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: false));
                 Assert.AreEqual(TradeTerminalTab.Exchange, hud.ActiveTradeTab);
-                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.BuyAsks, hud.ActiveExchangeListingFilter);
+                Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
                 Assert.AreEqual("metals", hud.ActiveExchangeSearchQuery);
                 Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
 
@@ -4628,7 +4625,7 @@ namespace TacSim.Tests
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
                 Assert.IsTrue(hud.EconomyPanels.TriggerHistoryJumpToExchangeForTests(preferSellBids: true));
                 Assert.AreEqual(TradeTerminalTab.Exchange, hud.ActiveTradeTab);
-                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.SellBids, hud.ActiveExchangeListingFilter);
+                Assert.AreEqual(TacSimTradeView.Wanted, hud.Exchange.View);
                 Assert.AreEqual("metals", hud.ActiveExchangeSearchQuery);
                 Assert.AreEqual(1, hud.VisibleExchangeListingCardCount);
             }

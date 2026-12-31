@@ -66,7 +66,7 @@ namespace TacSim.UI
 
         private void MakeRoomForTalk()
         {
-            if (_tradePanel != null) _tradePanel.SetActive(false);
+            CloseTradeTerminal();
         }
 
         public void CloseDetailModal() => Talks?.Panel.Close();

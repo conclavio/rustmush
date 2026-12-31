@@ -478,8 +478,7 @@ namespace TacSim.UI
 
         public void JumpFromSailingToExchange()
         {
-            if (_boundTradeState != null && _boundTradeState.Shops.Count > 0) ShowShop(PickShop());
-            SwitchTradeTerminalTab(TradeTerminalTab.Exchange, autoQuery: false);
+            OpenTerminal(TradeTerminalTab.Exchange, PickShop());
         }
 
         public bool TriggerSailingExchangeJumpForTests()
@@ -493,14 +492,14 @@ namespace TacSim.UI
         {
             if (_sailingExchangeJumpIsRecoverRig)
             {
-                if (_tradePanel != null) _tradePanel.SetActive(false);
+                CloseTradeTerminal();
                 OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command);
                 return;
             }
             if (_sailingExchangeJumpIsStepAshore)
             {
                 if (IsAshoreBlocked(out _)) return;
-                if (_tradePanel != null) _tradePanel.SetActive(false);
+                CloseTradeTerminal();
                 OnCommandSubmitted?.Invoke("+ship/leave");
                 return;
             }
@@ -513,7 +512,7 @@ namespace TacSim.UI
             {
                 case SailingQuestActionMode.StepAshore:
                     if (IsAshoreBlocked(out _)) return false;
-                    if (_tradePanel != null) _tradePanel.SetActive(false);
+                    CloseTradeTerminal();
                     OnCommandSubmitted?.Invoke("+ship/leave");
                     return true;
                 case SailingQuestActionMode.OpenExchange:
@@ -522,14 +521,14 @@ namespace TacSim.UI
                 case SailingQuestActionMode.TurnInNow:
                     if (string.IsNullOrEmpty(_sailingTurnInCmd)) return false;
                     string finishCmd = _sailingTurnInCmd;
-                    if (_tradePanel != null) _tradePanel.SetActive(false);
+                    CloseTradeTerminal();
                     OnCommandSubmitted?.Invoke(finishCmd);
                     return true;
                 case SailingQuestActionMode.Wayfinder:
-                    if (_tradePanel != null) _tradePanel.SetActive(false);
+                    CloseTradeTerminal();
                     return QuestJournal != null && QuestJournal.TriggerTrackerWayfinder();
                 case SailingQuestActionMode.RecoverRig:
-                    if (_tradePanel != null) _tradePanel.SetActive(false);
+                    CloseTradeTerminal();
                     OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command);
                     return true;
                 default:
@@ -738,7 +737,7 @@ namespace TacSim.UI
             if (_sailingQuickTopUpIsStepAshore)
             {
                 if (IsAshoreBlocked(out _)) return false;
-                if (_tradePanel != null) _tradePanel.SetActive(false);
+                CloseTradeTerminal();
                 OnCommandSubmitted?.Invoke("+ship/leave");
                 return true;
             }
@@ -1290,9 +1289,9 @@ namespace TacSim.UI
                 : SailAbout is TacSimPlaceAbout about ? Math.Max(80f, 14f * (TacSimSocialAndMailModal.LinesOf(about.About, 160) + TacSimSocialAndMailModal.LinesOf(about.Why, 160)) + 48f)
                 : 80f;
             _sailingOutputViewportRect.offsetMax = new Vector2(0f, (IsSailingLegPreviewVisible ? -218f : -182f) + _sailingRowsShift);
-            // The window has a fixed size, and the other two are stretched in it.
+            // The window says how high the body is, and the other one is stretched in it.
             float Span(RectTransform rect) => rect.offsetMax.y - rect.offsetMin.y;
-            float room = Span(_tradePanel.GetComponent<RectTransform>()) + Span(_sailingTabBody.GetComponent<RectTransform>()) + Span(_sailingOutputViewportRect);
+            float room = Terminal.BodyHeight + Span(_sailingOutputViewportRect);
             float height = 8f;
             foreach (RectTransform row in _sailingOrderCardsContent)
                 if (row.gameObject.activeSelf) height += row.sizeDelta.y + 4f;
@@ -1305,7 +1304,7 @@ namespace TacSim.UI
         private void BuildSailingTab()
         {
             // ---- TAB 2: SAILING PLAN & CORRIDOR ROUTE BUILDER ----
-            _sailingTabBody = CreatePanel(_tradePanel.transform, "SailingTabBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -154f), Color.clear);
+            _sailingTabBody = CreatePanel(_tradePanel.transform, "SailingTabBody", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
 
             var portStrip = CreatePanel(_sailingTabBody.transform, "CorridorPortBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -PortStripHeight), Vector2.zero, new Color(0.05f, 0.10f, 0.16f, 0.9f));
             _sailingPortStripRect = portStrip.GetComponent<RectTransform>();

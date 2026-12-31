@@ -248,9 +248,8 @@ namespace TacSim.Tests
                 Click(root, "LEG: SELL");
                 Click(root, "All Rigs");
                 Assert.AreNotEqual(leg, hud.SailingLegPreviewCommandSnapshot);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.SellBids);
-                hud.SetExchangeOnlyInHold(true);
-                hud.SetExchangeOnlyProfitable(true);
+                hud.Exchange.Pick(TacSimTradeView.Wanted);
+                hud.SetExchangeSearchQuery("ore");
                 hud.SetExchangeSpreadsFromHereOnly(true);
 
                 hud.ResetSessionState();
@@ -270,9 +269,9 @@ namespace TacSim.Tests
                 Click(root, "LEG: BUY");
                 Click(root, "LEG: SELL");
                 Assert.IsTrue(Shows(root, "All Rigs"));
-                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.All, hud.ActiveExchangeListingFilter);
+                Assert.AreEqual(TacSimTradeView.ForSale, hud.Exchange.View);
                 Assert.AreEqual(string.Empty, hud.ActiveExchangeSearchQuery);
-                Assert.IsFalse(hud.ExchangeOnlyInHold || hud.ExchangeOnlyProfitable || hud.ExchangeSpreadsFromHereOnly);
+                Assert.IsFalse(hud.ExchangeSpreadsFromHereOnly);
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
                 Assert.IsEmpty(hud.EconomyPanels.BoardAskedForTests);

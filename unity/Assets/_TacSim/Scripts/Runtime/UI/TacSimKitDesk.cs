@@ -72,19 +72,24 @@ namespace TacSim.UI
         {
             if (!CanGo(act) || IsOut(act)) return;
             if (IsHeld && act.Id != null && act.Id != _heldId && !IsArmed(act)) return;
-            Pressing = act.Id;
+            Pressing = PressingAnywhere = act.Id;
+            Presses++;
             try
             {
                 Go(act);
             }
             finally
             {
-                Pressing = null;
+                Pressing = PressingAnywhere = null;
             }
         }
 
         /// <summary>The act that is pressed right now, by its number, or null: the mouse lies on its button, and a list keeps that where it is.</summary>
         internal string Pressing { get; private set; }
+
+        /// <summary>How many acts were pressed in the whole client, on any desk, and the one that is pressed right now, or null.</summary>
+        internal static int Presses { get; private set; }
+        internal static string PressingAnywhere { get; private set; }
 
         private void Go(TacSimAct act)
         {

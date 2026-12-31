@@ -165,12 +165,12 @@ namespace TacSim.UI
                 case CoopStep when isHere: return Opens(id + ":enroll", "Enroll a ship", "ui:open_coop_enrol");
                 case "ship_refit" when isHere:
                     return _boundTradeState != null && !QuestRefitHoldReadiness.Of(_boundTradeState).CargoEmpty
-                        ? Opens(id + ":clear", "Clear the hold", OpenTrade) : Opens(id + ":yard", "Open yard", "ui:open_yard");
+                        ? Opens(id + ":clear", "Clear the hold", TacSimShops.OpenHold) : Opens(id + ":yard", "Open yard", "ui:open_yard");
                 case "market_purchase" when isHere: return Opens(id + ":shop", "Open shop", OpenTrade);
                 // By the goods aboard, as the tracker does, also while the purchase before the sale is still open. At another port no room buys them.
                 case "market_sale" when isHere || HasNoneToSell(step.Of):
                 case "trade" when isHere || BuysHere(step.Of) || BuysElsewhere(step.Of):
-                    return TryGetSaleHere(quest, out var sale) && sale == step.Of ? isHere ? Opens(id + ":sell", "Sell here", OpenTrade) : RouteOf()
+                    return TryGetSaleHere(quest, out var sale) && sale == step.Of ? isHere ? Opens(id + ":sell", "Sell here", TacSimShops.OpenHold) : RouteOf()
                         : BuysHere(step.Of) ? Opens(id + ":shop", "Open shop", OpenTrade) : null;
                 case TacSimQuestProgress.WorksStep when isHere:
                     return step.Of.Progress?.Stage == "working" ? null : Opens(id + ":works", "Open works", TacSimQuestProgress.OpenWorks);

@@ -37,7 +37,7 @@ namespace TacSim.UI
         public void SetExchangeSpreadSortByNetPerDayForTests(bool sortByNetPerDay)
         {
             _exchangeSpreadSortByNetPerDay = sortByNetPerDay;
-            RebuildListingCards();
+            DrawOldBoardAgain();
         }
         public bool TriggerBulletinSpreadLoadPlanForTests(int index)
         {
@@ -65,16 +65,18 @@ namespace TacSim.UI
         private bool _hasBulletinRoundTrip;
         private TacSimTradeAndShipState.BulletinRoundTripLoop _boundBulletinRoundTrip;
 
+        private bool _exchangeSpreadsFromHereOnly;
+        public bool ExchangeSpreadsFromHereOnly => _exchangeSpreadsFromHereOnly;
+
         public void SetExchangeSpreadsFromHereOnly(bool enabled)
         {
             _exchangeSpreadsFromHereOnly = enabled;
-            RefreshExchangeQuickFilterVisuals();
-            _lastListingsSignature = null;
-            if (_boundTradeState != null)
-                RebuildListingCards();
-            if (_listingsScrollRect != null)
-                _listingsScrollRect.verticalNormalizedPosition = 1f;
+            DrawOldBoardAgain();
         }
+
+        partial void ForgetOldSpreads() => _exchangeSpreadsFromHereOnly = false;
+
+        partial void SignOldSpreads(System.Text.StringBuilder sign) => sign.Append(_exchangeSpreadsFromHereOnly ? '1' : '0').Append(_exchangeSpreadSortByNetPerDay ? '1' : '0');
 
         public bool TriggerBulletinSpreadActionForTests(int index, bool sellPort)
         {
@@ -206,14 +208,16 @@ namespace TacSim.UI
 
         partial void DrawOldSpreads(BoardDraw d)
         {
-            if (_exchangeListingFilter == ExchangeListingFilter.Spreads)
+            VisibleBulletinSpreadCardCount = 0;
+            FirstBulletinSpreadSummarySnapshot = string.Empty;
+            d.allBulletinSpreads = _boundTradeState.ComputeBulletinSpreadMatrix(searchQuery: null, onlyFromCurrentPort: false, sortByNetPerDay: _exchangeSpreadSortByNetPerDay);
+            if (Exchange.View == TacSimTradeView.Spreads)
             {
-                for (int i = 0; i < _listingCardPool.Count; i++)
-                    _listingCardPool[i].Root.SetActive(false);
+                HideOldCards();
                 _loadMoreListingsRow.SetActive(false);
 
-                var visibleSpreads = (!string.IsNullOrEmpty(_exchangeSearchQuery) || _exchangeSpreadsFromHereOnly)
-                    ? _boundTradeState.ComputeBulletinSpreadMatrix(_exchangeSearchQuery, _exchangeSpreadsFromHereOnly, _exchangeSpreadSortByNetPerDay)
+                var visibleSpreads = (!string.IsNullOrEmpty(Exchange.Search) || _exchangeSpreadsFromHereOnly)
+                    ? _boundTradeState.ComputeBulletinSpreadMatrix(Exchange.Search, _exchangeSpreadsFromHereOnly, _exchangeSpreadSortByNetPerDay)
                     : d.allBulletinSpreads;
                 VisibleBulletinSpreadCardCount = visibleSpreads.Count;
 
@@ -225,7 +229,7 @@ namespace TacSim.UI
                         _spreadCardPool[i].Root.SetActive(false);
                     _emptyListingsText.text = d.allBulletinSpreads.Count > 0
                         ? $"No bulletin spreads match the current search/filter ({d.allBulletinSpreads.Count} system-wide corridors available)."
-                        : "No profitable multi-port bulletin spreads cached yet — click <b>REFRESH BOARD</b> to pull the Daily Port Bulletin.";
+                        : "No profitable multi-port bulletin spreads cached yet — press Refresh to pull the Daily Port Bulletin.";
                     _emptyListingsRow.SetActive(true);
                     if (d.contentRt != null)
                     {
@@ -355,14 +359,8 @@ namespace TacSim.UI
                         slot.PrimaryButton.interactable = true;
                         slot.OnPrimaryClick = () =>
                         {
-                            _exchangeOnlyInHold = false;
-                            _exchangeOnlyProfitable = false;
-                            _exchangeSearchQuery = capturedSp.GoodLabel;
-                            if (_exchangeSearchInput != null)
-                                _exchangeSearchInput.SetTextWithoutNotify(capturedSp.GoodLabel);
-                            if (_exchangeSearchClearBtn != null)
-                                _exchangeSearchClearBtn.gameObject.SetActive(true);
-                            SelectExchangeListingFilter(ExchangeListingFilter.BuyAsks);
+                            Exchange.Find(capturedSp.GoodLabel);
+                            Exchange.Pick(TacSimTradeView.ForSale);
                         };
                     }
                     else

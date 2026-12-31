@@ -1,0 +1,47 @@
+using System;
+using System.Collections.Generic;
+
+namespace TacSim.World
+{
+    /// <summary>What a quest wants of a lot in the hold.</summary>
+    internal enum TacSimHoldNote
+    {
+        /// <summary>It is sold at another port.</summary>
+        SellThere,
+        /// <summary>It is put into the works.</summary>
+        TheWorksNeedsIt,
+        /// <summary>It is sold here, which is the next act of the quest: the lot is marked, and neither kept aboard nor kept out of what can be sold to make room.</summary>
+        SellsHere
+    }
+
+    /// <summary>
+    /// What "Sell all" leaves aboard. Each of these lots has a button of its own. The run and the callout of the quest both ask here, so that
+    /// the words before it are true after it.
+    /// </summary>
+    internal static class TacSimHoldStays
+    {
+        /// <param name="cargoOfTheQuests">The goods that an open quest wants elsewhere or in the works, by their code, or null.</param>
+        /// <returns>The lots in the order of the hold, each with the words why.</returns>
+        internal static IReadOnlyList<(HoldCargoLot Lot, string Why)> Of(TacSimTradeAndShipState trade, ICollection<string> cargoOfTheQuests)
+        {
+            var stays = new List<(HoldCargoLot, string)>();
+            if (trade == null) return stays;
+            foreach (var lot in trade.CargoLots)
+                if (lot != null && !lot.IsSupply && WhyOf(trade, lot, cargoOfTheQuests) is { } why) stays.Add((lot, why));
+            return stays;
+        }
+
+        private static string WhyOf(TacSimTradeAndShipState trade, HoldCargoLot lot, ICollection<string> cargoOfTheQuests)
+        {
+            string good = TacSimTradeAndShipState.CanonicalCargoGoodSlug(lot.GoodId);
+            if (cargoOfTheQuests != null && cargoOfTheQuests.Contains(good)) return "for the quest";
+            if (TacSimReference.IsFind(good)) return "a find is sold by itself";
+            if (TacSimTradeAndShipState.IsPartGood(good)) return "sold one at a time";
+            var row = trade.FindGoodByNameOrCode(lot.GoodId);
+            if (row?.GoodClass == "kit") return "a kit is sold by itself";
+            // What is counted by the round, the box or the canister is for the guns and the launchers of a unit.
+            string unit = string.IsNullOrEmpty(lot.Unit) ? row?.LedgerUnit : lot.Unit;
+            return unit == "round" || unit == "box" || unit == "canister" ? "munitions are sold by themselves" : null;
+        }
+    }
+}

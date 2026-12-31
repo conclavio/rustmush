@@ -115,6 +115,7 @@ namespace TacSim.Tests
             StringAssert.Contains("BUY 47", FuelRow);
 
             HasMetalsAndABid(40);
+            _coord.Hud.Exchange.Pick(TacSimTradeView.Wanted);
             HasQuests(QuestOf(Stock, @"{""id"":""sell_metals"",""title"":""Sell at least 1 tonne of metals"",""checked"":false,""live_ready"":false}"));
             StringAssert.Contains("SELL 1\n", Words("Listing_901") + "\n");
             PressQuantity("25");
@@ -127,6 +128,7 @@ namespace TacSim.Tests
         {
             OpenTrade(TradeTerminalTab.Exchange);
             HasMetalsAndABid(50);
+            _coord.Hud.Exchange.Pick(TacSimTradeView.Wanted);
             HasQuests(QuestOf(Stock, @"{""id"":""deliver_metals"",""title"":""Buy 60 tonnes of metals and deliver them to Stickney Yards"",""checked"":false,""live_ready"":false}"));
             StringAssert.Contains("SELL 50", Words("Listing_901"));
             Assert.AreEqual(50, _coord.Hud.GetListingEffectiveQuantityForTests(901));
@@ -135,7 +137,7 @@ namespace TacSim.Tests
             StringAssert.Contains("SELL 50", Words("Listing_901"));
         }
 
-        private void PressQuantity(string label) => Card("QuantitySelectorBar").GetComponentsInChildren<Button>(true).Single(b => Label(b) == label).onClick.Invoke();
+        private void PressQuantity(string label) => Card("ExchangeLot_" + label).GetComponent<Button>().onClick.Invoke();
 
         /// <summary>The board buys metals and sells none.</summary>
         private void HasMetalsAndABid(int aboard)

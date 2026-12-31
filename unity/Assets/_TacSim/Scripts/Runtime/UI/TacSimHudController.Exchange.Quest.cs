@@ -137,9 +137,46 @@ namespace TacSim.UI
             _hasExchangeRouteTopUpPlan && _exchangeRouteTopUpPlan.CanBuyAll && _boundTradeState != null &&
             Spend(_exchangeRouteTopUpAllBtnLbl, TopUpBuys(_exchangeRouteTopUpPlan, true, true), _exchangeRouteTopUpPlan.TotalCostMinor);
 
+        public bool TriggerExchangeQuestTurnIn()
+        {
+            if (_exchangeJumpMode != ExchangeQuestJumpMode.TurnInNow || string.IsNullOrEmpty(_exchangeTurnInCmd))
+                return false;
+            string cmd = _exchangeTurnInCmd;
+            CloseTradeTerminal();
+            OnCommandSubmitted?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerExchangeQuestWayfinder()
+        {
+            if (_exchangeJumpMode != ExchangeQuestJumpMode.TurnInWayfinder || QuestJournal == null)
+                return false;
+            string roomEntry = _exchangeWayfinderRoomEntry;
+            CloseTradeTerminal();
+            return QuestJournal.TriggerWayfinderToRoom(roomEntry);
+        }
+
+        public bool TriggerExchangeQuestRecoverRig()
+        {
+            if (_exchangeJumpMode != ExchangeQuestJumpMode.RecoverRig)
+                return false;
+            CloseTradeTerminal();
+            OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command);
+            return true;
+        }
+
+        private void DrawQuestQuantityButton(QuestTradeNeed need)
+        {
+            int quantity = QuestQuantityHere(need);
+            if (_exchangeQuestQtyBtnLbl != null) _exchangeQuestQtyBtnLbl.text = quantity > 0 ? $"SET QUEST QTY ({quantity})" : "NO ROOM";
+            if (_exchangeQuestQtyBtn == null) return;
+            _exchangeQuestQtyBtn.gameObject.SetActive(quantity > 0 || LeftToBuy(need) > 0);
+            _exchangeQuestQtyBtn.interactable = quantity > 0;
+        }
+
         partial void BuildOldQuest()
         {
-            _exchangeQuestBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeQuestNeedBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -106f), new Vector2(0f, -74f), new Color(0.24f, 0.18f, 0.05f, 0.96f));
+            _exchangeQuestBanner = CreatePanel(_oldBoard, "ExchangeQuestNeedBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -32f), Vector2.zero, new Color(0.24f, 0.18f, 0.05f, 0.96f));
             _exchangeQuestBannerImg = _exchangeQuestBanner.GetComponent<Image>();
             _exchangeQuestBannerText = CreateText(_exchangeQuestBanner.transform, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.88f, 0.44f));
             _exchangeQuestBannerText.supportRichText = true;
@@ -173,7 +210,7 @@ namespace TacSim.UI
             _exchangeQuestBanner.SetActive(false);
 
             // Wave 174: 1-click `[ROUTE TOP-UP]` Exchange banner from live sky.chart fuel/stores requirements
-            _exchangeRouteTopUpBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeRouteTopUpBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.05f, 0.16f, 0.24f, 0.96f));
+            _exchangeRouteTopUpBanner = CreatePanel(_oldBoard, "ExchangeRouteTopUpBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.05f, 0.16f, 0.24f, 0.96f));
             _exchangeRouteTopUpBannerRt = _exchangeRouteTopUpBanner.GetComponent<RectTransform>();
             CreatePanel(_exchangeRouteTopUpBanner.transform, "RouteTopUpAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.30f, 0.84f, 0.98f, 1f));
             _exchangeRouteTopUpText = CreateText(_exchangeRouteTopUpBanner.transform, "[ROUTE TOP-UP]", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.86f, 0.96f, 1f));
@@ -207,7 +244,7 @@ namespace TacSim.UI
         partial void BuildOldLoad()
         {
             // Wave 171: Fuel-safe profitable corridor cargo loader strip (reserves credits for missing route fuel/stores)
-            _exchangeProfitLoadBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeProfitLoadBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.06f, 0.22f, 0.16f, 0.96f));
+            _exchangeProfitLoadBanner = CreatePanel(_oldBoard, "ExchangeProfitLoadBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.06f, 0.22f, 0.16f, 0.96f));
             _exchangeProfitLoadBannerRt = _exchangeProfitLoadBanner.GetComponent<RectTransform>();
             CreatePanel(_exchangeProfitLoadBanner.transform, "ProfitAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.28f, 0.94f, 0.62f, 1f));
             _exchangeProfitLoadText = CreateText(_exchangeProfitLoadBanner.transform, "[CORRIDOR CARGO]", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.84f, 0.98f, 0.90f));

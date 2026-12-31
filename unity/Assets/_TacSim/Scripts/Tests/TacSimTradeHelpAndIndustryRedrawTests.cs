@@ -67,7 +67,7 @@ namespace TacSim.Tests
                     hud.SwitchTradeTerminalTab(tab, autoQuery: false);
                     emitted.Clear();
                     Button help = FindButton(root, "TradeHelpBtn");
-                    Assert.AreEqual($"HELP: {page.ToUpperInvariant()}", help.GetComponentInChildren<Text>().text);
+                    Assert.AreEqual("Help", help.GetComponentInChildren<Text>().text);
                     help.onClick.Invoke();
                     CollectionAssert.AreEqual(new[] { $"help {page}" }, emitted);
                 }
