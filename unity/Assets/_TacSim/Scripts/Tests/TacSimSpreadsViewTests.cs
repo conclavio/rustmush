@@ -122,7 +122,7 @@ namespace TacSim.Tests
             var button = desk.Table.ButtonOf(Metals).Button;
             button.onClick.Invoke();
             Assert.AreEqual(TradeTerminalTab.Sailing, desk.Hud.ActiveTradeTab);
-            CollectionAssert.AreEqual(new[] { "+ship/order check buy metals 100 short=hold max=210; depart stickney; sell metals all short=partial min=252" }, desk.Sent);
+            CollectionAssert.AreEqual(new[] { "+ship/order check buy metals 100 short=hold max=210; depart stickney; sell metals 100 short=partial min=252" }, desk.Sent);
             // The second click of a double click comes after the window has gone to the other tab.
             button.onClick.Invoke();
             Assert.AreEqual(1, desk.Sent.Count);
@@ -135,8 +135,30 @@ namespace TacSim.Tests
             StringAssert.StartsWith("Ceres → Stickney → Ceres | Out with 100 t of metal concentrate, back with 73 t of structural alloy stock", desk.Row("Ceres → Stickney → Ceres"));
             Assert.AreEqual(4, desk.View.Trips.Count, "all of them, and none is picked");
             desk.Table.ButtonOf(Home).Button.onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+ship/order buy volatiles 85", "+ship/order depart stickney", "+ship/order sell volatiles all", "+ship/order buy industrial_parts 52", "+ship/order depart ceres", "+ship/order sell industrial_parts all" },
+            CollectionAssert.AreEqual(new[] { "+ship/order buy volatiles 85", "+ship/order depart stickney", "+ship/order sell volatiles 85", "+ship/order buy industrial_parts 52", "+ship/order depart ceres", "+ship/order sell industrial_parts 52" },
                 PassageFeed.Checked(desk.Sent).Select(order => string.Join(" ", order.Split(' ').Take(order.Contains("depart") ? 3 : 4))));
+        }
+
+        [TestCase(Metals, null)]
+        [TestCase(Metals, "luna")]
+        [TestCase(Home, "luna")]
+        public void LoadPlanPicksTheTrip_SoTheDeskAndTheSuppliesAreForThatFlight(string run, string pickedBefore)
+        {
+            PassageFeed.Need("stickney", 56, 6);
+            PassageFeed.Need("luna", 49, 5);
+            var frame = Frame(Ship(hold: EmptyHold.Replace(@"""tank_kg"":60000", @"""tank_kg"":10000")));
+            frame["listings"] = JsonNode.Parse(@"[{""id"":65,""side"":""ask"",""good"":""propellant"",""good_label"":""reaction mass"",""available_qty"":5000,""unit_price_minor"":4000,""price_text"":""40.00cr"",""funded"":true}]");
+            using var desk = new Desk(frame);
+            // The quest goes to the Moon.
+            desk.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse($@"{{""schema"":1,""available"":[],""completed"":[],""active"":[{TradeCallStage.Quest(
+                TradeCallStage.Step("trade", "metals", 20, @"""origin"":""ceres"",""destination"":""luna""", @"{""have"":0,""need"":20,""stage"":""sell""}").Replace(@"""instructions"":""""", @"""instructions"":""+ship/plan luna"""))}]}}")));
+            desk.Trade.PickTrip(pickedBefore);
+            desk.Hud.DrawTerminal();
+            Assert.AreEqual("luna", TacSimTradeTrip.Of(desk.Hud).Port);
+            Assert.IsTrue(desk.View.Press(run));
+            Assert.AreEqual((TradeTerminalTab.Sailing, "stickney", "stickney"), (desk.Hud.ActiveTradeTab, desk.Trade.PickedTrip, desk.Trade.SelectedDestinationPort));
+            desk.Hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.ForSale);
+            StringAssert.StartsWith("Fuel for Stickney Yards", desk.Hud.ExchangeRouteTopUpAllLabelSnapshot);
         }
 
         [Test]

@@ -4475,7 +4475,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // 1. Click Queue Full Run on Daily Bulletin Arbitrage banner -> queues buy, depart, sell all & switches to Sailing Plan
     const r1 = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Queue Full Run" }));
-    expect(checked(onCmd)).toEqual(["buy volatiles 20 short=hold max=95", "depart luna", "sell volatiles all short=partial min=162"]);
+    expect(checked(onCmd)).toEqual(["buy volatiles 20 short=hold max=95", "depart luna", "sell volatiles 20 short=partial min=162"]);
     expect(onCmd).toHaveBeenCalledTimes(1);
     expect(app.tacsim.activeModal).toBe("sailing");
     r1.unmount();
@@ -5570,7 +5570,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const matrix = screen.getByLabelText("multi-port bulletin spread matrix");
     expect(matrix.textContent).toContain("Metals");
     expect(matrix.textContent).toContain("+100cr/t (+50%)");
-    expect(matrix.textContent).toMatch(/Load 25t → Est\. \+2500cr +· ~5\.3d .* Net -200cr \(-37cr\/hour\)/);
+    expect(matrix.textContent).toMatch(/Load 23t → Est\. \+2300cr +· 240cr kept for the fuel and stores that are missing +· ~5\.3d .* Net -400cr \(-75cr\/hour\)/);
     expect(matrix.textContent).toContain("Industrial Parts");
     expect(matrix.textContent).toContain("+220cr/t (+55%)");
     expect(matrix.textContent).toContain("Load 12t → Est. +2640cr before fuel");
@@ -6137,7 +6137,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(orders[0]).toBe("depart ceres");
     expect(orders[1]).toMatch(/^buy metals 25 /);
     expect(orders[2]).toBe("depart stickney");
-    expect(orders[3]).toMatch(/^sell metals all /);
+    expect(orders[3]).toMatch(/^sell metals 25 /);
     r1.unmount();
 
     // 2. Wrecked hull disables Queue Top Loop button
@@ -6364,7 +6364,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(qBtn.disabled).toBe(false);
     await fireEvent.click(qBtn);
     expect(checked(onCmd).map((order) => order.split(" ").slice(0, 3).join(" "))).toEqual([
-      "buy metals 25", "depart stickney", "sell metals all", "buy industrial_parts 18", "depart ceres", "sell industrial_parts all",
+      "buy metals 25", "depart stickney", "sell metals 25", "buy industrial_parts 18", "depart ceres", "sell industrial_parts 18",
     ]);
     expect(onCmd).toHaveBeenCalledTimes(1);
     expect(app.tacsim.activeModal).toBe("sailing");
@@ -6417,7 +6417,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(qBtn.disabled).toBe(false);
     await fireEvent.click(qBtn);
     expect(checked(onCmd).map((order) => order.split(" ").slice(0, 3).join(" "))).toEqual([
-      "depart stickney", "buy industrial_parts 100", "depart ceres", "sell industrial_parts all",
+      "depart stickney", "buy industrial_parts 100", "depart ceres", "sell industrial_parts 100",
     ]);
     r1.unmount();
 
@@ -7631,8 +7631,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // Load Plan puts the whole run on the desk of the sailing window
     onCmd.mockClear();
     const loadPlanBtn = within(spreadBox).getByRole("button", { name: "Load Plan" });
+    app.tacsim.selectedDestination = "luna";
     await fireEvent.click(loadPlanBtn);
     expect(checked(onCmd)[0]).toBe("buy metals 20 short=hold max=210");
+    // The desk and its supplies are for that flight, whatever port was on it before.
+    expect(app.tacsim.selectedDestination).toBe("stickney");
     app.tacsim.activeModal = "trade";
 
     // 3. 24-Week History includes Raw Ores & Munitions, and the venue is of the depth alone

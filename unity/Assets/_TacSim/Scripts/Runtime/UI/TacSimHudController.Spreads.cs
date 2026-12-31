@@ -25,9 +25,17 @@ namespace TacSim.UI
         internal string WhyNoRun(int orders) =>
             BatchQueue.IsInFlight || PlanDraft.State == TacSimPlanDraft.Stage.Filing ? "The orders before these are still on their way." : SailingPlan.WhyNotFiled(orders);
 
-        /// <summary>Puts a run on the sailing desk, where the server checks it and the second press files it. The desk opens then, so a second click finds nothing here.</summary>
-        internal bool LoadSpread(string label, List<string> orders) =>
-            ActiveTradeTab == TradeTerminalTab.Exchange && WhyNothingGoes == null && ShipStop == null && WhyNoRun(orders.Count) == null && DraftRun(label, orders);
+        /// <summary>
+        /// Puts a run on the sailing desk, where the server checks it and the second press files it. The desk opens then, so a second click finds nothing here.
+        /// The player has picked the trip with it: the desk and the supplies are for that flight.
+        /// </summary>
+        /// <param name="to">Where the first flight of the run goes.</param>
+        internal bool LoadSpread(string to, string label, List<string> orders)
+        {
+            if (ActiveTradeTab != TradeTerminalTab.Exchange || WhyNothingGoes != null || ShipStop != null || orders.Count == 0 || WhyNoRun(orders.Count) != null) return false;
+            PickTripTo(to);
+            return DraftRun(label, orders);
+        }
 
         // ---- The ways in of the older tests ---------------------------------------------------------------------
 

@@ -88,8 +88,8 @@ namespace TacSim.Tests
             var trade = Trade(Frame(Ship(hold: hold), credits: it["credits_minor"].IsNumber ? it.Long("credits_minor") : (long?)null, change: it["bulletin"]));
             trade.ObserveSkyChart(Chart("ceres", "Dray", FlightsOf(it)));
             CollectionAssert.AreEquivalent(
-                it["runs"].AsArray().Select(run => $"{run.Str("good")} {run.Str("from")} {run.Str("to")}: {Said(run["load"])} by {(run["limit"].IsNull ? "" : run.Str("limit"))}, {Said(run["cost_minor"])}, {Said(run["left_minor"])}, {Said(run["hour_minor"])}, refined {run.Long("refined_more_minor")}"),
-                Runs(trade).Select(run => $"{run.Good} {run.From} {run.To}: {Said(run.Load)} by {TacSimSpreads.LimitWord(run.Limit)}, {Said(run.CostMinor)}, {Said(run.LeftMinor)}, {Said(run.HourMinor)}, refined {run.RefinedMoreMinor}"));
+                it["runs"].AsArray().Select(run => $"{run.Str("good")} {run.Str("from")} {run.Str("to")}: {Said(run["load"])} by {(run["limit"].IsNull ? "" : run.Str("limit"))}, lacks {run.Long("lacks_minor")}, {Said(run["cost_minor"])}, {Said(run["left_minor"])}, {Said(run["hour_minor"])}, refined {run.Long("refined_more_minor")}"),
+                Runs(trade).Select(run => $"{run.Good} {run.From} {run.To}: {Said(run.Load)} by {TacSimSpreads.LimitWord(run.Limit)}, lacks {run.LacksMinor}, {Said(run.CostMinor)}, {Said(run.LeftMinor)}, {Said(run.HourMinor)}, refined {run.RefinedMoreMinor}"));
             CollectionAssert.AreEquivalent(
                 it["loops"].AsArray().Select(trip => $"{trip.Str("out")} {trip.Str("to")} {trip.Str("back")}: {trip.Long("out_load")} and {trip.Long("back_load")}, {trip.Long("out_minor")} and {trip.Long("back_minor")}"),
                 TacSimSpreads.Loops(trade, null).Select(trip => $"{trip.Out.Good} {trip.Out.To} {trip.Back.Good}: {trip.Out.Load} and {trip.BackLoad}, {trip.OutMinor} and {trip.BackMinor}"));
@@ -120,7 +120,7 @@ namespace TacSim.Tests
             var run = Run(trade, "industrial_parts", "stickney", "ceres");
             // 25,000 cr buy 48 t at 520 cr. 10 t of fuel at 60 cr and 4 crew-days at 10 cr, as Stickney sells them. The flight takes 4 real hours.
             Assert.AreEqual((48, TacSimLoadLimit.Cash, 64_000L, 48 * 8_000L - 64_000L, 80_000L), (run.Load.Value, run.Limit, run.CostMinor.Value, run.LeftMinor.Value, run.HourMinor.Value));
-            CollectionAssert.AreEqual(new[] { "+ship/order buy industrial_parts 48 max=546 short=hold", "+ship/order depart ceres", "+ship/order sell industrial_parts all min=540 short=partial" },
+            CollectionAssert.AreEqual(new[] { "+ship/order buy industrial_parts 48 max=546 short=hold", "+ship/order depart ceres", "+ship/order sell industrial_parts 48 min=540 short=partial" },
                 TacSimSpreads.Orders(trade, HullsFeed.Read("running"), run));
             Assert.AreEqual(TacSimFlightState.FromElsewhere, Run(trade, "metals", "ceres", "stickney").Flight);
             Assert.IsFalse(TacSimSpreads.CanBePlanned(trade, Run(trade, "metals", "ceres", "stickney")), "she would have to fly there first");
@@ -204,6 +204,35 @@ namespace TacSim.Tests
             var trip = TacSimSpreads.Loops(trade, null)[0];
             var orders = TacSimSpreads.Orders(trade, away, trip);
             Assert.AreEqual((7, "+ship/order depart ceres", "+ship/order buy metals 100 max=210 short=hold", "+ship/order buy structural_alloys 73 max=473 short=hold"), (orders.Count, orders[0], orders[1], orders.Single(one => one.Contains("buy structural_alloys"))));
+        }
+
+        [Test]
+        public void ARunSellsItsOwnLoad_AndLeavesWhatWasAboardBefore()
+        {
+            // 20 t for a quest that sells them at another port.
+            string hold = EmptyHold.Replace(@"""cargo_kg"":0", @"""cargo_kg"":20000").Replace(@"""items"":[]", @"""items"":[{""good"":""metals"",""label"":""metal concentrate"",""unit"":""t"",""qty"":20,""movable_qty"":20}]");
+            var trade = Trade(Frame(Ship(hold: hold)));
+            var run = Run(trade, "metals", "ceres", "stickney");
+            Assert.AreEqual((80, "+ship/order sell metals 80 min=252 short=partial"), (run.Load, TacSimSpreads.Orders(trade, HullsFeed.Read("running"), run).Last()));
+        }
+
+        [Test]
+        public void TheMoneyForWhatTheFlightLacksBuysNoCargo_AndTheRowSaysSo()
+        {
+            string Low(int fuel, int days) => EmptyHold.Replace(@"""tank_kg"":60000", $@"""tank_kg"":{fuel}000").Replace(@"""stores_days"":40", $@"""stores_days"":{days}");
+            // The flight takes 56 t at 40 cr and 6 crew-days at 10 cr. 46 t and 4 days are missing: 1,880 cr of the 15,800 cr, and 69 t at 200 cr for the rest.
+            var trade = Trade(Frame(Ship(hold: Low(10, 2)), credits: 1_580_000));
+            var run = Run(trade, "metals", "ceres", "stickney");
+            Assert.AreEqual((69, TacSimLoadLimit.Cash, 188_000L), (run.Load, run.Limit, run.LacksMinor));
+            const string kept = "1,880 cr of your money is left out of the load, for what the ship still lacks in fuel and stores for this flight.";
+            Assert.AreEqual($"{kept} {TacSimSpreads.RefinedWords(run, "Stickney")}", TacSimSpreads.Under(run, "Stickney"));
+            // The hold, and not the money, limits it: nothing to say.
+            var rich = Trade(Frame(Ship(hold: Low(10, 2))));
+            Assert.IsNull(TacSimSpreads.KeptWords(Run(rich, "metals", "ceres", "stickney")));
+            Assert.IsNull(TacSimSpreads.KeptWords(Run(Trade(Frame(Ship(), credits: 1_580_000)), "metals", "ceres", "stickney")), "she lacks nothing");
+            // Nobody has said how much is aboard.
+            string unsaid = EmptyHold.Replace(@"""tank_kg"":60000,", "").Replace(@"""stores_days"":40,", "");
+            Assert.AreEqual(0L, Run(Trade(Frame(Ship(hold: unsaid), credits: 1_580_000)), "metals", "ceres", "stickney").LacksMinor);
         }
 
         // ---- The order and the search ---------------------------------------------------------------------------

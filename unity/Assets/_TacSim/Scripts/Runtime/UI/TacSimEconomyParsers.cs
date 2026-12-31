@@ -648,7 +648,8 @@ namespace TacSim.UI
             }
             string depCmd = FormatSailingOrderLegCommand("depart", destPortId: dest);
             if (!string.IsNullOrEmpty(depCmd)) cmds.Add(depCmd);
-            string sellCmd = FormatSailingOrderLegCommand("sell", good, quantity, "all", minMajor, "partial");
+            // The load of this run and no more: another lot of the good can be aboard for a quest.
+            string sellCmd = FormatSailingOrderLegCommand("sell", good, quantity, "count", minMajor, "partial");
             if (!string.IsNullOrEmpty(sellCmd)) cmds.Add(sellCmd);
             return cmds;
         }

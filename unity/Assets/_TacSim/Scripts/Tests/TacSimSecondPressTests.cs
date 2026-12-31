@@ -159,7 +159,7 @@ namespace TacSim.Tests
                 ReadEmptyPlan(hud);
 
                 LoadPlan();
-                CollectionAssert.AreEqual(new[] { "+ship/order check buy metals 25 short=hold max=210; depart stickney; sell metals all short=partial min=270" }, sent);
+                CollectionAssert.AreEqual(new[] { "+ship/order check buy metals 25 short=hold max=210; depart stickney; sell metals 25 short=partial min=270" }, sent);
 
                 // A second run buys where the filed plan ends.
                 hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0,

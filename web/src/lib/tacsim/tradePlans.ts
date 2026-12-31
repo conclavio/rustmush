@@ -1573,6 +1573,8 @@ export interface BulletinCommoditySpreadRow {
   routeDays: number | null;
   estBurnTonnes: number | null;
   estTripCostMinor: number | null;
+  /** What the fuel and the stores cost that she still lacks for the passage, or 0 when nobody knows. A plan buys no cargo with this money. */
+  suppliesShortMinor?: number;
   /** Null for a load of nothing too. */
   estNetLoadProfitMinor: number | null;
   /** The same for an hour of the player's own time, in whole credits. */
@@ -1628,6 +1630,8 @@ export function computeBulletinSpreadMatrix(params: {
    * known there is none. Without this a load is what the hold and the books have room for.
    */
   loadNow?: { cashMinor: number | null; knowsHold: boolean };
+  /** Whether the tank and the locker in `stowage` are what the server has said. What nobody has said is not missing. */
+  knowsSupplies?: boolean;
 }): BulletinCommoditySpreadRow[] {
   const {
     marketBulletins,
@@ -1640,6 +1644,7 @@ export function computeBulletinSpreadMatrix(params: {
     passages,
     sortBy = "spread",
     loadNow,
+    knowsSupplies = true,
   } = params;
   const hasNoLoad = loadNow !== undefined && (loadNow.cashMinor === null || !loadNow.knowsHold || !hasActiveHull);
   if (!marketBulletins?.byGood) return [];
@@ -1727,13 +1732,19 @@ export function computeBulletinSpreadMatrix(params: {
         const bidMinor = sellQ.bestBidMinor;
         const unitSpreadMinor = bidMinor - askMinor;
         const bookDepthQty = Math.min(buyQ.askQty, sellQ.bidQty);
-        const affordable = loadNow?.cashMinor != null ? Math.floor(Math.max(0, loadNow.cashMinor) / askMinor) : Number.POSITIVE_INFINITY;
-        const holdLoadQty = hasNoLoad ? 0 : Math.min(bookDepthQty, holdFit ?? bookDepthQty, affordable);
-        const estLoadProfitMinor = holdLoadQty > 0 ? unitSpreadMinor * holdLoadQty : 0;
-        const roiPct = Math.round((unitSpreadMinor * 100) / askMinor);
         const transit = estimateCorridorTransitEconomics(buyPortId, sellPortId, passages);
         const fuelPriceMinor = lookupConsumableMinor("propellant", GOODS.propellant.reference_minor, buyPortId);
         const storesPriceMinor = lookupConsumableMinor("provisions", GOODS.provisions.reference_minor, buyPortId);
+        const suppliesShortMinor =
+          transit && stowage && hasActiveHull && knowsSupplies
+            ? Math.max(0, transit.burnTonnes - Math.floor(stowage.propellantKg / 1000)) * fuelPriceMinor +
+              Math.max(0, Math.ceil(transit.crewDays) - stowage.provisionsCrewDays) * storesPriceMinor
+            : 0;
+        // The server keeps that money back, and does not buy at all when the rest is too little for the order.
+        const affordable = loadNow?.cashMinor != null ? Math.floor(Math.max(0, loadNow.cashMinor - suppliesShortMinor) / askMinor) : Number.POSITIVE_INFINITY;
+        const holdLoadQty = hasNoLoad ? 0 : Math.min(bookDepthQty, holdFit ?? bookDepthQty, affordable);
+        const estLoadProfitMinor = holdLoadQty > 0 ? unitSpreadMinor * holdLoadQty : 0;
+        const roiPct = Math.round((unitSpreadMinor * 100) / askMinor);
         const estTripCostMinor =
           transit && transit.burnTonnes * fuelPriceMinor + Math.ceil(transit.crewDays) * storesPriceMinor;
         const estNetLoadProfitMinor = estTripCostMinor === null || holdLoadQty === 0 ? null : estLoadProfitMinor - estTripCostMinor;
@@ -1782,6 +1793,7 @@ export function computeBulletinSpreadMatrix(params: {
             routeDays: transit?.days ?? null,
             estBurnTonnes: transit?.burnTonnes ?? null,
             estTripCostMinor,
+            suppliesShortMinor,
             estNetLoadProfitMinor,
             netProfitPerHourMinor,
             refinedProductSlug,
@@ -2950,7 +2962,8 @@ export function computeBestRoundTripBulletinLoops(
     if (!isOrderableTradeGood(outLeg.goodSlug)) continue;
     if (!hasRoute(outLeg.buyPortId, outLeg.sellPortId) || !hasRoute(outLeg.sellPortId, outLeg.buyPortId)) continue;
 
-    const outQty = Math.min(outLeg.holdLoadQty, Math.floor(cashMinor / outLeg.buyAskMinor));
+    const freeMinor = Math.max(0, cashMinor - (outLeg.suppliesShortMinor ?? 0));
+    const outQty = Math.min(outLeg.holdLoadQty, Math.floor(freeMinor / outLeg.buyAskMinor));
     const outProfitMinor = outLeg.unitSpreadMinor * outQty;
     if (outProfitMinor <= 0) continue;
 
@@ -2968,7 +2981,7 @@ export function computeBestRoundTripBulletinLoops(
       ) {
         continue;
       }
-      const bQty = Math.min(retLeg.holdLoadQty, Math.floor((cashMinor + outProfitMinor) / retLeg.buyAskMinor));
+      const bQty = Math.min(retLeg.holdLoadQty, Math.floor((freeMinor + outProfitMinor) / retLeg.buyAskMinor));
       const bProfit = retLeg.unitSpreadMinor * bQty;
       if (bProfit <= 0) continue;
       if (!bestBack || bProfit > bestBackProfitMinor) {

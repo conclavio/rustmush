@@ -315,8 +315,8 @@ namespace TacSim.UI
                 Add(new TacSimKitTableRow
                 {
                     Key = run.Key, Dot = run.StartsHere, Cells = Cells(trade, run, Port(run.From, run.FromName), Port(run.To, run.ToName), To(run.From), To(run.To)),
-                    Second = TacSimSpreads.RefinedWords(run, Port(run.To, run.ToName)), SecondSpan = 10,
-                    Acts = TacSimSpreads.CanBePlanned(trade, run) ? new[] { Plan(run.Key, isPlanShut, () => Load($"{run.GoodName} → {run.ToName}", TacSimSpreads.Orders(_hud.Trade, _hud.SailingPlan, run))) } : null,
+                    Second = TacSimSpreads.Under(run, Port(run.To, run.ToName)), SecondSpan = 10,
+                    Acts = TacSimSpreads.CanBePlanned(trade, run) ? new[] { Plan(run.Key, isPlanShut, () => Load(run.To, $"{run.GoodName} → {run.ToName}", TacSimSpreads.Orders(_hud.Trade, _hud.SailingPlan, run))) } : null,
                 });
             }
             if (_trips.Count == 0) return rows;
@@ -332,7 +332,7 @@ namespace TacSim.UI
                 Add(new TacSimKitTableRow
                 {
                     Key = trip.Key, Dot = true, Cells = cells,
-                    Acts = new[] { Plan(trip.Key, isPlanShut || why != null, () => Load($"{trip.Out.FromName} → {trip.Out.ToName} → {trip.Out.FromName}", TacSimSpreads.Orders(_hud.Trade, _hud.SailingPlan, trip))) },
+                    Acts = new[] { Plan(trip.Key, isPlanShut || why != null, () => Load(trip.Out.To, $"{trip.Out.FromName} → {trip.Out.ToName} → {trip.Out.FromName}", TacSimSpreads.Orders(_hud.Trade, _hud.SailingPlan, trip))) },
                 });
             }
             return rows;
@@ -390,7 +390,7 @@ namespace TacSim.UI
             return act;
         }
 
-        private void Load(string label, List<string> orders) => _hud.LoadSpread(label, orders);
+        private void Load(string to, string label, List<string> orders) => _hud.LoadSpread(to, label, orders);
 
         // ---- What is old --------------------------------------------------------------------------------------------
 

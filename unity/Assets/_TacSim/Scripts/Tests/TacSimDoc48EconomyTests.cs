@@ -1042,7 +1042,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[]
                 {
                     "+ship/order buy volatiles 20 max=95 short=hold", "+ship/order buy propellant fill short=partial", "+ship/order buy provisions fill short=partial",
-                    "+ship/order depart luna", "+ship/order sell volatiles all min=162 short=partial"
+                    "+ship/order depart luna", "+ship/order sell volatiles 20 min=162 short=partial"
                 }, TacSimEconomyParsers.BuildArbitrageLoopCommands("volatiles", 20, 9000, "luna", 18000, includeConsumableFill: true));
             }
             finally
@@ -2607,7 +2607,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/order depart ceres", run[0]);
                 StringAssert.StartsWith("+ship/order buy metals 25", run[1]);
                 Assert.AreEqual("+ship/order depart stickney", run[2]);
-                StringAssert.StartsWith("+ship/order sell metals all", run[3]);
+                StringAssert.StartsWith("+ship/order sell metals 25 ", run[3]);
 
                 // 3. Wrecked hull disables Queue Top Loop button
                 var spaceGo = new GameObject("WaveMLSpaceStage");
@@ -2974,10 +2974,10 @@ namespace TacSim.Tests
                 Assert.AreEqual((1, 6), (emitted.Count, run.Count));
                 StringAssert.StartsWith("+ship/order buy metals 25", run[0]);
                 Assert.AreEqual("+ship/order depart stickney", run[1]);
-                StringAssert.StartsWith("+ship/order sell metals all", run[2]);
+                StringAssert.StartsWith("+ship/order sell metals 25 ", run[2]);
                 StringAssert.StartsWith("+ship/order buy industrial_parts 18", run[3]);
                 Assert.AreEqual("+ship/order depart ceres", run[4]);
-                StringAssert.StartsWith("+ship/order sell industrial_parts all", run[5]);
+                StringAssert.StartsWith("+ship/order sell industrial_parts 18 ", run[5]);
 
                 // 3. A wreck files nothing, and its button says why.
                 var spaceGo = new GameObject("WaveMPSpaceStage");
@@ -3572,7 +3572,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/order depart stickney", run[0]);
                 StringAssert.StartsWith("+ship/order buy industrial_parts 100", run[1]);
                 Assert.AreEqual("+ship/order depart ceres", run[2]);
-                StringAssert.StartsWith("+ship/order sell industrial_parts all", run[3]);
+                StringAssert.StartsWith("+ship/order sell industrial_parts 100 ", run[3]);
 
                 // She leaves for it as the desk has it.
                 (trade.Passages.Arrive, trade.Passages.Throttle) = ("+8h", 520);

@@ -871,11 +871,12 @@ export function buildArbitrageLoopCommands(opts: {
     via: opts.via ?? null,
   });
   if (depCmd) out.push(depCmd);
+  // The load of this run and no more: another lot of the good can be aboard for a quest.
   const sellCmd = formatSailingOrderLegCommand({
     action: "sell",
     goodSlug: good,
     quantity: qty,
-    qtyMode: "all",
+    qtyMode: "count",
     priceLimitMajor: minMajor,
     shortPolicy: "partial",
   });

@@ -48,6 +48,8 @@ namespace TacSim.UI
         public double? Seconds;
         /// <summary>The fuel and the stores of that flight.</summary>
         public long? CostMinor;
+        /// <summary>What the fuel and the stores cost that she still lacks for that flight, or 0 when nobody knows. A plan buys no cargo with this money.</summary>
+        public long LacksMinor;
         /// <summary>What the load gains less that, and the same for an hour of the player's time.</summary>
         public long? LeftMinor, HourMinor;
         /// <summary>How much more a unit of it brings at that port when a works mills it first, or 0. Then what it becomes, and how much of that the port takes.</summary>
@@ -118,15 +120,20 @@ namespace TacSim.UI
                 AskMinor = pair.BuyAskMinor, BidMinor = pair.SellBidMinor, Percent = (int)pair.RoiPercent, Stock = pair.BuyAskQty, Takes = pair.SellBidQty,
             };
             run.StartsHere = here.Length > 0 && run.From == here;
-            (run.Load, run.Limit) = LoadOf(trade, run, trade.KnownCreditsMinor);
-            Fly(trade, run, here);
+            var passage = Fly(trade, run, here);
+            (run.Load, run.Limit) = LoadOf(trade, run, trade.KnownCreditsMinor - run.LacksMinor);
+            if (passage.HasValue && run.Load > 0) Gain(run, passage.Value.Seconds);
             Refine(trade, run);
             return run;
         }
 
         private static string UnitOf(TacSimTradeAndShipState trade, string good) => trade.FindGoodByNameOrCode(good)?.LedgerUnit ?? string.Empty;
 
-        /// <summary>The smallest of the hold, the money, the stock and the buyer, and which of them it is. All of the money counts: the fuel has a column of its own.</summary>
+        /// <summary>The smallest of the hold, the money, the stock and the buyer, and which of them it is.</summary>
+        /// <param name="cashMinor">
+        /// All of the money but for what the ship still lacks for the flight (<see cref="TacSimSpreadRun.LacksMinor"/>): the server keeps that back, and does not buy at all
+        /// when the rest is too little for the order.
+        /// </param>
         private static (int? Load, TacSimLoadLimit Limit) LoadOf(TacSimTradeAndShipState trade, TacSimSpreadRun run, long? cashMinor)
         {
             // Not known is not 0.
@@ -142,16 +149,23 @@ namespace TacSim.UI
             return ((int)most.Load, most.Limit);
         }
 
-        private static void Fly(TacSimTradeAndShipState trade, TacSimSpreadRun run, string here)
+        private static (double Seconds, int SoloDays, int BurnT)? Fly(TacSimTradeAndShipState trade, TacSimSpreadRun run, string here)
         {
             run.Flight = FlightOf(trade, run, here);
-            if (run.Flight != TacSimFlightState.Known || !(trade.PassageInView(run.From, run.To) is { } passage)) return;
+            if (run.Flight != TacSimFlightState.Known || !(trade.PassageInView(run.From, run.To) is { } passage)) return null;
+            long fuel = PriceOf(trade, "propellant", run.From), stores = PriceOf(trade, "provisions", run.From);
             run.Seconds = passage.Seconds;
-            run.CostMinor = passage.BurnT * PriceOf(trade, "propellant", run.From) + passage.SoloDays * PriceOf(trade, "provisions", run.From);
-            if (!(run.Load > 0)) return;
+            run.CostMinor = passage.BurnT * fuel + passage.SoloDays * stores;
+            // What nobody has said is not missing.
+            run.LacksMinor = (trade.KnowsTank ? Math.Max(0, passage.BurnT - trade.TankTonnes) * fuel : 0L) + (trade.KnowsStores ? Math.Max(0, passage.SoloDays - trade.StoresCrewDays) * stores : 0L);
+            return passage;
+        }
+
+        private static void Gain(TacSimSpreadRun run, double seconds)
+        {
             run.LeftMinor = run.GainMinor * run.Load.Value - run.CostMinor;
             // A flight of nothing has no hour. The figure is a whole credit: more would be a promise.
-            if (passage.Seconds > 0.0) run.HourMinor = 100L * TacSimTradeAndShipState.RoundHalfUp(run.LeftMinor.Value / 100.0 * 3_600.0 * TacSimIcRate.Now / passage.Seconds);
+            if (seconds > 0.0) run.HourMinor = 100L * TacSimTradeAndShipState.RoundHalfUp(run.LeftMinor.Value / 100.0 * 3_600.0 * TacSimIcRate.Now / seconds);
         }
 
         private static TacSimFlightState FlightOf(TacSimTradeAndShipState trade, TacSimSpreadRun run, string here)
@@ -206,7 +220,7 @@ namespace TacSim.UI
                 {
                     long gain = outward.GainMinor * outward.Load.Value;
                     // What she carried out is sold then, so its room is free again, and its price is in the purse.
-                    int load = LoadOf(trade, home, trade.KnownCreditsMinor + gain).Load ?? 0;
+                    int load = LoadOf(trade, home, trade.KnownCreditsMinor - outward.LacksMinor + gain).Load ?? 0;
                     if (load == 0 || !Matches(outward, search) && !Matches(home, search)) continue;
                     trips.Add(new TacSimRoundTrip { Key = $"loop:{outward.Good}:{outward.To}:{home.Good}", Out = outward, Back = home, BackLoad = load, OutMinor = gain, BackMinor = home.GainMinor * load });
                 }
@@ -312,6 +326,17 @@ namespace TacSim.UI
             if (credits <= 0L) return null;
             string per = TacSimTradeWords.PerUnit(run.Unit);
             return $"Refined first, as {run.RefinedName}, {port} pays {TacSimTradeWords.Signed(credits * 100L)}{(per.Length > 0 ? $" {per}" : string.Empty)} more, before the works fee. It takes {TacSimTradeWords.Amount(run.RefinedTakes, run.RefinedUnit)}.";
+        }
+
+        /// <summary>Why the money buys less than all of it could, or nothing.</summary>
+        internal static string KeptWords(TacSimSpreadRun run) => run.Limit != TacSimLoadLimit.Cash || run.LacksMinor <= 0L ? null
+            : $"{TacSimKitWords.Credits(run.LacksMinor)} of your money is left out of the load, for what the ship still lacks in fuel and stores for this flight.";
+
+        /// <summary>What stands under a run, or nothing.</summary>
+        internal static string Under(TacSimSpreadRun run, string port)
+        {
+            string says = string.Join(" ", new[] { KeptWords(run), RefinedWords(run, port) }.Where(words => words != null));
+            return says.Length == 0 ? null : says;
         }
 
         /// <summary>What a round trip carries and gains. The flight home has no figure anywhere yet.</summary>

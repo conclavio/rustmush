@@ -2185,7 +2185,7 @@
       passages: trade.passages,
       searchQuery,
       onlyFromCurrentPort, sortBy: exchangeSpreadSort,
-      loadNow: cutByCash ? { cashMinor: hasKnownTradeBalance ? trade.creditsMinor : null, knowsHold: trade.hasAuthoritativeStowage !== false } : undefined,
+      loadNow: cutByCash ? { cashMinor: hasKnownTradeBalance ? trade.creditsMinor : null, knowsHold: trade.hasAuthoritativeStowage !== false } : undefined, knowsSupplies: trade.hasAuthoritativeStowage !== false,
     });
   /** Behind a run from here: its flight, when the chart in view shows it. */
   const flightText = (port: string): string => {
@@ -4441,6 +4441,9 @@
                             {:else}
                               {" "}· Book {sp.bookDepthQty}t
                             {/if}
+                            {#if (sp.suppliesShortMinor ?? 0) > 0 && (sp.holdLoadQty + 1) * sp.buyAskMinor > trade.creditsMinor - (sp.suppliesShortMinor ?? 0)}
+                              {" "}· {Math.floor((sp.suppliesShortMinor ?? 0) / 100)}cr kept for the fuel and stores that are missing
+                            {/if}
                             {#if (sp.routeDays ?? 0) > 0 && sp.estNetLoadProfitMinor !== null}
                               {" "}· ~{(sp.routeDays ?? 0).toFixed(1)}d ({sp.estBurnTonnes}t fuel with a full hold, -{Math.floor((sp.estTripCostMinor ?? 0) / 100)}cr) → Net <strong>{(sp.estNetLoadProfitMinor ?? 0) >= 0 ? "+" : ""}{Math.floor((sp.estNetLoadProfitMinor ?? 0) / 100)}cr</strong> (<strong>{(sp.netProfitPerHourMinor ?? 0) >= 0 ? "+" : ""}{(sp.netProfitPerHourMinor ?? 0) / 100}cr/hour</strong>)
                             {/if}
@@ -4476,9 +4479,10 @@
                               type="button"
                               class="ghost sm"
                               disabled={portSailBlocked}
-                              title={portSailBlocked ? "Hull wrecked or docking active" : `Queue buy ${sp.holdLoadQty} ${sp.goodLabel}, depart ${sp.sellPortName}, sell all`}
+                              title={portSailBlocked ? "Hull wrecked or docking active" : `Queue buy ${sp.holdLoadQty} ${sp.goodLabel}, depart ${sp.sellPortName}, sell it`}
                               onclick={() => {
                                 if (portSailBlocked) return;
+                                app.tacsim.selectedDestination = sp.sellPortId;
                                 draftRun(`${sp.goodLabel} → ${sp.sellPortName}`, spCmds, sp.buyPortId);
                               }}
                             >
