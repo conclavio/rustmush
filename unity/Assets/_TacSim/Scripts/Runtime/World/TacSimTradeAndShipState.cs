@@ -170,20 +170,6 @@ namespace TacSim.World
         public bool IsCurrentPort;
     }
 
-    public struct ProfitableCorridorLoadPlan
-    {
-        public MarketListingRow Ask;
-        public int Quantity;
-        public string DestinationPortId;
-        public string DestinationLabel;
-        public long TotalCostMinor;
-        public long EstimatedProfitMinor;
-        public long UnitProfitCr;
-        public long ReservedFuelMinor;
-        public long RemoteUnitBidMinor;
-        public bool IsBulletinBacked;
-    }
-
     public struct SellableCargoOffer
     {
         public MarketListingRow Bid;
@@ -1206,7 +1192,7 @@ namespace TacSim.World
 
         /// <summary>
         /// Wave 171: Estimates minor-unit credits to hold back for missing route fuel &amp; provisions
-        /// so the 1-click corridor cargo loader never spends a new player's fuel money on cargo.
+        /// so that a purchase of cargo never spends a new player's fuel money.
         /// The prices are those of the asks that the top-up buys from.
         /// </summary>
         public long EstimateRouteSupplyReserveMinor(int needFuelTonnes, int needStoresDays)
@@ -1228,114 +1214,6 @@ namespace TacSim.World
                 reserve += (PickCheapestAsk("provisions")?.UnitPriceMinor ?? 0L) * buyStores;
             }
             return reserve;
-        }
-
-        /// <summary>
-        /// Wave E / Review B-44: Scans all in-stock local Asks against Daily Published Port Bulletins at remote ports,
-        /// clamping to hold mass/volume and liquid credits minus `routeReserveMinor`, and returns the best goods, at most
-        /// <paramref name="maxResults"/>, each with all its buyers, the nearest first.
-        /// Returns empty when no live remote bulletin bid is known (never falls back to hard-coded bids).
-        /// </summary>
-        public List<ProfitableCorridorLoadPlan> ComputeBulletinArbitrageOpportunities(
-            int maxResults = 3,
-            long routeReserveMinor = 0)
-        {
-            var results = new List<ProfitableCorridorLoadPlan>();
-            if (Listings == null || Listings.Count == 0 || CreditsMinor <= 0)
-                return results;
-
-            long reserved = Math.Max(0L, routeReserveMinor);
-            long spendable = Math.Max(0L, CreditsMinor - reserved);
-            if (spendable <= 0) return results;
-
-            int freeKg = Math.Max(0, (HoldMassLimitTonnes - HoldMassTonnes) * 1000);
-            int freeL = Math.Max(0, Mathf.RoundToInt((HoldVolumeLimitM3 - HoldVolumeM3) * 1000f));
-            if (freeKg <= 0 || freeL <= 0) return results;
-
-            var bestByKey = new Dictionary<string, ProfitableCorridorLoadPlan>(StringComparer.OrdinalIgnoreCase);
-
-            for (int i = 0; i < Listings.Count; i++)
-            {
-                var row = Listings[i];
-                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
-                    continue;
-                string canon = GoodOf(row);
-                if (string.IsNullOrEmpty(canon) || canon == "propellant" || canon == "provisions")
-                    continue;
-
-                var goodDef = FindGoodByNameOrCode(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
-                int massPerUnit = goodDef != null && goodDef.MassKgPerUnit > 0 ? goodDef.MassKgPerUnit : 1000;
-                int volPerUnit = goodDef != null && goodDef.VolumeLPerUnit > 0 ? goodDef.VolumeLPerUnit : 1200;
-                int fitUnits = Math.Min(freeKg / massPerUnit, freeL / volPerUnit);
-                if (fitUnits <= 0) continue;
-                int affordUnits = (int)Math.Min(int.MaxValue, spendable / row.UnitPriceMinor);
-                if (affordUnits <= 0) continue;
-
-                var quotes = GetBulletinQuotesForGood(canon);
-                if (quotes != null && quotes.Count > 0)
-                {
-                    for (int qIdx = 0; qIdx < quotes.Count; qIdx++)
-                    {
-                        var q = quotes[qIdx];
-                        if (q == null || q.IsCurrentPort || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= row.UnitPriceMinor || q.BidQuantity <= 0)
-                            continue;
-                        long unitMargin = q.BestBidMinor.Value - row.UnitPriceMinor;
-                        int qty = Math.Min(row.Quantity, Math.Min(q.BidQuantity, Math.Min(fitUnits, affordUnits)));
-                        if (qty <= 0 || (row.SoldWhole && qty < row.Quantity)) continue;
-                        string destId = !string.IsNullOrEmpty(q.PortId) ? q.PortId : q.Venue;
-                        string destLbl = !string.IsNullOrEmpty(q.PortName) ? q.PortName : FormatArrivalPortDisplayName(destId);
-                        var candidate = new ProfitableCorridorLoadPlan
-                        {
-                            Ask = row,
-                            Quantity = qty,
-                            DestinationPortId = destId,
-                            DestinationLabel = destLbl,
-                            TotalCostMinor = row.UnitPriceMinor * qty,
-                            EstimatedProfitMinor = unitMargin * qty,
-                            UnitProfitCr = unitMargin / 100,
-                            ReservedFuelMinor = reserved,
-                            RemoteUnitBidMinor = q.BestBidMinor.Value,
-                            IsBulletinBacked = true
-                        };
-                        string key = $"{canon}->{destId}";
-                        if (!bestByKey.TryGetValue(key, out var existing) ||
-                            candidate.EstimatedProfitMinor > existing.EstimatedProfitMinor)
-                        {
-                            bestByKey[key] = candidate;
-                        }
-                    }
-                }
-            }
-
-            foreach (var kv in bestByKey)
-                results.Add(kv.Value);
-            results.Sort((a, b) =>
-            {
-                int cmp = b.EstimatedProfitMinor.CompareTo(a.EstimatedProfitMinor);
-                if (cmp != 0) return cmp;
-                return b.UnitProfitCr.CompareTo(a.UnitProfitCr);
-            });
-            return ListByGood(results, run => GoodOf(run.Ask), run => FlightOrder(PlanningPort, run.DestinationPortId), maxResults > 0 ? maxResults : int.MaxValue);
-        }
-
-        private static string GoodOf(MarketListingRow row)
-        {
-            string good = CanonicalCargoGoodSlug(row.GoodCode);
-            return string.IsNullOrEmpty(good) ? CanonicalCargoGoodSlug(row.ItemName) : good;
-        }
-
-        /// <summary>
-        /// Wave 171 + Wave E: Computes the best fuel-safe profitable trade cargo load for the current port,
-        /// preferring live Daily Port Bulletins across all ports &amp; commodities and falling back to
-        /// Ceres &lt;-&gt; Stickney corridor reference rates when bulletins are absent.
-        /// </summary>
-        public bool TryComputeProfitableCorridorLoad(long routeReserveMinor, out ProfitableCorridorLoadPlan plan)
-        {
-            plan = default;
-            var ops = ComputeBulletinArbitrageOpportunities(maxResults: 1, routeReserveMinor: routeReserveMinor);
-            if (ops.Count == 0) return false;
-            plan = ops.OrderByDescending(run => run.EstimatedProfitMinor).First();
-            return true;
         }
 
         public static string CanonicalGoodSlug(string raw) => CanonicalCargoGoodSlug(raw);

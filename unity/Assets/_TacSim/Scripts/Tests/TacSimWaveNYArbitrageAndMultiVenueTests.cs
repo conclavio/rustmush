@@ -180,12 +180,9 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "metals luna", "metals stickney", "metals titan", "volatiles stickney" }, spreads.ConvertAll(run => $"{run.GoodSlug} {run.SellPortId}"));
             CollectionAssert.AreEqual(metals, _trade.ComputeBulletinSpreadMatrix("metal").ConvertAll(run => run.SellPortId));
             // The limit counts goods and not rows.
-            CollectionAssert.AreEqual(metals, _trade.ComputeBulletinArbitrageOpportunities(maxResults: 1).ConvertAll(run => run.DestinationPortId));
             CollectionAssert.AreEqual(metals, TacSimEconomyParsers.RankCorridorTradeOpportunities(_trade, 1).ConvertAll(run => run.DestPortId));
             // What takes one run takes the best, and not the nearest.
             Assert.AreEqual("titan", TacSimTradeAndShipState.BestRun(spreads)?.SellPortId);
-            Assert.IsTrue(_trade.TryComputeProfitableCorridorLoad(0, out var load));
-            Assert.AreEqual("titan", load.DestinationPortId);
         }
 
         [Test]

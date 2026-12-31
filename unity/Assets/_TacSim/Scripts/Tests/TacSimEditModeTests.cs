@@ -45348,8 +45348,6 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000, ""stores_days"": 40, ""stores_limit_days"": 120, ""items"": [] }
                     }
                 }"));
-                Assert.AreEqual(0, trade.ComputeBulletinArbitrageOpportunities(maxResults: 3).Count,
-                    "B-44: Must return empty arbitrage list when no live remote bulletins exist");
                 Assert.IsFalse(trade.TryComputeAskResaleProfit("ceres", trade.Listings[0], 10, out _, out _),
                     "B-44: Must not fabricate hard-coded 28000cr resale profit without live bulletins");
 
