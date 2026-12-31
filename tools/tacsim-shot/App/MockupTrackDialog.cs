@@ -192,38 +192,66 @@ public sealed class MockupTrackDialog : Form
     private void LoadCurrentAndMockup()
     {
         string curPath = Path.Combine(_currentStore.OutputDirectory, _currentShot.FileName);
-        if (File.Exists(curPath))
-            _currentCanvas.SetScreenshot(ShotComparisonEngine.LoadBitmapUnlocked(curPath), null, null);
-
-        _mockupPath = MockupStore.TryGetMockupPath(_currentStore.OutputDirectory, _currentShot);
-        _btnLaunchGhost.Enabled = _mockupPath != null;
-
-        _picMockup.Image = null;
-        _mockupBmp?.Dispose();
-        _mockupBmp = null;
-
-        if (_mockupPath != null && File.Exists(_mockupPath))
+        Bitmap? curBmp = null;
+        try
         {
-            _mockupBmp = ShotComparisonEngine.LoadBitmapUnlocked(_mockupPath);
-            _picMockup.Image = _mockupBmp;
-            _currentCanvas.SetTargetMockup(ShotComparisonEngine.LoadBitmapUnlocked(_mockupPath));
-            ApplyOverlayMode();
-
             if (File.Exists(curPath))
+                curBmp = ShotComparisonEngine.LoadBitmapUnlocked(curPath);
+            _currentCanvas.SetScreenshot(curBmp != null ? (Bitmap)curBmp.Clone() : null, null, null);
+        }
+        catch (Exception ex)
+        {
+            curBmp?.Dispose();
+            curBmp = null;
+            _currentCanvas.SetScreenshot(null, null, null);
+            _lblMetrics.ForeColor = DarkTheme.Danger;
+            _lblMetrics.Text = $"Could not load current screenshot: {ex.Message}";
+        }
+
+        try
+        {
+            _mockupPath = MockupStore.TryGetMockupPath(_currentStore.OutputDirectory, _currentShot);
+            _btnLaunchGhost.Enabled = _mockupPath != null;
+
+            _picMockup.Image = null;
+            _mockupBmp?.Dispose();
+            _mockupBmp = null;
+
+            if (_mockupPath != null && File.Exists(_mockupPath))
             {
-                using var cur = ShotComparisonEngine.LoadBitmapUnlocked(curPath);
-                using var diff = MockupStore.ComputeTargetDiff(cur, _mockupBmp);
-                _lblMetrics.ForeColor = diff.SimilarityScore >= 0.90 ? DarkTheme.Success : DarkTheme.Accent;
-                _lblMetrics.Text =
-                    $"Target Mockup '{Path.GetFileName(_mockupPath)}' ({_mockupBmp.Width}×{_mockupBmp.Height})  ·  " +
-                    $"Match vs Current Build: {diff.SimilarityScore * 100:0.0}% similarity (Δ {diff.ChangedPercent:0.00}%, {diff.DiffBoxCount} diff region(s))";
+                _mockupBmp = ShotComparisonEngine.LoadBitmapUnlocked(_mockupPath);
+                _picMockup.Image = _mockupBmp;
+                _currentCanvas.SetTargetMockup((Bitmap)_mockupBmp.Clone());
+                ApplyOverlayMode();
+
+                if (curBmp != null)
+                {
+                    using var diff = MockupStore.ComputeTargetDiff(curBmp, _mockupBmp);
+                    _lblMetrics.ForeColor = diff.SimilarityScore >= 0.90 ? DarkTheme.Success : DarkTheme.Accent;
+                    _lblMetrics.Text =
+                        $"Target Mockup '{Path.GetFileName(_mockupPath)}' ({_mockupBmp.Width}×{_mockupBmp.Height})  ·  " +
+                        $"Match vs Current Build: {diff.SimilarityScore * 100:0.0}% similarity (Δ {diff.ChangedPercent:0.00}%, {diff.DiffBoxCount} diff region(s))";
+                }
+            }
+            else
+            {
+                _currentCanvas.SetTargetMockup(null);
+                if (curBmp != null)
+                {
+                    _lblMetrics.ForeColor = DarkTheme.Muted;
+                    _lblMetrics.Text = $"No target mockup attached for screen '{MockupStore.GetScreenKey(_currentShot)}'. Click 'Attach / Replace Mockup...' to link a Figma/HTML export PNG.";
+                }
             }
         }
-        else
+        catch (Exception ex)
         {
             _currentCanvas.SetTargetMockup(null);
-            _lblMetrics.ForeColor = DarkTheme.Muted;
-            _lblMetrics.Text = $"No target mockup attached for screen '{MockupStore.GetScreenKey(_currentShot)}'. Click 'Attach / Replace Mockup...' to link a Figma/HTML export PNG.";
+            _lblMetrics.ForeColor = DarkTheme.Danger;
+            _lblMetrics.Text = $"Could not load target mockup: {ex.Message}";
+        }
+        finally
+        {
+            curBmp?.Dispose();
         }
     }
 
@@ -236,16 +264,18 @@ public sealed class MockupTrackDialog : Form
         if (_cmbBeforeSession.SelectedItem is not SessionOption opt) return;
         try
         {
-            var beforeStore = new SessionStore(opt.Summary.FullPath);
+            var manifest = SessionStore.TryReadManifestReadOnly(opt.Summary.FullPath);
+            if (manifest == null) return;
             string key = MockupStore.GetScreenKey(_currentShot);
-            var match = beforeStore.Manifest.Shots
+            var match = manifest.Shots
                 .Where(s => !s.IsVideo)
                 .FirstOrDefault(s => string.Equals(MockupStore.GetScreenKey(s), key, StringComparison.OrdinalIgnoreCase))
-                ?? beforeStore.Manifest.Shots
+                ?? manifest.Shots
                     .Where(s => !s.IsVideo)
-                    .FirstOrDefault(s => s.InferredTitle.Equals(_currentShot.InferredTitle, StringComparison.OrdinalIgnoreCase));
+                    .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.InferredTitle) &&
+                        s.InferredTitle.Equals(_currentShot.InferredTitle, StringComparison.OrdinalIgnoreCase));
 
-            if (match != null)
+            if (match != null && SessionStore.IsSafeBareFileName(match.FileName))
             {
                 string path = Path.Combine(opt.Summary.FullPath, match.FileName);
                 if (File.Exists(path))

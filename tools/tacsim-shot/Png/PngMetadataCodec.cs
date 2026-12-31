@@ -139,7 +139,87 @@ public static class PngMetadataCodec
     }
 
     public static Dictionary<string, PngTextChunk> ReadTextChunksFromFile(string path) =>
-        ReadTextChunks(File.ReadAllBytes(path));
+        ReadTextChunksStreaming(path, keywords: null);
+
+    /// <summary>
+    /// Streams a PNG file on disk, seeking directly past pixel (<c>IDAT</c>) and other binary chunks
+    /// so multi-megabyte screenshots do not allocate LOH pixel buffers when inspecting metadata.
+    /// When <paramref name="keywords"/> is provided, only matching text chunks are decompressed.
+    /// </summary>
+    public static Dictionary<string, PngTextChunk> ReadTextChunksStreaming(
+        string path,
+        IReadOnlySet<string>? keywords = null)
+    {
+        var result = new Dictionary<string, PngTextChunk>(StringComparer.Ordinal);
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        Span<byte> sig = stackalloc byte[8];
+        if (fs.Read(sig) != 8 || !sig.SequenceEqual(PngSignature))
+            throw new InvalidDataException("Input is not a valid PNG file.");
+
+        Span<byte> header = stackalloc byte[8];
+        const uint MaxTextChunkBytes = 32 * 1024 * 1024;
+
+        while (fs.Position + 12 <= fs.Length)
+        {
+            if (fs.Read(header) != 8) break;
+            uint len = BinaryPrimitives.ReadUInt32BigEndian(header[..4]);
+            if (len > int.MaxValue || fs.Position + len + 4 > fs.Length)
+                break;
+
+            bool isItxt = header[4] == (byte)'i' && header[5] == (byte)'T' && header[6] == (byte)'X' && header[7] == (byte)'t';
+            bool isText = header[4] == (byte)'t' && header[5] == (byte)'E' && header[6] == (byte)'X' && header[7] == (byte)'t';
+            bool isZtxt = header[4] == (byte)'z' && header[5] == (byte)'T' && header[6] == (byte)'X' && header[7] == (byte)'t';
+            bool isIend = header[4] == (byte)'I' && header[5] == (byte)'E' && header[6] == (byte)'N' && header[7] == (byte)'D';
+
+            if ((isItxt || isText || isZtxt) && len <= MaxTextChunkBytes)
+            {
+                byte[] data = new byte[len];
+                int read = 0;
+                while (read < data.Length)
+                {
+                    int n = fs.Read(data, read, data.Length - read);
+                    if (n <= 0) break;
+                    read += n;
+                }
+                if (read == data.Length)
+                {
+                    // Skip decompression when caller requested specific keywords and this chunk doesn't match
+                    bool shouldParse = true;
+                    if (keywords != null)
+                    {
+                        int kEnd = Array.IndexOf(data, (byte)0);
+                        if (kEnd <= 0)
+                            shouldParse = false;
+                        else
+                        {
+                            string kw = Encoding.Latin1.GetString(data, 0, kEnd);
+                            shouldParse = keywords.Contains(kw);
+                        }
+                    }
+
+                    if (shouldParse)
+                    {
+                        if (isItxt && TryParseItxt(data, out var itxt))
+                            result[itxt.Keyword] = itxt;
+                        else if (isText && TryParseText(data, out var txt))
+                            result[txt.Keyword] = txt;
+                        else if (isZtxt && TryParseZtxt(data, out var ztxt))
+                            result[ztxt.Keyword] = ztxt;
+                    }
+                }
+                fs.Seek(4, SeekOrigin.Current); // skip CRC
+            }
+            else
+            {
+                fs.Seek((long)len + 4, SeekOrigin.Current); // skip data + CRC
+            }
+
+            if (isIend)
+                break;
+        }
+
+        return result;
+    }
 
     private static void WriteItxtChunk(Stream output, PngTextChunk chunk)
     {

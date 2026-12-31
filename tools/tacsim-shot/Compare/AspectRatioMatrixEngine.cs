@@ -44,13 +44,14 @@ public sealed record AspectMatrixRow(
     List<AspectBreakpointSlot> ExtraSlots,
     List<ResponsiveFinding> Findings)
 {
-    public int CapturedBreakpoints =>
+    public int TargetBreakpoints =>
         (Slot1600x900 != null ? 1 : 0) +
         (Slot2560x1080 != null ? 1 : 0) +
-        (Slot2560x1440 != null ? 1 : 0) +
-        ExtraSlots.Count;
+        (Slot2560x1440 != null ? 1 : 0);
 
-    public bool HasAllThreeTargets => Slot1600x900 != null && Slot2560x1080 != null && Slot2560x1440 != null;
+    public int CapturedBreakpoints => TargetBreakpoints + ExtraSlots.Count;
+
+    public bool HasAllThreeTargets => TargetBreakpoints == 3;
 }
 
 public sealed record AspectMatrixReport(
@@ -93,19 +94,36 @@ public static partial class AspectRatioMatrixEngine
     public static string NormalizeScreenKey(SessionShotEntry shot)
     {
         if (!string.IsNullOrWhiteSpace(shot.ActiveScreen))
-            return StripResolutionSuffix(shot.ActiveScreen.Trim());
+        {
+            string stripped = StripResolutionSuffix(shot.ActiveScreen.Trim());
+            if (!string.IsNullOrWhiteSpace(stripped))
+                return stripped;
+        }
         string stem = Path.GetFileNameWithoutExtension(shot.FileName);
         stem = LeadingSeqRegex().Replace(stem, string.Empty);
-        return StripResolutionSuffix(stem);
+        string cleanStem = StripResolutionSuffix(stem);
+        if (!string.IsNullOrWhiteSpace(cleanStem))
+            return cleanStem;
+        return !string.IsNullOrWhiteSpace(stem) ? stem : $"shot-{shot.Sequence:D3}";
+    }
+
+    public static string SanitizeFileStem(string? raw, string fallback = "screen")
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        string s = UnsafeFileStemRegex().Replace(raw.Trim(), "_").Trim('_', '.', '-');
+        if (s.Length > 64) s = s[..64].TrimEnd('_', '.', '-');
+        if (string.IsNullOrWhiteSpace(s) || s is "." or "..")
+            return fallback;
+        return s;
     }
 
     public static string ClassifyBucket(int width, int height)
     {
         if (width <= 0 || height <= 0) return "unknown";
         double aspect = width / (double)height;
-        if (aspect >= 2.05) return "2560x1080";
-        if (width <= 1760 && height <= 1000) return "1600x900";
-        if (width >= 2400 && height >= 1300) return "2560x1440";
+        if (aspect >= 2.0 && width >= 1800) return "2560x1080";
+        if (aspect < 2.0 && width is >= 1400 and <= 1760 && height is >= 780 and <= 1000) return "1600x900";
+        if (aspect < 2.0 && width >= 2400 && height >= 1300) return "2560x1440";
         return $"{width}x{height}";
     }
 
@@ -116,7 +134,7 @@ public static partial class AspectRatioMatrixEngine
 
         foreach (var (sessionName, sessionDir, shots) in sources)
         {
-            foreach (var shot in shots.Where(s => !s.IsVideo).OrderBy(s => s.Sequence))
+            foreach (var shot in shots.Where(s => !s.IsVideo && SessionStore.IsSafeBareFileName(s.FileName)).OrderBy(s => s.Sequence))
             {
                 string fullPath = Path.Combine(sessionDir, shot.FileName);
                 int w = shot.Width, h = shot.Height;
@@ -197,7 +215,7 @@ public static partial class AspectRatioMatrixEngine
         VisionChunk? vision)
     {
         double aspect = w / (double)h;
-        bool isUltrawide = aspect >= 2.0;
+        bool isUltrawide = aspect >= 2.0 && w >= 1800;
         int clipped = 0;
         int tiny = 0;
         int outsideSafe = 0;
@@ -207,12 +225,15 @@ public static partial class AspectRatioMatrixEngine
         {
             foreach (var line in ocrLines)
             {
-                if (string.IsNullOrWhiteSpace(line.Text) || line.Text.Trim().Length < 3) continue;
-                double pxH = line.PixelBounds.Height > 0 ? line.PixelBounds.Height : line.NormalizedBounds.Height * h;
-                if (pxH > 1.0 && pxH < MinReadableOcrHeightPx) tiny++;
+                if (line == null || string.IsNullOrWhiteSpace(line.Text) || line.Text.Trim().Length < 3) continue;
+                double pixH = line.PixelBounds?.Height ?? 0;
+                double normH = line.NormalizedBounds?.Height ?? 0;
+                double pxH = pixH > 0 ? pixH : normH * h;
+                if (double.IsFinite(pxH) && pxH > 1.0 && pxH < MinReadableOcrHeightPx) tiny++;
 
                 var nb = line.NormalizedBounds;
-                if (nb.Width > 0.02 && (nb.X <= 0.002 || (nb.X + nb.Width) >= 0.998 || (nb.Y + nb.Height) >= 0.998))
+                if (nb != null && nb.Width > 0.02 && nb.Height > 0.005 &&
+                    (nb.X <= 0.002 || nb.Y <= 0.002 || (nb.X + nb.Width) >= 0.998 || (nb.Y + nb.Height) >= 0.998))
                     clipped++;
             }
         }
@@ -220,21 +241,29 @@ public static partial class AspectRatioMatrixEngine
         if (isUltrawide && vision != null)
         {
             var (safeMinX, safeMaxX) = Compute16x9SafeZoneX(w, h);
+            double maxWingPanelW = safeMinX + 0.04;
             if (vision.DetectedUiRegions is { Count: > 0 } regions)
             {
                 foreach (var r in regions)
                 {
-                    var nb = r.NormalizedBounds;
-                    bool strandedLeft = (nb.X + nb.Width) < safeMinX + 0.02 && nb.Width < 0.16;
-                    bool strandedRight = nb.X > safeMaxX - 0.02 && nb.Width < 0.16;
+                    var nb = r?.NormalizedBounds;
+                    if (nb == null || nb.Width <= 0.005 || nb.Height <= 0.005) continue;
+                    bool strandedLeft = (nb.X + nb.Width) < safeMinX + 0.02 && nb.Width < maxWingPanelW;
+                    bool strandedRight = nb.X > safeMaxX - 0.02 && nb.Width < maxWingPanelW;
                     if (strandedLeft || strandedRight)
                         outsideSafe++;
                 }
             }
             else if (vision.OcrLines is { Count: > 0 } lines)
             {
-                bool hasLeftWing = lines.Any(l => (l.NormalizedBounds.X + l.NormalizedBounds.Width) < safeMinX + 0.015);
-                bool hasRightWing = lines.Any(l => l.NormalizedBounds.X > safeMaxX - 0.015);
+                bool hasLeftWing = lines.Any(l =>
+                    l?.NormalizedBounds is { Width: > 0.005, Height: > 0.005 } nb &&
+                    !string.IsNullOrWhiteSpace(l.Text) && l.Text.Trim().Length >= 3 &&
+                    (nb.X + nb.Width) < safeMinX + 0.015);
+                bool hasRightWing = lines.Any(l =>
+                    l?.NormalizedBounds is { Width: > 0.005, Height: > 0.005 } nb &&
+                    !string.IsNullOrWhiteSpace(l.Text) && l.Text.Trim().Length >= 3 &&
+                    nb.X > safeMaxX - 0.015);
                 if (hasLeftWing) outsideSafe++;
                 if (hasRightWing) outsideSafe++;
             }
@@ -265,7 +294,10 @@ public static partial class AspectRatioMatrixEngine
         List<AspectBreakpointSlot> extras)
     {
         var findings = new List<ResponsiveFinding>();
-        var referenceHigh = s2560 ?? extras.OrderByDescending(x => x.Width).FirstOrDefault();
+        var referenceHigh = s2560
+            ?? extras.Where(x => s1600 == null || x.Width > s1600.Width)
+                     .OrderByDescending(x => x.Width)
+                     .FirstOrDefault();
 
         // 1. Low-res-only edge clipping at 1600x900
         if (s1600 != null && s1600.ClippedOcrCount > 0)
@@ -304,23 +336,28 @@ public static partial class AspectRatioMatrixEngine
             }
         }
 
-        // 4. Ultrawide (21:9) panel detachment outside 16:9 safe zone
+        // 4. Ultrawide panel detachment outside 16:9 safe zone
         if (s219 != null && s219.OutsideSafeZoneRegionCount > 0)
         {
             var (minX, maxX) = Compute16x9SafeZoneX(s219.Width, s219.Height);
             findings.Add(new ResponsiveFinding(
-                screenKey, "UltrawidePanelDetachment", AuditSeverity.Warning, "2560×1080",
-                $"{s219.OutsideSafeZoneRegionCount} HUD panel(s) stranded in 21:9 wings",
+                screenKey, "UltrawidePanelDetachment", AuditSeverity.Warning, s219.ResolutionLabel,
+                $"{s219.OutsideSafeZoneRegionCount} HUD panel(s) stranded in ultrawide wings",
                 $"Panels sit outside the central 16:9 safe zone ({minX:P1}–{maxX:P1}) on {s219.ResolutionLabel}, leaving dead gaps or excessive eye-travel distance."));
         }
 
-        // 5. Ultrawide modal overstretch
-        if (s219 != null && s219.ModalWidthRatio is > 0.78)
+        // 5. Ultrawide modal overstretch (threshold adapts to 21:9, 32:9, etc.)
+        if (s219 != null && s219.ModalWidthRatio.HasValue)
         {
-            findings.Add(new ResponsiveFinding(
-                screenKey, "UltrawideModalOverstretch", AuditSeverity.Warning, "2560×1080",
-                $"Modal stretches across {s219.ModalWidthRatio.Value:P0} of 21:9 width",
-                $"Cap modal max-width inside the central 16:9 safe zone (≤ 75% of 21:9 width) to preserve readable line lengths."));
+            var (minX, maxX) = Compute16x9SafeZoneX(s219.Width, s219.Height);
+            double safeWidth = maxX - minX;
+            if (s219.ModalWidthRatio.Value > safeWidth + 0.03)
+            {
+                findings.Add(new ResponsiveFinding(
+                    screenKey, "UltrawideModalOverstretch", AuditSeverity.Warning, s219.ResolutionLabel,
+                    $"Modal stretches across {s219.ModalWidthRatio.Value:P0} of {s219.ResolutionLabel} width",
+                    $"Cap modal max-width inside the central 16:9 safe zone (≤ {safeWidth:P0} of viewport width) to preserve readable line lengths."));
+            }
         }
 
         // 6. Missing breakpoint coverage (informational)
@@ -346,6 +383,7 @@ public static partial class AspectRatioMatrixEngine
     /// </summary>
     public static Bitmap RenderTriptychPng(AspectMatrixRow row, bool drawUltrawideSafeZone = true, int width = 1860)
     {
+        width = Math.Max(640, width);
         int pad = 22;
         int gap = 14;
         int headerH = 66;
@@ -356,87 +394,107 @@ public static partial class AspectRatioMatrixEngine
         int totalH = headerH + pad + cardH + footerH + pad;
 
         var bmp = new Bitmap(width, totalH, PixelFormat.Format32bppArgb);
-        using var g = Graphics.FromImage(bmp);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        g.Clear(Color.FromArgb(11, 16, 25));
+        bmp.SetResolution(96f, 96f);
 
-        using var titleFont = new Font("Segoe UI Semibold", 14f, FontStyle.Bold);
-        using var subFont = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold);
-        using var smallFont = new Font("Segoe UI", 8.5f, FontStyle.Regular);
-        using var surfaceBr = new SolidBrush(Color.FromArgb(18, 26, 40));
-        using var borderPen = new Pen(Color.FromArgb(39, 55, 82));
-        using var textBr = new SolidBrush(Color.FromArgb(232, 239, 250));
-        using var mutedBr = new SolidBrush(Color.FromArgb(143, 164, 194));
-        using var accentBr = new SolidBrush(Color.FromArgb(78, 168, 255));
-        using var warnBr = new SolidBrush(Color.FromArgb(247, 185, 85));
-
-        g.FillRectangle(surfaceBr, 0, 0, width, headerH);
-        g.DrawLine(borderPen, 0, headerH - 1, width, headerH - 1);
-        g.DrawString($"ASPECT-RATIO TRIPTYCH — {row.DisplayTitle} ({row.ScreenKey})", titleFont, textBr, pad, 14);
-        g.DrawString($"Breakpoints: {row.CapturedBreakpoints}/3 · Responsive warnings: {row.Findings.Count(f => f.Severity != AuditSeverity.Info)}",
-            smallFont, mutedBr, pad, 42);
-
-        (string Label, AspectBreakpointSlot? Slot)[] panels =
-        [
-            ("1600×900 (16:9 BASELINE)", row.Slot1600x900),
-            ("2560×1080 (21:9 ULTRA-WIDE)", row.Slot2560x1080),
-            ("2560×1440 (16:9 QHD)", row.Slot2560x1440)
-        ];
-
-        int y0 = headerH + pad;
-        for (int i = 0; i < 3; i++)
+        try
         {
-            int x0 = pad + i * (colW + gap);
-            g.FillRectangle(surfaceBr, x0, y0, colW, cardH);
-            g.DrawRectangle(borderPen, x0, y0, colW, cardH);
-            g.DrawString(panels[i].Label, subFont, accentBr, x0 + 10, y0 + 8);
+            using var g = Graphics.FromImage(bmp);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.Clear(Color.FromArgb(11, 16, 25));
 
-            var imgArea = new RectangleF(x0 + 8, y0 + 34, colW - 16, imgBoxH);
-            using (var bg = new SolidBrush(Color.FromArgb(7, 10, 16)))
-                g.FillRectangle(bg, imgArea);
+            using var titleFont = new Font("Segoe UI Semibold", 14f, FontStyle.Bold);
+            using var subFont = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold);
+            using var smallFont = new Font("Segoe UI", 8.5f, FontStyle.Regular);
+            using var surfaceBr = new SolidBrush(Color.FromArgb(18, 26, 40));
+            using var borderPen = new Pen(Color.FromArgb(39, 55, 82));
+            using var textBr = new SolidBrush(Color.FromArgb(232, 239, 250));
+            using var mutedBr = new SolidBrush(Color.FromArgb(143, 164, 194));
+            using var accentBr = new SolidBrush(Color.FromArgb(78, 168, 255));
+            using var warnBr = new SolidBrush(Color.FromArgb(247, 185, 85));
+            using var ellipFmt = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
 
-            var slot = panels[i].Slot;
-            if (slot != null && File.Exists(slot.FilePath))
+            g.FillRectangle(surfaceBr, 0, 0, width, headerH);
+            g.DrawLine(borderPen, 0, headerH - 1, width, headerH - 1);
+            g.DrawString($"ASPECT-RATIO TRIPTYCH — {row.DisplayTitle} ({row.ScreenKey})", titleFont, textBr, new RectangleF(pad, 14, width - pad * 2, 26), ellipFmt);
+            string extraNote = row.ExtraSlots.Count > 0 ? $" (+{row.ExtraSlots.Count} extra)" : string.Empty;
+            g.DrawString($"Target breakpoints: {row.TargetBreakpoints}/3{extraNote} · Responsive warnings: {row.Findings.Count(f => f.Severity != AuditSeverity.Info)}",
+                smallFont, mutedBr, pad, 42);
+
+            (string Label, AspectBreakpointSlot? Slot)[] panels =
+            [
+                ("1600×900 (16:9 BASELINE)", row.Slot1600x900),
+                ("2560×1080 (21:9 ULTRA-WIDE)", row.Slot2560x1080),
+                ("2560×1440 (16:9 QHD)", row.Slot2560x1440)
+            ];
+
+            int y0 = headerH + pad;
+            for (int i = 0; i < 3; i++)
             {
-                using var src = ShotComparisonEngine.LoadBitmapUnlocked(slot.FilePath);
-                float scale = Math.Min(imgArea.Width / src.Width, imgArea.Height / src.Height);
-                float dw = src.Width * scale;
-                float dh = src.Height * scale;
-                var drawRect = new RectangleF(imgArea.X + (imgArea.Width - dw) / 2f, imgArea.Y + (imgArea.Height - dh) / 2f, dw, dh);
-                g.DrawImage(src, drawRect);
+                int x0 = pad + i * (colW + gap);
+                g.FillRectangle(surfaceBr, x0, y0, colW, cardH);
+                g.DrawRectangle(borderPen, x0, y0, colW, cardH);
+                g.DrawString(panels[i].Label, subFont, accentBr, new RectangleF(x0 + 10, y0 + 8, colW - 20, 22), ellipFmt);
 
-                if (drawUltrawideSafeZone && slot.IsUltrawide)
-                    DrawUltrawideSafeZoneOverlay(g, drawRect, src.Width, src.Height);
+                var imgArea = new RectangleF(x0 + 8, y0 + 34, colW - 16, imgBoxH);
+                using (var bg = new SolidBrush(Color.FromArgb(7, 10, 16)))
+                    g.FillRectangle(bg, imgArea);
 
-                string meta = $"#{slot.Shot.Sequence:D3} · {slot.ResolutionLabel} · HUD {slot.UiCoverageRatio:P0} · clip={slot.ClippedOcrCount} · tiny={slot.TinyOcrCount}";
-                g.DrawString(meta, smallFont, mutedBr, x0 + 10, y0 + 34 + imgBoxH + 5);
+                var slot = panels[i].Slot;
+                if (slot != null && File.Exists(slot.FilePath))
+                {
+                    try
+                    {
+                        using var src = ShotComparisonEngine.LoadBitmapUnlocked(slot.FilePath);
+                        float scale = Math.Min(imgArea.Width / src.Width, imgArea.Height / src.Height);
+                        float dw = src.Width * scale;
+                        float dh = src.Height * scale;
+                        var drawRect = new RectangleF(imgArea.X + (imgArea.Width - dw) / 2f, imgArea.Y + (imgArea.Height - dh) / 2f, dw, dh);
+                        g.DrawImage(src, drawRect);
+
+                        if (drawUltrawideSafeZone && slot.IsUltrawide)
+                            DrawUltrawideSafeZoneOverlay(g, drawRect, src.Width, src.Height);
+
+                        string meta = $"#{slot.Shot.Sequence:D3} · {slot.ResolutionLabel} · HUD {slot.UiCoverageRatio:P0} · clip={slot.ClippedOcrCount} · tiny={slot.TinyOcrCount}";
+                        g.DrawString(meta, smallFont, mutedBr, new RectangleF(x0 + 10, y0 + 34 + imgBoxH + 5, colW - 20, 18), ellipFmt);
+                    }
+                    catch
+                    {
+                        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                        g.DrawString("Image Load Failed", subFont, warnBr, imgArea, sf);
+                    }
+                }
+                else
+                {
+                    using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                    g.DrawString("Not Captured", subFont, mutedBr, imgArea, sf);
+                }
+            }
+
+            int fy = y0 + cardH + 12;
+            if (row.Findings.Count == 0)
+            {
+                using var okBr = new SolidBrush(Color.FromArgb(58, 210, 159));
+                g.DrawString("✓ No responsive regressions detected across breakpoints.", subFont, okBr, pad, fy);
             }
             else
             {
-                using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                g.DrawString("Not Captured", subFont, mutedBr, imgArea, sf);
+                foreach (var f in row.Findings.Take(4))
+                {
+                    g.DrawString($"[{f.Severity}] {f.Breakpoint} · {f.RuleId}: {f.Title} — {f.Detail}", smallFont,
+                        f.Severity == AuditSeverity.Info ? mutedBr : warnBr, new RectangleF(pad, fy, width - pad * 2, 18), ellipFmt);
+                    fy += 20;
+                }
             }
-        }
 
-        int fy = y0 + cardH + 12;
-        if (row.Findings.Count == 0)
-        {
-            using var okBr = new SolidBrush(Color.FromArgb(58, 210, 159));
-            g.DrawString("✓ No responsive regressions detected across breakpoints.", subFont, okBr, pad, fy);
+            return bmp;
         }
-        else
+        catch
         {
-            foreach (var f in row.Findings.Take(4))
-            {
-                g.DrawString($"[{f.Severity}] {f.Breakpoint} · {f.RuleId}: {f.Title} — {f.Detail}", smallFont,
-                    f.Severity == AuditSeverity.Info ? mutedBr : warnBr, pad, fy);
-                fy += 20;
-            }
+            bmp.Dispose();
+            throw;
         }
-
-        return bmp;
     }
 
     public static void DrawUltrawideSafeZoneOverlay(Graphics g, RectangleF imgRect, int imageWidth, int imageHeight)
@@ -459,16 +517,28 @@ public static partial class AspectRatioMatrixEngine
         using var tagBg = new SolidBrush(Color.FromArgb(210, 14, 21, 34));
         using var tagFg = new SolidBrush(Color.FromArgb(247, 185, 85));
         using var font = new Font("Segoe UI Semibold", 8.5f, FontStyle.Bold);
-        g.FillRectangle(tagBg, imgRect.X + leftW + 6, imgRect.Y + 6, 114, 18);
-        g.DrawString("16:9 SAFE ZONE", font, tagFg, imgRect.X + leftW + 10, imgRect.Y + 7);
+        const string label = "16:9 SAFE ZONE";
+        var sz = g.MeasureString(label, font);
+        float pillW = sz.Width + 10f;
+        float pillH = sz.Height + 4f;
+        float pillX = Math.Clamp(imgRect.X + leftW + 6f, imgRect.X + 4f, Math.Max(imgRect.X + 4f, imgRect.Right - pillW - 4f));
+        float pillY = imgRect.Y + 6f;
+        if (pillW <= imgRect.Width - 8f && pillH <= imgRect.Height - 8f)
+        {
+            g.FillRectangle(tagBg, pillX, pillY, pillW, pillH);
+            g.DrawString(label, font, tagFg, pillX + 5f, pillY + 2f);
+        }
     }
 
     private static string StripResolutionSuffix(string raw) =>
-        ResSuffixRegex().Replace(raw, string.Empty).Trim(' ', '-', '_', '—');
+        ResSuffixRegex().Replace(raw ?? string.Empty, string.Empty).Trim(' ', '-', '_', '—');
 
     [GeneratedRegex(@"^\d{2,4}_")]
     private static partial Regex LeadingSeqRegex();
 
-    [GeneratedRegex(@"(?:[_\-\s@]+|\()?(?:1600x900|2560x1080|2560x1440|1920x1080|1280x720|1600x1000|3440x1440)\)?", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?:[_\-\s@]+|\()?\d{3,4}[x×]\d{3,4}\)?", RegexOptions.IgnoreCase)]
     private static partial Regex ResSuffixRegex();
+
+    [GeneratedRegex(@"[^a-zA-Z0-9_-]+")]
+    private static partial Regex UnsafeFileStemRegex();
 }

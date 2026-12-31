@@ -15,6 +15,7 @@ public sealed class InfoArchDialog : Form
     private readonly SessionStore _store;
     private SessionIaReport? _report;
     private bool _running;
+    private int _briefVersion;
 
     private readonly Label _lblScoreBadge;
     private readonly Label _lblSummary;
@@ -100,6 +101,7 @@ public sealed class InfoArchDialog : Form
         {
             Dock = DockStyle.Fill,
             UseMnemonic = false,
+            AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = DarkTheme.Text,
             Font = DarkTheme.UiFontBold,
@@ -116,11 +118,11 @@ public sealed class InfoArchDialog : Form
             Padding = new Padding(0)
         };
         _btnRerun = DarkTheme.MakeScaledButton(this, "↻ Re-analyze");
-        _btnRerun.Click += async (_, _) => await RunAnalysisAsync(initialSelection);
+        _btnRerun.Click += async (_, _) => await RunAnalysisAsync(GetCurrentlyCheckedSequences(initialSelection));
         _btnCopyBrief = DarkTheme.MakeScaledButton(this, "📋 Copy Redesign Brief", primary: true);
-        _btnCopyBrief.Click += (_, _) => CopyCurrentBrief();
+        _btnCopyBrief.Click += async (_, _) => await CopyCurrentBriefAsync();
         _btnSaveBrief = DarkTheme.MakeScaledButton(this, "Save Brief .md...");
-        _btnSaveBrief.Click += (_, _) => SaveCurrentBrief();
+        _btnSaveBrief.Click += async (_, _) => await SaveCurrentBriefAsync();
         actions.Controls.AddRange([_btnRerun, _btnCopyBrief, _btnSaveBrief]);
 
         header.Controls.Add(_lblSummary);
@@ -275,7 +277,7 @@ public sealed class InfoArchDialog : Form
         _chkBriefParity = DarkTheme.MakeCheckBox("Include 3-client parity & aspect ratios", true, DarkTheme.SmallBold);
         _chkBriefParity.Margin = new Padding(0, S(6), S(14), 0);
         _btnRegenBrief = DarkTheme.MakeScaledButton(this, "Build Brief for Checked / Selected Screens", primary: true);
-        _btnRegenBrief.Click += (_, _) => RegenerateBriefPreview();
+        _btnRegenBrief.Click += async (_, _) => await RegenerateBriefPreviewAsync();
         briefBar.Controls.AddRange([_chkBriefStyleDna, _chkBriefQa, _chkBriefParity, _btnRegenBrief]);
 
         _txtBriefPreview = new TextBox
@@ -294,10 +296,23 @@ public sealed class InfoArchDialog : Form
         tabBrief.Controls.Add(briefBar);
 
         tabs.TabPages.AddRange([tabScreens, tabHotspots, tabBrief]);
-        tabs.SelectedIndexChanged += (_, _) =>
+        bool hotSplitInitialized = false;
+        void EnsureHotSplitSized()
         {
-            if (tabs.SelectedTab == tabBrief && string.IsNullOrWhiteSpace(_txtBriefPreview.Text))
-                RegenerateBriefPreview();
+            if (hotSplitInitialized || hotSplit.IsDisposed || hotSplit.Height <= 120) return;
+            if (DarkTheme.SetSafeSplitterDistance(hotSplit, Math.Max(S(240), (int)(hotSplit.Height * 0.44))))
+                hotSplitInitialized = true;
+        }
+        tabs.SelectedIndexChanged += async (_, _) =>
+        {
+            if (tabs.SelectedTab == tabHotspots)
+                EnsureHotSplitSized();
+            else if (tabs.SelectedTab == tabBrief && string.IsNullOrWhiteSpace(_txtBriefPreview.Text))
+                await RegenerateBriefPreviewAsync();
+        };
+        hotSplit.SizeChanged += (_, _) =>
+        {
+            if (tabs.SelectedTab == tabHotspots) EnsureHotSplitSized();
         };
 
         Controls.Add(tabs);
@@ -306,16 +321,26 @@ public sealed class InfoArchDialog : Form
         Load += async (_, _) =>
         {
             DarkTheme.FitAndCenterDialog(this, logicalWidth: 1300, logicalHeight: 840, minLogicalWidth: 940, minLogicalHeight: 620);
-            screenSplit.SplitterDistance = Math.Max(S(460), (int)(ClientSize.Width * 0.50));
-            hotSplit.SplitterDistance = Math.Max(S(240), (int)(ClientSize.Height * 0.44));
+            DarkTheme.SetSafeSplitterDistance(screenSplit, Math.Max(S(460), (int)(screenSplit.Width * 0.50)));
             await RunAnalysisAsync(initialSelection);
         };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
     }
 
+    private HashSet<int> GetCurrentlyCheckedSequences(HashSet<int> fallback)
+    {
+        var current = new HashSet<int>();
+        foreach (ListViewItem item in _lvScreens.CheckedItems)
+        {
+            if (item.Tag is ScreenIaReport r)
+                current.Add(r.Sequence);
+        }
+        return current.Count > 0 ? current : fallback;
+    }
+
     private async Task RunAnalysisAsync(HashSet<int> initialSelection)
     {
-        if (_running || IsDisposed) return;
+        if (_running || IsDisposed || Disposing) return;
         _running = true;
         _btnRerun.Enabled = false;
         UseWaitCursor = true;
@@ -327,7 +352,7 @@ public sealed class InfoArchDialog : Form
             string dir = _store.OutputDirectory;
 
             var report = await Task.Run(() => InfoArchAnalyzer.AnalyzeSession(name, dir, shotsCopy));
-            if (IsDisposed) return;
+            if (IsDisposed || Disposing) return;
             _report = report;
 
             _lblScoreBadge.Text = $"IA {report.AverageEfficiencyScore}/100";
@@ -340,11 +365,11 @@ public sealed class InfoArchDialog : Form
 
             PopulateScreens(report, initialSelection);
             PopulateHotspots(report);
-            RegenerateBriefPreview();
+            _ = RegenerateBriefPreviewAsync();
         }
         catch (Exception ex)
         {
-            if (!IsDisposed)
+            if (!IsDisposed && !Disposing)
             {
                 _lblScoreBadge.Text = "ERROR";
                 _lblScoreBadge.ForeColor = DarkTheme.Danger;
@@ -354,7 +379,7 @@ public sealed class InfoArchDialog : Form
         finally
         {
             _running = false;
-            if (!IsDisposed)
+            if (!IsDisposed && !Disposing)
             {
                 _btnRerun.Enabled = true;
                 UseWaitCursor = false;
@@ -476,7 +501,10 @@ public sealed class InfoArchDialog : Form
 
     private List<SessionShotEntry> ResolveBriefShots()
     {
-        var bySeq = _store.Manifest.Shots.Where(s => !s.IsVideo).ToDictionary(s => s.Sequence);
+        var bySeq = _store.Manifest.Shots
+            .Where(s => !s.IsVideo)
+            .GroupBy(s => s.Sequence)
+            .ToDictionary(g => g.Key, g => g.First());
         var chosen = new List<SessionShotEntry>();
 
         foreach (ListViewItem item in _lvScreens.CheckedItems)
@@ -495,29 +523,63 @@ public sealed class InfoArchDialog : Form
         return chosen.OrderBy(s => s.Sequence).ToList();
     }
 
-    private string RegenerateBriefPreview()
+    private async Task<string?> RegenerateBriefPreviewAsync()
     {
+        if (IsDisposed || Disposing) return null;
+        int myVersion = ++_briefVersion;
         var shots = ResolveBriefShots();
         var opts = new RedesignBriefOptions(
             IncludeStyleDna: _chkBriefStyleDna.Checked,
             IncludeQaFindings: _chkBriefQa.Checked,
             IncludeThreeClientParity: _chkBriefParity.Checked);
-        string md = InfoArchAnalyzer.BuildRedesignBrief(_store, shots, opts);
-        _txtBriefPreview.Text = md;
-        return md;
+
+        _btnRegenBrief.Enabled = false;
+        _btnCopyBrief.Enabled = false;
+        _btnSaveBrief.Enabled = false;
+        try
+        {
+            string md = await Task.Run(() => InfoArchAnalyzer.BuildRedesignBrief(_store, shots, opts));
+            if (IsDisposed || Disposing || myVersion != _briefVersion) return null;
+            _txtBriefPreview.Text = md;
+            return md;
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed && !Disposing)
+                _lblSummary.Text = $"Could not build redesign brief: {ex.Message}";
+            return null;
+        }
+        finally
+        {
+            if (!IsDisposed && !Disposing && myVersion == _briefVersion)
+            {
+                _btnRegenBrief.Enabled = true;
+                _btnCopyBrief.Enabled = true;
+                _btnSaveBrief.Enabled = true;
+            }
+        }
     }
 
-    private void CopyCurrentBrief()
+    private async Task CopyCurrentBriefAsync()
     {
-        string md = RegenerateBriefPreview();
-        Clipboard.SetText(md);
-        int count = ResolveBriefShots().Count;
-        _lblSummary.Text = $"Copied Redesign Brief ({count} screen(s), {md.Length:N0} chars) to clipboard.";
+        string? md = await RegenerateBriefPreviewAsync();
+        if (md == null || IsDisposed || Disposing) return;
+        try
+        {
+            Clipboard.SetText(md);
+            int count = ResolveBriefShots().Count;
+            _lblSummary.Text = $"Copied Redesign Brief ({count} screen(s), {md.Length:N0} chars) to clipboard.";
+        }
+        catch (Exception ex)
+        {
+            _lblSummary.Text = $"Clipboard unavailable: {ex.Message}";
+        }
     }
 
-    private void SaveCurrentBrief()
+    private async Task SaveCurrentBriefAsync()
     {
-        string md = RegenerateBriefPreview();
+        string? md = await RegenerateBriefPreviewAsync();
+        if (md == null || IsDisposed || Disposing) return;
         using var sfd = new SaveFileDialog
         {
             Title = "Save Redesign Brief Markdown",
@@ -525,8 +587,15 @@ public sealed class InfoArchDialog : Form
             FileName = $"{Path.GetFileName(_store.OutputDirectory)}_redesign_brief.md"
         };
         if (sfd.ShowDialog(this) != DialogResult.OK) return;
-        File.WriteAllText(sfd.FileName, md, new UTF8Encoding(false));
-        _lblSummary.Text = $"Saved Redesign Brief -> {Path.GetFileName(sfd.FileName)}";
+        try
+        {
+            File.WriteAllText(sfd.FileName, md, new UTF8Encoding(false));
+            _lblSummary.Text = $"Saved Redesign Brief -> {Path.GetFileName(sfd.FileName)}";
+        }
+        catch (Exception ex)
+        {
+            _lblSummary.Text = $"Could not save redesign brief: {ex.Message}";
+        }
     }
 
     private static ListView MakeStyledListView() => new()

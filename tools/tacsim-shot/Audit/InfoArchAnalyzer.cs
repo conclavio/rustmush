@@ -499,8 +499,16 @@ public static partial class InfoArchAnalyzer
                     ? (val.GetValue<string>() ?? string.Empty).Trim()
                     : val.ToJsonString().Trim();
                 if (string.IsNullOrWhiteSpace(raw)) return;
-                if (kind == JsonValueKind.String && (raw.Length < 3 || raw.Length > 90 || GenericUiWords.Contains(raw))) return;
-                if (kind == JsonValueKind.Number && raw is "0" or "1" or "-1" or "0.0") return;
+                if (kind == JsonValueKind.String)
+                {
+                    if (raw.Length > 90 || GenericUiWords.Contains(raw)) return;
+                    if (NormalizeSearchText(raw).Length < 4) return;
+                }
+                else if (kind == JsonValueKind.Number)
+                {
+                    string? normNum = TryNormalizeSingleNumber(raw);
+                    if (normNum == null || normNum.TrimStart('-').Length < 3) return;
+                }
 
                 results.Add((feedKey, prefix, raw));
                 added++;
@@ -522,9 +530,7 @@ public static partial class InfoArchAnalyzer
             foreach (var item in portArr)
             {
                 if (item is not JsonObject row) continue;
-                int shown = 0;
-                if (row["shown"] is JsonValue sv && sv.TryGetValue<int>(out int sInt)) shown = sInt;
-                if (shown <= 0) continue;
+                if (!IsPortFeedShown(row)) continue;
                 string feed = row["feed"]?.ToString() ?? string.Empty;
                 string? section = row["section"]?.ToString();
                 if (string.IsNullOrWhiteSpace(feed)) continue;
@@ -561,9 +567,9 @@ public static partial class InfoArchAnalyzer
             return hit.Zone ?? "Viewport";
         }
 
-        // Handle formatted numbers (e.g. server 14798.15 vs OCR "14,798.15cr")
+        // Handle formatted numbers (e.g. server 14798.15 vs OCR "14,798.15cr", negative & trailing-zero decimals)
         string? numTok = TryNormalizeSingleNumber(displayVal);
-        if (numTok != null && numTok.Length >= 3 && allOcrNumbers.Contains(numTok))
+        if (numTok != null && numTok.TrimStart('-').Length >= 3 && allOcrNumbers.Contains(numTok))
         {
             foreach (var z in zonedOcr)
             {
@@ -601,21 +607,25 @@ public static partial class InfoArchAnalyzer
         if (zonedOcr.Count < 2) return hits;
 
         var seenValues = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         void CheckCandidate(string rawValue, string sourceHint)
         {
             string val = rawValue.Trim();
-            if (val.Length < 4 || val.Length > 64) return;
+            if (val.Length < 3 || val.Length > 64) return;
             string norm = NormalizeSearchText(val);
-            if (norm.Length < 4 || GenericUiWords.Contains(norm) || !seenValues.Add(norm)) return;
-
             string? numTok = TryNormalizeSingleNumber(val);
+            bool hasNumMatch = numTok != null && numTok.TrimStart('-').Length >= 3;
+            if (!hasNumMatch && (norm.Length < 4 || GenericUiWords.Contains(norm))) return;
+            if (!seenValues.Add(norm)) return;
+            if (hasNumMatch && !seenNumbers.Add(numTok!)) return;
 
             var matchedZones = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var z in zonedOcr)
             {
-                bool match = z.Norm.Contains(norm, StringComparison.Ordinal)
-                    || (numTok != null && numTok.Length >= 3 && z.Numbers.Contains(numTok));
+                bool match = (norm.Length >= 4 && !hasNumMatch && z.Norm.Contains(norm, StringComparison.Ordinal))
+                    || (hasNumMatch && z.Numbers.Contains(numTok!))
+                    || (norm.Length >= 4 && hasNumMatch && !numTok!.StartsWith('-') && z.Norm.Contains(norm, StringComparison.Ordinal));
 
                 if (match && !matchedZones.ContainsKey(z.Zone))
                     matchedZones[z.Zone] = Truncate(z.Text, 56);
@@ -658,7 +668,7 @@ public static partial class InfoArchAnalyzer
             foreach (Match m in DistinctiveFigureRegex().Matches(z.Text))
             {
                 string tok = m.Value.Trim();
-                if (tok.Length < 4) continue;
+                if (tok.Length < 3) continue;
                 string key = NormalizeSearchText(tok);
                 if (!tokenZones.TryGetValue(key, out var entry))
                 {
@@ -672,8 +682,14 @@ public static partial class InfoArchAnalyzer
 
         foreach (var kv in tokenZones)
         {
-            if (kv.Value.Zones.Count >= 2 && seenValues.Add(kv.Key))
+            if (kv.Value.Zones.Count < 2) continue;
+            // Skip OCR figures whose core numeric token was already reported from server panels/HUD
+            var sampleNums = ExtractNormalizedNumbers(kv.Value.Sample);
+            if (sampleNums.Count == 1 && sampleNums.Any(n => seenNumbers.Contains(n)))
+                continue;
+            if (seenValues.Add(kv.Key))
             {
+                foreach (string n in sampleNums) seenNumbers.Add(n);
                 hits.Add(new DuplicatedValueHit(
                     Value: kv.Value.Sample,
                     SourceHint: "ocr-figure",
@@ -736,11 +752,20 @@ public static partial class InfoArchAnalyzer
         {
             foreach (var item in arr)
             {
-                if (item is JsonObject row && row["shown"] is JsonValue sv && sv.TryGetValue<int>(out int s) && s > 0)
+                if (item is JsonObject row && IsPortFeedShown(row))
                     count++;
             }
         }
         return count;
+    }
+
+    private static bool IsPortFeedShown(JsonObject row)
+    {
+        if (row["shown"] is not JsonValue sv) return false;
+        if (sv.TryGetValue<int>(out int i)) return i > 0;
+        if (sv.TryGetValue<double>(out double d)) return d > 0;
+        if (sv.TryGetValue<bool>(out bool b)) return b;
+        return false;
     }
 
     private static string StripBracketSuffix(string s)
@@ -754,17 +779,31 @@ public static partial class InfoArchAnalyzer
         var set = new HashSet<string>(StringComparer.Ordinal);
         foreach (Match m in FormattedNumberRegex().Matches(text))
         {
-            string cleaned = m.Value.Replace(",", string.Empty);
-            if (cleaned.Length >= 2)
-                set.Add(cleaned);
+            string? canon = CanonicalizeNumberToken(m.Value);
+            if (canon != null && canon.TrimStart('-').Length >= 2)
+                set.Add(canon);
         }
         return set;
     }
 
     private static string? TryNormalizeSingleNumber(string val)
     {
-        string trimmed = val.Trim().Replace(",", string.Empty);
-        return SingleNumberRegex().IsMatch(trimmed) ? trimmed : null;
+        string trimmed = val.Trim();
+        return SingleNumberRegex().IsMatch(trimmed.Replace(",", string.Empty))
+            ? CanonicalizeNumberToken(trimmed)
+            : null;
+    }
+
+    private static string? CanonicalizeNumberToken(string raw)
+    {
+        string cleaned = raw.Trim().Replace(",", string.Empty);
+        if (decimal.TryParse(cleaned, System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out decimal dec))
+        {
+            // Normalize strips insignificant trailing fractional zeros (e.g. 14798.10 -> 14798.1)
+            return (dec / 1.000000000000000000000000000000m).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return null;
     }
 
     private static string NormalizeSearchText(string s)
@@ -773,8 +812,11 @@ public static partial class InfoArchAnalyzer
         return WhitespacePunctRegex().Replace(lower, " ").Trim();
     }
 
-    private static string Truncate(string s, int max) =>
-        s.Length <= max ? s : s[..Math.Max(1, max - 1)] + "…";
+    private static string Truncate(string? s, int max)
+    {
+        if (string.IsNullOrEmpty(s)) return string.Empty;
+        return s.Length <= max ? s : s[..Math.Max(1, max - 1)] + "…";
+    }
 
     private static Dictionary<string, PngTextChunk> ReadChunksSafe(string pngPath)
     {
@@ -797,18 +839,18 @@ public static partial class InfoArchAnalyzer
         catch { return null; }
     }
 
-    [GeneratedRegex(@"\d[\d,]*(?:\.\d+)?")]
+    [GeneratedRegex(@"(?<![\p{L}\p{N}])(?:-)?\d[\d,]*(?:\.\d+)?")]
     private static partial Regex FormattedNumberRegex();
 
-    [GeneratedRegex(@"^\d+(?:\.\d+)?$")]
+    [GeneratedRegex(@"^-?\d+(?:\.\d+)?$")]
     private static partial Regex SingleNumberRegex();
 
     [GeneratedRegex(@"[^\p{L}\p{N}]+")]
     private static partial Regex WhitespacePunctRegex();
 
-    [GeneratedRegex(@"\b\d[\d,\.]*\s*(?:cr|t|km|m/s|%|au|d|h|/\d+[\d,\.]*\s*[a-zA-Z%]*)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<![\p{L}\p{N}])(?:-)?\d[\d,\.]*\s*(?:cr|t|km|m/s|%|au|d|h|/\d+[\d,\.]*\s*[a-zA-Z%]*)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
     private static partial Regex DistinctiveFigureRegex();
 
-    [GeneratedRegex(@"\b\d[\d,\.]*(?:/\d[\d,\.]*)?(?:\s*(?:cr|t|km|%|d|h|ms))?\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<![\p{L}\p{N}])(?:-)?\d[\d,\.]*(?:/\d[\d,\.]*)?(?:\s*(?:cr|t|km|%|d|h|ms))?(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)]
     private static partial Regex NumericReadoutRegex();
 }

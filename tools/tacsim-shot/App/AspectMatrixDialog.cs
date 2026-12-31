@@ -177,9 +177,9 @@ public sealed class AspectMatrixDialog : Form
         Load += (_, _) =>
         {
             DarkTheme.FitAndCenterDialog(this, logicalWidth: 1420, logicalHeight: 860, minLogicalWidth: 980, minLogicalHeight: 640);
-            mainSplit.SplitterDistance = S(320);
-            leftSplit.SplitterDistance = S(170);
-            rightSplit.SplitterDistance = Math.Max(S(320), (int)(ClientSize.Height * 0.62));
+            DarkTheme.SetSafeSplitterDistance(mainSplit, S(320));
+            DarkTheme.SetSafeSplitterDistance(leftSplit, S(170));
+            DarkTheme.SetSafeSplitterDistance(rightSplit, Math.Max(S(260), (int)(rightSplit.Height * 0.62)));
             RebuildMatrix();
         };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
@@ -192,8 +192,9 @@ public sealed class AspectMatrixDialog : Form
         {
             try
             {
-                var st = new SessionStore(item.Summary.FullPath);
-                sources.Add((st.Manifest.SessionName, st.OutputDirectory, st.Manifest.Shots));
+                var man = SessionStore.TryReadManifestReadOnly(item.Summary.FullPath);
+                if (man != null)
+                    sources.Add((man.SessionName, item.Summary.FullPath, man.Shots));
             }
             catch { }
         }
@@ -221,6 +222,8 @@ public sealed class AspectMatrixDialog : Form
 
         if (_lvScreens.Items.Count > 0)
             _lvScreens.Items[0].Selected = true;
+        else
+            RenderSelectedTriptych();
     }
 
     private void RenderSelectedTriptych()
@@ -234,8 +237,15 @@ public sealed class AspectMatrixDialog : Form
 
         if (_lvScreens.SelectedItems.Count > 0 && _lvScreens.SelectedItems[0].Tag is AspectMatrixRow row)
         {
-            _triptychBmp = AspectRatioMatrixEngine.RenderTriptychPng(row, _chkSafeZone.Checked);
-            _picTriptych.Image = _triptychBmp;
+            try
+            {
+                _triptychBmp = AspectRatioMatrixEngine.RenderTriptychPng(row, _chkSafeZone.Checked);
+                _picTriptych.Image = _triptychBmp;
+            }
+            catch (Exception ex)
+            {
+                _lblSummary.Text = $"Could not render triptych: {ex.Message}";
+            }
 
             foreach (var f in row.Findings)
             {
@@ -258,15 +268,23 @@ public sealed class AspectMatrixDialog : Form
         if (_triptychBmp == null || _lvScreens.SelectedItems.Count == 0 || _lvScreens.SelectedItems[0].Tag is not AspectMatrixRow row)
             return;
 
+        string safeStem = AspectRatioMatrixEngine.SanitizeFileStem(row.ScreenKey);
         using var sfd = new SaveFileDialog
         {
             Title = "Save Aspect-Ratio Triptych PNG",
             Filter = "PNG Image (*.png)|*.png",
-            FileName = $"triptych_{row.ScreenKey}.png"
+            FileName = $"triptych_{safeStem}.png"
         };
         if (sfd.ShowDialog(this) != DialogResult.OK) return;
-        _triptychBmp.Save(sfd.FileName, ImageFormat.Png);
-        _lblSummary.Text = $"Saved Triptych PNG -> {Path.GetFileName(sfd.FileName)}";
+        try
+        {
+            _triptychBmp.Save(sfd.FileName, ImageFormat.Png);
+            _lblSummary.Text = $"Saved Triptych PNG -> {Path.GetFileName(sfd.FileName)}";
+        }
+        catch (Exception ex)
+        {
+            _lblSummary.Text = $"Could not save triptych PNG: {ex.Message}";
+        }
     }
 
     protected override void Dispose(bool disposing)

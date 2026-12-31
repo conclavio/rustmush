@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using TacSimShot.Capture;
 using TacSimShot.Compare;
 
@@ -7,8 +8,9 @@ namespace TacSimShot.App;
 
 /// <summary>
 /// Click-through, topmost layered ghost window (<c>WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE</c>)
-/// that pins a target mockup PNG directly over a live <c>RustMUSH_TacSim</c>, Edge, or <c>w11term</c>
-/// window's client rect at adjustable opacity (10%–85%), paired with a tiny floating control pill.
+/// excluded from screen capture (<c>WDA_EXCLUDEFROMCAPTURE</c>) that pins a target mockup PNG directly
+/// over a live <c>RustMUSH_TacSim</c>, Edge, or <c>w11term</c> window's client rect at adjustable
+/// opacity (10%–85%), paired with a tiny floating control pill.
 /// </summary>
 public sealed class LiveGhostOverlayForm : Form
 {
@@ -16,6 +18,8 @@ public sealed class LiveGhostOverlayForm : Form
     public const int WS_EX_TOOLWINDOW = 0x00000080;
     public const int WS_EX_LAYERED = 0x00080000;
     public const int WS_EX_NOACTIVATE = 0x08000000;
+    private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+    private const int DWMWA_CLOAKED = 14;
 
     private readonly ManualCaptureSource _source;
     private readonly string _processName;
@@ -27,7 +31,18 @@ public sealed class LiveGhostOverlayForm : Form
     private string _mockupPath;
     private bool _stretchToClient = true;
     private bool _ghostVisible = true;
+    private bool _closing;
+    private bool _closedRaised;
+    private bool _discovering;
+    private long _lastDiscoveryTickMs;
+    private WindowCapture.FoundTacSimWindow? _cachedWindow;
     private Rectangle _lastTrackedRect = Rectangle.Empty;
+
+    /// <summary>
+    /// Raised reliably once when the ghost overlay terminates — even if closed before the overlay
+    /// HWND was ever created (when WinForms <see cref="Form.FormClosed"/> does not fire).
+    /// </summary>
+    public event Action? OverlayClosed;
 
     protected override bool ShowWithoutActivation => true;
 
@@ -62,6 +77,7 @@ public sealed class LiveGhostOverlayForm : Form
         _processName = processName;
         _windowTitleFilter = windowTitleFilter;
 
+        AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
@@ -79,13 +95,21 @@ public sealed class LiveGhostOverlayForm : Form
         {
             _ghostVisible = vis;
             if (!_ghostVisible) Hide();
-            else if (!_lastTrackedRect.IsEmpty) Show();
+            else TrackTargetWindow();
         };
         _controlBar.SwapMockupRequested += SwapMockupFromDialog;
-        _controlBar.CloseRequested += Close;
+        _controlBar.CloseRequested += CloseOverlaySafely;
+        _controlBar.FormClosed += (_, _) => CloseOverlaySafely();
 
         _trackTimer = new System.Windows.Forms.Timer { Interval = 75 };
         _trackTimer.Tick += (_, _) => TrackTargetWindow();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // Ensure ScreenBitBlt / CAPTUREBLT & WGC never bake the ghost mockup into captured screenshots/videos
+        try { SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE); } catch { }
     }
 
     public void SetGhostOpacity(double opacity)
@@ -95,7 +119,9 @@ public sealed class LiveGhostOverlayForm : Form
 
     public void StartTracking()
     {
+        if (IsDisposed || Disposing) return;
         _controlBar.Show();
+        TriggerAsyncDiscovery();
         TrackTargetWindow();
         _trackTimer.Start();
     }
@@ -105,6 +131,11 @@ public sealed class LiveGhostOverlayForm : Form
         if (!File.Exists(pngPath))
             throw new FileNotFoundException("Mockup image not found.", pngPath);
         var bmp = ShotComparisonEngine.LoadBitmapUnlocked(pngPath);
+        if (IsDisposed || Disposing)
+        {
+            bmp.Dispose();
+            return;
+        }
         var old = _mockup;
         _mockup = bmp;
         _mockupPath = pngPath;
@@ -112,31 +143,125 @@ public sealed class LiveGhostOverlayForm : Form
         Invalidate();
     }
 
+    private void CloseOverlaySafely()
+    {
+        if (_closing) return;
+        _closing = true;
+        _trackTimer.Stop();
+        if (!IsDisposed)
+        {
+            try { Close(); } catch { }
+            // WinForms Form.Close() skips FormClosed when !IsHandleCreated, so ensure cleanup & notification
+            if (!IsDisposed)
+                Dispose();
+        }
+        RaiseOverlayClosedOnce();
+    }
+
+    private void RaiseOverlayClosedOnce()
+    {
+        if (_closedRaised) return;
+        _closedRaised = true;
+        OverlayClosed?.Invoke();
+    }
+
     private void SwapMockupFromDialog()
     {
-        using var ofd = new OpenFileDialog
-        {
-            Title = "Choose Target Mockup Image for Live Ghost Overlay",
-            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp"
-        };
-        if (ofd.ShowDialog(_controlBar) != DialogResult.OK) return;
+        if (IsDisposed || Disposing || _controlBar.IsDisposed) return;
+        _trackTimer.Stop();
         try
         {
-            LoadMockupImage(ofd.FileName);
-            _controlBar.SetMockupLabel(Path.GetFileName(ofd.FileName));
+            using var ofd = new OpenFileDialog
+            {
+                Title = "Choose Target Mockup Image for Live Ghost Overlay",
+                Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp"
+            };
+            if (ofd.ShowDialog(_controlBar) != DialogResult.OK) return;
+            if (IsDisposed || Disposing) return;
+            try
+            {
+                LoadMockupImage(ofd.FileName);
+                if (!_controlBar.IsDisposed)
+                    _controlBar.SetMockupLabel(Path.GetFileName(ofd.FileName));
+            }
+            catch { }
         }
-        catch { }
+        finally
+        {
+            if (!IsDisposed && !Disposing && !_closing)
+                _trackTimer.Start();
+        }
+    }
+
+    private void TriggerAsyncDiscovery()
+    {
+        if (_discovering || IsDisposed || Disposing || _closing) return;
+        _discovering = true;
+        _lastDiscoveryTickMs = Environment.TickCount64;
+        var src = _source;
+        var proc = _processName;
+        var title = _windowTitleFilter;
+        _ = Task.Run(() =>
+        {
+            WindowCapture.FoundTacSimWindow? found = null;
+            try { found = WindowCapture.FindTargetWindow(src, proc, title); }
+            catch { }
+            try
+            {
+                if (!IsDisposed && !Disposing && !_controlBar.IsDisposed && _controlBar.IsHandleCreated)
+                {
+                    _controlBar.BeginInvoke(new Action(() =>
+                    {
+                        _discovering = false;
+                        if (IsDisposed || Disposing || _closing) return;
+                        _cachedWindow = found;
+                    }));
+                }
+                else
+                {
+                    _discovering = false;
+                }
+            }
+            catch
+            {
+                _discovering = false;
+            }
+        });
     }
 
     private void TrackTargetWindow()
     {
-        if (IsDisposed) return;
+        if (IsDisposed || Disposing || _closing || _controlBar.IsDisposed)
+            return;
 
-        var win = WindowCapture.FindTargetWindow(_source, _processName, _windowTitleFilter);
-        if (win == null)
+        // Validate cached HWND cheaply; only scan processes/windows off-thread every ~1s when missing
+        var win = _cachedWindow;
+        if (win == null || !IsWindow(win.Handle))
+        {
+            _cachedWindow = null;
+            if (Visible) Hide();
+            _controlBar.SetStatus($"Waiting for {_source}...");
+            if (Environment.TickCount64 - _lastDiscoveryTickMs >= 1000)
+                TriggerAsyncDiscovery();
+            return;
+        }
+
+        if (!IsWindowVisible(win.Handle) || IsIconic(win.Handle) || IsWindowCloaked(win.Handle))
         {
             if (Visible) Hide();
-            _controlBar.SetStatus($"Waiting for {_source} window...");
+            _controlBar.SetStatus(IsIconic(win.Handle) ? "Target minimized" : "Target hidden");
+            return;
+        }
+
+        // Hide overlay while user works in unrelated apps (allow target window or the ghost pill to be foreground)
+        nint fg = GetForegroundWindow();
+        bool targetOrControlActive = fg == win.Handle
+            || (_controlBar.IsHandleCreated && fg == _controlBar.Handle)
+            || (fg != 0 && GetAncestor(fg, GA_ROOTOWNER) == win.Handle);
+        if (!targetOrControlActive)
+        {
+            if (Visible) Hide();
+            _controlBar.SetStatus($"Paused (focus {win.ProcessName} to show)");
             return;
         }
 
@@ -145,18 +270,19 @@ public sealed class LiveGhostOverlayForm : Form
         catch
         {
             if (Visible) Hide();
+            _cachedWindow = null;
             return;
         }
 
         if (geom.ClientWidth < 64 || geom.ClientHeight < 64)
         {
             if (Visible) Hide();
-            _controlBar.SetStatus("Target window minimized");
+            _controlBar.SetStatus("Target minimized");
             return;
         }
 
         var rect = new Rectangle(geom.ScreenX, geom.ScreenY, geom.ClientWidth, geom.ClientHeight);
-        if (rect != _lastTrackedRect)
+        if (rect != _lastTrackedRect || Bounds != rect)
         {
             _lastTrackedRect = rect;
             Bounds = rect;
@@ -164,9 +290,23 @@ public sealed class LiveGhostOverlayForm : Form
                 _controlBar.AnchorNearTarget(rect);
         }
 
-        _controlBar.SetStatus($"Pinned to {win.ProcessName} ({rect.Width}×{rect.Height})");
+        _controlBar.SetStatus($"Pinned · {rect.Width}×{rect.Height}");
         if (_ghostVisible && !Visible)
             Show();
+    }
+
+    private static bool IsWindowCloaked(nint hwnd)
+    {
+        try
+        {
+            int cloaked = 0;
+            int hr = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out cloaked, sizeof(int));
+            return hr == 0 && cloaked != 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -193,23 +333,50 @@ public sealed class LiveGhostOverlayForm : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        _closing = true;
         _trackTimer.Stop();
         if (!_controlBar.IsDisposed) _controlBar.Close();
         base.OnFormClosed(e);
+        RaiseOverlayClosedOnce();
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            _closing = true;
             _trackTimer.Stop();
             _trackTimer.Dispose();
             if (!_controlBar.IsDisposed) _controlBar.Dispose();
             _mockup?.Dispose();
             _mockup = null;
+            RaiseOverlayClosedOnce();
         }
         base.Dispose(disposing);
     }
+
+    private const uint GA_ROOTOWNER = 3;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowDisplayAffinity(nint hwnd, uint dwAffinity);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(nint hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(nint hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint hwnd, uint gaFlags);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
     /// <summary>
     /// Tiny always-on-top dark pill floating outside the click-through ghost so the user can
@@ -218,10 +385,12 @@ public sealed class LiveGhostOverlayForm : Form
     private sealed class GhostControlBarForm : Form
     {
         private readonly Label _lblTitle;
+        private readonly Label _lblStatus;
         private readonly Label _lblOpacity;
         private readonly TrackBar _trackOpacity;
         private readonly CheckBox _chkVisible;
         private readonly CheckBox _chkStretch;
+        private string _lastStatus = string.Empty;
         private bool _dragging;
         private Point _dragOrigin;
 
@@ -269,7 +438,7 @@ public sealed class LiveGhostOverlayForm : Form
                 Font = DarkTheme.SmallBold,
                 AutoSize = true,
                 Cursor = Cursors.SizeAll,
-                Margin = new Padding(0, S(6), S(8), 0)
+                Margin = new Padding(0, S(6), S(6), 0)
             };
             _lblTitle.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) { _dragging = true; _dragOrigin = e.Location; } };
             _lblTitle.MouseMove += (_, e) =>
@@ -281,6 +450,16 @@ public sealed class LiveGhostOverlayForm : Form
                 }
             };
             _lblTitle.MouseUp += (_, _) => _dragging = false;
+
+            _lblStatus = new Label
+            {
+                Text = string.Empty,
+                UseMnemonic = false,
+                ForeColor = DarkTheme.Muted,
+                Font = DarkTheme.SmallFont,
+                AutoSize = true,
+                Margin = new Padding(0, S(6), S(8), 0)
+            };
 
             _trackOpacity = new TrackBar
             {
@@ -323,21 +502,29 @@ public sealed class LiveGhostOverlayForm : Form
             btnClose.Font = DarkTheme.SmallBold;
             btnClose.Click += (_, _) => CloseRequested?.Invoke();
 
-            flow.Controls.AddRange([_lblTitle, _trackOpacity, _lblOpacity, _chkVisible, _chkStretch, btnSwap, btnClose]);
+            flow.Controls.AddRange([_lblTitle, _lblStatus, _trackOpacity, _lblOpacity, _chkVisible, _chkStretch, btnSwap, btnClose]);
             Controls.Add(flow);
 
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
             var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
-            Location = new Point(area.Left + (area.Width - S(580)) / 2, area.Top + S(12));
+            Location = new Point(area.Left + (area.Width - S(640)) / 2, area.Top + S(12));
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try { SetWindowDisplayAffinity(Handle, WDA_EXCLUDEFROMCAPTURE); } catch { }
         }
 
         public void SetMockupLabel(string name) => _lblTitle.Text = $"👻 {name}";
 
         public void SetStatus(string status)
         {
-            Text = status;
+            if (string.Equals(_lastStatus, status, StringComparison.Ordinal)) return;
+            _lastStatus = status;
+            _lblStatus.Text = status;
         }
 
         public void AnchorNearTarget(Rectangle targetClientRect)

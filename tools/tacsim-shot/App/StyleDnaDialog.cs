@@ -19,6 +19,7 @@ public sealed class StyleDnaDialog : Form
     private StyleDnaReport? _report;
     private Bitmap? _swatchCardBmp;
     private bool _running;
+    private CancellationTokenSource? _analysisCts;
 
     private readonly Label _lblScoreBadge;
     private readonly Label _lblSummary;
@@ -97,6 +98,7 @@ public sealed class StyleDnaDialog : Form
         {
             Dock = DockStyle.Fill,
             UseMnemonic = false,
+            AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = DarkTheme.Text,
             Font = DarkTheme.UiFontBold,
@@ -302,8 +304,7 @@ public sealed class StyleDnaDialog : Form
         {
             if (!string.IsNullOrEmpty(_txtTokenPreview.Text))
             {
-                Clipboard.SetText(_txtTokenPreview.Text);
-                _lblSummary.Text = "Copied token preview to clipboard.";
+                TryCopyToClipboard(_txtTokenPreview.Text, "Copied token preview to clipboard.");
             }
         };
         tokSplit.Panel2.Controls.Add(_txtTokenPreview);
@@ -312,15 +313,34 @@ public sealed class StyleDnaDialog : Form
 
         tabs.TabPages.AddRange([tabPalette, tabType, tabChrome, tabTokens]);
 
+        bool tokSplitInitialized = false;
+        void EnsureTokSplitSized()
+        {
+            if (tokSplitInitialized || tokSplit.IsDisposed || tokSplit.Width <= 200) return;
+            if (DarkTheme.SetSafeSplitterDistance(tokSplit, Math.Max(S(380), (int)(tokSplit.Width * 0.56))))
+                tokSplitInitialized = true;
+        }
+        tabs.SelectedIndexChanged += (_, _) =>
+        {
+            if (tabs.SelectedTab == tabTokens) EnsureTokSplitSized();
+        };
+        tokSplit.SizeChanged += (_, _) =>
+        {
+            if (tabs.SelectedTab == tabTokens) EnsureTokSplitSized();
+        };
+
         Controls.Add(tabs);
         Controls.Add(header);
 
         Load += async (_, _) =>
         {
             DarkTheme.FitAndCenterDialog(this, logicalWidth: 1260, logicalHeight: 820, minLogicalWidth: 900, minLogicalHeight: 620);
-            palSplit.SplitterDistance = Math.Max(S(240), (int)(ClientSize.Height * 0.56));
-            tokSplit.SplitterDistance = Math.Max(S(380), (int)(ClientSize.Width * 0.56));
+            DarkTheme.SetSafeSplitterDistance(palSplit, Math.Max(S(240), (int)(palSplit.Height * 0.56)));
             await RunAnalysisAsync();
+        };
+        FormClosing += (_, _) =>
+        {
+            try { _analysisCts?.Cancel(); } catch { }
         };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
     }
@@ -329,6 +349,9 @@ public sealed class StyleDnaDialog : Form
     {
         if (disposing)
         {
+            try { _analysisCts?.Cancel(); } catch { }
+            _analysisCts?.Dispose();
+            _analysisCts = null;
             _picSwatchCard.Image = null;
             _swatchCardBmp?.Dispose();
             _swatchCardBmp = null;
@@ -338,26 +361,32 @@ public sealed class StyleDnaDialog : Form
 
     private async Task RunAnalysisAsync()
     {
-        if (_running || IsDisposed) return;
+        if (_running || IsDisposed || Disposing) return;
         _running = true;
         _btnRerun.Enabled = false;
         _lblSummary.Text = "Quantizing UI palettes, clustering OCR type sizes, and ranking chrome density...";
         UseWaitCursor = true;
+        _analysisCts?.Cancel();
+        _analysisCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _analysisCts = cts;
         try
         {
             var man = _store.Manifest;
             var shotsCopy = man.Shots.ToList();
             string name = man.SessionName;
             string dir = _store.OutputDirectory;
+            var ct = cts.Token;
 
             var (report, cardBmp) = await Task.Run(() =>
             {
-                var rep = StyleDnaAnalyzer.AnalyzeSession(name, dir, shotsCopy);
+                var rep = StyleDnaAnalyzer.AnalyzeSession(name, dir, shotsCopy, options: null, ct);
+                ct.ThrowIfCancellationRequested();
                 var bmp = StyleDnaAnalyzer.RenderSwatchCardPng(rep);
                 return (rep, bmp);
-            });
+            }, ct);
 
-            if (IsDisposed)
+            if (IsDisposed || Disposing || ct.IsCancellationRequested)
             {
                 cardBmp.Dispose();
                 return;
@@ -383,9 +412,12 @@ public sealed class StyleDnaDialog : Form
             PopulateChrome(report);
             RefreshTokenPreview();
         }
+        catch (OperationCanceledException)
+        {
+        }
         catch (Exception ex)
         {
-            if (!IsDisposed)
+            if (!IsDisposed && !Disposing)
             {
                 _lblScoreBadge.Text = "ERROR";
                 _lblScoreBadge.ForeColor = DarkTheme.Danger;
@@ -395,7 +427,7 @@ public sealed class StyleDnaDialog : Form
         finally
         {
             _running = false;
-            if (!IsDisposed)
+            if (!IsDisposed && !Disposing)
             {
                 _btnRerun.Enabled = true;
                 UseWaitCursor = false;
@@ -406,7 +438,9 @@ public sealed class StyleDnaDialog : Form
     private void RenderPaletteCards(StyleDnaReport report)
     {
         _paletteHost.SuspendLayout();
+        var oldControls = _paletteHost.Controls.Cast<Control>().ToArray();
         _paletteHost.Controls.Clear();
+        foreach (var oldCtrl in oldControls) oldCtrl.Dispose();
 
         if (report.PaletteFamilies.Count == 0)
         {
@@ -502,8 +536,7 @@ public sealed class StyleDnaDialog : Form
 
                 EventHandler copyHex = (_, _) =>
                 {
-                    Clipboard.SetText(sw.Hex);
-                    _lblSummary.Text = $"Copied swatch {sw.Hex} ({fam.Family}) to clipboard.";
+                    TryCopyToClipboard(sw.Hex, $"Copied swatch {sw.Hex} ({fam.Family}) to clipboard.");
                 };
                 card.Click += copyHex;
                 chip.Click += copyHex;
@@ -621,11 +654,23 @@ public sealed class StyleDnaDialog : Form
         };
     }
 
+    private void TryCopyToClipboard(string text, string successMessage)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            _lblSummary.Text = successMessage;
+        }
+        catch (Exception ex)
+        {
+            _lblSummary.Text = $"Clipboard unavailable: {ex.Message}";
+        }
+    }
+
     private void CopyTokenText(Func<StyleDnaReport, string> formatter, string label)
     {
         if (_report == null) return;
-        Clipboard.SetText(formatter(_report));
-        _lblSummary.Text = $"Copied {label} to clipboard.";
+        TryCopyToClipboard(formatter(_report), $"Copied {label} to clipboard.");
     }
 
     private void SaveSwatchCardPng()
@@ -638,8 +683,15 @@ public sealed class StyleDnaDialog : Form
             FileName = $"{Path.GetFileName(_store.OutputDirectory)}_style-dna-swatch-card.png"
         };
         if (sfd.ShowDialog(this) != DialogResult.OK) return;
-        _swatchCardBmp.Save(sfd.FileName, ImageFormat.Png);
-        _lblSummary.Text = $"Saved swatch card -> {Path.GetFileName(sfd.FileName)}";
+        try
+        {
+            _swatchCardBmp.Save(sfd.FileName, ImageFormat.Png);
+            _lblSummary.Text = $"Saved swatch card -> {Path.GetFileName(sfd.FileName)}";
+        }
+        catch (Exception ex)
+        {
+            _lblSummary.Text = $"Could not save swatch card: {ex.Message}";
+        }
     }
 
     private void ExportTokenBundle()
@@ -647,8 +699,15 @@ public sealed class StyleDnaDialog : Form
         if (_report == null) return;
         using var fbd = new FolderBrowserDialog { Description = "Choose folder to write Style DNA report, design-tokens.json, CSS, Unity C#, and Swatch Card PNG" };
         if (fbd.ShowDialog(this) != DialogResult.OK) return;
-        StyleDnaAnalyzer.WriteTokenBundle(_report, fbd.SelectedPath);
-        _lblSummary.Text = $"Exported Style DNA bundle (5 files) -> {fbd.SelectedPath}";
+        try
+        {
+            StyleDnaAnalyzer.WriteTokenBundle(_report, fbd.SelectedPath);
+            _lblSummary.Text = $"Exported Style DNA bundle (5 files) -> {fbd.SelectedPath}";
+        }
+        catch (Exception ex)
+        {
+            _lblSummary.Text = $"Could not export token bundle: {ex.Message}";
+        }
     }
 
     private static ListView MakeStyledListView() => new()

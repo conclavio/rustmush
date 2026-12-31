@@ -114,11 +114,10 @@ public static class GlobalSessionSearch
             if (!MatchesSessionTerms(query, sess)) continue;
 
             sessionsScanned++;
-            SessionStore store;
-            try { store = new SessionStore(sess.FullPath); }
-            catch { continue; }
+            var manifest = SessionStore.TryReadManifestReadOnly(sess.FullPath);
+            if (manifest == null) continue;
 
-            var shots = store.Manifest.Shots.OrderBy(s => s.Sequence).ToList();
+            var shots = manifest.Shots.OrderBy(s => s.Sequence).ToList();
             if (shots.Count == 0) continue;
 
             // Only run QA audit if the query actually filters by rule:
@@ -129,7 +128,8 @@ public static class GlobalSessionSearch
                     sess.DisplayName,
                     sess.FullPath,
                     shots,
-                    new AuditOptions(RepoRootPath: repoRootPath));
+                    new AuditOptions(RepoRootPath: repoRootPath),
+                    ct);
                 findingsBySeq = audit.Findings
                     .Where(f => f.Sequence > 0)
                     .GroupBy(f => f.Sequence)
@@ -191,7 +191,7 @@ public static class GlobalSessionSearch
                 }
                 case "tag":
                 {
-                    bool match = shot.Tags.Any(x => x.Contains(t.Value, StringComparison.OrdinalIgnoreCase));
+                    bool match = (shot.Tags ?? []).Any(x => !string.IsNullOrEmpty(x) && x.Contains(t.Value, StringComparison.OrdinalIgnoreCase));
                     if (t.Negated ? match : !match) return false;
                     break;
                 }
@@ -239,20 +239,30 @@ public static class GlobalSessionSearch
         {
             if (chunksLoaded) return;
             chunksLoaded = true;
-            if (shot.IsVideo) return;
+            if (shot.IsVideo || !SessionStore.IsSafeBareFileName(shot.FileName)) return;
             string pngPath = Path.Combine(sess.FullPath, shot.FileName);
             if (!File.Exists(pngPath)) return;
             try
             {
                 chunks = PngMetadataCodec.ReadTextChunksFromFile(pngPath);
-                if (chunks.TryGetValue(PngChunkKeywords.Vision, out var vc))
-                    vision = JsonSerializer.Deserialize<VisionChunk>(vc.Text, TacSimJsonOptions.Pretty);
-                if (chunks.TryGetValue(PngChunkKeywords.Annotations, out var ac))
-                    annotations = JsonSerializer.Deserialize<AnnotationsChunk>(ac.Text, TacSimJsonOptions.Pretty);
-                if (chunks.TryGetValue(PngChunkKeywords.Panels, out var pc))
-                    panelsNode = JsonNode.Parse(pc.Text);
             }
-            catch { }
+            catch { return; }
+
+            if (chunks.TryGetValue(PngChunkKeywords.Vision, out var vc))
+            {
+                try { vision = JsonSerializer.Deserialize<VisionChunk>(vc.Text, TacSimJsonOptions.Pretty); }
+                catch { }
+            }
+            if (chunks.TryGetValue(PngChunkKeywords.Annotations, out var ac))
+            {
+                try { annotations = JsonSerializer.Deserialize<AnnotationsChunk>(ac.Text, TacSimJsonOptions.Pretty); }
+                catch { }
+            }
+            if (chunks.TryGetValue(PngChunkKeywords.Panels, out var pc))
+            {
+                try { panelsNode = JsonNode.Parse(pc.Text); }
+                catch { }
+            }
         }
 
         string clientKind = DetectFastClientKind(shot);
@@ -275,8 +285,9 @@ public static class GlobalSessionSearch
             switch (t.Field)
             {
                 case "session":
-                    matched = true;
-                    termReason = $"session:{sess.DisplayName}";
+                    matched = sess.DisplayName.Contains(t.Value, StringComparison.OrdinalIgnoreCase)
+                        || sess.FolderName.Contains(t.Value, StringComparison.OrdinalIgnoreCase);
+                    if (matched) termReason = $"session:{sess.DisplayName}";
                     break;
 
                 case "triage":
@@ -288,7 +299,7 @@ public static class GlobalSessionSearch
                     break;
 
                 case "tag":
-                    matched = shot.Tags.Any(x => x.Contains(t.Value, StringComparison.OrdinalIgnoreCase));
+                    matched = (shot.Tags ?? []).Any(x => !string.IsNullOrEmpty(x) && x.Contains(t.Value, StringComparison.OrdinalIgnoreCase));
                     if (matched) termReason = $"tag:{t.Value}";
                     break;
 
@@ -314,7 +325,7 @@ public static class GlobalSessionSearch
                     break;
 
                 case "modal":
-                    matched = shot.OpenModals.Any(m => m.Contains(t.Value, StringComparison.OrdinalIgnoreCase));
+                    matched = (shot.OpenModals ?? []).Any(m => !string.IsNullOrEmpty(m) && m.Contains(t.Value, StringComparison.OrdinalIgnoreCase));
                     if (!matched)
                     {
                         EnsureChunksLoaded();
@@ -324,10 +335,10 @@ public static class GlobalSessionSearch
                             try
                             {
                                 var hud = JsonSerializer.Deserialize<HudChunk>(hc.Text, TacSimJsonOptions.Pretty);
-                                matched = hud?.Modals?.Any(m => m.IsOpen && (
-                                    m.Id.Contains(t.Value, StringComparison.OrdinalIgnoreCase) ||
-                                    m.DisplayName.Contains(t.Value, StringComparison.OrdinalIgnoreCase) ||
-                                    (m.Title?.Contains(t.Value, StringComparison.OrdinalIgnoreCase) == true))) == true;
+                                matched = hud?.Modals?.Any(m => m != null && m.IsOpen && (
+                                    (!string.IsNullOrEmpty(m.Id) && m.Id.Contains(t.Value, StringComparison.OrdinalIgnoreCase)) ||
+                                    (!string.IsNullOrEmpty(m.DisplayName) && m.DisplayName.Contains(t.Value, StringComparison.OrdinalIgnoreCase)) ||
+                                    (!string.IsNullOrEmpty(m.Title) && m.Title.Contains(t.Value, StringComparison.OrdinalIgnoreCase)))) == true;
                             }
                             catch { }
                         }
@@ -337,7 +348,7 @@ public static class GlobalSessionSearch
 
                 case "feed":
                 {
-                    string? feedHit = shot.PanelFeedKeys.FirstOrDefault(k => k.Contains(t.Value, StringComparison.OrdinalIgnoreCase));
+                    string? feedHit = (shot.PanelFeedKeys ?? []).FirstOrDefault(k => !string.IsNullOrEmpty(k) && k.Contains(t.Value, StringComparison.OrdinalIgnoreCase));
                     if (feedHit == null)
                     {
                         EnsureChunksLoaded();
@@ -396,14 +407,14 @@ public static class GlobalSessionSearch
                     else
                     {
                         EnsureChunksLoaded();
-                        var pin = annotations?.Items?.FirstOrDefault(a =>
-                            a.Label.Contains(t.Value, StringComparison.OrdinalIgnoreCase) ||
-                            (!string.IsNullOrWhiteSpace(a.Note) && a.Note.Contains(t.Value, StringComparison.OrdinalIgnoreCase)));
+                        var pin = annotations?.Items?.FirstOrDefault(a => a != null && (
+                            (!string.IsNullOrWhiteSpace(a.Label) && a.Label.Contains(t.Value, StringComparison.OrdinalIgnoreCase)) ||
+                            (!string.IsNullOrWhiteSpace(a.Note) && a.Note.Contains(t.Value, StringComparison.OrdinalIgnoreCase))));
                         if (pin != null)
                         {
                             matched = true;
                             termReason = "annotation";
-                            termSnippet = $"Pin [{pin.Severity}]: {Truncate(pin.Label + (string.IsNullOrWhiteSpace(pin.Note) ? "" : " — " + pin.Note), 72)}";
+                            termSnippet = $"Pin [{pin.Severity}]: {Truncate((pin.Label ?? string.Empty) + (string.IsNullOrWhiteSpace(pin.Note) ? "" : " — " + pin.Note), 72)}";
                         }
                     }
                     break;
@@ -411,7 +422,7 @@ public static class GlobalSessionSearch
 
                 default: // Bare free-text term: manifest fields -> annotations -> OCR -> panel feed keys
                 {
-                    if (shot.InferredTitle.Contains(t.Value, StringComparison.OrdinalIgnoreCase))
+                    if (!string.IsNullOrWhiteSpace(shot.InferredTitle) && shot.InferredTitle.Contains(t.Value, StringComparison.OrdinalIgnoreCase))
                     {
                         matched = true;
                         termReason = "title";
@@ -435,15 +446,15 @@ public static class GlobalSessionSearch
                         termReason = "screen";
                         termSnippet = $"Screen: {shot.ActiveScreen}";
                     }
-                    else if (shot.OpenModals.Any(m => m.Contains(t.Value, StringComparison.OrdinalIgnoreCase)))
+                    else if ((shot.OpenModals ?? []).Any(m => !string.IsNullOrEmpty(m) && m.Contains(t.Value, StringComparison.OrdinalIgnoreCase)))
                     {
                         matched = true;
                         termReason = "modal";
-                        termSnippet = $"Modals: {string.Join(", ", shot.OpenModals)}";
+                        termSnippet = $"Modals: {string.Join(", ", shot.OpenModals ?? [])}";
                     }
-                    else if (shot.PanelFeedKeys.Any(k => k.Contains(t.Value, StringComparison.OrdinalIgnoreCase)))
+                    else if ((shot.PanelFeedKeys ?? []).Any(k => !string.IsNullOrEmpty(k) && k.Contains(t.Value, StringComparison.OrdinalIgnoreCase)))
                     {
-                        string fk = shot.PanelFeedKeys.First(k => k.Contains(t.Value, StringComparison.OrdinalIgnoreCase));
+                        string fk = (shot.PanelFeedKeys ?? []).First(k => !string.IsNullOrEmpty(k) && k.Contains(t.Value, StringComparison.OrdinalIgnoreCase));
                         matched = true;
                         termReason = "feed";
                         termSnippet = $"Feed: {fk}";
@@ -454,23 +465,23 @@ public static class GlobalSessionSearch
                         termReason = "note";
                         termSnippet = $"Note: {Truncate(shot.DesignNote.Trim(), 72)}";
                     }
-                    else if (shot.Tags.Any(x => x.Contains(t.Value, StringComparison.OrdinalIgnoreCase)))
+                    else if ((shot.Tags ?? []).Any(x => !string.IsNullOrEmpty(x) && x.Contains(t.Value, StringComparison.OrdinalIgnoreCase)))
                     {
                         matched = true;
                         termReason = "tag";
-                        termSnippet = $"Tags: {string.Join(", ", shot.Tags)}";
+                        termSnippet = $"Tags: {string.Join(", ", shot.Tags ?? [])}";
                     }
                     else
                     {
                         EnsureChunksLoaded();
-                        var pin = annotations?.Items?.FirstOrDefault(a =>
-                            a.Label.Contains(t.Value, StringComparison.OrdinalIgnoreCase) ||
-                            (!string.IsNullOrWhiteSpace(a.Note) && a.Note.Contains(t.Value, StringComparison.OrdinalIgnoreCase)));
+                        var pin = annotations?.Items?.FirstOrDefault(a => a != null && (
+                            (!string.IsNullOrWhiteSpace(a.Label) && a.Label.Contains(t.Value, StringComparison.OrdinalIgnoreCase)) ||
+                            (!string.IsNullOrWhiteSpace(a.Note) && a.Note.Contains(t.Value, StringComparison.OrdinalIgnoreCase))));
                         if (pin != null)
                         {
                             matched = true;
                             termReason = "annotation";
-                            termSnippet = $"Pin: {Truncate(pin.Label, 72)}";
+                            termSnippet = $"Pin: {Truncate(pin.Label ?? string.Empty, 72)}";
                         }
                         else
                         {
@@ -554,10 +565,14 @@ public static class GlobalSessionSearch
 
     private static string DetectFastClientKind(SessionShotEntry shot)
     {
-        if (shot.Tags.Any(t => t.Equals("web", StringComparison.OrdinalIgnoreCase) || t.Equals("edge", StringComparison.OrdinalIgnoreCase)) ||
+        string? detected = ShotComparisonEngine.TryDetectClientKind(shot);
+        if (!string.IsNullOrEmpty(detected)) return detected;
+
+        var tags = shot.Tags ?? [];
+        if (tags.Any(t => t.Equals("web", StringComparison.OrdinalIgnoreCase) || t.Equals("edge", StringComparison.OrdinalIgnoreCase) || t.Equals("edge-web", StringComparison.OrdinalIgnoreCase) || t.Equals("catalog-web", StringComparison.OrdinalIgnoreCase)) ||
             shot.FileName.Contains("_web_", StringComparison.OrdinalIgnoreCase))
             return "web";
-        if (shot.Tags.Any(t => t.Equals("terminal", StringComparison.OrdinalIgnoreCase) || t.Equals("w11term", StringComparison.OrdinalIgnoreCase) || t.Equals("tui", StringComparison.OrdinalIgnoreCase)) ||
+        if (tags.Any(t => t.Equals("terminal", StringComparison.OrdinalIgnoreCase) || t.Equals("w11term", StringComparison.OrdinalIgnoreCase) || t.Equals("tui", StringComparison.OrdinalIgnoreCase) || t.Equals("catalog-terminal", StringComparison.OrdinalIgnoreCase)) ||
             shot.FileName.Contains("_w11term_", StringComparison.OrdinalIgnoreCase) ||
             shot.FileName.Contains("_terminal_", StringComparison.OrdinalIgnoreCase))
             return "terminal";

@@ -122,7 +122,7 @@ public sealed class SettingsDialog : Form
 
         // 2. Capture, Clipboard & Video Section
         var capGroup = CreateSectionPanel("CAPTURE, CLIPBOARD & VIDEO", out var capBody);
-        var capFlow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
+        var capFlow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2 };
         capFlow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         capFlow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
 
@@ -134,7 +134,7 @@ public sealed class SettingsDialog : Form
         _chkAutoCopy = MakeCheck("Auto-copy last image to clipboard", currentSettings.AutoCopyToClipboard);
         _chkMinToTray = MakeCheck("Minimize to tray when closing", currentSettings.MinimizeToTrayOnClose);
 
-        var fpsRow = new DarkTheme.WrappingFlowPanel { Margin = new Padding(S(4), S(4), S(4), S(2)) };
+        var fpsRow = new DarkTheme.WrappingFlowPanel { Dock = DockStyle.Fill, Margin = new Padding(S(4), S(4), S(4), S(2)) };
         fpsRow.Controls.Add(new Label
         {
             Text = "Video FPS:",
@@ -417,6 +417,7 @@ public sealed class SettingsDialog : Form
         {
             Dock = DockStyle.Top,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
             Padding = new Padding(S(12), S(10), S(12), S(10)),
             Margin = new Padding(0, 0, 0, S(12))
@@ -427,7 +428,7 @@ public sealed class SettingsDialog : Form
             e.Graphics.DrawRectangle(pen, 0, 0, outer.Width - 1, outer.Height - 1);
         };
 
-        var stack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1 };
+        var stack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1 };
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var lbl = new Label
         {
@@ -438,7 +439,7 @@ public sealed class SettingsDialog : Form
             AutoSize = true,
             Margin = new Padding(S(2), 0, 0, S(6))
         };
-        bodyPanel = new Panel { Dock = DockStyle.Fill, AutoSize = true };
+        bodyPanel = new Panel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         stack.Controls.Add(lbl, 0, 0);
         stack.Controls.Add(bodyPanel, 0, 1);
         outer.Controls.Add(stack);

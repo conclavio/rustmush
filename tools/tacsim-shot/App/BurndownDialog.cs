@@ -15,6 +15,8 @@ public sealed class BurndownDialog : Form
     private readonly SessionStore _currentStore;
     private readonly string? _repoRootPath;
     private BurndownReport? _report;
+    private int _evalVersion;
+    private bool _suppressComboEval;
 
     private readonly ComboBox _cmbBaseline;
     private readonly Label _lblPinnedStatus;
@@ -69,38 +71,65 @@ public sealed class BurndownDialog : Form
         };
         var sessions = _manager.ListSessions();
         var pinned = RedesignBurndownEngine.LoadPinnedBaseline(_manager.RootDirectory);
-        int selectedIdx = 0;
+        string curNorm = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_currentStore.OutputDirectory));
+        int pinnedIdx = -1;
+        int firstOtherIdx = -1;
         for (int i = 0; i < sessions.Count; i++)
         {
             _cmbBaseline.Items.Add(new SessionOption(sessions[i]));
             if (pinned != null && string.Equals(sessions[i].FolderName, pinned.SessionFolder, StringComparison.OrdinalIgnoreCase))
-                selectedIdx = i;
+                pinnedIdx = i;
+            if (firstOtherIdx < 0 && !string.Equals(
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(sessions[i].FullPath)),
+                    curNorm, StringComparison.OrdinalIgnoreCase))
+                firstOtherIdx = i;
         }
+        int selectedIdx = pinnedIdx >= 0 ? pinnedIdx : (firstOtherIdx >= 0 ? firstOtherIdx : 0);
+        _suppressComboEval = true;
         if (_cmbBaseline.Items.Count > 0) _cmbBaseline.SelectedIndex = selectedIdx;
+        _suppressComboEval = false;
+        _cmbBaseline.SelectedIndexChanged += async (_, _) =>
+        {
+            if (!_suppressComboEval) await RunEvaluationAsync();
+        };
 
         var btnEval = DarkTheme.MakeScaledButton(this, "↻ Evaluate Burndown", primary: true);
         btnEval.Click += async (_, _) => await RunEvaluationAsync();
 
         var btnPin = DarkTheme.MakeScaledButton(this, "📌 Pin Current as Baseline");
-        btnPin.Click += (_, _) => PinCurrentSession();
+        btnPin.Click += async (_, _) => await PinCurrentSessionAsync();
 
         var btnCopyMd = DarkTheme.MakeScaledButton(this, "Copy PR Summary");
 
+        string pinnedMsg = pinned == null
+            ? "No baseline pinned yet."
+            : (pinnedIdx >= 0
+                ? $"Pinned baseline: {pinned.SessionName}"
+                : $"Warning: pinned baseline '{pinned.SessionName}' was deleted or moved.");
         _lblPinnedStatus = new Label
         {
             AutoSize = true,
             UseMnemonic = false,
-            ForeColor = DarkTheme.Muted,
+            ForeColor = pinned != null && pinnedIdx < 0 ? DarkTheme.Warning : DarkTheme.Muted,
             Font = DarkTheme.SmallFont,
             Margin = new Padding(S(10), S(7), 0, 0),
-            Text = pinned != null ? $"Pinned baseline: {pinned.SessionName}" : "No baseline pinned yet."
+            Text = pinnedMsg
         };
         btnCopyMd.Click += (_, _) =>
         {
             if (_report != null)
             {
-                Clipboard.SetText(RedesignBurndownEngine.FormatMarkdownSummary(_report));
-                _lblPinnedStatus.Text = "Copied Markdown burndown summary to clipboard.";
+                try
+                {
+                    Clipboard.SetText(RedesignBurndownEngine.FormatMarkdownSummary(_report));
+                    _lblPinnedStatus.ForeColor = DarkTheme.Success;
+                    _lblPinnedStatus.Text = "Copied Markdown burndown summary to clipboard.";
+                }
+                catch (Exception ex)
+                {
+                    _lblPinnedStatus.ForeColor = DarkTheme.Danger;
+                    _lblPinnedStatus.Text = $"Clipboard unavailable: {ex.Message}";
+                }
             }
         };
 
@@ -136,6 +165,7 @@ public sealed class BurndownDialog : Form
             Dock = DockStyle.Top,
             Height = S(26),
             UseMnemonic = false,
+            AutoEllipsis = true,
             ForeColor = DarkTheme.Text,
             Font = DarkTheme.UiFontBold,
             Text = "Comparing current session against baseline..."
@@ -223,52 +253,86 @@ public sealed class BurndownDialog : Form
         Load += async (_, _) =>
         {
             DarkTheme.FitAndCenterDialog(this, logicalWidth: 1180, logicalHeight: 780, minLogicalWidth: 880, minLogicalHeight: 560);
-            split.SplitterDistance = Math.Max(S(240), (int)(ClientSize.Height * 0.48));
+            DarkTheme.SetSafeSplitterDistance(split, Math.Max(S(200), (int)(split.Height * 0.48)));
             await RunEvaluationAsync();
         };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
     }
 
-    private void PinCurrentSession()
+    private async Task PinCurrentSessionAsync()
     {
-        var rec = RedesignBurndownEngine.PinBaseline(_manager.RootDirectory, _currentStore);
-        _lblPinnedStatus.ForeColor = DarkTheme.Success;
-        _lblPinnedStatus.Text = $"Pinned '{rec.SessionName}' as baseline.";
-        for (int i = 0; i < _cmbBaseline.Items.Count; i++)
+        try
         {
-            if (_cmbBaseline.Items[i] is SessionOption o &&
-                string.Equals(o.Summary.FolderName, rec.SessionFolder, StringComparison.OrdinalIgnoreCase))
+            var rec = RedesignBurndownEngine.PinBaseline(_manager.RootDirectory, _currentStore);
+            _lblPinnedStatus.ForeColor = DarkTheme.Success;
+            _lblPinnedStatus.Text = $"Pinned '{rec.SessionName}' as baseline.";
+            _suppressComboEval = true;
+            try
             {
-                _cmbBaseline.SelectedIndex = i;
-                break;
+                for (int i = 0; i < _cmbBaseline.Items.Count; i++)
+                {
+                    if (_cmbBaseline.Items[i] is SessionOption o &&
+                        string.Equals(o.Summary.FolderName, rec.SessionFolder, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _cmbBaseline.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                _suppressComboEval = false;
+            }
+            await RunEvaluationAsync();
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed && !Disposing)
+            {
+                _lblPinnedStatus.ForeColor = DarkTheme.Danger;
+                _lblPinnedStatus.Text = $"Could not pin baseline: {ex.Message}";
             }
         }
     }
 
     private async Task RunEvaluationAsync()
     {
-        if (_cmbBaseline.SelectedItem is not SessionOption opt) return;
+        if (IsDisposed || Disposing || _cmbBaseline.SelectedItem is not SessionOption opt) return;
+        int myVersion = ++_evalVersion;
         UseWaitCursor = true;
         try
         {
             string basePath = opt.Summary.FullPath;
             var curStore = _currentStore;
             string? repo = _repoRootPath;
+            bool isSelfCompare = string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(basePath)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(curStore.OutputDirectory)),
+                StringComparison.OrdinalIgnoreCase);
 
             var report = await Task.Run(() =>
             {
-                var baseStore = new SessionStore(basePath);
+                var baseStore = isSelfCompare ? curStore : new SessionStore(basePath);
                 return RedesignBurndownEngine.EvaluateAgainstBaseline(
                     baseStore, curStore, new BurndownOptions(RepoRootPath: repo));
             });
 
-            if (IsDisposed) return;
+            if (IsDisposed || Disposing || myVersion != _evalVersion) return;
             _report = report;
 
-            _lblGateBadge.Text = report.GatePassed ? "GATE PASS" : $"GATE FAIL ({report.Regressions.Count})";
-            _lblGateBadge.ForeColor = report.GatePassed ? DarkTheme.Success : DarkTheme.Danger;
+            if (isSelfCompare)
+            {
+                _lblGateBadge.Text = "SELF-COMPARE";
+                _lblGateBadge.ForeColor = DarkTheme.Warning;
+            }
+            else
+            {
+                _lblGateBadge.Text = report.GatePassed ? "GATE PASS" : $"GATE FAIL ({report.Regressions.Count})";
+                _lblGateBadge.ForeColor = report.GatePassed ? DarkTheme.Success : DarkTheme.Danger;
+            }
             _prgApproved.Value = Math.Clamp((int)Math.Round(report.ApprovedRatio * 100), 0, 100);
             _lblScoreboard.Text =
+                (isSelfCompare ? "[Same session] " : string.Empty) +
                 $"QA Health {report.Baseline.QaHealthScore} → {report.Current.QaHealthScore} ({Signed(report.QaHealthDelta)})  ·  " +
                 $"Style {report.Baseline.StyleScore} → {report.Current.StyleScore} ({Signed(report.StyleScoreDelta)})  ·  " +
                 $"Errors {report.Baseline.QaErrorCount} → {report.Current.QaErrorCount}  ·  " +
@@ -287,20 +351,35 @@ public sealed class BurndownDialog : Form
             }
             if (report.Regressions.Count == 0)
             {
-                var ok = new ListViewItem("PASS") { ForeColor = DarkTheme.Success };
-                ok.SubItems.Add("All Approved screens");
+                var ok = new ListViewItem(isSelfCompare ? "INFO" : "PASS")
+                {
+                    ForeColor = isSelfCompare ? DarkTheme.Warning : DarkTheme.Success
+                };
+                ok.SubItems.Add(isSelfCompare ? "Baseline == Current" : "All Approved screens");
                 ok.SubItems.Add("—");
                 ok.SubItems.Add("—");
-                ok.SubItems.Add("Zero regressions detected on Approved screens.");
+                ok.SubItems.Add(isSelfCompare
+                    ? "Select a different baseline session to evaluate real deltas and regressions."
+                    : "Zero regressions detected on Approved screens.");
                 _lvRegressions.Items.Add(ok);
             }
             _lvRegressions.EndUpdate();
 
             _txtMarkdown.Text = RedesignBurndownEngine.FormatMarkdownSummary(report);
         }
+        catch (Exception ex)
+        {
+            if (!IsDisposed && !Disposing && myVersion == _evalVersion)
+            {
+                _lblGateBadge.Text = "ERROR";
+                _lblGateBadge.ForeColor = DarkTheme.Danger;
+                _lblScoreboard.Text = $"Burndown evaluation failed: {ex.Message}";
+            }
+        }
         finally
         {
-            if (!IsDisposed) UseWaitCursor = false;
+            if (!IsDisposed && !Disposing && myVersion == _evalVersion)
+                UseWaitCursor = false;
         }
     }
 

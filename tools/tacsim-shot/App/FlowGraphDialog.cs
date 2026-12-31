@@ -15,6 +15,7 @@ public sealed class FlowGraphDialog : Form
 {
     private readonly SessionStore _store;
     private readonly string? _repoRootPath;
+    private readonly IReadOnlyList<Models.SessionShotEntry>? _overrideOrder;
     private NavigationFlowGraph? _graph;
 
     private readonly Label _lblSummary;
@@ -27,10 +28,14 @@ public sealed class FlowGraphDialog : Form
 
     private int S(int px) => DarkTheme.S(this, px);
 
-    public FlowGraphDialog(SessionStore store, string? repoRootPath)
+    public FlowGraphDialog(
+        SessionStore store,
+        string? repoRootPath,
+        IReadOnlyList<Models.SessionShotEntry>? overrideOrder = null)
     {
         _store = store;
         _repoRootPath = repoRootPath;
+        _overrideOrder = overrideOrder;
 
         Text = $"Navigation Flow Graph & Offline Review App — {store.Manifest.SessionName}";
         AutoScaleMode = AutoScaleMode.None;
@@ -70,8 +75,15 @@ public sealed class FlowGraphDialog : Form
         {
             if (_graph != null)
             {
-                Clipboard.SetText(NavigationFlowAnalyzer.ToMermaidFlowchart(_graph));
-                _lblSummary.Text = "Copied Mermaid flowchart to clipboard.";
+                try
+                {
+                    Clipboard.SetText(NavigationFlowAnalyzer.ToMermaidFlowchart(_graph));
+                    _lblSummary.Text = "Copied Mermaid flowchart to clipboard.";
+                }
+                catch (Exception ex)
+                {
+                    _lblSummary.Text = $"Clipboard unavailable: {ex.Message}";
+                }
             }
         };
 
@@ -81,8 +93,15 @@ public sealed class FlowGraphDialog : Form
         var btnRebuildIndex = DarkTheme.MakeScaledButton(this, "Open Offline Review App (index.html)");
         btnRebuildIndex.Click += (_, _) =>
         {
-            _store.RebuildIndex();
-            try { Process.Start(new ProcessStartInfo(_store.IndexHtmlPath) { UseShellExecute = true }); } catch { }
+            try
+            {
+                _store.RebuildIndex();
+                Process.Start(new ProcessStartInfo(_store.IndexHtmlPath) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                _lblSummary.Text = $"Could not open index.html: {ex.Message}";
+            }
         };
 
         topBar.Controls.AddRange([btnCopyMermaid, btnOpenFlowHtml, btnRebuildIndex, _lblSummary]);
@@ -149,8 +168,8 @@ public sealed class FlowGraphDialog : Form
         Load += (_, _) =>
         {
             DarkTheme.FitAndCenterDialog(this, logicalWidth: 1240, logicalHeight: 800, minLogicalWidth: 880, minLogicalHeight: 580);
-            split.SplitterDistance = Math.Max(S(280), (int)(ClientSize.Height * 0.62));
-            topSplit.SplitterDistance = Math.Max(S(380), (int)(ClientSize.Width * 0.50));
+            DarkTheme.SetSafeSplitterDistance(split, Math.Max(S(240), (int)(split.Height * 0.62)));
+            DarkTheme.SetSafeSplitterDistance(topSplit, Math.Max(S(320), (int)(topSplit.Width * 0.50)));
             Populate();
         };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
@@ -158,7 +177,13 @@ public sealed class FlowGraphDialog : Form
 
     private void Populate()
     {
-        var g = NavigationFlowAnalyzer.Analyze(_store.Manifest.SessionName, _store.OutputDirectory, _store.Manifest.Shots, _repoRootPath);
+        var shots = _overrideOrder ?? _store.Manifest.Shots;
+        var g = NavigationFlowAnalyzer.Analyze(
+            _store.Manifest.SessionName,
+            _store.OutputDirectory,
+            shots,
+            _repoRootPath,
+            preserveInputOrder: _overrideOrder != null);
         _graph = g;
         _lblSummary.Text =
             $"{g.NodeCount} nodes · {g.EdgeCount} edges · Max modal chain: {g.MaxModalChainDepth} · Dead-ends: {g.DeadEndCount} · Uncaptured catalog: {g.UncapturedCatalogScreens.Count}";
@@ -223,11 +248,18 @@ public sealed class FlowGraphDialog : Form
 
     private void WriteAndOpenFlowHtml()
     {
-        string flowPath = Path.Combine(_store.OutputDirectory, "flow.html");
-        string html = OfflineReviewAppBuilder.BuildOfflineReviewHtml(_store.Manifest, _store.OutputDirectory, _repoRootPath, startOnFlowTab: true);
-        File.WriteAllText(flowPath, html, new UTF8Encoding(false));
-        _lblSummary.Text = $"Wrote interactive flow app -> {flowPath}";
-        try { Process.Start(new ProcessStartInfo(flowPath) { UseShellExecute = true }); } catch { }
+        try
+        {
+            string flowPath = Path.Combine(_store.OutputDirectory, "flow.html");
+            string html = OfflineReviewAppBuilder.BuildOfflineReviewHtml(_store.Manifest, _store.OutputDirectory, _repoRootPath, startOnFlowTab: true);
+            AtomicFile.Write(flowPath, html);
+            _lblSummary.Text = $"Wrote interactive flow app -> {flowPath}";
+            Process.Start(new ProcessStartInfo(flowPath) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _lblSummary.Text = $"Could not write/open flow.html: {ex.Message}";
+        }
     }
 
     private static ListView MakeListView() => new()
