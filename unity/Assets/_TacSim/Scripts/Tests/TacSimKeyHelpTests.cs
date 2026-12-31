@@ -90,6 +90,31 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheCardAndThePaletteNameTheJournalAsItIs()
+        {
+            var go = new GameObject("KeyHelp");
+            try
+            {
+                var hud = go.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                string card = hud.KeybindHelp.WindowKeybindCardSnapshot;
+                StringAssert.Contains("Journal: Quests, Sailing Plan, Charter", card);
+                StringAssert.Contains("Write in the Log (Enter: First in an Open Talk)", card);
+                StringAssert.Contains("Leave Field, Close Window, Menu", card);
+                hud.CommandPalette.SetOpen(true);
+                hud.CommandPalette.SetQuery("open journal");
+                string said = string.Join("\n", hud.CommandPalette.GetFilteredTitlesSnapshot().Zip(hud.CommandPalette.GetFilteredSubtitlesSnapshot(), (title, line) => $"{title}: {line}"));
+                StringAssert.Contains("Open Journal [J]: Quests in progress, on offer and completed, the filed sailing plan and the Co-op charter", said);
+                hud.CommandPalette.SetQuery("claims");
+                CollectionAssert.Contains(hud.CommandPalette.GetFilteredTitlesSnapshot(), "Open Journal [J]", "the old words still find it");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
         public void EveryKeyThatTheClientTakesIsOnItsCard()
         {
             var go = new GameObject("KeyHelp");

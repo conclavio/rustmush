@@ -112,25 +112,13 @@ namespace TacSim.UI
 
         public static string TourIsOver => $"Guided tour complete, {TacSimQuestJournal.TourSteps} of {TacSimQuestJournal.TourSteps}. The jobs board has hauls and escorts.";
 
-        public static string FormatQuestRoomArrivalCallout(
-            string roomName,
-            bool isTurnIn,
-            int nextGuidedStep = 0,
-            string nextGuidedGiver = null,
-            bool isBoarding = false,
-            int guidedStep = 0,
-            bool isRecoverRig = false)
-        {
-            string roomUpper = string.IsNullOrWhiteSpace(roomName) ? "OBJECTIVE ROOM" : roomName.Trim().ToUpperInvariant();
-            if (nextGuidedStep > 0 && !string.IsNullOrWhiteSpace(nextGuidedGiver))
-                return $"NEXT GUIDED ({TacSimQuestJournal.StepOf(nextGuidedStep)}) [!]: {nextGuidedGiver.Trim().ToUpperInvariant()} — {roomUpper}";
-            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
-            if (isRecoverRig)
-                return $"RECOVER RIG HERE{stepTag}: {roomUpper} ({TacSimRecoverRig.Command})";
-            if (isBoarding)
-                return $"BOARD SHIP FOR QUEST{stepTag}: {roomUpper} (+ship/board)";
-            return isTurnIn ? $"QUEST TURN-IN{stepTag}: {roomUpper}" : $"QUEST OBJECTIVE{stepTag}: {roomUpper}";
-        }
+        /// <summary>The line when the player comes into the room where their quest goes on, and neither the tracker nor its page says so.</summary>
+        /// <param name="giver">Who has the next step of the tour here, or nothing.</param>
+        public static string QuestPlaceWords(bool isTurnIn = false, string giver = null, bool isBoarding = false, bool isRecoverRig = false) =>
+            !string.IsNullOrWhiteSpace(giver) ? $"{giver.Trim()} has the next step of the guided tour."
+            : isRecoverRig ? "Recover the rig before you go on with the quest."
+            : isBoarding ? "Board your ship here for the quest."
+            : isTurnIn ? "You can turn in the quest here." : "The quest goes on here.";
 
         public void BuildLayer(Transform hudRoot, Font sharedFont)
         {

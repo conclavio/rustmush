@@ -14258,25 +14258,6 @@ namespace TacSim.Tests
         [Test]
         public void Coordinator_EmitsBetweenStepsNextGuidedArrivalCalloutWhenEnteringGiverRoom()
         {
-            Assert.AreEqual(
-                "QUEST OBJECTIVE: EXCHANGE HALL",
-                TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Exchange Hall", isTurnIn: false));
-            Assert.AreEqual(
-                "QUEST OBJECTIVE [STEP 7/8]: EXCHANGE HALL",
-                TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Exchange Hall", isTurnIn: false, guidedStep: 7));
-            Assert.AreEqual(
-                "QUEST TURN-IN: REGISTRY & CO-OP DESK",
-                TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Registry & Co-op Desk", isTurnIn: true));
-            Assert.AreEqual(
-                "QUEST TURN-IN [STEP 2/8]: EXCHANGE HALL",
-                TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Exchange Hall", isTurnIn: true, guidedStep: 2));
-            Assert.AreEqual(
-                "RECOVER RIG HERE [STEP 4/8]: VEHICLE BAY (+tv/1 recover go)",
-                TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Vehicle Bay", isTurnIn: false, guidedStep: 4, isRecoverRig: true));
-            Assert.AreEqual(
-                "NEXT GUIDED (2/8) [!]: ILSE ODUYA-BRANDT — REGISTRY & CO-OP DESK",
-                TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Registry & Co-op Desk", isTurnIn: false, 2, "Ilse Oduya-Brandt"));
-
             var rootGo = new UnityEngine.GameObject("BetweenStepsArrivalTest");
             try
             {
@@ -14311,7 +14292,8 @@ namespace TacSim.Tests
                 });
                 Assert.AreEqual(string.Empty, coord.Hud.FloatingCallouts.LastShownText);
 
-                // 2. Stepping into Registry & Co-op Desk emits the Next Guided (6/8) giver arrival callout
+                // 2. Stepping into Registry & Co-op Desk names who has the next step, since the small card does not say it
+                coord.Hud.QuestJournal.ToggleTrackerCollapsed();
                 onRoom.Invoke(coord, new object[]
                 {
                     MushProtocol.ParseRoomView(JsonNode.Parse(@"{
@@ -14321,7 +14303,7 @@ namespace TacSim.Tests
                     }"))
                 });
                 Assert.AreEqual(
-                    "NEXT GUIDED (2/8) [!]: ILSE ODUYA-BRANDT — REGISTRY & CO-OP DESK",
+                    "Ilse Oduya-Brandt has the next step of the guided tour.",
                     coord.Hud.FloatingCallouts.LastShownText);
             }
             finally
@@ -14392,7 +14374,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Wayfinder.HasActiveRoute);
                 Assert.AreEqual("room.c07_exchange", coord.Wayfinder.TargetId);
 
-                // Walking into Exchange Hall fires objective arrival callout with [STEP 7/8]
+                // Walking into Exchange Hall says that the quest goes on there, since the small card does not say it
+                coord.Hud.QuestJournal.ToggleTrackerCollapsed();
                 onRoom.Invoke(coord, new object[]
                 {
                     MushProtocol.ParseRoomView(JsonNode.Parse(@"{
@@ -14401,7 +14384,7 @@ namespace TacSim.Tests
                         ""ambient"": { ""atlas"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c07_exchange"" } }
                     }"))
                 });
-                Assert.AreEqual("QUEST OBJECTIVE [STEP 7/8]: EXCHANGE HALL", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual("The quest goes on here.", coord.Hud.FloatingCallouts.LastShownText);
 
                 // 2. Load 5/5t metals -> Minimap beacon immediately pivots to Berth Gallery
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -14418,7 +14401,7 @@ namespace TacSim.Tests
                 }"));
                 Assert.AreEqual("room.c01_berth_gallery", coord.Hud.DeckMap.QuestRoom);
 
-                // Walking into Visiting Berth Gallery fires Board Ship arrival callout with [STEP 7/8]
+                // Walking into Visiting Berth Gallery says to board the ship
                 onRoom.Invoke(coord, new object[]
                 {
                     MushProtocol.ParseRoomView(JsonNode.Parse(@"{
@@ -14428,10 +14411,10 @@ namespace TacSim.Tests
                     }"))
                 });
                 Assert.AreEqual(
-                    "BOARD SHIP FOR QUEST [STEP 7/8]: VISITING BERTH GALLERY (+ship/board)",
+                    "Board your ship here for the quest.",
                     coord.Hud.FloatingCallouts.LastShownText);
 
-                // 3. Step 3 post-mine with 0t ore stowed -> entering Vehicle Bay emits Recover Rig arrival callout with [STEP 4/8]
+                // 3. Step 3 post-mine with 0t ore stowed -> entering Vehicle Bay says to recover the rig
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""commons"",
                     ""ship"": {
@@ -14467,7 +14450,7 @@ namespace TacSim.Tests
                     }"))
                 });
                 Assert.AreEqual(
-                    "RECOVER RIG HERE [STEP 4/8]: VEHICLE BAY (+tv/1 recover go)",
+                    "Recover the rig before you go on with the quest.",
                     coord.Hud.FloatingCallouts.LastShownText);
             }
             finally

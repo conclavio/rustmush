@@ -148,7 +148,17 @@ namespace TacSim.UI
         public TacSimPlanDraft? _planDraft;
         public Net.MushServerRequest? _activeServerRequest;
         public TacSimPanelBar? PanelBar { get; set; }
+        public TacSimSidePanel? QuestionPanel { get; set; }
+        public TacSimSidePanel? CoopPanel { get; set; }
         public TacSimCommsLog? CommsLog { get; set; }
+    }
+
+    internal sealed class TacSimPanelHead { public string? Title, Line; }
+    internal sealed class TacSimPanelPage { public TacSimPanelHead? Head; }
+    internal sealed class TacSimSidePanel
+    {
+        public TacSimPanelPage? Page { get; set; }
+        public UnityEngine.UI.Text? WordsText { get; set; }
     }
 
     internal sealed class TacSimPanelBar { public UnityEngine.UI.Text? _state; }

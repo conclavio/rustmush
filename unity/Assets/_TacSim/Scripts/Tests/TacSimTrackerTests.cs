@@ -173,6 +173,19 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void WhoWasMetIsRecordedInThatRoom_BeforeWhatCanBeDoneHere()
+        {
+            // The player has met somebody in the Registry, has not recorded it, and went on to the Exchange, where the next two steps are done.
+            Journal.ObserveRoom("#7", Exchange);
+            string Here(string title, string kind) => Step(title, Chandlery, kind).Replace(@"""also_rooms"":[]", @"""also_rooms"":[""#7""]");
+            foreach (string kind in new[] { "prospecting_license", "rig_aboard" })
+            {
+                Show(Quest(Side, "Fit out", Next("Record this step", Registry), Step("Meet Nadia", Registry, ready: true), Here("The next one", kind)));
+                Assert.AreEqual(("Show route", Registry), (Card.Main.Label, Journal.NextPlaceOf(Journal.GetTrackedActiveQuest())), kind);
+            }
+        }
+
+        [Test]
         public void TheRoomIsWhereAPressWalksTo_AndTheButtonShowsTheWay()
         {
             Show(Quest(Side, "Someone at the next table", Next("Meet Nadia", Registry), Step("Meet Nadia", Registry)));
@@ -387,13 +400,13 @@ namespace TacSim.Tests
         [Test]
         public void ItCanBeMadeSmall_AndTheCompactHudHasItSmall()
         {
-            Show(Quest(Side, "Someone at the next table", Next("Meet Nadia", Registry), Step("Meet Nadia", Registry), Step("Pay for it", Registry)));
+            Show(Quest(Key(1), "First Papers at the Registry", Next("Enroll", Registry), Step("Enroll", Registry), Step("Pay for it", Registry)));
             Panel.LinesOf = RealLines;
             Panel.Show(new TacSimTrackerCard(), false);
             Panel.Show(Card, false);
             float whole = Panel.Height;
             Press(Named(TacSimTrackerPanel.SizeButton));
-            Assert.Less(Panel.Height, 90f);
+            Assert.Less(Panel.Height, 100f);
             Assert.IsNull(Panel.MainButton);
             Assert.AreEqual((true, 0), (Journal.IsTrackerCollapsed, Panel.StepsShown));
             Assert.IsFalse(Named(TacSimTrackerPanel.AwayButton).gameObject.activeInHierarchy);
@@ -409,6 +422,23 @@ namespace TacSim.Tests
             Assert.IsFalse(Journal.IsTrackerCollapsed);
             Frame(compact: true);
             Assert.IsTrue(Journal.IsTrackerCollapsed);
+        }
+
+        [Test]
+        public void AQuestBesideTheTourHasNothingOfTheTour_AndTheSmallCardSaysThatItIsOptional()
+        {
+            string side = Quest(Side, "Someone at the next table", Next("Meet Nadia", Registry), Step("Meet Nadia", Registry), Step("Pay for it", Registry, done: true));
+            Show(side, done: 6);
+            Journal.TrackQuest(Side);
+            Assert.AreEqual(("Quest", "1 of 2 recorded", 0), (Card.Head, Card.Figure, Card.Ticks.Count));
+            string Seen() => string.Join("|", Panel.Root.GetComponentsInChildren<Text>().Where(text => text.text.Length > 0).Select(text => text.text));
+            Press(Named(TacSimTrackerPanel.SizeButton));
+            StringAssert.Contains("IN HAND · OPTIONAL", Seen());
+            StringAssert.DoesNotContain("TOUR", Seen());
+            NothingLiesOverAnother();
+            Show(Quest(Key(7), "Metals Down the Corridor", Next("Buy", Registry), Step("Buy", Registry)), done: 6);
+            Assert.AreEqual(("Guided tour", "6 of 8", "######o."), (Card.Head, Card.Figure, Ticks(Card)));
+            StringAssert.DoesNotContain("IN HAND", Seen(), "the ticks say where the tour stands");
         }
 
         [TestCase(TacSimActiveStage.StationWalk, false, true)]

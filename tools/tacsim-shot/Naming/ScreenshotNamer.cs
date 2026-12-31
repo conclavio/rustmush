@@ -35,6 +35,8 @@ public static partial class ScreenshotNamer
         "display_options",
         "quest_dialog",
         "npc_modal",
+        "question",
+        "coop_desk",
         "trade_terminal",
         "character_sheet",
         "inventory",

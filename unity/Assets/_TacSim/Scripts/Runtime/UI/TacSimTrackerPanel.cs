@@ -114,6 +114,8 @@ namespace TacSim.UI
 
         internal RectTransform Root => _root;
         internal bool IsShown => _root != null && _root.gameObject.activeSelf;
+        /// <summary>It is there, and has not stepped back behind a window.</summary>
+        internal bool CanBeSeen => IsShown && !(_root.GetComponent<CanvasGroup>() is { } group && group != null && group.alpha <= 0f);
         internal Text KickerText => _kicker.Text;
         internal float Height { get; private set; }
         /// <summary>How many of the steps stand there. They go first where there is no room.</summary>
@@ -198,7 +200,8 @@ namespace TacSim.UI
             y += LayTicks(card.Ticks, y);
 
             _kicker.Say(card.Kicker.ToUpperInvariant(), card.IsFinished ? TacSimPalette.Green : card.State == TacSimTrackerState.RecoverRig ? TacSimPalette.Red : TacSimPalette.Amber);
-            if (Has(_kicker, card.Kicker.Length > 0 && !_isSmall)) y += _kicker.LayOut(Side, y, Inner, LinesOf) + 4f;
+            // The ticks say of the tour where it stands. Of another quest the small card says with this line that it is optional.
+            if (Has(_kicker, card.Kicker.Length > 0 && (!_isSmall || card.Ticks.Count == 0))) y += _kicker.LayOut(Side, y, Inner, LinesOf) + 4f;
             _title.Say(card.Title, TacSimPalette.Text);
             y += _title.LayOut(Side, y, Inner, LinesOf);
 

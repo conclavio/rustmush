@@ -80,8 +80,8 @@ namespace TacSim.Core
             }
             // Aboard, a room of the port where the ship lies is behind the airlock, and no walk leads there.
             string port = TacSimQuestJournal.InferStationPortFromRoomEntry(entry);
-            string docked = !_isAboardShip ? TacSimQuestJournal.InferStationPortFromRoomEntry(here) : _hullIsDocked ? NormalizeCorridorPortSlug(TradeState?.AboardDockedPortHint) : null;
-            return port == null || string.Equals(port, docked, StringComparison.OrdinalIgnoreCase) ? TacSimWay.Unknown : TacSimWay.At(TacSimQuestJournal.FormatPortDisplayName(port));
+            string docked = !_isAboardShip ? TacSimQuestJournal.InferStationPortFromRoomEntry(here) : _hullIsDocked ? PortOfTheBerth : null;
+            return port == null || string.Equals(port, docked, StringComparison.OrdinalIgnoreCase) ? TacSimWay.Unknown : TacSimWay.At(TacSimQuestJournal.FormatPortDisplayName(port), fromPort: docked != null);
         }
 
         /// <summary>Walks to the end of the trail. False when that cannot be now.</summary>

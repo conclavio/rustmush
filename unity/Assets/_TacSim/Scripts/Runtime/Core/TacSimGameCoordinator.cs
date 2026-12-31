@@ -1538,6 +1538,13 @@ namespace TacSim.Core
             }
         }
 
+        /// <summary>The player has come into the room where their quest goes on.</summary>
+        private void TellQuestPlace(string words, bool isRigFirst = false)
+        {
+            Audio?.PlayUiClick();
+            if (!Hud.QuestJournal.SaysWhereItGoesOn) Hud.FloatingCallouts?.ShowCallout(words, isRigFirst ? TacSimPalette.Red : TacSimPalette.Amber, 2.8f);
+        }
+
         private void SyncQuestDestinationToBridgeHolo()
         {
             QuestDestinationHint destHint = default;
@@ -4031,16 +4038,7 @@ namespace TacSim.Core
                             Hud.QuestJournal.TryGetQuestHoldReadinessSummary(trackedShipQ, out string shipHoldSum, out _) &&
                             shipHoldSum.IndexOf("[RECOVER RIG FIRST]", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
-                            int shipStep = TacSimQuestJournal.GuidedStepNumber(trackedShipQ.Key);
-                            Hud.FloatingCallouts?.ShowCallout(
-                                TacSimFloatingCallouts.FormatQuestRoomArrivalCallout(
-                                    rv.Name ?? "Vehicle Bay",
-                                    isTurnIn: false,
-                                    guidedStep: shipStep,
-                                    isRecoverRig: true),
-                                new Color(1f, 0.47f, 0.40f, 1f),
-                                2.8f);
-                            Audio?.PlayUiClick();
+                            TellQuestPlace(TacSimFloatingCallouts.QuestPlaceWords(isRecoverRig: true), isRigFirst: true);
                         }
                     }
                 }
@@ -4145,15 +4143,7 @@ namespace TacSim.Core
                             !string.IsNullOrEmpty(nextOffer.GiverRoomEntry) &&
                             string.Equals(nextOffer.GiverRoomEntry, matchedStationEntry, StringComparison.OrdinalIgnoreCase))
                         {
-                            Hud.FloatingCallouts?.ShowCallout(
-                                TacSimFloatingCallouts.FormatQuestRoomArrivalCallout(
-                                    rv.Name ?? matchedStationEntry,
-                                    isTurnIn: false,
-                                    nextOffer.Step,
-                                    nextOffer.GiverLabel),
-                                new Color(1f, 0.86f, 0.32f, 1f),
-                                2.6f);
-                            Audio?.PlayUiClick();
+                            TellQuestPlace(TacSimFloatingCallouts.QuestPlaceWords(giver: nextOffer.GiverLabel));
                         }
                         else if (Hud.QuestJournal.TryGetMinimapObjective(out string questRoom, out bool questTurnIn, out _))
                         {
@@ -4175,24 +4165,11 @@ namespace TacSim.Core
                                 string.Equals(resolvedRoom, matchedStationEntry, StringComparison.OrdinalIgnoreCase))
                             {
                                 var trackedStationQ = Hud.QuestJournal.GetTrackedActiveQuest();
-                                int stationStep = trackedStationQ != null
-                                    ? TacSimQuestJournal.GuidedStepNumber(trackedStationQ.Key)
-                                    : 0;
                                 bool stationNeedsRig = trackedStationQ != null &&
                                     Hud.QuestJournal.TryGetQuestHoldReadinessSummary(trackedStationQ, out string stationHoldSum, out _) &&
                                     stationHoldSum.IndexOf("[RECOVER RIG FIRST]", StringComparison.OrdinalIgnoreCase) >= 0;
-                                Hud.FloatingCallouts?.ShowCallout(
-                                    TacSimFloatingCallouts.FormatQuestRoomArrivalCallout(
-                                        rv.Name ?? matchedStationEntry,
-                                        resolvedTurnIn && !stationNeedsRig,
-                                        isBoarding: isBoarding,
-                                        guidedStep: stationStep,
-                                        isRecoverRig: stationNeedsRig && !isBoarding),
-                                    stationNeedsRig && !isBoarding
-                                        ? new Color(1f, 0.47f, 0.40f, 1f)
-                                        : new Color(1f, 0.86f, 0.32f, 1f),
-                                    stationNeedsRig && !isBoarding ? 2.8f : (isBoarding ? 2.6f : 2.4f));
-                                Audio?.PlayUiClick();
+                                bool isRigFirst = stationNeedsRig && !isBoarding;
+                                TellQuestPlace(TacSimFloatingCallouts.QuestPlaceWords(resolvedTurnIn && !stationNeedsRig, isBoarding: isBoarding, isRecoverRig: isRigFirst), isRigFirst);
                             }
                         }
                     }

@@ -112,6 +112,11 @@ namespace TacSim.Core
         private bool CanStepAshore => _hullIsDocked && (SpaceStage == null || !SpaceStage.IsDockingActive && !SpaceStage.IsHullWrecked) &&
             (TradeState == null || !TradeState.IsOnPad && !TradeState.IsVoyageUnderWay);
 
+        /// <summary>The port of the ship where the player is, by its id: as the room says it, and else as the feed of the port does.</summary>
+        private string PortOfTheBerth => NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.Port)
+            ?? NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.PortEntry)
+            ?? NormalizeCorridorPortSlug(TradeState?.AboardDockedPortHint);
+
         /// <summary>Draws the way that a window of the quests asks for (<see cref="TacSimQuestJournal.OnWayfinderRoomRequested"/>).</summary>
         /// <param name="isObjective">It is the next place of the tracked quest. Only such a way can begin with a flight, or with goods to buy here.</param>
         private void ShowWayOfQuest(string room, bool isObjective)
@@ -152,11 +157,7 @@ namespace TacSim.Core
             bool dockingActive = SpaceStage != null && SpaceStage.IsDockingActive;
             bool hullWrecked = SpaceStage != null && SpaceStage.IsHullWrecked;
             bool settledPad = TradeState != null && TradeState.IsOnPad;
-            string dockedPortSlug = CanStepAshore
-                ? (NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.Port)
-                   ?? NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.PortEntry)
-                   ?? NormalizeCorridorPortSlug(TradeState?.AboardDockedPortHint))
-                : null;
+            string dockedPortSlug = CanStepAshore ? PortOfTheBerth : null;
             return !dockingActive && !hullWrecked && Hud?.QuestJournal != null &&
                    Hud.QuestJournal.TryGetActiveShipTargetCompartment(dockedPortSlug, out deck, settledPad: settledPad);
         }

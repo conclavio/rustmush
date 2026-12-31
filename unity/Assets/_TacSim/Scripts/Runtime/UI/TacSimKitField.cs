@@ -253,13 +253,16 @@ namespace TacSim.UI
             _edited = false;
             string words = Input.text.Trim();
             var look = _look;
-            if (!again && words.Length > 0 && _whyNot?.Invoke() == null)
+            bool goes = _whyNot?.Invoke() == null;
+            if (!again && words.Length > 0 && goes)
             {
                 if (look.Words == null) Write(string.Empty);
                 look.OnEnter?.Invoke(words);
             }
-            // Enter on an empty field leaves it, but not the one that is still held down after a line went out.
-            if ((words.Length > 0 || again) && look.KeepsKeys && _look.KeepsKeys && Root.gameObject.activeInHierarchy) Focus();
+            // Enter on an empty field leaves it, but not the one that is still held down after a line went out. Words that nobody could send
+            // stay, and so do the keys: the next letters are for them.
+            bool keeps = (words.Length > 0 || again) && look.KeepsKeys && _look.KeepsKeys || byKey && words.Length > 0 && !goes;
+            if (keeps && Root.gameObject.activeInHierarchy) Focus();
         }
 
         /// <summary>Gives it the keys, with the cursor behind the words.</summary>

@@ -88,14 +88,14 @@ namespace TacSim.UI
             // Top: 2x2 Keybind Reference Grid
             var grid = CreatePanel(_modalRoot.transform, "KeybindColumns", new Vector2(0f, 0.44f), new Vector2(1f, 1f), new Vector2(16f, 6f), new Vector2(-16f, -48f), Color.clear);
             WindowKeybindCardSnapshot =
-                "<b>[Ctrl+K]</b> Quick Command & Fast-Travel Palette\n" +
+                "<b>[Ctrl+K]</b> Quick Command & Fast-Travel Palette   <b>[F12]</b> Report Bug (+Screenshot)\n" +
                 "<b>[C]</b> Pilot/Ship Sheet   <b>[I]</b> Inventory   <b>[M]</b> Solar Orrery   <b>[G]</b> Ground Survey\n" +
                 "<b>[N]</b> 3D Wayfinder Directory & Room Roster   <b>[T]</b> Contacts\n" +
                 "<b>[O]</b> Social, Mail, Channels, Party/Squad & Log\n" +
-                "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> World Affairs, Scenes & Intel\n" +
-                "<b>[+ / / / @ / Enter]</b> Write in the Log   <b>[F12]</b> Report Bug (+Screenshot)   <b>[? / F1]</b> Keys\n" +
+                "<b>[J]</b> Journal: Quests, Sailing Plan, Charter   <b>[L]</b> World Affairs, Scenes & Intel\n" +
+                "<b>[+ / / / @ / Enter]</b> Write in the Log (Enter: First in an Open Talk)   <b>[? / F1]</b> Keys\n" +
                 "<b>[Shift+F8]</b> Content Studio   <b>[F9]</b> Cinematic HUD   <b>[F10]</b> Minds   <b>[F11]</b> Fullscreen\n" +
-                "<b>[Esc]</b> Close Window, Then Menu   <b>[Tab]</b> Next Field at Login   <b>[Ctrl+M]</b> Mute";
+                "<b>[Esc]</b> Leave Field, Close Window, Menu   <b>[Tab]</b> Next Field at Login   <b>[Ctrl+M]</b> Mute";
             BuildKeybindCard(
                 grid.transform,
                 "MMORPG INTERFACE & WINDOWS",

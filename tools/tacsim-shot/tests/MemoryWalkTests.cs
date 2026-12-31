@@ -54,6 +54,22 @@ public sealed class MemoryWalkTests
         Assert.That(subs, Is.EqualTo(open));
     }
 
+    /// <summary>The ids are those that the client gives them in its own export.</summary>
+    [TestCase("question", "question")]
+    [TestCase("coop_desk", "coop-desk")]
+    public void ThePanelsWithoutAnOldField_AreWindowsToo(string id, string slug)
+    {
+        var panel = new TacSimSidePanel { WordsText = new UnityEngine.UI.Text { m_Text = "The words of the page" } };
+        var hud = new TacSimHudController { QuestionPanel = id == "question" ? panel : null, CoopPanel = id == "question" ? null : panel };
+        Assert.That(Modal(Read(new FakeMonoHeap(), hud), id).IsOpen, Is.False, "it has no page while it is closed");
+        panel.Page = new TacSimPanelPage { Head = new TacSimPanelHead { Title = "A title", Line = "1 of 2" } };
+        var read = Read(new FakeMonoHeap(), hud).Hud!;
+        var window = read.Modals.Single(m => m.IsOpen);
+        Assert.That((window.Id, window.Title, window.Subtitle, window.BodyPreview), Is.EqualTo((id, "A title", "1 of 2", "The words of the page")));
+        Assert.That(ScreenshotNamer.Infer(1, read, null).OpenModals, Is.EqualTo(new[] { id }));
+        Assert.That(ScreenshotNamer.Infer(1, read, null).ToString(), Does.Contain(slug));
+    }
+
     [TestCase("room.c07_exchange", null, "Station Walk | Focus: Vendor [E]", "room.c07_exchange")]
     [TestCase("", "bridge", "Space Helm | Route -> stickney", "bridge")]
     [TestCase(null, null, "Station Walk | Room: room.c03_arrivals", "room.c03_arrivals")]

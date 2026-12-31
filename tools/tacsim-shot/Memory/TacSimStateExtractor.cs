@@ -283,6 +283,8 @@ public static partial class TacSimStateExtractor
         AddModalIfRelevant(hud.Modals, ReadTradeModal(reader, hudInst));
         AddModalIfRelevant(hud.Modals, ReadQuestDialogModal(reader, hudInst));
         AddModalIfRelevant(hud.Modals, ReadQuestJournalModal(reader, hudInst));
+        AddModalIfRelevant(hud.Modals, ReadSidePanelModal(reader, hudInst, "<QuestionPanel>k__BackingField", "question", "Question Of The Game"));
+        AddModalIfRelevant(hud.Modals, ReadSidePanelModal(reader, hudInst, "<CoopPanel>k__BackingField", "coop_desk", "Co-op Desk"));
         AddModalIfRelevant(hud.Modals, ReadCharacterSheetModal(reader, hudInst));
         AddModalIfRelevant(hud.Modals, ReadInventoryModal(reader, hudInst));
         AddModalIfRelevant(hud.Modals, ReadOpsDirectoryModal(reader, hudInst));
@@ -426,6 +428,24 @@ public static partial class TacSimStateExtractor
             DisplayName = "Quest Journal",
             IsOpen = open,
             SecondaryHeader = MonoMemoryReader.IsValidPtr(qj) ? CleanUiText(reader.ReadUnityUiTextField(qj, "_trackerHeaderText")) : null
+        };
+    }
+
+    /// <summary>A side panel that no older field of the HUD names. It has a page as long as it is open.</summary>
+    private static ModalSnapshot ReadSidePanelModal(MonoMemoryReader reader, ulong hudInst, string field, string id, string name)
+    {
+        ulong panel = reader.ReadObjectFieldPtr(hudInst, field);
+        ulong page = reader.ReadObjectFieldPtr(panel, "<Page>k__BackingField");
+        bool open = MonoMemoryReader.IsValidPtr(page);
+        ulong head = open ? reader.ReadObjectFieldPtr(page, "Head") : 0;
+        return new ModalSnapshot
+        {
+            Id = id,
+            DisplayName = name,
+            IsOpen = open,
+            Title = open ? CleanUiText(reader.ReadStringField(head, "Title")) : null,
+            Subtitle = open ? CleanUiText(reader.ReadStringField(head, "Line")) : null,
+            BodyPreview = open ? Truncate(CleanUiText(reader.ReadUnityUiTextField(panel, "<WordsText>k__BackingField")), 600) : null
         };
     }
 

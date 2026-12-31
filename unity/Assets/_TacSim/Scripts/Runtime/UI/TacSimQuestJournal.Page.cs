@@ -377,7 +377,7 @@ namespace TacSim.UI
         public void TriggerDialogWayfinder()
         {
             var quest = FindActiveByKey(DialogQuestKey);
-            string to = quest != null ? WayOf(quest) : FindAvailableByKey(DialogQuestKey)?.Checkpoints.FirstOrDefault()?.RoomEntry;
+            string to = quest != null ? NextPlaceOf(quest) : FindAvailableByKey(DialogQuestKey)?.Checkpoints.FirstOrDefault()?.RoomEntry;
             if (!string.IsNullOrEmpty(to)) ShowRouteTo(DialogQuestKey, to, isNext: quest != null);
         }
     }
