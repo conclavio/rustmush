@@ -2184,7 +2184,7 @@ impl PortWalkState {
                 gauge_kind: "provisions",
             });
         }
-        let current_qty = self.hold_commodity_quantity(&need.commodity_slug);
+        let current_qty = need.counted_aboard(self.hold_commodity_quantity(&need.commodity_slug));
         Some(QuestStowageReadiness {
             commodity_slug: need.commodity_slug.clone(),
             label,
@@ -2233,7 +2233,10 @@ impl PortWalkState {
         };
 
         let is_buy_satisfied = |n: &QuestTradeNeed| -> bool {
-            n.wants_buy && !n.wants_sell && self.stowage_readiness_for(n).is_some_and(|r| r.ready)
+            let has = self.stowage_readiness_for(n);
+            n.wants_buy
+                && !n.wants_sell
+                && has.is_some_and(|has| n.units_to_buy(has.current_qty) == 0)
         };
         let unsatisfied: Vec<&QuestTradeNeed> =
             needs.iter().filter(|n| !is_buy_satisfied(n)).collect();
@@ -9191,6 +9194,10 @@ impl PortWalkState {
                     if let Some(why) = stays_aboard {
                         let why = Span::styled(why.clone(), Color::LightYellow);
                         lines.extend(wrap_spans(&[why], inner_w).into_iter().map(Line::from));
+                    }
+                    if let Some(note) = self.sale_note() {
+                        let note = Span::styled(note, Color::LightYellow);
+                        lines.extend(wrap_spans(&[note], inner_w).into_iter().map(Line::from));
                     }
                     let inv_rows = main_budget.saturating_sub(lines.len()).max(1);
                     let hold_w = 18 + name_room;

@@ -9136,8 +9136,9 @@ impl TuiApp {
                                         let need = single.active_trade_need(Some(&q.key))?;
                                         if need.commodity_slug != "provisions"
                                             && need.commodity_slug != "propellant"
-                                            && st.commodity_qty(&need.commodity_slug)
-                                                < need.target_quantity.max(1)
+                                            && need.counted_aboard(
+                                                st.commodity_qty(&need.commodity_slug),
+                                            ) < need.target_quantity.max(1)
                                         {
                                             if need.wants_sell && !need.wants_buy {
                                                 Some((

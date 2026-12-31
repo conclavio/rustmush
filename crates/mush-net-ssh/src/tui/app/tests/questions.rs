@@ -35,7 +35,13 @@ fn until(deadline_s: u64, question: TuiRequest) -> TuiRequest {
     }
 }
 
+/// The question comes, and the player reads it.
 fn arrives(app: &mut TuiApp, question: TuiRequest) {
+    comes(app, question);
+    app.read_the_question();
+}
+
+fn comes(app: &mut TuiApp, question: TuiRequest) {
     app.apply_event(&OutputEvent::Request {
         epoch: question.epoch.as_str().into(),
         id: question.id,
@@ -73,6 +79,7 @@ fn hides(app: &mut TuiApp, text: &str) {
 
 const ESC: &[u8] = b"\x1b";
 const CTRL_L: &[u8] = b"\x0c";
+const CTRL_X: &[u8] = b"\x18";
 const DOWN: &[u8] = b"\x1b[B";
 const UP: &[u8] = b"\x1b[A";
 
@@ -132,9 +139,15 @@ fn esc_answers_nothing_and_the_question_can_be_opened_again() {
         shows(&mut app, "the game asks");
         hides(&mut app, "question waits (Ctrl-L)");
         // The one act that sends that there is no answer.
-        shows(&mut app, "X      Do not answer");
+        let is_written = matches!(kind, RequestKind::Text | RequestKind::Target);
+        let (key, line) = if is_written {
+            (CTRL_X, "Ctrl-X Do not answer")
+        } else {
+            (b"X".as_slice(), "X      Do not answer")
+        };
+        shows(&mut app, line);
         assert_eq!(answers(&mut app, b"x"), []);
-        assert_eq!(answers(&mut app, b"X"), [(1, RespondChoice::Cancel)]);
+        assert_eq!(answers(&mut app, key), [(1, RespondChoice::Cancel)]);
         hides(&mut app, "the game asks");
         hides(&mut app, "(Ctrl-L)");
         app.feed_input(ESC);
@@ -167,8 +180,75 @@ fn esc_out_of_the_answer_box_keeps_the_question_and_what_was_written() {
         app.feed_input(ESC);
         app.feed_input(CTRL_L);
         shows(&mut app, "name them");
-        assert_eq!(answers(&mut app, b"X"), [(2, RespondChoice::Cancel)]);
+        assert_eq!(answers(&mut app, CTRL_X), [(2, RespondChoice::Cancel)]);
     }
+}
+
+/// `Ctrl-X` is the same on every question, and no letter that can begin the answer is a key where it is written.
+#[test]
+fn an_answer_can_begin_with_an_x() {
+    for kind in [RequestKind::Text, RequestKind::Target] {
+        let mut app = app();
+        arrives(&mut app, ask(1, kind, "whom?", &[]));
+        // The letters before the box is open are lost, and Enter opens it.
+        assert_eq!(answers(&mut app, b"Xander\r"), [], "{kind:?}");
+        shows(&mut app, "your answer (Esc: later)");
+        assert_eq!(
+            answers(&mut app, b"Xander\r"),
+            [(1, RespondChoice::Text("Xander".into()))]
+        );
+    }
+    let mut app = app();
+    arrives(&mut app, sure(2, "sure?"));
+    assert_eq!(answers(&mut app, CTRL_X), [(2, RespondChoice::Cancel)]);
+}
+
+/// The player walks with `n` and changes the screen with a digit, and the question comes between two presses.
+#[test]
+fn a_question_that_opened_by_itself_takes_no_key_before_it_can_be_read() {
+    let two = names(&["Pass", "Hold it"]);
+    let choice = || ask(1, RequestKind::Choice, "pass?", &two);
+    for question in [sure(1, "end the scene?"), choice()] {
+        let mut app = app();
+        comes(&mut app, question);
+        assert_eq!(answers(&mut app, b"n1yX\x18"), []);
+        shows(&mut app, "the game asks");
+        app.read_the_question();
+        assert_eq!(answers(&mut app, b"n1").len(), 1);
+    }
+    // Esc sets it aside at once, and one that the player opened answers at once.
+    let mut app = app();
+    comes(&mut app, sure(1, "end the scene?"));
+    app.feed_input(ESC);
+    app.feed_input(CTRL_L);
+    assert_eq!(
+        answers(&mut app, b"n"),
+        [(1, RespondChoice::Confirm(false))]
+    );
+    // Other options under the same number are another question to read.
+    arrives(&mut app, choice());
+    let other = names(&["Hold it", "Pass"]);
+    comes(&mut app, ask(1, RequestKind::Choice, "pass?", &other));
+    assert_eq!(answers(&mut app, b"1"), []);
+}
+
+/// The engine takes 2,048 bytes and drops a longer answer without a word.
+#[test]
+fn an_answer_that_is_too_long_stays_in_the_box() {
+    let mut app = app();
+    arrives(&mut app, ask(1, RequestKind::Text, "why?", &[]));
+    app.feed_input(b"\r");
+    let longest = "é".repeat(mush_proto::MAX_REQUEST_TEXT_BYTES / 2);
+    app.feed_input(longest.as_bytes());
+    assert_eq!(answers(&mut app, b"a\r"), []);
+    assert_eq!(app.input_text(), format!("{longest}a"));
+    assert_eq!(app.requests.len(), 1);
+    shows(&mut app, "That is too long for the game. Shorten it.");
+    app.feed_input(b"\x7f");
+    assert_eq!(
+        answers(&mut app, b"\r"),
+        [(1, RespondChoice::Text(longest))]
+    );
 }
 
 #[test]

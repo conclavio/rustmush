@@ -9,8 +9,10 @@ use super::super::voyage_strip::BerthState;
 use super::purchase::is_part;
 use super::*;
 
-/// Why a lot stays aboard that an open quest wants.
+/// Why a lot stays aboard that an open quest wants, and what to say when the best buyer of what it sells is a person.
 const FOR_THE_QUEST: &str = "for the quest";
+const FOR_THE_QUEST_TO_A_PERSON: &str =
+    "for the quest, but the buyer here is a person, and that does not count";
 
 /// What the quests want of the hold, and which goods count only when they are bought into it.
 #[derive(Clone, Debug, Default)]
@@ -74,12 +76,25 @@ impl PortWalkState {
         })
     }
 
+    /// Whether a quest wants this lot sold, and the best buyer here is a person, so that a sale does not count for it.
+    pub(super) fn sells_for_nothing(&self, item: &StowageItemDetail) -> bool {
+        let good = normalize_good_slug(&item.good);
+        let mut wants = self.quest_cargo.wants.iter();
+        item.bid_here.as_ref().is_some_and(|bid| bid.by_person)
+            && wants.any(|want| want.good == good && want.sold_at.is_some())
+    }
+
     /// Why this lot stays aboard when the whole hold is sold, or `None` when it goes with the rest.
     pub(super) fn why_it_stays(&self, item: &StowageItemDetail) -> Option<&'static str> {
         let is_kit = item.category == "kit"
             || normalize_good_slug(&item.good).starts_with("tacsim.hull_kit.");
         if self.is_kept_for_a_quest(item) {
-            Some(FOR_THE_QUEST)
+            let to_a_person = self.sells_for_nothing(item);
+            Some(if to_a_person {
+                FOR_THE_QUEST_TO_A_PERSON
+            } else {
+                FOR_THE_QUEST
+            })
         } else if is_find(&item.good) {
             Some("a find is sold by itself")
         } else if is_part(item) || item.category == "part" {
@@ -113,6 +128,13 @@ impl PortWalkState {
             && !self.port_name.is_empty()
             && !self.hold_lies_here()
             && (is_placed || self.has_no_ship)
+    }
+
+    /// Whether goods that are bought here have no place to go to: no hold of the player's lies here, and the server says
+    /// that no locker is open. None that was read does not say so.
+    pub(super) fn has_no_place(&self) -> bool {
+        let is_closed = self.locker.as_ref().is_some_and(|locker| !locker.open);
+        is_closed && self.buys_go_to_locker()
     }
 
     /// Whether this port is another one than that where the purchase counts.
@@ -150,8 +172,7 @@ impl PortWalkState {
     }
 
     fn units_to_buy(&self, need: &QuestTradeNeed) -> i64 {
-        let held = self.hold_commodity_quantity(&need.commodity_slug);
-        need.left_to_buy.unwrap_or(need.target_quantity - held)
+        need.units_to_buy(self.hold_commodity_quantity(&need.commodity_slug))
     }
 
     /// `60 t of metal concentrate`: what is still to be bought.
@@ -193,11 +214,12 @@ impl PortWalkState {
         self.ship_wait_words()
     }
 
-    /// What the player has to know before they buy from this row with no ship here, when a run waits for the same goods.
+    /// What the player has to know before they buy from this row into the open locker, when a run waits for the same goods.
     pub(super) fn locker_warning(&self, ask: &AskRow) -> Option<String> {
         let good = normalize_good_slug(&ask.good_id);
         let mut runs = self.quest_cargo.runs.iter();
-        let run = runs.find(|run| run.good == good && self.buys_go_to_locker())?;
+        let is_open = self.locker.as_ref().is_some_and(|locker| locker.open);
+        let run = runs.find(|run| run.good == good && is_open && self.buys_go_to_locker())?;
         Some(format!(
             "Your ship is not here. The goods go into your locker here and do not count for \"{}\", which wants them \
              bought into the hold of your ship.",

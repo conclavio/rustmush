@@ -143,6 +143,10 @@ impl PortWalkState {
         if board || self.pending_quote.is_some() {
             shown.push(trade(&["open_quotes"]));
         }
+        // Without the ship a purchase goes into the locker, or has no place to go to.
+        if board && self.buys_go_to_locker() {
+            shown.push(trade(&["locker"]));
+        }
         // Each sale waits for the last one to show in the hold.
         if self.hold_sale.is_on() {
             shown.push(trade(&["ship"]));

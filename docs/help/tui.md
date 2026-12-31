@@ -512,7 +512,9 @@ cockpit picture are in `help cockpit`, and those of a ship's bridge in `help spa
                          box.
   Esc                    Later. The question waits, and Ctrl-L opens it again.
   X                      Do not answer; only with Shift. The game decides for
-                         you.
+                         you. Not where the answer is written, since that can
+                         begin with an X.
+  Ctrl-X                 The same, for every question.
 
 ### Your avatar's look
 
@@ -815,7 +817,10 @@ type the answer in the box for a free-text ask. Esc never answers: it sets the
 question aside, also out of the box, where what you wrote of the answer is kept.
 The question goes on waiting until its time is over, the status line says how
 many wait, and Ctrl-L opens the one with the nearest deadline. Shift-X means "Do
-not answer", and then the game takes its default. While you write a line, or have
+not answer", and then the game takes its default. Where the answer is written, that
+is Ctrl-X. A question that opens by itself takes no answer in its first half
+second, so a key that you meant for the screen does not answer it. An answer that
+is too long for the game stays in the box. While you write a line, or have
 one unfinished, a new question opens nothing and takes no key: it prints a line
 into the scrollback and waits for Ctrl-L. A notice (new mail, a page, an alert) prints
 into the scrollback as `[category] text`, with the reply command in

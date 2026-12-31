@@ -172,6 +172,13 @@ impl PortWalkState {
         Some((item, bid))
     }
 
+    /// What to say of the picked row before it is sold, when a quest wants it and the best buyer here is a person.
+    pub(super) fn sale_note(&self) -> Option<&'static str> {
+        let (item, _) = self.held_bid()?;
+        self.sells_for_nothing(&item)
+            .then_some("The buyer here is a person, and that does not count for the quest.")
+    }
+
     /// Sells all that the bid takes of the picked row.
     pub(super) fn sell_from_hold(&mut self, out: &mut WalkKeyOutcome) {
         let Some((item, bid)) = self.held_bid() else {
@@ -197,6 +204,11 @@ impl PortWalkState {
         let Some(ask) = self.shown_asks().get(self.cursor_row).cloned() else {
             return;
         };
+        if self.has_no_place() {
+            let why = "[BUY] No locker: your ship is not here, and no locker of yours is open here. +locker/open opens one.";
+            self.push_wrapped_log(why.to_owned());
+            return;
+        }
         let (Some(stock), Some(price)) = (ask.quantity, ask.unit_price_minor) else {
             self.push_drawer_log(format!(
                 "[BUY] The server did not say the price or the stock of #{}.",
@@ -493,13 +505,14 @@ impl PortWalkState {
         ports.is_some_and(|(sold_at, here)| sold_at != here)
     }
 
-    /// What the player still has to buy of what the tracked quest asks for, and what there is for it here. What lies in
-    /// the hold was bought already, for purchases add up.
+    /// What the player still has to buy of what the tracked quest asks for, and what there is for it here. Purchases add
+    /// up, and the server says how much it counts. Without its figure, what lies in the hold was bought already.
     pub(super) fn quest_purchase(&self) -> Option<Purchase> {
         let need = self
             .effective_quest_trade_need()
             .filter(|need| self.buys_here(need))?;
-        let has = self.stowage_readiness_for(&need).filter(|has| !has.ready)?;
+        let has = self.stowage_readiness_for(&need)?;
+        let qty = Some(need.units_to_buy(has.current_qty)).filter(|&qty| qty > 0)?;
         let slug = &need.commodity_slug;
         let asks = self
             .asks
@@ -519,7 +532,7 @@ impl PortWalkState {
             .filter_map(|quote| quote.best_ask_minor);
         let price_minor = asks.chain(quoted).filter(|&price| price > 0).min();
         Some(Purchase {
-            qty: has.target_qty - has.current_qty,
+            qty,
             unit: self.unit_of(slug),
             room: self
                 .lookup_goods_meta_opt(slug)
@@ -531,7 +544,7 @@ impl PortWalkState {
 
     /// What to say while goods that a quest has the player buy are aboard and the server has not said that it recorded the
     /// purchase. It counts only what was bought after the quest was accepted, but fuel and stores also when they were
-    /// aboard before.
+    /// aboard before. Of a run that it counts it says itself why something does not count, in the words of the step.
     pub(super) fn purchase_unrecorded(&self) -> Option<&'static str> {
         let need = self.quest_trade_needs.iter().find(|need| {
             let has = self.stowage_readiness_for(need);

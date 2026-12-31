@@ -1087,7 +1087,8 @@ impl QuestsSnapshot {
                     left_to_buy: cp
                         .progress
                         .as_ref()
-                        .filter(|_| wants_buy)
+                        // Of a trade that sells, the count is that of the sale.
+                        .filter(|_| wants_buy && !sells)
                         .map(StepProgress::left),
                 });
             }
@@ -1358,23 +1359,19 @@ impl QuestsSnapshot {
                     && needs.iter().all(|n| n.wants_buy && !n.wants_sell)
                 {
                     let is_satisfied = |n: &QuestTradeNeed| -> bool {
-                        let req = n.target_quantity.max(1);
-                        match n.commodity_slug.as_str() {
-                            "provisions" => st.provisions_days >= req,
-                            "propellant" => (st.propellant_kg / 1000) >= req,
-                            slug => {
-                                let have: i64 = st
-                                    .cargo_lots
-                                    .iter()
-                                    .filter(|(g, l, _)| {
-                                        normalize_good_slug(g) == slug
-                                            || normalize_good_slug(l) == slug
-                                    })
-                                    .map(|(_, _, qty)| (*qty).max(0))
-                                    .sum();
-                                have >= req
-                            }
-                        }
+                        let have = match n.commodity_slug.as_str() {
+                            "provisions" => st.provisions_days,
+                            "propellant" => st.propellant_kg / 1000,
+                            slug => st
+                                .cargo_lots
+                                .iter()
+                                .filter(|(g, l, _)| {
+                                    normalize_good_slug(g) == slug || normalize_good_slug(l) == slug
+                                })
+                                .map(|(_, _, qty)| (*qty).max(0))
+                                .sum(),
+                        };
+                        n.units_to_buy(have) == 0
                     };
                     if let Some(next_need) = needs.iter().find(|n| !is_satisfied(n)) {
                         if !next_need.room_entry.is_empty() {
@@ -1523,7 +1520,7 @@ impl QuestsSnapshot {
                         })
                         .map(|(_, _, qty)| (*qty).max(0))
                         .sum();
-                    if have < need.target_quantity.max(1) {
+                    if need.units_to_buy(have) > 0 {
                         let origin_port = infer_origin_port_from_trade_quest(q, target_port);
                         let at_origin = match origin_port {
                             Some(op) => op.eq_ignore_ascii_case(docked),
@@ -1736,7 +1733,8 @@ impl QuestsSnapshot {
         if let Some(need) = single.active_trade_need(Some(&q.key))
             && need.commodity_slug != "propellant"
             && need.commodity_slug != "provisions"
-            && stowage.commodity_qty(&need.commodity_slug) < need.target_quantity.max(1)
+            && need.counted_aboard(stowage.commodity_qty(&need.commodity_slug))
+                < need.target_quantity.max(1)
         {
             return None;
         }
@@ -2009,7 +2007,7 @@ impl QuestsSnapshot {
                 })
                 .map(|(_, _, qty)| (*qty).max(0))
                 .sum();
-            if have < need.target_quantity.max(1) {
+            if need.units_to_buy(have) > 0 {
                 if st.why_nothing_is_bought(&need).is_some() {
                     return None;
                 }
@@ -2169,7 +2167,7 @@ impl QuestsSnapshot {
                         })
                         .map(|(_, _, qty)| (*qty).max(0))
                         .sum();
-                    (sum, "u")
+                    (need.counted_aboard(sum), "u")
                 }
             };
             (label, current, target, unit, current >= target)
@@ -2272,7 +2270,7 @@ impl QuestsSnapshot {
             .active_trade_need(Some(&q.key))
             .filter(|n| n.commodity_slug != "propellant" && n.commodity_slug != "provisions");
         let cargo_gap = cargo_req.map_or_else(String::new, |need| {
-            let have = stowage.commodity_qty(&need.commodity_slug);
+            let have = need.counted_aboard(stowage.commodity_qty(&need.commodity_slug));
             let target = need.target_quantity.max(1);
             if have >= target {
                 String::new()
@@ -2386,7 +2384,7 @@ impl QuestsSnapshot {
                     })
                     .map(|(_, _, q)| (*q).max(0))
                     .sum();
-                (qty, "u")
+                (need.counted_aboard(qty), "u")
             }
         };
         if have >= target {

@@ -3,9 +3,17 @@
 //! player does not answer. A question takes no key from a player who is writing.
 
 use super::*;
+use std::time::Duration;
 
 /// The most rows of options that stand in the window at once.
 const OPTION_ROWS: usize = 12;
+
+/// How long a question that opened by itself takes no answer. The keys that are on their way are for the screen behind: `n`
+/// walks there, and a digit opens another screen.
+const UNREAD: Duration = Duration::from_millis(500);
+
+/// What says that an answer is longer than the engine takes, which would drop it without a word.
+const TOO_LONG: &str = "That is too long for the game. Shorten it.";
 
 /// The question on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -15,6 +23,8 @@ pub(super) struct ShownQuestion {
     pick: Option<usize>,
     /// The number that is being typed, where the options have more than one digit.
     typed: usize,
+    /// When it opened by itself. None for one that the player opened.
+    came_at: Option<Instant>,
 }
 
 impl ShownQuestion {
@@ -23,7 +33,19 @@ impl ShownQuestion {
             id,
             pick: None,
             typed: 0,
+            came_at: None,
         }
+    }
+
+    fn by_itself(id: u64) -> Self {
+        Self {
+            came_at: Some(Instant::now()),
+            ..Self::new(id)
+        }
+    }
+
+    fn is_unread(&self) -> bool {
+        self.came_at.is_some_and(|came| came.elapsed() < UNREAD)
     }
 
     /// The next digit of the number of an option. A number that no option has begins anew with its last digit.
@@ -83,7 +105,7 @@ impl TuiApp {
             if held.options != question.options
                 && let Some(shown) = self.shown_question.as_mut().filter(|it| it.id == id)
             {
-                *shown = ShownQuestion::new(id);
+                *shown = ShownQuestion::by_itself(id);
             }
             let kept = std::mem::take(&mut held.kept);
             *held = TuiRequest { kept, ..question };
@@ -105,7 +127,15 @@ impl TuiApp {
         if self.is_writing() {
             self.push_local_line(&format!("A question waits (Ctrl-L): {asks}"));
         } else {
-            self.shown_question = Some(ShownQuestion::new(id));
+            self.shown_question = Some(ShownQuestion::by_itself(id));
+        }
+    }
+
+    /// The player has looked at the question that opened by itself.
+    #[cfg(test)]
+    pub(super) fn read_the_question(&mut self) {
+        if let Some(shown) = &mut self.shown_question {
+            shown.came_at = None;
         }
     }
 
@@ -167,17 +197,24 @@ impl TuiApp {
     }
 
     /// A key while a question is on the screen: `y` and `n`, a number or an arrow and Enter for a choice, Enter for the
-    /// box of an answer. Esc sets it aside, and `X` tells the game that there is no answer.
+    /// box of an answer. Esc sets it aside, and `X` or Ctrl-X tells the game that there is no answer: Ctrl-X alone where the
+    /// answer is written, for that can begin with an X.
     pub(super) fn request_key(&mut self, key: Key, r: &mut InputResult) {
         let Some((question, mut shown)) = self.shown_question().zip(self.shown_question) else {
             return;
         };
         let (id, epoch, kind) = (question.id, question.epoch.clone(), question.kind);
         let options = question.options.len();
+        let is_written = matches!(kind, RequestKind::Target | RequestKind::Text);
         let mut chosen = None;
         match (kind, key) {
             (_, Key::Esc) => return self.set_question_aside(),
-            (_, Key::Char('X')) => chosen = Some(RespondChoice::Cancel),
+            _ if shown.is_unread() => {
+                r.redraw = false;
+                return;
+            }
+            (_, Key::Ctrl('x')) => chosen = Some(RespondChoice::Cancel),
+            (_, Key::Char('X')) if !is_written => chosen = Some(RespondChoice::Cancel),
             (RequestKind::Confirm, Key::Char('y' | 'Y')) => {
                 chosen = Some(RespondChoice::Confirm(true));
             }
@@ -253,6 +290,10 @@ impl TuiApp {
     pub(super) fn send_answer(&mut self, line: String, r: &mut InputResult) {
         if line.trim().is_empty() {
             self.set_answer_aside();
+        } else if line.len() > mush_proto::MAX_REQUEST_TEXT_BYTES {
+            // The words stay in the box, and the question waits.
+            self.line.set(&line);
+            self.push_local_line(TOO_LONG);
         } else if let Some((id, epoch)) = self.answering.take() {
             r.push_respond((id, epoch, RespondChoice::Text(line)));
             self.drop_question(id);
@@ -308,7 +349,13 @@ impl TuiApp {
             }
         }
         keys.push("Esc    later: the question waits, and Ctrl-L opens it again".to_owned());
-        keys.push("X      Do not answer (the game decides for you)".to_owned());
+        let no_answer = match question.kind {
+            RequestKind::Target | RequestKind::Text => "Ctrl-X",
+            RequestKind::Confirm | RequestKind::Choice => "X     ",
+        };
+        keys.push(format!(
+            "{no_answer} Do not answer (the game decides for you)"
+        ));
         if self.requests.len() > 1 {
             keys.push("Ctrl-L the next question".to_owned());
         }

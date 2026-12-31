@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+use super::super::super::port_feeds::PortSections;
 use super::super::super::recorded_server::sample;
 use super::*;
 
@@ -190,6 +191,77 @@ fn a_hold_with_only_such_lots_says_that_each_has_its_own_row() {
     );
 }
 
+/// 20 t were bought into the locker and 40 t into the hold, and then the 20 t were loaded: all 60 t are aboard, and the
+/// server has counted 40.
+#[test]
+fn a_run_buys_on_while_the_server_misses_some_of_its_load() {
+    let board = |aboard: i64| {
+        let mut metals = lot("metals", "t", "metals", 0);
+        metals["qty"] = aboard.into();
+        metals["movable_qty"] = aboard.into();
+        frame(
+            vec![metals],
+            vec![listing(20, "ask", "metals", Some("house"))],
+        )
+    };
+    let quest = |need: QuestTradeNeed, aboard: i64| {
+        let mut st = at_ceres(&board(aboard));
+        st.observe_quest_trade_needs(vec![need]);
+        st.open_trade_subtab(0, &[], &mut Vec::new());
+        st
+    };
+    let some = || QuestTradeNeed {
+        left_to_buy: Some(20),
+        ..run()
+    };
+    for aboard in [40, 60, 75] {
+        let st = quest(some(), aboard);
+        let need = st.effective_quest_trade_need().expect("a need");
+        assert!(need.wants_buy, "{aboard}");
+        let has = st.quest_stowage_readiness().expect("a hold");
+        assert_eq!((has.current_qty, has.ready), (40, false), "{aboard}");
+        assert!(!st.is_quest_loaded(), "{aboard}");
+        assert_eq!(st.quest_purchase().expect("a purchase").qty, 20);
+        assert_eq!(st.purchase_unrecorded(), None, "the step says why");
+        assert!(st.needs_origin_port_procurement(), "{aboard}");
+        assert_eq!(st.quest_trade_ready_to_sail_dest(), None, "{aboard}");
+        let shown = drawn(&st);
+        assert!(shown.contains("[Q] #20"), "{shown}");
+        assert!(
+            shown.contains("40/60") && !shown.contains("[READY]"),
+            "{shown}"
+        );
+    }
+    // None of what was aboard before the quest counts, and less than what was bought can lie in the hold.
+    let none = quest(run(), 60);
+    let has = none.quest_stowage_readiness().expect("a hold");
+    assert_eq!(
+        (has.current_qty, none.quest_purchase().unwrap().qty),
+        (0, 60)
+    );
+    let has = quest(some(), 15).quest_stowage_readiness();
+    assert_eq!(has.expect("a hold").current_qty, 15);
+    // A purchase of its own counts what went into the locker, and not what was aboard before.
+    let own = QuestTradeNeed {
+        wants_sell: false,
+        into_hold: false,
+        ..some()
+    };
+    for aboard in [0, 60] {
+        let st = quest(own.clone(), aboard);
+        assert_eq!(st.quest_purchase().expect("a purchase").qty, 20);
+    }
+    // An older server counts nothing, so the hold does.
+    let older = QuestTradeNeed {
+        left_to_buy: None,
+        into_hold: false,
+        ..run()
+    };
+    let st = quest(older, 60);
+    assert!(!st.effective_quest_trade_need().expect("a need").wants_buy);
+    assert_eq!(st.quest_purchase(), None);
+}
+
 /// What a quest sells here goes with the rest, but a sale to a person does not count for it.
 #[test]
 fn goods_of_a_quest_are_not_sold_with_the_rest_to_a_person() {
@@ -206,8 +278,15 @@ fn goods_of_a_quest_are_not_sold_with_the_rest_to_a_person() {
         let mut st = at_ceres(&frame(vec![metals], vec![]));
         assert_eq!(st.lots_that_stay().len(), 0, "no quest wants it");
         st.observe_quest_cargo(wants(&[("metals", Some("ceres"))]), Vec::new());
-        assert_eq!(st.lots_that_stay().len(), usize::from(stays), "{party:?}");
+        let why = "for the quest, but the buyer here is a person, and that does not count";
+        let said: Vec<_> = st.lots_that_stay().iter().map(|(_, why)| *why).collect();
+        assert_eq!(said, if stays { vec![why] } else { vec![] }, "{party:?}");
         assert_eq!(st.sells_here().is_none(), stays, "{party:?}");
+        // Its own key sells it, and the line above the hold says so before.
+        st.open_trade_subtab(2, &[], &mut Vec::new());
+        let note = "The buyer here is a person, and that does not count for the";
+        assert_eq!(drawn(&st).contains(note), stays, "{party:?}");
+        assert_eq!(press(&mut st, 's').commands, ["+market/sell 1=all"]);
     }
 }
 
@@ -422,13 +501,14 @@ fn a_run_is_bought_where_it_begins() {
 /// The player may buy the goods of a run into a locker, and hears before the second press that it does not count.
 #[test]
 fn a_purchase_into_a_locker_says_that_the_run_does_not_count_it() {
-    let board = frame(
+    let mut board = frame(
         vec![],
         vec![
             listing(20, "ask", "metals", Some("house")),
             listing(10, "ask", "volatiles", Some("house")),
         ],
     );
+    board["locker"]["open"] = true.into();
     let run = OpenRun {
         good: "metals".into(),
         quest_title: "Metals Down the Corridor".into(),
@@ -455,6 +535,40 @@ fn a_purchase_into_a_locker_says_that_the_run_does_not_count_it() {
         assert_eq!(said.contains(warning), warns, "{how} {row}\n{said}");
         assert_eq!(press(&mut st, 'b').commands.len(), 1, "{how} {row}");
         assert_eq!(log(&st).matches("do not count").count(), usize::from(warns));
+    }
+    // Where no locker of the player's is open, there is nothing to buy without the ship.
+    let mut closed = board.clone();
+    closed["locker"]["open"] = false.into();
+    let mut unread = board.clone();
+    unread["locker"] = Value::Null;
+    for (locker, how, buys) in [
+        (&closed, "away", false),
+        (&closed, "none", false),
+        (&closed, "here", true),
+        (&unread, "away", true),
+    ] {
+        let shown = match how {
+            "here" => locker.clone(),
+            how => without_the_ship(locker, how),
+        };
+        let mut st = at_ceres(&shown);
+        st.observe_quest_cargo(Vec::new(), vec![run.clone()]);
+        st.open_trade_subtab(0, &[], &mut Vec::new());
+        st.custom_trade_qty = Some(2);
+        let asks = st
+            .drawer_shows()
+            .contains(&PortSections::new(PORT_TRADE_FEED, &["locker"]));
+        assert_eq!(
+            asks,
+            how != "here",
+            "the board reads the locker without the ship"
+        );
+        let _ = press(&mut st, 'b');
+        let sent = press(&mut st, 'b').commands.len();
+        let said = log(&st);
+        assert_eq!(sent, usize::from(buys), "{how}\n{said}");
+        assert_eq!(said.contains("[BUY] No locker"), !buys, "{how}\n{said}");
+        assert!(!said.contains("go into your locker"), "{how}\n{said}");
     }
     // The ship left after the first press, so the second one is a first press again.
     let mut st = at_ceres(&board);

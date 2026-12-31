@@ -97,6 +97,24 @@ impl QuestTradeNeed {
     pub(crate) fn buys_into_the_ship(&self) -> bool {
         self.wants_buy && (self.into_hold || !self.buy_port.is_empty())
     }
+
+    /// How much of the `held` units in the hold the quest counts. Of a run that still buys, the server says how much:
+    /// goods that were bought before the quest, or came aboard out of a locker, are in the hold too.
+    pub(crate) fn counted_aboard(&self, held: i64) -> i64 {
+        match self.left_to_buy {
+            Some(left) if self.into_hold && self.wants_sell => {
+                held.min((self.target_quantity - left).max(0))
+            }
+            _ => held,
+        }
+    }
+
+    /// How much is still to be bought: as the server counts it, or else what is not aboard.
+    pub(crate) fn units_to_buy(&self, held: i64) -> i64 {
+        self.left_to_buy
+            .unwrap_or(self.target_quantity.max(1) - held)
+            .max(0)
+    }
 }
 
 impl QuestStowageTelemetry {
