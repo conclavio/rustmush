@@ -48,7 +48,7 @@ namespace TacSim.Tests
                     Says(stage, "#805", "Nadia Okafor-Sato", "Let's check the actual arrangement. +passage Nadia shows the current details; meeting me doesn't commit you to a passage.");
                     Asks(stage, "Ask about Stickney & Kirkwood lane");
                     Says(stage, "#805", "Nadia Okafor-Sato", "Quiet, they say, and that is what they said the last time. I would sooner be there a day late than not at all. If you leave tonight, tell me before the bar closes, and I will be at the lock with my bag.");
-                    stage.Hud.SetModalInputValue("is the notebook cargo?");
+                    stage.Hud.Talks.Draft = "is the notebook cargo?";
                     stage.Hud.SubmitNpcInput();
                     Says(stage, "#805", "Nadia Okafor-Sato", "It is personal. A notebook and a small bag, my own belongings, not freight.");
                 }),
