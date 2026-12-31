@@ -139,6 +139,31 @@ namespace TacSim.Tests
                 PassageFeed.Checked(desk.Sent).Select(order => string.Join(" ", order.Split(' ').Take(order.Contains("depart") ? 3 : 4))));
         }
 
+        /// <summary>At 1600x900, with the letters of the font. Two lines are as high as the row of the board.</summary>
+        [Test]
+        public void TheSentenceOfARoundTripHasTwoLines_AndTheOneUnderARunHasOne()
+        {
+            using var desk = new Desk();
+            var letters = new FontFile("IBMPlexSans-Regular");
+            var columns = desk.Table.Columns;
+            float Room(int from, int span) => columns.Skip(from).Take(span).Sum(column => column.Least) - 2f * TacSimKitTable.Side;
+            var trip = desk.View.RowOf(Home);
+            Assert.Less(trip.Cells[0].Span, 4);
+            const string longest = "Out with 100 t of metal concentrate, back with 100 t of structural alloy stock: +15,360 and +12,660, 28,020 cr before fuel and the Co-op's share. The way back has no flight time yet.";
+            float room = Room(3, trip.Cells[3].Span), line = 0f;
+            int lines = 1;
+            foreach (string word in longest.Split(' '))
+            {
+                float wide = letters.Width(word + " ", 12);
+                if (line + wide > room) (lines, line) = (lines + 1, 0f);
+                line += wide;
+            }
+            Assert.AreEqual(2, lines);
+            // `Hull wrecked` is the widest word on a button here and takes 12 of the room.
+            Assert.LessOrEqual(letters.Width("Keeps 12,300 cr for the fuel and stores still to buy. Refined first, as structural alloy stock, Stickney pays +179 cr a tonne more, before the works fee. It takes 10 t.", 12),
+                Room(0, 10) - 22f - 12f);
+        }
+
         [TestCase(Metals, null)]
         [TestCase(Metals, "luna")]
         [TestCase(Home, "luna")]

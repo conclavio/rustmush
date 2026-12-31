@@ -241,7 +241,7 @@ namespace TacSim.Tests
             var trade = Trade(Frame(Ship(hold: Low(10, 2)), credits: 1_580_000));
             var run = Run(trade, "metals", "ceres", "stickney");
             Assert.AreEqual((69, TacSimLoadLimit.Cash, 188_000L), (run.Load, run.Limit, run.LacksMinor));
-            const string kept = "Keeps 1,880 cr for the fuel and stores that this flight still needs.";
+            const string kept = "Keeps 1,880 cr for the fuel and stores still to buy.";
             Assert.AreEqual($"{kept} {TacSimSpreads.RefinedWords(run, "Stickney")}", TacSimSpreads.Under(run, "Stickney"));
             // The hold, and not the money, limits it: nothing to say.
             var rich = Trade(Frame(Ship(hold: Low(10, 2))));

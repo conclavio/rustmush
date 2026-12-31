@@ -324,5 +324,16 @@ namespace TacSim.Tests
             foreach (var view in new[] { TacSimTradeView.ForSale, TacSimTradeView.Wanted })
                 Assert.AreEqual(1066f, TacSimSaleBoard.ColumnsOf(view, 1, false, true).Sum(column => column.Least));
         }
+
+        /// <summary>A name of two lines makes the row higher, and fewer rows fit.</summary>
+        [Test]
+        public void ABuyerOfTheLaneAndALongGoodStandOnOneLine()
+        {
+            var columns = TacSimSaleBoard.ColumnsOf(TacSimTradeView.Wanted, 1, false, true);
+            float Room(string head) => columns.First(column => column.Head == head).Least - 2f * TacSimKitTable.Side;
+            foreach (string buyer in new[] { "Occator Water & Propellant", "Belt Carriers' Cooperative", "Freeport Exchange", "Freeport Works" })
+                Assert.LessOrEqual(new FontFile("IBMPlexSans-Regular").Width(buyer, 13) + 1f, Room("Buyer"), buyer);
+            Assert.LessOrEqual(new FontFile("IBMPlexSans-SemiBold").Width("counter-jamming pod, mark 1", 13) + 1f, Room("Wanted, by shop"));
+        }
     }
 }

@@ -349,7 +349,7 @@ player's own time. A run that loses money after its fuel stands there too, in re
 others.
 - **A run starts where the ship lies.** Flights are known from that port alone, and the other runs say so.
 - **The load is named by its limit**: `hold`, `cash`, `stock` or `buyer`. The money for the fuel and the stores that the flight still needs
-  buys no cargo: `Keeps 2,300 cr for the fuel and stores that this flight still needs.` It is an estimate by the prices of the bulletin,
+  buys no cargo: `Keeps 2,300 cr for the fuel and stores still to buy.` It is an estimate by the prices of the bulletin,
   with a full hold. The server reckons with the live ones, so a plan can still wait.
 - **`Out and back`** has every pair of runs that brings the player home with a load. On the Co-op's charter the load home is reckoned with
   what the player gets for the first sale, after the Co-op's share. The gains in its sentence are before the fuel and before that share. The

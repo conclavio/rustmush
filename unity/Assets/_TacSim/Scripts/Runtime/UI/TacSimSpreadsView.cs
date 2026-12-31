@@ -169,6 +169,7 @@ namespace TacSim.UI
         internal TacSimKitList List => _list;
         internal IReadOnlyList<TacSimSpreadRun> Runs => _runs;
         internal IReadOnlyList<TacSimRoundTrip> Trips => _trips;
+        internal TacSimKitTableRow RowOf(string key) => _rows.TryGetValue(key, out var row) ? row : null;
 
         private string _whySays;
         private string Search => _hud.Exchange.Search;
@@ -327,9 +328,10 @@ namespace TacSim.UI
             foreach (var trip in _trips)
             {
                 string from = Port(trip.Out.From, trip.Out.FromName), to = Port(trip.Out.To, trip.Out.ToName);
-                var cells = new TacSimKitCell[6];
-                cells[0] = new TacSimKitCell { IsStrong = true, Span = 5, Parts = new[] { (from, (Action)null), (" → ", null), (to, To(trip.Out.To)), (" → ", null), (from, null) } };
-                cells[5] = Sentence(TacSimSpreads.TripWords(trip), 5);
+                var cells = new TacSimKitCell[4];
+                cells[0] = new TacSimKitCell { IsStrong = true, Span = 3, Parts = new[] { (from, (Action)null), (" → ", null), (to, To(trip.Out.To)), (" → ", null), (from, null) } };
+                // No column has a figure here, so the sentence begins early enough for two lines.
+                cells[3] = Sentence(TacSimSpreads.TripWords(trip), 7);
                 Add(new TacSimKitTableRow
                 {
                     Key = trip.Key, Dot = true, Cells = cells,

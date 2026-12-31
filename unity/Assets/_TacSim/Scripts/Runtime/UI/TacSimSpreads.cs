@@ -340,7 +340,7 @@ namespace TacSim.UI
 
         /// <summary>Why the money buys less than all of it could, or nothing.</summary>
         internal static string KeptWords(TacSimSpreadRun run) => run.Limit != TacSimLoadLimit.Cash || run.LacksMinor <= 0L ? null
-            : $"Keeps {TacSimKitWords.Credits(run.LacksMinor)} for the fuel and stores that this flight still needs.";
+            : $"Keeps {TacSimKitWords.Credits(run.LacksMinor)} for the fuel and stores still to buy.";
 
         /// <summary>What stands under a run, or nothing.</summary>
         internal static string Under(TacSimSpreadRun run, string port)

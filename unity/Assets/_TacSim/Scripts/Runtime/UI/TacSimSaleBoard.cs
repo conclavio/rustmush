@@ -81,7 +81,7 @@ namespace TacSim.UI
             string name = $"{(wanted ? "Wanted" : "For sale")}{(byShop ? ", by shop" : string.Empty)}";
             TacSimKitColumn Column(string head, float least, bool isRight = false, bool grows = false) => new TacSimKitColumn { Head = head, Least = least, IsRight = isRight, Grows = grows };
             return wanted
-                ? new[] { Column(name, 206f, grows: true), Column("Pays", 140f, true), Column("Takes", 150f, true), Column("Buyer", 178f), Column("You hold", 90f, true), Column(acts, 302f) }
+                ? new[] { Column(name, 202f, grows: true), Column("Pays", 140f, true), Column("Takes", 150f, true), Column("Buyer", 182f), Column("You hold", 90f, true), Column(acts, 302f) }
                 : new[] { Column(name, 370f, grows: true), Column("Price", 201f, true), Column("On offer", 171f, true), Column(acts, 324f) };
         }
 
