@@ -74,7 +74,7 @@ closes it when it is on top. The options close when another window opens. The ca
 characters have a Quit button of their own, with one press. A talk, a question, the Co-op desk, a quest and the Journal are
 [side panels](#talks-questions-and-quests), which stop nothing while the player walks.
 
-**Esc** leaves the input line, or a field of a side panel or of the Exchange, then closes the window on top, then ends a walk or
+**Esc** leaves the input line, or a field of a side panel or of the trade terminal, then closes the window on top, then ends a walk or
 drops the target, and only then opens the menu (`TacSimEscMenu`). In every other window it closes the window at once, also while a
 field has the keys. The menu pauses nothing. "Change character" and "Quit" take a second press, send `QUIT`, and wait two seconds at
 most for the server's goodbye. Closing the window of the client is no such clean way out: the server then keeps the character in the
@@ -296,9 +296,12 @@ at another port, the head shows the locker here when it is open, and else says t
 - **The five tabs** are the Exchange, the price history, jobs and crew, works and shipyard, and the sailing plan. The code of the three in
   the middle is in `TacSimEconomyPanels`.
 - **Another window over the terminal hides it whole**, and Esc brings it back. A run of trades goes on meanwhile.
-- **Esc** leaves a field of the Exchange, then closes the list of the shops or the help page, then the window. A field on another tab,
-  such as an hour of the sailing plan, does not hold it back: Esc closes the window at once. Closing the window in any way stops a run of
-  trades. The keys 1 to 9 pick nothing here.
+- **Esc** leaves a field, on every tab, then closes the list of the shops or the help page, then the window. The typed words stay in the
+  field, a first press waits no longer, and a run of trades goes on. Closing the window in any way stops the run. The keys 1 to 9 pick
+  nothing here.
+- **A new field needs nothing for that** when it is made with `TacSimTextFields.AddTo` and stands anywhere in the window. The engine
+  would put the old text back on Esc. In here (`TacSimEscKeepsWords`) Esc is like a click beside the field, so `onEndEdit` hears the
+  typed words. It must not send anything.
 - **`Help`** puts the page of the open tab in place of the tab (`TacSimTerminalHelp`), and a second press or `Close help` brings the tab
   back. After five seconds without an answer it says so and offers `Try again`. A page that comes after the player closed it stays
   in the log.

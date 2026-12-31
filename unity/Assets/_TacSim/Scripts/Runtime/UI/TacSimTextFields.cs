@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace TacSim.UI
@@ -12,7 +13,7 @@ namespace TacSim.UI
     {
         private static readonly List<InputField> _all = new List<InputField>();
 
-        public static InputField AddTo(GameObject go) => Add(go.AddComponent<InputField>());
+        public static InputField AddTo(GameObject go) => Add(go.AddComponent<TacSimPlainField>());
 
         /// <summary>The same for a field whose words stay when it gets the keys.</summary>
         internal static InputField AddLineTo(GameObject go) => Add(go.AddComponent<TacSimLineField>());
@@ -23,15 +24,42 @@ namespace TacSim.UI
             return field;
         }
 
-        public static bool AnyFocused
+        public static bool AnyFocused => Focused != null;
+
+        /// <summary>The field that has the keys, or null.</summary>
+        internal static InputField Focused
         {
             get
             {
                 _all.RemoveAll(field => field == null);
-                foreach (var field in _all)
-                    if (field.isFocused) return true;
-                return false;
+                return _all.Find(field => field.isFocused);
             }
+        }
+    }
+
+    /// <summary>In every field inside of this, Esc leaves the field and the typed words stay.</summary>
+    internal sealed class TacSimEscKeepsWords : MonoBehaviour { }
+
+    /// <summary>
+    /// The engine takes the typed words back on Esc. Inside of <see cref="TacSimEscKeepsWords"/> it does not: Esc is like a click beside the
+    /// field there, and whoever keeps the words hears what the player typed.
+    /// </summary>
+    internal sealed class TacSimPlainField : InputField
+    {
+        private readonly Event _key = new Event();
+
+        public override void OnUpdateSelected(BaseEventData eventData)
+        {
+            if (!isFocused || !Input.GetKeyDown(KeyCode.Escape) || GetComponentInParent<TacSimEscKeepsWords>() == null)
+            {
+                base.OnUpdateSelected(eventData);
+                return;
+            }
+            // The letters that came in the same frame count too.
+            while (Event.PopEvent(_key))
+                if (_key.rawType == EventType.KeyDown && _key.keyCode != KeyCode.Escape) ProcessEvent(_key);
+            DeactivateInputField();
+            eventData.Use();
         }
     }
 

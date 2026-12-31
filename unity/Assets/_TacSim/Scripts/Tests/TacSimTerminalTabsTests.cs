@@ -6,6 +6,7 @@ using NUnit.Framework;
 using TacSim.Net;
 using TacSim.UI;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace TacSim.Tests
@@ -388,5 +389,165 @@ namespace TacSim.Tests
             Answer(stage);
             Assert.IsTrue(Page(stage).activeSelf);
         });
+
+        // ---- Esc in a field -----------------------------------------------------------------------------------
+
+        /// <summary>The keys of CI's stand-in for the engine. The editor has none that a test can press.</summary>
+        private static T Keys<T>(Type of, string name) where T : class
+        {
+            var keys = of.GetField(name)?.GetValue(null) as T;
+            if (keys == null) Assert.Ignore("Unity lets no test press a key.");
+            return keys;
+        }
+
+        private static void WithKeys(string id, Action<ScreenStage> check) => With(id, stage =>
+        {
+            var before = EventSystem.current;
+            var events = new GameObject("Events").AddComponent<EventSystem>();
+            EventSystem.current = events;
+            try { check(stage); }
+            finally
+            {
+                EventSystem.current = before;
+                UnityEngine.Object.DestroyImmediate(events.gameObject);
+            }
+        });
+
+        /// <summary>The player has written "4" in the field a frame ago, and what stood there is gone.</summary>
+        private static void Writes(ScreenStage stage, InputField field)
+        {
+            field.DeactivateInputField();
+            field.SetTextWithoutNotify("before");
+            field.ActivateInputField();
+            EventSystem.current.SetSelectedGameObject(field.gameObject);
+            field.text = "4";
+            stage.Hud.NoteWhoHasTheKeys();
+        }
+
+        /// <summary>A frame with these letters and then Esc in it. The selected field gets the keys before the client does, as in the engine.</summary>
+        private static void Esc(ScreenStage stage, string letters = "")
+        {
+            var coming = Keys<Queue<Event>>(typeof(Event), "Coming");
+            var pressed = Keys<HashSet<KeyCode>>(typeof(Input), "Pressed");
+            foreach (char letter in letters) coming.Enqueue(new Event { character = letter });
+            coming.Enqueue(new Event { keyCode = KeyCode.Escape });
+            pressed.Add(KeyCode.Escape);
+            try
+            {
+                var events = EventSystem.current;
+                if (events.currentSelectedGameObject != null) events.currentSelectedGameObject.GetComponent<InputField>().OnUpdateSelected(new BaseEventData(events));
+                stage.Hud.HandleEscape();
+            }
+            finally
+            {
+                coming.Clear();
+                pressed.Clear();
+            }
+            stage.Hud.NoteWhoHasTheKeys();
+        }
+
+        /// <summary>Where a part stands in the window. A desk that is drawn again makes its fields anew.</summary>
+        private static string PathOf(ScreenStage stage, Transform part)
+        {
+            string path = string.Empty;
+            for (; part != stage.Hud.Terminal.Root.transform; part = part.parent) path = $"/{part.GetSiblingIndex()} {part.name}{path}";
+            return path;
+        }
+
+        [TestCase("trade-exchange", 1)]
+        [TestCase("trade-history", 20)]
+        [TestCase("trade-jobs", 6)]
+        [TestCase("trade-jobs-salvage", 9)]
+        [TestCase("trade-works", 10)]
+        [TestCase("trade-mind-berth", 12)]
+        [TestCase("sailing-plan", 4)]
+        [TestCase("sailing-draft", 5)]
+        [TestCase("sailing-draft-refused", 5)]
+        public void TheFirstEscLeavesAnyFieldOfTheTab_AndTheWordsStay(string id, int least) => WithKeys(id, stage =>
+        {
+            var hud = stage.Hud;
+            var tab = hud.ActiveTradeTab;
+            List<InputField> Fields() => Body(stage).GetComponentsInChildren<InputField>(true).ToList();
+            // The field for the amount of a row goes away when the player leaves it, and has a test of its own.
+            var paths = Fields().Where(field => field != hud.Sale.Field.Input).Select(field => PathOf(stage, field.transform)).ToList();
+            Assert.GreaterOrEqual(paths.Count, least);
+            foreach (string path in paths)
+            {
+                hud.BatchQueue.Enqueue(new[] { "+market/buy #63=1 go max=20000", "+market/buy #64=1 go max=9700" }, _ => { });
+                stage.Server.Pass(1);
+                int sent = stage.Server.Commands.Count;
+                Writes(stage, Fields().Single(field => PathOf(stage, field.transform) == path));
+                Esc(stage, "2");
+                stage.Server.Pass(1);
+                var now = Fields().SingleOrDefault(field => PathOf(stage, field.transform) == path);
+                Assert.IsNotNull(now, path);
+                Assert.AreEqual(("42", false, true, true, sent), (now.text, hud.IsTextInputFocused, hud.IsTradePanelOpen, hud.BatchQueue.IsInFlight, stage.Server.Commands.Count), path);
+                Assert.IsNull(EventSystem.current.currentSelectedGameObject, "Enter would open the field again");
+
+                Esc(stage);
+                Assert.AreEqual((false, false), (hud.IsTradePanelOpen, hud.BatchQueue.IsInFlight), path);
+                hud.OpenTerminal(tab);
+            }
+        });
+
+        [Test]
+        public void TheLimitOfADraftIsWhatWasTyped_AlsoWhenThePlanIsDrawnAgain() => WithKeys("sailing-draft", stage =>
+        {
+            var hud = stage.Hud;
+            int at = hud.PlanDraft.Orders.FindIndex(order => order.LimitWord.Length > 0);
+            Writes(stage, hud.SailingPlanRowsForTests.Boxes.First());
+            Esc(stage, "2");
+            Assert.AreEqual("42", hud.PlanDraft.Orders[at].Limit);
+            hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs);
+            hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
+            stage.Pass(ScreenStage.SettleMs);
+            Assert.AreEqual("42", hud.SailingPlanRowsForTests.Boxes.First().text);
+        });
+
+        [Test]
+        public void EscInAFieldDropsAFirstPress() => WithKeys("trade-listings-confirm", stage =>
+        {
+            Assert.IsTrue(stage.Hud.EconomyPanels.WaitsForSecondPress);
+            Writes(stage, Body(stage).GetComponentsInChildren<InputField>().First());
+            Esc(stage);
+            Assert.AreEqual((false, true), (stage.Hud.EconomyPanels.WaitsForSecondPress, stage.Hud.IsTradePanelOpen));
+        });
+
+        /// <summary>The field under another window can still have the keys, and a window over it has fields of its own.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AWindowOverTheTerminalClosesAtOnce(bool typesThere) => WithKeys("sailing-plan", stage =>
+        {
+            var hud = stage.Hud;
+            if (!typesThere) Writes(stage, Body(stage).GetComponentsInChildren<InputField>().First());
+            hud.CommandPalette.SetOpen(true);
+            var search = hud.WindowStack.TopWindow.GetComponentsInChildren<InputField>().First();
+            if (typesThere) Writes(stage, search);
+            Esc(stage, "2");
+            Assert.AreEqual((false, true), (hud.CommandPalette.IsOpen, hud.IsTradePanelOpen));
+        });
+
+        [Test]
+        public void OutsideOfTheTerminalEscTakesTheWordsBack()
+        {
+            var go = new GameObject("Plain");
+            try
+            {
+                var field = TacSimTextFields.AddTo(go);
+                field.text = "before";
+                field.ActivateInputField();
+                field.text = "after";
+                var pressed = Keys<HashSet<KeyCode>>(typeof(Input), "Pressed");
+                pressed.Add(KeyCode.Escape);
+                Keys<Queue<Event>>(typeof(Event), "Coming").Enqueue(new Event { keyCode = KeyCode.Escape });
+                try { field.OnUpdateSelected(new BaseEventData(null)); }
+                finally { pressed.Clear(); }
+                Assert.AreEqual(("before", false), (field.text, field.isFocused));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

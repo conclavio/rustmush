@@ -397,15 +397,13 @@ namespace TacSim.UI
             _hadKeys = keys;
         }
 
-        /// <summary>The first Esc: a field that had the keys gives them back, and keeps its words.</summary>
-        internal bool LeavesField()
+        /// <summary>A field that had the keys gives them back, and keeps its words.</summary>
+        internal void LeavesField()
         {
-            bool left = false;
-            foreach (var field in Fields()) left |= field.Leave();
-            return left;
+            foreach (var field in Fields()) field.Leave();
         }
 
-        /// <summary>The next Esc: the list of the shops closes.</summary>
+        /// <summary>Esc while no field has the keys: the list of the shops closes.</summary>
         internal bool LeavesList() => _shops.Leave();
     }
 

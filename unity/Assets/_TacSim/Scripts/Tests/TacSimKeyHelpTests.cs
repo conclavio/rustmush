@@ -30,6 +30,7 @@ namespace TacSim.Tests
             ["TacSimMindTerminal.cs"] = "w",
             ["TacSimPanelBar.cs"] = "w",
             ["TacSimEscMenu.cs"] = "w",
+            ["TacSimTextFields.cs"] = "w",
         };
 
         /// <summary>The Content Studio shows its own keys on its buttons.</summary>
