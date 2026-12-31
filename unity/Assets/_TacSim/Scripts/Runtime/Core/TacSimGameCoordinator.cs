@@ -690,7 +690,7 @@ namespace TacSim.Core
                 Hud.SolarMap.OnOpenSailingPlanRequested += destPort =>
                 {
                     if (!string.IsNullOrEmpty(destPort) && TradeState != null)
-                        TradeState.SelectedDestinationPort = destPort;
+                        TradeState.PickTrip(destPort);
                     OpenTerminal(TradeTerminalTab.Sailing);
                 };
                 Hud.SolarMap.OnOpenGroundChartRequested += () =>
@@ -722,7 +722,7 @@ namespace TacSim.Core
                 Hud.GroundChart.OnOpenSailingPlanRequested += destVenue =>
                 {
                     if (!string.IsNullOrEmpty(destVenue) && TradeState != null)
-                        TradeState.SelectedDestinationPort = destVenue;
+                        TradeState.PickTrip(destVenue);
                     OpenTerminal(TradeTerminalTab.Sailing);
                 };
             }
@@ -799,7 +799,7 @@ namespace TacSim.Core
                 Hud.InventoryModal.OnPlotCourseRequested += portId =>
                 {
                     if (!string.IsNullOrWhiteSpace(portId) && TradeState != null)
-                        TradeState.SelectedDestinationPort = portId.Trim();
+                        TradeState.PickTrip(portId);
                     OpenTerminal(TradeTerminalTab.Sailing);
                 };
                 Hud.InventoryModal.OnTurnaroundCommandsRequested += BuySupplies;

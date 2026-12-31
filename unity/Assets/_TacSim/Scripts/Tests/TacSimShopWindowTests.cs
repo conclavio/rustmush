@@ -329,8 +329,8 @@ namespace TacSim.Tests
             Assert.AreEqual(TacSimKitKind.Quest, KindOf(Talk.First(label => label.EndsWith("t reaction mass"))));
         }
 
-        [TestCase("market_purchase", "provisions", "Bought at Ceres")]
-        [TestCase("market_sale", "metals", "Sold at Ceres")]
+        [TestCase("market_purchase", "provisions", "bought at Ceres")]
+        [TestCase("market_sale", "metals", "sold at Ceres")]
         public void AStepOfAnotherPortLeadsToNoShopHere(string kind, string good, string where)
         {
             // What all keepers offer. For a sale the goods are aboard, and the stores for the trip.
@@ -357,7 +357,7 @@ namespace TacSim.Tests
             Assert.AreEqual(string.Empty, Strip);
             Hud.ShowShop(null);
             Assert.AreEqual(0, Hud.HighlightedQuestListingCount);
-            StringAssert.Contains(where, Named("ExchangeQuestNeedBanner").GetComponentInChildren<Text>().text);
+            StringAssert.Contains(where, Hud.ExchangeQuestBannerText);
             string offers = Offers();
             StringAssert.DoesNotContain("Quest ", offers);
             Assert.IsFalse(Hud.QuestJournal.TradesIn(Trade, "room.p08_exchange"));
@@ -369,7 +369,7 @@ namespace TacSim.Tests
                 {{""venue"":""stickney"",""port_id"":""stickney"",""port_name"":""Stickney Yards"",""best_ask_minor"":28000,""best_ask_text"":""280.00cr"",""best_ask_qty"":40,""is_current_port"":true}}]}}}}");
             Trade.ApplyPortTradeFeed(poor);
             Hud.OpenTradeAndSailingModal("PORT", openSailingTab: false);
-            StringAssert.Contains(where, Named("ExchangeQuestNeedBanner").GetComponentInChildren<Text>().text);
+            StringAssert.Contains(where, Hud.ExchangeQuestBannerText);
             StringAssert.DoesNotContain("Short ", Hud.QuestJournal.TrackerDetailSnapshot);
         }
 

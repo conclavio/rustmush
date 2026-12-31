@@ -746,6 +746,7 @@ namespace TacSim.UI
             CharacterSheet?.BindQuestJournal(QuestJournal);
             QuestJournal.OnQuestsPanelUpdated += () =>
             {
+                FollowTrip();
                 RefreshSailingQuestGuidance();
                 RefreshJournalBadge();
                 RefreshEconomyPanelsQuestGuidance();

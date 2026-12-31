@@ -1,0 +1,131 @@
+using TacSim.Net;
+using TacSim.World;
+
+namespace TacSim.UI
+{
+    /// <summary>What the quest says over the views of the Exchange, what its one act does, and the trip that the player picked.</summary>
+    public sealed partial class TacSimHudController
+    {
+        private TacSimTradeCallView _tradeCall;
+        private TacSimKitDesk _tripDesk;
+
+        partial void PutCall()
+        {
+            _tradeCall = new TacSimTradeCallView(this, Exchange.CallBox, _uiFont, line => OnCommandSubmitted?.Invoke(line));
+            Exchange.Call = _tradeCall;
+        }
+
+        /// <summary>For the supplies of the trip.</summary>
+        private TacSimKitDesk TripDesk => _tripDesk ??= new TacSimKitDesk(SendTrade, () => WhyNothingGoes, () => Terminal.IsSeen, () => _boundTradeState?.BoardView ?? PortSectionView.Loading);
+
+        // ---- The trip -----------------------------------------------------------------------------------------
+
+        /// <summary>The player goes on about a trip to this port: the sailing desk is on it, and the supplies are for it.</summary>
+        private void PickTripTo(string port)
+        {
+            _boundTradeState?.PickTrip(port);
+            SelectDestinationPort(port);
+        }
+
+        /// <summary>A trip that is over, or that was picked for another quest, holds no longer.</summary>
+        private void FollowTrip() => _boundTradeState?.FollowTrip(PortOfTheQuest);
+
+        /// <summary>The port where the quest goes on: the one that the journal knows, or else where its load is sold. Null without one.</summary>
+        internal string PortOfTheQuest =>
+            QuestJournal == null ? null
+            : QuestJournal.TryGetActiveDestinationPort(out var port) ? port.PortId
+            : _boundTradeState != null && TryResolveShopNeed(out var need, out _) && TryResolveExchangeHaulDestination(need, out var load) ? load.PortId : null;
+
+        /// <summary>The port of the board: where the player stands, and aboard the berth where the ship lies. Nothing at sea and on a pad.</summary>
+        internal string PortOfTheBoard => _boundTradeState == null ? string.Empty
+            : _boundTradeState.ActiveVenue.Length > 0 ? TacSimTradeAndShipState.ResolveCanonicalVenuePortId(_boundTradeState.ActiveVenue)
+            : _boundTradeState.IsOnPad || !_boundTradeState.AtBerth ? string.Empty : TacSimTradeAndShipState.ResolveCanonicalVenuePortId(_boundTradeState.AboardDockedPortHint);
+
+        /// <summary>Whether a plan to this port can be made now. While nobody has said where she can go, the desk says so.</summary>
+        internal bool CanPlanTo(string port)
+        {
+            var trade = _boundTradeState;
+            return trade != null && !string.IsNullOrEmpty(port) && trade.ShipHullId.Length > 0 && !trade.HasActiveVoyage && !trade.IsOnPad && port != trade.PlanningPort &&
+                !IsSailingPlanBlocked(out _) && (trade.Passages.Ports == null || trade.Passages.CanClearFor(port));
+        }
+
+        /// <summary>Opens the sailing desk on this port. Nothing departs.</summary>
+        internal void PlanTripTo(string port) => PlotCorridorPortFromExchange(port);
+
+        // ---- What the band does -------------------------------------------------------------------------------
+
+        /// <summary>The amount that the quest still needs, on the list of what is for sale.</summary>
+        internal void SetTheLotOfTheQuest()
+        {
+            Exchange.Pick(TacSimTradeView.ForSale);
+            ApplyQuestTradeQuantity();
+        }
+
+        internal void OpenShopOfTheQuest(string shopId)
+        {
+            Exchange.Pick(TacSimTradeView.ForSale);
+            ShowShop(shopId);
+        }
+
+        /// <summary>The way on the floor begins outside of the window.</summary>
+        internal void ShowTheWayTo(string roomEntry)
+        {
+            CloseTradeTerminal();
+            QuestJournal?.TriggerWayfinderToRoom(roomEntry);
+        }
+
+        /// <summary>The page has the closing words and the last press. The window steps back behind it.</summary>
+        internal void OpenQuestPage(MushActiveQuest quest)
+        {
+            if (!QuestJournal.OpenNpcQuestDialog(quest.TurnInId, quest.Key)) QuestJournal.OpenQuestDialogByKey(quest.Key);
+        }
+
+        public bool JumpFromExchangeToQuestSailing()
+        {
+            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+            return ApplyQuestDestinationPort();
+        }
+
+        public void JumpFromExchangeToRefitYard()
+        {
+            SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
+            EconomyPanels?.ShowYard();
+        }
+
+        // ---- For the tests ------------------------------------------------------------------------------------
+
+        public bool IsExchangeQuestBannerVisible => _tradeCall?.Call != null;
+        /// <summary>What the band says, plain, without its button.</summary>
+        public string ExchangeQuestBannerText => _tradeCall?.Call is { } call ? string.Join("\n", $"{call.Title} · {call.Words}", call.Trouble).TrimEnd() : string.Empty;
+        /// <summary>Whether its act leads on, and does not set the lot.</summary>
+        public bool IsExchangeSailJumpVisible => _tradeCall?.Call?.Act is { } act && act.Id != "call:lot";
+        public string ExchangeSailJumpLabelSnapshot => IsExchangeSailJumpVisible ? _tradeCall.ActLabel : string.Empty;
+
+        /// <summary>Does what the button does, without the wait after a change.</summary>
+        private bool Press(TacSimTradeCallCase which)
+        {
+            if (!(_tradeCall?.Call is { Act: { } act } call) || call.Case != which || !act.IsOn) return false;
+            if (act.Local != null) act.Local();
+            else OnCommandSubmitted?.Invoke(act.Command);
+            return true;
+        }
+
+        public bool TriggerExchangeQuestTurnIn() => Press(TacSimTradeCallCase.TurnIn) && QuestJournal.IsQuestDialogOpen;
+        public bool TriggerExchangeQuestWayfinder() => _tradeCall?.Call?.Act?.Id == "call:way" && Press(_tradeCall.Call.Case);
+        public bool TriggerExchangeQuestRecoverRig() => Press(TacSimTradeCallCase.RecoverRig);
+
+        private TacSimAct TopUpOfTheTrip => IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Exchange ? TacSimTradeTrip.Of(this)?.TopUp : null;
+        public bool IsExchangeRouteTopUpVisible => TopUpOfTheTrip != null;
+
+        /// <summary>What the button of the supplies reads.</summary>
+        public string ExchangeRouteTopUpAllLabelSnapshot => !(TopUpOfTheTrip is { } act) ? string.Empty
+            : TripDesk.IsOut(act) ? act.OutWords : $"{(TripDesk.IsArmed(act) ? act.Asks : act.Label)} {act.Price}";
+
+        public bool TriggerExchangeRouteTopUpAll()
+        {
+            if (!(TopUpOfTheTrip is { } act) || !TripDesk.CanGo(act) || TripDesk.IsOut(act)) return false;
+            TripDesk.Press(act);
+            return true;
+        }
+    }
+}

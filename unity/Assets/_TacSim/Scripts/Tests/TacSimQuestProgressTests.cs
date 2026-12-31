@@ -216,11 +216,8 @@ namespace TacSim.Tests
             Hud.RefreshTradeTerminal();
             StringAssert.StartsWith("[QUEST] INDUSTRIAL PARTS: 0/20", Hud.TradeStowageQuestSummarySnapshot);
             Assert.AreEqual(Trade.SelectedTradeQuantity, Hud.GetListingEffectiveQuantityForTests(91));
-            string board = string.Join("\n", Hud.GetComponentsInChildren<Text>(true).Select(text => text.text));
-            StringAssert.Contains("[QUEST]</color> BUY <b>20</b>", board);
-            StringAssert.DoesNotContain("Not listed here", board);
-            StringAssert.Contains("Bought at Stickney", board);
-            Assert.IsFalse(Hud.GetComponentsInChildren<Text>().Any(text => text.text.StartsWith("SET QUEST QTY") || text.text == "NO ROOM"));
+            StringAssert.Contains("20 t of yard fittings, bought at Stickney Yards · 0 of 20 t bought", Hud.ExchangeQuestBannerText);
+            Assert.AreEqual("Sail to Stickney Yards", Hud.ExchangeSailJumpLabelSnapshot);
             Hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: true);
             StringAssert.StartsWith("[QUEST] Dest: STICKNEY", Hud.SailingQuestBannerText);
         }
@@ -276,9 +273,7 @@ namespace TacSim.Tests
             HasAboard("industrial_parts", 12, "luna", Bid.Replace("industrial_parts", "metals"));
             Hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: false);
             Hud.RefreshTradeTerminal();
-            string board = string.Join("\n", Hud.GetComponentsInChildren<Text>(true).Select(text => text.text));
-            StringAssert.Contains("Bought at Stickney", board);
-            StringAssert.DoesNotContain("Not listed here", board);
+            StringAssert.Contains("8 t of yard fittings, bought at Stickney Yards · 12 of 20 t bought", Hud.ExchangeQuestBannerText);
         }
 
         [TestCase(12, 0, "ceres")]

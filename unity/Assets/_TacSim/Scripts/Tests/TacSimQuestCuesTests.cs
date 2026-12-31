@@ -85,7 +85,7 @@ namespace TacSim.Tests
             Assert.IsTrue(_coord.Hud.ApplyQuestTradeQuantity());
             Assert.AreEqual(35, Trade.SelectedTradeQuantity);
             HasFuel(40);
-            StringAssert.Contains("SET QUEST QTY (26)", string.Join("\n", _coord.Hud.GetComponentsInChildren<Text>(true).Select(t => t.text)));
+            StringAssert.Contains("Set the lot to 26", string.Join("\n", _coord.Hud.GetComponentsInChildren<Text>(true).Select(t => t.text)));
 
             // No more than there is room for.
             HasQuests(Fuel(95));
@@ -132,7 +132,7 @@ namespace TacSim.Tests
             HasQuests(QuestOf(Stock, @"{""id"":""deliver_metals"",""title"":""Buy 60 tonnes of metals and deliver them to Stickney Yards"",""checked"":false,""live_ready"":false}"));
             StringAssert.Contains("SELL 50", Words("Listing_901"));
             Assert.AreEqual(50, _coord.Hud.GetListingEffectiveQuantityForTests(901));
-            StringAssert.Contains("SET QUEST QTY (60)", string.Join("\n", _coord.Hud.GetComponentsInChildren<Text>(true).Select(t => t.text)));
+            StringAssert.Contains("sell 60 t of metal concentrate here · 50 of 60 t aboard", _coord.Hud.ExchangeQuestBannerText);
             Assert.IsTrue(_coord.Hud.ApplyQuestTradeQuantity());
             StringAssert.Contains("SELL 50", Words("Listing_901"));
         }

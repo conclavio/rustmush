@@ -280,7 +280,8 @@ namespace TacSim.UI
             }
             else if (tab == TradeTerminalTab.Sailing)
             {
-                if (TryResolveSailingQuestDestination(out var sailingHint))
+                // What the player picked stays.
+                if (_boundTradeState?.PickedTrip == null && TryResolveSailingQuestDestination(out var sailingHint))
                 {
                     if (_boundTradeState != null && _boundTradeState.Passages.CanClearFor(sailingHint.PortId))
                         SelectDestinationPort(sailingHint.PortId);
@@ -331,6 +332,7 @@ namespace TacSim.UI
         /// <summary>Draws the ship in the frame around the windows and the quick bar anew, and the window with its open tab.</summary>
         public void RefreshTradeTerminal()
         {
+            FollowTrip();
             RefreshTopBarShipVitals();
             RefreshEconomyPanelsQuestGuidance();
             // The strips of a tab are drawn while it is the open one. Another tab draws its own when it opens (`SwitchTradeTerminalTab`).

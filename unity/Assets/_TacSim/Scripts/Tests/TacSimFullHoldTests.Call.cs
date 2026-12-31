@@ -11,23 +11,24 @@ namespace TacSim.Tests
     /// <summary>A pilot with a full hold: what the quest says over the board, and what it sets.</summary>
     public sealed partial class TacSimPortFeedTests
     {
-        private Button QuestQuantity => Card("ExchangeQuestNeedBanner").GetComponentsInChildren<Button>(true).Single(b => Label(b).StartsWith("SET QUEST QTY") || Label(b) == "NO ROOM");
+        private string Band => _coord.Hud.ExchangeQuestBannerText;
+        private TacSimAct BandAct => TacSimTradeCall.Of(_coord.Hud, _coord.Hud.Exchange.View)?.Act;
 
         [Test]
         public void TheQuestSetsWhatFits()
         {
             OpenFullHold();
             WantsMetals();
-            Assert.AreEqual(("NO ROOM", false), (Label(QuestQuantity), QuestQuantity.interactable));
+            Assert.AreEqual("Show what is aboard", BandAct.Label);
             Assert.IsFalse(_coord.Hud.ApplyQuestTradeQuantity());
 
             // The ore is sold. The rest of the quest fits, and the money reaches.
             Loads(86, Metals(35));
-            Assert.AreEqual("SET QUEST QTY (25)", Label(QuestQuantity));
+            Assert.AreEqual("Set the lot to 25", BandAct.Label);
 
             // A part of it fits.
             Loads(50, Metals(35));
-            Assert.AreEqual("SET QUEST QTY (15)", Label(QuestQuantity));
+            Assert.AreEqual("Set the lot to 15", BandAct.Label);
             Assert.IsTrue(_coord.Hud.ApplyQuestTradeQuantity());
             Assert.AreEqual(15, Trade.SelectedTradeQuantity);
         }
@@ -39,7 +40,7 @@ namespace TacSim.Tests
             OpenFullHold();
             WantsMetals();
             StringAssert.Contains($"Next {full}", Journal.TrackerDetailSnapshot);
-            StringAssert.Contains(full, Words("ExchangeQuestNeedBanner"));
+            StringAssert.EndsWith("\n" + full, Band);
 
             // Nothing sells here.
             Loads(86, Ore(51, "null"), Metals(35));
@@ -53,14 +54,14 @@ namespace TacSim.Tests
             HasMoney(400_000);
             Loads(86, Metals(35));
             StringAssert.Contains("Short 1,000 cr: 25 t more to buy.", Journal.TrackerDetailSnapshot);
-            StringAssert.Contains("Short 1,000 cr: 25 t more to buy.", Words("ExchangeQuestNeedBanner"));
+            StringAssert.Contains("Short 1,000 cr: 25 t more to buy.", Band);
             Loads(40, Metals(35));
             StringAssert.Contains("No room: 25 t more to buy, 5 t free. Short 1,000 cr.", Journal.TrackerDetailSnapshot);
 
             HasMoney(523_051);
             Loads(86, Metals(35));
             StringAssert.Contains("Next Buy 60 tonnes of metals at Ceres Exchange Hall", Journal.TrackerDetailSnapshot);
-            StringAssert.Contains("Metals Down the Corridor", Words("ExchangeQuestNeedBanner"));
+            StringAssert.Contains("Metals Down the Corridor", Band);
         }
 
         [TestCase(60)]
@@ -70,10 +71,14 @@ namespace TacSim.Tests
             OpenFullHold();
             WantsMetals();
             Loads(86, Metals(aboard));
-            Assert.IsFalse(QuestQuantity.gameObject.activeSelf, Label(QuestQuantity));
+            Assert.AreNotEqual("call:lot", BandAct?.Id);
             Assert.IsFalse(_coord.Hud.ApplyQuestTradeQuantity());
             Loads(86, Metals(59));
-            Assert.AreEqual(("SET QUEST QTY (1)", true), (Label(QuestQuantity), QuestQuantity.gameObject.activeSelf));
+            StringAssert.Contains("buy 1 t of metal concentrate · 59 of 60 t aboard", Band);
+            _coord.Hud.Exchange.SetLot(5);
+            Assert.AreEqual("Set the lot to 1", BandAct.Label);
+            _coord.Hud.Exchange.SetLot(1);
+            Assert.IsNull(BandAct, "there is nothing more to set");
         }
 
         [Test]
@@ -88,27 +93,22 @@ namespace TacSim.Tests
             _server.Change("port.trade/locker");
             Follow();
             StringAssert.DoesNotContain("No room", Journal.TrackerDetailSnapshot);
-            StringAssert.DoesNotContain("No room", Words("ExchangeQuestNeedBanner"));
-            Assert.AreEqual(("SET QUEST QTY (25)", true), (Label(QuestQuantity), QuestQuantity.interactable));
+            StringAssert.DoesNotContain("No room", Band);
+            Assert.AreEqual("Set the lot to 25", BandAct.Label);
         }
 
         [Test]
-        public void NoOtherCargoIsOfferedForTheRoomThatTheQuestNeeds()
+        public void TheBandSetsWhatIsMissing_AndWithoutAQuestThereIsNone()
         {
             OpenFullHold();
             Loads(86, Metals(35));
-            Assert.IsTrue(_coord.Hud.IsExchangeProfitLoadVisible);
+            Assert.AreEqual((string.Empty, false), (Band, _coord.Hud.IsExchangeQuestBannerVisible));
             WantsMetals();
-            Assert.IsFalse(_coord.Hud.IsExchangeProfitLoadVisible);
-            Assert.IsFalse(_coord.Hud.TriggerExchangeProfitLoadForTests());
-            // The button sets what is missing of the 60, and not all of them again.
-            Assert.AreEqual("SET QUEST QTY (25)", Label(QuestQuantity));
+            // What is missing of the 60, and not all of them again.
             _coord.Hud.SelectCustomTradeQuantity(60);
-            QuestQuantity.onClick.Invoke();
+            Time.unscaledTime += 0.6f;
+            Card(TacSimTradeCallView.ActName).GetComponent<Button>().onClick.Invoke();
             Assert.AreEqual((25, "BUY 25\n(5000cr)"), (Trade.SelectedTradeQuantity, Label(BuyMetals)));
-            // With the load aboard, the rest of the hold is free for another.
-            Loads(86, Metals(60));
-            Assert.IsTrue(_coord.Hud.IsExchangeProfitLoadVisible);
         }
 
         [Test]
@@ -125,10 +125,7 @@ namespace TacSim.Tests
             Assert.IsTrue(Journal.TryGetSailingPreflightReadiness(Trade, out var sailing));
             Assert.IsTrue(sailing.CargoRequired && sailing.CargoOk);
             StringAssert.DoesNotContain("✓", sailing.FormatInlineSummary());
-            var amber = new Color(0.24f, 0.18f, 0.05f, 0.96f);
-            Color Strip() => Card("ExchangeQuestNeedBanner").GetComponent<Image>().color;
-            StringAssert.Contains("<color=#FFDD44>[ABOARD] METALS: 76/60 u, not recorded yet</color>", Words("ExchangeQuestNeedBanner"));
-            Assert.AreEqual(amber, Strip());
+            StringAssert.Contains("60 t of metal concentrate aboard for Stickney Yards, the purchase is not recorded yet. Do not sell it here.", Band);
 
             Journal.OpenQuestDialogByKey(Journal.LatestPanel.Active[0].Key);
             StringAssert.Contains("76 t aboard, not recorded yet", Journal.DialogBodySnapshot);
@@ -144,8 +141,7 @@ namespace TacSim.Tests
             StringAssert.Contains("✓ Buy 60 tonnes", Journal.TrackerDetailSnapshot);
             StringAssert.Contains("Metals 76 of 60 t aboard", Journal.TrackerDetailSnapshot);
             _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
-            StringAssert.Contains("<color=#55EE99>[READY] METALS: 76/60 u</color>", Words("ExchangeQuestNeedBanner"));
-            Assert.AreNotEqual(amber, Strip());
+            StringAssert.Contains("60 t of metal concentrate aboard for Stickney Yards. Do not sell it here.", Band);
             quest["active"][0]["checkpoints"][0]["checked"] = JsonNode.FromBool(false);
             quest["active"][0]["checkpoints"][0]["live_ready"] = JsonNode.FromBool(true);
             Journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(quest));
@@ -162,17 +158,23 @@ namespace TacSim.Tests
             Follow();
             _server.Asked.Clear();
             string Shown() => _coord.Hud.ExchangeRouteTopUpAllLabelSnapshot;
+            Assert.AreEqual(string.Empty, Shown(), "nobody has picked a trip");
+            Trade.PickTrip("stickney");
+            // The answer about the flight comes.
+            Shown();
+            Frames(3);
+            _server.Asked.Clear();
             string rest = Shown();
-            StringAssert.StartsWith("Top Up All", rest);
+            StringAssert.StartsWith("Top up for Stickney Yards ", rest);
             _coord.Hud.TriggerExchangeRouteTopUpAll();
             _coord.Hud.TriggerExchangeRouteTopUpAll();
             Follow();
             // The answer to the request that went out with the first purchase is here before the second is over.
             Settles(101);
-            Assert.AreEqual((2, "SENT"), (_sent.Count, Shown()));
+            Assert.AreEqual((2, "Sent"), (_sent.Count, Shown()));
             _server.Asked.Clear();
             Settles(102);
-            Assert.AreEqual("SENT", Shown());
+            Assert.AreEqual("Sent", Shown());
             Assert.IsFalse(_coord.Hud.TriggerExchangeRouteTopUpAll());
             Follow();
             Assert.AreEqual((2, 1, rest), (_sent.Count, _server.Asked.Count(ask => ask.StartsWith("port.trade")), Shown()));

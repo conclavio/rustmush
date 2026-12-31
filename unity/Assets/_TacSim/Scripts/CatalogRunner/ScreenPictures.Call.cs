@@ -1,5 +1,5 @@
 #if UNITY_EDITOR || TACSIM_CATALOG_RUNNER
-using System;
+using TacSim.World;
 
 namespace TacSim.Tests
 {
@@ -7,7 +7,18 @@ namespace TacSim.Tests
     internal static partial class ScreenPictures
     {
         // A method, since the order of static fields over two files is not defined.
-        private static ScreenPicture[] CallPictures() => Array.Empty<ScreenPicture>();
+        private static ScreenPicture[] CallPictures() => new[]
+        {
+            // As the board has it: the player has picked 25, and the quest needs 5.
+            Trade("trade-quest-lot", "Exchange", "Set the lot to 5", null, stage => Quests(stage, done: 2, active: QuestFrames.InHand(QuestFrames.Tour, QuestFrames.FitOut, 2, alsoMet: "buy_provisions")),
+                "ExchangeShopBtn", "ExchangeShopBtn_port", "ExchangeLot_25"),
+            Trade("trade-quest-ready", "Exchange", "ready to turn in to", null, stage => Quests(stage, done: 2, active: QuestFrames.InHand(QuestFrames.Tour, QuestFrames.FitOut, 4))),
+            new ScreenPicture
+            {
+                Id = "trade-top-up", At = "trade Exchange", Words = "Press again to send: buys 51 t of reaction mass and 10 crew-days of provisions for 2,140 cr",
+                Go = Ways(stage => stage.Game.ExecutePlayerCommand(TacSimShops.TopUpFor("stickney")), Press("Top up for Stickney Yards")),
+            },
+        };
     }
 }
 #endif
