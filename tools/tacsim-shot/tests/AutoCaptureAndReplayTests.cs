@@ -1,5 +1,7 @@
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO.Pipes;
+using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
 using TacSimShot.Capture;
@@ -71,6 +73,199 @@ public sealed class AutoCaptureAndReplayTests
         Assert.That(tracker.Evaluate(a, t0.AddMilliseconds(300)).ShouldCapture, Is.False);
         Assert.That(tracker.Evaluate(a, t0.AddMilliseconds(900)).ShouldCapture, Is.False);
         Assert.That(tracker.CapturedCount, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void W11TermSnapshotGate_SpendsZeroProbesWhileIdle_CoalescesBursts_AndHandlesReconnects()
+    {
+        var gate = new W11TermSnapshotGate(new W11TermGatePolicy(
+            TextSettleMs: 300,
+            MinProbeIntervalMs: 1200,
+            MaxDirtyDeferMs: 2000,
+            NullProbeBackoffMs: 5000));
+        var t0 = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+        var pane = new W11TermPaneKey(Pid: 1001, PaneId: 4, ConnectionGeneration: 2);
+        var obsA = new StateObservation("room.a", "Port Watch", [], new Dictionary<string, string>(), "Station");
+        var obsB = new StateObservation("room.a", "Port Watch", ["trade"], new Dictionary<string, string> { ["trade"] = "Market" }, "Station");
+
+        // 1. Initial call probes once to establish baseline
+        var d0 = gate.Decide(pane, textGeneration: 10, text: "Port Watch", alternateScreen: true, t0);
+        Assert.That(d0.ShouldProbe, Is.True);
+        gate.RecordProbeResult(pane, obsA, t0);
+        Assert.That(gate.ProbeCount, Is.EqualTo(1));
+
+        // 2. Idle polls (same gen OR bumped gen with identical text) spend 0 probes and return cached observation
+        for (int i = 1; i <= 40; i++)
+        {
+            long gen = i % 5 == 0 ? 10 + i : 10; // simulate cursor-blink redraws with unchanged text
+            var idle = gate.Decide(pane, gen, "Port Watch", alternateScreen: true, t0.AddSeconds(i));
+            Assert.That(idle.ShouldProbe, Is.False);
+            Assert.That(idle.CachedObservation, Is.EqualTo(obsA));
+        }
+        Assert.That(gate.ProbeCount, Is.EqualTo(1));
+
+        // 3. Rapid multi-packet redraw burst coalesces until text settles for TextSettleMs
+        var tBurst = t0.AddSeconds(60);
+        Assert.That(gate.Decide(pane, 100, "Port Watch [Frame 1]", true, tBurst).ShouldProbe, Is.False);
+        Assert.That(gate.Decide(pane, 101, "Port Watch [Trade Desk]", true, tBurst.AddMilliseconds(150)).ShouldProbe, Is.False);
+        Assert.That(gate.Decide(pane, 101, "Port Watch [Trade Desk]", true, tBurst.AddMilliseconds(350)).ShouldProbe, Is.False); // only 200ms stable
+
+        var settled = gate.Decide(pane, 101, "Port Watch [Trade Desk]", true, tBurst.AddMilliseconds(500)); // 350ms stable
+        Assert.That(settled.ShouldProbe, Is.True);
+        gate.RecordProbeResult(pane, obsB, tBurst.AddMilliseconds(500));
+        Assert.That(gate.ProbeCount, Is.EqualTo(2));
+
+        // 4. Subsequent idle ticks return cached obsB so StateTransitionTracker debounce completes with 0 SSH channels
+        var postIdle = gate.Decide(pane, 101, "Port Watch [Trade Desk]", true, tBurst.AddMilliseconds(1200));
+        Assert.That(postIdle.ShouldProbe, Is.False);
+        Assert.That(postIdle.CachedObservation, Is.EqualTo(obsB));
+
+        // 5. Continuous scrolling chat never starves probing past MaxDirtyDeferMs, nor floods faster than MinProbeIntervalMs
+        var tSpam = tBurst.AddSeconds(10);
+        int spamProbes = 0;
+        for (int step = 0; step < 20; step++) // 20 * 250ms = 5s of nonstop text changes
+        {
+            var now = tSpam.AddMilliseconds(step * 250);
+            var d = gate.Decide(pane, 200 + step, $"Chat line {step}", true, now);
+            if (d.ShouldProbe)
+            {
+                spamProbes++;
+                gate.RecordProbeResult(pane, obsB, now);
+            }
+        }
+        Assert.That(spamProbes, Is.InRange(1, 3), "Continuous text scroll should probe at bounded cadence.");
+
+        // 6. Welcome/non-RustMUSH pane backs off null probes, but entering alternate screen resets backoff immediately
+        var welcomePane = new W11TermPaneKey(Pid: 1001, PaneId: 9, ConnectionGeneration: 1);
+        var tWel = tSpam.AddSeconds(20);
+        Assert.That(gate.Decide(welcomePane, 1, "Welcome to RustMUSH", false, tWel).ShouldProbe, Is.True);
+        gate.RecordProbeResult(welcomePane, null, tWel);
+        Assert.That(gate.Decide(welcomePane, 2, "connect player", false, tWel.AddSeconds(1)).ShouldProbe, Is.False);
+        Assert.That(gate.Decide(welcomePane, 2, "connect player", false, tWel.AddSeconds(2)).ShouldProbe, Is.False); // still in 5s null backoff
+
+        // Character connects -> enters TUI alternate screen -> backoff cleared -> probes after settle + MinProbeIntervalMs
+        Assert.That(gate.Decide(welcomePane, 3, "TUI Frame", true, tWel.AddSeconds(2.5)).ShouldProbe, Is.False);
+        Assert.That(gate.Decide(welcomePane, 3, "TUI Frame", true, tWel.AddSeconds(3.0)).ShouldProbe, Is.True);
+        gate.RecordProbeResult(welcomePane, obsA, tWel.AddSeconds(3.0));
+
+        // 7. Reconnect (ConnectionGeneration incremented) resets that pane immediately without thrashing sibling panes
+        var reconnected = pane with { ConnectionGeneration = 3 };
+        Assert.That(gate.Decide(reconnected, 1, "Reconnected", true, tWel.AddSeconds(5)).ShouldProbe, Is.True);
+        Assert.That(gate.Decide(welcomePane, 3, "TUI Frame", true, tWel.AddSeconds(5.1)).ShouldProbe, Is.False);
+    }
+
+    [Test]
+    public async Task StateTransitionWatcher_PollW11TermInstance_GatedByLocalGetTextOverNamedPipe()
+    {
+        string pipeName = $"w11term-autosnap-gate-{Guid.NewGuid():N}";
+        string pipePath = $@"\\.\pipe\{pipeName}";
+
+        int snapshotCalls = 0;
+        int getTextCalls = 0;
+        long currentTextGen = 1;
+        string currentText = "PORT WATCH ARRIVALS";
+        bool modalOpen = false;
+
+        using var serverCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var serverTask = Task.Run(async () =>
+        {
+            while (!serverCts.IsCancellationRequested)
+            {
+                await using var srv = new NamedPipeServerStream(
+                    pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                try { await srv.WaitForConnectionAsync(serverCts.Token); }
+                catch (OperationCanceledException) { break; }
+
+                using var sr = new StreamReader(srv, Encoding.UTF8, false, leaveOpen: true);
+                using var sw = new StreamWriter(srv, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+
+                string? line = await sr.ReadLineAsync(serverCts.Token);
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                using var doc = JsonDocument.Parse(line);
+                string verb = doc.RootElement.GetProperty("verb").GetString()!;
+
+                string reply;
+                switch (verb)
+                {
+                    case "list":
+                        reply = """{"ok":true,"result":{"sessions":[{"id":4,"window_id":1,"tab_id":1,"label":"ssh","title":"RustMUSH","cols":160,"rows":50,"visible":true,"active":true,"connection_generation":9,"status":"available"}]}}""";
+                        break;
+                    case "get-text":
+                        Interlocked.Increment(ref getTextCalls);
+                        reply = JsonSerializer.Serialize(new
+                        {
+                            ok = true,
+                            result = new
+                            {
+                                generation = Volatile.Read(ref currentTextGen),
+                                connection_generation = 9,
+                                lines = new[] { currentText },
+                                text = currentText,
+                                alternate_screen = true
+                            }
+                        });
+                        break;
+                    case "rustmush-tui-snapshot":
+                        Interlocked.Increment(ref snapshotCalls);
+                        reply = modalOpen
+                            ? """{"ok":true,"result":{"pane":4,"connection_generation":9,"snapshot":{"mode":"tui","activeScreen":"Station","hud":{"roomId":"room.arrivals","locationText":"Port Watch Arrivals","modals":[{"id":"exchange_desk","isOpen":true,"activeTab":"Order Book"}]}}}}"""
+                            : """{"ok":true,"result":{"pane":4,"connection_generation":9,"snapshot":{"mode":"tui","activeScreen":"Station","hud":{"roomId":"room.arrivals","locationText":"Port Watch Arrivals","modals":[]}}}}""";
+                        break;
+                    default:
+                        reply = """{"ok":false,"error":"unexpected verb"}""";
+                        break;
+                }
+                await sw.WriteLineAsync(reply);
+            }
+        });
+
+        try
+        {
+            var inst = new W11TermInstance(Environment.ProcessId, pipePath);
+            var gate = new W11TermSnapshotGate(new W11TermGatePolicy(TextSettleMs: 300, MinProbeIntervalMs: 1000));
+            var tracker = new StateTransitionTracker(new StateTransitionPolicy(DebounceMs: 650, MinCaptureIntervalMs: 1000));
+            var t0 = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+
+            // Baseline + 3 idle polls -> only 1 SSH snapshot open
+            for (int i = 0; i < 4; i++)
+            {
+                var now = t0.AddMilliseconds(i * 350);
+                var obs = await StateTransitionWatcher.PollW11TermInstanceAsync(inst, gate, now, serverCts.Token);
+                Assert.That(obs, Is.Not.Null);
+                Assert.That(tracker.Evaluate(obs!, now).ShouldCapture, Is.False);
+            }
+            Assert.That(snapshotCalls, Is.EqualTo(1));
+
+            // Player opens Exchange Desk -> text updates once, then stays static while debounce finishes
+            modalOpen = true;
+            currentText = "PORT WATCH ARRIVALS — EXCHANGE DESK";
+            Interlocked.Increment(ref currentTextGen);
+
+            bool captured = false;
+            string? reason = null;
+            for (int i = 0; i < 6; i++)
+            {
+                var now = t0.AddMilliseconds(2000 + i * 350);
+                var obs = await StateTransitionWatcher.PollW11TermInstanceAsync(inst, gate, now, serverCts.Token);
+                Assert.That(obs, Is.Not.Null);
+                var dec = tracker.Evaluate(obs!, now);
+                if (dec.ShouldCapture)
+                {
+                    captured = true;
+                    reason = dec.Reason;
+                }
+            }
+
+            Assert.That(captured, Is.True, "Auto-Snap tracker should still settle and fire after a gated w11term text change.");
+            Assert.That(reason, Does.Contain("exchange_desk"));
+            Assert.That(getTextCalls, Is.EqualTo(10));
+            Assert.That(snapshotCalls, Is.EqualTo(2), "10 polls across 1 transition should spend only 2 SSH snapshot channels (baseline + transition).");
+        }
+        finally
+        {
+            serverCts.Cancel();
+            try { await serverTask; } catch { }
+        }
     }
 
     [Test]
