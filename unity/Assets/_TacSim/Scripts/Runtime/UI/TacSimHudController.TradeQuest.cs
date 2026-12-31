@@ -112,6 +112,20 @@ namespace TacSim.UI
             return IsSupply;
         }
 
+        /// <summary>
+        /// What a keeper's counter in a talk marks for the quest: the good of the rows that the board marks too, whether the quest sells it there, and
+        /// how much of it is still to be bought. No good when none of these rows is for the quest.
+        /// </summary>
+        internal (string Good, bool Sells, int Amount) QuestOfTheCounter(List<MarketListingRow> rows, string shopId)
+        {
+            if (_boundTradeState == null || !TryResolveNeedIn(shopId, out var need, out _)) return (string.Empty, false, 0);
+            var isWanted = RowsOfTheQuest(shopId, stillOpen: false);
+            var wanted = rows.FindAll(row => need.MatchesListing(row, _boundTradeState) && isWanted(row));
+            if (wanted.Count == 0) return (string.Empty, false, 0);
+            bool sells = wanted.TrueForAll(row => row.IsWantedBid);
+            return (need.CommoditySlug, sells, sells ? 0 : Mathf.Max(1, need.StillNeeded(_boundTradeState)));
+        }
+
         public void SelectCustomTradeQuantity(int qty)
         {
             _listingRowQuantities.Clear();

@@ -179,6 +179,11 @@ namespace TacSim.Tests
                 }
             }
             var ports = Steps.Value.Where(one => one.Entry == step.Entry && one.Good == step.Good).ToList();
+            // The counter of a talk with the keeper marks the same, or nothing.
+            var (counterGood, counterSells, counterAmount) = hud.QuestOfTheCounter(open == null ? stage.Trade.Listings : stage.Trade.RowsOf(open), open?.Id);
+            if (counterGood.Length > 0 && (said == null || said.Does != (counterSells ? "sell" : "buy") || said.Good != NameOf(stage, counterGood) || !counterSells && said.Amount != TacSimTradeWords.Amount(counterAmount, Unit(counterGood))))
+                Fault($"the counter {(counterSells ? "sells" : $"buys {counterAmount} of")} {counterGood}, and the band says '{call?.Words}'");
+            if (counterGood.Length == 0 && marked.Exists(row => said != null && row.Good == step.Good)) Fault($"the counter marks nothing for '{call.Words}'");
             string code = said == null ? null : TacSimReference.At("goods").AsObject().Keys.FirstOrDefault(good => NameOf(stage, good) == said.Good);
             if (said != null && code == null) Fault($"no good is called {said.Good}");
             if (said != null && place.Venue != null && said.Does is "buy" && !marked.Contains((false, code)) && !IsLed(false, code)) Fault($"nothing is marked for '{call.Words}'");

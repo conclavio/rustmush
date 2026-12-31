@@ -654,7 +654,18 @@ namespace TacSim.Tests
             Assert.AreEqual(2, stage.Hud.HighlightedQuestListingCount);
             Assert.AreEqual("buy 5 crew-days of voyage provisions before the flight · 3 of 8 crew-days aboard · also 4 t of reaction mass", stage.Now.Words);
             Assert.AreEqual("stores 3 d", Amber(stage));
-            // Cleared to leave, or with the ship elsewhere, nothing more comes aboard.
+            // In a shop that has one of them the band is about that one.
+            string both = stage.Listings;
+            stage.Listings = $"{TradeCallStage.Ask(65, "propellant", 40, shop: "ice")},{TradeCallStage.Ask(66, "provisions", 10, shop: "metals")}";
+            stage.Feed();
+            stage.Hud.ShowShop("ice");
+            StringAssert.StartsWith("buy 4 t of reaction mass before the flight", stage.Now.Words);
+            Assert.AreEqual("tank 2/80 t", Amber(stage));
+            stage.Hud.ShowShop("metals");
+            StringAssert.StartsWith("buy 5 crew-days of voyage provisions before the flight", stage.Now.Words);
+            stage.Hud.ShowShop(null);
+            stage.Listings = both;
+            // With the ship elsewhere nothing more comes aboard.
             stage.ShipPort = "stickney_port";
             stage.Feed();
             Assert.AreEqual((0, (string)null), (stage.Hud.HighlightedQuestListingCount, Amber(stage)));
