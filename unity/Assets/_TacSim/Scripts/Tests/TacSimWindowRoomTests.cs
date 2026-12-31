@@ -190,38 +190,37 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void TheSceneStandsBelowTheQuestOffer_AndStepsBackAtTheHelm()
+        public void TheSceneIsAPillInTheMiddleOfTheView_AndIsNotThereAtTheHelm()
         {
             With("main-log", (_, room) =>
             {
                 room.Arrange(Small, false);
                 var scene = room.Named("ActiveRpSceneBanner");
                 Assert.IsTrue(Seen(scene));
-                Assert.IsTrue(Seen(room.Named("RoomQuestActionBanner")));
-                Assert.IsFalse(room.Place(scene, Small).Overlaps(room.Place(room.Named("RoomQuestActionBanner"), Small)));
+                Assert.AreEqual(TacSimFrameLayout.MiddleOf(Small.x), room.Place(scene, Small).center.x, 1f);
+                Assert.IsNull(room.Named("RoomQuestActionBanner"));
             });
             foreach (string id in new[] { "space-bridge", "cockpit-seat" })
                 With(id, (_, room) => Assert.IsFalse(room.Named("ActiveRpSceneBanner").gameObject.activeSelf, id));
         }
 
         [Test]
-        public void TheWayfinderHasARowOfItsOwn_BesideTheOldCardOfTheTarget() => With("main-log", (stage, room) =>
+        public void TheWayfinderHasARowOfItsOwn_BetweenTheColumnAndTheTracker() => With("main-log", (stage, room) =>
         {
             var way = room.Named(TacSimWindowRoom.Wayfinder);
             way.gameObject.SetActive(true);
-            room.Named("TargetUnitFrame").gameObject.SetActive(true);
-            foreach (var screen in new[] { Large, Small })
-            {
-                foreach (bool offer in new[] { true, false })
+            foreach (var screen in new[] { Large, Small, new Vector2(1600f, 900f), new Vector2(2133f, 900f) })
+                foreach (float side in new[] { TacSimFrameLayout.TrackerWidth, TacSimFrameLayout.PanelWidth })
                 {
-                    room.Named("RoomQuestActionBanner").gameObject.SetActive(offer);
+                    room.SideWidth = side;
                     room.Arrange(screen, false);
                     var place = room.Place(way, screen);
-                    Assert.AreEqual(offer ? 154f : 114f, screen.y - place.yMax, 0.01f);
-                    foreach (string name in new[] { "RoomQuestActionBanner", "ActiveRpSceneBanner", "TargetUnitFrame", "PlayerUnitFrame", "StatusStrip", "TopStrip" })
+                    Assert.AreEqual(114f, screen.y - place.yMax, 0.01f);
+                    Assert.GreaterOrEqual(place.xMin, TacSimFrameLayout.RightAreaLeft - 0.01f);
+                    Assert.LessOrEqual(place.xMax, screen.x - 24f - side - 16f + 0.01f);
+                    foreach (string name in new[] { "ActiveRpSceneBanner", "StatusStrip", "PinnedObjectiveTracker", "DeckMap", "CommsDrawer" })
                         if (Seen(room.Named(name))) Assert.IsFalse(place.Overlaps(room.Place(room.Named(name), screen)), $"{name} at {screen.x}");
                 }
-            }
         });
 
         [Test]
@@ -229,7 +228,7 @@ namespace TacSim.Tests
         {
             stage.Game.Player.SelectTarget(stage.Game.StationWorld.GetActiveRoomTargetables().First(one => one.kind == InteractableKind.NpcActor));
             var frame = room.Named(TacSimTargetFrame.ObjectName);
-            var banners = new[] { "RoomQuestActionBanner", TacSimWindowRoom.Wayfinder, "ActiveRpSceneBanner" }.Select(room.Named).ToArray();
+            var banners = new[] { TacSimWindowRoom.Wayfinder, "ActiveRpSceneBanner" }.Select(room.Named).ToArray();
             foreach (var one in banners) one.gameObject.SetActive(true);
             foreach (var screen in new[] { Small, new Vector2(2133f, 900f) })
             {
@@ -312,7 +311,7 @@ namespace TacSim.Tests
             var frame = room.Place(room.Named(TacSimTargetFrame.ObjectName), Small);
             Assert.Less(frame.yMin, 900f - 227f, "it reaches down over the old place");
             Assert.LessOrEqual(Milestone().yMax, frame.yMin);
-            foreach (string name in new[] { "RoomQuestActionBanner", "ActiveRpSceneBanner" })
+            foreach (string name in new[] { "ActiveRpSceneBanner" })
             {
                 Assert.IsTrue(Seen(room.Named(name)));
                 Assert.IsFalse(Milestone().Overlaps(room.Place(room.Named(name), Small)), name);
@@ -324,7 +323,7 @@ namespace TacSim.Tests
             Assert.LessOrEqual(Milestone().yMax, room.Place(stage.Hud.MailNotice.Root, Small).yMin);
             stage.Hud.StepNotices(9f);
             stage.Game.Player.ClearSelectedTarget();
-            foreach (string name in new[] { TacSimTargetFrame.ObjectName, "RoomQuestActionBanner", "ActiveRpSceneBanner" }) room.Named(name).gameObject.SetActive(false);
+            foreach (string name in new[] { TacSimTargetFrame.ObjectName, "ActiveRpSceneBanner" }) room.Named(name).gameObject.SetActive(false);
             room.Arrange(Small, false);
             Assert.AreEqual(450f + 205f, Milestone().center.y, 0.01f, "and then it goes back up");
         });
@@ -393,7 +392,7 @@ namespace TacSim.Tests
                 if (room.Named("CommsDrawer") is { } chat) chat.offsetMax = new Vector2(TacSimFrameLayout.ColumnRight, room.ChatTop(screen.y));
                 string[] names = TacSimWindowRoom.MiddleNames.Concat(TacSimWindowRoom.RightCards).Concat(new[]
                 {
-                    "PlayerUnitFrame", "TargetUnitFrame", "StatusStrip", "RoomQuestActionBanner", "ActiveRpSceneBanner", "CommsDrawer",
+                    "PlayerUnitFrame", "TargetUnitFrame", "StatusStrip", "ActiveRpSceneBanner", "PinnedObjectiveTracker", "CommsDrawer",
                     "ArenaCombatFeedPanel", "OwnPlatformCard", "ArenaTargetInspectCard", "ArenaArmorSchematic", "ArenaSquadOrderBar",
                 }).Distinct().Where(name => Seen(room.Named(name))).ToArray();
                 Assert.Greater(names.Length, 2);

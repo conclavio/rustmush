@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.World;
@@ -10,88 +9,67 @@ using UnityEngine.UI;
 
 namespace TacSim.UI
 {
-    /// <summary>The card of the quest that stands at the right of the HUD.</summary>
+    /// <summary>
+    /// The card of the quest at the right of the HUD (boards Main, Frame-place and Offer-tracker): what it says now, and what its one
+    /// button does. <see cref="TacSimTrackerPanel"/> draws it. It never accepts a quest and never hands one in: it opens the page of the
+    /// quest, where the terms and the closing words are.
+    /// </summary>
     public sealed partial class TacSimQuestJournal
     {
-        // Right-edge Collapsible HUD Quest Tracker Card (docked below TacticalMinimap)
-        private GameObject _trackerRoot;
-        private RectTransform _trackerRect;
-        private GameObject _trackerBody;
-        private Text _trackerHeaderText;
-        private Text _trackerDetailText;
-        private Text _trackerCollapseLbl;
-        private Button _trackerActionBtn;
-        private Text _trackerActionLbl;
-        private Button _trackerNavBtn;
-        private Button _trackerCycleBtn;
-        private Button _trackerReadyBtn;
-        private Text _trackerReadyLbl;
-        private bool _trackerCollapsed;
-
-        /// <summary>The height of the card. It has room for eleven lines.</summary>
-        private const float TrackerHeight = 204f;
         /// <summary>How far down it begins: under the figures of the ship while the player walks, and under the minimap where that has the corner.</summary>
         private const float TrackerTopOnFoot = 124f, TrackerTopUnderMap = 354f;
-        private float _trackerTop = TrackerTopOnFoot;
+        /// <summary>The most height under the minimap: down to the bar with the rocks and the lock, which stands over that of the helm.</summary>
+        internal const float TrackerMostUnderMap = 310f;
+        /// <summary>Of a quest with more steps than this the card shows only the open ones.</summary>
+        private const int MostStepsWithDone = 4;
+        private const string OpenSailing = "ui:open_sailing", CoopStep = "coop_enrolment";
+        private const string TourPutAwayPref = "TacSim_TourCardPutAway_";
+
+        private TacSimTrackerPanel _tracker;
+        private TacSimKitDesk _trackerDesk;
+        /// <summary>The kicker of the card, by the name that the tools know.</summary>
+        private Text _trackerHeaderText;
+
+        /// <summary>What there is to show now, also while it is put away. Null when there is nothing.</summary>
+        private TacSimTrackerCard _card;
+        /// <summary>The subject that the player has put away. It holds until the card has another one.</summary>
+        private string _putAway = string.Empty;
+        private bool _isPutAway;
+        /// <summary>The player made the card small or large by hand. Else it goes by the density of the HUD.</summary>
+        private bool? _isSmallByHand;
+        private bool _isCompact;
+
+        /// <summary>The id and the name of the character that plays, or null: another world can have the same ids. The HUD sets it.</summary>
+        internal Func<string> PlayerId;
 
         private void BuildPinnedTrackerCard(Transform hudRoot)
         {
-            _trackerRoot = CreatePanel(
-                hudRoot,
-                "PinnedObjectiveTracker",
-                new Vector2(1f, 1f),
-                new Vector2(1f, 1f),
-                new Vector2(-232f, -_trackerTop - TrackerHeight),
-                new Vector2(-16f, -_trackerTop),
-                new Color(0.03f, 0.06f, 0.11f, 0.94f));
-            _trackerRect = _trackerRoot.GetComponent<RectTransform>();
-
-            var hdrBar = CreatePanel(_trackerRoot.transform, "TrackerHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -28f), Vector2.zero, new Color(0.16f, 0.22f, 0.28f, 0.97f));
-            _trackerHeaderText = CreateText(hdrBar.transform, "OBJECTIVE [J]", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.86f, 0.44f));
-            _trackerHeaderText.resizeTextForBestFit = true;
-            _trackerHeaderText.resizeTextMinSize = 8;
-            _trackerHeaderText.resizeTextMaxSize = 10;
-            SetRect(_trackerHeaderText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-82f, 0f));
-
-            _trackerCycleBtn = CreateSmallButton(hdrBar.transform, "▸", new Color(0.24f, 0.32f, 0.44f), () => CycleTrackedQuest(), out _);
-            SetRect(_trackerCycleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-78f, 3f), new Vector2(-56f, -3f));
-            _trackerCycleBtn.gameObject.SetActive(false);
-
-            var openBtn = CreateSmallButton(hdrBar.transform, "J", new Color(0.16f, 0.38f, 0.50f), () => SetOpen(true), out _);
-            SetRect(openBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-52f, 3f), new Vector2(-30f, -3f));
-
-            var colBtn = CreateSmallButton(hdrBar.transform, "—", new Color(0.16f, 0.26f, 0.38f), ToggleTrackerCollapsed, out _trackerCollapseLbl);
-            SetRect(colBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-26f, 3f), new Vector2(-4f, -3f));
-
-            _trackerBody = CreatePanel(_trackerRoot.transform, "TrackerBody", Vector2.zero, Vector2.one, new Vector2(0f, 0f), new Vector2(0f, -28f), Color.clear);
-            _trackerDetailText = CreateText(_trackerBody.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.95f, 1f));
-            _trackerDetailText.supportRichText = true;
-            _trackerDetailText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _trackerDetailText.verticalOverflow = VerticalWrapMode.Truncate;
-            SetRect(_trackerDetailText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 28f), new Vector2(-10f, -6f));
-
-            _trackerReadyBtn = CreateSmallButton(_trackerBody.transform, "READY", new Color(0.16f, 0.46f, 0.30f), GoHandIn, out _trackerReadyLbl);
-            SetRect(_trackerReadyBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), Vector2.one, new Vector2(6f, -34f), new Vector2(-6f, -4f));
-            _trackerReadyBtn.gameObject.SetActive(false);
-
-            _trackerActionBtn = CreateSmallButton(_trackerBody.transform, "DIALOG", new Color(0.56f, 0.40f, 0.12f), TriggerTrackerQuickAction, out _trackerActionLbl);
-            SetRect(_trackerActionBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(6f, 5f), new Vector2(102f, 24f));
-            _trackerActionBtn.gameObject.SetActive(false);
-
-            _trackerNavBtn = CreateSmallButton(_trackerBody.transform, "NAV", new Color(0.62f, 0.46f, 0.10f), () => TriggerTrackerWayfinder(), out _);
-            SetRect(_trackerNavBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(106f, 5f), new Vector2(148f, 24f));
-            _trackerNavBtn.gameObject.SetActive(false);
-
-            var unpinBtn = CreateSmallButton(_trackerBody.transform, "UNPIN", new Color(0.36f, 0.16f, 0.18f), ClearPinnedObjective, out _);
-            SetRect(unpinBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-62f, 5f), new Vector2(-6f, 24f));
-
-            _trackerRoot.SetActive(false);
+            _trackerDesk = new TacSimKitDesk(command => OnCommandRequested?.Invoke(command), () => _whyNot?.Invoke(), () => IsTrackerVisible);
+            _tracker = new TacSimTrackerPanel(hudRoot, _font, _trackerDesk, () => CycleTrackedQuest(), ToggleTrackerCollapsed);
+            _trackerHeaderText = _tracker.KickerText;
         }
+
+        // ---- What the rest of the client asks and tells -------------------------------------------------------
+
+        public bool IsTrackerVisible => _tracker != null && _tracker.IsShown;
+        /// <summary>Only the head and the title stand there.</summary>
+        public bool IsTrackerCollapsed => _isSmallByHand ?? _isCompact;
+        /// <summary>Whether the card leads somewhere: by its button, or by the name of a room.</summary>
+        public bool IsTrackerWayfinderVisible => ShownCard is { } card && (card.Walk.Length > 0 || card.Main?.Label == ShowRoute);
+        public bool IsTrackerCycleVisible => ShownCard != null && HasOtherToTrack;
+
+        internal TacSimTrackerPanel Tracker => _tracker;
+        /// <summary>The card, or null while there is none or it is put away.</summary>
+        internal TacSimTrackerCard ShownCard => _isPutAway ? null : _card;
+
+        /// <summary>All that the card says, without its buttons, and the label of its main one.</summary>
+        public string TrackerDetailSnapshot => ShownCard?.Plain ?? string.Empty;
+        public string TrackerActionLabelSnapshot => ShownCard?.Main?.Label ?? string.Empty;
 
         public void TrackQuest(string questKey)
         {
             TrackByHand(questKey);
-            _manualPinActive = false;
+            _putAway = string.Empty;
             SyncStructuredTrackerCard();
             OnQuestsPanelUpdated?.Invoke();
         }
@@ -106,95 +84,71 @@ namespace TacSim.UI
                 return string.Empty;
             }
             TrackByHand(stops[(Math.Max(0, stops.IndexOf(TrackedQuestKey)) + 1) % stops.Count]);
-            _manualPinActive = false;
+            _putAway = string.Empty;
             SyncStructuredTrackerCard();
             OnQuestsPanelUpdated?.Invoke();
             return TrackedQuestKey;
         }
 
-        public void PinActiveQuestSummary()
+        /// <summary>
+        /// Unpin and Not now: the card goes, and stays away while it would be about the same thing. The quest is still the one that the
+        /// trail and the amber buttons go by. The card of the finished tour does not come back for this character.
+        /// </summary>
+        public void PutTrackerAway()
         {
-            string title;
-            string detail;
-            if (LatestPanel != null && LatestPanel.Active.Count > 0)
+            if (_card == null) return;
+            _putAway = _card.Subject;
+            if (_card.IsFinished && TourPutAwayKey is { } key)
             {
-                var q = LatestPanel.Active[0];
-                title = q.Title;
-                detail = q.NextStep;
+                PlayerPrefs.SetInt(key, 1);
+                PlayerPrefs.Save();
             }
-            else
-            {
-                title = $"Check {QuestsTitle}";
-                detail = "Open [J] or run +quest for live objectives.";
-            }
-            PinObjective(QuestsTitle, title, detail);
+            SyncStructuredTrackerCard();
+            OnQuestsPanelUpdated?.Invoke();
         }
 
-        public void PinObjective(string category, string title, string detail)
-        {
-            _manualPinActive = true;
-            PinnedCategory = (category ?? "OBJECTIVE").Trim().ToUpperInvariant();
-            PinnedTitle = (title ?? string.Empty).Trim();
-            PinnedDetail = (detail ?? string.Empty).Trim();
-            if (_trackerHeaderText != null)
-                _trackerHeaderText.text = string.IsNullOrEmpty(PinnedCategory) ? "OBJECTIVE [J]" : PinnedCategory;
-            if (_trackerDetailText != null)
-            {
-                _trackerDetailText.text = $"<b><color=#66EEFF>{MushProtocol.EscapeUnityRichText(PinnedTitle)}</color></b>\n{MushProtocol.EscapeUnityRichText(PinnedDetail)}";
-            }
-            if (_trackerActionBtn != null) _trackerActionBtn.gameObject.SetActive(false);
-            if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(false);
-        }
-
-        public void ClearPinnedObjective()
-        {
-            _manualPinActive = false;
-            TrackedQuestKey = string.Empty;
-            PinnedCategory = string.Empty;
-            PinnedTitle = string.Empty;
-            PinnedDetail = string.Empty;
-            if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(false);
-            if (_trackerRoot != null)
-                _trackerRoot.SetActive(false);
-        }
+        private string TourPutAwayKey => PlayerId?.Invoke() is { Length: > 0 } id ? TourPutAwayPref + id : null;
 
         public void ToggleTrackerCollapsed()
         {
-            _trackerCollapsed = !_trackerCollapsed;
-            if (_trackerBody != null) _trackerBody.SetActive(!_trackerCollapsed);
-            if (_trackerCollapseLbl != null) _trackerCollapseLbl.text = _trackerCollapsed ? "+" : "—";
-            PlaceTracker();
+            _isSmallByHand = !IsTrackerCollapsed;
+            _tracker?.SetSmall(IsTrackerCollapsed);
         }
 
-        private void PlaceTracker()
+        /// <summary>In each frame.</summary>
+        /// <param name="rightCornerBusy">Another card has the place, or the HUD is hidden.</param>
+        /// <param name="compact">The player wants a HUD with less in it, so the card is small.</param>
+        public void SyncTrackerVisibility(TacSimActiveStage stage, bool rightCornerBusy, bool compact = false)
         {
-            if (_trackerRect == null) return;
-            _trackerRect.offsetMin = new Vector2(-232f, -_trackerTop - (_trackerCollapsed ? 28f : TrackerHeight));
-            _trackerRect.offsetMax = new Vector2(-16f, -_trackerTop);
-        }
-
-        public void SyncTrackerVisibility(TacSimActiveStage stage, bool rightCornerBusy)
-        {
-            if (_trackerRoot == null) return;
-            float top = stage == TacSimActiveStage.StationWalk || stage == TacSimActiveStage.ShipInteriorWalk ? TrackerTopOnFoot : TrackerTopUnderMap;
-            if (top != _trackerTop)
+            if (_tracker == null) return;
+            bool walks = stage == TacSimActiveStage.StationWalk || stage == TacSimActiveStage.ShipInteriorWalk;
+            if (compact != _isCompact)
             {
-                _trackerTop = top;
-                PlaceTracker();
+                _isCompact = compact;
+                _isSmallByHand = null;
             }
-            bool show = HasPinnedObjective &&
-                        !rightCornerBusy &&
-                        stage != TacSimActiveStage.SimulatorArena;
-            if (_trackerRoot.activeSelf != show)
-                _trackerRoot.SetActive(show);
+            _tracker.SetSmall(IsTrackerCollapsed);
+            _tracker.StandAt(walks ? TrackerTopOnFoot : TrackerTopUnderMap, walks ? (float?)null : TrackerMostUnderMap);
+            _tracker.SetShown(HasPinnedObjective && !rightCornerBusy && stage != TacSimActiveStage.SimulatorArena);
         }
+
+        /// <summary>Another character plays.</summary>
+        private void ForgetTracker()
+        {
+            _putAway = string.Empty;
+            _isPutAway = false;
+            _card = null;
+            TrackedQuestKey = PinnedCategory = PinnedTitle = PinnedDetail = string.Empty;
+            _trackerDesk?.Forget();
+            _tracker?.SetShown(false);
+        }
+
+        // ---- The way ------------------------------------------------------------------------------------------
 
         private string _trackerRouteRoomName = string.Empty;
         private string _trackerRouteCommand = string.Empty;
         private int _trackerRouteHops;
 
-        public string TrackerDetailSnapshot => _trackerDetailText != null ? _trackerDetailText.text : string.Empty;
-        public string TrackerActionLabelSnapshot => _trackerActionLbl != null ? _trackerActionLbl.text : string.Empty;
         public string TrackerRouteRoomName => _trackerRouteRoomName;
         public string TrackerRouteCommand => _trackerRouteCommand;
         public int TrackerRouteHops => _trackerRouteHops;
@@ -217,76 +171,14 @@ namespace TacSim.UI
             SyncStructuredTrackerCard();
         }
 
-        private static string FormatTrackerRouteText(string roomName, string command, int hops)
-        {
-            if (string.Equals(command, "+ship/board", StringComparison.OrdinalIgnoreCase))
-                return "+ship/board (Board Ship)";
-            if (string.Equals(command, "+ship/leave", StringComparison.OrdinalIgnoreCase))
-                return "+ship/leave (Cycle Ashore)";
-            if (string.Equals(command, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(command, "+tv/bay", StringComparison.OrdinalIgnoreCase))
-                return $"{command} (Vehicle Bay)";
-            return $"-> {roomName} ({RoomsAway(hops)})";
-        }
-
         /// <summary>How far a room is, in words: "1 room" or "3 rooms".</summary>
         internal static string RoomsAway(int hops) => hops == 1 ? "1 room" : $"{hops} rooms";
-
-        private static string FormatTrackerRouteButtonLabel(string command, int hops)
-        {
-            if (string.Equals(command, "+ship/board", StringComparison.OrdinalIgnoreCase))
-                return "BOARD SHIP";
-            if (string.Equals(command, "+ship/leave", StringComparison.OrdinalIgnoreCase))
-                return "ASHORE";
-            if (string.Equals(command, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(command, "+tv/bay", StringComparison.OrdinalIgnoreCase))
-                return "VEHICLE BAY";
-            return $"WALK ({RoomsAway(hops)})";
-        }
 
         private static bool IsRecoverRigFirst(string holdSummary)
             => !string.IsNullOrEmpty(holdSummary) &&
                holdSummary.IndexOf("[RECOVER RIG FIRST]", StringComparison.OrdinalIgnoreCase) >= 0;
 
-        private static string HoldReadinessColorHex(string holdSummary, bool holdReady)
-        {
-            if (holdReady) return "#55EE99";
-            if (IsRecoverRigFirst(holdSummary)) return "#FF7766";
-            return "#FFDD44";
-        }
-
-        private string FormatLiveShipHoldTelemetryLine()
-        {
-            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
-                return string.Empty;
-            int cargoT = Mathf.Max(0, _boundTradeState.HoldMassTonnes);
-            int tankT = Mathf.Max(0, _boundTradeState.TankTonnes);
-            int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-            return $"Ship Hold: {cargoT}t cargo | {tankT}t propellant | {provD}d provisions";
-        }
-
-        /// <summary>What to do now at the works, under the open step that asks for it.</summary>
-        private void AppendWorksLine(StringBuilder sb, MushActiveQuest quest, MushQuestCheckpoint step)
-        {
-            string words = step == NextStepOf(quest) ? WorksWords(step) : string.Empty;
-            if (words.Length > 0) sb.Append($"<color=#FFDD44>  Next: {MushProtocol.EscapeUnityRichText(words)}</color>\n");
-        }
-
-        /// <summary>The card cuts off what does not fit, so this stands at its top.</summary>
-        private void AppendOffersHere(StringBuilder sb)
-        {
-            int offers = LatestPanel.Available.Count;
-            if (offers > 0) sb.Append($"<color=#FFDD44><b>[!] {offers} {(offers == 1 ? "offer" : "offers")} here</b></color>\n");
-        }
-
-        /// <summary>The quests besides the tracked one that can be turned in to a person in this room.</summary>
-        private void AppendReadyHere(StringBuilder sb, MushActiveQuest tracked)
-        {
-            var ready = LatestPanel.Active.FindAll(quest => quest != tracked && quest.CanFinishNow && !QuestNeedsRigRecovery(quest));
-            if (ready.Count == 0) return;
-            string words = ready.Count == 1 ? $"Ready here: {MushProtocol.EscapeUnityRichText(ready[0].Title)}" : $"{ready.Count} ready to turn in here";
-            sb.Append($"<color=#55EE99><b>[?] {words}</b></color>\n");
-        }
+        // ---- Other quests -------------------------------------------------------------------------------------
 
         /// <summary>
         /// The quests besides the tracked one that wait for a person in another room, the steps of the tour first. A quest that is
@@ -300,26 +192,6 @@ namespace TacSim.UI
                 .OrderBy(quest => IsOfTour(quest.Category, quest.Key) ? 0 : 1).ToList();
         }
 
-        /// <summary>The line over the card that names such a quest. The card's text begins below it.</summary>
-        private void SyncReadyLine()
-        {
-            if (_trackerReadyBtn == null) return;
-            var ready = ReadyElsewhere();
-            _trackerReadyBtn.gameObject.SetActive(ready.Count > 0);
-            _trackerDetailText.rectTransform.offsetMax = new Vector2(-10f, ready.Count > 0 ? -38f : -6f);
-            if (ready.Count > 0)
-                _trackerReadyLbl.text = $"Ready to hand in: {ready[0].Title} ({ready[0].TurnInName}){(ready.Count > 1 ? $" and {ready.Count - 1} more" : string.Empty)}";
-        }
-
-        /// <summary>The player takes up the quest that waits to be handed in, and the way leads to who takes it.</summary>
-        private void GoHandIn()
-        {
-            var ready = ReadyElsewhere();
-            if (ready.Count == 0) return;
-            TrackQuest(ready[0].Key);
-            TriggerTrackerWayfinder();
-        }
-
         /// <summary>The offer in this room that the tracker shows without a quest to track. The next step of the tour comes before any other.</summary>
         private MushAvailableQuest GetOfferToTrack()
         {
@@ -327,249 +199,324 @@ namespace TacSim.UI
             return offer != null && !IsOfTour(offer.Category, offer.Key) && TryGetNextGuidedOffer(out _) ? null : offer;
         }
 
+        /// <summary>
+        /// The row at the foot: a quest that can be handed in to somebody here, else one that is done and waits elsewhere, else what is
+        /// offered here. What the card itself is about is not in it.
+        /// </summary>
+        private TacSimTrackerNote NoteNow(MushActiveQuest tracked, MushAvailableQuest shown)
+        {
+            string More(int count) => count > 1 ? $" · {count - 1} more" : string.Empty;
+            TacSimTrackerNote Ready(List<MushActiveQuest> quests, Action open) => new TacSimTrackerNote
+            {
+                Mark = TacSimMark.TurnIn, IsReady = true, Head = "Ready to hand in", Line = Join(quests[0].Title, quests[0].TurnInName) + More(quests.Count),
+                Open = new TacSimAct { Id = $"q:{quests[0].Key}:note", Label = "Ready to hand in", Local = open },
+            };
+            var here = LatestPanel.Active.FindAll(quest => quest != tracked && quest.CanFinishNow && !QuestNeedsRigRecovery(quest));
+            if (here.Count > 0) return Ready(here, () => OpenPage(here[0].TurnInId, here[0].Key));
+            var ready = ReadyElsewhere();
+            if (ready.Count > 0) return Ready(ready, () => GoHandIn(ready[0]));
+            var offers = LatestPanel.Available.FindAll(offer => offer != shown);
+            if (offers.Count == 0) return null;
+            string more = shown != null ? " more" : string.Empty;
+            return new TacSimTrackerNote
+            {
+                Mark = TacSimMark.Offer, Head = offers.Count == 1 ? $"1{more} offer here" : $"{offers.Count}{more} offers here",
+                Line = Join(offers[0].Title, offers[0].GiverName) + More(offers.Count),
+                Open = new TacSimAct { Id = $"offer:{offers[0].Key}:note", Label = "Offer here", Local = () => OpenPage(offers[0].GiverId, offers[0].Key) },
+            };
+        }
+
+        /// <summary>The player takes up the quest that waits to be handed in, and the way leads to who takes it.</summary>
+        private void GoHandIn(MushActiveQuest quest)
+        {
+            TrackQuest(quest.Key);
+            // To another port no trail leads. The card has the button for that.
+            if (WayTo(quest.NextRoomEntry).OtherPort.Length == 0) TriggerTrackerWayfinder();
+        }
+
+        /// <summary>The page of a quest, with the others of the person behind it.</summary>
+        private void OpenPage(string npcId, string key)
+        {
+            if (!OpenNpcQuestDialog(npcId, key)) OpenQuestDialogByKey(key);
+        }
+
+        // ---- The card -----------------------------------------------------------------------------------------
+
         private void SyncStructuredTrackerCard()
         {
             _countsDown = false;
             if (LatestPanel == null) return;
-            SyncReadyLine();
-            if (_manualPinActive) return;
-            bool hasTour = TryGetGuidedTourProgress(out int tourDone, out int tourTotal, out _, out bool tourAllDone);
+            _card = CardNow();
+            _isPutAway = _card == null || _card.Subject == _putAway || _card.IsFinished && TourPutAwayKey is { } key && PlayerPrefs.GetInt(key, 0) == 1;
+            if (!_isPutAway) _putAway = string.Empty;
+            var card = ShownCard;
+            PinnedCategory = card?.Kicker ?? string.Empty;
+            PinnedTitle = card?.Title ?? string.Empty;
+            PinnedDetail = card?.Next ?? string.Empty;
+            if (_tracker == null) return;
+            if (card == null) _tracker.SetShown(false);
+            else _tracker.Show(card, HasOtherToTrack);
+        }
+
+        private TacSimTrackerCard CardNow()
+        {
+            TacSimTrackerCard card;
             var active = GetTrackedActiveQuest();
-            if (_trackerCycleBtn != null) _trackerCycleBtn.gameObject.SetActive(HasOtherToTrack);
-            if (active != null)
+            var offer = active == null ? GetOfferToTrack() : null;
+            if (active != null) card = CardOf(active);
+            else if (offer != null) card = CardOf(offer);
+            else if (TryGetNextGuidedOffer(out var next)) card = CardOf(next);
+            else if (TryGetGuidedTourProgress(out _, out _, out _, out bool allDone) && allDone) card = FinishedCard();
+            else return null;
+            // A card without a title would not be there at all.
+            if (string.IsNullOrEmpty(card.Title)) card.Title = "A quest";
+            card.Note = NoteNow(active, offer);
+            return card;
+        }
+
+        /// <summary>The first row with the ticks of the tour. A quest beside the finished tour has none.</summary>
+        private void PutTour(TacSimTrackerCard card, string key, string category)
+        {
+            var steps = new List<GuidedTourRoadmapStep>(TourSteps);
+            bool ofTour = IsOfTour(category, key);
+            if (TryGetGuidedTourRoadmap(steps) && (ofTour || steps.Exists(step => step.Status != GuidedTourStepStatus.Completed)))
             {
-                int done = 0;
-                var sb = new StringBuilder(192);
-                string inTheWay = OpenStepIsBlockedBy(active);
-                string works = WorksWords(NextStepOf(active));
-                string nextStep = inTheWay.Length > 0 ? inTheWay
-                    : works.Length > 0 ? works
-                    : IsSaleSettling(active) ? TacSimQuestProgress.Count(OpenSteps(active).First(TacSimQuestProgress.IsSaleSettling))
-                    : active.NextStep;
-                AppendOffersHere(sb);
-                for (int i = 0; i < active.Checkpoints.Count; i++)
-                {
-                    var cp = active.Checkpoints[i];
-                    if (cp.Checked) done++;
-                    bool hasLiveBadge = TryGetCheckpointLiveBadge(cp, out string liveBadge, out string liveCol);
-                    string sym = cp.Checked ? "<color=#55EE99>[✓]</color>" : (cp.LiveReady ? "<color=#FFDD55>[◆]</color>" : "<color=#99BBCC>[ ]</color>");
-                    sb.Append(sym).Append(' ').Append(MushProtocol.EscapeUnityRichText(cp.Title));
-                    if (hasLiveBadge)
-                        sb.Append(" <color=").Append(liveCol).Append("><b>").Append(MushProtocol.EscapeUnityRichText(liveBadge)).Append("</b></color>");
-                    sb.Append('\n');
-                }
-                // The card cuts off what does not fit, so the next step comes before the lines about the ship.
-                if (!string.IsNullOrEmpty(nextStep))
-                    sb.Append("<color=#77DDFF>Next:</color> ").Append(MushProtocol.EscapeUnityRichText(nextStep)).Append('\n');
-                bool onPad = TryGetPadAct(active, out var padAct);
-                _countsDown = (onPad && padAct.Step == TacSimPadStep.Wait) || NextStepOf(active)?.Progress?.Stage == "working";
-                if (onPad && padAct.Words.Length > 0)
-                    sb.Append("<color=#FFDD44>").Append(MushProtocol.EscapeUnityRichText(padAct.Words)).Append("</color>\n");
-                bool needsRigRecovery = false;
-                bool hasPreflight = TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out _);
-                bool cargoMissing = hasPreflight && pfSummary.StartsWith(CargoMissing, StringComparison.Ordinal);
-                // The card is narrow: here the line ends with what is missing, and it says the same as that of the hold.
-                if (cargoMissing) pfSummary = pfSummary.Substring(0, pfSummary.IndexOf(" → ", StringComparison.Ordinal));
-                if (TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady) && (!cargoMissing || IsRecoverRigFirst(holdSummary)))
-                {
-                    needsRigRecovery = IsRecoverRigFirst(holdSummary);
-                    string holdHex = HoldReadinessColorHex(holdSummary, holdReady);
-                    sb.Append("<color=").Append(holdHex).Append('>')
-                      .Append(MushProtocol.EscapeUnityRichText(holdSummary))
-                      .Append("</color>\n");
-                }
-                if (!needsRigRecovery && hasPreflight)
-                {
-                    string pfHex = PreflightColorHex(pfSummary);
-                    sb.Append("<color=").Append(pfHex).Append('>')
-                      .Append(MushProtocol.EscapeUnityRichText(pfSummary))
-                      .Append("</color>\n");
-                }
-                if (((!active.CanFinishNow && !active.ReadyToFinish) || needsRigRecovery) &&
-                    TryGetSurfaceMiningStatusForQuest(active, out var trkMining) &&
-                    !onPad &&
-                    !IsMiningOreStowed(trkMining))
-                {
-                    sb.Append("<color=#77DDFF>")
-                      .Append(MushProtocol.EscapeUnityRichText(trkMining.FormatPrepHintLine()))
-                      .Append("</color>\n");
-                }
-                bool showTrackerRoute = !string.IsNullOrEmpty(_trackerRouteRoomName) &&
-                    _trackerRouteHops > 0 &&
-                    !IsTrackerRouteSuppressed(_trackerRouteCommand);
-                string activeRouteCmd = showTrackerRoute ? _trackerRouteCommand : string.Empty;
-                if (((!active.CanFinishNow && !active.CanCheckNow) || needsRigRecovery) && showTrackerRoute)
-                {
-                    string routeCol = needsRigRecovery ? "#FF7766" : "#FFDD44";
-                    sb.Append("<color=").Append(routeCol).Append(">Route:</color> ")
-                      .Append(MushProtocol.EscapeUnityRichText(FormatTrackerRouteText(_trackerRouteRoomName, _trackerRouteCommand, _trackerRouteHops)))
-                      .Append('\n');
-                }
-                AppendReadyHere(sb, active);
-
-                string multiPrefix = string.Empty;
-                if (LatestPanel.Active.Count > 1)
-                {
-                    int activeIdx = 0;
-                    for (int i = 0; i < LatestPanel.Active.Count; i++)
-                    {
-                        if (LatestPanel.Active[i].Key == active.Key) { activeIdx = i; break; }
-                    }
-                    multiPrefix = $"[{activeIdx + 1}/{LatestPanel.Active.Count}] ";
-                }
-                int activeStepNo = GuidedStepNumber(active.Key);
-                string tourSuffix = hasTour && activeStepNo > 0 ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
-                string activeStepSuffix = StepSuffix(activeStepNo);
-                PinnedCategory = $"QUEST ({done}/{active.Checkpoints.Count}){tourSuffix} [J]";
-                PinnedTitle = active.Title;
-                PinnedDetail = nextStep;
-                if (_trackerHeaderText != null) _trackerHeaderText.text = PinnedCategory;
-                if (_trackerDetailText != null)
-                {
-                    _trackerDetailText.text = $"<b><color=#FFDF77>{multiPrefix}{MushProtocol.EscapeUnityRichText(active.Title)}{activeStepSuffix}</color></b>\n{sb.ToString().TrimEnd()}";
-                }
-                if (_trackerActionBtn != null)
-                {
-                    _trackerActionBtn.gameObject.SetActive(true);
-                    if (_trackerActionLbl != null)
-                    {
-                        if (onPad && (needsRigRecovery || !(active.CanFinishNow || active.CanCheckNow)))
-                            _trackerActionLbl.text = padAct.Command.Length == 0 ? "OPEN DIALOG"
-                                : padAct.AtHelm && activeRouteCmd.Length > 0 ? FormatTrackerRouteButtonLabel(activeRouteCmd, _trackerRouteHops)
-                                : padAct.Label.ToUpperInvariant();
-                        else if (needsRigRecovery)
-                        {
-                            _trackerActionLbl.text = !string.IsNullOrEmpty(activeRouteCmd)
-                                ? FormatTrackerRouteButtonLabel(activeRouteCmd, _trackerRouteHops)
-                                : "RECOVER RIG [!]";
-                        }
-                        else if (active.CanFinishNow) _trackerActionLbl.text = "COMPLETE [?]";
-                        else if (active.CanCheckNow)
-                            _trackerActionLbl.text = active.TurnInHere ? "VERIFY & TURN IN" : "VERIFY OBJECTIVE";
-                        else if (DeskHere(active, out string deskLabel, out _)) _trackerActionLbl.text = deskLabel;
-                        else if (!string.IsNullOrEmpty(activeRouteCmd))
-                            _trackerActionLbl.text = FormatTrackerRouteButtonLabel(activeRouteCmd, _trackerRouteHops);
-                        else if (WayOf(active).Length > 0) _trackerActionLbl.text = "WAYFINDER";
-                        else _trackerActionLbl.text = "OPEN DIALOG";
-                    }
-                }
-                if (_trackerNavBtn != null)
-                {
-                    _trackerNavBtn.gameObject.SetActive(!string.IsNullOrEmpty(ResolveObjectiveRoomEntry(active)));
-                }
-                return;
+                // Not by a count: who came later than a step has done it, and the steps that are done need not be the first ones.
+                int now = steps.FindIndex(step => step.Status == GuidedTourStepStatus.Active);
+                if (now < 0) now = steps.FindIndex(step => step.Status == GuidedTourStepStatus.Available);
+                if (now < 0) now = steps.FindIndex(step => step.Status == GuidedTourStepStatus.Upcoming);
+                card.Head = "Guided tour";
+                card.Figure = $"{steps.Count(step => step.Status == GuidedTourStepStatus.Completed)} of {steps.Count}";
+                card.Ticks = steps.Select((step, at) => step.Status == GuidedTourStepStatus.Completed ? TacSimTourTick.Done : at == now ? TacSimTourTick.Now : TacSimTourTick.Open).ToList();
             }
+            else card.Head = ofTour ? "Guided tour" : "Quest";
+        }
 
-            var topOffer = GetOfferToTrack();
-            if (topOffer != null)
+        /// <summary>`step 5` for one of the tour, and `optional` for any other.</summary>
+        private static string StepWords(string key, string category) =>
+            GuidedStepNumber(key) is var step && step > 0 ? $"step {step}" : IsOfTour(category, key) ? null : "optional";
+
+        private TacSimTrackerCard CardOf(MushActiveQuest quest)
+        {
+            bool rigFirst = QuestNeedsRigRecovery(quest), turnsIn = !rigFirst && (quest.CanFinishNow || quest.ReadyToFinish);
+            var card = new TacSimTrackerCard
             {
-                int extraOffers = Mathf.Max(0, LatestPanel.Available.Count - 1);
-                string extraSuffix = extraOffers > 0 ? $" (+{extraOffers} more)" : string.Empty;
-                int offerStepNo = GuidedStepNumber(topOffer.Key);
-                string tourSuffix = hasTour && offerStepNo > 0 ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
-                string offerStepSuffix = StepSuffix(offerStepNo);
-                bool isGuided = string.Equals(topOffer.Category, "guided", StringComparison.OrdinalIgnoreCase) || offerStepNo > 0;
-                PinnedCategory = $"QUEST AVAILABLE [!]{tourSuffix}";
-                PinnedTitle = topOffer.Title;
-                PinnedDetail = $"Speak with {topOffer.GiverName}";
-                if (_trackerHeaderText != null) _trackerHeaderText.text = PinnedCategory;
-                if (_trackerDetailText != null)
-                {
-                    string kindWord = isGuided ? "guided" : "optional";
-                    var sb = new StringBuilder(160);
-                    sb.Append($"<b><color=#FFDD44>[!] {MushProtocol.EscapeUnityRichText(topOffer.Title)}{extraSuffix}{offerStepSuffix}</color></b>\n");
-                    AppendReadyHere(sb, null);
-                    sb.Append($"{MushProtocol.EscapeUnityRichText(topOffer.GiverName)} has a {kindWord} quest.");
-                    _trackerDetailText.text = sb.ToString();
-                }
-                if (_trackerActionBtn != null)
-                {
-                    _trackerActionBtn.gameObject.SetActive(true);
-                    if (_trackerActionLbl != null)
-                        _trackerActionLbl.text = !string.IsNullOrEmpty(topOffer.AcceptCmd) ? "ACCEPT [!]" : "OPEN DIALOG";
-                }
-                if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(false);
-                return;
-            }
+                State = rigFirst ? TacSimTrackerState.RecoverRig : turnsIn ? TacSimTrackerState.TurnIn : TacSimTrackerState.InHand,
+                Subject = $"q:{quest.Key}", Title = quest.Title, SaysNext = true,
+                Kicker = Join(rigFirst ? "Recover rig first" : turnsIn ? "Ready to turn in" : "In hand", StepWords(quest.Key, quest.Category)),
+            };
+            PutTour(card, quest.Key, quest.Category);
+            if (card.Ticks.Count == 0 && quest.Checkpoints.Count > 1) card.Figure = $"{quest.Checkpoints.Count(step => step.Checked)} of {quest.Checkpoints.Count} recorded";
 
-            if (TryGetNextGuidedOffer(out var nextOffer))
+            var step = NextStepOf(quest);
+            bool onPad = TryGetPadAct(quest, out var pad);
+            string inTheWay = OpenStepIsBlockedBy(quest), works = WorksWords(step);
+            card.Next = rigFirst ? "Bring the rig back into its bay"
+                : inTheWay.Length > 0 ? inTheWay
+                : works.Length > 0 ? works
+                : IsSaleSettling(quest) ? TacSimQuestProgress.Count(OpenSteps(quest).First(TacSimQuestProgress.IsSaleSettling))
+                : quest.NextStep ?? string.Empty;
+            _countsDown = onPad && pad.Step == TacSimPadStep.Wait || step?.Progress?.Stage == "working";
+
+            var steps = StepsOf(quest);
+            if (steps.Count > MostStepsWithDone) steps.RemoveAll(one => one.State == TacSimStepState.Recorded);
+            // The only step of a quest is what comes next, so it would stand there twice.
+            if (steps.Count == 1 && steps[0].Count.Length == 0 && steps[0].State != TacSimStepState.Recorded && steps[0].Title == card.Next) steps.Clear();
+            card.Steps = steps.Select(one => new TacSimTrackerStep { Number = one.Number, Title = one.Title, Count = one.Count, State = one.State }).ToList();
+
+            var readiness = turnsIn ? null : ReadinessOf(quest);
+            card.Ship = onPad && pad.Line.Length > 0 ? pad.Line : readiness?.Words ?? string.Empty;
+            card.IsShipShort = card.Ship == readiness?.Words && readiness is { IsShort: true };
+
+            string entry = ResolveObjectiveRoomEntry(quest);
+            bool anywhere = step?.Objective?.Kind == LicenseStep && !turnsIn;
+            if (rigFirst || onPad && !turnsIn || IsOffTheMap(quest, entry)) entry = string.Empty;
+            PutWay(card, entry, RoomNameOf(quest, entry));
+            if (anywhere) (card.Place, card.PlaceNote, card.Room, card.Far, card.Walk, card.IsElsewhere) = ("Anywhere", string.Empty, string.Empty, string.Empty, string.Empty, false);
+
+            card.Main = MainOf(quest, card, rigFirst, onPad, pad, entry);
+            card.Aside = Aside("Unpin");
+            return card;
+        }
+
+        private TacSimTrackerCard CardOf(MushAvailableQuest offer)
+        {
+            var card = new TacSimTrackerCard
             {
-                string tourSuffix = hasTour ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
-                string curPort = _boundTradeState != null
-                    ? (!string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
-                        ? _boundTradeState.ActiveVenue
-                        : _boundTradeState.AboardDockedPortHint)
-                    : string.Empty;
-                QuestDestinationHint sailDest = default;
-                bool hasSailDest = !IsAboardSailBlocked &&
-                    !string.IsNullOrEmpty(curPort) &&
-                    TryGetNextGuidedOfferDestination(curPort, out sailDest);
-                bool showNextRoute = !string.IsNullOrEmpty(_trackerRouteRoomName) &&
-                    _trackerRouteHops > 0 &&
-                    !IsTrackerRouteSuppressed(_trackerRouteCommand);
-                string nextRouteCmd = showNextRoute ? _trackerRouteCommand : string.Empty;
-                PinnedCategory = $"NEXT GUIDED ({StepOf(nextOffer.Step)}) [!]{tourSuffix}";
-                PinnedTitle = nextOffer.ShortLabel;
-                PinnedDetail = $"Speak with {nextOffer.GiverLabel} ({nextOffer.GiverRoomName})";
-                if (_trackerHeaderText != null) _trackerHeaderText.text = PinnedCategory;
-                if (_trackerDetailText != null)
-                {
-                    var sb = new StringBuilder(160);
-                    sb.Append($"<b><color=#FFDD44>[!] {MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel)}</color></b>\n");
-                    AppendReadyHere(sb, null);
-                    AppendOffersHere(sb);
-                    sb.Append($"<color=#77DDFF>Speak:</color> {MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel)} ({MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName)})");
-                    if (showNextRoute)
-                    {
-                        sb.Append($"\n<color=#FFDD44>Route:</color> {MushProtocol.EscapeUnityRichText(FormatTrackerRouteText(_trackerRouteRoomName, _trackerRouteCommand, _trackerRouteHops))}");
-                    }
-                    if (hasSailDest)
-                    {
-                        sb.Append($"\n<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})");
-                    }
-                    _trackerDetailText.text = sb.ToString();
-                }
-                if (_trackerActionBtn != null)
-                {
-                    _trackerActionBtn.gameObject.SetActive(true);
-                    if (_trackerActionLbl != null)
-                    {
-                        if (!string.IsNullOrEmpty(nextRouteCmd))
-                            _trackerActionLbl.text = FormatTrackerRouteButtonLabel(nextRouteCmd, _trackerRouteHops);
-                        else if (hasSailDest)
-                            _trackerActionLbl.text = $"SAIL {sailDest.PortId.ToUpperInvariant()}";
-                        else
-                            _trackerActionLbl.text = "WAYFINDER";
-                    }
-                }
-                if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(!string.IsNullOrEmpty(nextOffer.GiverRoomEntry));
-                return;
-            }
+                State = TacSimTrackerState.Offer, Subject = $"offer:{offer.Key}", Title = offer.Title,
+                Kicker = Join("Quest offered", StepWords(offer.Key, offer.Category)),
+                // The words of the server are longer than the card, and they are never cut. They stand in the offer.
+                Words = $"{(string.IsNullOrEmpty(offer.GiverName) ? "Somebody here" : offer.GiverName)} offers a quest. It is optional.",
+                Next = string.IsNullOrEmpty(offer.GiverName) ? string.Empty : $"{offer.GiverName} · here",
+                Main = new TacSimAct { Id = $"offer:{offer.Key}:read", Label = "Read the offer", Kind = TacSimKitKind.Quest, Local = () => OpenPage(offer.GiverId, offer.Key) },
+                Aside = Aside("Not now"),
+            };
+            PutTour(card, offer.Key, offer.Category);
+            return card;
+        }
 
-            if (hasTour && tourAllDone)
+        private TacSimTrackerCard CardOf(GuidedTourRoadmapStep next)
+        {
+            var card = new TacSimTrackerCard
             {
-                PinnedCategory = $"CORRIDOR CAPTAIN ({tourDone}/{tourTotal}) [J]";
-                PinnedTitle = "Guided Tour Complete";
-                PinnedDetail = $"{tourDone}/{tourTotal} Guided Quests Completed";
-                if (_trackerHeaderText != null) _trackerHeaderText.text = PinnedCategory;
-                if (_trackerDetailText != null)
-                {
-                    _trackerDetailText.text = $"<b><color=#55EE99>★ CORRIDOR CAPTAIN</color></b>\nGuided Tour Complete ({tourDone}/{tourTotal}).\n<color=#77DDFF>Jobs Board:</color> +market/jobs";
-                }
-                if (_trackerActionBtn != null)
-                {
-                    _trackerActionBtn.gameObject.SetActive(true);
-                    if (_trackerActionLbl != null) _trackerActionLbl.text = "LOG [J]";
-                }
-                if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(false);
-                return;
-            }
+                State = TacSimTrackerState.NextStep, Subject = $"next:{next.Step}", Title = TourTitleOf(next.Step), Kicker = $"Next step · {next.Step} of {TourSteps}",
+                Next = $"Speak to {next.GiverLabel}", Aside = Aside("Unpin"),
+            };
+            PutTour(card, next.Key, "guided");
+            // The way leads to that first, and the flight is what it is for.
+            if (TryGetOriginPortRestockNeed(null, out var restock) && !string.IsNullOrEmpty(restock.CommoditySlug))
+                (card.Ship, card.IsShipShort) = ($"Buy {GoodWords(restock.CommoditySlug)} for the flight first", true);
+            PutWay(card, next.GiverRoomEntry, next.GiverRoomName);
+            QuestDestinationHint there = default;
+            bool sails = CanSail && PortIdHere.Length > 0 && TryGetNextGuidedOfferDestination(PortIdHere, out there);
+            card.Main = sails && (!card.IsShipShort || !HasRoute) ? SailTo(there)
+                // On her way there is no plan to make.
+                : RouteAct() ?? (IsAboardUnderWay ? OpensJournal() : RouteTo(next.GiverRoomEntry));
+            return card;
+        }
 
-            PinnedCategory = string.Empty;
-            PinnedTitle = string.Empty;
-            PinnedDetail = string.Empty;
-            if (_trackerActionBtn != null) _trackerActionBtn.gameObject.SetActive(false);
-            if (_trackerNavBtn != null) _trackerNavBtn.gameObject.SetActive(false);
+        private TacSimTrackerCard FinishedCard()
+        {
+            var card = new TacSimTrackerCard
+            {
+                State = TacSimTrackerState.Finished, Subject = "done", Kicker = "Corridor Captain", Title = "Guided Tour Complete",
+                Words = "The whole corridor is yours to chart. The jobs board has hauls and escorts.",
+                Main = JobsBoard("done:jobs"), Aside = Aside("Unpin"),
+            };
+            PutTour(card, GuidedTourKeys[0], "guided");
+            return card;
+        }
+
+        // ---- Where it goes on ---------------------------------------------------------------------------------
+
+        /// <summary>
+        /// A step of a landing site, whose place no feed tells: the server names the room where it is recorded, and there is nothing to do
+        /// there before it is met.
+        /// </summary>
+        private bool IsOffTheMap(MushActiveQuest quest, string entry) =>
+            NextStepOf(quest) is { } step && !quest.ReadyToFinish && !quest.CanFinishNow && TacSimStepPlace.Of(step).Is == TacSimStepPlace.Kind.None && entry == quest.NextRoomEntry;
+
+        /// <summary>The name of a room that a quest names, or nothing.</summary>
+        private static string RoomNameOf(MushActiveQuest quest, string entry) => string.IsNullOrEmpty(entry) ? string.Empty
+            : entry == quest.NextRoomEntry ? quest.NextRoomName ?? string.Empty
+            : quest.Checkpoints.Find(step => step.RoomEntry == entry)?.RoomName ?? string.Empty;
+
+        private bool HasRoute => _trackerRouteRoomName.Length > 0 && _trackerRouteHops > 0 && !IsTrackerRouteSuppressed(_trackerRouteCommand);
+
+        /// <summary>What a way of the server's own is called, such as through the lock of the ship. Null for a walk.</summary>
+        private static string PassageLabel(string command)
+        {
+            bool Is(string other) => string.Equals(command, other, StringComparison.OrdinalIgnoreCase);
+            return Is("+ship/board") ? "Board ship" : Is("+ship/leave") ? "Step ashore" : Is("+tv/bay in") || Is("+tv/bay") ? "Vehicle bay" : null;
+        }
+
+        /// <summary>
+        /// The room, how far it is, and the walk there. Where the way leads to another room first, such as the gallery of the berths, both
+        /// stand there.
+        /// </summary>
+        private void PutWay(TacSimTrackerCard card, string entry, string name)
+        {
+            bool walks = HasRoute && PassageLabel(_trackerRouteCommand) == null;
+            if (walks) (card.Room, card.Far, card.Walk) = (_trackerRouteRoomName, RoomsAway(_trackerRouteHops), _trackerRouteCommand);
+            if (string.IsNullOrEmpty(name)) return;
+            var way = WayTo(entry);
+            if (walks && (_trackerRouteCommand.EndsWith($" {entry}", StringComparison.Ordinal) || _trackerRouteRoomName == name)) return;
+            card.Place = name;
+            card.IsElsewhere = way.OtherPort.Length > 0;
+            card.PlaceNote = way.IsHere ? "you are here" : card.IsElsewhere ? $"{way.OtherPort} · another port" : way.Rooms is { } rooms ? RoomsAway(rooms) : string.Empty;
+        }
+
+        private string PortIdHere => _boundTradeState == null ? string.Empty
+            : (!string.IsNullOrEmpty(_boundTradeState.ActiveVenue) ? _boundTradeState.ActiveVenue : _boundTradeState.AboardDockedPortHint) ?? string.Empty;
+
+        /// <summary>A plan can be made at a berth. On her way she has one, and on a pad the rig comes first.</summary>
+        private bool CanSail => _boundTradeState != null && !IsAboardSailBlocked && !IsAboardUnderWay && !_boundTradeState.IsOnPad;
+
+        // ---- The button ---------------------------------------------------------------------------------------
+
+        private const string ShowRoute = "Show route";
+
+        private TacSimAct Aside(string label) => new TacSimAct { Id = "tracker:away", Label = label, Local = PutTrackerAway };
+
+        private TacSimAct OpensJournal() => new TacSimAct { Id = "tracker:journal", Label = "Open Journal", Local = () => SetOpen(true) };
+
+        /// <summary>An order to a rig is off while the rig is at work, and says for how long.</summary>
+        private TacSimAct OrdersRig(string id, string label, string command, TacSimKitKind kind)
+        {
+            var rigs = GetComponent<TacSimRigProgress>();
+            string busy = rigs != null ? rigs.WhyNot(command) : null;
+            _countsDown |= busy != null;
+            return new TacSimAct { Id = id, Label = label, Kind = kind, Command = busy == null ? command : null, Reason = busy, GoesOnce = true };
+        }
+
+        /// <summary>The way that the client has found: through a lock, or on foot. Null without one.</summary>
+        private TacSimAct RouteAct()
+        {
+            if (!HasRoute) return null;
+            string command = _trackerRouteCommand, passage = PassageLabel(command);
+            if (passage != null) return new TacSimAct { Id = $"way:{command}", Label = passage, Kind = TacSimKitKind.Way, Command = command, GoesOnce = true };
+            return RouteTo(command.Substring(command.LastIndexOf(' ') + 1));
+        }
+
+        private TacSimAct RouteTo(string entry) => new TacSimAct
+        {
+            Id = "way", Label = ShowRoute, Kind = TacSimKitKind.Way, Local = () =>
+            {
+                if (!TriggerTrackerWayfinder()) OnWayfinderRoomRequested?.Invoke(entry);
+            },
+        };
+
+        /// <summary>Picks the port and opens the desk where the departure is made. It never departs.</summary>
+        private TacSimAct SailTo(QuestDestinationHint to) => new TacSimAct
+        {
+            Id = $"sail:{to.PortId}", Label = $"Sail to {to.PortLabel}", Kind = TacSimKitKind.Way, Local = () =>
+            {
+                if (_boundTradeState != null) _boundTradeState.SelectedDestinationPort = to.PortId;
+                OnCommandRequested?.Invoke(OpenSailing);
+            },
+        };
+
+        /// <summary>The labels of the rule of the pad are written like a title. The card has none of those.</summary>
+        private static string Sentence(string label) => string.Join(" ", label.Split(' ').Select((word, at) =>
+            at > 0 && Array.IndexOf(TitleWords, word) >= 0 ? word.ToLowerInvariant() : word));
+        private static readonly string[] TitleWords = { "Scan", "Site", "Pockets", "Home", "Rig", "On", "Sound", "A" };
+
+        private TacSimAct MainOf(MushActiveQuest quest, TacSimTrackerCard card, bool rigFirst, bool onPad, TacSimPadAct pad, string entry)
+        {
+            string id = card.Subject;
+            var opens = new TacSimAct { Id = $"{id}:open", Label = "Open quest", Local = () => OpenPage(quest.TurnInHere ? quest.TurnInId : null, quest.Key) };
+            if (onPad && (rigFirst || !(quest.CanFinishNow || quest.CanCheckNow)))
+            {
+                if (pad.Command.Length == 0) return opens;
+                if (pad.AtHelm && RouteAct() is { } toTheHelm) return toTheHelm;
+                return pad.Step == TacSimPadStep.Recover ? Recovers(pad.Command)
+                    : pad.AtHelm ? new TacSimAct { Id = $"{id}:{pad.Step}", Label = Sentence(pad.Label), Kind = TacSimKitKind.Way, Command = pad.Command, GoesOnce = true }
+                    : OrdersRig($"{id}:{pad.Step}", Sentence(pad.Label), pad.Command, TacSimKitKind.Way);
+            }
+            if (rigFirst) return RouteAct() ?? Recovers(TacSimRecoverRig.Command);
+            if (quest.CanFinishNow)
+                return new TacSimAct { Id = $"{id}:turnin", Label = "Turn in", Kind = TacSimKitKind.Ready, Local = () => OpenPage(quest.TurnInId, quest.Key) };
+            if (quest.CanCheckNow)
+                return new TacSimAct { Id = $"{id}:verify", Label = "Verify", Kind = TacSimKitKind.Way, Local = () => OpenPage(quest.TurnInHere ? quest.TurnInId : null, quest.Key) };
+            if (DeskHere(quest, out string desk, out string command)) return Opens($"{id}:desk", desk, command, TacSimKitKind.Way);
+
+            // From a berth another port is a flight away, unless something has to be fetched here first.
+            bool toFetch = TryGetStowageObjectiveRoom(quest, out _) || TryGetOriginPortRestockNeed(quest, out _);
+            if (CanSail && TryGetDestinationPortForQuest(quest, out var to) && !IsQuestAtDestinationPort(quest) &&
+                (card.IsElsewhere && !toFetch || !HasRoute && card.Place.Length == 0 && PortIdHere.Length > 0))
+                return SailTo(to);
+            if (RouteAct() is { } way) return way;
+            return !string.IsNullOrEmpty(entry) && WayOf(quest).Length > 0 && !WayTo(entry).IsHere ? RouteTo(entry) : opens;
+
+            TacSimAct Recovers(string order) => OrdersRig($"{id}:recover", "Recover rig", order, TacSimKitKind.Quest);
+        }
+
+        /// <summary>Does what the main button of the card does, for the tests.</summary>
+        public void TriggerTrackerQuickAction()
+        {
+            var act = ShownCard?.Main;
+            if (act?.Local != null) act.Local();
+            else if (act?.Command != null) OnCommandRequested?.Invoke(act.Command);
         }
 
         public string ResolveObjectiveRoomEntry(MushActiveQuest active)
@@ -609,102 +556,33 @@ namespace TacSim.UI
             return true;
         }
 
-        public void TriggerTrackerQuickAction()
+        // ---- The map of the deck ------------------------------------------------------------------------------
+
+        /// <summary>
+        /// The steps of the tracked quest that are done in a room, for the badges on the map: only of a quest with two steps or more, and
+        /// not when all that is left is to hand it in. A step that can be done where the player stands counts as here.
+        /// </summary>
+        internal void DeckStepsInto(List<DeckStep> steps)
         {
-            if (LatestPanel == null) return;
-            var active = GetTrackedActiveQuest();
-            if (active != null)
+            steps.Clear();
+            var quest = GetTrackedActiveQuest();
+            if (quest == null || quest.Checkpoints.Count < 2 || quest.CanFinishNow || quest.ReadyToFinish) return;
+            for (int i = 0; i < quest.Checkpoints.Count; i++)
             {
-                bool needsRigRecovery = QuestNeedsRigRecovery(active);
-                if (TryGetPadAct(active, out var padAct) && (needsRigRecovery || !(active.CanFinishNow || active.CanCheckNow)))
-                {
-                    if (padAct.Command.Length == 0) OpenQuestDialogByKey(active.Key);
-                    else OnCommandRequested?.Invoke(padAct.AtHelm && !IsTrackerRouteSuppressed(_trackerRouteCommand) ? _trackerRouteCommand : padAct.Command);
-                    return;
-                }
-                if (needsRigRecovery)
-                {
-                    if (!string.IsNullOrEmpty(_trackerRouteCommand))
-                        OnCommandRequested?.Invoke(_trackerRouteCommand);
-                    else
-                        OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
-                    return;
-                }
-                if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
-                {
-                    ChainAfter(active, active.TurnInId);
-                    OnCommandRequested?.Invoke(active.FinishCmd);
-                    return;
-                }
-                if (active.CanCheckNow && !string.IsNullOrEmpty(active.CheckCmd))
-                {
-                    _pendingAutoFinishQuestKey = active.Key ?? string.Empty;
-                    _pendingAutoFinishStepsRemaining = 4;
-                    _pendingChainNpcId = active.TurnInId ?? string.Empty;
-                    _pendingChainCompletedQuestKey = string.Empty;
-                    OnCommandRequested?.Invoke(active.CheckCmd);
-                    return;
-                }
-                if (DeskHere(active, out _, out string deskCommand))
-                {
-                    OnCommandRequested?.Invoke(deskCommand);
-                    return;
-                }
-                if (!IsTrackerRouteSuppressed(_trackerRouteCommand))
-                {
-                    OnCommandRequested?.Invoke(_trackerRouteCommand);
-                    return;
-                }
-                if (WayOf(active).Length > 0)
-                {
-                    OnWayfinderRoomRequested?.Invoke(WayOf(active));
-                    return;
-                }
-                OpenQuestDialogByKey(active.Key);
-                return;
+                var step = quest.Checkpoints[i];
+                if (step.Checked) continue;
+                var place = TacSimStepPlace.Of(step);
+                if (place.Is != TacSimStepPlace.Kind.Room) continue;
+                steps.Add(new DeckStep(i + 1, step.AlsoRooms.Count > 0 ? RoomOf(step, place.Entry) : place.Entry, step.LiveReady));
             }
-            var topOffer = GetOfferToTrack();
-            if (topOffer != null)
-            {
-                if (!string.IsNullOrEmpty(topOffer.AcceptCmd))
-                {
-                    _manualPinActive = false;
-                    OnCommandRequested?.Invoke(topOffer.AcceptCmd);
-                    return;
-                }
-                OpenNpcQuestDialog(topOffer.GiverId);
-                return;
-            }
-            if (TryGetNextGuidedOffer(out var nextOffer))
-            {
-                if (!IsTrackerRouteSuppressed(_trackerRouteCommand))
-                {
-                    OnCommandRequested?.Invoke(_trackerRouteCommand);
-                    return;
-                }
-                string curPort = _boundTradeState != null
-                    ? (!string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
-                        ? _boundTradeState.ActiveVenue
-                        : _boundTradeState.AboardDockedPortHint)
-                    : string.Empty;
-                if (!IsAboardSailBlocked &&
-                    !string.IsNullOrEmpty(curPort) &&
-                    TryGetNextGuidedOfferDestination(curPort, out var sailDest))
-                {
-                    OnCommandRequested?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/plan", sailDest.PortId));
-                    return;
-                }
-                if (!string.IsNullOrEmpty(nextOffer.GiverRoomEntry))
-                {
-                    OnWayfinderRoomRequested?.Invoke(nextOffer.GiverRoomEntry);
-                    return;
-                }
-            }
-            if (TryGetGuidedTourProgress(out _, out _, out _, out bool allDone) && allDone)
-            {
-                ActiveQuestSubTab = "completed";
-                SetOpen(true);
-            }
+        }
+
+        /// <summary>Whether the room that the server names for the next step says nothing: a license is bought anywhere, and a landing site is no room.</summary>
+        internal bool HasNoRoomFor(string entry)
+        {
+            var quest = GetTrackedActiveQuest();
+            return quest != null && !string.IsNullOrEmpty(entry) && entry == quest.NextRoomEntry && !quest.ReadyToFinish && !quest.CanFinishNow &&
+                NextStepOf(quest) is { } step && TacSimStepPlace.Of(step).Is != TacSimStepPlace.Kind.Room;
         }
     }
 }

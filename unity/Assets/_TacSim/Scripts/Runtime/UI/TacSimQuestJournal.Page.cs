@@ -232,7 +232,6 @@ namespace TacSim.UI
             }
             else if (offer != null && command == offer.AcceptCmd)
             {
-                _manualPinActive = false;
                 _check.Begin(TacSimQuestCheck.What.Accept, key, id + "accept", command, now);
             }
             else if (offer != null && command == offer.DeclineCmd) _check.Begin(TacSimQuestCheck.What.Decline, key, id + "end", command, now);

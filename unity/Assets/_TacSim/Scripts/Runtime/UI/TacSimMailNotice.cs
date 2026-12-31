@@ -116,7 +116,7 @@ namespace TacSim.UI
         }
 
         /// <summary>The boxes of the client have corners of 12 pixels at most, so the pill has a picture of its own, with its line and its fill.</summary>
-        private static Sprite Pill
+        internal static Sprite Pill
         {
             get
             {

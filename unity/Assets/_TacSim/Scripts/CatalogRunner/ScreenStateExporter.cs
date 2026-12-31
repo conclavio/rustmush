@@ -79,9 +79,6 @@ namespace TacSim.Tests
                 else loginSub = "Login";
             }
 
-            string roomQuestKey = NullIfBlank(FieldString(hud, "_roomQuestBannerKey"));
-            string roomQuestLbl = CleanUiText(UiText(hud, "_roomQuestBannerLabel"));
-            bool roomQuestVisible = !string.IsNullOrWhiteSpace(roomQuestKey) && !string.IsNullOrWhiteSpace(roomQuestLbl);
             bool interactVisible = GoActive(hud, "_interactBanner");
             bool helmVisible = GoActive(hud, "_helmFlightBar");
             bool dockingVisible = GoActive(hud, "_dockingPanel");
@@ -101,13 +98,6 @@ namespace TacSim.Tests
             obj["isArrivalWelcomeVisible"] = JsonNode.FromBool(GoActive(hud, "_arrivalWelcomeCard"));
             SetStr(obj, "arrivalWelcomeNpcId", NullIfBlank(FieldString(hud, "_arrivalWelcomeNpcId")));
             SetStr(obj, "arrivalWelcomeQuestKey", NullIfBlank(FieldString(hud, "_arrivalWelcomeQuestKey")));
-            obj["isRoomQuestBannerVisible"] = JsonNode.FromBool(roomQuestVisible);
-            if (roomQuestVisible)
-            {
-                SetStr(obj, "roomQuestBannerText", roomQuestLbl);
-                SetStr(obj, "roomQuestBannerNpcId", NullIfBlank(FieldString(hud, "_roomQuestBannerNpcId")));
-                SetStr(obj, "roomQuestBannerKey", roomQuestKey);
-            }
             obj["isInteractBannerVisible"] = JsonNode.FromBool(interactVisible);
             if (interactVisible)
             {

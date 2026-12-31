@@ -14,7 +14,7 @@ namespace TacSim.Tests
         {
             new ScreenPicture
             {
-                Id = "main-log-search", At = "StationWalk", Words = "2 of ",
+                Id = "main-log-search", At = "StationWalk", Words = "2 of 1",
                 Go = Ways(stage => Speak(stage, "#6", "Nadia Okafor-Sato", "Stickney, if anybody has a berth. I can pay my way."), Named("LogSearch"), stage => stage.Type("Find in the log", "berth")),
             },
             new ScreenPicture { Id = "main-log-new-below", At = "StationWalk", Words = "4 new lines below ↓", Go = Ways(MuchWasSaid, FourMoreWhileThePlayerReads) },

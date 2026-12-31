@@ -59,9 +59,7 @@ namespace TacSim.UI
             return flight is { IsReady: false } ? flight : hold ?? flight;
         }
 
-        // ---- What lanes of their own fill -----------------------------------------------------------------------
-
         /// <summary>Whether the card at the right of the HUD shows this quest.</summary>
-        internal bool IsOnHud(string key) => !string.IsNullOrEmpty(key) && key == TrackedQuestKey && HasPinnedObjective && !_manualPinActive;
+        internal bool IsOnHud(string key) => !string.IsNullOrEmpty(key) && ShownCard?.Subject == $"q:{key}";
     }
 }

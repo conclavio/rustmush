@@ -144,7 +144,7 @@ namespace TacSim.Tests
             Quests(stage, @"{""key"":""work"",""title"":""Work"",""next_step"":""Do it"",""checkpoints"":[{""id"":""a"",""title"":""Do it"",""room_entry"":""room.c08_chandlery"",""room_name"":""Co-op Chandlery""}]}");
             StringAssert.Contains("\nNext: Do it · Co-op Chandlery, 1 room away\n", Open(stage).Words);
             Quests(stage, @"{""key"":""work"",""title"":"""",""checkpoints"":[]}");
-            StringAssert.Contains("HERE IN THE EXCHANGE HALL\n1\nA quest\nOPTIONAL\nPLAN", journal.JournalBodySnapshot);
+            StringAssert.Contains("HERE IN THE EXCHANGE HALL\n1\nA quest\nOPTIONAL\nON HUD\nPLAN", journal.JournalBodySnapshot);
         });
 
         /// <summary>Greedy, as the engine breaks lines, with the letters of the font.</summary>

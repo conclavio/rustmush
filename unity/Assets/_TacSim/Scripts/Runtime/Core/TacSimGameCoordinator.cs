@@ -1093,7 +1093,9 @@ namespace TacSim.Core
                 Hud.SceneIntelModal.OnLocalPlayerTurnStarted += title =>
                 {
                     Audio?.PlayMarketChime();
-                    Hud?.FloatingCallouts?.ShowCallout($"YOUR TURN: {title.ToUpperInvariant()} [L]", new Color(0.35f, 1f, 0.68f, 1f), 2.4f);
+                    // The pill in the middle of the view says the same, where it is on the screen.
+                    if (Hud != null && !Hud.SceneIntelModal.TellsTheScene)
+                        Hud.FloatingCallouts?.ShowCallout($"YOUR TURN: {title.ToUpperInvariant()} [L]", new Color(0.35f, 1f, 0.68f, 1f), 2.4f);
                 };
             }
 
@@ -1656,7 +1658,7 @@ namespace TacSim.Core
                 Hud.Minimap.SyncMinimap(stage, pos, yaw, rightCornerBusy);
                 FollowDeckMap(stage);
                 Hud.TacticalOverview?.SetAvoidMidLeftMinimap(rightCornerBusy && !Hud.Minimap.IsCollapsed);
-                Hud.QuestJournal?.SyncTrackerVisibility(stage, rightCornerBusy || compactHud);
+                Hud.QuestJournal?.SyncTrackerVisibility(stage, rightCornerBusy, compactHud);
                 Hud.SceneIntelModal?.SetActiveStage(stage);
                 // At the helm, on a site and in a fight the cards need its place. The key L opens the scene there too.
                 bool walks = stage == TacSimActiveStage.StationWalk || stage == TacSimActiveStage.ShipInteriorWalk;

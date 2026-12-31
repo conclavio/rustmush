@@ -600,7 +600,7 @@ namespace TacSim.Tests
             RectTransform Part(string name) => stage.Hud.GetComponentsInChildren<RectTransform>(true).Single(one => one.name == name);
             var room = stage.Hud.Room;
             var screen = new Vector2(1600f, 900f);
-            var banners = new[] { "RoomQuestActionBanner", TacSimWindowRoom.Wayfinder, "ActiveRpSceneBanner" }.Select(Part).ToList();
+            var banners = new[] { TacSimWindowRoom.Wayfinder, "ActiveRpSceneBanner" }.Select(Part).ToList();
             foreach (var one in banners) one.gameObject.SetActive(false);
             room.Arrange(screen, false);
             Assert.AreEqual(114f, room.MiddleFoot);

@@ -239,7 +239,6 @@ public static partial class TacSimStateExtractor
                 loginSub = "Login";
         }
 
-        bool roomQuestBannerVisible = IsButtonGameObjectActive(reader, hudInst, "_roomQuestBannerBtn");
         bool interactBannerVisible = reader.IsUnityGameObjectFieldActive(hudInst, "_interactBanner");
         bool helmFlightBarVisible = reader.IsUnityGameObjectFieldActive(hudInst, "_helmFlightBar");
         bool dockingHudVisible = reader.IsUnityGameObjectFieldActive(hudInst, "_dockingPanel");
@@ -258,10 +257,6 @@ public static partial class TacSimStateExtractor
             IsLoginOverlayVisible = loginVisible,
             LoginSubScreen = loginSub,
             IsCinematicHudActive = reader.ReadBoolField(hudInst, "_isCinematicHudActive") ?? false,
-            IsRoomQuestBannerVisible = roomQuestBannerVisible,
-            RoomQuestBannerText = roomQuestBannerVisible ? CleanUiText(reader.ReadUnityUiTextField(hudInst, "_roomQuestBannerLabel")) : null,
-            RoomQuestBannerNpcId = roomQuestBannerVisible ? NullIfBlank(reader.ReadStringField(hudInst, "_roomQuestBannerNpcId")) : null,
-            RoomQuestBannerKey = roomQuestBannerVisible ? NullIfBlank(reader.ReadStringField(hudInst, "_roomQuestBannerKey")) : null,
             IsInteractBannerVisible = interactBannerVisible,
             InteractTitle = interactBannerVisible ? CleanUiText(reader.ReadUnityUiTextField(hudInst, "_interactTitleText")) : null,
             InteractSubtitle = interactBannerVisible ? CleanUiText(reader.ReadUnityUiTextField(hudInst, "_interactSubText")) : null,
@@ -771,18 +766,6 @@ public static partial class TacSimStateExtractor
             }
             panels.PortFeeds.Add(row);
         }
-    }
-
-    private static bool IsButtonGameObjectActive(MonoMemoryReader reader, ulong ownerPtr, string buttonFieldName)
-    {
-        ulong btnComp = reader.ReadObjectFieldPtr(ownerPtr, buttonFieldName);
-        if (!MonoMemoryReader.IsValidPtr(btnComp)) return false;
-        // Component's native pointer at +0x10; MonoBehaviour/Button doesn't directly expose GameObject ptr in managed fields,
-        // so check associated text/bg or fallback to non-empty banner text on _roomQuestBannerLabel.
-        // In TacSimHudController, _roomQuestBannerBtn.gameObject.SetActive(show) AND _roomQuestBannerKey is cleared when hidden.
-        string? key = reader.ReadStringField(ownerPtr, "_roomQuestBannerKey");
-        string? lbl = CleanUiText(reader.ReadUnityUiTextField(ownerPtr, "_roomQuestBannerLabel"));
-        return !string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(lbl);
     }
 
     private static List<ChatLogEntrySnapshot> ReadRecentChatLog(MonoMemoryReader reader, ulong hudInst, int maxEntries)

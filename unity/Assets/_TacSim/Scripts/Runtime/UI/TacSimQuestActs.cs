@@ -139,7 +139,7 @@ namespace TacSim.UI
 
         // ---- The act ------------------------------------------------------------------------------------------
 
-        /// <summary>Opens a window of the client. The page gives way to it.</summary>
+        /// <summary>Opens a window of the client, also without a connection. The page gives way to it.</summary>
         private TacSimAct Opens(string id, string label, string command, TacSimKitKind kind = TacSimKitKind.Normal) => new TacSimAct
         {
             Id = id, Label = label, Kind = kind, Local = () =>
@@ -162,7 +162,7 @@ namespace TacSim.UI
             {
                 case LicenseStep: return Waits(TacSimPortActs.License(LicenseView, "Buy license"), _licenseOut, LicenseView);
                 case RigStep when isHere: return Waits(TacSimPortActs.Lease(RigsView, "Lease rig", Hud != null && Hud.RigTermEnded), _leaseOut, RigsView);
-                case "coop_enrolment" when isHere: return Opens(id + ":enroll", "Enroll a ship", "ui:open_coop_enrol");
+                case CoopStep when isHere: return Opens(id + ":enroll", "Enroll a ship", "ui:open_coop_enrol");
                 case "ship_refit" when isHere:
                     return _boundTradeState != null && !QuestRefitHoldReadiness.Of(_boundTradeState).CargoEmpty
                         ? Opens(id + ":clear", "Clear the hold", OpenTrade) : Opens(id + ":yard", "Open yard", "ui:open_yard");

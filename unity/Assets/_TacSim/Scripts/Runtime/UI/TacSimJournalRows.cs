@@ -147,7 +147,7 @@ namespace TacSim.UI
 
         private static TacSimJournalRow Of(GuidedTourRoadmapStep step, TacSimJournalPlace place) => new TacSimJournalRow
         {
-            Kind = TacSimJournalKind.NextStep, Key = step.Key, Title = step.ShortLabel, Kicker = $"Guided tour · next step {step.Step} of {TacSimQuestJournal.TourSteps}",
+            Kind = TacSimJournalKind.NextStep, Key = step.Key, Title = TacSimQuestJournal.TourTitleOf(step.Step), Kicker = $"Guided tour · next step {step.Step} of {TacSimQuestJournal.TourSteps}",
             Line = $"Speak to {step.GiverLabel}", Where = place.Words,
         };
 

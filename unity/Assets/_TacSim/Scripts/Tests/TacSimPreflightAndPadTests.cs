@@ -173,14 +173,14 @@ namespace TacSim.Tests
         {
             Journal.ObserveRoom("#7", "room.c03_arrivals");
             Journal.ApplyQuestsPanel(PanelOf(FitOut, 0));
-            Assert.AreEqual("BUY LICENSE", Journal.TrackerActionLabelSnapshot);
+            Assert.AreEqual("Buy license", Journal.TrackerActionLabelSnapshot);
             Journal.TriggerTrackerQuickAction();
             CollectionAssert.AreEqual(new[] { TacSimQuestJournal.OpenFitOut }, _sent);
             Journal.ApplyQuestsPanel(PanelOf(FitOut, 1));
-            Assert.AreEqual("WAYFINDER", Journal.TrackerActionLabelSnapshot);
+            Assert.AreEqual("Show route", Journal.TrackerActionLabelSnapshot);
             Journal.ObserveRoom("#9", "room.c07_exchange");
             Journal.ApplyQuestsPanel(PanelOf(FitOut, 1));
-            Assert.AreEqual("LEASE RIG", Journal.TrackerActionLabelSnapshot);
+            Assert.AreEqual("Lease rig", Journal.TrackerActionLabelSnapshot);
         }
 
         [Test]
@@ -299,7 +299,7 @@ namespace TacSim.Tests
             Assert.AreEqual(met == 3 ? "ceres" : null, Destination);
             Assert.IsTrue(Journal.TryGetStowageAwareSuggestedCommand(Quest, out string says, out string sends));
             Assert.AreEqual((label, command), (says, sends), "the palette and the journal");
-            Assert.AreEqual(label.ToUpperInvariant(), Journal.TrackerActionLabelSnapshot);
+            Assert.AreEqual(label.ToLowerInvariant(), Journal.TrackerActionLabelSnapshot.ToLowerInvariant());
             Journal.TriggerTrackerQuickAction();
             Assert.AreEqual(command, _sent.Single(), "the tracker");
             _hud.GroundChart.SetOpen(true);

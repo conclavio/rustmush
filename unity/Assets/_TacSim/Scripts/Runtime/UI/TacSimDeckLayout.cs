@@ -223,29 +223,67 @@ namespace TacSim.UI
         /// Where the name and the marks stand in the box of a room: in the middle, the marks under the name, or beside it in a low room.
         /// A stair in the corner keeps its place, and the words give way to it.
         /// </summary>
-        /// <param name="marks">The width of "You" and of the diamond, or 0 for neither.</param>
+        /// <param name="marks">The width of "You", of the diamond and of the badges, or 0 for none of them.</param>
         /// <param name="lines">How many lines more stand under all that.</param>
-        internal static (Rect name, Rect marks) WordsIn(DeckCell cell, float marks, int lines = 0)
+        /// <param name="high">How high the marks are: a badge is higher than a word.</param>
+        internal static (Rect name, Rect marks) WordsIn(DeckCell cell, float marks, int lines = 0, float high = MarkHeight)
         {
             var box = cell.Box;
             float name = cell.NameWidth, names = cell.Lines.Length * LineHeight;
-            float y = (box.height - names - (marks > 0f ? MarkHeight : 0f) - lines * MarkHeight) * 0.5f;
+            float y = (box.height - names - (marks > 0f ? high : 0f) - lines * MarkHeight) * 0.5f;
             var stairs = new Rect(FromWall - cell.Inset, box.height + cell.Inset - FromWall - StairHeight, cell.Stairs * StairStep, StairHeight);
             if (marks > 0f && (cell.MarkBeside || y < Air))
             {
                 float left = (box.width - name - Gap - marks) * 0.5f, top = (box.height - names - lines * MarkHeight) * 0.5f;
                 var alone = new Rect(left, top, name, names);
                 bool fits = left >= Air && (cell.Stairs == 0 || !alone.Overlaps(stairs));
-                if (cell.MarkBeside || fits) return (alone, new Rect(left + name + Gap, top + (names - MarkHeight) * 0.5f, marks, MarkHeight));
+                if (cell.MarkBeside || fits) return (alone, new Rect(left + name + Gap, top + (names - high) * 0.5f, marks, high));
             }
             var words = new Rect((box.width - name) * 0.5f, y, name, names);
-            var under = new Rect((box.width - marks) * 0.5f, y + names, marks, MarkHeight);
+            var under = new Rect((box.width - marks) * 0.5f, y + names, marks, high);
             if (cell.Stairs == 0) return (words, under);
             if (words.Overlaps(stairs)) words.y = Mathf.Max(0f, stairs.yMin - names);
             under.y = words.yMax;
-            if (marks > 0f && under.Overlaps(stairs)) under.x = Mathf.Min(stairs.xMax, box.width - marks);
+            if (marks <= 0f || !under.Overlaps(stairs)) return (words, under);
+            under.x = Mathf.Min(stairs.xMax, box.width - marks);
+            if (!under.Overlaps(stairs)) return (words, under);
+            // The marks are too wide to stand beside the stair, so all of it goes up over it.
+            words.y = Mathf.Max(0f, stairs.yMin - names - high);
+            (under.x, under.y) = ((box.width - marks) * 0.5f, words.yMax);
             return (words, under);
         }
+
+        /// <summary>A badge, and the least that its number can be read in.</summary>
+        internal const float Badge = 18f, LeastBadge = MarkHeight;
+
+        /// <summary>
+        /// How large the badges are in this room, how many stand there, and whether `+2` for the others has room as well. As many as there
+        /// can be, and those as large as they can be. The room does not grow for them: no room of the map may move while the quest goes on.
+        /// </summary>
+        /// <param name="before">The width of "You" and of the diamond, with the gap behind them, or 0.</param>
+        /// <param name="wants">How many steps are done here.</param>
+        /// <param name="moreWidth">How wide the words for so many others are.</param>
+        /// <returns>No badge where not even one has room.</returns>
+        internal static (float size, int count, bool more) BadgesIn(DeckCell cell, float before, int wants, Func<int, float> moreWidth)
+        {
+            var box = cell.Box;
+            var stairs = new Rect(FromWall - cell.Inset, box.height + cell.Inset - FromWall - StairHeight, cell.Stairs * StairStep, StairHeight);
+            bool Fits(float size, float marks)
+            {
+                var (name, at) = WordsIn(cell, marks, 0, size);
+                return name.xMin >= 0f && at.xMin >= 0f && name.xMax <= box.width && at.xMax <= box.width && name.yMin >= -0.3f && at.yMin >= -0.3f && at.yMax <= box.height + 0.3f &&
+                    (cell.Stairs == 0 || !at.Overlaps(stairs) && !name.Overlaps(stairs));
+            }
+            foreach (bool more in new[] { true, false })
+                for (int count = wants; count > 0; count--)
+                    for (float size = Badge; size >= LeastBadge; size--)
+                        if (Fits(size, before + BadgesWidth(size, count, more ? wants - count : 0, moreWidth))) return (size, count, more && count < wants);
+            return (Badge, 0, false);
+        }
+
+        /// <param name="others">How many do not stand there, for the words behind the badges, or 0.</param>
+        internal static float BadgesWidth(float size, int count, int others, Func<int, float> moreWidth) =>
+            count * size + (count - 1) * Gap + (others > 0 ? Gap + moreWidth(others) : 0f);
 
         /// <summary>The words on as many lines as they may have. A line that is too long, and the last one when there is more, ends in "…".</summary>
         private static (string[] lines, bool isCut) Wrap(string words, float width, int most, Func<string, float> widthOf)
