@@ -120,7 +120,11 @@ namespace TacSim.UI
             float ITacSimTradeCall.Draw(TacSimTradeView view, float width)
             {
                 _stands = view == TacSimTradeView.ForSale || view == TacSimTradeView.Wanted;
-                if (!_stands) return 0f;
+                if (!_stands)
+                {
+                    if (!IsShown) TacSimKitWords.Switch(_hud._oldBoard, false);
+                    return 0f;
+                }
                 TacSimKitWords.Switch(_hud._oldBoard, true);
                 _hud.RebuildListingCards();
                 return 0f;

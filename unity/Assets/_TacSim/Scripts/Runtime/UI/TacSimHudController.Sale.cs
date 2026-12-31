@@ -75,7 +75,7 @@ namespace TacSim.UI
                 return row.IsWantedBid ? $"for the quest: {Amount(one.TargetQuantity)} to sell" : $"for the quest: {Amount(one.StillNeeded(trade))} to buy";
             }
             if (row.IsWantedBid) return "for the quest: the yard needs an empty hold";
-            return trade.FindGoodByNameOrCode(row.GoodCode)?.Stowage == "stow.provisions" ? "for the quest: there are no stores aboard" : "for the quest: the tank is empty";
+            return QuestTradeNeed.NormalizeGoodSlug(row.GoodCode) == "provisions" ? "for the quest: there are no stores aboard" : "for the quest: the tank is empty";
         }
 
         // ---- What the client and the tests ask by the old names -----------------------------------------------

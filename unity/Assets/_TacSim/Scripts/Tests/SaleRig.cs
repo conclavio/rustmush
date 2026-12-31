@@ -31,8 +31,15 @@ namespace TacSim.Tests
         /// <summary>A press of a player who has seen the rows for a moment.</summary>
         internal static void Press(TacSimHudController hud, ulong id)
         {
-            Time.unscaledTime += TacSimKitDesk.HoldSeconds + 0.1f;
+            AMoment();
             Act(hud, id).Button.onClick.Invoke();
+        }
+
+        /// <summary>The time that a player needs before the next press, on the clock of a client and on that of a picture.</summary>
+        internal static void AMoment()
+        {
+            Time.unscaledTime += TacSimKitDesk.HoldSeconds + 0.1f;
+            ScreenStage.AMoment();
         }
 
         internal static TacSimSaleAmount Amount(TacSimHudController hud, ulong id) => hud.Sale.List.Table.PartOf(Key(id)) as TacSimSaleAmount;

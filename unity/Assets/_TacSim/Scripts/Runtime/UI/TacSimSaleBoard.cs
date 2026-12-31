@@ -306,6 +306,11 @@ namespace TacSim.UI
         private static TacSimAct SaleOf(TacSimTradeAndShipState trade, MarketListingRow row, int amount, bool all, string id, int here, int going)
         {
             var act = TacSimTradeActs.Sell(trade, row, amount, all, id);
+            if (row.UnitPriceMinor <= 0L)
+            {
+                (act.Label, act.Price, act.Command, act.IsUnknown) = ("Unknown", null, null, true);
+                return act;
+            }
             if (row.QuantityUnknown || !row.IsFunded || row.Quantity <= 0 || !(trade.SellableInto(row) is { } free)) return act;
             if (free <= 0)
             {

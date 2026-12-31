@@ -47,7 +47,7 @@ namespace TacSim.UI
         private Dictionary<string, Vector2> _acts = new Dictionary<string, Vector2>(), _actsBefore = new Dictionary<string, Vector2>();
         private int _noticesUsed;
         private bool _isShown;
-        private (TacSimTradeView View, Vector2 Size)? _drawn;
+        private bool _drawn;
         private (TacSimTradeView View, string Shop, string Search)? _at;
         private TacSimSaleBoard _board;
         private ulong? _typingFor;
@@ -90,7 +90,7 @@ namespace TacSim.UI
             // After the list, which draws its rows at the same time and holds the presses for that.
             _desk.OnChanged += () =>
             {
-                if (_isShown && _root != null && _drawn is { } last) Draw(last.View, last.Size);
+                if (_isShown && _root != null && _drawn && hud.Terminal.IsOpen) hud.DrawTerminal();
             };
         }
 
@@ -127,7 +127,7 @@ namespace TacSim.UI
             _isShown = on;
             TacSimKitWords.Switch(_root, on);
             if (on) return;
-            (_drawn, _board) = (null, null);
+            (_drawn, _board) = (false, null);
             _words.Clear();
         }
 
@@ -139,7 +139,8 @@ namespace TacSim.UI
             _hud.ForgetSaleAmounts();
             _desk.Forget();
             _list.ToTop();
-            (_drawn, _at, _board) = (null, null, null);
+            (_drawn, _at, _board) = (false, null, null);
+            _words.Clear();
         }
 
         public string Words => string.Join("\n", _words);
@@ -150,7 +151,7 @@ namespace TacSim.UI
         {
             var trade = _hud.Trade;
             if (trade == null) return;
-            _drawn = (view, size);
+            _drawn = true;
             _words.Clear();
             _noticesUsed = 0;
             (_acts, _actsBefore) = (_actsBefore, _acts);
@@ -367,6 +368,8 @@ namespace TacSim.UI
             }
             else if (more) words.Add($"{trade.Listings.Count.ToString("N0", CultureInfo.InvariantCulture)} {(trade.Listings.Count == 1 ? "row of this board is" : "rows of this board are")} read. More can be loaded.");
             if (isRead && _board.HasShares) words.Add("The figure on Sell is about what you get: what the port and the Co-op take is off it.");
+            if (isRead && _board.Listings.Count > 0)
+                words.Add(trade.HasMarketBulletin ? "What other ports pay is from the bulletin of the day." : "The bulletin was not read, so no row says what other ports pay.");
             var topUp = isRead ? trip?.TopUp : null;
             bool any = more && !reads || words.Count > 0 || topUp != null && topUp.Offered;
             TacSimKitWords.Switch(_foot, any);
