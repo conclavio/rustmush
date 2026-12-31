@@ -1,0 +1,130 @@
+//! **What the quests want of the hold, and which purchases count only aboard the ship.** Unity's twins are
+//! `TacSimQuestJournal.Cargo.cs` and `QuestTradeNeed.IsBoughtElsewhere`.
+
+use super::*;
+
+/// Goods that an open quest wants, and where they go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CargoWant {
+    pub good: String,
+    /// The port where they are sold. `None` for goods that the works need.
+    pub sold_at: Option<String>,
+}
+
+/// A run whose load is still to be bought. The server counts what was bought into the hold of a ship alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenRun {
+    pub good: String,
+    pub quest_title: String,
+}
+
+/// Whether this step is a run that still buys.
+fn is_buying(step: &QuestCheckpoint) -> bool {
+    let is_run = step.objective.as_ref().is_some_and(|it| it.kind == "trade");
+    is_run && step.progress.as_ref().is_some_and(|it| it.stage == "buy")
+}
+
+/// Whether the goods of this step count only when they are bought into a hold: those of a run, and those of a purchase
+/// from which a run of the same quest starts.
+pub(super) fn buys_into_hold(quest: &ActiveQuest, step: &QuestCheckpoint) -> bool {
+    let left = |step: &QuestCheckpoint| step.progress.as_ref().map_or(0, StepProgress::left);
+    let is_open = |run: &&QuestCheckpoint| is_buying(run) && left(run) > 0;
+    let Some(objective) = &step.objective else {
+        return false;
+    };
+    match objective.kind.as_str() {
+        "trade" => is_open(&step),
+        "market_purchase" if step.progress.is_none() || left(step) > 0 => {
+            quest.checkpoints.iter().filter(is_open).any(|run| {
+                let run = run.objective.as_ref();
+                run.is_some_and(|run| {
+                    run.origin == objective.market && run.commodity == objective.commodity
+                })
+            })
+        }
+        _ => false,
+    }
+}
+
+/// What this step wants of the goods in the hold.
+fn wants_of(step: &QuestCheckpoint) -> Vec<CargoWant> {
+    let Some(objective) = &step.objective else {
+        return Vec::new();
+    };
+    let progress = step.progress.as_ref();
+    let is_over = progress.is_some_and(|it| it.left() == 0);
+    match objective.kind.as_str() {
+        kind @ ("trade" | "market_sale") => {
+            // Of a run that still buys, the count is that of the purchase. What was aboard before the quest does not
+            // count, at whatever port it is sold.
+            let is_none_bought = is_buying(step) && progress.is_some_and(|it| it.agreed() == 0);
+            if (is_over && !is_buying(step)) || is_none_bought {
+                return Vec::new();
+            }
+            let port = match kind {
+                "trade" => &objective.destination,
+                _ => &objective.market,
+            };
+            let want = (!port.is_empty()).then(|| CargoWant {
+                good: objective.commodity.clone(),
+                sold_at: Some(port.clone()),
+            });
+            want.into_iter().collect()
+        }
+        "works_order" => {
+            // An order that is booked can still lack goods.
+            if is_over && progress.is_some_and(|it| it.stage != "supply") {
+                return Vec::new();
+            }
+            let recipe = &reference()["recipes"][objective.recipe.as_str()];
+            let inputs = recipe["inputs"].as_array();
+            let inputs = inputs.filter(|_| recipe["shop"] == "works");
+            let goods = inputs.into_iter().flatten();
+            goods
+                .filter_map(|input| input["good"].as_str())
+                .map(|good| CargoWant {
+                    good: normalize_good_slug(good),
+                    sold_at: None,
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+impl QuestsSnapshot {
+    fn open_steps(&self) -> impl Iterator<Item = (&ActiveQuest, &QuestCheckpoint)> {
+        let steps = |quest| {
+            let quest: &ActiveQuest = quest;
+            quest.checkpoints.iter().map(move |step| (quest, step))
+        };
+        let all = self.active.iter().flat_map(steps);
+        all.filter(|(_, step)| !step.checked && !step.live_ready)
+    }
+
+    /// What the open steps of all quests want of the goods in the hold, by the typed fields of each step alone.
+    #[must_use]
+    pub fn cargo_wants(&self) -> Vec<CargoWant> {
+        self.open_steps()
+            .flat_map(|(_, step)| wants_of(step))
+            .collect()
+    }
+
+    /// The runs of all quests whose load is still to be bought.
+    #[must_use]
+    pub fn open_runs(&self) -> Vec<OpenRun> {
+        let runs = self
+            .open_steps()
+            .filter(|(quest, step)| is_buying(step) && buys_into_hold(quest, step));
+        runs.filter_map(|(quest, step)| {
+            Some(OpenRun {
+                good: step.objective.as_ref()?.commodity.clone(),
+                quest_title: quest.title.clone(),
+            })
+        })
+        .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -184,6 +184,10 @@ impl PortWalkState {
         }
     }
 
+    pub(super) fn writes_hour(&self) -> bool {
+        self.arrival.writes.is_some()
+    }
+
     /// Whether an hour is being written, which takes the key.
     pub(super) fn takes_hour_key(&mut self, key: &Key) -> bool {
         let Some(written) = &mut self.arrival.writes else {

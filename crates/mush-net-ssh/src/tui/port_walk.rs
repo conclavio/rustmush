@@ -30,6 +30,7 @@ mod departure;
 mod feeds;
 mod goods_meta;
 mod hold_sale;
+mod hold_stays;
 mod layouts;
 mod matches;
 mod plan;
@@ -45,7 +46,7 @@ use super::backend::sanitize_control_sequences as sanitize;
 use super::desk::{DeskTab, HeldKey, word};
 use super::exchange_desk::{ExchangeTab, JobsTab};
 use super::fit::{cut as truncate_str, cut_line, window_width};
-use super::full_hold::{amount, sells_here};
+use super::full_hold::{amount, is_of_a_person, sells_here};
 use super::keys::{Arrow, Key};
 use super::pad::{PAD_LOCK_REASON, PadStep, sealed_lock};
 use super::passage::{Destination, Passages, departure_style};
@@ -784,6 +785,8 @@ pub struct AskRow {
     pub good_id: String,
     pub good_name: String,
     pub vendor_name: String,
+    /// A person sells here, so a purchase counts for no quest.
+    pub by_person: bool,
     /// The shop that deals in the good, by its id. `None` when no shop does, or the server says no shops.
     pub shop: Option<String>,
     /// `None` when the server did not say, and so for the price.
@@ -801,6 +804,8 @@ pub struct BidRow {
     pub good_id: String,
     pub good_name: String,
     pub vendor_name: String,
+    /// A person buys here, so a sale counts for no quest.
+    pub by_person: bool,
     pub shop: Option<String>,
     pub quantity_wanted: Option<i64>,
     pub unit_price_minor: Option<i64>,
@@ -1067,6 +1072,8 @@ pub struct PortWalkState {
     own_hull_id: Option<String>,
     own_hull_name: String,
     own_hull_docked_here: bool,
+    /// The server said that the player acts from no ship.
+    has_no_ship: bool,
     berth_docked_hulls: Vec<DockedHullInfo>,
     simulator: Option<SimulatorState>,
     docked: bool,
@@ -1103,6 +1110,7 @@ pub struct PortWalkState {
     quest_markers: Vec<QuestMarker>,
     quest_trade_need: Option<QuestTradeNeed>,
     quest_trade_needs: Vec<QuestTradeNeed>,
+    quest_cargo: hold_stays::QuestCargo,
     quest_dest_port: Option<QuestDestinationHint>,
     quest_room_entry: Option<String>,
     quest_room_turn_in: bool,
@@ -1261,6 +1269,7 @@ impl PortWalkState {
             own_hull_id: None,
             own_hull_name: String::new(),
             own_hull_docked_here: false,
+            has_no_ship: false,
             berth_docked_hulls: Vec::new(),
             simulator: None,
             docked: true,
@@ -1293,6 +1302,7 @@ impl PortWalkState {
             quest_markers: Vec::new(),
             quest_trade_need: None,
             quest_trade_needs: Vec::new(),
+            quest_cargo: hold_stays::QuestCargo::default(),
             quest_dest_port: None,
             quest_room_entry: None,
             quest_room_turn_in: false,
@@ -1479,6 +1489,19 @@ impl PortWalkState {
     /// Cancel active free-text hull-name editing (e.g. when `Ctrl+G` toggles pixel view, `SSH-M-06`).
     pub fn cancel_hull_edit(&mut self) {
         self.editing_hull_name = false;
+    }
+
+    /// Whether the player writes the name of a ship or an hour in the drawer.
+    #[must_use]
+    pub fn is_writing(&self) -> bool {
+        self.drawer.is_some() && (self.editing_hull_name || self.writes_hour())
+    }
+
+    /// The box for the name of a ship is open.
+    #[cfg(test)]
+    pub(super) fn editing_name_for_test(&mut self) {
+        self.drawer = Some(PortDrawerKind::Coop);
+        self.editing_hull_name = true;
     }
 
     #[must_use]
@@ -2221,13 +2244,8 @@ impl PortWalkState {
         };
 
         let matches_book = |n: &QuestTradeNeed| -> bool {
-            self.asks
-                .iter()
-                .any(|a| n.matches_listing(&a.good_id, &a.good_name, false))
-                || self
-                    .bids
-                    .iter()
-                    .any(|b| n.matches_listing(&b.good_id, &b.good_name, true))
+            self.asks.iter().any(|a| self.is_quest_ask(n, a))
+                || self.bids.iter().any(|b| b.is_for(n))
         };
 
         let mut picked = if !self.asks.is_empty() || !self.bids.is_empty() {
@@ -2266,15 +2284,9 @@ impl PortWalkState {
         {
             return None;
         }
-        let has_ask = self
-            .asks
-            .iter()
-            .any(|a| need.matches_listing(&a.good_id, &a.good_name, false));
-        let has_bid = self
-            .bids
-            .iter()
-            .any(|b| need.matches_listing(&b.good_id, &b.good_name, true));
-        if has_ask || has_bid {
+        let has_ask = self.asks.iter().any(|a| self.is_quest_ask(need, a));
+        let has_bid = self.bids.iter().any(|b| b.is_for(need));
+        if has_ask || has_bid || self.is_bought_elsewhere(need) {
             return None;
         }
         need.venue_hint_label()
@@ -2346,6 +2358,7 @@ impl PortWalkState {
                 .iter()
                 .map(|l| (l.good_id.clone(), l.good_name.clone(), l.quantity))
                 .collect(),
+            buys_go_to_locker: self.buys_go_to_locker(),
             passages: self.passages().into_owned(),
         })
     }
@@ -2467,7 +2480,7 @@ impl PortWalkState {
     /// Returns `(commodity_slug, canonical_room_entry, canonical_room_name)`.
     #[must_use]
     pub fn origin_port_restock_desk(&self) -> Option<(&'static str, &'static str, &'static str)> {
-        if !self.stowage_loaded || self.quest_room_turn_in || self.needs_origin_port_procurement() {
+        if !self.stowage_loaded || self.quest_room_turn_in || self.lacks_the_quest_load() {
             return None;
         }
         // Guard unhydrated test fixtures that only set cargo lots and leave all tank/store fields 0.
@@ -2547,7 +2560,7 @@ impl PortWalkState {
         } else {
             return false;
         };
-        match supply_of(ask) {
+        match supply_of(ask).filter(|_| !ask.by_person) {
             Some("provisions") => !provisions_ok,
             Some(_) => !propellant_ok,
             None => false,
@@ -2559,6 +2572,12 @@ impl PortWalkState {
     /// before heading to Berth Gallery.
     #[must_use]
     pub fn needs_origin_port_procurement(&self) -> bool {
+        let need = self.quest_trade_need.as_ref();
+        self.lacks_the_quest_load() && !need.is_some_and(|need| self.is_bought_elsewhere(need))
+    }
+
+    /// Whether the tracked quest has cargo to buy that is not aboard, at whatever port it is bought.
+    fn lacks_the_quest_load(&self) -> bool {
         if !self.stowage_loaded || self.quest_room_turn_in {
             return false;
         }
@@ -2934,6 +2953,10 @@ impl PortWalkState {
             self.push_wrapped_log(format!("[QUEST] {said}"));
             return true;
         }
+        if let Some(words) = self.bought_elsewhere_words() {
+            self.push_wrapped_log(format!("[QUEST] {words}"));
+            return true;
+        }
         // What is aboard counts. Nothing at all is no quantity here: 0 stands for the most.
         let target_qty = self
             .quest_purchase()
@@ -2946,17 +2969,11 @@ impl PortWalkState {
             self.custom_trade_qty = Some(target_qty);
         }
         if need.wants_buy
-            && let Some(idx) = self
-                .asks
-                .iter()
-                .position(|a| need.matches_listing(&a.good_id, &a.good_name, false))
+            && let Some(idx) = self.asks.iter().position(|a| self.is_quest_ask(&need, a))
         {
             self.show_row(0, idx);
         } else if need.wants_sell
-            && let Some(idx) = self
-                .bids
-                .iter()
-                .position(|b| need.matches_listing(&b.good_id, &b.good_name, true))
+            && let Some(idx) = self.bids.iter().position(|b| b.is_for(&need))
         {
             self.show_row(1, idx);
         }
@@ -3735,7 +3752,9 @@ impl PortWalkState {
                 self.own_hull_name.clear();
                 self.reset_stowage();
                 self.place = super::voyage_strip::ShipPlace::default();
+                self.has_no_ship = true;
             } else if let Some(ship_obj) = ship_val.as_object() {
+                self.has_no_ship = false;
                 let new_hull_id = ship_obj
                     .get("hull_id")
                     .map(|v| match v {
@@ -4177,6 +4196,7 @@ impl PortWalkState {
                             good_id: gid,
                             good_name: gname,
                             vendor_name,
+                            by_person: is_of_a_person(item),
                             shop,
                             quantity_wanted: qty,
                             unit_price_minor: price,
@@ -4189,6 +4209,7 @@ impl PortWalkState {
                         good_id: gid,
                         good_name: gname,
                         vendor_name,
+                        by_person: is_of_a_person(item),
                         shop,
                         quantity: qty,
                         sold_whole: item.get("is_exact_lot").and_then(Value::as_bool) == Some(true),
@@ -4239,6 +4260,7 @@ impl PortWalkState {
                         good_id: gid,
                         good_name: gname,
                         vendor_name: String::new(),
+                        by_person: is_of_a_person(item),
                         shop: None,
                         quantity: qty,
                         sold_whole: false,
@@ -4281,6 +4303,7 @@ impl PortWalkState {
                         good_id: gid,
                         good_name: gname,
                         vendor_name: String::new(),
+                        by_person: is_of_a_person(item),
                         shop: None,
                         quantity_wanted: qty,
                         unit_price_minor: price,
@@ -8901,9 +8924,9 @@ impl PortWalkState {
                         {
                             if let Some(ask) = self.asks.get(idx) {
                                 let sel = idx == self.cursor_row;
-                                let q_match = effective_need.as_ref().is_some_and(|n| {
-                                    n.matches_listing(&ask.good_id, &ask.good_name, false)
-                                });
+                                let q_match = effective_need
+                                    .as_ref()
+                                    .is_some_and(|n| self.is_quest_ask(n, ask));
                                 let restock_ask = !q_match && self.is_restock_ask(ask);
                                 let highlighted = q_match || restock_ask;
                                 let fit_opt = self.max_fit_for_ask(ask);
@@ -9001,9 +9024,8 @@ impl PortWalkState {
                         {
                             if let Some(bid) = self.bids.get(idx) {
                                 let sel = idx == self.cursor_row;
-                                let q_match = effective_need.as_ref().is_some_and(|n| {
-                                    n.matches_listing(&bid.good_id, &bid.good_name, true)
-                                });
+                                let q_match =
+                                    effective_need.as_ref().is_some_and(|n| bid.is_for(n));
                                 let refit_clear = !q_match && self.is_refit_clear_bid(bid);
                                 let highlighted = q_match || refit_clear;
                                 let held_qty = if self.stowage_loaded {
@@ -14964,6 +14986,7 @@ mod tests {
             good_id: "tacsim:silicates".into(),
             good_name: "Silicates".into(),
             vendor_name: "Ceres Works".into(),
+            by_person: false,
             shop: None,
             quantity_wanted: Some(20),
             unit_price_minor: Some(1200),
@@ -14974,6 +14997,7 @@ mod tests {
             good_id: "tacsim:provisions".into(),
             good_name: "Provisions".into(),
             vendor_name: "Co-op Chandlery".into(),
+            by_person: false,
             shop: None,
             quantity_wanted: Some(30),
             unit_price_minor: Some(400),
@@ -14984,6 +15008,7 @@ mod tests {
             good_id: "tacsim:metals".into(),
             good_name: "Metals".into(),
             vendor_name: "Ceres Exchange".into(),
+            by_person: false,
             shop: None,
             quantity_wanted: Some(25),
             unit_price_minor: Some(900),
@@ -15303,6 +15328,7 @@ mod tests {
                 buy_step_missing: false,
                 room_entry: "room.c08_chandlery".into(),
                 room_name: "Co-op Chandlery".into(),
+                ..Default::default()
             },
             QuestTradeNeed {
                 quest_title: "Stock the Locker and Tanks".into(),
@@ -15314,6 +15340,7 @@ mod tests {
                 buy_step_missing: false,
                 room_entry: "room.c07_exchange".into(),
                 room_name: "Exchange Hall".into(),
+                ..Default::default()
             },
         ]);
         // At Co-op Chandlery: only Provisions Ask on board (no Propellant) -> shows Exchange Hall desk hint
@@ -15322,6 +15349,7 @@ mod tests {
             good_id: "tacsim:provisions".into(),
             good_name: "Provisions".into(),
             vendor_name: "Co-op Chandlery".into(),
+            by_person: false,
             shop: None,
             quantity: Some(40),
             sold_whole: false,
@@ -15357,6 +15385,7 @@ mod tests {
             good_id: "tacsim:propellant".into(),
             good_name: "Propellant".into(),
             vendor_name: "Exchange Hall".into(),
+            by_person: false,
             shop: None,
             quantity: Some(50),
             sold_whole: false,
@@ -16465,6 +16494,7 @@ mod tests {
             good_id: "tacsim:metals".into(),
             good_name: "Metals".into(),
             vendor_name: "Freeport".into(),
+            by_person: false,
             shop: None,
             quantity: Some(20),
             sold_whole: false,
@@ -16499,6 +16529,7 @@ mod tests {
             good_id: "tacsim:provisions".into(),
             good_name: "Voyage Provisions".into(),
             vendor_name: "Ceres Co-op".into(),
+            by_person: false,
             shop: None,
             quantity: Some(50),
             sold_whole: false,
@@ -16904,6 +16935,7 @@ mod tests {
                 buy_step_missing: false,
                 room_entry: "room.p11_service".into(),
                 room_name: "Service Counter".into(),
+                ..Default::default()
             }),
             Some(super::super::quests::QuestDestinationHint {
                 quest_title: "Deliver Your Mined Ore to Market".into(),
@@ -17089,6 +17121,7 @@ mod tests {
                 buy_step_missing: false,
                 room_entry: "room.p07_receiving".into(),
                 room_name: "Receiving Counter".into(),
+                ..Default::default()
             }),
             Some(super::super::quests::QuestDestinationHint {
                 quest_title: "Deliver Metals to Stickney Yards".into(),
@@ -17148,6 +17181,7 @@ mod tests {
                 buy_step_missing: false,
                 room_entry: "room.p07_receiving".into(),
                 room_name: "Receiving Counter".into(),
+                ..Default::default()
             }),
             Some(super::super::quests::QuestDestinationHint {
                 quest_title: "Metals Down the Corridor".into(),
@@ -17211,6 +17245,7 @@ mod tests {
                 buy_step_missing: false,
                 room_entry: "room.p11_service".into(),
                 room_name: "Service Counter".into(),
+                ..Default::default()
             }),
             Some(super::super::quests::QuestDestinationHint {
                 quest_title: "Deliver Your Mined Ore to Market".into(),

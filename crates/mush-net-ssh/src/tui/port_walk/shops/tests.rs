@@ -101,6 +101,7 @@ fn need(good: &str, sells: bool, room: &str) -> QuestTradeNeed {
         buy_step_missing: false,
         room_entry: room.into(),
         room_name: String::new(),
+        ..Default::default()
     }
 }
 
@@ -459,9 +460,9 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
     let mut st = at(DOCKMASTER, &full);
     open(&mut st);
     assert_eq!(st.shop.as_deref(), Some("arms"));
-    // 40 at 70 cr, 2 at 3,000 cr and 10 at 35 cr, in whatever shop. The bid of the hold counts one part, and what is
-    // sealed or held does not sell.
-    let sale = "sell the 3 lots that sell here for up to 9150.00 cr";
+    // 40 at 70 cr and 10 at 35 cr, in whatever shop. The parts have their own row, and what is sealed or held does not
+    // sell.
+    let sale = "sell the 2 lots that sell here for 3150.00 cr, 1 stays aboard";
     says(&st, &[&format!(" i, v: {sale} | e: prices")]);
     let _ = press(&mut st, Key::Char('i'));
     says(&st, &[&format!(" v: {sale} ")]);
@@ -471,6 +472,7 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
         &[
             "[SELL] 40 t of metal_ore for 2800.00 cr",
             "[SELL] 10 t of ice_ore for 350.00 cr",
+            "[SELL] Stays aboard: tacsim.part.plant.light_mk1 (sold one at a",
             &format!("[Confirm] It will {sale}. Press the key again"),
         ],
     );
@@ -484,12 +486,6 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
     let _ = press(&mut st, Key::Char('v'));
     assert!(st.hold_sale.is_on());
 
-    // While the board has not said how many of a part the bid takes, one is sold.
-    full["listings"].as_array_mut().expect("rows").pop();
-    let mut st = at(DOCKMASTER, &full);
-    st.open_trade_subtab(2, &[], &mut Vec::new());
-    says(&st, &["sell the 3 lots that sell here for 5750.00 cr"]);
-
     // A find is in no row, count or total of it, and sells by its own row.
     let find = lot("star_window", 1, 1, bid(13, 1, 250_000));
     let ore = lot("star_iron_ore", 10, 10, bid(14, 400, 400));
@@ -498,7 +494,7 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
     st.open_trade_subtab(2, &[], &mut Vec::new());
     says(
         &st,
-        &["sell the 1 lot that sells here, but no find, for 40.00 cr"],
+        &["sell the 1 lot that sells here for 40.00 cr, 1 stays aboard"],
     );
     full["ship"]["stowage"]["items"]
         .as_array_mut()
@@ -509,7 +505,7 @@ fn one_key_sells_every_lot_that_a_funded_bid_takes() {
     let _ = press(&mut st, Key::Char('v'));
     says(
         &st,
-        &["[SELL] Only a find sells here. Sell it on its own row."],
+        &["[SELL] What sells here is sold on its own row: star_window (a"],
     );
     assert!(!st.hold_sale.is_on());
 
