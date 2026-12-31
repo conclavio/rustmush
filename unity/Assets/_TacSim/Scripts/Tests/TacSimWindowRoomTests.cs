@@ -404,6 +404,41 @@ namespace TacSim.Tests
             }
         });
 
+        /// <summary>Whatever a side panel would cover a piece of steps back whole, or it stands in the room that is left.</summary>
+        [TestCase("cockpit-seat")]
+        [TestCase("quarry-site")]
+        public void NothingLooksOutFromUnderASidePanel(string id) => With(id, (stage, room) =>
+        {
+            foreach (string name in new[] { "ArenaTargetInspectCard", "ArenaMobilityBar", "ArenaMindStrip", "ArenaCriticalAlertBar" }) room.Named(name)?.gameObject.SetActive(true);
+            foreach (var screen in new[] { Small, Large, new Vector2(1600f, 900f), new Vector2(2133f, 900f) })
+            {
+                RectTransform[] Parts() => room.Named("ArenaSquadOrderBar") is { } bar && id == "cockpit-seat"
+                    ? bar.parent.Cast<Transform>().Select(one => (RectTransform)one).Where(one => one.gameObject.activeInHierarchy && one.GetComponentInChildren<Graphic>() != null).ToArray()
+                    : new[] { room.Named("SurfaceRoverActions"), room.Named("QuarryCard") };
+                stage.Hud.QuestJournal.SetOpen(false);
+                room.SidePanel = null;
+                room.Arrange(screen, false);
+                var were = Parts().Where(Seen).ToArray();
+                Assert.Greater(were.Length, 1);
+                stage.Hud.QuestJournal.SetOpen(true);
+                room.SidePanel = stage.Hud.Panels.Shown.Root;
+                room.Arrange(screen, false);
+                var panel = room.Place(room.SidePanel, screen);
+                foreach (var part in were.Where(Seen))
+                {
+                    var place = room.Place(part, screen);
+                    // The whole screen lies behind everything.
+                    if (place.width >= screen.x - 1f) continue;
+                    Assert.IsFalse(place.Overlaps(panel), $"{part.name} at {screen.x}: {place} under {panel}");
+                    Assert.Greater(place.width, 199f, part.name);
+                }
+                stage.Hud.QuestJournal.SetOpen(false);
+                room.SidePanel = null;
+                room.Arrange(screen, false);
+                foreach (var part in were) Assert.IsTrue(Seen(part), $"{part.name} comes back at {screen.x}");
+            }
+        });
+
         [Test]
         public void TheLinesOfNewsStandBelowOneAnother_AndBelowTheMatchLine() => With("cockpit-seat", (stage, room) =>
         {

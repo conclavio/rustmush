@@ -66,6 +66,7 @@ namespace TacSim.UI
             TacSimScenePill.Name, Wayfinder, TacSimTrackerPanel.ObjectName, Map, "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
             "PlaceHeader", "DeckMap", "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",
+            "ArenaTargetInspectCard", "ArenaSquadOrderBar", "ArenaMobilityBar", "ArenaMindStrip", "SurfaceRoverActions",
         };
 
         /// <summary>
@@ -235,7 +236,7 @@ namespace TacSim.UI
 
             // The pill of a letter stands there too, for as long as it is shown. It takes its place from the lowest banner, so it is no part of that.
             float belowPill = Shown(TacSimMailNotice.Name) ? 20f - Named(TacSimMailNotice.Name).offsetMin.y : 0f;
-            FitMiddle(screen, MiddleFoot + 20f, belowPill);
+            FitMiddle(screen, MiddleFoot + 20f, belowPill, panel);
             _callouts?.StepBack(isOpen && !PanelIsFree);
             FitTarget(screen);
 
@@ -407,7 +408,8 @@ namespace TacSim.UI
 
         /// <param name="belowBanners">How far down the lowest banner reaches, and half a line more.</param>
         /// <param name="belowPill">The same for the pill of a letter, or 0 without one.</param>
-        private void FitMiddle(Vector2 screen, float belowBanners, float belowPill)
+        /// <param name="panel">Where the side panel stands, which reaches further to the left than the cards of a fight that step back under it.</param>
+        private void FitMiddle(Vector2 screen, float belowBanners, float belowPill, Rect? panel)
         {
             string card = RightCards.FirstOrDefault(Shown);
             if (card == null)
@@ -415,7 +417,7 @@ namespace TacSim.UI
                 _callouts?.KeepTo(0f, float.MaxValue, screen.y * 0.5f - Mathf.Max(BelowScene, Mathf.Max(belowBanners, belowPill)));
                 return;
             }
-            float right = Place(Named(card), screen).xMin - 10f;
+            float right = Mathf.Min(Place(Named(card), screen).xMin, panel?.xMin ?? float.MaxValue) - 10f;
             float left = Mathf.Min(BesideFrames, right - 200f);
             foreach (string name in MiddleNames)
             {
