@@ -20,6 +20,8 @@ namespace TacSim.UI
         public Func<MarketListingRow, string> OfQuest = _ => null;
         /// <summary>The amount of it, or 0 when the row begins with the lot.</summary>
         public Func<MarketListingRow, int> QuestAmount = _ => 0;
+        /// <summary>Why a purchase out of this row does not count for a run that is open, as a sentence, or null.</summary>
+        public Func<MarketListingRow, string> NotForTheRun = _ => null;
         /// <summary>The trip that somebody picked, or null.</summary>
         public TacSimTradeTrip Trip;
         /// <summary>What the server said against the last trade of an act, by its id, or null.</summary>
@@ -237,7 +239,7 @@ namespace TacSim.UI
             said.Add($"#{row.ListingId}");
 
             var (amount, _, box) = AmountOf(trade, row, ask);
-            var act = TacSimTradeActs.Buy(trade, row, amount);
+            var act = TacSimTradeActs.Buy(trade, row, amount, ask.NotForTheRun(row));
             int most = TacSimTradeActs.Most(trade, row);
             return WithRefusal(new TacSimKitTableRow
             {

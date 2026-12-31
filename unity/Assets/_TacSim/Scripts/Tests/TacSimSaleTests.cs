@@ -188,6 +188,44 @@ namespace TacSim.Tests
             Assert.AreEqual("buys 10 t volatiles from Ann Reyes for 900 cr", Counter(Port(string.Empty, rows), "Bob", "volatiles").Single().Names);
             CollectionAssert.IsEmpty(Counter(Port(string.Empty, Row(9, "volatiles", 9_000, Ann, side: "ask")), Ann, "volatiles"));
         }
+
+        private static string OfPerson(string json) => json.Substring(0, json.Length - 1) + @",""party"":""person""}";
+        private static string OfHouse(string json) => json.Substring(0, json.Length - 1) + @",""party"":""house""}";
+
+        /// <summary>The server counts a trade with an organization alone. Without the quest the counter trades with whoever pays most and asks least.</summary>
+        [Test]
+        public void ForTheQuestTheCounterTradesWithNoPerson()
+        {
+            TacSimAct Of(TacSimTradeAndShipState trade, string quest, bool sells)
+            {
+                var groups = new TacSimTalkGroups();
+                new TacSimCounter { Trade = trade, Rows = trade.Listings, Goods = new[] { "metals" }, QuestGood = quest, QuestSells = sells, QuestAmount = sells ? 0 : 20 }.AddTo(groups);
+                return groups.Counter.SingleOrDefault();
+            }
+            var sale = Port(Lot("metals", 30, 30, OfPerson(Bid(8, 60, 31_000, gate: @"""can_sell"":false,""sell_blocked_text"":""Of that bid."""))), $"{OfHouse(Row(5, "metals", 28_000))},{OfPerson(Row(8, "metals", 31_000, Ann))}");
+            Assert.AreEqual(("Sell 30 t metals", "+market/sell 5=30", (string)null, TacSimKitKind.Quest), (Of(sale, "metals", true).Label, Of(sale, "metals", true).Command, Of(sale, "metals", true).Reason, Of(sale, "metals", true).Kind));
+            Assert.AreEqual((TacSimKitKind.Normal, "Of that bid."), (Of(sale, string.Empty, false).Kind, Of(sale, string.Empty, false).Reason));
+            var offers = Port(string.Empty, $"{OfPerson(Row(9, "metals", 15_000, Ann, side: "ask"))},{OfHouse(Row(10, "metals", 20_000, side: "ask"))}");
+            Assert.AreEqual(("Buy 20 t metals", "+market/buy #10=20 go max=400000"), (Of(offers, "metals", false).Label, Of(offers, "metals", false).Command));
+            StringAssert.StartsWith("+market/buy #9=", Of(offers, string.Empty, false).Command);
+            // A person alone is no way for the quest.
+            Assert.IsNull(TacSimSale.Of(Port(Lot("metals", 30, 30, OfPerson(Bid(8, 60, 31_000))), OfPerson(Row(8, "metals", 31_000, Ann))), "metals", sale.Listings.FindAll(row => row.IsOfPerson), forQuest: true));
+        }
+
+        [Test]
+        public void WithAShipThatIsClearedToLeaveTheCounterSaysWhyNothingGoes([Values] bool isBidTold)
+        {
+            string voyage = @"""voyage"":{""status"":""departing"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}";
+            var trade = Port(string.Empty, string.Empty);
+            // A server that names the bid names none then. An older one names none at any time.
+            trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{""enabled"":true,""venue"":""ceres"",""balance_minor"":9000000,""next_after"":null,""listings"":[{Row(5, "metals", 28_000)},{Row(10, "volatiles", 10_000, side: "ask")}],
+                ""locker"":{{""open"":true,""venue"":""ceres"",""vault_id"":77,""mass_kg"":0,""mass_limit_kg"":90000,""volume_l"":0,""volume_limit_l"":90000,""items"":[]}},
+                ""ship"":{{""hull_id"":""#412"",""docked"":true,""berth_state"":""docked"",""port"":""ceres_port"",{voyage},""stowage"":{{""vault_id"":167,""cargo_kg"":30000,""cargo_limit_kg"":100000,""cargo_l"":1,""cargo_limit_l"":120000,
+                ""tank_kg"":0,""tank_limit_kg"":80000,""stores_days"":0,""stores_limit_days"":120,""items"":[{Lot("metals", 30, 30, isBidTold ? "null" : null)}],""supplies"":[]}}}}}}"));
+            var acts = Counter(trade, null, "volatiles");
+            CollectionAssert.AreEqual(isBidTold ? new[] { "Buy 10 t volatiles" } : new[] { "Sell 30 t metals", "Buy 10 t volatiles" }, acts.Select(act => act.Label));
+            foreach (var act in acts) Assert.AreEqual((false, (string)null, "Your ship is cleared to leave, so nothing goes into the hold or out of it now."), (act.IsOn, act.Command, act.Reason));
+        }
     }
 
     public sealed partial class TacSimPortFeedTests

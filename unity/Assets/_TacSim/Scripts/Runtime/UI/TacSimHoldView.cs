@@ -359,6 +359,9 @@ namespace TacSim.UI
                 case TacSimHoldNote.TheWorksNeedsIt: notes.Add(port == null || row.QuestPort == here ? "for the quest: for the works" : $"for the quest: for the works at {port}"); break;
                 case TacSimHoldNote.SellsHere: notes.Add("the quest sells it here"); break;
             }
+            // The price in the row, and the sales beside it, are those of the bid that counts, where there is one.
+            if (row.PaysMore != null) notes.Add($"a person pays {TacSimKitWords.Credits(row.PaysMore.UnitPriceMinor)}, and that does not count");
+            else if (row.CountsForNothing && row.QuestPort == here) notes.Add("the buyer here is a person, and that does not count");
             if (row.IsSold) notes.Add("sold, and still in the hold");
             else if (row.IsSealed) notes.Add("a sealed lot");
             else if (row.IsPart) notes.Add("sold one at a time");

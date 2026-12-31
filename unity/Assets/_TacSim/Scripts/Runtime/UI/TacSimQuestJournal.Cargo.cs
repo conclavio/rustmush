@@ -47,9 +47,21 @@ namespace TacSim.UI
             return wants;
         }
 
+        /// <summary>
+        /// What the deed of a purchase says before its second press, when the goods go into the locker and a run that is open wants the same ones: a
+        /// load counts only out of the hold into which it was bought. Null when there is nothing to say.
+        /// </summary>
+        internal string NotForTheRun(MarketListingRow offer)
+        {
+            if (_boundTradeState?.IsShipElsewhere != true || offer == null || offer.IsWantedBid || offer.IsAsset) return null;
+            string good = TacSimTradeAndShipState.CanonicalCargoGoodSlug(string.IsNullOrEmpty(offer.GoodCode) ? offer.ItemName : offer.GoodCode);
+            var quest = LatestPanel?.Active.Find(one => one != null && OpenSteps(one).Any(step => TacSimQuestProgress.IsBuying(step) && step.Progress.Left > 0 && TacSimTradeAndShipState.CanonicalCargoGoodSlug(step.Objective.Commodity) == good));
+            return quest == null ? null : $"The goods go into your locker here and do not count for \"{quest.Title}\", which wants them bought into the hold of your ship.";
+        }
+
         private static string PortOf(string port) => string.IsNullOrWhiteSpace(port) ? string.Empty : TacSimTradeAndShipState.ResolveCanonicalVenuePortId(port);
 
-        private static IEnumerable<(string Good, TacSimHoldNote Note, string Port)> WantsOf(MushQuestCheckpoint step, string here)
+        private IEnumerable<(string Good, TacSimHoldNote Note, string Port)> WantsOf(MushQuestCheckpoint step, string here)
         {
             var (objective, progress) = (step.Objective, step.Progress);
             switch (objective.Kind)
@@ -61,7 +73,9 @@ namespace TacSim.UI
                     // What was aboard before the quest does not count, at whatever port it is sold: the quest wants nothing of it.
                     if (TacSimQuestProgress.IsBuying(step) && progress.Have + progress.Pending == 0) yield break;
                     string port = PortOf(objective.SalePort);
-                    if (port.Length > 0) yield return (objective.Commodity, port != here ? TacSimHoldNote.SellThere : TacSimHoldNote.SellsHere, port);
+                    // Where only a person buys it, no sale counts, so it stays aboard as it does for another port.
+                    bool isSoldHere = port == here && (_boundTradeState?.OnlyPersons(objective.Commodity, buyers: true) ?? string.Empty).Length == 0;
+                    if (port.Length > 0) yield return (objective.Commodity, isSoldHere ? TacSimHoldNote.SellsHere : TacSimHoldNote.SellThere, port);
                     break;
                 case TacSimQuestProgress.WorksStep:
                     // An order that is booked can still lack goods. With all runs ordered and supplied the works needs nothing more.

@@ -178,7 +178,7 @@ namespace TacSim.Core
                 var rows = TradeState == null ? new List<MarketListingRow>() : isOld ? TradeState.Listings : TradeState.Listings.FindAll(row => shops.Exists(shop => shop.Id == row.Shop));
                 var counter = new TacSimCounter
                 {
-                    Trade = TradeState, Rows = rows, Player = _ws?.ActiveCharacter?.Name, Ask = Hud.AskForTrade, Goods = goods ?? rows.Where(row => !row.IsWantedBid).Select(row => row.GoodCode).Distinct().ToArray(),
+                    Trade = TradeState, Rows = rows, Player = _ws?.ActiveCharacter?.Name, Ask = Hud.AskForTrade, NotForTheRun = row => Hud.QuestJournal?.NotForTheRun(row), Goods = goods ?? rows.Where(row => !row.IsWantedBid).Select(row => row.GoodCode).Distinct().ToArray(),
                 };
                 if (!isElsewhere) (counter.QuestGood, counter.QuestSells, counter.QuestAmount) = Hud.QuestOfTheCounter(rows, shops.Count > 0 ? shops[0].Id : null);
                 if (TradeState != null)

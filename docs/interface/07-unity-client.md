@@ -357,7 +357,10 @@ no rows here: the head and the cargo window have them.
 - **`Sell all` takes two presses that are at least half a second apart.** It names what goes, what the player gets and what stays: what a
   quest wants elsewhere or for the works, finds, parts, munitions and kits stay aboard, and each has a button of its own.
 - **The lots go one after another.** When the window closes, the rest stays aboard.
-- **A ship that is cleared to leave** neither loads nor sells, and the three views say so.
+- **Goods that a quest sells here** bring what the best buyer pays whose purchase counts. When a person pays more, the note under the good says
+  how much, and that it does not count. Where only a person buys, the row has that bid, and `Sell all` leaves the lot.
+- **A ship that is cleared to leave** neither loads nor sells, and the three views say so. That goes for fuel and stores too, also with an open
+  locker: while the ship lies here, the server takes goods for its hold. A shopkeeper has the same acts off, with the reason.
 - `Cargo and locker` opens the cargo window over the terminal. Its `SELL` says what the player gets. Its other sums are still before the
   port's part and the Co-op's share.
 
@@ -381,9 +384,16 @@ nothing to say. On Spreads the band is silent while it is about the board.
 - **The band, the marked rows, the line of the ship, the notes in the hold, the counter of a talk and the tracker name the same good, port
   and amount.** `TacSimTradeQuestsTests` walks every quest that trades or has an order at the works through them. A sale is marked only at
   the port where the quest counts it.
+- **What is traded with a person counts for no quest** (`party` of a row and of `bid_here`), as the server counts a trade with an organization
+  alone, and the houses are organizations. Such a row stays and can be traded by hand, but has no mark, and no act for the quest names it. With no
+  other buyer the band says `sold here, but only a person buys now, and that does not count`, without an act. A row without `party` counts as
+  before.
 - **Without the ship nothing is sold for a quest**, whatever lies in the locker, and what is bought for a run does not count. The band says
   `sold here once your ship is here` or `bought here once your ship is here` then, and has no act. No row, counter or desk is marked for
-  it. The same goes for a sale while she is cleared to leave. While nobody has said where the ship is, the trade stands there.
+  it. The deed of a purchase by hand says before the second press that the goods go into the locker and do not count for the run. While
+  nobody has said where the ship is, the trade stands there.
+- **With a ship here that is cleared to leave nothing is bought or sold for a quest** (`IsHeldByClearance`, `IsHoldOutOfReach`): `bought here, but
+  your ship is cleared to leave`, without an act or a mark. The tracker says the same. It asks for no supplies then either.
 - **A purchase that is a step of its own** (`market_purchase`) counts without the ship too, and stays marked. It waits for her only while a
   run of the same quest still wants the same goods from that port (`IsForRun`), or the player would have to buy them twice.
 - **A step at the works** has the words of the tracker, its port when that is another one, and the count. In a room of the works

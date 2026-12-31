@@ -27,6 +27,13 @@ namespace TacSim.World
         /// <summary>The shop that deals in this good, or null when none does or the server has no shops.</summary>
         public string Shop;
         public bool IsPersonal;
+        /// <summary>Who posted it: `house` (a vendor of the port), `organization` or `person`. Null from a server that does not say.</summary>
+        public string Party;
+        /// <summary>
+        /// A person posted it. The server counts what is traded with an organization alone, and the houses are organizations, so such a row is
+        /// there for everybody and for no quest.
+        /// </summary>
+        internal bool IsOfPerson => Party == "person";
         public bool IsWantedBid;
         public bool IsFunded = true;
         /// <summary>The server sells this lot only whole (`is_exact_lot`).</summary>
@@ -1327,6 +1334,30 @@ namespace TacSim.World
                 if (more > 0 || (more == 0 && bid.ListingId < best.ListingId)) best = bid;
             }
             return best;
+        }
+
+        /// <summary>The good that a row of the board is about.</summary>
+        private static bool IsOfGood(MarketListingRow row, string good) =>
+            row != null && CanonicalCargoGoodSlug(string.IsNullOrEmpty(row.GoodCode) ? row.ItemName : row.GoodCode) == CanonicalCargoGoodSlug(good);
+
+        /// <summary>
+        /// Of the bids of this board the one that pays most for a good and counts for a quest, or null when none of the pages that were read has
+        /// one. It is asked when the bid that the server names with the goods is that of a person.
+        /// </summary>
+        internal static MarketListingRow BestCountedBid(IEnumerable<MarketListingRow> rows, string good) =>
+            rows.Where(row => IsOfGood(row, good) && row.IsWantedBid && !row.IsOfPerson && row.IsFunded && row.Quantity > 0 && row.UnitPriceMinor > 0L)
+                .OrderByDescending(row => row.UnitPriceMinor).ThenBy(row => row.ListingId).FirstOrDefault();
+
+        /// <summary>
+        /// Why nobody trades this good with a quest here, after a comma, or nothing. It is known only of a board that was read to its end, and said
+        /// only where a person trades it: without one the board says so itself.
+        /// </summary>
+        /// <param name="buyers">Who buys it, and not who sells it.</param>
+        internal string OnlyPersons(string good, bool buyers)
+        {
+            if (ActiveVenue.Length == 0 || NextAfterListingId.HasValue) return string.Empty;
+            var open = Listings.FindAll(row => row != null && row.IsWantedBid == buyers && (row.QuantityUnknown || row.IsFunded && row.Quantity > 0) && IsOfGood(row, good));
+            return open.Count == 0 || open.Exists(row => !row.IsOfPerson) ? string.Empty : $", but only a person {(buyers ? "buys" : "sells")} now, and that does not count";
         }
 
         /// <summary>
@@ -5615,6 +5646,7 @@ namespace TacSim.World
                         VendorName = vendor,
                         Shop = l.Str("shop", null),
                         IsPersonal = l.Bool("is_personal", false),
+                        Party = l.Str("party", null),
                         NetUnitMinor = l["net_unit_minor"].IsNumber ? l.Long("net_unit_minor") : (long?)null,
                         IsWantedBid = isBid,
                         IsFunded = funded,
@@ -6044,6 +6076,7 @@ namespace TacSim.World
                     UnitPriceText = bid.Str("price_text", TacSimFeedWords.Unknown),
                     UnitPriceMajor = bid.Long("unit_price_minor") / 100m,
                     NetUnitMinor = bid["net_unit_minor"].IsNumber ? bid.Long("net_unit_minor") : (long?)null,
+                    Party = bid.Str("party", null),
                     Venue = ActiveVenue,
                     IsWantedBid = true
                 }

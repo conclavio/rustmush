@@ -298,10 +298,12 @@ This comes on top of §3. The owner can overrule each.
 4. **No order is a rank.** No row is marked, faded or colored as the best or the worst. Green is any gain and red any loss, always with
    the sign.
 5. **What the second press does stands under its row in a table and over the buttons in a foot**, so nothing moves away from the
-   pointer. A sentence about the picked trip can follow it.
+   pointer. It can have a second sentence: that the goods go into the locker and do not count for a run. A sentence about the picked
+   trip can follow it.
 6. **A reason that is short stands on the button** in place of its name. The words of the server stand whole under the row.
 7. **The quest speaks once**, in the band over the views, with one act at most. The rows that it means have the diamond and the fill, and say
-   it in words. The diamond is 10 wide in the terminal, wherever it stands.
+   it in words. The diamond is 10 wide in the terminal, wherever it stands. A row of a person never has it, for such a trade counts for no quest,
+   and with a ship that is cleared to leave no row has it.
 8. **Any window over the terminal hides it whole.** Do not draw the terminal behind another window. The world behind the terminal is dark.
 9. **A shop is a filter of For sale and Wanted.** In hold and Spreads have none. All four pills are always there.
 10. **A state for "nobody has told" is not a zero.** Draw `unknown` for the hold, the tank, the money and an amount.
