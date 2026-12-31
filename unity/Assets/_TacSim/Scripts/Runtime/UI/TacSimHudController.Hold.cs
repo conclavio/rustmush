@@ -10,38 +10,14 @@ namespace TacSim.UI
     {
         internal TacSimHoldView HoldView { get; private set; }
 
-        partial void PutHold()
+        private void PutHold()
         {
             HoldView = new TacSimHoldView(this, Exchange.Into, _uiFont);
             Exchange.Put(HoldView, TacSimTradeView.InHold);
         }
 
-        /// <summary>What the quests of the player want of the goods aboard. Here is where the player trades, and with the ship at another port that is not where she lies.</summary>
-        internal Dictionary<string, (TacSimHoldNote Note, string Port)> CargoOfTheQuests() => QuestJournal == null || _boundTradeState == null
-            ? new Dictionary<string, (TacSimHoldNote Note, string Port)>()
-            : QuestJournal.CargoOfTheQuests(_boundTradeState.IsShipElsewhere ? _boundTradeState.ActiveVenue : _boundTradeState.PlanningPort);
-
-        /// <summary>The word for a button that sells, while the state of the ship lets nothing out of her hold, or null.</summary>
-        internal string WhyNoSaleNow => _boundSpaceStage == null ? null : _boundSpaceStage.IsHullWrecked ? "Hull wrecked" : _boundSpaceStage.IsDockingActive ? "Docking" : null;
-
-        /// <summary>Why nobody steps ashore from the ship now, as a sentence, or null.</summary>
-        internal string WhyNoWayAshore => IsAshoreBlocked(out string label) && label.Length > 0 ? $"{label.Substring(0, 1)}{label.Substring(1).ToLowerInvariant()}." : null;
-
-        /// <summary>The player steps out of the ship, and the Exchange stays open.</summary>
-        internal void StepAshoreToTrade()
-        {
-            if (!IsAshoreBlocked(out _)) OnCommandSubmitted?.Invoke("+ship/leave");
-        }
-
-        internal bool CanSailTo(string port) => !IsSailingPlanBlocked(out _) && _boundTradeState.Passages.CanClearFor(port);
-
-        /// <summary>The player goes on about a trip to a buyer: its port on the sailing desk.</summary>
-        internal void SailToSell(string port) => PlotCorridorPortFromExchange(port);
-
         /// <summary>Opens the cargo window over the terminal, which stays open behind it.</summary>
         internal void OpenCargoWindow() => InventoryModal?.SetOpen(true);
-
-        internal void ReadTradeAgain() => OnRefreshTradeRequested?.Invoke();
 
         /// <summary>Asks for the ship alone, with what is in her hold.</summary>
         internal void ReadHoldAgain() => BatchQueue.Feeds?.Refresh("port.trade", "ship");

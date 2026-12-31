@@ -131,8 +131,6 @@ namespace TacSim.Tests
             var bid = trade.Listings.Single();
             Assert.AreEqual((share > 0 ? share : 250, gets), (trade.CharterSharePermille, trade.NetOfSale(bid, 20)));
             Assert.AreEqual(gets, TacSimSale.Of(trade, "industrial_parts", trade.Listings).NetMinor, "the counter of a talk");
-            Assert.IsTrue(trade.TryComputeBidProfitPreview(bid, 20, out _, out long gain, out _, out _));
-            Assert.AreEqual(gains, gain, "the row of the board");
             var all = TacSimHoldSales.Of(trade, null).Single();
             Assert.AreEqual((gets, (long?)gains, true), (all.NetMinor, all.GainMinor, all.IsAbout), "the hold");
             // Stickney pays the same.

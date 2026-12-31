@@ -1803,7 +1803,7 @@ namespace TacSim.Tests
                 }"));
 
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
 
                 // 1. Both runs are there, the one that starts here first. The buyer takes 60 t, the hold has room for 80 t, and 5,000 cr buy 25 t.
                 Assert.AreEqual(2, hud.VisibleBulletinSpreadCardCount);
@@ -1825,7 +1825,7 @@ namespace TacSim.Tests
                 // 4. From here only the metals stay, and their name leads to their offers.
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
                 hud.SetExchangeSearchQuery(string.Empty);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
                 hud.SetExchangeSpreadsFromHereOnly(true);
                 Assert.AreEqual(1, hud.VisibleBulletinSpreadCardCount);
                 Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: false));
@@ -1842,7 +1842,7 @@ namespace TacSim.Tests
                 hud.BindSpaceStage(space);
                 hud.SetExchangeSearchQuery(string.Empty);
                 hud.SetExchangeSpreadsFromHereOnly(false);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
                 Assert.IsFalse(hud.TriggerBulletinSpreadActionForTests(0, sellPort: true));
             }
             finally
@@ -2962,7 +2962,7 @@ namespace TacSim.Tests
                 }"));
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
 
                 // 1. 25 t of metals go out, and with what they bring 18 t of fittings come home: 7,500 cr buy no more of them.
                 Assert.AreEqual("Out with 25 t of metal concentrate, back with 18 t of yard fittings, crated: +2,500 and +2,700, 5,200 cr before fuel. The way back has no flight time yet.",
@@ -2987,7 +2987,7 @@ namespace TacSim.Tests
                 hud.BindSpaceStage(space);
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0 }"));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
                 Assert.IsFalse(hud.TriggerQueueBulletinRoundTripForTests());
                 Assert.AreEqual("Hull wrecked", hud.Spreads.List.Table.ButtonOf(hud.Spreads.Trips.Single().Key).Says);
             }
@@ -5447,7 +5447,7 @@ namespace TacSim.Tests
                     ""ship"": { ""hull_id"": ""#902"", ""hull_name"": ""Dray"", ""docked"": true, ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000 } }
                 }"));
                 hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                hud.Exchange.Pick(TacSimTradeView.Spreads);
                 Assert.AreEqual((2, 0), (hud.VisibleBulletinSpreadCardCount, hud.Spreads.Trips.Count));
                 Assert.IsFalse(hud.TriggerQueueBulletinRoundTripForTests());
                 Assert.AreEqual(0, emitted.Count);

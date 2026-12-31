@@ -218,7 +218,7 @@ namespace TacSim.UI
 
             float top = DrawLine(trade, size.x);
             // Why no run can be filed now stands here once. Without a connection the table says that by itself.
-            string plan = _runs.Exists(run => TacSimSpreads.CanBePlanned(trade, run)) && _desk.WhyNot == null && _hud.SailingBlocked == null ? _hud.WhyNoRun(OrdersOf(1)) : null;
+            string plan = _runs.Exists(run => TacSimSpreads.CanBePlanned(trade, run)) && _desk.WhyNot == null && _hud.ShipStop == null ? _hud.WhyNoRun(OrdersOf(1)) : null;
             _whySays = plan;
             float why = _why.Show(plan, TacSimKitLine.Tone.Reason, size.x);
             _why.Root.anchoredPosition = new Vector2(0f, -top);
@@ -304,9 +304,8 @@ namespace TacSim.UI
                 _rows[row.Key] = row;
             }
             string Port(string id, string name) => wholeNames ? string.IsNullOrEmpty(name) ? Short(id, null) : name : Short(id, name);
-            // A port that she cannot clear for would open the desk on another one.
             string here = TacSimSpreads.Here(trade);
-            Action To(string port) => _hud.SailingBlocked == null && port != here && trade.Passages.CanClearFor(port) ? () => _hud.PlotPort(port) : (Action)null;
+            Action To(string port) => port != here && _hud.CanSailTo(port) ? () => _hud.PlanTripTo(port) : (Action)null;
 
             string good = null;
             foreach (var run in _runs)
@@ -322,7 +321,7 @@ namespace TacSim.UI
             }
             if (_trips.Count == 0) return rows;
             // The longer run can be the only one that has no room in the plan.
-            string why = isPlanShut || _desk.WhyNot != null || _hud.SailingBlocked != null ? null : _hud.WhyNoRun(OrdersOf(2));
+            string why = isPlanShut || _desk.WhyNot != null || _hud.ShipStop != null ? null : _hud.WhyNoRun(OrdersOf(2));
             Add(new TacSimKitTableRow { Key = "group:loops", Group = OutAndBack, Aside = why });
             foreach (var trip in _trips)
             {
@@ -353,16 +352,15 @@ namespace TacSim.UI
 
         private static TacSimKitCell Figure(string words, TacSimKitInk ink = TacSimKitInk.Plain, string unit = null) => new TacSimKitCell { Words = words, Unit = unit, IsFigure = true, Ink = ink };
         private static TacSimKitCell Sentence(string words, int span) => new TacSimKitCell { Words = words, Ink = TacSimKitInk.Quiet, Span = span };
-        private static string Price(long minor) => TacSimKitWords.Credits(minor).Replace(" cr", string.Empty);
         private static TacSimKitCell Gain(long? minor) => minor == null ? null : Figure(TacSimTradeWords.Signed(minor.Value), minor > 0L ? TacSimKitInk.Gain : minor < 0L ? TacSimKitInk.Loss : TacSimKitInk.Plain);
 
         private TacSimKitCell[] Cells(TacSimTradeAndShipState trade, TacSimSpreadRun run, string from, string to, Action openFrom, Action openTo)
         {
             var cells = new TacSimKitCell[10];
             cells[0] = new TacSimKitCell { IsStrong = true, Parts = new[] { (from, openFrom), (" → ", null), (to, openTo) } };
-            cells[1] = Figure(Price(run.AskMinor));
-            cells[2] = Figure(Price(run.BidMinor));
-            cells[3] = Figure($"{'+'}{Price(run.GainMinor)} · {run.Percent}%");
+            cells[1] = Figure(TacSimTradeWords.Number(run.AskMinor));
+            cells[2] = Figure(TacSimTradeWords.Number(run.BidMinor));
+            cells[3] = Figure($"{'+'}{TacSimTradeWords.Number(run.GainMinor)} · {run.Percent}%");
             cells[4] = Figure(TacSimTradeWords.Amount(run.Takes, run.Unit));
             // In place of the figures: without a flight from here there is nothing to work out.
             if (run.Flight == TacSimFlightState.NoRoute) cells[5] = Sentence($"No route from {run.FromName}, so no flight and nothing to work out.", 5);
@@ -385,7 +383,7 @@ namespace TacSim.UI
         private TacSimAct Plan(string key, bool isShut, Action load)
         {
             var act = _desk.WhyNot is { } why ? TacSimAct.Off(LoadPlan, why)
-                : _hud.SailingBlocked is { } word ? TacSimAct.Off(word, null)
+                : _hud.ShipStop is { } word ? TacSimAct.Off(word, null)
                 : isShut ? TacSimAct.Off(LoadPlan, null)
                 : new TacSimAct { Label = LoadPlan, Local = load };
             act.Id = $"{key}:plan";

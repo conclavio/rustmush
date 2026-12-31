@@ -22,7 +22,8 @@ namespace TacSim.UI
             return true;
         }
 
-        private bool PlotCorridorPortFromExchange(string portId)
+        /// <summary>The player goes on about a trip to this port: opens the sailing desk on it. Nothing departs.</summary>
+        internal bool PlanTripTo(string portId)
         {
             if (IsSailingPlanBlocked(out _)) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(portId, out string safePort, maxLen: 48))

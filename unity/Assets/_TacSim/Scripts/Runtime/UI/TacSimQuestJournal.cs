@@ -1334,12 +1334,7 @@ namespace TacSim.UI
         }
 
         /// <summary>The goods aboard that an open step of any quest wants sold elsewhere or put into the works, by their code: they are not sold here to make room.</summary>
-        internal ICollection<string> CargoToKeep()
-        {
-            if (_boundTradeState == null) return Array.Empty<string>();
-            string here = _boundTradeState.ActiveVenue.Length > 0 ? _boundTradeState.ActiveVenue : _boundTradeState.PlanningPort;
-            return CargoOfTheQuests(here).Where(good => good.Value.Note != TacSimHoldNote.SellsHere).Select(good => good.Key).ToList();
-        }
+        internal ICollection<string> CargoToKeep() => TacSimHoldStays.KeptOf(CargoOfTheQuests());
 
         private bool IsMiningOreStowed(QuestSurfaceMiningStatus status)
         {

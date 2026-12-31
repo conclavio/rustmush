@@ -66,7 +66,7 @@ namespace TacSim.UI
             _wholePort = Button(_shopHead, "SaleWholePort", TacSimKitButton.InRow);
 
             _listBox = Box(_root, "SaleList");
-            _list = new TacSimKitList(_listBox, font, _desk, hud.AskForTheBoard, TacSimSaleBoard.ColumnsOf(TacSimTradeView.ForSale, 1, false, true), TacSimKitTable.Tall);
+            _list = new TacSimKitList(_listBox, font, _desk, hud.AskForTrade, TacSimSaleBoard.ColumnsOf(TacSimTradeView.ForSale, 1, false, true), TacSimKitTable.Tall);
             _list.Table.MakePart = on => new TacSimSaleAmount(on, font, SetAmount, Type);
 
             _foot = Box(_root, "SaleFoot");
@@ -107,7 +107,8 @@ namespace TacSim.UI
         /// <summary>A trade goes out in the one way that all views have. The two other lines here are none.</summary>
         private void Send(string lines)
         {
-            if (lines == AshoreLine || lines == LockerLine) _hud.SendCommand(lines);
+            if (lines == AshoreLine) _hud.StepAshoreToTrade();
+            else if (lines == LockerLine) _hud.SendCommand(lines);
             else _hud.SendTrade(lines);
         }
 
@@ -277,7 +278,7 @@ namespace TacSim.UI
         {
             // A further page can be the one that is out of date. The board itself says that in the table.
             if (state.Notice == null && trade.BoardNotice is { } old)
-                y = Say(old, new TacSimAct { Id = "sale:again", Label = TacSimKitList.TryAgain, Local = _desk.WhyNot == null ? _hud.AskForTheBoard : (Action)null }, y, width);
+                y = Say(old, new TacSimAct { Id = "sale:again", Label = TacSimKitList.TryAgain, Local = _desk.WhyNot == null ? _hud.AskForTrade : (Action)null }, y, width);
             if (trade.IsRunOut) y = Say("A run of trades is on its way. It goes on by itself.", null, y, width);
             if (!wanted && trade.CanTakeGoodsHere == false)
                 y = Say($"No ship of yours is here. Buys need a locker. {RentWords}", new TacSimAct { Id = "sale:locker", Label = "Open a locker", Command = LockerLine, GoesOnce = true, Reads = SomeSeconds() }, y, width);
@@ -366,7 +367,7 @@ namespace TacSim.UI
                 // Over an empty table these words stand in it.
                 if (_board.Rows.Count > 0) words.Add(Reading);
             }
-            else if (more) words.Add($"{trade.Listings.Count.ToString("N0", CultureInfo.InvariantCulture)} {(trade.Listings.Count == 1 ? "row of this board is" : "rows of this board are")} read. More can be loaded.");
+            else if (more) words.Add($"{TacSimTradeWords.Count(trade.Listings.Count)} {(trade.Listings.Count == 1 ? "row of this board is" : "rows of this board are")} read. More can be loaded.");
             if (isRead && _board.HasShares) words.Add("The figure on Sell is about what you get: what the port and the Co-op take is off it.");
             if (isRead && _board.Listings.Count > 0)
                 words.Add(trade.HasMarketBulletin ? "What other ports pay is from the bulletin of the day." : "The bulletin was not read, so no row says what other ports pay.");

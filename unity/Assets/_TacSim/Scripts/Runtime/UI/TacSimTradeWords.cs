@@ -9,10 +9,27 @@ namespace TacSim.UI
     /// <summary>How the views of the trade window write an amount, a price, a gain, a good and a port. A code of the server is never shown.</summary>
     internal static class TacSimTradeWords
     {
+        /// <summary>"2,400", without a unit.</summary>
+        internal static string Count(long quantity) => quantity.ToString("N0", CultureInfo.InvariantCulture);
+
+        /// <summary>A price without its unit: "40", "2.50".</summary>
+        internal static string Number(long minor)
+        {
+            string words = TacSimKitWords.Credits(minor);
+            return words.Substring(0, words.LastIndexOf(' '));
+        }
+
+        /// <summary>Thousands: tonnes of kilograms, and cubic metres of liters. Less than one of them has a decimal, and is never 0.</summary>
+        internal static string Thousands(long thousandths) => thousandths <= 0L ? "0"
+            : thousandths < 1000L ? Math.Min(0.9, Math.Max(0.1, thousandths / 1000.0)).ToString("0.0", CultureInfo.InvariantCulture) : Count(thousandths / 1000L);
+
+        /// <summary>A good with its amount in a sentence: "25 t of reaction mass", "2 × survey rover".</summary>
+        internal static string Goods(long quantity, string unit, string name) => $"{Amount(quantity, unit)} {(unit == "each" || PerUnit(unit).Length == 0 ? "×" : "of")} {name}";
+
         /// <summary>"5,000 t", "4 boxes", "2,400 crew-days", and "3" for what is counted by itself or in a unit that this client does not know.</summary>
         internal static string Amount(long quantity, string unit)
         {
-            string number = quantity.ToString("N0", CultureInfo.InvariantCulture);
+            string number = Count(quantity);
             var (one, many) = Unit(unit);
             return one == null || unit == "each" ? number : $"{number} {(quantity == 1 ? one : many)}";
         }

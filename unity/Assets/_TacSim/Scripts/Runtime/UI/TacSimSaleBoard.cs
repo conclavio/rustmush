@@ -70,7 +70,7 @@ namespace TacSim.UI
         internal static IReadOnlyList<TacSimKitColumn> ColumnsOf(TacSimTradeView view, int lot, bool isMax, bool byShop)
         {
             bool wanted = view == TacSimTradeView.Wanted;
-            string acts = isMax ? wanted ? "Lot, all that it takes" : "Lot, as much as fits" : $"Lot of {Count(lot)}";
+            string acts = isMax ? wanted ? "Lot, all that it takes" : "Lot, as much as fits" : $"Lot of {TacSimTradeWords.Count(lot)}";
             string name = $"{(wanted ? "Wanted" : "For sale")}{(byShop ? ", by shop" : string.Empty)}";
             TacSimKitColumn Column(string head, float least, bool isRight = false, bool grows = false) => new TacSimKitColumn { Head = head, Least = least, IsRight = isRight, Grows = grows };
             return wanted
@@ -140,15 +140,14 @@ namespace TacSim.UI
 
         /// <summary>`Showing only what matches "ore". 10 offers are hidden.`</summary>
         internal static string HiddenWords(string search, int hidden, bool wanted) =>
-            $"Showing only what matches \"{search}\". {Count(hidden)} {(wanted ? "bid" : "offer")}{(hidden == 1 ? " is" : "s are")} hidden.";
+            $"Showing only what matches \"{search}\". {TacSimTradeWords.Count(hidden)} {(wanted ? "bid" : "offer")}{(hidden == 1 ? " is" : "s are")} hidden.";
 
         /// <summary>"2 bids match under Wanted.", for a search that finds nothing in the open view.</summary>
         internal static string FoundWords(int found, bool wanted) =>
-            $"{Count(found)} {(wanted ? "offer" : "bid")}{(found == 1 ? " matches" : "s match")} under {(wanted ? "For sale" : "Wanted")}.";
+            $"{TacSimTradeWords.Count(found)} {(wanted ? "offer" : "bid")}{(found == 1 ? " matches" : "s match")} under {(wanted ? "For sale" : "Wanted")}.";
 
         // ---- What a row says ----------------------------------------------------------------------------------
 
-        private static string Count(int amount) => amount.ToString("N0", CultureInfo.InvariantCulture);
         private static string CodeOf(MarketListingRow row) => string.IsNullOrEmpty(row.GoodCode) ? row.ItemName : row.GoodCode;
         private static string NameOf(TacSimTradeAndShipState trade, MarketListingRow row) => TacSimTradeWords.NameOf(trade, row.GoodCode, row.ItemName, row.IsAsset, row.ListingId);
         private static string Joined(params string[] parts) => string.Join(Between, parts.Where(words => !string.IsNullOrEmpty(words)));
@@ -162,34 +161,16 @@ namespace TacSim.UI
             return string.IsNullOrEmpty(search) || Has(NameOf(trade, row)) || Has(row.GoodCode) || Has(row.VendorName) || Has("#" + row.ListingId.ToString(CultureInfo.InvariantCulture));
         }
 
-        /// <summary>The number of a price alone: "40", "2.50".</summary>
-        private static string Number(long minor)
-        {
-            string words = TacSimKitWords.Credits(minor);
-            return words.Substring(0, words.LastIndexOf(' '));
-        }
-
         private static TacSimKitCell PriceOf(TacSimTradeAndShipState trade, MarketListingRow row)
         {
             if (row.UnitPriceMinor <= 0L) return new TacSimKitCell { Words = TacSimFeedWords.Unknown, IsFigure = true, Ink = TacSimKitInk.Quiet };
             string per = TacSimTradeWords.PerUnit(UnitOf(trade, row));
-            return new TacSimKitCell { Words = Number(row.UnitPriceMinor), Unit = per.Length > 0 ? $"cr {per}" : "cr", IsFigure = true };
+            return new TacSimKitCell { Words = TacSimTradeWords.Number(row.UnitPriceMinor), Unit = per.Length > 0 ? $"cr {per}" : "cr", IsFigure = true };
         }
 
-        /// <summary>
-        /// What each other port pays, all of them, the nearest first: "Stickney 280, takes 2,142". It is from the bulletin of the day. One
-        /// whose flight nobody knows stands last.
-        /// </summary>
-        internal static IReadOnlyList<string> Elsewhere(TacSimTradeAndShipState trade, string good)
-        {
-            string from = trade.PlanningPort, here = TacSimTradeAndShipState.VenueNamed(trade.ActiveVenue, out _);
-            return (trade.GetBulletinQuotesForGood(good) ?? new List<PortBulletinQuote>())
-                .Where(quote => quote != null && !quote.IsCurrentPort && quote.BestBidMinor > 0L && quote.BidQuantity > 0)
-                .Select(quote => (Quote: quote, Port: TacSimTradeAndShipState.VenueNamed(quote.PortId, out _), Name: TacSimTradeWords.ShortPort(quote.PortId, quote.PortName, null)))
-                .Where(one => one.Port.Length == 0 || one.Port != here)
-                .OrderBy(one => trade.FlightOrder(from, one.Port)).ThenBy(one => one.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(one => $"{one.Name} {Number(one.Quote.BestBidMinor.Value)}, takes {Count(one.Quote.BidQuantity)}").ToList();
-        }
+        /// <summary>What each other port pays, all of them, the nearest first: "Stickney 280, takes 2,142".</summary>
+        internal static IEnumerable<string> Elsewhere(TacSimTradeAndShipState trade, string good) =>
+            TacSimHoldSales.BuyersOf(trade, good, trade.PlanningPort, TacSimTradeAndShipState.VenueNamed(trade.ActiveVenue, out _)).Select(one => $"{one.Name} {TacSimTradeWords.Number(one.PriceMinor)}, takes {TacSimTradeWords.Count(one.Takes)}");
 
         /// <summary>"2.3 m³ a tonne" of a good that fills the hold before it is too heavy for it, or null.</summary>
         private static string VolumeOf(TacSimTradeAndShipState trade, MarketListingRow row)
@@ -271,7 +252,7 @@ namespace TacSim.UI
             said.Add($"#{row.ListingId}");
             // A buyer without the money takes nothing, whatever the bid was posted for.
             int takes = row.IsFunded ? row.Quantity : 0;
-            string of = row.WantedQuantity is { } asked && asked != takes ? $"{Count(takes)} of {TacSimTradeWords.Amount(asked, unit)}" : TacSimTradeWords.Amount(row.Quantity, unit);
+            string of = row.WantedQuantity is { } asked && asked != takes ? $"{TacSimTradeWords.Count(takes)} of {TacSimTradeWords.Amount(asked, unit)}" : TacSimTradeWords.Amount(row.Quantity, unit);
 
             var (here, going, away) = HeldOf(trade, row);
             int held = here > 0 ? here : away;

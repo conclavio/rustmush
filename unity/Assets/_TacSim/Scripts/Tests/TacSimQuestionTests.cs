@@ -254,7 +254,7 @@ namespace TacSim.Tests
                 StringAssert.StartsWith("A QUESTION FOR YOU", Card(stage), name);
             }
             Answer(stage);
-            stage.Hud.OpenVendorShopModal("A SHOP", TacSimHudController.ExchangeListingFilter.All);
+            stage.Hud.OpenTerminal(TradeTerminalTab.Exchange);
             Frame(stage);
             StringAssert.StartsWith("A QUESTION FOR YOU", Card(stage), "it lies under the terminal, so its card stands there");
             stage.Hud.CloseDetailModal();

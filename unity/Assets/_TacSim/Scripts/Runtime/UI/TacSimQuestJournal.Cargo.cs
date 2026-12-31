@@ -9,6 +9,11 @@ namespace TacSim.UI
     /// <summary>Which goods in the hold the quests of the player want, and where.</summary>
     public sealed partial class TacSimQuestJournal
     {
+        /// <summary>The same for where the player trades now: ashore the port, and aboard the one where the ship lies.</summary>
+        internal Dictionary<string, (TacSimHoldNote Note, string Port)> CargoOfTheQuests() => _boundTradeState == null
+            ? new Dictionary<string, (TacSimHoldNote Note, string Port)>()
+            : CargoOfTheQuests(_boundTradeState.ActiveVenue.Length > 0 ? _boundTradeState.ActiveVenue : _boundTradeState.PlanningPort);
+
         /// <summary>
         /// What the open steps of all quests want of the goods in the hold, by the code of the good, with the port where it is sold or where
         /// the works is. It goes by the typed fields of each step alone. Where two steps want the same good, the one that keeps it aboard counts.

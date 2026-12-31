@@ -23,7 +23,7 @@ namespace TacSim.Tests
                 {
                     var hud = OpenAdvisor(root, new List<string>());
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                    hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                    hud.Exchange.Pick(TacSimTradeView.Spreads);
                     Assert.AreEqual(on, hud.Spreads.Trips.Count > 0);
                     Assert.AreEqual(on, ButtonIsShown(root, TacSimSpreadsView.LoadPlan));
                     if (!on) Assert.IsFalse(hud.TriggerQueueBulletinRoundTripForTests());
@@ -40,7 +40,7 @@ namespace TacSim.Tests
         public void ARunOfTheBulletin_GoesToTheDeskWhereItIsCheckedAndFiledWhole() => WithRuns((hud, emitted, Sends) =>
         {
             hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-            hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+            hud.Exchange.Pick(TacSimTradeView.Spreads);
             Sends(Enumerable.Range(0, 4).Any(hud.TriggerBulletinSpreadLoadPlanForTests));
         });
     }

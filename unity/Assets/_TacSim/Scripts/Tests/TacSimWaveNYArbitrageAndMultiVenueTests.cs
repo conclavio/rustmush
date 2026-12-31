@@ -139,7 +139,7 @@ namespace TacSim.Tests
             // Load plan sends the run to be checked.
             TacSimSecondPressTests.ReadEmptyPlan(_hud);
             _hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
-            _hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+            _hud.Exchange.Pick(TacSimTradeView.Spreads);
             _dispatched.Clear();
             Assert.IsTrue(_hud.TriggerBulletinSpreadLoadPlanForTests(0));
             Assert.AreEqual("+ship/order buy metals 20 short=hold max=210", PassageFeed.Checked(_dispatched)[0]);

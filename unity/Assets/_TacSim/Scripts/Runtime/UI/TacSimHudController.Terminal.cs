@@ -128,10 +128,6 @@ namespace TacSim.UI
         public void OpenTradeAndSailingModal(string header, bool openSailingTab, string shopId = null) =>
             OpenTerminal(openSailingTab ? TradeTerminalTab.Sailing : TradeTerminalTab.Exchange, shopId);
 
-        /// <summary>The same with one side of the board, and with a lot. For <see cref="ExchangeListingFilter.All"/> the window picks the view.</summary>
-        public void OpenVendorShopModal(string vendorHeader, ExchangeListingFilter defaultFilter, int suggestedQty = 0, string shopId = null) =>
-            OpenTerminal(TradeTerminalTab.Exchange, shopId, defaultFilter == ExchangeListingFilter.All ? (TacSimTradeView?)null : ViewOf(defaultFilter), suggestedQty);
-
         /// <summary>Lists the rows of one shop, or those of the whole port for null.</summary>
         public void ShowShop(string shopId) => Exchange?.ShowShop(shopId);
 
@@ -467,7 +463,7 @@ namespace TacSim.UI
             {
                 JumpFromHistoryToExchange(goodCode, preferSellBids);
             };
-            EconomyPanels.OnPassageRequested += port => PlotCorridorPortFromExchange(port);
+            EconomyPanels.OnPassageRequested += port => PlanTripTo(port);
             EconomyPanels.OnDraftRequested += (label, commands) => DraftRun(label, commands);
             EconomyPanels.OnBoardRefreshRequested += () => OnRefreshTradeRequested?.Invoke();
             EconomyPanels.OnTreasuryRequested += () =>

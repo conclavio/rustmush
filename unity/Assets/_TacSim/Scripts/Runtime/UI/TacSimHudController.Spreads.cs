@@ -14,15 +14,12 @@ namespace TacSim.UI
 
         internal void AskForSkyChart() => OnSkyChartWanted?.Invoke();
 
-        partial void PutSpreads()
+        private void PutSpreads()
         {
             Spreads = new TacSimSpreadsView(this, Exchange.Into, Exchange.Row, _uiFont);
             Exchange.Tools = Spreads.Tools;
             Exchange.Put(Spreads, TacSimTradeView.Spreads);
         }
-
-        /// <summary>The word on a button that writes on the sailing plan while she cannot sail at all, or null.</summary>
-        internal string SailingBlocked => IsSailingPlanBlocked(out _) ? _boundSpaceStage.IsHullWrecked ? "Hull wrecked" : "Docking" : null;
 
         /// <summary>Why a run of so many orders cannot be put behind the filed plan now, or null.</summary>
         internal string WhyNoRun(int orders) =>
@@ -30,10 +27,7 @@ namespace TacSim.UI
 
         /// <summary>Puts a run on the sailing desk, where the server checks it and the second press files it. The desk opens then, so a second click finds nothing here.</summary>
         internal bool LoadSpread(string label, List<string> orders) =>
-            ActiveTradeTab == TradeTerminalTab.Exchange && WhyNothingGoes == null && SailingBlocked == null && WhyNoRun(orders.Count) == null && DraftRun(label, orders);
-
-        /// <summary>Opens the sailing desk on this port.</summary>
-        internal bool PlotPort(string port) => PlotCorridorPortFromExchange(port);
+            ActiveTradeTab == TradeTerminalTab.Exchange && WhyNothingGoes == null && ShipStop == null && WhyNoRun(orders.Count) == null && DraftRun(label, orders);
 
         // ---- The ways in of the older tests ---------------------------------------------------------------------
 

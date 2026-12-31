@@ -15,7 +15,7 @@ namespace TacSim.UI
         /// <summary>The amounts that the player set in rows of the board, by the number of the listing.</summary>
         private readonly Dictionary<ulong, int> _listingRowQuantities = new Dictionary<ulong, int>();
 
-        partial void PutSale()
+        private void PutSale()
         {
             _listingRowQuantities.Clear();
             Sale = new TacSimSaleView(this, Exchange.Into, _uiFont);
@@ -31,16 +31,12 @@ namespace TacSim.UI
 
         internal void ForgetSaleAmounts() => _listingRowQuantities.Clear();
 
-        internal void AskForTheBoard() => OnRefreshTradeRequested?.Invoke();
         internal void AskForMoreOfTheBoard(ulong afterListingId)
         {
             OnLoadMoreTradeRequested?.Invoke(afterListingId);
             // Nothing else says that the page is on its way now.
             if (Terminal.IsOpen) DrawTerminal();
         }
-
-        /// <summary>Why nobody can step ashore from the ship now, in a word for a button, or null.</summary>
-        internal string NoWayAshore => !IsAshoreBlocked(out string label) ? null : label.Length > 1 ? label.Substring(0, 1).ToUpperInvariant() + label.Substring(1).ToLowerInvariant() : label;
 
         /// <summary>What the board is drawn for: what the player picked, and what the quest wants of it.</summary>
         internal TacSimSaleAsk AskOfTheSale(TacSimTradeView view, TacSimTradeTrip trip)

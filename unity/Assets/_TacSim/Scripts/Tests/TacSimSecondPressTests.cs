@@ -148,7 +148,7 @@ namespace TacSim.Tests
                 void LoadPlan()
                 {
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                    hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                    hud.Exchange.Pick(TacSimTradeView.Spreads);
                     sent.Clear();
                     hud.TriggerBulletinSpreadLoadPlanForTests(0);
                 }

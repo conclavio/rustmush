@@ -7,16 +7,12 @@ namespace TacSim.UI
     public sealed partial class TacSimHudController
     {
         private TacSimTradeCallView _tradeCall;
-        private TacSimKitDesk _tripDesk;
 
-        partial void PutCall()
+        private void PutCall()
         {
             _tradeCall = new TacSimTradeCallView(this, Exchange.CallBox, _uiFont, line => OnCommandSubmitted?.Invoke(line));
             Exchange.Call = _tradeCall;
         }
-
-        /// <summary>For the supplies of the trip.</summary>
-        private TacSimKitDesk TripDesk => _tripDesk ??= new TacSimKitDesk(SendTrade, () => WhyNothingGoes, () => Terminal.IsSeen, () => _boundTradeState?.BoardView ?? PortSectionView.Loading);
 
         // ---- The trip -----------------------------------------------------------------------------------------
 
@@ -48,9 +44,6 @@ namespace TacSim.UI
             return trade != null && !string.IsNullOrEmpty(port) && trade.ShipHullId.Length > 0 && !trade.HasActiveVoyage && !trade.IsOnPad && port != trade.PlanningPort &&
                 !IsSailingPlanBlocked(out _) && (trade.Passages.Ports == null || trade.Passages.CanClearFor(port));
         }
-
-        /// <summary>Opens the sailing desk on this port. Nothing departs.</summary>
-        internal void PlanTripTo(string port) => PlotCorridorPortFromExchange(port);
 
         // ---- What the band does -------------------------------------------------------------------------------
 
@@ -114,18 +107,18 @@ namespace TacSim.UI
         public bool TriggerExchangeQuestWayfinder() => _tradeCall?.Call?.Act?.Id == "call:way" && Press(_tradeCall.Call.Case);
         public bool TriggerExchangeQuestRecoverRig() => Press(TacSimTradeCallCase.RecoverRig);
 
-        private TacSimAct TopUpOfTheTrip => IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Exchange ? TacSimTradeTrip.Of(this)?.TopUp : null;
-        public bool IsExchangeRouteTopUpVisible => TopUpOfTheTrip != null;
-
+        /// <summary>The supplies for the picked trip, in the foot of For sale.</summary>
+        public bool IsExchangeRouteTopUpVisible => ExchangeRouteTopUpAllLabelSnapshot.Length > 0;
         /// <summary>What the button of the supplies reads.</summary>
-        public string ExchangeRouteTopUpAllLabelSnapshot => !(TopUpOfTheTrip is { } act) ? string.Empty
-            : TripDesk.IsOut(act) ? act.OutWords : $"{(TripDesk.IsArmed(act) ? act.Asks : act.Label)} {act.Price}";
+        public string ExchangeRouteTopUpAllLabelSnapshot => IsTradePanelOpen && Sale?.Shown != null ? Sale.TopUp.Says : string.Empty;
 
+        /// <summary>Presses it. True when it waits for the second press now, or the purchases go.</summary>
         public bool TriggerExchangeRouteTopUpAll()
         {
-            if (!(TopUpOfTheTrip is { } act) || !TripDesk.CanGo(act) || TripDesk.IsOut(act)) return false;
-            TripDesk.Press(act);
-            return true;
+            if (!IsExchangeRouteTopUpVisible || !Sale.TopUp.Button.interactable) return false;
+            var before = Sale.TopUp.State;
+            Sale.TopUp.Button.onClick.Invoke();
+            return Sale.TopUp.State != before;
         }
     }
 }

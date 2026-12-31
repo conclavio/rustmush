@@ -98,7 +98,7 @@ namespace TacSim.World
                 if (sells) Price(trade, lot, row);
                 // The run finds the bid with the goods, where an older server names none.
                 row.InSellAll = row.Sells && lot.KnowsBidHere && (row.BlockedText == null || row.Waits) && !stays.Contains(lot) && inRun.Add(row.Bid.ListingId);
-                row.Elsewhere = BuyersOf(trade, good, lies, sells);
+                row.Elsewhere = BuyersOf(trade, good, lies, sells ? lies : null);
                 rows.Add(row);
             }
             return rows;
@@ -117,19 +117,22 @@ namespace TacSim.World
             if (row.CostMinor is { } cost) row.GainMinor = net - cost * row.Takes;
         }
 
-        /// <summary>Every port that buys the good by the bulletin, the nearest first, then by name. The port where the ship lies is one of them while nothing is sold out of the hold there.</summary>
-        private static List<TacSimBuyer> BuyersOf(TacSimTradeAndShipState trade, string good, string lies, bool sells)
+        /// <summary>
+        /// Every port that buys the good by the bulletin of the day, the nearest first, then by name. One whose flight nobody knows stands last.
+        /// </summary>
+        /// <param name="from">Where the ship lies.</param>
+        /// <param name="leaveOut">The port that the row itself is about, or null. Where the ship lies is one of the buyers while nothing is sold out of the hold there.</param>
+        internal static List<TacSimBuyer> BuyersOf(TacSimTradeAndShipState trade, string good, string from, string leaveOut)
         {
             var buyers = new List<TacSimBuyer>();
             foreach (var quote in trade.GetBulletinQuotesForGood(good) ?? new List<PortBulletinQuote>())
             {
                 if (quote == null || !(quote.BestBidMinor is { } price) || price <= 0L || quote.BidQuantity <= 0) continue;
                 string port = TacSimTradeAndShipState.ResolveCanonicalVenuePortId(string.IsNullOrEmpty(quote.PortId) ? quote.Venue : quote.PortId);
-                bool isThere = port == lies;
-                if (isThere && sells) continue;
-                buyers.Add(new TacSimBuyer(port, TacSimTradeWords.ShortPort(port, quote.PortName, null), price, quote.BidQuantity, isThere));
+                if (port == leaveOut) continue;
+                buyers.Add(new TacSimBuyer(port, TacSimTradeWords.ShortPort(port, quote.PortName, null), price, quote.BidQuantity, port == from));
             }
-            return buyers.OrderBy(one => one.IsWhereTheShipLies ? 0.0 : trade.FlightOrder(lies, one.Port)).ThenBy(one => one.Name, StringComparer.Ordinal).ToList();
+            return buyers.OrderBy(one => trade.FlightOrder(from, one.Port)).ThenBy(one => one.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         /// <summary>What the player gets for all of these.</summary>
@@ -149,10 +152,9 @@ namespace TacSim.World
         }
 
         /// <summary>In a sentence `metal ore, run-of-mine` is metal ore.</summary>
-        private static string NameIn(TacSimHoldRow row) => row.Name.Split(',')[0];
+        private static string NameIn(TacSimHoldRow row) => TacSimShops.ShortLabel(row.Name);
 
-        private static string AmountOf(TacSimHoldRow row) => row.Unit == "each" || TacSimTradeWords.PerUnit(row.Unit).Length == 0
-            ? $"{TacSimTradeWords.Amount(row.Takes, row.Unit)} × {NameIn(row)}" : $"{TacSimTradeWords.Amount(row.Takes, row.Unit)} of {NameIn(row)}";
+        private static string AmountOf(TacSimHoldRow row) => TacSimTradeWords.Goods(row.Takes, row.Unit, NameIn(row));
 
         private static string Joined(IEnumerable<string> words)
         {

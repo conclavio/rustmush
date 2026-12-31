@@ -16675,7 +16675,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                hud.OpenVendorShopModal("PORT EXCHANGE", TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
+                hud.OpenTerminal(TacSim.UI.TradeTerminalTab.Exchange, view: TacSim.UI.TacSimTradeView.Wanted);
                 hud.RefreshTradeTerminal();
 
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
@@ -22654,11 +22654,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(8, coord.Hud.VisibleExchangeListingCardCount, "For sale has the 8 offers");
                 Assert.GreaterOrEqual(coord.Hud.Sale.List.ContentHeight, 8 * TacSim.UI.TacSimKitTable.Tall, "the list is as high as its rows");
 
-                coord.Hud.SelectExchangeListingFilter(TacSim.UI.TacSimHudController.ExchangeListingFilter.BuyAsks);
+                coord.Hud.Exchange.Pick(TacSim.UI.TacSimTradeView.ForSale);
                 Assert.AreEqual(8, coord.Hud.VisibleExchangeListingCardCount, "BUY (ASKS) filter must isolate items #8..#1 (propellant/provisions/metals)");
                 Assert.AreEqual(3UL, coord.Hud.FirstExchangeListingIdSnapshot, "by name");
 
-                coord.Hud.SelectExchangeListingFilter(TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
+                coord.Hud.Exchange.Pick(TacSim.UI.TacSimTradeView.Wanted);
                 Assert.AreEqual(4, coord.Hud.VisibleExchangeListingCardCount, "SELL (BIDS) filter must isolate items #12..#9");
                 Assert.AreEqual(10UL, coord.Hud.FirstExchangeListingIdSnapshot);
 
@@ -23466,7 +23466,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                coord.Hud.OpenVendorShopModal("CERES EXCHANGE", TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
+                coord.Hud.OpenTerminal(TacSim.UI.TradeTerminalTab.Exchange, view: TacSim.UI.TacSimTradeView.Wanted);
                 Assert.AreEqual(202UL, coord.Hud.FirstExchangeListingIdSnapshot, "the bid for what is in the hold"); coord.Hud.Exchange.Pick(TacSim.UI.TacSimTradeView.ForSale);
                 StringAssert.Contains(" | Freeport Exchange · you hold 5 t · #201 | ", SaleRig.Row(coord.Hud, 201));
 
@@ -23962,7 +23962,7 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpVisible, "[ROUTE TOP-UP] banner must appear on Unity Exchange when fuel/stores are short");
                 Assert.AreEqual("Top up for Stickney Yards 1,630 cr", coord.Hud.ExchangeRouteTopUpAllLabelSnapshot);
-
+                Time.unscaledTime += 0.6f;
                 Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
                 CollectionAssert.IsEmpty(emitted);
                 Assert.AreEqual("Confirm 1,630 cr", coord.Hud.ExchangeRouteTopUpAllLabelSnapshot);
@@ -23994,7 +23994,6 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpVisible);
                 var fuel = TacSim.UI.TacSimTradeTrip.Of(coord.Hud).TopUp;
                 Assert.AreEqual(("Fuel for Stickney Yards", "1,600 cr", "+market/buy #42=40 go max=160000"), (fuel.Label, fuel.Price, fuel.Command));
 
@@ -24013,7 +24012,7 @@ namespace TacSim.Tests
                     }],
                     ""available"": [], ""completed"": []
                 }")));
-                Assert.IsFalse(coord.Hud.IsExchangeRouteTopUpVisible, "[ROUTE TOP-UP] must suppress during Step 2 refit hold-clear");
+                Assert.IsNull(TacSim.UI.TacSimTradeTrip.Of(coord.Hud).TopUp, "[ROUTE TOP-UP] must suppress during Step 2 refit hold-clear");
             }
             finally
             {
@@ -24406,7 +24405,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Hold 20/100 t Tank 50/80 t Stores 10 d", coord.Hud.PanelBar.ShipLine);
 
                 // 2. The button of a bid without the money says so
-                coord.Hud.OpenVendorShopModal("CERES EXCHANGE", TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
+                coord.Hud.OpenTerminal(TacSim.UI.TradeTerminalTab.Exchange, view: TacSim.UI.TacSimTradeView.Wanted);
                 StringAssert.EndsWith(" | Unfunded", coord.Hud.FirstExchangeListingTextSnapshot);
             }
             finally

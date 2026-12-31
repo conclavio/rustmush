@@ -36,15 +36,11 @@ namespace TacSim.UI
 
         private static long UnitMinor(MarketListingRow row) => row.UnitPriceMinor > 0L ? row.UnitPriceMinor : TacSimTradeAndShipState.RoundHalfUp((double)(row.UnitPriceMajor * 100m));
 
-        private static string Count(int amount) => amount.ToString("N0", CultureInfo.InvariantCulture);
-
         /// <summary>The good with its amount, for the sentence of the deed: "25 t of reaction mass", "2 × survey rover", and a hull by its name.</summary>
         private static string Goods(TacSimTradeAndShipState trade, MarketListingRow row, int amount)
         {
             string name = TacSimTradeWords.NameOf(trade, row.GoodCode, row.ItemName, row.IsAsset, row.ListingId);
-            if (row.IsAsset) return name;
-            string unit = trade.FindGoodByNameOrCode(row.GoodCode)?.LedgerUnit;
-            return unit == "each" || TacSimTradeWords.PerUnit(unit).Length == 0 ? $"{Count(amount)} × {name}" : $"{TacSimTradeWords.Amount(amount, unit)} of {name}";
+            return row.IsAsset ? name : TacSimTradeWords.Goods(amount, trade.FindGoodByNameOrCode(row.GoodCode)?.LedgerUnit, name);
         }
 
         /// <summary>
@@ -55,7 +51,7 @@ namespace TacSim.UI
         {
             if (row.SoldWhole && row.Quantity > 0) amount = row.Quantity;
             amount = Math.Max(1, amount);
-            var act = new TacSimAct { Id = $"#{row.ListingId}:buy", Label = $"Buy {Count(amount)}" };
+            var act = new TacSimAct { Id = $"#{row.ListingId}:buy", Label = $"Buy {TacSimTradeWords.Count(amount)}" };
             long unit = UnitMinor(row);
             string command = trade.FormatOneClickAtomicBuyCommand(row.ListingId, amount, unit);
             if (command == null || row.QuantityUnknown)
@@ -107,7 +103,7 @@ namespace TacSim.UI
             amount = Math.Max(1, amount);
             int? free = trade.SellableInto(bid);
             string command = TacSimTradeAndShipState.SellCommandFor(bid, amount, all);
-            var act = new TacSimAct { Id = id, Label = all && amount >= free ? "Sell all" : $"Sell {Count(amount)}", IsOut = trade.IsSent(command), GoesOnce = true, IsIncome = true };
+            var act = new TacSimAct { Id = id, Label = all && amount >= free ? "Sell all" : $"Sell {TacSimTradeWords.Count(amount)}", IsOut = trade.IsSent(command), GoesOnce = true, IsIncome = true };
             if (bid.QuantityUnknown)
             {
                 (act.Label, act.IsUnknown) = ("Unknown", true);

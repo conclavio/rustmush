@@ -463,7 +463,7 @@ namespace TacSim.Tests
             Assert.IsFalse(mine.IsShown);
             exchange.Pick(TacSimTradeView.InHold);
             Assert.AreEqual((true, new Vector2(1066f, 617f), TacSimTradeView.InHold), (mine.IsShown, mine.Size, mine.View));
-            Assert.IsFalse(Part<Transform>(stage, "OldExchange").gameObject.activeSelf);
+            Assert.IsFalse(Part<Transform>(stage, "HoldView").gameObject.activeSelf);
             exchange.Pick(TacSimTradeView.Spreads);
             Assert.AreEqual((1, 0), (mine.Shows, mine.Resets), "one part for two views stays");
 
@@ -656,11 +656,11 @@ namespace TacSim.Tests
         {
             trade.ApplyPortTradeFeed(Port(Ship(items: Metals), more: Shops));
             (TacSimTradeView, int, string) Now() => (hud.Exchange.View, hud.Exchange.Lot, trade.OpenShopId);
-            hud.OpenVendorShopModal("x", TacSimHudController.ExchangeListingFilter.SellBids, 7);
+            hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.Wanted, lot: 7);
             Assert.AreEqual((TacSimTradeView.Wanted, 7, (string)null), Now());
-            hud.OpenVendorShopModal("x", TacSimHudController.ExchangeListingFilter.All, 25, "assay");
+            hud.OpenTerminal(TradeTerminalTab.Exchange, lot: 25, shopId: "assay");
             Assert.AreEqual((TacSimTradeView.Wanted, 25, "assay"), Now());
-            hud.OpenVendorShopModal("x", TacSimHudController.ExchangeListingFilter.Spreads, shopId: "metals");
+            hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.Spreads, shopId: "metals");
             Assert.AreEqual((TacSimTradeView.Spreads, 25, (string)null), Now());
             hud.JumpFromHistoryToExchange("metals", preferSellBids: true);
             Assert.AreEqual((TacSimTradeView.Wanted, "metals"), (hud.Exchange.View, hud.Exchange.Search));

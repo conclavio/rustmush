@@ -680,9 +680,6 @@ namespace TacSim.UI
             }
             _avatarButtons.Clear();
             _destPortImages.Clear();
-            ForgetOldSale();
-            ForgetOldHold();
-            ForgetOldExchange();
             if (Application.isPlaying && MushWsClient.LatestInstance != null && _boundWs == null)
                 BindWsClient(MushWsClient.LatestInstance);
 
@@ -2346,7 +2343,6 @@ namespace TacSim.UI
             OpsDirectory?.BindTradeState(state);
             CharacterSheet?.BindTradeState(state);
             InventoryModal?.BindTradeState(state);
-            ForgetOldBoard();
             if (_boundTradeState != null)
             {
                 _boundTradeState.KnowRuns(BatchQueue, EconomyPanels?.BatchQueue, InventoryModal?.BatchQueue, GroundChart?.BatchQueue);

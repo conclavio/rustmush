@@ -465,10 +465,9 @@ namespace TacSim.Tests
                 var trade = new TacSimTradeAndShipState();
                 trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": ""ceres"",
                     ""listings"": [{{ ""id"": 7, ""side"": ""bid"", ""good"": ""metals"", ""good_label"": ""Metals"", ""available_qty"": 9, ""unit_price_minor"": 20000, {net} ""is_personal"": true, ""funded"": true }}],
-                    ""ship"": {{ ""hull_id"": ""#77"", ""docked"": true, ""stowage"": {{ ""cargo_kg"": 2000, ""cargo_limit_kg"": 100000,
-                        ""items"": [{{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 2, ""avg_cost_minor"": 10000, ""total_cost_minor"": 20000, ""cost_source"": ""purchased"" }}] }} }} }}"));
-                Assert.IsTrue(trade.TryComputeBidProfitPreview(trade.Listings[0], 2, out long gross, out long profit, out _, out bool hasBasis));
-                Assert.AreEqual((40_000L, true, brings - 20_000L), (gross, hasBasis, profit));
+                    ""ship"": {{ ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"", ""stowage"": {{ ""cargo_kg"": 2000, ""cargo_limit_kg"": 100000,
+                        ""items"": [{{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 2, ""movable_qty"": 2, ""avg_cost_minor"": 10000, ""total_cost_minor"": 20000, ""cost_source"": ""purchased"" }}] }} }} }}"));
+                Assert.AreEqual((brings, (long?)(brings - 20_000L)), (trade.NetOfSale(trade.Listings[0], 2), TacSimHoldSales.Of(trade, null)[0].GainMinor));
             }
         }
 

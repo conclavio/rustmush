@@ -160,12 +160,13 @@ namespace TacSim.Tests
             string Shown() => _coord.Hud.ExchangeRouteTopUpAllLabelSnapshot;
             Assert.AreEqual(string.Empty, Shown(), "nobody has picked a trip");
             Trade.PickTrip("stickney");
+            _coord.Hud.DrawTerminal();
             // The answer about the flight comes.
-            Shown();
             Frames(3);
             _server.Asked.Clear();
             string rest = Shown();
             StringAssert.StartsWith("Top up for Stickney Yards ", rest);
+            Time.unscaledTime += 0.6f;
             _coord.Hud.TriggerExchangeRouteTopUpAll();
             _coord.Hud.TriggerExchangeRouteTopUpAll();
             Follow();

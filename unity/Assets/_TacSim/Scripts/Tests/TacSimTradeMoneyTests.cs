@@ -96,15 +96,12 @@ namespace TacSim.Tests
             string bid = Listing(1, "bid", "metal_ore", 9, 7000);
             var unknown = Trade(hold: Lot("metal_ore", 3, 3), listings: bid);
             Assert.AreEqual("unknown", unknown.CargoLots[0].CostSource, "ore in an ore hold is not known to be mined");
-            Assert.IsTrue(unknown.TryComputeBidProfitPreview(unknown.Listings[0], 3, out _, out _, out _, out bool hasBasis));
-            Assert.IsFalse(hasBasis);
+            Assert.IsNull(TacSimHoldSales.Of(unknown, null)[0].GainMinor);
             Assert.AreEqual(1, unknown.ComputeCargoPortfolioSummary().UnknownCostLotCount);
             Assert.IsFalse(unknown.ComputeCargoPortfolioSummary().HasNetPnl);
 
             var mined = Trade(hold: Lot("metal_ore", 3, 3, @"""avg_cost_minor"": 0, ""total_cost_minor"": 0, ""cost_source"": ""mined"""), listings: bid);
-            Assert.IsTrue(mined.TryComputeBidProfitPreview(mined.Listings[0], 3, out _, out long net, out _, out hasBasis));
-            Assert.IsTrue(hasBasis);
-            Assert.Greater(net, 0L);
+            Assert.AreEqual(3 * 7000L, TacSimHoldSales.Of(mined, null)[0].GainMinor);
         }
 
         [Test]
@@ -288,7 +285,7 @@ namespace TacSim.Tests
         {
             if (_root != null) Object.DestroyImmediate(_root);
             hud = Hud(trade, new List<string>());
-            hud.OpenVendorShopModal(string.Empty, TacSimHudController.ExchangeListingFilter.SellBids);
+            hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.Wanted);
             hud.SetListingMaxQuantityForTests(134);
             var (label, isOn) = SaleRig.Reads(hud, 134);
             hud.Exchange.Pick(TacSimTradeView.InHold);
@@ -327,7 +324,7 @@ namespace TacSim.Tests
             string frame = ServerFrame().Replace("industrial_parts", "metals");
             var trade = Apply(frame);
             var hud = Hud(trade, new List<string>());
-            hud.OpenVendorShopModal(string.Empty, TacSimHudController.ExchangeListingFilter.SellBids);
+            hud.OpenTerminal(TradeTerminalTab.Exchange, view: TacSimTradeView.Wanted);
             Assert.IsTrue(SaleRig.Reads(hud, 18).IsOn);
             trade.ApplyPortTradeFeed(JsonNode.Parse(frame.Replace(@"""port"": ""ceres_port""", @"""port"": ""stickney_port""")));
             Assert.IsFalse(trade.IsShipDockedHere);

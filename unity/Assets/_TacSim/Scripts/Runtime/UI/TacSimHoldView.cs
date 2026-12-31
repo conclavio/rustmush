@@ -61,7 +61,7 @@ namespace TacSim.UI
             for (int i = 0; i < _over.Length; i++) _over[i] = new TacSimKitLine(_root, font);
             _ashore = new TacSimKitButton(_root, AshoreName, font, _tools, TacSimKitButton.InRow, ownLine: false, listens: false);
             _showAll = new TacSimKitButton(_root, ShowAllName, font, _tools, TacSimKitButton.InRow, ownLine: false, listens: false);
-            _list = new TacSimKitList(TacSimBarParts.Box(_root, "HoldList"), font, _desk, _hud.ReadTradeAgain, Columns, TacSimKitTable.Tall);
+            _list = new TacSimKitList(TacSimBarParts.Box(_root, "HoldList"), font, _desk, _hud.AskForTrade, Columns, TacSimKitTable.Tall);
             _rule = TacSimPanelColumn.Hairline(_root);
             _note = TacSimBarParts.Word(_root, font, string.Empty, 12, FontStyle.Normal, TextAnchor.UpperLeft, TacSimPalette.TextMuted);
             _note.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -141,7 +141,7 @@ namespace TacSim.UI
                 _ = trade.Passages.Ports;
             }
             // The run goes on between two answers, and a hull can be wrecked without one.
-            if (_drawnRun != _hud.BatchQueue.HoldRun || _drawnStop != _hud.WhyNoSaleNow) Draw(TacSimTradeView.InHold, _size);
+            if (_drawnRun != _hud.BatchQueue.HoldRun || _drawnStop != _hud.ShipStop) Draw(TacSimTradeView.InHold, _size);
             // A run asks for itself.
             if (_drawnRun != null || _hud.WhyNothingGoes != null || !_rows.Exists(row => row.Waits))
             {
@@ -167,7 +167,7 @@ namespace TacSim.UI
         {
             if (TacSimKitDesk.PressingAnywhere != AllId)
             {
-                if (_hud.WhyNoSaleNow != null) return;
+                if (_hud.ShipStop != null) return;
                 _ended = null;
                 _hud.SendTrade(lines);
                 return;
@@ -175,7 +175,7 @@ namespace TacSim.UI
             // Its own end is known better than how long a press is on its way.
             _desk.WasRead(AllId);
             // What was sold cannot be brought back, so it is worked out once more. The first press may have asked for something else than what is true now.
-            var act = ActOfAll(Worked(), _hud.WhyNoSaleNow);
+            var act = ActOfAll(Worked(), _hud.ShipStop);
             if (act?.Command != lines || act.Names != _askedFor) return;
             _ended = null;
             _hud.SellWholeHold(lines, _rows.Where(row => row.InSellAll).ToDictionary(CommandOf, row => new TacSimBatchCommandQueue.HoldSale { Good = row.Good, Label = row.Name }), stopped =>
@@ -185,7 +185,7 @@ namespace TacSim.UI
             });
         }
 
-        private List<TacSimHoldRow> Worked() => _rows = TacSimHoldSales.Of(_hud.Trade, _hud.CargoOfTheQuests());
+        private List<TacSimHoldRow> Worked() => _rows = TacSimHoldSales.Of(_hud.Trade, _hud.QuestJournal?.CargoOfTheQuests());
 
         private static string IdOf(string good, bool all) => $"{good}:{(all ? "all" : "one")}";
 
@@ -229,7 +229,7 @@ namespace TacSim.UI
         {
             _size = size;
             _drawnRun = _hud.BatchQueue.HoldRun;
-            _drawnStop = _hud.WhyNoSaleNow;
+            _drawnStop = _hud.ShipStop;
             TacSimPanelColumn.Stand(_root, 0f, 0f, size.x, size.y);
             _says.Clear();
             _placesBefore.Clear();
@@ -316,8 +316,8 @@ namespace TacSim.UI
             if (isAway && !trade.AtBerth) return ("Sold only in a port.", null);
             if (isAway && !trade.IsOnPad && (trade.IsAboard || trade.AboardDockedPortHint.Length > 0))
             {
-                string why = _hud.WhyNoWayAshore;
-                return ("You are aboard.", new TacSimAct { Id = "hold:ashore", Label = "Step ashore to trade", GoesOnce = true, Command = why == null ? "+ship/leave" : null, Reason = why });
+                string why = _hud.NoWayAshore;
+                return ("You are aboard.", new TacSimAct { Id = "hold:ashore", Label = "Step ashore to trade", GoesOnce = true, Command = why == null ? "+ship/leave" : null, Reason = why == null ? null : $"{why}." });
             }
             if (isAway) return ("There is no market here.", null);
             if (trade.IsShipElsewhere)
@@ -389,7 +389,7 @@ namespace TacSim.UI
                 Parts = row.Elsewhere.Select(one =>
                 {
                     string port = one.Port, where = !one.IsWhereTheShipLies ? string.Empty : trade.IsShipElsewhere ? ", where the ship lies" : ", here";
-                    return ($"{one.Name} {TacSimKitWords.Credits(one.PriceMinor)}, takes {TacSimTradeWords.Amount(one.Takes, null)}{where}", !one.IsWhereTheShipLies && _hud.CanSailTo(port) ? () => _hud.SailToSell(port) : (Action)null);
+                    return ($"{one.Name} {TacSimKitWords.Credits(one.PriceMinor)}, takes {TacSimTradeWords.Amount(one.Takes, null)}{where}", !one.IsWhereTheShipLies && _hud.CanSailTo(port) ? () => _hud.PlanTripTo(port) : (Action)null);
                 }).ToList(),
             };
         }
@@ -403,7 +403,7 @@ namespace TacSim.UI
             {
                 var all = TacSimTradeActs.Sell(trade, row.Bid, row.Takes, all: true, IdOf(row.Good, true));
                 // "All" of a lot of which a part is sealed would say too much.
-                if (row.Takes < row.Aboard - row.GoingOut) all.Label = $"Sell {row.Takes.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)}";
+                if (row.Takes < row.Aboard - row.GoingOut) all.Label = $"Sell {TacSimTradeWords.Count(row.Takes)}";
                 acts.Add(all);
             }
             // The price stands under the gain. Both buttons sell the same lot, so one press puts both on their way. While the whole hold is sold the foot says it.

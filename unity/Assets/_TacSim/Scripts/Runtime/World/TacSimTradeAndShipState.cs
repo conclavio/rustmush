@@ -886,40 +886,6 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Wave LU / Review B-78: Computes live gross revenue and estimated net P/L vs paid/mined
-        /// cost basis after server Co-op share and personal-market fee deductions.
-        /// </summary>
-        public bool TryComputeBidProfitPreview(
-            MarketListingRow row,
-            int sellQty,
-            out long grossMinor,
-            out long netProfitMinor,
-            out string costSource,
-            out bool hasBasis)
-        {
-            grossMinor = 0;
-            netProfitMinor = 0;
-            costSource = "unknown";
-            hasBasis = false;
-            if (row == null || sellQty <= 0) return false;
-            long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : RoundHalfUp(row.UnitPriceMajor * 100m);
-            if (unitMinor <= 0) return false;
-
-            grossMinor = unitMinor * sellQty;
-            long netProceeds = NetOfSale(row, sellQty);
-            if (TryGetHoldCostBasis(row.GoodCode, out long avgBasis, out string src) ||
-                TryGetHoldCostBasis(row.ItemName, out avgBasis, out src))
-            {
-                hasBasis = true;
-                costSource = src;
-                netProfitMinor = string.Equals(src, "mined", StringComparison.OrdinalIgnoreCase)
-                    ? netProceeds
-                    : netProceeds - avgBasis * sellQty;
-            }
-            return true;
-        }
-
-        /// <summary>
         /// What the player gets for so many units sold into this bid: the one figure for it in every window. What the port and a duty take is
         /// the server's to say (53a B-336), and an answer without it shows the price as it is. The Co-op takes its share of what leaves the
         /// hold of a chartered ship that lies here. With the ship elsewhere the goods come out of the locker, which no charter governs. The
@@ -2048,7 +2014,6 @@ namespace TacSim.World
             public int SellBidQty;
             public long UnitSpreadMinor;
             public float RoiPercent;
-            public int BookDepthQty;
             public int HoldLoadQty;
             public long EstLoadProfitMinor;
         }
@@ -2143,7 +2108,6 @@ namespace TacSim.World
                                 SellBidQty = sellQ.BidQuantity,
                                 UnitSpreadMinor = spreadMinor,
                                 RoiPercent = roi,
-                                BookDepthQty = bookDepth,
                                 HoldLoadQty = holdLoad,
                                 EstLoadProfitMinor = estProfit
                             };

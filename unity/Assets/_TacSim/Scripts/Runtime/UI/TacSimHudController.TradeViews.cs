@@ -5,20 +5,14 @@ using UnityEngine;
 namespace TacSim.UI
 {
     /// <summary>
-    /// The trade terminal for the views in it: how it opens, what each view is, and the one way out of a trade. A view has a file of its own, and
-    /// comes in with one method there.
+    /// The trade terminal for the views in it: how it opens, what each view is, and the one way out of a trade. Each view, and the band of the
+    /// quest over them, has a file of its own and comes in with one method there.
     /// </summary>
     public sealed partial class TacSimHudController
     {
         internal TacSimTerminal Terminal { get; private set; }
         internal TacSimExchange Exchange { get; private set; }
         internal TacSimTradeAndShipState Trade => _boundTradeState;
-
-        // Each is called once, while the window is built, and puts its part in place of the old one.
-        partial void PutSale();
-        partial void PutHold();
-        partial void PutSpreads();
-        partial void PutCall();
 
         private void BuildExchange()
         {
@@ -27,7 +21,6 @@ namespace TacSim.UI
             Terminal.Seat(body);
             Exchange = new TacSimExchange(this, body, _uiFont);
             Exchange.OnLotPicked += LotPicked;
-            PutOldExchange();
             PutSale();
             PutHold();
             PutSpreads();
@@ -74,6 +67,21 @@ namespace TacSim.UI
             NoteTradeSent(lines);
             RefreshTradeTerminal();
         }
+
+        /// <summary>The word for a button while the state of the ship lets her neither sail nor sell, or null.</summary>
+        internal string ShipStop => _boundSpaceStage == null ? null : _boundSpaceStage.IsHullWrecked ? "Hull wrecked" : _boundSpaceStage.IsDockingActive ? "Docking" : null;
+
+        /// <summary>Why nobody can step ashore from the ship now, in a word for a button, or null.</summary>
+        internal string NoWayAshore => !IsAshoreBlocked(out string label) ? null : label.Length > 1 ? label.Substring(0, 1).ToUpperInvariant() + label.Substring(1).ToLowerInvariant() : label;
+
+        /// <summary>The player steps out of the ship, and the Exchange stays open.</summary>
+        internal void StepAshoreToTrade()
+        {
+            if (!IsAshoreBlocked(out _)) OnCommandSubmitted?.Invoke("+ship/leave");
+        }
+
+        /// <summary>Whether the name of a port opens the sailing desk: a port that she cannot clear for would open it on another one.</summary>
+        internal bool CanSailTo(string port) => ShipStop == null && _boundTradeState.Passages.CanClearFor(port);
 
         private void LayOutTerminal() => Terminal.LayOut(((RectTransform)_hudRoot.transform).rect.size);
 

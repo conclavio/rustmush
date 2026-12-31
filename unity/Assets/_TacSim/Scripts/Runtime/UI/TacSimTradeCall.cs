@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using TacSim.Net;
 using TacSim.World;
@@ -146,7 +145,7 @@ namespace TacSim.UI
             {
                 // With that lot picked there is nothing more to set.
                 if (view != TacSimTradeView.ForSale || hud.Exchange.IsMax || hud.Exchange.Lot != lot)
-                    call.Act = Local("lot", $"Set the lot to {lot.ToString("N0", CultureInfo.InvariantCulture)}", hud.SetTheLotOfTheQuest);
+                    call.Act = Local("lot", $"Set the lot to {TacSimTradeWords.Count(lot)}", hud.SetTheLotOfTheQuest);
                 else if (call.Trouble.Length > 0) call.Act = ShowTheHold(hud, view);
             }
             else if (call.Trouble.Length > 0) call.Act = ShowTheHold(hud, view);
@@ -230,7 +229,7 @@ namespace TacSim.UI
                     Case = TacSimTradeCallCase.Refit, Title = quest.Title, Words = "the hold is empty. The Co-op's yard says whether it refits the ship now.",
                     Act = Local("yard", "Show the Co-op yard", hud.JumpFromExchangeToRefitYard),
                 };
-            string left = trade.KnowsHoldMass ? $"{Between}{Tonnes(trade.HoldMassKg)} t left" : string.Empty;
+            string left = trade.KnowsHoldMass ? $"{Between}{TacSimTradeWords.Thousands(trade.HoldMassKg)} t left" : string.Empty;
             var stays = TacSimHoldStays.Of(trade, hud.QuestJournal.CargoToKeep()).GroupBy(one => one.Why, one => NameOf(trade, one.Lot.GoodId, one.Lot.Label)).Select(same => $"{string.Join(", ", same)}: {same.Key}").ToList();
             return new TacSimTradeCall
             {
@@ -284,11 +283,7 @@ namespace TacSim.UI
 
         private static string UnitOf(TacSimTradeAndShipState trade, string good) => trade.FindGoodByNameOrCode(good)?.LedgerUnit;
 
-        private static string Goods(TacSimTradeAndShipState trade, string good, int amount)
-        {
-            string unit = UnitOf(trade, good), name = NameOf(trade, good), much = TacSimTradeWords.Amount(amount, unit);
-            return unit == "each" || TacSimTradeWords.PerUnit(unit).Length == 0 ? $"{much} × {name}" : $"{much} of {name}";
-        }
+        private static string Goods(TacSimTradeAndShipState trade, string good, int amount) => TacSimTradeWords.Goods(amount, UnitOf(trade, good), NameOf(trade, good));
 
         private static int Aboard(QuestTradeNeed need, TacSimTradeAndShipState trade) => need.Aboard(trade);
 
@@ -300,7 +295,7 @@ namespace TacSim.UI
         {
             int aboard = Aboard(need, trade);
             string unit = UnitOf(trade, need.CommoditySlug);
-            return aboard >= need.TargetQuantity ? $"{TacSimTradeWords.Amount(aboard, unit)} aboard" : $"{aboard.ToString("N0", CultureInfo.InvariantCulture)} of {TacSimTradeWords.Amount(need.TargetQuantity, unit)} aboard";
+            return aboard >= need.TargetQuantity ? $"{TacSimTradeWords.Amount(aboard, unit)} aboard" : $"{TacSimTradeWords.Count(aboard)} of {TacSimTradeWords.Amount(need.TargetQuantity, unit)} aboard";
         }
 
         /// <summary>` · also 10 crew-days of provisions`: what else of this quest is still to be bought at this port.</summary>
@@ -312,9 +307,5 @@ namespace TacSim.UI
         }
 
         private static string PortName(string port) => TacSimTradeAndShipState.FormatArrivalPortDisplayName(port);
-
-        /// <summary>Less than a tonne is not nothing.</summary>
-        private static string Tonnes(long kilograms) => kilograms <= 0L ? "0" : kilograms < 1000L ? Math.Max(0.1, Math.Min(0.9, kilograms / 1000.0)).ToString("0.0", CultureInfo.InvariantCulture)
-            : (kilograms / 1000L).ToString("N0", CultureInfo.InvariantCulture);
     }
 }
