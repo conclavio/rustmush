@@ -40,7 +40,7 @@ namespace TacSim.UI
         }
 
         /// <summary>Why nobody can step ashore from the ship now, in a word for a button, or null.</summary>
-        internal string WhyNotAshore => !IsAshoreBlocked(out string label) ? null : label.Length > 1 ? label.Substring(0, 1).ToUpperInvariant() + label.Substring(1).ToLowerInvariant() : label;
+        internal string NoWayAshore => !IsAshoreBlocked(out string label) ? null : label.Length > 1 ? label.Substring(0, 1).ToUpperInvariant() + label.Substring(1).ToLowerInvariant() : label;
 
         /// <summary>What the board is drawn for: what the player picked, and what the quest wants of it.</summary>
         internal TacSimSaleAsk AskOfTheSale(TacSimTradeView view, TacSimTradeTrip trip)

@@ -288,7 +288,8 @@ namespace TacSim.UI
                     new TacSimKitCell { Words = NameOf(trade, row), IsStrong = true }, PriceOf(trade, row),
                     new TacSimKitCell { Words = row.QuantityUnknown ? TacSimFeedWords.Unknown : of, IsFigure = true, Ink = TacSimKitInk.Second }, new TacSimKitCell { Words = row.VendorName }, hold,
                 },
-                Second = Joined(said.ToArray()), SecondSpan = 5,
+                // Beside a second line in the last cell, and not under it.
+                Second = Joined(said.ToArray()), SecondSpan = hold.Second == null ? 5 : 4,
             };
             // Who has none of it can do nothing here.
             if (held <= 0) return made;

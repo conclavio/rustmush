@@ -189,7 +189,7 @@ namespace TacSim.UI
                 Say("There is no market here.", null, 0f, width);
                 return;
             }
-            string why = _hud.WhyNotAshore;
+            string why = _hud.NoWayAshore;
             Say("You are aboard.", why == null ? new TacSimAct { Id = "sale:ashore", Label = "Step ashore to trade", Command = AshoreLine, GoesOnce = true, Reads = SomeSeconds() } : new TacSimAct { Id = "sale:ashore", Label = why }, 0f, width);
         }
 
