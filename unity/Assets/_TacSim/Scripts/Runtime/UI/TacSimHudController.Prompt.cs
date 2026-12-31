@@ -10,6 +10,8 @@ namespace TacSim.UI
     internal sealed class TacSimAround
     {
         public Func<WorldInteractable, TacSimNearby> Of;
+        /// <summary>Whether the page that it would open stands in a side panel now.</summary>
+        public Func<WorldInteractable, bool> IsOpen;
         public Func<Vector3> Feet;
         public Func<Camera> Camera;
         /// <summary>What the keys E and F do.</summary>
@@ -30,6 +32,8 @@ namespace TacSim.UI
         private TacSimTalkPrompt _prompt;
         private WorldInteractable _promptUse;
         private WorldInteractable _promptTalk;
+        /// <summary>The side panel and its page that the prompt was drawn beside.</summary>
+        private string _promptBeside = string.Empty;
 
         internal TacSimAround Around { get; set; }
         internal TacSimTalkPrompt Prompt => _prompt;
@@ -76,8 +80,18 @@ namespace TacSim.UI
             if (!ShowsPrompt) _prompt.Hide();
             var size = ((RectTransform)_hudRoot.transform).rect.size;
             if (size.x <= 1f || size.y <= 1f) size = new Vector2(1600f, 900f);
+            // What E would open can stand there now, or be gone again.
+            string beside = Panels.Shown is { } panel ? $"{panel.Root.name} {panel.Page?.PersonId} {panel.Page?.Key}" : string.Empty;
+            if (beside != _promptBeside)
+            {
+                _promptBeside = beside;
+                RefreshPrompt();
+            }
+            _prompt.StandBeside(SideWidth, size.x);
+            TargetFrame.StandBeside(SideWidth);
             // The lines keep their place while no prompt is there, so that they do not jump when one comes.
-            FloatingCallouts.StandOverPrompt(OnFoot ? QuickBarTop + PromptOverQuickBar + TacSimTalkPrompt.Height + TacSimFloatingCallouts.OverPrompt - size.y * 0.5f : (float?)null);
+            FloatingCallouts.StandOverPrompt(OnFoot ? QuickBarTop + PromptOverQuickBar + TacSimTalkPrompt.Height + TacSimFloatingCallouts.OverPrompt - size.y * 0.5f : (float?)null,
+                SideWidth, TacSimFrameLayout.RoomBeside(size.x, SideWidth));
             if (OnFoot && !_isCinematicHudActive && Around != null) PeopleMarks.Draw(Around.Camera(), Around.Feet(), size, Room?.Covered(size));
             else PeopleMarks.Hide();
         }
@@ -97,9 +111,19 @@ namespace TacSim.UI
         {
             if (_prompt == null) return;
             var blocks = !ShowsPrompt ? null : _promptUse != null ? TacSimDeskTalk.Prompt(_promptUse, _promptTalk, About) : ArrivalPrompt();
+            // A key that would open what is open already does nothing, so it is not named.
+            if (blocks != null && _promptUse != null)
+            {
+                bool two = blocks.Count > 1;
+                if (two && IsOpenAlready(_promptTalk)) blocks.RemoveAt(1);
+                if (IsOpenAlready(_promptUse)) blocks.RemoveAt(0);
+                if (blocks.Count == 0) blocks = null;
+            }
             if (blocks == null) _prompt.Hide();
             else _prompt.Show(blocks[0], blocks.Count > 1 ? blocks[1] : (TacSimPromptBlock?)null);
         }
+
+        private bool IsOpenAlready(WorldInteractable one) => one != null && Around?.IsOpen != null && Around.IsOpen(one);
 
         /// <summary>What is known of one who is here. Without a game it is what the thing itself says.</summary>
         internal TacSimNearby About(WorldInteractable one) => Around?.Of != null ? Around.Of(one) : TacSimNearby.Of(one);

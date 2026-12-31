@@ -50,6 +50,8 @@ namespace TacSim.World
         public int Quantity;
         /// <summary>What one `@inv/move` can take: 0 for a part and for a sealed lot.</summary>
         public int MovableQuantity;
+        /// <summary>What of it is sold already and lies here until it is handed over. Nobody can sell it again.</summary>
+        public int HandingOverQuantity;
         public int UnitMassKg;
         public int UnitVolumeL;
         public long TotalMassKg;
@@ -69,6 +71,8 @@ namespace TacSim.World
         /// </summary>
         public MarketListingRow BidHere;
         public bool KnowsBidHere;
+        /// <summary>Why the server takes no sale into that bid now, in its words, or null.</summary>
+        public string SaleBlockedText;
 
         /// <summary>
         /// Whether the cost is that of a part of these goods. The server spreads it over all of them while a purchase has yet to
@@ -94,7 +98,7 @@ namespace TacSim.World
 
         /// <summary>What one sale can take: the loose units, or one part, for parts sell one at a time.</summary>
         public int SellableQuantity =>
-            TacSimTradeAndShipState.IsPartGood(GoodId) ? Math.Min(1, Quantity) : MovableQuantity;
+            Math.Max(0, TacSimTradeAndShipState.IsPartGood(GoodId) ? Math.Min(1, Quantity - HandingOverQuantity) : MovableQuantity - HandingOverQuantity);
     }
 
     /// <summary>A price, and the units that trade at it.</summary>
@@ -457,7 +461,10 @@ namespace TacSim.World
             // What the Co-op's share is measured by (`proceeds.rs`, B-198). 1. The programme's fixed price.
             long fixedRef = Ref.At("coop", "fixed_reference_minor")[slug].AsLong();
             if (fixedRef > 0L) return fixedRef;
-            // 2. Explicit reference carried on live cargo lot.
+            // 2. The ask of the house that the programme names. The lot carries the catalog's price, which is another one for some goods.
+            long named = Ref.At("coop", "reference_minor")[slug].AsLong();
+            if (named > 0L) return named;
+            // 3. The catalog's price, on a lot or built in.
             if (CargoLots != null)
             {
                 for (int i = 0; i < CargoLots.Count; i++)
@@ -469,8 +476,7 @@ namespace TacSim.World
                         return lot.ReferenceMinor;
                 }
             }
-            // 3. The ask of the house that the programme names, else the catalog's price.
-            long builtIn = Ref.At("coop", "reference_minor")[slug].AsLong(Ref.HasGood(slug) ? Ref.GoodPrice(slug) : 0L);
+            long builtIn = Ref.HasGood(slug) ? Ref.GoodPrice(slug) : 0L;
             if (builtIn > 0L) return builtIn;
             // 4. A good that only the server's own table has.
             var def = FindGoodByNameOrCode(slug);
@@ -915,11 +921,20 @@ namespace TacSim.World
         /// What a sale from the hold into a bid brings, less the Co-op's share. What the port and a duty take is the server's to
         /// say (53a B-336). An answer without it shows the price as it is.
         /// </summary>
-        private long NetProceeds(MarketListingRow bid, long unitMinor, int quantity)
+        private long NetProceeds(MarketListingRow bid, long unitMinor, int quantity) =>
+            Math.Max(0L, (bid.NetUnitMinor ?? unitMinor) * quantity - CoopShareOf(bid, unitMinor, quantity));
+
+        /// <summary>
+        /// What the Co-op takes of a sale out of the hold of a ship on its charter, and nothing of another. The share is that of the player's
+        /// own papers where they were read. The server measures it by the price of the day, so it can differ a little.
+        /// </summary>
+        internal long CoopShareOf(MarketListingRow bid, long unitMinor, int quantity)
         {
+            if (!ShipHoldCharterLocked) return 0L;
+            var papers = Charter.Coop.Data;
+            int? share = papers != null && papers["share_permille"].IsNumber ? papers.Int("share_permille") : (int?)null;
             long refMinor = ResolveGoodReferencePriceMinor(!string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName, unitMinor);
-            long coopShare = ComputeSaleNetProceeds(unitMinor, quantity, referenceMinor: refMinor, charterLocked: ShipHoldCharterLocked).CoopShareMinor;
-            return Math.Max(0L, (bid.NetUnitMinor ?? unitMinor) * quantity - coopShare);
+            return ComputeSaleNetProceeds(unitMinor, quantity, referenceMinor: refMinor, charterLocked: true, coopSharePermille: share).CoopShareMinor;
         }
 
         /// <summary>
@@ -5763,7 +5778,8 @@ namespace TacSim.World
         /// <param name="desks">A window is open that compares prices or shows the locker.</param>
         /// <param name="gallery">The player stands where the hulls in their cradles are drawn.</param>
         /// <param name="board">The board itself is on the screen, not only the prices on it.</param>
-        public void FollowFeed(PortFeedStore store, bool desks, bool gallery, bool board)
+        /// <param name="keeper">The id of the keeper that the player talks with, or null. The board is read on for their shops then.</param>
+        public void FollowFeed(PortFeedStore store, bool desks, bool gallery, bool board, string keeper = null)
         {
             _feedStore = store;
             _barFeed.Follow(true, store);
@@ -5778,7 +5794,8 @@ namespace TacSim.World
                 _askedAtArrival = true;
                 store?.Refresh("port.trade", "ship");
             }
-            if (board) ReadFurtherPages();
+            if (board) ReadFurtherPages(null);
+            else if (desks && !string.IsNullOrEmpty(keeper)) ReadFurtherPages(keeper);
             if (desks) return;
             foreach (var page in _pages) page.Feed.Close();
             _pages.Clear();
@@ -5826,9 +5843,19 @@ namespace TacSim.World
         /// Asks for the next page. One goes out after another, and none while a page before it is read again: the board may end
         /// elsewhere then. A page that failed is not asked for again, for its words stand over the button.
         /// </summary>
-        private void ReadFurtherPages()
+        /// <param name="keeper">For the shops of this keeper, or null for the open shop.</param>
+        private void ReadFurtherPages(string keeper)
         {
-            if (!NextAfterListingId.HasValue || RowsOf(OpenShop).Count >= BoardReadsUpTo || _boardRead.Count == 0) return;
+            if (!NextAfterListingId.HasValue || _boardRead.Count == 0) return;
+            if (keeper == null)
+            {
+                if (RowsOf(OpenShop).Count >= BoardReadsUpTo) return;
+            }
+            else
+            {
+                var shops = Shops.Where(shop => shop.KeeperId == keeper).Select(shop => shop.Id).ToList();
+                if (shops.Count == 0 || Listings.Count(row => shops.Contains(row.Shop)) >= BoardReadsUpTo) return;
+            }
             ulong next = NextAfterListingId.Value;
             if (_barFeed.Asks("listings") || _pages.Exists(page => page.After == next || page.Feed.Asks("listings"))) return;
             AskFurtherPage(next);
@@ -6586,6 +6613,7 @@ namespace TacSim.World
                 Stowage = stowage,
                 Quantity = qty,
                 MovableQuantity = Math.Max(0, it.Int("movable_qty", 0)),
+                HandingOverQuantity = Math.Max(0, it.Int("handing_over_qty", 0)),
                 UnitMassKg = unitMass,
                 UnitVolumeL = unitVol,
                 TotalMassKg = totalMass,
@@ -6599,6 +6627,7 @@ namespace TacSim.World
                 CostSource = costSrc,
                 IsSupply = isSupply,
                 KnowsBidHere = it.ContainsKey("bid_here"),
+                SaleBlockedText = bid.IsObject && !bid.Bool("can_sell", true) ? bid.Str("sell_blocked_text", "It cannot be sold now.") : null,
                 BidHere = !bid.IsObject || bid.Int("qty", 0) <= 0 ? null : new MarketListingRow
                 {
                     ListingId = (ulong)Math.Max(0L, bid.Long("listing")),

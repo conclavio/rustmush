@@ -70,6 +70,10 @@ namespace TacSim.Tests
             yield return Is(TacSimKitKind.Normal, TacSimKitState.Rest, Clear, TacSimPalette.ControlBorder, TacSimPalette.Text, false);
             yield return Is(TacSimKitKind.Destructive, TacSimKitState.Rest, Clear, TacSimPalette.OnPanel(TacSimPalette.Red, 0.55f), TacSimPalette.Red, false);
             yield return Is(TacSimKitKind.Quest, TacSimKitState.Rest, TacSimPalette.Amber, TacSimPalette.Amber, TacSimPalette.OnAmber, false);
+            yield return Is(TacSimKitKind.Ready, TacSimKitState.Rest, TacSimPalette.Green, TacSimPalette.Green, TacSimPalette.OnGreen, false);
+            yield return Is(TacSimKitKind.Way, TacSimKitState.Rest, Clear, TacSimPalette.Amber, TacSimPalette.Amber, false);
+            yield return Is(TacSimKitKind.Ready, TacSimKitState.Armed, TacSimPalette.Text, TacSimPalette.Text, TacSimPalette.OnLight, false);
+            yield return Is(TacSimKitKind.Way, TacSimKitState.Armed, TacSimPalette.Text, TacSimPalette.Text, TacSimPalette.OnLight, false);
             yield return Is(TacSimKitKind.Normal, TacSimKitState.Armed, TacSimPalette.Text, TacSimPalette.Text, TacSimPalette.OnLight, false);
             yield return Is(TacSimKitKind.Quest, TacSimKitState.Armed, TacSimPalette.Text, TacSimPalette.Text, TacSimPalette.OnLight, false);
             yield return Is(TacSimKitKind.Destructive, TacSimKitState.Armed, TacSimPalette.Red, TacSimPalette.Red, TacSimPalette.OnRed, false);
@@ -596,7 +600,7 @@ namespace TacSim.Tests
             RectTransform Part(string name) => stage.Hud.GetComponentsInChildren<RectTransform>(true).Single(one => one.name == name);
             var room = stage.Hud.Room;
             var screen = new Vector2(1600f, 900f);
-            var banners = new[] { "RoomQuestActionBanner", TacSimWindowRoom.Wayfinder, "ActiveRpSceneBanner" }.Select(Part).ToList();
+            var banners = new[] { TacSimWindowRoom.Wayfinder, "ActiveRpSceneBanner" }.Select(Part).ToList();
             foreach (var one in banners) one.gameObject.SetActive(false);
             room.Arrange(screen, false);
             Assert.AreEqual(114f, room.MiddleFoot);
@@ -607,6 +611,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(-one.offsetMin.y, room.MiddleFoot, one.name);
             }
             Assert.AreEqual(850f, TacSimFrameLayout.MiddleOf(1600f));
+            Assert.AreEqual((750f, 780f, 580f), (TacSimFrameLayout.MiddleOf(1600f, TacSimFrameLayout.PanelWidth), TacSimFrameLayout.RoomBeside(1600f), TacSimFrameLayout.RoomBeside(1600f, TacSimFrameLayout.PanelWidth)));
             Assert.AreEqual(341f, TacSimFrameLayout.LogTop);
         });
 

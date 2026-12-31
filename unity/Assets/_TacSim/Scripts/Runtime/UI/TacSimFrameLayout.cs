@@ -21,6 +21,8 @@ namespace TacSim.UI
         public const float LogCollapsed = 300f;
         /// <summary>The tracker of the quest, at the right edge.</summary>
         public const float TrackerWidth = 320f;
+        /// <summary>A side panel at the right edge, such as a talk or the Journal, and how far down it begins on foot.</summary>
+        public const float PanelWidth = 520f, PanelTop = 124f;
         public const float BarHeight = 46f;
         /// <summary>From the left edge of the screen to the right area.</summary>
         public const float RightAreaLeft = SideMargin + ColumnWidth + Gap;
@@ -31,6 +33,10 @@ namespace TacSim.UI
         /// The middle of what stands between the column and the tracker, from the left edge of a screen of this width: for the target,
         /// the prompt and the quick bar.
         /// </summary>
-        public static float MiddleOf(float screenWidth) => (RightAreaLeft + screenWidth - SideMargin - TrackerWidth - Gap) / 2f;
+        /// <param name="side">The width of what stands at the right edge: the tracker, or a side panel.</param>
+        public static float MiddleOf(float screenWidth, float side = TrackerWidth) => (RightAreaLeft + screenWidth - SideMargin - side - Gap) / 2f;
+
+        /// <summary>The width between the column and what stands at the right edge.</summary>
+        public static float RoomBeside(float screenWidth, float side = TrackerWidth) => screenWidth - SideMargin - side - Gap - RightAreaLeft;
     }
 }

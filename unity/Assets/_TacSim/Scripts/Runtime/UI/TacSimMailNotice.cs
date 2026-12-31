@@ -72,9 +72,13 @@ namespace TacSim.UI
             Place(screenWidth, top);
         }
 
+        private float _side = TacSimFrameLayout.TrackerWidth;
+
         /// <summary>In each frame.</summary>
-        internal void Step(float seconds, float screenWidth, float top)
+        /// <param name="side">The width of what stands at the right edge.</param>
+        internal void Step(float seconds, float screenWidth, float top, float side = TacSimFrameLayout.TrackerWidth)
         {
+            _side = side;
             if (!IsShown) return;
             _left -= seconds;
             if (_left <= 0f) Forget();
@@ -107,12 +111,12 @@ namespace TacSim.UI
             }
             float width = x + Side;
             float low = Rise * Mathf.Clamp01((_left - Seconds) / RiseSeconds);
-            float left = Mathf.Floor(TacSimFrameLayout.MiddleOf(screenWidth >= 1f ? screenWidth : 1600f) - width / 2f);
+            float left = Mathf.Floor(TacSimFrameLayout.MiddleOf(screenWidth >= 1f ? screenWidth : 1600f, _side) - width / 2f);
             TacSimKitWords.Stand(_root, left, top + Gap + low, width, Height);
         }
 
         /// <summary>The boxes of the client have corners of 12 pixels at most, so the pill has a picture of its own, with its line and its fill.</summary>
-        private static Sprite Pill
+        internal static Sprite Pill
         {
             get
             {

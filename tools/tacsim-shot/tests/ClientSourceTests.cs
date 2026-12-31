@@ -31,6 +31,7 @@ public sealed class ClientSourceTests
     private static readonly (string Enum, string[] Names)[] Tables =
     [
         ("ChatLogTab", TacSimStateExtractor.ChatLogTabNames),
+        ("LogSource", TacSimStateExtractor.LogSourceNames),
         ("TradeTerminalTab", TacSimStateExtractor.TradeTerminalTabNames),
         ("CharacterSheetTab", TacSimStateExtractor.CharacterSheetTabNames),
         ("OpsDirectoryTab", TacSimStateExtractor.OpsDirectoryTabNames),
@@ -65,6 +66,30 @@ public sealed class ClientSourceTests
         });
     }
 
+    /// <summary>The rule of the client that gives a line of the log its tab, as its source has it.</summary>
+    [Test]
+    public void TheTabOfALine_IsThatOfTheClient()
+    {
+        if (!IsCurrentClient) Assert.Ignore($"No client with port feeds at {ClientRoot}.");
+        string all = string.Join("\n", Sources.Value);
+        string rule = Regex.Match(all, @"public ChatLogTab Tab => Source switch\s*\{(.*?)\};", RegexOptions.Singleline).Groups[1].Value;
+        string Word(string constant) => Regex.Match(all, $@"const string {constant.Split('.')[^1]} = ""([^""]+)""").Groups[1].Value;
+        var expected = new Dictionary<(string Source, string Topic), string>();
+        foreach (Match arm in Regex.Matches(rule, @"^\s*(LogSource[^=]*?)(?: when Topic (?:is|==) ([^=]+?))? => ChatLogTab\.(\w+),", RegexOptions.Multiline))
+            foreach (Match source in Regex.Matches(arm.Groups[1].Value, @"LogSource\.(\w+)"))
+                foreach (string topic in arm.Groups[2].Success ? arm.Groups[2].Value.Split(" or ").Select(name => Word(name.Trim())) : [string.Empty])
+                    expected.Add((source.Groups[1].Value, topic), arm.Groups[3].Value);
+        Assert.That(expected, Has.Count.EqualTo(14));
+        Assert.That(expected.Keys.Where(key => key.Source == "System").Select(key => key.Topic), Is.EquivalentTo(new[] { "channel", "page", "whisper" }));
+        Assert.Multiple(() =>
+        {
+            foreach (string source in TacSimStateExtractor.LogSourceNames)
+                foreach (string topic in new[] { string.Empty, "channel", "page", "whisper", "error" })
+                    Assert.That(TacSimStateExtractor.TabOfLine(source, topic),
+                        Is.EqualTo(expected.GetValueOrDefault((source, topic)) ?? expected.GetValueOrDefault((source, string.Empty)) ?? "System"), $"{source} {topic}");
+        });
+    }
+
     /// <summary>The class of the client that each variable of the extractor points at.</summary>
     private static readonly Dictionary<string, string> ClassOf = new()
     {
@@ -74,6 +99,13 @@ public sealed class ClientSourceTests
         ["wsInst"] = "MushWsClient",
         ["wsCls"] = "MushWsClient",
         ["room"] = "MushRoomView",
+        ["who"] = "MushObjRef",
+        ["bar"] = "TacSimPanelBar",
+        ["panel"] = "TacSimSidePanel",
+        ["page"] = "TacSimPanelPage",
+        ["head"] = "TacSimPanelHead",
+        ["log"] = "TacSimCommsLog",
+        ["lineCls"] = "TacSimLogLine",
         ["atlas"] = "AtlasRoomAmbient",
         ["ambient"] = "TacSimRoomAmbient",
         ["offers"] = "PanelOffers",
@@ -129,7 +161,7 @@ public sealed class ClientSourceTests
         const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
         Assert.Multiple(() =>
         {
-            foreach (var twin in typeof(ClientSourceTests).Assembly.GetTypes().Where(t => t.IsClass && t.Namespace?.StartsWith("TacSim.") == true && !t.Name.StartsWith('<')))
+            foreach (var twin in typeof(ClientSourceTests).Assembly.GetTypes().Where(t => (t.IsClass || t.IsValueType && !t.IsEnum) && t.Namespace?.StartsWith("TacSim.") == true && !t.Name.StartsWith('<')))
             {
                 foreach (var field in twin.GetFields(all).Where(f => !f.Name.StartsWith("<>")))
                     Assert.That(Declares(twin.Name, field.Name), Is.EqualTo(field.IsStatic ? "static" : "instance"), $"{twin.Name}.{field.Name}");
@@ -143,7 +175,7 @@ public sealed class ClientSourceTests
         string name = Regex.Match(field, "^<(.+)>k__BackingField$") is { Success: true } property ? property.Groups[1].Value : field;
         string rest = name == field ? "(;|=[^=>]|,)" : @"\{(?!\s*\n)[^}]*\bget;";
         var line = Sources.Value
-            .Select(text => (Text: text, Class: Regex.Match(text, $@"\bclass {cls}\b")))
+            .Select(text => (Text: text, Class: Regex.Match(text, $@"\b(class|struct) {cls}\b")))
             .Where(source => source.Class.Success)
             .Select(source => Regex.Match(source.Text[source.Class.Index..], $@"^\s*(public|private|internal|protected)\b[^\n]*[\s,]{name}\s*{rest}", RegexOptions.Multiline))
             .FirstOrDefault(m => m.Success);

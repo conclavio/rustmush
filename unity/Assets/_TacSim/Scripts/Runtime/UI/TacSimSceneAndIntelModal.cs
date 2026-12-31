@@ -122,9 +122,7 @@ namespace TacSim.UI
         private MushWsClient _ws;
 
         private Font _font;
-        private GameObject _sceneBannerRoot;
-        private Image _sceneBannerBg;
-        private Text _sceneBannerText;
+        private TacSimScenePill _pill;
 
         private GameObject _modalRoot;
         private readonly Image[] _tabImages = new Image[TabCount];
@@ -273,7 +271,8 @@ namespace TacSim.UI
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         /// <summary>What time it is. A picture has the time of its recorded server.</summary>
         internal Func<long> NowUtc = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        public bool IsSceneBannerVisible => _sceneBannerRoot != null && _sceneBannerRoot.activeSelf;
+        public bool IsSceneBannerVisible => _pill != null && _pill.IsShown;
+        internal TacSimScenePill Pill => _pill;
         public bool IsArenaSignalModeActive => _activeStage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsArenaActive;
         public SceneIntelTab ActiveTab { get; private set; } = SceneIntelTab.RpScene;
         public ActiveRpSceneState ActiveScene => _scene;
@@ -567,31 +566,12 @@ namespace TacSim.UI
             _ticketRowPool.Clear();
             if (gameplayHudRoot == null) return;
 
-            // 1. Live Floating RP Scene Banner (top-center beneath TopStrip; hidden when no scene active or during Arena/Cinematic)
-            _sceneBannerRoot = CreatePanel(
-                gameplayHudRoot,
-                "ActiveRpSceneBanner",
-                new Vector2(0f, 1f),
-                new Vector2(1f, 1f),
-                new Vector2(572f, -104f),
-                new Vector2(-244f, -70f),
-                new Color(0.05f, 0.11f, 0.18f, 0.93f));
-            _sceneBannerBg = _sceneBannerRoot.GetComponent<Image>();
-
-            _sceneBannerText = CreateText(_sceneBannerRoot.transform, "RP SCENE ACTIVE", 12, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-            _sceneBannerText.supportRichText = true;
-            _sceneBannerText.resizeTextForBestFit = true;
-            _sceneBannerText.resizeTextMinSize = 9;
-            _sceneBannerText.resizeTextMaxSize = 12;
-            SetRect(_sceneBannerText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 2f), new Vector2(-102f, -2f));
-
-            var openBtn = CreateButton(_sceneBannerRoot.transform, "SCENE [L]", new Color(0.16f, 0.42f, 0.56f), () =>
+            // 1. The pill of the scene, in the middle under the target.
+            _pill = new TacSimScenePill(gameplayHudRoot, _font, () =>
             {
                 SelectTab(SceneIntelTab.RpScene);
                 SetOpen(true);
             });
-            SetRect(openBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 4f), new Vector2(-6f, -4f));
-            _sceneBannerRoot.SetActive(false);
 
             // 2. `[L]` World Affairs, RP Scene & Signal Intel Desk
             _modalRoot = CreatePanel(
@@ -1587,7 +1567,7 @@ namespace TacSim.UI
             _proposalRows?.Forget();
             if (_buildAnswerInput != null) _buildAnswerInput.text = string.Empty;
             if (_modalRoot != null) _modalRoot.SetActive(false);
-            if (_sceneBannerRoot != null) _sceneBannerRoot.SetActive(false);
+            _pill?.SetShown(false);
             ShowFeeds();
             RefreshUi();
         }
@@ -2207,12 +2187,12 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>The pill tells of the scene now, so that nothing else has to.</summary>
+        internal bool TellsTheScene => _pill != null && _scene != null && !_scene.IsOver && !_bannerHiddenByStageOrPreset;
+
         private void RefreshSceneBannerVisibility()
         {
-            if (_sceneBannerRoot == null) return;
-            bool show = _scene != null && !_scene.IsOver && !_bannerHiddenByStageOrPreset;
-            if (_sceneBannerRoot.activeSelf != show)
-                _sceneBannerRoot.SetActive(show);
+            _pill?.SetShown(TellsTheScene);
         }
 
         private void RefreshSceneUi()
@@ -2248,19 +2228,8 @@ namespace TacSim.UI
             string round = _scene.Round < 0 ? TacSimFeedWords.Unknown : _scene.Round.ToString();
             string turn = _scene.Turn < 0 ? TacSimFeedWords.Unknown : (_scene.Turn + 1).ToString();
 
-            if (_sceneBannerText != null)
-            {
-                string turnBadge = outside ? "<color=#99BBCC>when you last looked</color>"
-                    : myTurn ? "<color=#55FF99><b>YOUR TURN!</b></color>"
-                    : $"TURN: <color=#88DDFF><b>{actorName}</b></color>";
-                _sceneBannerText.text = $"<color=#FFCC55>[SCENE #{_scene.Id}]</color> <b>{safeTitle}</b> · R{round} [{safeStatus}] · {turnBadge}";
-            }
-            if (_sceneBannerBg != null)
-            {
-                _sceneBannerBg.color = myTurn
-                    ? new Color(0.08f, 0.28f, 0.20f, 0.95f)
-                    : new Color(0.05f, 0.11f, 0.18f, 0.93f);
-            }
+            string actor = _scene.CurrentActor?.Name;
+            _pill?.Say(title, outside ? "when you last looked" : myTurn ? "your turn" : $"turn: {(string.IsNullOrEmpty(actor) ? _scene.UnnamedActor : actor)}", myTurn && !outside);
 
             if (_sceneTitleText != null)
                 _sceneTitleText.text = $"SCENE #{_scene.Id}: <b>{safeTitle}</b>  <color=#FFCC55>[{safeStatus}]</color>";

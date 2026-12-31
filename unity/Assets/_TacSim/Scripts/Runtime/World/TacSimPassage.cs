@@ -123,6 +123,8 @@ namespace TacSim.World
         public string Supplies = string.Empty;
         /// <summary>`4.0 IC days, ~4h 01m real`, or nothing.</summary>
         public string Time = string.Empty;
+        /// <summary>`4 h 04 min (4.1 game days)`: the same with the player's own time first, for the panels of this client alone.</summary>
+        public string OwnTime => IcSecs is > 0L ? $"{OwnSpan(IcSecs.Value)} ({(IcSecs.Value / 86_400.0).ToString("0.0", CultureInfo.InvariantCulture)} game days)" : string.Empty;
         /// <summary>Why she cannot leave, in the server's words.</summary>
         public string Reason = string.Empty;
         /// <summary>With what she can leave when something is short, or nothing: the arrival that fits, or a throttle for a mining site.</summary>
@@ -227,6 +229,13 @@ namespace TacSim.World
             it.ThrottleThatFits = Number(row["throttle_that_fits"], "throttle_permille");
             it.Advice = AdviceOf(it, row["throttle_that_fits"], now);
             return it;
+        }
+
+        /// <summary>Of so many seconds of the game, in real time and to the minute, as <see cref="Time"/> has it.</summary>
+        private static string OwnSpan(long icSecs)
+        {
+            long minutes = Math.Max(1L, (long)Math.Round(icSecs / TacSimIcRate.Now / 60.0, MidpointRounding.AwayFromZero));
+            return minutes < 60L ? $"{minutes} min" : minutes < 1_440L ? $"{minutes / 60L} h {minutes % 60L:00} min" : $"{minutes / 1_440L} d {minutes % 1_440L / 60L} h";
         }
 
         private static string AdviceOf(TacSimPassage it, JsonNode throttle, long now)

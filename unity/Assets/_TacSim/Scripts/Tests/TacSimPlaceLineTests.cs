@@ -143,7 +143,7 @@ namespace TacSim.Tests
             Assert.AreEqual(new Rect(24f, 571f, 420f, 230f), Of("DeckMap"));
             Assert.IsFalse(Of("PlaceHeader").Overlaps(Of("DeckMap")));
             Assert.LessOrEqual(Of("PlaceHeader").xMax, 444.01f);
-            foreach (string other in new[] { "StatusStrip", "PinnedObjectiveTracker", "RoomQuestActionBanner", "ActiveRpSceneBanner", "CommsDrawer" })
+            foreach (string other in new[] { "StatusStrip", "PinnedObjectiveTracker", "ActiveRpSceneBanner", "CommsDrawer" })
                 foreach (string part in OnFoot)
                     Assert.IsFalse(Of(part).Overlaps(Of(other)), $"{part} and {other}");
             Assert.IsFalse(Of("StatusStrip").Overlaps(Of("PinnedObjectiveTracker")));
@@ -178,11 +178,15 @@ namespace TacSim.Tests
         public void TheTrackerStandsUnderTheMinimapOnlyWhereThatIs(string id, float top) => With(id, stage =>
         {
             var tracker = stage.Hud.Room.Named("PinnedObjectiveTracker");
-            Assert.AreEqual((-top, 204f), (tracker.offsetMax.y, tracker.offsetMax.y - tracker.offsetMin.y));
+            float High() => tracker.offsetMax.y - tracker.offsetMin.y;
+            float whole = High();
+            Assert.AreEqual((-top, -24f, 320f), (tracker.offsetMax.y, tracker.offsetMax.x, tracker.offsetMax.x - tracker.offsetMin.x));
+            Assert.Greater(whole, 100f);
             stage.Hud.QuestJournal.ToggleTrackerCollapsed();
-            Assert.AreEqual((-top, 28f), (tracker.offsetMax.y, tracker.offsetMax.y - tracker.offsetMin.y));
+            Assert.AreEqual(-top, tracker.offsetMax.y);
+            Assert.Less(High(), whole);
             stage.Hud.QuestJournal.ToggleTrackerCollapsed();
-            Assert.AreEqual(204f, tracker.offsetMax.y - tracker.offsetMin.y);
+            Assert.AreEqual(whole, High());
         });
 
         [Test]

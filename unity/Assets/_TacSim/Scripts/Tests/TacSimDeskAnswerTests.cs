@@ -237,7 +237,7 @@ namespace TacSim.Tests
 
                 Apply(true);
                 journal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining");
-                Assert.IsTrue(journal.TriggerPrimaryDialogAction());
+                Assert.IsTrue(journal.PressPrimary());
                 Assert.AreEqual("+quest/finish #31", sent[sent.Count - 1]);
 
                 // With the giver elsewhere, the rig's own status decides.
@@ -266,14 +266,14 @@ namespace TacSim.Tests
                 }")));
                 journal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining");
                 Pending(false);
-                Assert.AreEqual("VERIFY OBJECTIVE", journal.DialogPrimaryLabelSnapshot);
+                Assert.AreEqual("Verify objective", journal.DialogPrimaryLabelSnapshot);
                 Pending(true);
-                Assert.AreEqual("VERIFY & TURN IN", journal.DialogPrimaryLabelSnapshot);
+                Assert.AreEqual("Verify and turn in", journal.DialogPrimaryLabelSnapshot);
                 journal.ObserveRigStatus(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"" } }"));
                 Pending(true);
-                Assert.AreEqual("VERIFY & TURN IN", journal.DialogPrimaryLabelSnapshot);
+                Assert.AreEqual("Verify and turn in", journal.DialogPrimaryLabelSnapshot);
                 Pending(false);
-                Assert.AreEqual("RECOVER RIG [!]", journal.DialogPrimaryLabelSnapshot);
+                Assert.AreEqual("Recover rig", journal.DialogPrimaryLabelSnapshot);
             }
             finally
             {

@@ -404,6 +404,7 @@ namespace UnityEngine
         /// <summary>The keys that a test presses in this frame, and those that it holds.</summary>
         public static readonly System.Collections.Generic.HashSet<KeyCode> Pressed = new System.Collections.Generic.HashSet<KeyCode>();
         public static readonly System.Collections.Generic.HashSet<KeyCode> Held = new System.Collections.Generic.HashSet<KeyCode>();
+        public static bool anyKey => Held.Count + Pressed.Count > 0;
         public static bool GetKey(KeyCode key) => Held.Contains(key) || Pressed.Contains(key);
         public static bool GetKeyDown(KeyCode key) => Pressed.Contains(key);
         public static bool GetKeyUp(KeyCode key) => false;

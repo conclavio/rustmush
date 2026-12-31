@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TacSim.Net;
 using TacSim.UI;
 using TacSim.World;
@@ -64,9 +65,15 @@ namespace TacSim.Core
             return hull != null && id != null && hull.Compartments.TryGetValue(id, out var room) ? AtlasFloorPlan.NameOf(hull, room) : string.Empty;
         }
 
+        /// <summary>Told to the map in each frame, so it is used again.</summary>
+        private readonly List<DeckStep> _deckSteps = new List<DeckStep>();
+
         private void SyncMinimapQuestObjective()
         {
             if (Hud?.Minimap == null) return;
+            _deckSteps.Clear();
+            if (!_isAboardShip) Hud.QuestJournal?.DeckStepsInto(_deckSteps);
+            Hud.DeckMap.SetSteps(_deckSteps);
             if (Hud.QuestJournal != null &&
                 Hud.QuestJournal.TryGetMinimapObjective(out string roomEntry, out _, out bool hasOffer))
             {
@@ -80,7 +87,8 @@ namespace TacSim.Core
                     // Somebody in this room has a quest, and no other one is followed.
                     if (string.IsNullOrEmpty(marked) && hasOffer) marked = _serverStationRoomEntry;
                 }
-                if (!_isAboardShip) Hud.DeckMap.SetQuest(marked);
+                // The server names a room for a license and for a landing site too, and there is nothing to do there.
+                if (!_isAboardShip) Hud.DeckMap.SetQuest(marked == roomEntry && Hud.QuestJournal.HasNoRoomFor(marked) ? string.Empty : marked);
                 SyncStationQuestBreadcrumb(roomEntry);
             }
             else
@@ -100,19 +108,56 @@ namespace TacSim.Core
             return TacSimQuestJournal.StepOf(step);
         }
 
+        /// <summary>She lies at a berth, and the rooms of the port are behind her airlock.</summary>
+        private bool CanStepAshore => _hullIsDocked && (SpaceStage == null || !SpaceStage.IsDockingActive && !SpaceStage.IsHullWrecked) &&
+            (TradeState == null || !TradeState.IsOnPad && !TradeState.IsVoyageUnderWay);
+
+        /// <summary>The port of the ship where the player is, by its id: as the room says it, and else as the feed of the port does.</summary>
+        private string PortOfTheBerth => NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.Port)
+            ?? NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.PortEntry)
+            ?? NormalizeCorridorPortSlug(TradeState?.AboardDockedPortHint);
+
+        /// <summary>Draws the way that a window of the quests asks for (<see cref="TacSimQuestJournal.OnWayfinderRoomRequested"/>).</summary>
+        /// <param name="isObjective">It is the next place of the tracked quest. Only such a way can begin with a flight, or with goods to buy here.</param>
+        private void ShowWayOfQuest(string room, bool isObjective)
+        {
+            if (_isAboardShip)
+            {
+                if (ShipInterior == null) return;
+                string deck = null;
+                // The rooms of a station are not on a route aboard, so the way there begins with the deck that leads to them.
+                if (isObjective)
+                {
+                    if (!TryGetQuestCompartment(out deck)) return;
+                }
+                else if (ShipInterior.Template != null && ShipInterior.Template.Compartments.ContainsKey(room)) deck = room;
+                else if (CanStepAshore) deck = "airlock";
+                if (deck == null) SayNoWayOnFoot(room);
+                else if (deck == "airlock" && ShipInterior.ActiveCompartmentId == deck)
+                    Hud.AppendLogLine(TacSimLogLine.OnTheWay("You are at the airlock. Step ashore, and the way goes on from there."));
+                else PlotShipWayfinderRoute(deck, autoWalk: false, isQuestObjective: true);
+                return;
+            }
+            string resolvedRoom = room;
+            if (StationWorld != null)
+            {
+                bool needsOrigin = isObjective && Hud.QuestJournal.NeedsOriginPortProcurement(TradeState);
+                bool needsExp = isObjective && Hud.QuestJournal.NeedsSurfaceExpeditionBoarding();
+                if (StationWorld.TryResolveLocalQuestRoom(room, needsOrigin, needsExp, out string localRoom, out _))
+                    resolvedRoom = localRoom;
+            }
+            if (!string.IsNullOrEmpty(resolvedRoom))
+                PlotStationWayfinderRoute(resolvedRoom, autoWalk: false, isQuestObjective: true);
+        }
+
         /// <summary>The deck of the ship where the tracked quest goes on.</summary>
         private bool TryGetQuestCompartment(out string deck)
         {
             deck = string.Empty;
             bool dockingActive = SpaceStage != null && SpaceStage.IsDockingActive;
             bool hullWrecked = SpaceStage != null && SpaceStage.IsHullWrecked;
-            bool underWay = TradeState != null && TradeState.IsVoyageUnderWay;
             bool settledPad = TradeState != null && TradeState.IsOnPad;
-            string dockedPortSlug = (_hullIsDocked && !settledPad && !dockingActive && !hullWrecked && !underWay)
-                ? (NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.Port)
-                   ?? NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.PortEntry)
-                   ?? NormalizeCorridorPortSlug(TradeState?.AboardDockedPortHint))
-                : null;
+            string dockedPortSlug = CanStepAshore ? PortOfTheBerth : null;
             return !dockingActive && !hullWrecked && Hud?.QuestJournal != null &&
                    Hud.QuestJournal.TryGetActiveShipTargetCompartment(dockedPortSlug, out deck, settledPad: settledPad);
         }

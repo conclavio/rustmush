@@ -16,7 +16,7 @@ namespace TacSim.Tests
         private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
 
         /// <summary>Each window by its name in the stack, and one way to open it. None of them goes over the stack.</summary>
-        private static readonly (string name, Action<ScreenStage> open)[] Ways =
+        internal static readonly (string name, Action<ScreenStage> open)[] Ways =
         {
             ("SolarSystemMapOverlay", stage => stage.Hud.SolarMap.SetOpen(true)),
             ("PlanetaryGroundChartModal", stage => stage.Hud.GroundChart.SetOpen(true)),
@@ -32,6 +32,8 @@ namespace TacSim.Tests
             ("CommandPaletteModal", stage => stage.Hud.CommandPalette.SetOpen(true)),
             ("ModalInspector", stage => stage.Hud.ShowDetailModal("A note", "Some words.")),
             ("TradeAndSailingTerminal", stage => stage.Hud.OpenTradeAndSailingModal("TRADE", openSailingTab: false)),
+            (TacSimHudController.QuestionPanelName, stage => stage.Hud.QuestionPanel.Show(() => KitPanelBoard.Talk(isShort: true))),
+            (TacSimHudController.CoopPanelName, stage => stage.Hud.CoopPanel.Show(() => KitPanelBoard.Talk(isShort: true))),
             (TacSimWindowStack.Options, stage => stage.Hud.DisplayOptions.SetOpen(true)),
             (TacSimWindowStack.BugReport, stage => stage.Hud.BugReportModal.SetOpen(true)),
             (TacSimWindowStack.Minds, stage => stage.Hud.OpenMinds()),

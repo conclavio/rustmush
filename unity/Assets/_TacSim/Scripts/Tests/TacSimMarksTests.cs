@@ -7,6 +7,7 @@ using TacSim.Core;
 using TacSim.Net;
 using TacSim.UI;
 using UnityEngine;
+using static TacSim.Tests.TalkPress;
 
 namespace TacSim.Tests
 {
@@ -85,7 +86,7 @@ namespace TacSim.Tests
                 {
                     Assert.IsNotEmpty(mark.Command);
                     coord.Hud.ShowDetailModal(mark.NpcName, "At the bar", npcName: mark.NpcName);
-                    Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining($"[{mark.Symbol}] {label}"), mark.NpcName);
+                    Assert.IsTrue(coord.Hud.DetailModalButton(label) != null && PressInTalk(coord.Hud, label), mark.NpcName);
                     Assert.AreEqual(mark.Command, sent.Last());
                 }
 

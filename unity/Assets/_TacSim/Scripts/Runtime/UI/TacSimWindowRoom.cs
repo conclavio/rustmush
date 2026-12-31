@@ -21,14 +21,12 @@ namespace TacSim.UI
         private const float Edge = 8f;
         private const string Chat = "CommsDrawer";
         internal const string Wayfinder = "WayfinderCompassBanner";
-        /// <summary>The right end of the frame of the target, with a gap.</summary>
+        /// <summary>The right end of the frames in a seat, with a gap.</summary>
         private const float BesideFrames = 572f;
         /// <summary>How far down the lines in the middle at the top of a fight reach, and half a line more.</summary>
         private const float BelowMiddle = 226f;
-        /// <summary>The same for two rows of banners, such as the scene under the quest offer.</summary>
+        /// <summary>The same for two rows, such as the scene under the way.</summary>
         private const float BelowScene = 208f;
-        /// <summary>The right end of the banners is this far from the edge of the screen, beside the map.</summary>
-        private const float BesideClock = 244f;
         /// <summary>How high the log is when the player has not made it higher.</summary>
         internal const float ChatHeight = TacSimFrameLayout.LogCollapsed;
 
@@ -38,6 +36,7 @@ namespace TacSim.UI
             "SolarSystemMapOverlay", "PlanetaryGroundChartModal", "OocArenaLobbyModal", "CharacterShipSheetModal", "InventoryManifestModal",
             "OpsDirectoryModal", "QuestAndOpsJournalModal", "NpcQuestDialogModal", "SceneAndSignalIntelModal", "SocialMailCommsModal",
             "KeybindsAndMacrosModal", "CommandPaletteModal", "ModalInspector", "TradeAndSailingTerminal",
+            TacSimHudController.QuestionPanelName, TacSimHudController.CoopPanelName,
         };
 
         /// <summary>The two charts are a card on a layer of their own, which is as large as the screen and has nothing to see.</summary>
@@ -64,9 +63,10 @@ namespace TacSim.UI
         internal static readonly string[] PartNames =
         {
             "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", KeyPrompt, "StatusStrip",
-            "ActiveRpSceneBanner", "RoomQuestActionBanner", Wayfinder, "PinnedObjectiveTracker", Map, "PlayerUnitFrame", "TargetUnitFrame",
+            TacSimScenePill.Name, Wayfinder, TacSimTrackerPanel.ObjectName, Map, "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
             "PlaceHeader", "DeckMap", "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",
+            "ArenaTargetInspectCard", "ArenaSquadOrderBar", "ArenaMobilityBar", "ArenaMindStrip", "SurfaceRoverActions",
         };
 
         /// <summary>
@@ -75,7 +75,7 @@ namespace TacSim.UI
         /// </summary>
         private static readonly string[] BehindCards =
         {
-            "StatusStrip", "ActiveRpSceneBanner", "RoomQuestActionBanner", "ArenaArmorSchematic", "ArenaTargetInspectCard",
+            "StatusStrip", TacSimScenePill.Name, "ArenaArmorSchematic", "ArenaTargetInspectCard",
             "ArenaCombatFeedPanel", "ArenaCompassTape", "DockStatusLine", "DockDampButton", "DockAssistButton", "DockAbortButton", "DockBrakeButton",
             "UpdateChip",
         };
@@ -109,6 +109,7 @@ namespace TacSim.UI
         private readonly GameObject _shield;
         /// <summary>The windows that are open now, with the strip of the answer.</summary>
         private readonly List<Rect> _open = new List<Rect>();
+        private readonly List<(RectTransform Window, Rect Place)> _windows = new List<(RectTransform, Rect)>();
         private readonly List<Rect> _covered = new List<Rect>();
         /// <summary>Where the card of the options stands while it is open.</summary>
         private Rect? _cardPlace;
@@ -125,6 +126,15 @@ namespace TacSim.UI
 
         /// <summary>Whether the contacts of a fight have no row to show.</summary>
         public bool NoContacts { get; set; }
+
+        /// <summary>The side panel that is open, or null.</summary>
+        internal RectTransform SidePanel { get; set; }
+        /// <summary>The side panel is the only window, and the player walks: the mouse and the keys are for the world beside it.</summary>
+        internal bool PanelIsFree { get; set; }
+        /// <summary>The width of what stands at the right edge.</summary>
+        internal float SideWidth { get; set; } = TacSimFrameLayout.TrackerWidth;
+        /// <summary>The window of the minds has a canvas of its own. Whether that lies under those of the HUD now.</summary>
+        internal bool MindsAreBehind { get; set; }
 
         public TacSimWindowRoom(Transform hud, TacSimFloatingCallouts callouts, TacSimTacticalMinimap map = null)
         {
@@ -170,21 +180,37 @@ namespace TacSim.UI
             if (screen.x < 1f || screen.y < 1f) return;
             var open = _open;
             open.Clear();
+            var windows = _windows;
+            windows.Clear();
             foreach (var window in Windows.Append(minds))
             {
                 if (window == null || !window.gameObject.activeInHierarchy) continue;
                 var card = CardOf.TryGetValue(window.name, out string name) ? Named(name) : window;
-                open.Add(card.anchorMin == card.anchorMax ? Dock(card, screen) : Place(card, screen));
+                windows.Add((window, card.anchorMin == card.anchorMax ? Dock(card, screen) : Place(card, screen)));
             }
+            // A side panel and a terminal do not fit beside each other on every screen. The one that lies lower goes whole, or its edge
+            // would look out from behind the other. It is still open, and Esc brings it back.
+            Rect? panel = null;
+            int at = windows.FindIndex(one => one.Window == SidePanel);
+            if (at >= 0)
+            {
+                bool Lies(RectTransform window) => window == minds ? !MindsAreBehind : window.GetSiblingIndex() > SidePanel.GetSiblingIndex();
+                bool isAway = windows.Exists(one => one.Window != SidePanel && Lies(one.Window) && one.Place.Overlaps(windows[at].Place));
+                if (!isAway) panel = windows[at].Place;
+                foreach (var (window, place) in windows)
+                    StepBack(window.gameObject, window == SidePanel ? isAway : !isAway && !Lies(window) && place.Overlaps(windows[at].Place));
+            }
+            else foreach (var (window, _) in windows) StepBack(window.gameObject, false);
+            open.AddRange(windows.Where(one => !IsAway(one.Window)).Select(one => one.Place));
             foreach (var window in others)
             {
                 if (window == null || !window.gameObject.activeInHierarchy) continue;
                 open.Add(window.anchorMin == window.anchorMax ? Stand(window, screen, BelowTopStrip, AnswerTop + Edge) : new Rect(Vector2.zero, screen));
             }
             bool isOpen = open.Count > 0;
-            if (_shield.activeSelf != isOpen) _shield.SetActive(isOpen);
-            // The banners have a row each, under the figures of the ship or the frame of the target: the offer of a quest, the way that
-            // is shown, and the scene.
+            if (_shield.activeSelf != (isOpen && !PanelIsFree)) _shield.SetActive(isOpen && !PanelIsFree);
+            // The way that is shown and the scene have a row each, under the figures of the ship or the frame of the target. Both are for the
+            // walk, and stand between the column and the tracker, or a side panel.
             MiddleFoot = UnderFigures;
             float top = -UnderFigures;
             if (Named(TacSimTargetFrame.ObjectName) is { } target && Shown(target.name))
@@ -192,35 +218,26 @@ namespace TacSim.UI
                 MiddleFoot = -target.offsetMin.y;
                 top = target.offsetMin.y - 10f;
             }
-            if (Named("RoomQuestActionBanner") is { } quest)
-            {
-                quest.offsetMin = new Vector2(quest.offsetMin.x, top - 36f);
-                quest.offsetMax = new Vector2(quest.offsetMax.x, top);
-                if (Shown(quest.name))
-                {
-                    MiddleFoot = 36f - top;
-                    top -= 40f;
-                }
-            }
             if (Named(Wayfinder) is { } way && Shown(Wayfinder))
             {
-                var (from, to) = Between(Made(way).width, BesideFrames, screen.x - BesideClock, screen.x);
+                float right = screen.x - TacSimFrameLayout.SideMargin - SideWidth - TacSimFrameLayout.Gap;
+                var (from, to) = Between(Made(way).width, TacSimFrameLayout.RightAreaLeft, right, TacSimFrameLayout.RightAreaLeft + right);
                 way.offsetMin = new Vector2(from - screen.x * 0.5f, top - 34f);
                 way.offsetMax = new Vector2(to - screen.x * 0.5f, top);
                 MiddleFoot = 34f - top;
                 top -= 38f;
             }
-            if (Named("ActiveRpSceneBanner") is { } scene)
+            if (Named(TacSimScenePill.Name) is { } scene)
             {
-                scene.offsetMin = new Vector2(scene.offsetMin.x, top - 34f);
-                scene.offsetMax = new Vector2(scene.offsetMax.x, top);
-                if (Shown("ActiveRpSceneBanner")) MiddleFoot = 34f - top;
+                float wide = scene.sizeDelta.x;
+                TacSimPanelColumn.Stand(scene, Mathf.Floor(TacSimFrameLayout.MiddleOf(screen.x, SideWidth) - wide / 2f), -top, wide, TacSimScenePill.Height);
+                if (Shown(scene.name)) MiddleFoot = TacSimScenePill.Height - top;
             }
 
             // The pill of a letter stands there too, for as long as it is shown. It takes its place from the lowest banner, so it is no part of that.
             float belowPill = Shown(TacSimMailNotice.Name) ? 20f - Named(TacSimMailNotice.Name).offsetMin.y : 0f;
-            FitMiddle(screen, MiddleFoot + 20f, belowPill);
-            _callouts?.StepBack(isOpen);
+            FitMiddle(screen, MiddleFoot + 20f, belowPill, panel);
+            _callouts?.StepBack(isOpen && !PanelIsFree);
             FitTarget(screen);
 
             bool chatCovered = Shown(Chat) && open.Any(window => window.Overlaps(Place(Named(Chat), screen)));
@@ -248,12 +265,17 @@ namespace TacSim.UI
             {
                 if (!Shown(name)) continue;
                 var place = Place(Named(name), screen);
-                bool covered = name == KeyPrompt && isOpen ||
+                bool covered = name == KeyPrompt && isOpen && !PanelIsFree ||
                                PartNames.Contains(name) && !(name == Chat && writes) && open.Any(window => window.Overlaps(place)) ||
                                BehindCards.Contains(name) && cards.Any(card => card.name != name && card.place.Overlaps(place));
                 StepBack(Named(name).gameObject, covered);
             }
+            // The cards of a fight and of a dig are a little wider than the panel, and would look out beside it.
+            foreach (string name in RightCards.Append("OwnPlatformCard"))
+                if (Shown(name)) StepBack(Named(name).gameObject, panel is { } side && side.Overlaps(Place(Named(name), screen)));
         }
+
+        private static bool IsAway(RectTransform one) => one.GetComponent<CanvasGroup>() is { } group && group != null && group.alpha <= 0f;
 
         /// <summary>
         /// On a low screen the contacts of a fight leave the room for the card of the target, down to a few rows of their own.
@@ -386,7 +408,8 @@ namespace TacSim.UI
 
         /// <param name="belowBanners">How far down the lowest banner reaches, and half a line more.</param>
         /// <param name="belowPill">The same for the pill of a letter, or 0 without one.</param>
-        private void FitMiddle(Vector2 screen, float belowBanners, float belowPill)
+        /// <param name="panel">Where the side panel stands, which reaches further to the left than the cards of a fight that step back under it.</param>
+        private void FitMiddle(Vector2 screen, float belowBanners, float belowPill, Rect? panel)
         {
             string card = RightCards.FirstOrDefault(Shown);
             if (card == null)
@@ -394,7 +417,7 @@ namespace TacSim.UI
                 _callouts?.KeepTo(0f, float.MaxValue, screen.y * 0.5f - Mathf.Max(BelowScene, Mathf.Max(belowBanners, belowPill)));
                 return;
             }
-            float right = Place(Named(card), screen).xMin - 10f;
+            float right = Mathf.Min(Place(Named(card), screen).xMin, panel?.xMin ?? float.MaxValue) - 10f;
             float left = Mathf.Min(BesideFrames, right - 200f);
             foreach (string name in MiddleNames)
             {

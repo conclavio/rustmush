@@ -49,6 +49,8 @@ namespace TacSim.UI
         private const float CapSize = 34f, Left = 12f, Right = 18f, Gap = 12f;
         /// <summary>The widest words of a block: of one that stands alone, and of each of two, which then fit between the column and the tracker.</summary>
         internal const float WidestAlone = 690f, WidestOfTwo = 312f;
+        /// <summary>What a block has beside its words.</summary>
+        private const float AroundWords = Left + CapSize + Gap + Right;
 
         private sealed class Block
         {
@@ -64,7 +66,8 @@ namespace TacSim.UI
         private readonly Block _first, _second;
         private readonly Image _rule;
         private TacSimPromptBlock? _shownFirst, _shownSecond;
-        private float _foot;
+        private float _foot, _side = TacSimFrameLayout.TrackerWidth;
+        private float _widest = WidestAlone, _widestOfTwo = WidestOfTwo;
 
         public TacSimTalkPrompt(Transform hud, Font font, Action use, Action talk)
         {
@@ -107,7 +110,7 @@ namespace TacSim.UI
             if (_shownFirst is { } was && was.Equals(first) && Nullable.Equals(_shownSecond, second)) return;
             _shownFirst = first;
             _shownSecond = second;
-            float widest = second.HasValue ? WidestOfTwo : WidestAlone;
+            float widest = second.HasValue ? _widestOfTwo : _widest;
             float width = Draw(_first, first, 0f, widest);
             _second.Root.gameObject.SetActive(second.HasValue);
             _rule.gameObject.SetActive(second.HasValue);
@@ -134,10 +137,23 @@ namespace TacSim.UI
             Stand(_root.offsetMax.x - _root.offsetMin.x);
         }
 
+        /// <summary>What stands at the right edge leaves this much room. Beside a panel long words are cut sooner.</summary>
+        public void StandBeside(float side, float screenWidth)
+        {
+            float room = TacSimFrameLayout.RoomBeside(screenWidth, side);
+            float widest = Mathf.Min(WidestAlone, room - AroundWords), ofTwo = Mathf.Min(WidestOfTwo, Mathf.Floor((room - 1f) / 2f - AroundWords));
+            if (_side == side && _widest == widest && _widestOfTwo == ofTwo) return;
+            (_side, _widest, _widestOfTwo) = (side, widest, ofTwo);
+            if (!IsShown || !(_shownFirst is { } first)) return;
+            var second = _shownSecond;
+            _shownFirst = null;
+            Show(first, second);
+        }
+
         // The middle between the column and the tracker is as far beside the middle of the screen at every width.
         private void Stand(float width)
         {
-            float middle = TacSimFrameLayout.MiddleOf(0f);
+            float middle = TacSimFrameLayout.MiddleOf(0f, _side);
             var at = new Vector2(0.5f, 0f);
             TacSimBarParts.Place(_root, at, at, new Vector2(middle - width * 0.5f, _foot), new Vector2(middle + width * 0.5f, _foot + Height));
         }

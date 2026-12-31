@@ -385,7 +385,7 @@ namespace TacSim.UI
         /// rigs past its term. Null when the list does not tell all of it. No sum: for a rig that the account cannot pay
         /// for, Occator takes the deposit and nothing from the account.
         /// </summary>
-        private static string Settles(JsonNode rigs)
+        internal static string Settles(JsonNode rigs)
         {
             if (!rigs["rows"].IsArray || rigs.Bool("truncated") || rigs.Bool("record_unreadable")) return null;
             var each = new List<string>();
@@ -561,26 +561,34 @@ namespace TacSim.UI
         public static List<TacSimActCard> LeaseCards(JsonNode rigs, bool termEnded = false)
         {
             if (!rigs["lease_offers"].IsArray) return new List<TacSimActCard> { new TacSimActCard("What Occator leases is unknown.") };
-            var first = Settles(rigs);
             return Array(rigs["lease_offers"]).ConvertAll(row =>
             {
                 string unit = row.Str("unit", TacSimFeedWords.Unknown);
                 string design = unit.Substring(unit.LastIndexOf('.') + 1);
                 if (design.StartsWith("tv_", StringComparison.Ordinal)) design = design.Substring(3);
-                bool told = row["fee_minor"].IsNumber && row["deposit_minor"].IsNumber && row["term_ic_days"].IsNumber && row.ContainsKey("design");
-                string price = $"{row.Str("fee_text", TacSimFeedWords.Unknown)} for {row.Str("term_ic_days", TacSimFeedWords.Unknown)} IC days, and {row.Str("deposit_text", TacSimFeedWords.Unknown)} held as a deposit";
-                var gate = PortGateButton.From(row, "can_lease");
-                // Nobody pays what they were not told (Q-53-7).
-                if (gate.Interactable && !told) gate = gate.Off("The server did not say how much it is.");
-                if (gate.Interactable && termEnded) gate = gate.Off(TermEnded);
-                if (gate.Interactable && first == null) gate = gate.Off(Unsettled);
-                string names = told && first != null
-                    ? $"takes {TacSimEconomyParsers.FormatMinorCreditsCompact(row.Long("fee_minor") + row.Long("deposit_minor"))}: {price}.{first}"
-                    : string.Empty;
-                return new TacSimActCard(
-                    $"<b>{Esc(TacSimFeedWords.Capital(design.Replace('_', ' ')))}</b>: {Esc(price)}",
-                    TacSimAct.From("LEASE", gate, TacSimFieldAndRigsCommands.BuildTvLeaseCommand(row.Str("design")), names));
+                return new TacSimActCard($"<b>{Esc(TacSimFeedWords.Capital(design.Replace('_', ' ')))}</b>: {Esc(LeasePrice(row))}", LeaseAct(rigs, row, termEnded));
             });
+        }
+
+        private static string LeasePrice(JsonNode row) =>
+            $"{row.Str("fee_text", TacSimFeedWords.Unknown)} for {row.Str("term_ic_days", TacSimFeedWords.Unknown)} IC days, and {row.Str("deposit_text", TacSimFeedWords.Unknown)} held as a deposit";
+
+        /// <summary>The lease of one design, with why it is off.</summary>
+        /// <param name="row">Its row of `lease_offers`.</param>
+        /// <param name="termEnded">The term of a rig has ended since the list was read.</param>
+        internal static TacSimAct LeaseAct(JsonNode rigs, JsonNode row, bool termEnded = false)
+        {
+            string first = Settles(rigs);
+            bool told = row["fee_minor"].IsNumber && row["deposit_minor"].IsNumber && row["term_ic_days"].IsNumber && row.ContainsKey("design");
+            var gate = PortGateButton.From(row, "can_lease");
+            // Nobody pays what they were not told (Q-53-7).
+            if (gate.Interactable && !told) gate = gate.Off("The server did not say how much it is.");
+            if (gate.Interactable && termEnded) gate = gate.Off(TermEnded);
+            if (gate.Interactable && first == null) gate = gate.Off(Unsettled);
+            string names = told && first != null
+                ? $"takes {TacSimEconomyParsers.FormatMinorCreditsCompact(row.Long("fee_minor") + row.Long("deposit_minor"))}: {LeasePrice(row)}.{first}"
+                : string.Empty;
+            return TacSimAct.From("LEASE", gate, TacSimFieldAndRigsCommands.BuildTvLeaseCommand(row.Str("design")), names);
         }
 
         // ---- Billets ------------------------------------------------------------------------------------

@@ -60,6 +60,8 @@ namespace TacSim.UI
 
         /// <summary>The height of what is offered.</summary>
         private float _offersHeight;
+        /// <summary>The height of the question that waits over it.</summary>
+        private float _questionHeight;
         /// <summary>Whether the log is the high one: on foot, and at the controls, where the cards of the ship or the unit need the room.</summary>
         private bool _openOnFoot = true, _openAtControls;
         private const float OpenAtControls = 430f;
@@ -79,7 +81,21 @@ namespace TacSim.UI
         /// <summary>Gives the offers this height, and the lines the rest. The offers call it, also with 0.</summary>
         internal void SetOfferHeight(float h)
         {
+            // The question stands on them.
+            if (_offersHeight != h) _questionCard?.Moved();
             _offersHeight = h;
+            LayOutChat();
+        }
+
+        /// <summary>
+        /// Gives the question over the offers this height, also 0. The offers have less room then, or more, so for a moment a press on one of
+        /// them does nothing: it can be meant for what lay there before.
+        /// </summary>
+        private void SetQuestionHeight(float h)
+        {
+            if (_questionHeight == h) return;
+            _questionHeight = h;
+            _offerDesk?.RowsMoved();
             LayOutChat();
         }
 
@@ -128,6 +144,7 @@ namespace TacSim.UI
             _chatInput.onEndEdit.AddListener(_ => LeaveChatInput());
 
             BuildOffers(_log.OfferSlot);
+            BuildQuestions(_log.QuestionSlot);
             RefreshChatTabHighlights();
             RefreshCommsToolbarVisuals();
             ShowInputMode();
@@ -369,7 +386,8 @@ namespace TacSim.UI
             }
             if (enterKeyDown && !_windowFieldHadKeys)
             {
-                FocusChatInput();
+                // A talk with a field takes the next line. A click, or `/`, still writes in the log.
+                if (!Panels.TakesEnter()) FocusChatInput();
                 return true;
             }
 
@@ -378,9 +396,6 @@ namespace TacSim.UI
 
         private void HandleInputComposingEdited(string rawValue, bool isNpcSayBox)
         {
-            if (isNpcSayBox && (!string.IsNullOrEmpty(_modalCommandPrefix) || _activeServerRequest != null))
-                return;
-
             bool shouldCompose = isNpcSayBox ? !string.IsNullOrWhiteSpace(rawValue) : TacSimInputMode.Composes(InputMode, rawValue, ChannelWords);
 
             if (shouldCompose)
@@ -510,7 +525,7 @@ namespace TacSim.UI
             CommsLog.Rows.CanAsk = WhyNothingGoes == null;
             CommsLog.InRoom = OnFoot;
             FollowOlder();
-            CommsLog.BottomRose(_log.LayOut(top, _offersHeight, CommsLog.SaysNewBelow));
+            CommsLog.BottomRose(_log.LayOut(top, _offersHeight, _questionHeight, CommsLog.SaysNewBelow));
             CommsLog.Follow();
         }
 

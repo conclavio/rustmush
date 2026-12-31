@@ -176,6 +176,8 @@ namespace TacSim.UI
         internal const float BoxMargin = 10f;
         /// <summary>The least that stays of the lines when something else asks for room: four of them.</summary>
         internal const float FewestLines = 84f;
+        /// <summary>From the edges of the panel to the card of a question, which is as wide as the rows of the offers.</summary>
+        private const float QuestionMargin = 12f;
         private const float BarGap = 8f, BarTakes = BarHeight + BarGap;
         private const float LeadWidth = 190f;
         private const int TroubleSize = 13;
@@ -280,6 +282,7 @@ namespace TacSim.UI
             TacSimScroll.AddBar(Scroll, track.gameObject, handle.gameObject);
             Scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
 
+            QuestionSlot = TacSimBarParts.Box(Root, "QuestionSlot");
             OfferSlot = TacSimBarParts.Box(Root, "OfferSlot");
             _newBelow = new TacSimLogButton(Root, "LogNewBelow", font, string.Empty, 13, FontStyle.Bold, TacSimLogButton.Look.Bar);
             _newBelow.Root.gameObject.SetActive(false);
@@ -332,6 +335,8 @@ namespace TacSim.UI
         internal RectTransform SearchRow { get; }
         internal RectTransform Pane { get; }
         internal ScrollRect Scroll { get; }
+        /// <summary>A question of the game that waits, over the offers.</summary>
+        internal RectTransform QuestionSlot { get; }
         internal RectTransform OfferSlot { get; }
         internal InputField Input { get; }
         internal InputField Search { get; }
@@ -343,21 +348,27 @@ namespace TacSim.UI
 
         // ---- Where the parts stand ----------------------------------------------------------------------------
 
-        /// <summary>What is left for the offers, so that some lines stay over them.</summary>
-        internal float OfferRoom => Mathf.Max(0f, Root.offsetMax.y - Root.offsetMin.y - Above - OfferFoot - FewestLines);
+        /// <summary>What is left for a question and the offers, so that some lines stay over them, and what of it the offers can have.</summary>
+        internal float Room => Mathf.Max(0f, Root.offsetMax.y - Root.offsetMin.y - Above - OfferFoot - FewestLines);
+        internal float OfferRoom => Mathf.Max(0f, Room - _question);
+        private float _question;
 
         private float Above => HeadHeight + (SearchRow.gameObject.activeSelf ? SearchHeight : 0f);
 
         /// <summary>Puts the panel and its parts in place.</summary>
         /// <param name="top">How far up the panel reaches from the lower edge of the screen.</param>
         /// <param name="offers">The height of what is offered.</param>
+        /// <param name="question">The height of the question over it.</param>
         /// <param name="newBelow">Whether the bar with the new lines shows. It lies over the lines when they have no room to give.</param>
         /// <returns>How far the foot of the lines went up.</returns>
-        internal float LayOut(float top, float offers, bool newBelow)
+        internal float LayOut(float top, float offers, float question, bool newBelow)
         {
+            _question = question;
             Move(Root, new Vector2(TacSimFrameLayout.SideMargin, TacSimFrameLayout.BottomMargin), new Vector2(TacSimFrameLayout.ColumnRight, top));
             float height = top - TacSimFrameLayout.BottomMargin, foot = OfferFoot + offers;
             Move(OfferSlot, new Vector2(BoxMargin, OfferFoot), new Vector2(-BoxMargin, foot), new Vector2(0f, 0f), new Vector2(1f, 0f));
+            Move(QuestionSlot, new Vector2(QuestionMargin, foot), new Vector2(-QuestionMargin, foot + question), new Vector2(0f, 0f), new Vector2(1f, 0f));
+            foot += question;
             Move(_box, new Vector2(BoxMargin, BoxMargin), new Vector2(-BoxMargin, OfferFoot), new Vector2(0f, 0f), new Vector2(1f, 0f));
             Move(_newBelow.Root, new Vector2(BoxMargin, foot + BarGap), new Vector2(-BoxMargin, foot + BarTakes), new Vector2(0f, 0f), new Vector2(1f, 0f));
             if (newBelow && height - Above - foot - BarTakes >= FewestLines) foot += BarTakes;
@@ -476,7 +487,7 @@ namespace TacSim.UI
 
         // ---- What they are made of ----------------------------------------------------------------------------
 
-        private static RectTransform Framed(Transform parent, string name, float radius, Color fill, Color line)
+        internal static RectTransform Framed(Transform parent, string name, float radius, Color fill, Color line)
         {
             var box = TacSimBarParts.Box(parent, name);
             var image = box.gameObject.AddComponent<Image>();
@@ -493,7 +504,7 @@ namespace TacSim.UI
             TacSimBarParts.Place(rule.rectTransform, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 1f));
         }
 
-        private static InputField Field(Transform parent, string name, Font font, string hint, int size, bool keepsWords = false)
+        internal static InputField Field(Transform parent, string name, Font font, string hint, int size, bool keepsWords = false)
         {
             var box = TacSimBarParts.Box(parent, name);
             box.gameObject.AddComponent<Image>().color = TacSimBarParts.Clear;
@@ -516,7 +527,7 @@ namespace TacSim.UI
         private static Sprite _fade;
 
         /// <summary>White, from nothing at the foot to all of it at the top.</summary>
-        private static Sprite FadeSprite
+        internal static Sprite FadeSprite
         {
             get
             {

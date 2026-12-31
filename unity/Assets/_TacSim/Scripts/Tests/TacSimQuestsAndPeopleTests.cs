@@ -9,6 +9,7 @@ using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
+using static TacSim.Tests.TalkPress;
 
 namespace TacSim.Tests
 {
@@ -70,14 +71,14 @@ namespace TacSim.Tests
             string done = $"{{\"key\":\"{FirstPapers}\",\"title\":\"First Papers\"}}";
             hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(SafePassage, "See her safely there", "Record this step"), completed: done));
             // The next step of the tour stands there until the player picks the side quest.
-            Assert.AreEqual("NEXT GUIDED (2/8) [!] · TOUR 1/8", hud.QuestJournal.PinnedCategory);
+            Assert.AreEqual(("Next step · 2 of 8", "1 of 8"), (hud.QuestJournal.PinnedCategory, hud.QuestJournal.ShownCard.Figure));
             hud.QuestJournal.CycleTrackedQuest();
-            Assert.AreEqual("QUEST (0/1) [J]", hud.QuestJournal.PinnedCategory);
+            Assert.AreEqual("In hand · optional", hud.QuestJournal.PinnedCategory);
             StringAssert.Contains("Record this step", hud.QuestJournal.TrackerDetailSnapshot);
 
             const string second = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
             hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(second, "Stock the Locker", "Buy provisions"), completed: done));
-            Assert.AreEqual("QUEST (0/1) · TOUR 2/8 [J]", hud.QuestJournal.PinnedCategory);
+            Assert.AreEqual(("In hand · step 6", "2 of 8"), (hud.QuestJournal.PinnedCategory, hud.QuestJournal.ShownCard.Figure));
         }
 
         [Test]
@@ -176,33 +177,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B565_AQuestBuyHasTheQuestColorAndGoesWhenItIsPressed()
-        {
-            var hud = Hud();
-            int bought = 0, shop = 0, refit = 0;
-            hud.ShowDetailModal("DOV AKINTOLA", "The chandler looks up.", new List<(string, Action)>
-            {
-                ("[QUEST BUY] 30 VOYAGE PROVISIONS (300.00cr)", () => bought++),
-                ("[Q] Refit Dray-P (+coop/refit prospector)", () => refit++),
-                ("[SHOP] Buy & Sell", () => shop++),
-            });
-            Color Of(string label) => Named(_root, label).targetGraphic.color;
-            Color quest = Of("[QUEST BUY] 30 VOYAGE PROVISIONS (300.00cr)");
-            Assert.AreEqual(quest, Of("[Q] Refit Dray-P (+coop/refit prospector)"));
-            Assert.AreNotEqual(quest, Of("[SHOP] Buy & Sell"));
-
-            Assert.IsTrue(hud.TriggerDetailModalButtonContaining("[QUEST BUY]"));
-            Assert.IsFalse(hud.TriggerDetailModalButtonContaining("[QUEST BUY]"));
-            Assert.AreEqual(1, bought);
-            for (int i = 0; i < 2; i++)
-            {
-                Assert.IsTrue(hud.TriggerDetailModalButtonContaining("[SHOP]"));
-                Assert.IsTrue(hud.TriggerDetailModalButtonContaining("[Q] Refit"));
-            }
-            Assert.AreEqual((2, 2), (shop, refit));
-        }
-
-        [Test]
         public void B566_ATravelerIsAskedForAFare()
         {
             var hud = Hud();
@@ -214,7 +188,7 @@ namespace TacSim.Tests
             Assert.IsFalse(hud.TriggerDetailModalButtonContaining("Ask for a fare"));
 
             hud.ShowDetailModal("NADIA OKAFOR-SATO", "Yes?", npcName: "Nadia Okafor-Sato");
-            Assert.IsTrue(hud.TriggerDetailModalButtonContaining("[$] Ask for a fare"));
+            Assert.IsTrue(PressInTalk(hud, "Ask for a fare"));
             CollectionAssert.AreEqual(new[] { "+passage/offer #805" }, _sent);
         }
 
@@ -223,11 +197,11 @@ namespace TacSim.Tests
         {
             var hud = Hud();
             const string mars = "A quarter of the sky, the terminator a soft line. It never sets.";
-            hud.ShowDetailModal("INSPECT MARS", mars);
-            hud.AppendModalResponseLine($"<color=#BBD8EE>{mars}</color>", playerText: true);
-            Assert.AreEqual(mars, hud.DetailModalBodySnapshot);
-            hud.AppendModalResponseLine("Phobos turns.");
-            Assert.AreEqual($"{mars}\n\nPhobos turns.", hud.DetailModalBodySnapshot);
+            hud.ShowThing(new TacSimThing { Title = "Mars", Words = () => mars, Looked = "look mars" });
+            hud.Panels.Hear(TacSimLogLine.OfServer(null, mars, $"<color=#BBD8EE>{mars}</color>"));
+            Assert.AreEqual($"Look\nMars\n{mars}", hud.DetailModalBodySnapshot);
+            hud.Panels.Hear(TacSimLogLine.OfServer(null, "Phobos turns.", "Phobos turns."));
+            Assert.AreEqual($"Look\nMars\n{mars}\nPhobos turns.", hud.DetailModalBodySnapshot);
         }
     }
 }

@@ -71,8 +71,8 @@ namespace TacSim.Tests
                 Id = "main-toasts", At = "StationWalk", Words = "Mail: 3 unread", Settle = 10,
                 Go = Ways(stage => stage.Tell("mail_notice", JsonNode.Parse(@"{""unread"":3}"))),
             },
-            new ScreenPicture { Id = "main-ask-confirm", At = "detail", Words = "Seal the outcome of this scene?", Go = Ways(stage => stage.Ask("confirm", "Seal the outcome of this scene?")) },
-            new ScreenPicture { Id = "main-ask-text", At = "detail", Words = "Name this scene.", Go = Ways(stage => stage.Ask("text", "Name this scene.")) },
+            new ScreenPicture { Id = "main-ask-confirm", At = "question", Words = "12 min left · Without an answer the game decides.", Go = Ways(stage => stage.Ask("confirm", Sealed), PressAnswer) },
+            new ScreenPicture { Id = "main-ask-text", At = "question", Words = "Write an answer first.", Go = Ways(stage => stage.Ask("text", "Name this scene."), PressAnswer) },
             new ScreenPicture
             {
                 Id = "main-disconnected", At = "login", Words = "Somebody signed in with this character elsewhere.",
@@ -92,9 +92,8 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "directory-decks", At = "directory DeckDirectory", Words = "Dockmaster's Office", Go = Ways(Named("Nav_Nav")) },
             new ScreenPicture { Id = "directory-people", At = "directory RoomPresence", Words = "LIVE ROOM PRESENCE", Go = Ways(Named("Nav_Nav"), Press("ROOM CAST")) },
             new ScreenPicture { Id = "directory-operations", At = "directory ActiveOps", Words = "ACTIVE WAYFINDER TRAIL", Go = Ways(Named("Nav_Nav"), Press("ACTIVE OPS")) },
-            new ScreenPicture { Id = "quests-log", At = "quests", Words = "GUIDED CORRIDOR TOUR", Go = Ways(Named("Nav_Journal")) },
-            new ScreenPicture { Id = "quests-offer", At = "quest", Words = "REQUIREMENTS", Go = Ways(Press("[!] Yusra")) },
-            new ScreenPicture { Id = "quests-tracker-works", At = "StationWalk", Words = "Ready to hand in: A Return Load for Ceres (Ilse Oduya-Brandt)", Before = OrderAtTheWorks, Go = Ways(Press("▸")) },
+            new ScreenPicture { Id = "quests-log", At = "quests", Words = "QUESTS, PLANS AND CHARTERS", Go = Ways(Named("Nav_Journal")) },
+            new ScreenPicture { Id = "quests-tracker-works", At = "StationWalk", Words = "Have 5 runs of metal ore milled", Before = OrderAtTheWorks, Go = Ways(Named(TacSimTrackerPanel.NextButton)) },
         };
 
         /// <summary>The last step of the tour is done, and the player goes on with an order that waits for its ore.</summary>
@@ -271,7 +270,7 @@ namespace TacSim.Tests
             Works("trade-captives", "Yara has no way off this ground", "Cedar (#894)", Take("port.fleet", "port_fleet_captives.json", "captives"), "Posture"),
             Works("trade-atlas", "Cycle Route", null, null, "Atlas/Clock"),
             Works("trade-bench", "Win rate 19 of 30", "[PROVE #9]", null, "Mind Bench", "REPORT"),
-            new ScreenPicture { Id = "trade-contacts", At = "world SignalContacts", Words = "SIGNAL PROPAGATION CONTACTS: 2", Go = Ways(Press("SCENE [L]"), Press("CONTACTS")) },
+            new ScreenPicture { Id = "trade-contacts", At = "world SignalContacts", Words = "SIGNAL PROPAGATION CONTACTS: 2", Go = Ways(Named(TacSimScenePill.Name), Press("CONTACTS")) },
             Works("trade-operations", "hold the refinery", null, null, "Operations"),
             Works("trade-advisors", "[PORT ATLAS", null, null, "Smelt/Routes"),
             Sailing("sailing-route", null, "CORRIDOR PORT:", null),
@@ -326,7 +325,7 @@ namespace TacSim.Tests
         private static ScreenPicture World(string id, string tab, SceneIntelTab at, string words, Action<ScreenStage> before = null, params string[] presses) => new ScreenPicture
         {
             Id = id, At = $"world {at}", Words = words, Before = before,
-            Go = new[] { "SCENE [L]", tab }.Concat(presses).Select(label => Press(label)).ToArray(),
+            Go = new[] { tab }.Concat(presses).Select(label => Press(label)).Prepend(Named(TacSimScenePill.Name)).ToArray(),
         };
 
         private static ScreenPicture Squad(string id, string tab, SocialModalTab at, string words, string top = null, Action<ScreenStage> before = null, params string[] presses) => new ScreenPicture
@@ -343,7 +342,7 @@ namespace TacSim.Tests
             World("world-isidis", "CHRONICLE", SceneIntelTab.TerritoryChronicle, "ISIDIS CONCESSION OPERATION", Take("port.network", "port_network_isidis.json", "isidis_operation")),
             World("world-compliance", "RECORD", SceneIntelTab.RecordTickets, "It costs 2500.00cr, once.", Take("port.operations", "port_operations_end_user.json", "end_user")),
             World("world-ticket", "RECORD", SceneIntelTab.RecordTickets, "The mast lamp is out.", null, "#1 [REQ]"),
-            new ScreenPicture { Id = "world-scene", At = "world RpScene", Words = "TURN ORDER PARTICIPANTS", Go = Ways(Press("SCENE [L]")) },
+            new ScreenPicture { Id = "world-scene", At = "world RpScene", Words = "TURN ORDER PARTICIPANTS", Go = Ways(Named(TacSimScenePill.Name)) },
             World("world-intel", "INTEL & NPC", SceneIntelTab.NpcIntel, "INFORMANT INTEL LOG"),
             World("world-site-builder", "BUILD", SceneIntelTab.SiteBuilder, "SITE BUILDER PROPOSALS"),
             World("world-site-proposal", "BUILD", SceneIntelTab.SiteBuilder, "A pond", null, "READ IT"),
@@ -381,8 +380,6 @@ namespace TacSim.Tests
                 Id = "space-docking", Room = "underWay", Before = InSpace, At = "docking", Words = "6-DOF BOW COLLAR ALIGNMENT",
                 Go = Ways(Press("Take helm"), stage => stage.Push("space.docking", ScreenStage.Fixture("space/space_docking.json"))),
             },
-            new ScreenPicture { Id = "person-vendor", At = "detail", Words = "OKAFOR", Go = Ways(stage => stage.Use(InteractableKind.NpcActor, "Okafor")) },
-            new ScreenPicture { Id = "detail-note", At = "detail", Words = "A long hall under a price board", Go = Ways(stage => stage.Use(InteractableKind.RoomDetailPlaque)) },
         };
 
         /// <summary>The view from outside the ship, at the end of her passage from Ceres.</summary>
@@ -437,7 +434,8 @@ namespace TacSim.Tests
         };
 
         public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(Desks).Concat(StudioWindow)
-            .Concat(LogPictures()).Concat(PlacePictures()).Concat(OfferPictures()).Concat(PeoplePictures()).Concat(ActPictures()).Concat(KitPictures()).ToArray();
+            .Concat(LogPictures()).Concat(PlacePictures()).Concat(OfferPictures()).Concat(PeoplePictures()).Concat(ActPictures()).Concat(KitPictures())
+            .Concat(PanelPictures()).Concat(TalkPictures()).Concat(AskPictures()).Concat(QuestPictures()).Concat(JournalPictures()).Concat(TrackerPictures()).ToArray();
     }
 }
 #endif

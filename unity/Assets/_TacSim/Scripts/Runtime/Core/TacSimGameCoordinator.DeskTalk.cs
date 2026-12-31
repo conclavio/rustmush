@@ -19,6 +19,34 @@ namespace TacSim.Core
                 Hud?.QuestJournal != null && Hud.QuestJournal.HasQuestForNpc(npcId);
         }
 
+        /// <summary>Whether [E] would open what stands in the side panel now: the quest of this person, the talk with them, or the text of a thing.</summary>
+        private bool IsOpenAlready(WorldInteractable wi)
+        {
+            if (wi == null || Hud == null) return false;
+            // The desk of the Co-op has a panel of its own.
+            if (wi.kind != InteractableKind.NpcActor)
+                return ThingOf(wi) == CoopDeskKey ? Hud.CoopPanel != null && Hud.CoopPanel.IsOpen : Hud.Talks != null && Hud.Talks.Shows(ThingOf(wi));
+            if (wi.isRemotePlayer) return false;
+            // The page of a quest that was just handed in is about this person too, and [E] opens the next one that is ready.
+            return HasQuestAct(wi.actorId) ? Hud.IsPanelOpenWith(TacSimHudController.QuestPanelName, wi.actorId) && Hud.QuestJournal.IsPageOfOpenQuest
+                : Hud.IsPanelOpenWith(TacSimHudController.TalkPanelName, wi.actorId);
+        }
+
+        private const string Lock = "lock", Bay = "bay";
+
+        /// <summary>What the panel knows a thing by, or null for one that opens no panel of its own.</summary>
+        private static string ThingOf(WorldInteractable wi)
+        {
+            switch (wi.kind)
+            {
+                case InteractableKind.RoomDetailPlaque: return $"look:{wi.thingName}:{wi.promptTitle}:{wi.commandOrKey}";
+                case InteractableKind.StationServiceDesk: return wi.commandOrKey;
+                case InteractableKind.AirlockDisembark: return Lock;
+                case InteractableKind.VehicleBayRig: return Bay;
+                default: return null;
+            }
+        }
+
         /// <summary>
         /// This person has something for the player that their desk has not: a quest, or the license and the rig that the tracked
         /// quest asks for, which are to be had in Rosalind's talk window.
@@ -51,7 +79,7 @@ namespace TacSim.Core
                 OpenShop(counter);
                 return;
             }
-            Hud.CloseDetailModal(cancelServerRequest: false);
+            Hud.CloseDetailModal();
             OpenServiceDeskModal(counter.DeskCommand);
         }
     }

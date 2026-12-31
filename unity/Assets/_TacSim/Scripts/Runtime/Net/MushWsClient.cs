@@ -401,6 +401,7 @@ namespace TacSim.Net
                     TacSimIcRate.Clear();
                     FrameSeq = 0;
                     _serverAhead = null;
+                    _answered.Clear();
                 }
 
                 await OpenSocketInternalAsync(isReconnect: !resetResume && _lastSeq > 0);
@@ -674,10 +675,28 @@ namespace TacSim.Net
             return SendInvoke("unit_design", designRequest);
         }
 
-        public void SendChoiceResponse(MushServerRequest req, string choiceKey)
+        /// <summary>The last answers to the questions of the game, as they went out.</summary>
+        private readonly List<string> _answered = new List<string>();
+        private const int MostAnswered = 8;
+
+        /// <returns>False when it did not go out, so that the player can answer again.</returns>
+        public bool SendAnswer(MushServerRequest asked, MushAnswer answer)
         {
-            if (req == null) return;
-            EnqueueRaw(MushProtocol.BuildChoiceResponse(req.Id, choiceKey, req.Epoch, req.Kind));
+            if (asked == null || !answer.Fits(asked.Kind)) return false;
+            string json = MushProtocol.BuildAnswer(asked.Id, asked.Epoch, answer);
+            if (!EnqueueRaw(json)) return false;
+            if (_answered.Count == MostAnswered) _answered.RemoveAt(0);
+            _answered.Add(json);
+            return true;
+        }
+
+        /// <summary>
+        /// A socket can be dead for a while before the client knows it. What was answered then is lost, nobody says so, and the server does not ask
+        /// again. So the last answers go out once more on the next socket. The server takes none for a question that is closed.
+        /// </summary>
+        private void AnswerAgain()
+        {
+            foreach (string answer in _answered) EnqueueRaw(answer);
         }
 
         public JsonNode GetPanelFeed(string feedId)
@@ -926,6 +945,7 @@ namespace TacSim.Net
                     // What was asked for on the last socket is never answered on this one.
                     PortFeeds.Connected();
                     _privateTalk.Clear();
+                    AnswerAgain();
                     break;
 
                 case "session_info":

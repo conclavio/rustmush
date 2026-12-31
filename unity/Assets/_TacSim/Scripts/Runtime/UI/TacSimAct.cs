@@ -6,7 +6,16 @@ using TacSim.Net;
 namespace TacSim.UI
 {
     /// <summary>What an act is for. One that spends is a normal one with a price.</summary>
-    internal enum TacSimKitKind { Normal, Destructive, Quest }
+    internal enum TacSimKitKind
+    {
+        Normal, Destructive,
+        /// <summary>The next step of the quest: filled in amber.</summary>
+        Quest,
+        /// <summary>It is all done and only has to be handed in: filled in green.</summary>
+        Ready,
+        /// <summary>A way to the quest or to its next step: a line and words in amber.</summary>
+        Way
+    }
 
     /// <summary>A button of a row, with the command that it sends.</summary>
     internal sealed class TacSimAct
@@ -41,8 +50,18 @@ namespace TacSim.UI
         /// does. One that can be sent again and again, such as a look at a person, never does.
         /// </summary>
         public bool GoesOnce;
+        /// <summary>It is on its way, and its owner is the one who knows when that ends. Then it reads <see cref="OutWords"/>, however long it takes.</summary>
+        public bool IsOut;
         /// <summary>The server did not say whether the player can. That is neither yes nor no.</summary>
         public bool IsUnknown;
+        /// <summary>The player gets the price. It is green then, and has a plus before it.</summary>
+        public bool IsIncome;
+        /// <summary>
+        /// The section that says when it is done, for a desk whose acts wait for several. Null for that of the desk.
+        /// </summary>
+        public Func<PortSectionView> Reads;
+        /// <summary>Called right after the act, to ask the server again for what it changes.</summary>
+        public Action After;
 
         public bool IsOn => Command != null || Local != null;
 

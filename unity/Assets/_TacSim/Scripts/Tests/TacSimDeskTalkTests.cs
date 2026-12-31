@@ -159,6 +159,7 @@ namespace TacSim.Tests
             Assert.AreEqual((prompt, TacSimPromptTone.Quest), (Prompt, Tone));
             Player.PressUse();
             Assert.AreEqual((true, Id(name)), (Hud.QuestJournal.IsQuestDialogOpen, Hud.QuestJournal.DialogNpcId));
+            QuestPageRig.Later();
             Press($"Open shop: {desk}");
             Assert.AreEqual((false, shop), (Hud.QuestJournal.IsQuestDialogOpen, _coord.TradeState.OpenShop?.Id));
 
@@ -186,7 +187,7 @@ namespace TacSim.Tests
             StandsBefore("Ice and fuel");
             Assert.AreEqual("E Talk to Rosalind Qureshi-Mbeki", Prompt);
             Player.PressUse();
-            CollectionAssert.Contains(Buttons, "[PROSPECTING] Lease Surface Rig");
+            CollectionAssert.Contains(Buttons, "Lease a surface rig");
             CollectionAssert.Contains(Buttons, "Open shop: Ice and fuel");
             StandsBefore("Metals and ore");
             StringAssert.StartsWith("E Metals and ore |", Prompt);
@@ -276,9 +277,29 @@ namespace TacSim.Tests
             Assert.AreEqual("E Turn in to Ilse Oduya-Brandt", Prompt);
             Player.PressUse();
             Assert.AreEqual(Id(Ilse), Hud.QuestJournal.DialogNpcId);
+            QuestPageRig.Later();
             Press("Open desk: Registry & Co-op Desk");
             Assert.IsFalse(Hud.QuestJournal.IsQuestDialogOpen);
-            StringAssert.Contains("CO-OP FIRST CAPTAIN DESK", string.Join("|", Hud.GetComponentsInChildren<Text>().Select(text => text.text)));
+            Assert.IsTrue(Hud.CoopPanel.IsOpen);
+            Assert.AreEqual(("First Captain charter", Id(Ilse)), (Hud.CoopPanel.TitleText.text, Hud.CoopPanel.Page.PersonId));
+        }
+
+        [Test]
+        public void TheOpenDeskOfTheCoopIsNotOpenedAgain()
+        {
+            Shows(Ceres, Registry, Ilse);
+            StandsBefore("Registry & Co-op Desk");
+            Player.PressUse();
+            Assert.IsTrue(Hud.CoopPanel.IsOpen);
+            void Frame() => typeof(TacSimHudController).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(Hud, null);
+            Frame();
+            Assert.AreEqual("F Talk to Ilse Oduya-Brandt", Prompt);
+            var page = Hud.CoopPanel.Page;
+            Player.PressUse();
+            Assert.AreSame(page, Hud.CoopPanel.Page);
+            Hud.TryCloseTopmostModal();
+            Frame();
+            Assert.AreEqual("E Registry & Co-op Desk | F Talk to Ilse Oduya-Brandt", Prompt);
         }
 
         [Test]
@@ -287,7 +308,7 @@ namespace TacSim.Tests
             Shows(Ceres, Registry, Ilse);
             StandsBefore("Registry & Co-op Desk");
             Player.PressTalk();
-            CollectionAssert.IsSubsetOf(new[] { "[CHARTER DRAY SHIP] Enroll Co-op Dray", "Open desk: Registry & Co-op Desk" }, Buttons);
+            CollectionAssert.IsSubsetOf(new[] { "Enroll a ship", "Open desk: Registry & Co-op Desk" }, Buttons);
         }
 
         [Test]

@@ -642,6 +642,10 @@ public sealed class MonoMemoryReader : IDisposable
     public ulong ReadObjectFieldPtr(ulong objPtr, string fieldName) =>
         TryFindField(objPtr, fieldName, isStatic: false, out var f) ? ReadU64(objPtr + f.Offset) : 0;
 
+    /// <summary>Where an instance field of a class or a struct is, counted from the header that an object has.</summary>
+    public uint? ReadFieldOffset(ulong classPtr, string fieldName) =>
+        TryFindFieldOf(classPtr, fieldName, isStatic: false, out var f) ? f.Offset : null;
+
     public string? ReadStringField(ulong objPtr, string fieldName)
     {
         ulong strPtr = ReadObjectFieldPtr(objPtr, fieldName);
@@ -773,13 +777,18 @@ public sealed class MonoMemoryReader : IDisposable
         return result;
     }
 
+    /// <summary>The array of a List, and how many of its places are in use.</summary>
+    public (ulong Array, int Count) ReadListArray(ulong listObjPtr)
+    {
+        ulong arr = ReadObjectFieldPtr(listObjPtr, "_items");
+        return IsValidPtr(arr) ? (arr, Math.Min(ReadInt32Field(listObjPtr, "_size") ?? 0, ReadI32(arr + (ulong)_off.ArrayLengthOffset))) : (0, 0);
+    }
+
     /// <summary>The addresses of the elements of a List of objects.</summary>
     public List<ulong> ReadObjectPtrList(ulong listObjPtr)
     {
         var result = new List<ulong>();
-        ulong arr = ReadObjectFieldPtr(listObjPtr, "_items");
-        if (!IsValidPtr(arr)) return result;
-        int n = Math.Min(ReadInt32Field(listObjPtr, "_size") ?? 0, ReadI32(arr + (ulong)_off.ArrayLengthOffset));
+        var (arr, n) = ReadListArray(listObjPtr);
         for (int i = 0; i < n; i++)
         {
             ulong element = ReadU64(arr + (ulong)_off.ArrayDataOffset + (ulong)(i * 8));

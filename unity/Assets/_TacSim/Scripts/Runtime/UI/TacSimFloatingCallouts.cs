@@ -89,67 +89,36 @@ namespace TacSim.UI
             return $"UNSTOPPABLE ({matchKills} KILLS) — {tgt}!";
         }
 
-        public static string FormatQuestCompletionBanner(
-            string questTitle,
-            int tourDone,
-            int tourTotal,
-            bool tourAllDone,
-            string nextStepHint = null,
-            bool includeJobsHint = false,
-            int guidedStep = 0)
+        /// <summary>
+        /// What a quest has come to, in plain words, for a line in the middle of the screen while no page of the panel says it. The end of
+        /// the tour is <see cref="TourIsOver"/>.
+        /// </summary>
+        /// <param name="kind">As <see cref="TacSimQuestJournal.OnQuestMilestoneReached"/> has it.</param>
+        public static string QuestNews(string kind, string title, int guidedStep = 0)
         {
-            if (tourAllDone && tourTotal > 0)
+            string what = string.IsNullOrWhiteSpace(title) ? "a quest" : title.Trim();
+            string step = guidedStep > 0 ? $", step {guidedStep} of {TacSimQuestJournal.TourSteps}" : string.Empty;
+            return kind switch
             {
-                string core = $"CORRIDOR CAPTAIN — GUIDED TOUR COMPLETE ({tourDone}/{tourTotal})";
-                return includeJobsHint ? $"{core} · TRY +market/jobs" : core;
-            }
-            string title = string.IsNullOrWhiteSpace(questTitle) ? "QUEST" : questTitle.Trim().ToUpperInvariant();
-            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
-            if (!string.IsNullOrWhiteSpace(nextStepHint))
-                return $"QUEST COMPLETED{stepTag}: {title} · {nextStepHint.Trim().ToUpperInvariant()}";
-            return $"QUEST COMPLETED{stepTag}: {title}";
+                "completed" => $"Quest complete{step}: {what}",
+                "recover_rig" => $"Recover the rig first{step}: {what}",
+                "ready" => $"Ready to turn in{step}: {what}",
+                "checkpoint" => $"Recorded{step}: {what}",
+                "accepted" => $"Quest accepted{step}: {what}",
+                "abandoned" => $"Quest abandoned{step}: {what}",
+                _ => what,
+            };
         }
 
-        public static string FormatQuestMilestoneCallout(string kind, string title, int guidedStep = 0)
-        {
-            string label = string.IsNullOrWhiteSpace(title) ? "QUEST" : title.Trim().ToUpperInvariant();
-            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
-            switch (kind)
-            {
-                case "recover_rig":
-                    return $"RECOVER RIG FIRST [!]{stepTag}: {label} ({TacSimRecoverRig.Command})";
-                case "ready":
-                    return $"READY TO TURN IN [?]{stepTag}: {label}";
-                case "checkpoint":
-                    return $"OBJECTIVE COMPLETE [✓]{stepTag}: {label}";
-                case "accepted":
-                    return $"QUEST ACCEPTED{stepTag}: {label}";
-                case "abandoned":
-                    return $"QUEST ABANDONED{stepTag}: {label}";
-                default:
-                    return $"{label}{stepTag}";
-            }
-        }
+        public static string TourIsOver => $"Guided tour complete, {TacSimQuestJournal.TourSteps} of {TacSimQuestJournal.TourSteps}. The jobs board has hauls and escorts.";
 
-        public static string FormatQuestRoomArrivalCallout(
-            string roomName,
-            bool isTurnIn,
-            int nextGuidedStep = 0,
-            string nextGuidedGiver = null,
-            bool isBoarding = false,
-            int guidedStep = 0,
-            bool isRecoverRig = false)
-        {
-            string roomUpper = string.IsNullOrWhiteSpace(roomName) ? "OBJECTIVE ROOM" : roomName.Trim().ToUpperInvariant();
-            if (nextGuidedStep > 0 && !string.IsNullOrWhiteSpace(nextGuidedGiver))
-                return $"NEXT GUIDED ({TacSimQuestJournal.StepOf(nextGuidedStep)}) [!]: {nextGuidedGiver.Trim().ToUpperInvariant()} — {roomUpper}";
-            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
-            if (isRecoverRig)
-                return $"RECOVER RIG HERE{stepTag}: {roomUpper} ({TacSimRecoverRig.Command})";
-            if (isBoarding)
-                return $"BOARD SHIP FOR QUEST{stepTag}: {roomUpper} (+ship/board)";
-            return isTurnIn ? $"QUEST TURN-IN{stepTag}: {roomUpper}" : $"QUEST OBJECTIVE{stepTag}: {roomUpper}";
-        }
+        /// <summary>The line when the player comes into the room where their quest goes on, and neither the tracker nor its page says so.</summary>
+        /// <param name="giver">Who has the next step of the tour here, or nothing.</param>
+        public static string QuestPlaceWords(bool isTurnIn = false, string giver = null, bool isBoarding = false, bool isRecoverRig = false) =>
+            !string.IsNullOrWhiteSpace(giver) ? $"{giver.Trim()} has the next step of the guided tour."
+            : isRecoverRig ? "Recover the rig before you go on with the quest."
+            : isBoarding ? "Board your ship here for the quest."
+            : isTurnIn ? "You can turn in the quest here." : "The quest goes on here.";
 
         public void BuildLayer(Transform hudRoot, Font sharedFont)
         {
@@ -254,7 +223,7 @@ namespace TacSim.UI
         {
             _highest = highest;
             if (_pool.Count == 0) return;
-            width = Mathf.Min(width, Width);
+            width = Mathf.Min(width, Mathf.Min(Width, _room));
             StandMilestone(middle, Mathf.Min(460f, width), Mathf.Min(MilestoneHeight, highest));
             if (middle == _middle && width == _pool[0].Rect.sizeDelta.x) return;
             float was = Middle;
@@ -275,16 +244,21 @@ namespace TacSim.UI
         /// not the frame of the target. The milestone stays at the top.
         /// </summary>
         /// <param name="begin">Where a line begins, up from the middle of the screen, or null in every other mode.</param>
-        internal void StandOverPrompt(float? begin)
+        /// <param name="side">The width of what stands at the right edge.</param>
+        /// <param name="room">The width that is left for the lines.</param>
+        internal void StandOverPrompt(float? begin, float side = TacSimFrameLayout.TrackerWidth, float room = float.MaxValue)
         {
-            if (_overPrompt == begin) return;
+            _room = begin.HasValue ? room : float.MaxValue;
+            if (_overPrompt == begin && _side == side) return;
             var was = new Vector2(Middle, _overPrompt ?? Begin);
             _overPrompt = begin;
+            _side = side;
             Move(new Vector2(Middle, _overPrompt ?? Begin) - was);
         }
 
         /// <summary>The middle of the lines. The prompt stands between the column and the tracker.</summary>
-        private float Middle => _overPrompt.HasValue ? TacSimFrameLayout.MiddleOf(0f) : _middle;
+        private float Middle => _overPrompt.HasValue ? TacSimFrameLayout.MiddleOf(0f, _side) : _middle;
+        private float _side = TacSimFrameLayout.TrackerWidth, _room = float.MaxValue;
 
         private void Move(Vector2 by)
         {

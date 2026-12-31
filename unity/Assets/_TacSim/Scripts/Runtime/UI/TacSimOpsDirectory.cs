@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using TacSim.Arena;
 using TacSim.Core;
@@ -205,7 +206,7 @@ namespace TacSim.UI
 
         private void BuildWayfinderBanner(Transform parent)
         {
-            // TacSimWindowRoom puts it in a row of its own, between the frames at the left and the clock at the right.
+            // TacSimWindowRoom puts it in a row of its own, between the column at the left and the tracker at the right.
             _bannerRoot = CreatePanel(
                 parent,
                 TacSimWindowRoom.Wayfinder,
@@ -213,21 +214,21 @@ namespace TacSim.UI
                 new Vector2(0.5f, 1f),
                 new Vector2(-276f, -104f),
                 new Vector2(276f, -70f),
-                new Color(0.03f, 0.09f, 0.14f, 0.92f));
+                TacSimPalette.PanelFill);
 
-            _bannerAccent = CreatePanel(_bannerRoot.transform, "Accent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.24f, 0.94f, 0.96f, 0.95f)).GetComponent<Image>();
+            _bannerAccent = CreatePanel(_bannerRoot.transform, "Accent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), TacSimPalette.Cyan).GetComponent<Image>();
 
-            _bannerText = CreateText(_bannerRoot.transform, "WAYFINDER ACTIVE", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.96f, 1f));
+            _bannerText = CreateText(_bannerRoot.transform, "WAYFINDER ACTIVE", 13, FontStyle.Bold, TextAnchor.MiddleLeft, TacSimPalette.Text);
             SetRect(_bannerText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 0f), new Vector2(-132f, 0f));
             _bannerText.resizeTextForBestFit = true;
             _bannerText.resizeTextMinSize = 9;
-            _bannerText.resizeTextMaxSize = 12;
+            _bannerText.resizeTextMaxSize = 13;
 
-            var walkBtn = CreateButton(_bannerRoot.transform, "WALK", new Color(0.14f, 0.46f, 0.42f), () => OnStepWayfinderWalkRequested?.Invoke());
+            var walkBtn = CreateButton(_bannerRoot.transform, "WALK", TacSimPalette.PanelSolid, () => OnStepWayfinderWalkRequested?.Invoke());
             _bannerWalkText = walkBtn.GetComponentInChildren<Text>();
             SetRect(walkBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 4f), new Vector2(-46f, -4f));
 
-            var clearBtn = CreateButton(_bannerRoot.transform, "×", new Color(0.42f, 0.16f, 0.18f), () => OnClearWayfinderRequested?.Invoke());
+            var clearBtn = CreateButton(_bannerRoot.transform, "×", TacSimPalette.PanelSolid, () => OnClearWayfinderRequested?.Invoke());
             SetRect(clearBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-40f, 4f), new Vector2(-6f, -4f));
 
             _bannerRoot.SetActive(false);
@@ -585,46 +586,12 @@ namespace TacSim.UI
             if (show && _bannerText != null)
             {
                 bool isQuest = _wayfinder.IsQuestTrail;
-                int hops = Mathf.Max(1, _wayfinder.RemainingHops);
-                bool recoverRig = false;
-                bool oreReady = false;
-                if (isQuest && _questJournal != null)
+                int rooms = Mathf.Max(1, _wayfinder.RemainingHops);
+                _bannerText.text = string.Join(" · ", new[]
                 {
-                    var tracked = _questJournal.GetTrackedActiveQuest();
-                    if (tracked != null &&
-                        _questJournal.TryGetQuestHoldReadinessSummary(tracked, out string holdSummary, out _))
-                    {
-                        recoverRig = holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
-                        oreReady = holdSummary.StartsWith("[ORE HOLD READY]", StringComparison.Ordinal);
-                    }
-                }
-                string prefix = recoverRig
-                    ? "[RECOVER RIG FIRST] → "
-                    : oreReady
-                        ? "[ORE HOLD READY] → "
-                        : isQuest
-                            ? "[QUEST] → "
-                            : "→ ";
-                _bannerText.text =
-                    $"{prefix}{_wayfinder.TargetDisplayName.ToUpperInvariant()} [{_wayfinder.TargetDeckLabel}] · {_wayfinder.DistanceMeters:0} m · {hops} HOP{(hops == 1 ? "" : "S")}";
-                if (recoverRig)
-                {
-                    _bannerText.color = new Color(1f, 0.50f, 0.44f);
-                    if (_bannerAccent != null)
-                        _bannerAccent.color = new Color(0.96f, 0.34f, 0.30f, 0.98f);
-                }
-                else if (oreReady)
-                {
-                    _bannerText.color = new Color(0.46f, 0.98f, 0.70f);
-                    if (_bannerAccent != null)
-                        _bannerAccent.color = new Color(0.20f, 0.88f, 0.54f, 0.98f);
-                }
-                else
-                {
-                    _bannerText.color = isQuest ? new Color(1f, 0.90f, 0.44f) : new Color(0.76f, 0.96f, 1f);
-                    if (_bannerAccent != null)
-                        _bannerAccent.color = isQuest ? new Color(1f, 0.84f, 0.24f, 0.98f) : new Color(0.24f, 0.94f, 0.96f, 0.95f);
-                }
+                    isQuest ? "Quest" : "Way", _wayfinder.TargetDisplayName, _wayfinder.TargetDeckLabel, $"{_wayfinder.DistanceMeters:0} m", TacSimQuestJournal.RoomsAway(rooms),
+                }.Where(words => !string.IsNullOrEmpty(words)));
+                _bannerAccent.color = isQuest ? TacSimPalette.Amber : TacSimPalette.Cyan;
             }
         }
 

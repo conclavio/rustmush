@@ -31,7 +31,9 @@ namespace TacSim.UI
         /// <summary>Goods of this step are sold, and the payment has yet to come. Until then there is nothing to do elsewhere.</summary>
         public static bool IsSaleSettling(MushQuestCheckpoint step) => step.Progress != null && step.Progress.Pending > 0 && Sells(step);
 
-        /// <summary>`12/20 sold`, or that a payment is on its way. Nothing when the server does not count.</summary>
+        /// <summary>
+        /// `12 of 20 t sold` or `0 of 5 runs collected`, or that a payment is on its way. Nothing when the server does not count.
+        /// </summary>
         public static string Count(MushQuestCheckpoint step)
         {
             var progress = step?.Progress;
@@ -39,8 +41,17 @@ namespace TacSim.UI
             string kind = step.Objective?.Kind;
             bool sells = Sells(step), buys = kind == "market_purchase" || (kind == "trade" && !sells);
             if (progress.Pending > 0 && (sells || buys))
-                return $"{(progress.Left > 0 ? $"{progress.Have + progress.Pending}/{progress.Need} {(sells ? "sold" : "bought")}" : sells ? "Sold" : "Bought")}, payment settling...";
-            return $"{progress.Have}/{progress.Need} {(sells ? "sold" : buys ? "bought" : kind == WorksStep ? "collected" : "mined")}";
+                return $"{(progress.Left > 0 ? $"{progress.Have + progress.Pending} of {Whole(step)} {(sells ? "sold" : "bought")}" : sells ? "Sold" : "Bought")}, payment settling...";
+            return $"{progress.Have} of {Whole(step)} {(sells ? "sold" : buys ? "bought" : kind == WorksStep ? "collected" : "mined")}";
+        }
+
+        /// <summary>How much the step asks for, with what is counted: `20 t`, `10 crew-days` or `5 runs`.</summary>
+        private static string Whole(MushQuestCheckpoint step)
+        {
+            long need = step.Progress.Need;
+            if (IsWorks(step)) return $"{need} {(need == 1 ? "run" : "runs")}";
+            string good = step.Objective?.Commodity;
+            return TacSimFeedWords.Amount(need, !string.IsNullOrEmpty(good) && TacSimReference.HasGood(good) ? TacSimReference.Text("goods", good, "unit") : null);
         }
 
         // ---- The works ----------------------------------------------------------------------------------

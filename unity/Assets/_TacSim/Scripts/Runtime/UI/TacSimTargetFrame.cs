@@ -141,6 +141,16 @@ namespace TacSim.UI
             _root.gameObject.SetActive(!hidden && Card != null);
         }
 
+        private float _side = TacSimFrameLayout.TrackerWidth;
+
+        /// <summary>It stands in the middle of what is left beside the tracker, or beside a side panel.</summary>
+        internal void StandBeside(float side)
+        {
+            if (_side == side) return;
+            _side = side;
+            LayOut();
+        }
+
         private void LayOut()
         {
             if (_root == null || Card == null || _draws) return;
@@ -204,7 +214,7 @@ namespace TacSim.UI
             }
             y += Below;
             var place = new Vector2(0.5f, 1f);
-            float middle = TacSimFrameLayout.MiddleOf(0f);
+            float middle = TacSimFrameLayout.MiddleOf(0f, _side);
             TacSimBarParts.Place(_root, place, place, new Vector2(middle - Width * 0.5f, -Top - y), new Vector2(middle + Width * 0.5f, -Top));
         }
 
