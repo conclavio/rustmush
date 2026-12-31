@@ -285,7 +285,9 @@ namespace TacSim.UI
             _closing = (done, taker);
             _saidClosing = false;
             if (!MayOpenByItself(key)) return;
-            if (LatestPanel.Available.Exists(offer => offer.GiverId == taker)) OpenNpcQuestDialog(taker);
+            // What this person offers comes after these words, before another quest of theirs that is ready too: that one is behind the pill.
+            string next = CollectNpcDialogKeys(taker).Find(one => FindActiveByKey(one) == null);
+            if (next != null) ShowPage(taker, next);
             else ShowPage(taker, key, IsQuestDialogOpen && _fromJournal);
         }
 

@@ -24,7 +24,10 @@ namespace TacSim.Core
         {
             if (wi == null || Hud == null) return false;
             if (wi.kind != InteractableKind.NpcActor) return Hud.Talks != null && Hud.Talks.Shows(ThingOf(wi));
-            return !wi.isRemotePlayer && Hud.IsPanelOpenWith(HasQuestAct(wi.actorId) ? TacSimHudController.QuestPanelName : TacSimHudController.TalkPanelName, wi.actorId);
+            if (wi.isRemotePlayer) return false;
+            // The page of a quest that was just handed in is about this person too, and [E] opens the next one that is ready.
+            return HasQuestAct(wi.actorId) ? Hud.IsPanelOpenWith(TacSimHudController.QuestPanelName, wi.actorId) && Hud.QuestJournal.IsPageOfOpenQuest
+                : Hud.IsPanelOpenWith(TacSimHudController.TalkPanelName, wi.actorId);
         }
 
         private const string Lock = "lock", Bay = "bay";

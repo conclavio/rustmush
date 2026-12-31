@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
+using TacSim.Character;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.UI;
@@ -546,6 +548,57 @@ namespace TacSim.Tests
             StringAssert.Contains(_journal.LatestPanel.Completed[0].Completion, Page.Words);
         }
 
+        [Test]
+        public void TheOfferComesWithTheClosingWords_AndNotAnotherQuestThatIsReadyToo()
+        {
+            // The page of the offer says them, and the quest that is ready stands behind it.
+            JsonNode side = QuestFrames.InHand(QuestFrames.First, Readings, 2, isTakerHere: true);
+            Show(new[] { QuestFrames.InHand(Tour, QuestFrames.Refit, 1, isTakerHere: true), side });
+            string finish = _journal.LatestPanel.Active[0].FinishCmd;
+            Assert.IsTrue(_journal.OpenNpcQuestDialog(Rosalind, Key(QuestFrames.Refit)));
+            Assert.IsTrue(Press("Complete quest"));
+            CollectionAssert.AreEqual(new[] { finish }, _sent);
+            Show(One(side), One(QuestFrames.Offer(Tour, FitOut)), One(QuestFrames.Done(Tour, QuestFrames.Refit)));
+            string closing = _journal.LatestPanel.Completed[0].Completion;
+            Assert.AreEqual((Key(FitOut), "Quest 2 of 2"), (_journal.DialogQuestKey, _journal.DialogCycleLabelSnapshot));
+            StringAssert.Contains(closing, Page.Words);
+            Assert.IsTrue(Press("Quest 2 of 2"));
+            Assert.AreEqual((Key(Readings, QuestFrames.First), "Complete quest"), (_journal.DialogQuestKey, _journal.DialogPrimaryLabelSnapshot));
+            StringAssert.DoesNotContain(closing, Page.Words, "they stand there once");
+        }
+
+        [Test]
+        public void TheNextPageOfThePersonSaysTheClosingWords_AlsoWhenItIsOfAQuestInHand()
+        {
+            JsonNode side = QuestFrames.InHand(QuestFrames.First, Readings, 2, isTakerHere: true);
+            Show(new[] { QuestFrames.InHand(Tour, QuestFrames.Refit, 1, isTakerHere: true), side });
+            _journal.SetOpen(true);
+            _journal.NoteSent(_journal.LatestPanel.Active[0].FinishCmd);
+            Show(One(side), One(QuestFrames.Offer(Tour, FitOut)), One(QuestFrames.Done(Tour, QuestFrames.Refit)));
+            Assert.IsFalse(_journal.IsQuestDialogOpen, "the Journal is open");
+            string closing = _journal.LatestPanel.Completed[0].Completion;
+            _journal.OpenNpcQuestDialog(Ma, Key(Readings, QuestFrames.First));
+            StringAssert.DoesNotContain(closing, Page.Words, "somebody else said them");
+            _journal.OpenNpcQuestDialog(Rosalind);
+            Assert.AreEqual(Key(Readings, QuestFrames.First), _journal.DialogQuestKey, "what is ready comes first when the player asks");
+            StringAssert.StartsWith(closing, Page.Words.Substring(Page.Words.IndexOf(closing, StringComparison.Ordinal)));
+            Assert.Less(Page.Words.IndexOf(closing, StringComparison.Ordinal), Page.Words.IndexOf(_journal.LatestPanel.Active[0].Checkpoints[0].Title, StringComparison.Ordinal));
+        }
+
+        [TestCase(1, "1 more quest")]
+        [TestCase(2, "2 more quests")]
+        public void ThePageOfAQuestThatIsOverLeadsToTheOthersOfThePerson(int others, string label)
+        {
+            var left = new[] { QuestFrames.InHand(QuestFrames.Port, QuestFrames.Movers, 2, isTakerHere: true), QuestFrames.InHand(Tour, FitOut, 0) }.Take(others).ToArray();
+            foreach (var row in left) row["turn_in_id"] = JsonNode.FromString(Ma);
+            Show(left.Prepend(QuestFrames.InHand(QuestFrames.First, QuestFrames.Table, 1, isTakerHere: true)).ToArray());
+            _journal.NoteSent(_journal.LatestPanel.Active[0].FinishCmd);
+            Show(left, completed: One(QuestFrames.Done(QuestFrames.First, QuestFrames.Table)));
+            Assert.AreEqual(("Quest complete", label, false), (Page.Page.Head.Kicker, _journal.DialogCycleLabelSnapshot, _journal.IsPageOfOpenQuest));
+            Assert.IsTrue(Press(label));
+            Assert.AreEqual((Key(QuestFrames.Movers, QuestFrames.Port), true), (_journal.DialogQuestKey, _journal.IsPageOfOpenQuest));
+        }
+
         // ---- Which quest, and from where ------------------------------------------------------------------------
 
         [Test]
@@ -742,6 +795,12 @@ namespace TacSim.Tests
             ""ship"":{""hull_id"":""#411"",""unit"":""tacsim.unit.dray_p"",""docked"":true,""port"":""ceres"",
             ""stowage"":{""cargo_kg"":0,""cargo_limit_kg"":86000,""tank_kg"":75000,""tank_limit_kg"":80000,""stores_days"":90,""stores_limit_days"":120,""items"":[]}}}"));
 
+        /// <summary>The prompt gives way in the first frame, and stands in its new place in the next.</summary>
+        private static void Frame(TacSimHudController hud)
+        {
+            for (int i = 0; i < 2; i++) typeof(TacSimHudController).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hud, null);
+        }
+
         private static void Quests(ScreenStage stage, JsonNode[] active = null, JsonNode[] available = null, JsonNode[] completed = null)
         {
             stage.Push("tacsim.quests", QuestFrames.Frame(active, available, completed));
@@ -803,6 +862,40 @@ namespace TacSim.Tests
             Assert.IsTrue(page.Press("Co-op Chandlery"));
             stage.Pass(100);
             StringAssert.Contains("You are at the airlock. Step ashore, and the way goes on from there.", stage.Words);
+        });
+
+        [Test]
+        public void AfterATurnInTheOtherQuestThatIsReadyThereOpens([Values("E", "1 more quest")] string by) => With("main-log", (stage, page) =>
+        {
+            var (hud, journal) = (stage.Hud, stage.Hud.QuestJournal);
+            var who = stage.Game.StationWorld.GetActiveRoomTargetables().First(one => one.kind == InteractableKind.NpcActor && one.actorId == Ma);
+            JsonNode table = QuestFrames.InHand(QuestFrames.First, QuestFrames.Table, 1, isTakerHere: true), movers = QuestFrames.InHand(QuestFrames.Port, QuestFrames.Movers, 2, isTakerHere: true);
+            var mark = JsonNode.NewArray();
+            mark.Add(QuestFrames.Mark("turn_in", QuestFrames.Port, QuestFrames.Movers));
+            stage.Push("tacsim.marks", RecordedPortServer.Object(("room_id", JsonNode.FromString("#110")), ("marks", mark)));
+            Quests(stage, new[] { table, movers });
+            // The player stands before her all the time.
+            typeof(ThirdPersonPlayerController).GetProperty(nameof(ThirdPersonPlayerController.FocusedInteractable)).SetValue(stage.Game.Player, who);
+            hud.SetFocusedInteractable(who);
+            stage.Game.TriggerWorldInteractableForTests(who);
+            Assert.AreEqual((Key(QuestFrames.Table, QuestFrames.First), Ma), (journal.DialogQuestKey, page.Page?.PersonId));
+            Frame(hud);
+            Assert.AreNotEqual("E", hud.Prompt.First?.Key, "it is open already");
+
+            journal.NoteSent(journal.LatestPanel.Active[0].FinishCmd);
+            journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(QuestFrames.Frame(One(movers), completed: One(QuestFrames.Done(QuestFrames.First, QuestFrames.Table)))));
+            Assert.AreEqual("Quest complete", page.Page.Head.Kicker);
+            Frame(hud);
+            Assert.AreEqual((true, "E"), (hud.Prompt.IsShown, hud.Prompt.First?.Key));
+            if (by == "E") stage.Game.TriggerWorldInteractableForTests(who);
+            else
+            {
+                ScreenStage.AMoment();
+                Assert.IsTrue(page.Press(by));
+            }
+            Assert.AreEqual((Key(QuestFrames.Movers, QuestFrames.Port), "Complete quest"), (journal.DialogQuestKey, journal.DialogPrimaryLabelSnapshot));
+            Frame(hud);
+            Assert.AreNotEqual("E", hud.Prompt.First?.Key);
         });
 
         [Test]

@@ -109,6 +109,8 @@ namespace TacSim.UI
         private void TurnTo(string questKey)
         {
             if (questKey == DialogQuestKey) return;
+            // The page before had the closing words, and they stand there once.
+            if (_saidClosing) (_closing, _saidClosing) = (null, false);
             DropPress();
             DialogQuestKey = questKey;
             _pageTitle = string.Empty;
@@ -150,8 +152,8 @@ namespace TacSim.UI
         public void CycleNpcDialogQuest()
         {
             var keys = CollectNpcDialogKeys(DialogNpcId);
-            if (keys.Count <= 1) return;
-            if (_saidClosing) _closing = null;
+            // From the page of a quest that is over it goes to the first one.
+            if (!keys.Exists(key => key != DialogQuestKey)) return;
             TurnTo(keys[(keys.IndexOf(DialogQuestKey) + 1) % keys.Count]);
             RefreshQuestDialogUi();
         }
@@ -166,6 +168,9 @@ namespace TacSim.UI
                 .Concat(offers.Where(offer => IsOfTour(offer.Category, offer.Key)).Select(offer => offer.Key))
                 .Concat(offers.Select(offer => offer.Key)).Concat(inHand.Select(quest => quest.Key)).Distinct().ToList();
         }
+
+        /// <summary>The page is about a quest that can still be taken or is in hand, and not about one that is over.</summary>
+        internal bool IsPageOfOpenQuest => IsQuestDialogOpen && (FindActiveByKey(DialogQuestKey) != null || FindAvailableByKey(DialogQuestKey) != null);
 
         /// <summary>Whether the person of the page is still in the room of the player.</summary>
         private bool IsPersonHere => !string.IsNullOrEmpty(DialogNpcId) && _personRoom == _shownRoomId;

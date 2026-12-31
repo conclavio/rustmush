@@ -32,7 +32,7 @@ namespace TacSim.UI
         private TacSimTalkPrompt _prompt;
         private WorldInteractable _promptUse;
         private WorldInteractable _promptTalk;
-        /// <summary>The side panel that the prompt was drawn beside.</summary>
+        /// <summary>The side panel and its page that the prompt was drawn beside.</summary>
         private string _promptBeside = string.Empty;
 
         internal TacSimAround Around { get; set; }
@@ -81,7 +81,7 @@ namespace TacSim.UI
             var size = ((RectTransform)_hudRoot.transform).rect.size;
             if (size.x <= 1f || size.y <= 1f) size = new Vector2(1600f, 900f);
             // What E would open can stand there now, or be gone again.
-            string beside = Panels.Shown is { } panel ? $"{panel.Root.name} {panel.Page?.PersonId}" : string.Empty;
+            string beside = Panels.Shown is { } panel ? $"{panel.Root.name} {panel.Page?.PersonId} {panel.Page?.Key}" : string.Empty;
             if (beside != _promptBeside)
             {
                 _promptBeside = beside;

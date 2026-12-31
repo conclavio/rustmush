@@ -40,6 +40,8 @@ namespace TacSim.UI
             var others = CollectNpcDialogKeys(DialogNpcId);
             int at = others.IndexOf(DialogQuestKey);
             if (at >= 0 && others.Count > 1) (head.Next, head.GoNext) = ($"Quest {at + 1} of {others.Count}", CycleNpcDialogQuest);
+            // A quest that is over is none of them, and the person can still have others.
+            else if (at < 0 && others.Count > 0) (head.Next, head.GoNext) = (others.Count == 1 ? "1 more quest" : $"{others.Count} more quests", CycleNpcDialogQuest);
             return new TacSimPanelPage
             {
                 Key = $"{kind}:{DialogQuestKey}", PersonId = string.IsNullOrEmpty(DialogNpcId) ? null : DialogNpcId, Head = head, Body = body, Foot = foot,
@@ -128,6 +130,7 @@ namespace TacSim.UI
 
         private void WriteQuest(TacSimPanelColumn column, MushActiveQuest quest, bool rigFirst, bool isReady)
         {
+            WriteClosingWords(column, DialogNpcId);
             if (!string.IsNullOrEmpty(quest.Introduction))
             {
                 string about = $"{quest.Key}/about";
@@ -212,9 +215,9 @@ namespace TacSim.UI
         // ---- The parts of the body ----------------------------------------------------------------------------
 
         /// <summary>What this person said when the quest before was turned in: whole, since it can ask for something.</summary>
-        private void WriteClosingWords(TacSimPanelColumn column, string giverId)
+        private void WriteClosingWords(TacSimPanelColumn column, string npcId)
         {
-            if (_closing == null || _closing.Value.TakerId != giverId || string.IsNullOrEmpty(_closing.Value.Quest.Completion)) return;
+            if (_closing == null || _closing.Value.TakerId != npcId || string.IsNullOrEmpty(_closing.Value.Quest.Completion)) return;
             _saidClosing = true;
             column.Band(TacSimPanelTone.Done, _closing.Value.Quest.Completion);
         }
