@@ -21,6 +21,8 @@ namespace TacSim.UI
         /// locker while the ship lies elsewhere.
         /// </summary>
         public long CostMinor;
+        /// <summary>How much of the fuel stays missing also with a full tank, once <see cref="TopUp"/> has filled it. 0 when it buys all, or not even that much.</summary>
+        public int FuelBeyondTheTank;
         /// <summary>
         /// Buys it, or as much as the money covers, on the second press. Null when nothing is missing, or none of it can be bought into her here.
         /// </summary>
@@ -32,7 +34,14 @@ namespace TacSim.UI
             var trade = hud.Trade;
             if (trade == null) return null;
             string port = trade.PickedTrip ?? hud.PortOfTheQuest;
-            if (string.IsNullOrEmpty(port) || port == trade.PlanningPort) return null;
+            return string.IsNullOrEmpty(port) || port == trade.PlanningPort ? null : For(hud, port, ActId);
+        }
+
+        /// <summary>The same for a port that is told, such as the one that is picked on the solar chart. The sum is the one of the terminal.</summary>
+        /// <param name="id">The number of its act.</param>
+        internal static TacSimTradeTrip For(TacSimHudController hud, string port, string id)
+        {
+            var trade = hud.Trade;
             var (fuel, stores) = NeedsOf(trade, port);
             var trip = new TacSimTradeTrip { Port = port, Name = TacSimTradeAndShipState.FormatArrivalPortDisplayName(port) };
             (trip.FuelMissing, trip.StoresMissing) = MissingOf(trade, fuel, stores);
@@ -42,12 +51,16 @@ namespace TacSim.UI
                 trip.CostMinor = trade.EstimateRouteSupplyReserveMinor(trip.FuelMissing > 0 ? fuel : 0, trip.StoresMissing > 0 ? stores : 0);
             // The refit wants an empty ship.
             if (hud.QuestJournal != null && hud.QuestJournal.TryGetRefitHoldReadiness(trade, out _)) return trip;
-            if (trade.TryComputeRouteSupplyTopUps(trip.FuelMissing > 0 ? fuel : 0, trip.StoresMissing > 0 ? stores : 0, trip.Name, out var plan)) trip.TopUp = TopUpOf(hud, plan, trip.Name);
+            if (trade.TryComputeRouteSupplyTopUps(trip.FuelMissing > 0 ? fuel : 0, trip.StoresMissing > 0 ? stores : 0, trip.Name, out var plan))
+            {
+                trip.TopUp = TopUpOf(hud, plan, trip.Name, id);
+                if (plan.HasFuel && trade.TankTonnes + plan.Fuel.BuyQuantity == trade.TankLimitTonnes) trip.FuelBeyondTheTank = Math.Max(0, fuel - trade.TankLimitTonnes);
+            }
             // Not even one unit of it can be paid.
             else if (trade.ShortText(trip.CostMinor) is { Length: > 0 } shortBy)
                 trip.TopUp = new TacSimAct
                 {
-                    Id = ActId, Label = $"{(trip.FuelMissing == 0 ? "Stores" : trip.StoresMissing == 0 ? "Fuel" : "Top up")} for {trip.Name}", Price = TacSimKitWords.Credits(trip.CostMinor), Reason = $"{shortBy}.",
+                    Id = id, Label = $"{(trip.FuelMissing == 0 ? "Stores" : trip.StoresMissing == 0 ? "Fuel" : "Top up")} for {trip.Name}", Price = TacSimKitWords.Credits(trip.CostMinor), Reason = $"{shortBy}.",
                 };
             return trip;
         }
@@ -62,7 +75,7 @@ namespace TacSim.UI
         private static (int Fuel, int Stores) MissingOf(TacSimTradeAndShipState trade, int fuel, int stores) =>
             (trade.KnowsTank ? Math.Max(0, fuel - trade.TankTonnes) : 0, trade.KnowsStores ? Math.Max(0, stores - trade.StoresCrewDays) : 0);
 
-        private static TacSimAct TopUpOf(TacSimHudController hud, RouteSupplyTopUpPlan plan, string name)
+        private static TacSimAct TopUpOf(TacSimHudController hud, RouteSupplyTopUpPlan plan, string name, string id)
         {
             var trade = hud.Trade;
             // Both when the money is there for both, else the first that is short.
@@ -76,7 +89,7 @@ namespace TacSim.UI
             bool isOut = trade.IsSent(sends) || hud.BatchQueue.Goes(sends);
             return new TacSimAct
             {
-                Id = ActId, Label = $"{(buysFuel && buysStores ? "Top up" : buysFuel ? "Fuel" : "Stores")} for {name}", Price = price,
+                Id = id, Label = $"{(buysFuel && buysStores ? "Top up" : buysFuel ? "Fuel" : "Stores")} for {name}", Price = price,
                 // The server takes one act of a player at a time. The view says once that another run goes.
                 Command = isOut || !trade.IsRunOut ? sends : null, Names = $"buys {goods} for {price}", IsOut = isOut,
             };

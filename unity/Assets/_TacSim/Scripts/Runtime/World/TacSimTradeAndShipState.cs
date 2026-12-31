@@ -1834,8 +1834,18 @@ namespace TacSim.World
             public bool HasCostBasis;
             /// <summary>Some of what this port would buy has an unknown cost: the net P/L leaves it out.</summary>
             public bool HasUnknownCost;
+            /// <summary>Some of it was mined, or is partly mined or paid for only in part. Then the net P/L is no gain over what was paid.</summary>
+            public bool HasMinedCargo;
             public long MatchedCostBasisMinor;
             public long NetPnlMinor;
+            /// <summary>What the player gets for all that the port takes, after the Co-op's share. It does not ask what anything cost.</summary>
+            public long NetProceedsMinor;
+            /// <summary>The goods that the port takes, and of the last of them how much, how much there is, and for what a unit.</summary>
+            public int GoodCount;
+            public (string Slug, int Takes, int Held, long BidMinor) Good;
+
+            /// <summary>Every unit that the port takes was bought at a price that is known, so <see cref="NetPnlMinor"/> is the gain or the loss on all of it.</summary>
+            public bool KnowsGain => HasCostBasis && !HasUnknownCost && !HasMinedCargo;
 
             /// <summary>The profit in words. Cargo with an unknown cost has none, and says so.</summary>
             public string Label
@@ -1848,6 +1858,12 @@ namespace TacSim.World
                     return $"{profit}{(HasUnknownCost ? ", some cost unknown" : string.Empty)}, before fuel";
                 }
             }
+        }
+
+        private static string SlugOf(HoldCargoLot lot)
+        {
+            string slug = CanonicalCargoGoodSlug(lot.GoodId);
+            return string.IsNullOrEmpty(slug) ? CanonicalCargoGoodSlug(lot.Label) : slug;
         }
 
         /// <summary>
@@ -1865,16 +1881,17 @@ namespace TacSim.World
             {
                 var lot = CargoLots[i];
                 if (lot == null || lot.Quantity <= 0 || lot.IsSupply) continue;
-                string slug = CanonicalCargoGoodSlug(lot.GoodId);
-                if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
+                string slug = SlugOf(lot);
                 if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
                 qtyBySlug[slug] = (qtyBySlug.TryGetValue(slug, out int cur) ? cur : 0) + lot.Quantity;
             }
 
             bool hasAnyBasis = false;
             long costedNetProceedsMinor = 0L;
-            long totalBasisMinor = 0L;
-            bool hasUnknownCost = false;
+            long totalBasisMinor = 0L, proceedsMinor = 0L;
+            bool hasUnknownCost = false, hasMinedCargo = false;
+            int goods = 0;
+            (string, int, int, long) good = default;
             foreach (var kv in qtyBySlug)
             {
                 long refBidMinor = ResolveDestinationBidMinor(destPort, kv.Key, out int bidQtyCap, out _);
@@ -1883,6 +1900,10 @@ namespace TacSim.World
                 int sellableQty = Math.Min(kv.Value, bidQtyCap);
                 if (sellableQty <= 0) continue;
                 long goodRefMinor = ResolveGoodReferencePriceMinor(kv.Key, refBidMinor);
+                proceedsMinor += ComputeSaleNetProceeds(refBidMinor, sellableQty, referenceMinor: goodRefMinor, coopSharePermille: CharterSharePermille).NetProceedsMinor;
+                hasMinedCargo |= CargoLots.Exists(lot => lot != null && lot.Quantity > 0 && (lot.CostSource == "mined" || lot.CostSource == "mixed") && SlugOf(lot) == kv.Key);
+                goods++;
+                good = (kv.Key, sellableQty, kv.Value, refBidMinor);
                 bool hasBasisForGood = TryGetHoldCostBasis(kv.Key, out long avgCostMinor, out string costSource, out int basisQty);
                 // Review B-89: Clamp matched quantity strictly to basis-backed quantity.
                 int matchedQty = hasBasisForGood && basisQty > 0 ? Math.Min(sellableQty, basisQty) : 0;
@@ -1905,6 +1926,10 @@ namespace TacSim.World
                 Payout = payout,
                 HasCostBasis = hasAnyBasis,
                 HasUnknownCost = hasUnknownCost,
+                HasMinedCargo = hasMinedCargo,
+                NetProceedsMinor = proceedsMinor,
+                GoodCount = goods,
+                Good = good,
                 MatchedCostBasisMinor = totalBasisMinor,
                 NetPnlMinor = hasAnyBasis ? costedNetProceedsMinor - totalBasisMinor : 0
             };
