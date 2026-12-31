@@ -952,7 +952,12 @@ namespace TacSim.UI
                 case "room.l01_berth_gallery":
                     if (!needsRigRecoveryNow && berthLowSuppliesNow)
                     {
-                        AddQuickBtn("Top up supplies", TacSimShops.TopUpFor(BoundPort), tone: TacSimQuickTone.Warn);
+                        // The bar stays while she is bound for another port that she is short for as well, so the port is that of the press.
+                        AddQuickBtn(new TacSimQuickSlot
+                        {
+                            Word = "Top up supplies", Tone = TacSimQuickTone.Warn,
+                            Press = () => OnCommandSubmitted?.Invoke(BoundPort is { } bound ? TacSimShops.TopUpFor(bound) : TacSimShops.OpenWholePort),
+                        });
                     }
                     if (!crumbIsBoard)
                     {

@@ -468,14 +468,22 @@ namespace TacSim.Tests
             var call = new SampleCall { Height = 44f };
             exchange.Call = call;
             exchange.Tools = (view, right) => view == TacSimTradeView.Spreads ? right - 200f : right;
+            Assert.AreEqual(0, mine.Moves);
             stage.Hud.DrawTerminal();
+            stage.Hud.DrawTerminal();
+            Assert.AreEqual(1, mine.Moves, "it is told once that another row lies under the mouse");
             Assert.AreEqual(new Vector2(1066f, 617f - 54f), mine.Size);
             Assert.AreEqual(-100f, exchange.Into.offsetMax.y);
             Assert.AreEqual(1066f - 200f - TacSimExchange.Gap - TacSimExchange.SearchWidth, exchange.SearchField.Root.anchoredPosition.x);
             Assert.AreEqual("the callout\nthe view", exchange.Words);
             call.Height = 0f;
             stage.Hud.DrawTerminal();
-            Assert.AreEqual(new Vector2(1066f, 617f), mine.Size);
+            Assert.AreEqual((new Vector2(1066f, 617f), 2), (mine.Size, mine.Moves));
+            call.Height = 44f;
+            exchange.Pick(TacSimTradeView.ForSale);
+            exchange.Pick(TacSimTradeView.InHold);
+            Assert.AreEqual(2, mine.Moves, "a view that comes has not moved");
+            call.Height = 0f;
 
             stage.Hud.ResetSessionState();
             Assert.AreEqual((TacSimTradeView.ForSale, 1), (exchange.View, mine.Resets));
@@ -484,7 +492,7 @@ namespace TacSim.Tests
         private sealed class Sample : ITacSimTradeView
         {
             internal bool IsShown;
-            internal int Shows, Resets;
+            internal int Shows, Resets, Moves;
             internal Vector2 Size;
             internal TacSimTradeView View;
             public void Draw(TacSimTradeView view, Vector2 size) => (View, Size) = (view, size);
@@ -493,6 +501,7 @@ namespace TacSim.Tests
                 IsShown = on;
                 if (on) Shows++;
             }
+            public void Moved() => Moves++;
             public void Reset() => Resets++;
             public string Words => "the view";
         }
@@ -579,6 +588,64 @@ namespace TacSim.Tests
             Assert.AreEqual((TacSimTradeView.Wanted, "ore", 10), (hud.Exchange.View, hud.Exchange.Search, hud.Exchange.Lot));
             trade.ApplyPortTradeFeed(Port(Ship("stickney_port", items: Metals), venue: "stickney"));
             Assert.AreEqual((TacSimTradeView.ForSale, "", 1, (string)null), (hud.Exchange.View, hud.Exchange.Search, hud.Exchange.Lot, trade.OpenShopId));
+        });
+
+        [Test]
+        public void AfterAnArrivalTheBoardBeginsAnewAtTheBerth_AndAStepAshoreMovesNobody() => WithHud((hud, trade) =>
+        {
+            const string berth = @",""aboard_docked_port"":""Stickney Yards""";
+            (TacSimTradeView, string, int, string) Now() => (hud.Exchange.View, hud.Exchange.Search, hud.Exchange.Lot, trade.OpenShopId);
+            trade.ApplyPortTradeFeed(Port(Ship(items: Metals), more: Shops));
+            hud.OpenTerminal(TradeTerminalTab.Exchange, "metals");
+            hud.Exchange.SetLot(10);
+            hud.CloseTradeTerminal();
+            trade.ApplyPortTradeFeed(Port(Ship(null, "under_way", items: Metals), venue: null));
+            hud.OpenTerminal(TradeTerminalTab.Exchange);
+            hud.Exchange.Find("ore");
+            Assert.AreEqual((TacSimTradeView.InHold, "ore", 10, (string)null), Now(), "at sea nothing is over yet");
+            hud.CloseTradeTerminal();
+
+            trade.ApplyPortTradeFeed(Port(Ship("stickney_port", items: Metals), venue: null, more: berth));
+            hud.OpenTerminal(TradeTerminalTab.Exchange);
+            Assert.AreEqual((TacSimTradeView.InHold, "", 1, (string)null), Now());
+            hud.Exchange.Find("metal");
+            hud.Exchange.SetLot(5);
+            trade.ApplyPortTradeFeed(Port(Ship("stickney_port", items: Metals), venue: "stickney", more: Shops));
+            Assert.AreEqual((TacSimTradeView.InHold, "metal", 5, (string)null), Now());
+            // A pad has no board, so she is still of the port before.
+            trade.ApplyPortTradeFeed(Port(Ship("ahuna_port", "settled", items: Metals), venue: null, more: @",""aboard_docked_port"":""Ahuna Flats"""));
+            Assert.AreEqual((TacSimTradeView.InHold, "metal", 5, (string)null), Now());
+        });
+
+        [Test]
+        public void AViewThatDoesNotStandByShopOpensWithoutOne() => WithHud((hud, trade) =>
+        {
+            trade.ApplyPortTradeFeed(Port(Ship(items: Metals), more: Shops));
+            hud.OpenTerminal(TradeTerminalTab.Exchange, "metals", TacSimTradeView.InHold);
+            Assert.AreEqual((TacSimTradeView.InHold, (string)null), (hud.Exchange.View, trade.OpenShopId));
+            Assert.IsTrue(hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "ExchangeFilter_Spreads").gameObject.activeSelf);
+            hud.OpenTerminal(TradeTerminalTab.Exchange, "metals");
+            Assert.AreEqual((TacSimTradeView.ForSale, "metals"), (hud.Exchange.View, trade.OpenShopId));
+            trade.ApplyPortTradeFeed(Port(Ship(items: Metals), venue: null, more: Shops));
+            hud.OpenTerminal(TradeTerminalTab.Exchange, "metals");
+            Assert.AreEqual((TacSimTradeView.InHold, (string)null), (hud.Exchange.View, trade.OpenShopId), "the window picked the view");
+        });
+
+        [Test]
+        public void TheQuickBarTopsUpForThePortOfThePress() => WithHud((hud, trade) =>
+        {
+            PassageFeed.Need("stickney", 50, 5);
+            PassageFeed.Need("luna", 60, 6);
+            var sent = new List<string>();
+            hud.OnCommandSubmitted += sent.Add;
+            trade.ApplyPortTradeFeed(Port(Ship(stowage: @"{""cargo_kg"":0,""cargo_limit_kg"":100000,""tank_kg"":10000,""tank_limit_kg"":80000,""stores_days"":2,""stores_limit_days"":120,""items"":[]}")));
+            hud.RefreshContextualQuickActions("room.c01_berth_gallery", isSeatedAtHelm: false);
+            Assert.AreEqual("[!] Top up supplies", hud.GetQuickActionLabelForTests(0));
+            Assert.IsTrue(hud.TriggerQuickActionSlot(0));
+            trade.SelectedDestinationPort = "luna";
+            hud.RefreshTradeTerminal();
+            Assert.IsTrue(hud.TriggerQuickActionSlot(0));
+            CollectionAssert.AreEqual(new[] { "ui:top_up stickney", "ui:top_up luna" }, sent);
         });
 
         [Test]

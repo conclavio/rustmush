@@ -598,13 +598,13 @@ namespace TacSim.UI
                 : (kind == LicenseStep ? "Buy license" : "Lease rig", OpenFitOut);
             if (kind == LicenseStep) return true;
             if (kind == RigStep || kind == CoopStep || kind == TacSimQuestProgress.WorksStep) return IsRoomOf(step, _shownRoomEntry);
-            (label, command) = ("Sell here", OpenTrade);
+            (label, command) = ("Sell here", TacSimShops.OpenHold);
             if (TryGetSaleHere(quest, out var sale) && sale.Progress != null && IsRoomOf(sale, _shownRoomEntry)) return true;
             // What is bought or cleared out of the hold first has its room where the quest goes on now.
             if (_shownRoomEntry.Length == 0 || NextPlaceOf(quest) != _shownRoomEntry) return false;
             if (kind == "ship_refit")
             {
-                (label, command) = TryGetRefitHoldClearingRoom(quest, out _) ? ("Clear the hold", OpenTrade) : ("Open yard", "ui:open_yard");
+                (label, command) = TryGetRefitHoldClearingRoom(quest, out _) ? ("Clear the hold", TacSimShops.OpenHold) : ("Open yard", "ui:open_yard");
                 return true;
             }
             (label, command) = ("Open shop", OpenTrade);

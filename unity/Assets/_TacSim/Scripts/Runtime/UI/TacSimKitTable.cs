@@ -170,7 +170,9 @@ namespace TacSim.UI
             public Button Button;
             public TacSimLogTouch Touch;
             public readonly List<Image> Lines = new List<Image>();
-            public bool IsLink;
+            public bool IsLink, IsOver;
+            /// <summary>A link under the pointer stays light while its row is written anew.</summary>
+            public Color LinkInk => IsOver ? TacSimPalette.CyanLight : TacSimPalette.Cyan;
         }
 
         private sealed class CellView
@@ -622,7 +624,7 @@ namespace TacSim.UI
                 part.IsLink = cell.Parts[i].Open != null && !string.IsNullOrWhiteSpace(cell.Parts[i].Words);
                 part.Button.interactable = part.IsLink;
                 part.Button.targetGraphic.raycastTarget = part.IsLink;
-                if (!Say(ref part.Text, part.Box, cell.Parts[i].Words?.Trim(), cell.IsStacked || isSmall ? 12 : 13, face, part.IsLink ? TacSimPalette.Cyan : color))
+                if (!Say(ref part.Text, part.Box, cell.Parts[i].Words?.Trim(), cell.IsStacked || isSmall ? 12 : 13, face, part.IsLink ? part.LinkInk : color))
                 {
                     TacSimKitWords.Switch(part.Box, false);
                     continue;
@@ -651,10 +653,10 @@ namespace TacSim.UI
             part.Touch = part.Box.gameObject.AddComponent<TacSimLogTouch>();
             part.Touch.On = (over, _) =>
             {
+                part.IsOver = over;
                 if (!part.IsLink) return;
-                var ink = over ? TacSimPalette.CyanLight : TacSimPalette.Cyan;
-                part.Text.color = ink;
-                foreach (var line in part.Lines) line.color = ink;
+                part.Text.color = part.LinkInk;
+                foreach (var line in part.Lines) line.color = part.LinkInk;
             };
             return part;
         }

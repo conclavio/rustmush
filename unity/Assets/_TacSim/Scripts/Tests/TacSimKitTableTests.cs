@@ -358,6 +358,34 @@ namespace TacSim.Tests
             Assert.AreEqual(lit, SkinOf(button));
         }
 
+        [Test]
+        public void ALinkUnderThePointerStaysLight_WhenItsRowIsWrittenAnew()
+        {
+            var row = Row("1");
+            row.Cells[0].Parts = new (string, Action)[] { ("Ceres", () => { }), (" and others", null) };
+            Draw(row);
+            var link = Table.LinkOf("1", "Ceres");
+            var inks = new[] { link.GetComponentInChildren<Text>().color, link.GetComponentsInChildren<Image>().Single(one => one.name == "Underline").color };
+            void Are(Color ink, string price)
+            {
+                row.Cells[1].Words = price;
+                Draw(row);
+                Assert.AreEqual((ink, ink), (link.GetComponentInChildren<Text>().color, link.GetComponentsInChildren<Image>().Single(one => one.name == "Underline").color), price);
+            }
+            CollectionAssert.AreEqual(new[] { TacSimPalette.Cyan, TacSimPalette.Cyan }, inks);
+            link.GetComponent<TacSimLogTouch>().OnPointerEnter(null);
+            Are(TacSimPalette.CyanLight, "41");
+            link.GetComponent<TacSimLogTouch>().OnPointerExit(null);
+            Are(TacSimPalette.Cyan, "42");
+            // It was no link for a while, and the pointer has left it meanwhile.
+            link.GetComponent<TacSimLogTouch>().OnPointerEnter(null);
+            row.Cells[0].Parts = new (string, Action)[] { ("Ceres", null), (" and others", null) };
+            Draw(row);
+            link.GetComponent<TacSimLogTouch>().OnPointerExit(null);
+            row.Cells[0].Parts = new (string, Action)[] { ("Ceres", () => { }), (" and others", null) };
+            Are(TacSimPalette.Cyan, "43");
+        }
+
         private static TacSimSkin SkinOf(Button button) => button.GetComponent<TacSimChrome>().SkinFor(button.GetComponent<Image>().color, 100f, 30f);
 
         [Test]
@@ -480,6 +508,64 @@ namespace TacSim.Tests
             Assert.IsFalse(_desk.IsHeld);
             Draw(many.Skip(6).ToArray());
             Assert.IsTrue(_desk.IsHeld, "the pane cannot keep the place that it had");
+        }
+
+        [Test]
+        public void AClickOnANoticeThatHasGone_SellsNothing()
+        {
+            var rows = Enumerable.Range(1, 30).Select(i => Row($"{i}", new TacSimAct { Id = $"#{i}:sell", Label = "Sell 25", Command = $"+market/sell {i}=25" })).ToArray();
+            void Shows(string trouble) => _list.Draw(Data(trouble), rows, "Nothing.");
+            // One of them lies wholly behind the notice, and one in part.
+            foreach (float down in new[] { 440f, 410f })
+            {
+                Shows(null);
+                ScrollTo(down);
+                Wait();
+                Shows("No answer from the game.");
+                Assert.IsFalse(_desk.IsHeld, "it only covers rows");
+                Shows("No answer from the game.");
+                Shows(null);
+                Assert.AreEqual(down, _list.Down, "the rows stay where they are");
+                Assert.IsTrue(_desk.IsHeld, "a button lies now where the notice was");
+                Press("11");
+                CollectionAssert.IsEmpty(_sent);
+                Wait();
+                Shows(null);
+                Assert.IsFalse(_desk.IsHeld);
+            }
+            // The same for the words of a connection that is back, also when they hid the button but for its last two units.
+            _whyNot = "Reconnecting. Nothing can be sent now.";
+            _desk.Tick();
+            float notice = ((RectTransform)_root.GetComponentsInChildren<Transform>(true).Single(one => one.name == "ListNotices")).sizeDelta.y;
+            Assert.Less(notice, 44f, "no button lies behind it whole");
+            ScrollTo(_list.Down + PlaceOf("11").y + 28f);
+            Shows(null);
+            Wait();
+            _whyNot = null;
+            _desk.Tick();
+            Assert.AreEqual(notice - 28f, PlaceOf("11").y, "it stands where it stood");
+            Press("11");
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public void AListThatIsPutElsewhereOnTheScreen_HoldsThePresses()
+        {
+            void At(float x, float y)
+            {
+                _list.Place(x, y, Width, Room);
+                Draw(Row("1"), Row("2"), Row("3"));
+            }
+            At(0f, 0f);
+            Wait();
+            foreach (var (x, y) in new[] { (0f, 44f), (0f, 0f), (40f, 0f) })
+            {
+                At(x, y);
+                Assert.IsTrue(_desk.IsHeld, $"{x} {y}");
+                Wait();
+                At(x, y);
+                Assert.IsFalse(_desk.IsHeld, $"{x} {y}");
+            }
         }
 
         [Test]

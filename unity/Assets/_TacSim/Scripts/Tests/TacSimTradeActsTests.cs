@@ -230,9 +230,34 @@ namespace TacSim.Tests
             desk.Press(new TacSimAct { Id = "x", Label = "x", Local = () => { } });
             Assert.IsNull(refusals.Last, "the player goes on");
 
+            // The first one was answered, so the next line is about the second. While two are on their way nobody knows, and a third changes nothing.
+            desk.Press(Sells(17));
+            Refuses("Nor that one.");
+            Assert.AreEqual(("#17:sell", "Nor that one."), refusals.Last);
+            _server.Pass(AnsweredMs);
+            foreach (int id in new[] { 18, 17, 16 })
+            {
+                desk = DeskOfAView;
+                desk.Press(Sells(id));
+                Assert.AreEqual($"+market/sell {id}=1", _sent.Last());
+            }
+            Refuses("That offer is no longer open.");
+            Assert.IsNull(refusals.Last);
+            // The cargo window sells as well.
+            _server.Pass(AnsweredMs);
+            _server.Client.SendLine("+market/sell 15=1");
+            Trade.NoteTradeSent("+market/sell 15=1");
+            desk = DeskOfAView;
+            desk.Press(Sells(17));
+            Assert.AreEqual("+market/sell 17=1", _sent.Last());
+            Refuses("That offer is no longer open.");
+            Assert.IsNull(refusals.Last);
+
             // Another command went out, so nobody knows what the line is about.
             _server.Pass(AnsweredMs);
+            desk = DeskOfAView;
             desk.Press(Sells(17));
+            Assert.AreEqual("+market/sell 17=1", _sent.Last());
             _server.Client.SendLine("look");
             Refuses("You see nothing.");
             Assert.IsNull(refusals.Last);

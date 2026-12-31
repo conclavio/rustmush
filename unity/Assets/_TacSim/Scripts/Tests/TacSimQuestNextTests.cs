@@ -218,6 +218,13 @@ namespace TacSim.Tests
             Assert.AreEqual(("Show route", "Co-op Chandlery · 1 room", Chandlery), (journal.ShownCard.Main.Label, journal.ShownCard.RoomWords, stage.Hud.DeckMap.QuestRoom));
             journal.TriggerTrackerQuickAction();
             Assert.AreEqual(Chandlery, stage.Game.Wayfinder.TargetId);
+            // The button opens what can be sold, and not what is for sale.
+            Ship(stage, stores: 90, items: Metals);
+            Quests(stage, One(QuestFrames.InHand(Tour, QuestFrames.Refit, 0)));
+            Assert.AreEqual(("Clear the hold", Exchange), Now());
+            ScreenStage.AMoment();
+            journal.TriggerTrackerQuickAction();
+            Assert.AreEqual((true, TacSimTradeView.InHold), (stage.Hud.IsTradePanelOpen, stage.Hud.Exchange.View));
         });
 
         // ---- Where it is --------------------------------------------------------------------------------------

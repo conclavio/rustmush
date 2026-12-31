@@ -378,6 +378,8 @@ namespace TacSim.UI
         private int _rulesUsed, _shapesUsed;
         private float _width, _y;
         private Vector2? _told;
+        /// <summary>Where <see cref="Place"/> put the box, and where it stood at the last draw.</summary>
+        private Vector2 _placed, _drawnAt;
         /// <summary>Where the pane begins in the box, and where the rows begin in the pane.</summary>
         private float _paneTop, _rowsAt;
         private RectTransform _at;
@@ -491,6 +493,7 @@ namespace TacSim.UI
         internal void Place(float x, float y, float width, float height)
         {
             TacSimPanelColumn.Stand(_box, x, y, width, height);
+            _placed = new Vector2(x, y);
             _told = new Vector2(width, height);
         }
 
@@ -818,6 +821,8 @@ namespace TacSim.UI
         {
             _wasDown = Down;
             _waitedAt = null;
+            _sawFrom = _paneTop;
+            _sawTo = _drawnFoot;
             _seen.Clear();
             (_before, _places) = (_places, _before);
             _places.Clear();
@@ -835,11 +840,14 @@ namespace TacSim.UI
         }
 
         private float _drawnFoot, _shiftBefore;
+        /// <summary>Between these two heights in the box the rows could be seen before this draw.</summary>
+        private float _sawFrom, _sawTo;
 
         /// <summary>
         /// Keeps the rows where the player reads them: the one that is pressed right now, the one whose act waits, or did, when it can be seen,
         /// else the first that can. At the
-        /// very top nothing is corrected, so that a new row there is seen. Then it holds the presses when an act lies where it did not.
+        /// very top nothing is corrected, so that a new row there is seen. Then it holds the presses when an act lies on the screen where it did
+        /// not, or where something else hid it, such as a notice that has gone.
         /// </summary>
         private void Settle(bool byDesk)
         {
@@ -860,14 +868,23 @@ namespace TacSim.UI
                 _found.Add(new TacSimKitPlace(string.Empty, _emptyAct.Id, -root.anchoredPosition.y - _rowsAt, root.sizeDelta.y, root.anchoredPosition.x, root.anchoredPosition.x + root.sizeDelta.x));
             }
             float shift = _paneTop + _rowsAt - Down;
+            // How far the box itself has moved on the screen since then.
+            var by = _placed - _drawnAt;
+            _drawnAt = _placed;
             foreach (var place in _found)
             {
                 _places[(place.Key, place.Id)] = place;
                 // What cannot be seen cannot be under the mouse: a further page at the end holds nothing.
                 float at = place.Top + shift;
                 if (at + place.Height <= _paneTop || at >= _drawnFoot) continue;
-                if (!_before.TryGetValue((place.Key, place.Id), out var before) || Mathf.Abs(before.Top + _shiftBefore - at) > Moved ||
-                    place.Left < before.Left - Wider || place.Right > before.Right + Wider) moved = true;
+                if (!_before.TryGetValue((place.Key, place.Id), out var before))
+                {
+                    moved = true;
+                    continue;
+                }
+                float was = before.Top + _shiftBefore;
+                bool isUncovered = Mathf.Max(at, _paneTop) + by.y < Mathf.Max(was, _sawFrom) - Moved || Mathf.Min(at + place.Height, _drawnFoot) + by.y > Mathf.Min(was + before.Height, _sawTo) + Moved;
+                if (isUncovered || Mathf.Abs(at + by.y - was) > Moved || place.Left + by.x < before.Left - Wider || place.Right + by.x > before.Right + Wider) moved = true;
             }
             if (moved && !byDesk) _desk.RowsMoved();
         }

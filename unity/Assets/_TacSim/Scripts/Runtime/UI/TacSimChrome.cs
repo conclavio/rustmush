@@ -155,7 +155,8 @@ namespace TacSim.UI
             float pixel = 1f / scale;
             // A tint or a bar that was made as a panel gets the small corner of a bar.
             float radius = skin.Ring.a > 0f || _worn != null ? _radius : Mathf.Min(_radius, TacSimUiTheme.BarRadius);
-            int corner = _kind == Kind.Panel && FillsTheScreen(rect.width, rect.height) ? 0
+            // A box over the whole screen has no corners to see. One that wears a skin is a window, however large.
+            int corner = _kind == Kind.Panel && _worn == null && FillsTheScreen(rect.width, rect.height) ? 0
                 : Mathf.Clamp(Mathf.RoundToInt(radius * scale), 1, TacSimChromeTexture.LargestRadius);
             corner = Mathf.Min(corner, Mathf.FloorToInt(Mathf.Min(rect.width, rect.height) * 0.5f * scale));
 

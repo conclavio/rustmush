@@ -129,6 +129,11 @@ namespace TacSim.UI
                 _hud._listingsScrollRect.verticalNormalizedPosition = 1f;
             }
 
+            /// <summary>It has no desk of the kit that could hold its presses.</summary>
+            public void Moved()
+            {
+            }
+
             public void Reset()
             {
                 _hud.ForgetOldBoard();

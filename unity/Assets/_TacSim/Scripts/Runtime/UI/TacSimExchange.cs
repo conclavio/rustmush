@@ -22,6 +22,12 @@ namespace TacSim.UI
         /// <summary>It comes on the screen or goes. After it came, <see cref="Draw"/> follows.</summary>
         void SetShown(bool on);
 
+        /// <summary>
+        /// <see cref="TacSimExchange.Into"/> lies higher or lower on the screen now, with all that is in it, and only the exchange knows that.
+        /// The desk of the view holds its presses (<see cref="TacSimKitDesk.RowsMoved"/>): another button lies under the mouse. The next draw follows.
+        /// </summary>
+        void Moved();
+
         /// <summary>Another character plays, or the player trades at another port: nothing of before stays.</summary>
         void Reset();
 
@@ -66,6 +72,8 @@ namespace TacSim.UI
         private ITacSimTradeView _shown;
         private string _typed = string.Empty, _port = string.Empty;
         private bool _drawing, _again, _hadKeys;
+        /// <summary>How far down the open view stood at the last draw.</summary>
+        private float _top;
 
         internal TacSimExchange(TacSimHudController hud, RectTransform body, Font font)
         {
@@ -274,7 +282,10 @@ namespace TacSim.UI
             TacSimPanelColumn.Stand(CallBox, 0f, UnderRow, width, call);
             TacSimPanelColumn.Stand(Into, 0f, top, width, Mathf.Max(0f, height - top));
             _views.TryGetValue(View, out var view);
+            bool stays = view == _shown;
             Show(view);
+            if (stays && Mathf.Abs(top - _top) > 0.5f) view?.Moved();
+            _top = top;
             view?.Draw(View, new Vector2(width, Mathf.Max(0f, height - top)));
         }
 
@@ -297,6 +308,8 @@ namespace TacSim.UI
             _typed = Search = string.Empty;
             if (_hud.Trade != null) _hud.Trade.OpenShopId = view == TacSimTradeView.Spreads ? null : shopId;
             View = view ?? ViewNow();
+            // The shop has picked the view, and these two do not stand by shop.
+            if (_hud.Trade != null && (View == TacSimTradeView.InHold || View == TacSimTradeView.Spreads)) _hud.Trade.OpenShopId = null;
         }
 
         private TacSimTradeView ViewNow()
@@ -310,10 +323,25 @@ namespace TacSim.UI
             return trade.OpenShop is { OwnList: true } ? TacSimTradeView.Wanted : TacSimTradeView.ForSale;
         }
 
+        /// <summary>
+        /// The port whose board counts now, or nothing: the one where the player stands, and aboard the one where the ship lies at a berth. So a
+        /// step ashore is no other port. A pad is none.
+        /// </summary>
+        private string PortNow
+        {
+            get
+            {
+                var trade = _hud.Trade;
+                if (trade == null) return string.Empty;
+                bool lies = trade.AtBerth && trade.BerthState != "settled";
+                return TacSimTradeAndShipState.ResolveCanonicalVenuePortId(trade.ActiveVenue.Length > 0 ? trade.ActiveVenue : lies ? trade.AboardDockedPortHint : string.Empty);
+            }
+        }
+
         /// <summary>What the player picked was for the board of one port. Away from every port nothing of it changes.</summary>
         internal void FollowPort()
         {
-            string port = _hud.Trade?.ActiveVenue ?? string.Empty;
+            string port = PortNow;
             if (port.Length == 0 || port == _port) return;
             bool isOther = _port.Length > 0;
             _port = port;
@@ -375,7 +403,8 @@ namespace TacSim.UI
 
     /// <summary>
     /// What the server says against a trade of the terminal, so that its row can say it. The log has it too. It is the first line with the tag
-    /// of an error while the trade is on its way and no other command went out: which trade such a line is about, the server does not say.
+    /// of an error while the trade is on its way and nothing else is: which trade such a line is about, the server does not say. So while two of
+    /// them are out, no row claims it.
     /// </summary>
     internal sealed class TacSimTradeRefusals
     {
@@ -386,6 +415,8 @@ namespace TacSim.UI
         private string _actId, _lines, _words;
         private int _pressesThen;
         private bool _listens;
+        /// <summary>The trades that went out and were not refused, from whichever window. One that the board has answered is taken out when the next one goes.</summary>
+        private readonly List<string> _out = new List<string>();
 
         internal TacSimTradeRefusals(Func<TacSimTradeAndShipState> trade, Action changed) => (_trade, _changed) = (trade, changed);
 
@@ -410,18 +441,29 @@ namespace TacSim.UI
         }
 
         /// <summary>A trade goes out now, sent by the act with this id.</summary>
-        internal void Went(string actId, string lines) => (_actId, _lines, _words, _pressesThen, _listens) = (actId ?? string.Empty, lines, null, TacSimKitDesk.Presses, true);
+        internal void Went(string actId, string lines)
+        {
+            var trade = _trade();
+            _out.RemoveAll(one => trade == null || !trade.IsSent(one));
+            (_actId, _lines, _words, _pressesThen, _listens) = (actId ?? string.Empty, lines, null, TacSimKitDesk.Presses, _out.Count == 0);
+            _out.Add(lines);
+        }
 
         /// <summary>A line of the client went to the server.</summary>
         internal void Sent(string line)
         {
-            if (_listens && !Array.Exists(_lines.Split('\n'), one => one.Trim() == line?.Trim())) _listens = false;
+            line = line?.Trim();
+            if (_out.Exists(lines => Array.Exists(lines.Split('\n'), one => one.Trim() == line))) return;
+            _listens = false;
+            // The cargo window sells too, and what the server says against that is not about the next row.
+            if (TacSimTradeActs.IsTrade(line)) _out.Add(line);
         }
 
         internal void Hear(in TacSimLogLine line)
         {
             if (!_listens || line.Source != LogSource.System || line.Topic != ErrorTag) return;
             _listens = false;
+            _out.Clear();
             var trade = _trade();
             if (trade == null || !trade.IsTradeOut(_lines)) return;
             _words = line.Plain;

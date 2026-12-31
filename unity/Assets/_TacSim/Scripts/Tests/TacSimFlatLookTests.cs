@@ -316,6 +316,14 @@ namespace TacSim.Tests
             var dim = Panel(new Color(0.01f, 0.03f, 0.06f, 0.84f), 1600f, 900f, 1f);
             Assert.AreEqual(new TacSimSkin(TacSimPalette.WorldDim, Color.clear), Skin(dim));
             Assert.AreEqual(4, Mesh(dim).currentVertCount, "one square without corners or a line");
+            // The trade terminal is as large on a large screen at a small scale, and it is a window.
+            VertexHelper Window(float width, float height)
+            {
+                var window = Panel(TacSimPalette.TerminalFill, width, height, 1f);
+                window.GetComponent<TacSimChrome>().Wear(new TacSimSkin(TacSimPalette.TerminalFill, TacSimPalette.Hairline));
+                return Mesh(window);
+            }
+            Assert.AreEqual(Window(1116f, 802f).currentVertCount, Window(2076f, 1342f).currentVertCount);
 
             var strip = Panel(new Color(0.32f, 0.88f, 1f), 100f, 3f, 1f, "TopAccent");
             Assert.IsFalse(strip.enabled, "the colored strip on top of a window is gone");
