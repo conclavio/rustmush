@@ -13,6 +13,8 @@ namespace TacSim.UI
     {
         /// <summary>`4. depart for Ceres Freeport now`.</summary>
         public string Head = string.Empty;
+        /// <summary>`depart for Ceres Freeport now`, without its number.</summary>
+        internal string Summary = string.Empty;
         /// <summary>The word of `+ship/orders`, such as "next" or "at the counter".</summary>
         public string State = string.Empty;
         public string Where = string.Empty;
@@ -49,6 +51,14 @@ namespace TacSim.UI
         internal readonly List<TacSimAct> Acts = new List<TacSimAct>();
         /// <summary>How many steps still fit, or null when the server did not say.</summary>
         public int? Free;
+        /// <summary>How many orders it has, and how many of them are not over, or null when the server did not say.</summary>
+        internal int? Total, Unfinished;
+        /// <summary>The port of its first open departure, by the server's name for it, or nothing.</summary>
+        internal string DepartsFor = string.Empty;
+        /// <summary>Why it is held, or nothing.</summary>
+        internal string HeldBecause = string.Empty;
+        /// <summary>Whether there is a plan is not known, or its record cannot be read. <see cref="Title"/> says it.</summary>
+        internal bool IsUnread;
         /// <summary>In how many seconds after the answer the forecasts can be asked for again, or null.</summary>
         public long? ForecastsInSecs;
         /// <summary>Whether a new step can be filed.</summary>
@@ -66,6 +76,7 @@ namespace TacSim.UI
             if (ship == null)
             {
                 plan.Title = rows == null ? "Your ships are unknown." : Said(view.Frame, "no_ship_text", "You command no ship.");
+                plan.IsUnread = rows == null;
                 return plan;
             }
             string name = Said(ship, "hull_name");
@@ -74,6 +85,7 @@ namespace TacSim.UI
             if (!ship.ContainsKey("orders_plan"))
             {
                 plan.Title = $"Whether a sailing plan is filed for the {name} is unknown.";
+                plan.IsUnread = true;
                 return plan;
             }
             if (filed.IsNull)
@@ -85,6 +97,7 @@ namespace TacSim.UI
             if (filed.Bool("record_unreadable"))
             {
                 plan.Title = $"The sailing plan of the {name} cannot be read.";
+                plan.IsUnread = true;
                 return plan;
             }
             plan.ReadFiled(filed, name, view.Frame["now_utc"]);
@@ -94,6 +107,7 @@ namespace TacSim.UI
             foreach (var step in plan.Steps)
             {
                 step.Head = TacSimOwnTime.Said(step.Head, now);
+                step.Summary = TacSimOwnTime.Said(step.Summary, now);
                 step.Why = TacSimOwnTime.Said(step.Why, now);
                 foreach (var act in step.Acts) act.Names = act.Names == null ? null : TacSimOwnTime.Said(act.Names, now);
             }
@@ -112,10 +126,13 @@ namespace TacSim.UI
                 : Act("Resume", PortGateButton.From(filed, "can_resume"), "+ship/order resume"));
             Acts.Add(Act("Clear", _file, "+ship/order clear", $"strikes the whole sailing plan ({steps}, revision {Said(filed, "rev")})"));
             if (most.HasValue && left.HasValue) Free = (int)Math.Max(0L, most.Value - left.Value);
+            (Total, Unfinished) = ((int?)all, (int?)left);
+            if (State == "held") HeldBecause = Said(filed["hold"], "reason");
             if (Number(filed, "forecasts_from_utc") is long from && now.IsNumber) ForecastsInSecs = Math.Max(1L, from - now.AsLong());
             var rows = TacSimFeedWords.Rows(filed["steps"]);
             for (int i = 0; i < rows.Count; i++)
                 Steps.Add(ReadStep(filed, rows, i, now));
+            DepartsFor = Steps.Find(step => step.What.Str("kind") == "depart")?.What["to"].Str("port_name") ?? string.Empty;
         }
 
         /// <summary>
@@ -141,6 +158,7 @@ namespace TacSim.UI
             var step = new TacSimSailingStep
             {
                 Head = $"{id}. {summary}",
+                Summary = summary,
                 State = isNext && state == "pending" ? "next" : state == "inflight" ? "at the counter" : state,
                 Where = row.ContainsKey("port_name") ? $"at {Said(row, "port_name", "a port that nobody can name yet")}" : "its port is unknown",
                 Why = isNext ? WhyNext(filed["hold"], next, now) : $"waits for order {(before != null ? Said(before, "id") : Said(next, "step_id", Unknown))}",

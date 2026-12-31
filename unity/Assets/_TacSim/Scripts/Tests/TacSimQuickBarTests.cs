@@ -278,15 +278,16 @@ namespace TacSim.Tests
         public void AQuestThatWaitsToBeAbandonedIsAFilledButton() => With("main-log", stage =>
         {
             var journal = stage.Hud.QuestJournal;
-            journal.SetOpen(true);
-            var button = stage.Hud.GetComponentsInChildren<Button>(true).First(one => one.gameObject.activeInHierarchy && Word(one)?.text == "ABANDON QUEST");
+            journal.OpenQuestDialogByKey(journal.LatestPanel.Active[0].Key);
+            var button = journal.QuestPanel.ButtonOf("Abandon quest");
             Color Fill() => button.GetComponent<TacSimChrome>().SkinFor(button.GetComponent<Image>().color, 100f, 30f).Fill;
             Color rest = Fill();
+            ScreenStage.AMoment();
             button.onClick.Invoke();
-            Assert.AreEqual("CONFIRM ABANDON", Word(button).text);
+            Assert.AreEqual("Confirm abandon", journal.DialogAbandonLabelSnapshot);
             Assert.AreEqual(TacSimPalette.Red, Fill());
-            TacSimSecondPress.DropWaiting();
-            Assert.AreEqual("ABANDON QUEST", Word(button).text);
+            journal.QuestPanel.Desk.Disarm();
+            Assert.AreEqual("Abandon quest", journal.DialogAbandonLabelSnapshot);
             Assert.AreEqual(rest, Fill());
         });
     }

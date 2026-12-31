@@ -115,11 +115,7 @@ namespace TacSim.UI
             _offeredIn = null;
         }
 
-        private void BackToJournal()
-        {
-            CloseQuestDialog();
-            SetOpen(true);
-        }
+        private void BackToJournal() => SetOpen(true);
 
         public void CloseQuestDialog() => QuestPanel?.Close();
 

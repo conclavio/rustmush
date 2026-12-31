@@ -11292,7 +11292,6 @@ namespace TacSim.Tests
                 hud.BuildHud();
 
                 string prefilled = string.Empty;
-                hud.QuestJournal.OnPrefillCommandRequested += cmd => prefilled = cmd;
 
                 var step5Json = JsonNode.Parse(@"{
                     ""schema"": 1,
@@ -11323,8 +11322,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(allDone);
                 Assert.AreEqual("TOUR [#>------] 1/8", hud.QuestJournal.GuidedTourProgressSnapshot);
 
-                Assert.IsTrue(hud.QuestJournal.IsJournalPrefillVisible);
-                Assert.IsTrue(hud.QuestJournal.TriggerJournalSuggestedPrefill());
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(hud.QuestJournal.LatestPanel.Active[0], out _, out prefilled));
                 Assert.AreEqual("+coop/refit prospector", prefilled);
 
                 // Step 1 Co-op enrollment suggests +coop/enroll
@@ -11347,7 +11345,7 @@ namespace TacSim.Tests
                 }");
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(step1Json));
                 Assert.AreEqual("TOUR [>-------] 0/8", hud.QuestJournal.GuidedTourProgressSnapshot);
-                Assert.IsTrue(hud.QuestJournal.TriggerJournalSuggestedPrefill());
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(hud.QuestJournal.LatestPanel.Active[0], out _, out prefilled));
                 Assert.AreEqual("+coop/enroll ", prefilled);
             }
             finally
@@ -12695,7 +12693,6 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[HOLD] METALS: 2/5 u", hud.QuestJournal.JournalBodySnapshot);
 
                 hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery");
                 StringAssert.Contains("Metals 2 of 5 t aboard", hud.QuestJournal.DialogBodySnapshot);
@@ -13044,13 +13041,13 @@ namespace TacSim.Tests
                     ]
                 }")));
 
-                // Active & Available Journal sub-tabs + NPC Dialog display Optional · Restartable
+                // The dialog says Optional · Restartable, and the Journal names what is in hand and what is offered
                 hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("active");
-                StringAssert.Contains("Optional · Restartable", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("In progress 1\nAvailable here 1\nCompleted 7", hud.QuestJournal.JournalBodySnapshot);
 
                 hud.QuestJournal.SelectQuestSubTab("available");
-                StringAssert.Contains("Optional · Restartable", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("QUEST OFFERED · STEP ", hud.QuestJournal.JournalBodySnapshot);
 
                 hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll");
                 StringAssert.Contains("Optional. You can abandon and restart it at any time.", hud.QuestJournal.DialogBodySnapshot);
@@ -13058,12 +13055,12 @@ namespace TacSim.Tests
                 hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel");
                 StringAssert.Contains("Optional. You can abandon and restart it at any time.", hud.QuestJournal.DialogBodySnapshot);
 
-                // Completed sub-tab displays 8/8 Corridor Captain banner, [Step N/7], and REWARD
-                hud.QuestJournal.SelectQuestSubTab("completed");
+                // The tab of what is done begins with the whole tour, and has the words and the reward of each quest
+                hud.QuestJournal.SetOpen(true); hud.QuestJournal.SelectQuestSubTab("completed");
                 string doneBody = hud.QuestJournal.JournalBodySnapshot;
-                StringAssert.Contains("GUIDED CORRIDOR TOUR COMPLETE (8/8) — CORRIDOR CAPTAIN", doneBody);
-                StringAssert.Contains("[Step 1/8]", doneBody);
-                StringAssert.Contains("REWARD: Step 1 Reward", doneBody);
+                StringAssert.Contains("Corridor Captain\nGUIDED TOUR · 8 OF 8\nGuided Tour Complete", doneBody);
+                StringAssert.Contains("GUIDED TOUR · STEP 1 OF 8", doneBody);
+                StringAssert.Contains("Reward: Step 1 Reward", doneBody);
             }
             finally
             {
@@ -15257,13 +15254,13 @@ namespace TacSim.Tests
                 journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
                 StringAssert.Contains("Stock the Locker and Tanks", journal.JournalBodySnapshot);
-                StringAssert.Contains("[Step 6/8]", journal.JournalBodySnapshot);
-                StringAssert.Contains("READY TO COMPLETE HERE", journal.JournalBodySnapshot);
+                StringAssert.Contains("READY TO HAND IN", journal.JournalBodySnapshot);
+                Assert.Less(journal.JournalBodySnapshot.IndexOf("Stock the Locker and Tanks", System.StringComparison.Ordinal), journal.JournalBodySnapshot.IndexOf("OPTIONAL", System.StringComparison.Ordinal));
 
                 // 2. Available sub-tab auto-focuses Guided Step 7/8 ahead of optional audit
                 journal.SelectQuestSubTab("available");
                 StringAssert.Contains("Metals Down the Corridor", journal.JournalBodySnapshot);
-                StringAssert.Contains("[Step 7/8]", journal.JournalBodySnapshot);
+                StringAssert.Contains("QUEST OFFERED · STEP 7 OF 8", journal.JournalBodySnapshot);
 
                 // 3. NPC Dialog for #18 shows turn-in Step 6/8 first, cycling moves to Guided Step 7/8 before optional audit
                 Assert.IsTrue(journal.OpenNpcQuestDialog("#18"));
@@ -15665,10 +15662,10 @@ namespace TacSim.Tests
 
                 string prefilled = string.Empty;
                 string wayfinderRoom = string.Empty;
-                journal.OnPrefillCommandRequested += cmd => prefilled = cmd;
+                journal.OnCommandRequested += cmd => prefilled = cmd;
                 journal.OnWayfinderRoomRequested += room => wayfinderRoom = room;
 
-                // 1. Between Steps 6 & 7 while docked at Ceres -> Journal Active tab shows SAIL STICKNEY & WAYFINDER
+                // 1. Between Steps 6 & 7 while docked at Ceres -> a row with the person, the place and Sail to Stickney Yards, which opens the desk and sends nothing
                 journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""completed"": [
@@ -15684,19 +15681,19 @@ namespace TacSim.Tests
                 }")));
                 journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
-                Assert.IsTrue(journal.IsJournalPrefillVisible);
-                Assert.AreEqual("SAIL STICKNEY", journal.JournalPrefillLabelSnapshot);
-                Assert.IsTrue(journal.IsJournalWayfinderVisible);
+                journal.WayTo = _ => TacSim.UI.TacSimWay.At("Stickney Yards"); journal.SelectQuestSubTab("active"); TacSim.Tests.Time.unscaledTime += 1f;
+                StringAssert.Contains("GUIDED TOUR · NEXT STEP 8 OF 8\nSpeak to Jonas Achterberg-Nkemelu · Receiving Counter, Stickney Yards", journal.JournalBodySnapshot);
+                Assert.IsTrue(journal.JournalPanel.Press("Sail to Stickney Yards"));
 
-                Assert.IsTrue(journal.TriggerJournalSuggestedPrefill());
-                Assert.AreEqual("+ship/plan stickney", prefilled);
+                Assert.AreEqual("stickney", tradeState.SelectedDestinationPort);
+                Assert.AreEqual("ui:open_sailing", prefilled);
 
-                journal.SetOpen(true);
+                journal.WayTo = _ => TacSim.UI.TacSimWay.Away(3); journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
-                journal.TriggerJournalWayfinder();
+                TacSim.Tests.Time.unscaledTime += 1f; Assert.IsTrue(journal.JournalPanel.Press("Show route"));
                 Assert.AreEqual("room.p07_receiving", wayfinderRoom);
 
-                // 2. Empty Active with room offers present -> shows VIEW OFFERS (1) primary button
+                // 2. No quest in hand, and one offered here -> the way to that tab
                 journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""completed"": [],
@@ -15709,7 +15706,7 @@ namespace TacSim.Tests
                 }")));
                 journal.SetOpen(true);
                 journal.SelectQuestSubTab("active");
-                Assert.AreEqual("VIEW OFFERS (1)", journal.JournalPrimaryLabelSnapshot);
+                TacSim.Tests.Time.unscaledTime += 1f; Assert.IsTrue(journal.JournalPanel.Press("See the offer")); Assert.AreEqual("available", journal.ActiveQuestSubTab);
             }
             finally
             {
@@ -15975,23 +15972,21 @@ namespace TacSim.Tests
                 StringAssert.Contains("CORRIDOR CAPTAIN (8/8)", hud.CharacterSheet.PilotSummarySnapshot);
                 StringAssert.Contains("Guided Tour Complete", hud.CharacterSheet.PilotSummarySnapshot);
 
-                // 2. Quest Journal empty Active tab celebrates Corridor Captain, offers JOBS BOARD (+market/jobs) & COMPLETED (7)
+                // 2. Without a quest in hand the Journal says that the tour is done, and has the jobs board
                 hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("active");
-                StringAssert.Contains("CORRIDOR CAPTAIN", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("All 8 steps of the guided tour are done.\nJobs board", hud.QuestJournal.JournalBodySnapshot);
                 Assert.IsFalse(hud.QuestJournal.JournalBodySnapshot.Contains("Maren Halvorsen"), "Mastered 8/8 player must not see novice Maren prompt");
-                Assert.IsTrue(hud.QuestJournal.IsJournalPrefillVisible);
-                Assert.AreEqual("JOBS BOARD", hud.QuestJournal.JournalPrefillLabelSnapshot);
-                Assert.AreEqual("COMPLETED (7)", hud.QuestJournal.JournalPrimaryLabelSnapshot);
+                StringAssert.Contains("Completed 7", hud.QuestJournal.JournalBodySnapshot);
 
                 string prefillCmd = null;
-                hud.QuestJournal.OnPrefillCommandRequested += c => prefillCmd = c;
-                Assert.IsTrue(hud.QuestJournal.TriggerJournalSuggestedPrefill());
+                hud.QuestJournal.OnCommandRequested += c => prefillCmd = c;
+                TacSim.Tests.Time.unscaledTime += 1f; Assert.IsTrue(hud.QuestJournal.JournalPanel.Press("Jobs board"));
                 Assert.AreEqual("+market/jobs", prefillCmd);
 
                 hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("active");
-                hud.QuestJournal.TriggerJournalPrimaryActionForTests();
+                Assert.IsTrue(hud.QuestJournal.JournalPanel.Press("Completed"));
                 Assert.AreEqual("completed", hud.QuestJournal.ActiveQuestSubTab);
             }
             finally
@@ -16348,8 +16343,7 @@ namespace TacSim.Tests
                     ""available"": [],
                     ""completed"": []
                 }")));
-                hud.QuestJournal.SetOpen(true);
-                StringAssert.Contains("[ORE HOLD READY] CARBON ORE: 2/1 t", hud.QuestJournal.JournalBodySnapshot);
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestHoldReadinessSummary(hud.QuestJournal.LatestPanel.Active[0], out string oreHold, out _) && oreHold == "[ORE HOLD READY] CARBON ORE: 2/1 t", oreHold);
 
                 // 2. Step 4 cross-port delivery with 0d provisions -> [PROVISIONS SHORT] in Journal & Dialog
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -16368,7 +16362,6 @@ namespace TacSim.Tests
                     ""available"": [],
                     ""completed"": []
                 }")));
-                StringAssert.Contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short) → Stickney Yards", hud.QuestJournal.JournalBodySnapshot);
 
                 Assert.IsTrue(hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"));
                 StringAssert.Contains("Fuel 12/1 t · Provisions 0/1 d (1 d short) → Stickney Yards", hud.QuestJournal.DialogBodySnapshot);
@@ -16391,7 +16384,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[READY TO LEAVE] Fuel 12/1 t · Provisions 15/1 d → Stickney Yards", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("Fuel 12/1 t · Provisions 15/1 d → Stickney Yards", hud.QuestJournal.DialogBodySnapshot);
             }
             finally
             {
@@ -17599,7 +17592,7 @@ namespace TacSim.Tests
 
                 string prefilled = null;
                 string wayfinderRoom = null;
-                hud.QuestJournal.OnPrefillCommandRequested += c => prefilled = c;
+                hud.QuestJournal.OnCommandRequested += c => prefilled = c;
                 hud.QuestJournal.OnWayfinderRoomRequested += r => wayfinderRoom = r;
 
                 // 1. Mid-tour (Steps 1-6 completed, 0 active, at Ceres -> Next Guided Step 8/8 at Stickney)
@@ -17617,18 +17610,18 @@ namespace TacSim.Tests
                     ]
                 }")));
                 hud.QuestJournal.SetOpen(true);
-                hud.QuestJournal.SelectQuestSubTab("completed");
+                hud.QuestJournal.SelectQuestSubTab("active");
 
-                StringAssert.Contains("Next Guided Step (8/8)", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("GUIDED TOUR · NEXT STEP 8 OF 8", hud.QuestJournal.JournalBodySnapshot);
                 StringAssert.Contains("Jonas Achterberg-Nkemelu", hud.QuestJournal.JournalBodySnapshot);
-                Assert.IsTrue(hud.QuestJournal.IsJournalPrefillVisible);
-                Assert.AreEqual("SAIL STICKNEY", hud.QuestJournal.JournalPrefillLabelSnapshot);
-                Assert.IsTrue(hud.QuestJournal.TriggerJournalSuggestedPrefill());
-                Assert.AreEqual("+ship/plan stickney", prefilled);
+                StringAssert.Contains("Completed 6", hud.QuestJournal.JournalBodySnapshot);
+                hud.QuestJournal.WayTo = _ => TacSim.UI.TacSimWay.At("Stickney Yards"); hud.QuestJournal.SelectQuestSubTab("active"); TacSim.Tests.Time.unscaledTime += 1f;
+                Assert.IsTrue(hud.QuestJournal.JournalPanel.Press("Sail to Stickney Yards"));
+                Assert.AreEqual(("ui:open_sailing", "stickney"), (prefilled, tradeState.SelectedDestinationPort));
 
                 hud.QuestJournal.SetOpen(true);
-                hud.QuestJournal.SelectQuestSubTab("completed");
-                hud.QuestJournal.TriggerJournalWayfinder();
+                hud.QuestJournal.WayTo = _ => TacSim.UI.TacSimWay.Away(2); hud.QuestJournal.SelectQuestSubTab("active"); TacSim.Tests.Time.unscaledTime += 1f;
+                Assert.IsTrue(hud.QuestJournal.JournalPanel.Press("Show route"));
                 Assert.AreEqual("room.p07_receiving", wayfinderRoom);
 
                 // 2. Full 8/8 completion -> Corridor Captain JOBS BOARD prefill (+market/jobs)
@@ -17649,11 +17642,9 @@ namespace TacSim.Tests
                 hud.QuestJournal.SetOpen(true);
                 hud.QuestJournal.SelectQuestSubTab("completed");
 
-                StringAssert.Contains("CORRIDOR CAPTAIN", hud.QuestJournal.JournalBodySnapshot);
-                StringAssert.Contains("+market/jobs", hud.QuestJournal.JournalBodySnapshot);
-                Assert.IsTrue(hud.QuestJournal.IsJournalPrefillVisible);
-                Assert.AreEqual("JOBS BOARD", hud.QuestJournal.JournalPrefillLabelSnapshot);
-                Assert.IsTrue(hud.QuestJournal.TriggerJournalSuggestedPrefill());
+                StringAssert.Contains("Corridor Captain\nGUIDED TOUR · 8 OF 8", hud.QuestJournal.JournalBodySnapshot);
+                TacSim.Tests.Time.unscaledTime += 1f;
+                Assert.IsTrue(hud.QuestJournal.JournalPanel.Press("Jobs board"));
                 Assert.AreEqual("+market/jobs", prefilled);
             }
             finally
@@ -17878,10 +17869,6 @@ namespace TacSim.Tests
                 }"));
                 StringAssert.Contains("The hold is clear for the refit", hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.DoesNotContain("Clear the hold first", hud.QuestJournal.DialogBodySnapshot);
-
-                hud.QuestJournal.SetOpen(true);
-                hud.QuestJournal.SelectQuestSubTab("active");
-                StringAssert.Contains("[STOWED]", hud.QuestJournal.JournalBodySnapshot);
             }
             finally
             {
@@ -17984,7 +17971,6 @@ namespace TacSim.Tests
                 var tradeState = new TacSimTradeAndShipState();
                 hud.BindTradeState(tradeState);
                 string prefilled = null;
-                hud.QuestJournal.OnPrefillCommandRequested += c => prefilled = c;
 
                 hud.QuestJournal.ObserveRigStatus(RigOut);
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -18031,14 +18017,11 @@ namespace TacSim.Tests
 
                 // 1. Step 6 with 0t metals -> +market/list; with 5t metals -> +ship/plan stickney
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":0,""tank_kg"":8000,""stores_days"":10,""items"":[]}}}"));
-                hud.QuestJournal.SetOpen(true);
-                hud.QuestJournal.SelectQuestSubTab("active");
-                Assert.IsTrue(hud.QuestJournal.TriggerJournalSuggestedPrefill());
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(hud.QuestJournal.LatestPanel.Active[0], out _, out prefilled));
                 Assert.AreEqual("+market/list", prefilled);
 
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":5000,""tank_kg"":8000,""stores_days"":10,""items"":[{""good"":""tacsim:metals"",""label"":""Metals"",""qty"":5}]}}}"));
-                hud.QuestJournal.SetOpen(true);
-                Assert.IsTrue(hud.QuestJournal.TriggerJournalSuggestedPrefill());
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(hud.QuestJournal.LatestPanel.Active[0], out _, out prefilled));
                 Assert.AreEqual("+ship/plan stickney", prefilled);
 
                 // 2. Step 2 with 5t cargo -> +market/list; empty cargo (10d stores OK) -> +coop/refit prospector
@@ -19149,10 +19132,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Recover: +tv/1 recover go", hud.QuestJournal.TrackerDetailSnapshot);
 
                 hud.QuestJournal.SetOpen(true);
-                StringAssert.Contains("<color=#FF7766><b>[RECOVER RIG FIRST]", hud.QuestJournal.JournalBodySnapshot);
-                StringAssert.Contains("Ship Hold: 0t cargo | 10t propellant | 10d provisions", hud.QuestJournal.JournalBodySnapshot);
-                StringAssert.DoesNotContain("[READY TO LEAVE]", hud.QuestJournal.JournalBodySnapshot);
-                StringAssert.Contains("PROSPECTING:", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("AWAY FROM ", hud.QuestJournal.JournalBodySnapshot); StringAssert.Contains("RECOVER RIG FIRST\nON HUD\nCarbon ore 0 of 1 t in the hold\n3 of 4 recorded", hud.QuestJournal.JournalBodySnapshot);
 
                 Assert.IsTrue(hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"));
                 StringAssert.Contains("Recover rig first. The ore is still in the rig's hopper: carbon ore 0 of 1 t in the hold.", hud.QuestJournal.DialogBodySnapshot);
@@ -19184,10 +19164,7 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("Recover rig", hud.QuestJournal.DialogBodySnapshot);
 
                 hud.QuestJournal.SetOpen(true);
-                StringAssert.Contains("<color=#55EE99><b>[ORE HOLD READY]", hud.QuestJournal.JournalBodySnapshot);
-                StringAssert.Contains("Ship Hold: 1t cargo | 10t propellant | 10d provisions", hud.QuestJournal.JournalBodySnapshot);
-                StringAssert.Contains("[READY TO LEAVE]", hud.QuestJournal.JournalBodySnapshot);
-                StringAssert.DoesNotContain("PROSPECTING:", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.DoesNotContain("RECOVER RIG FIRST", hud.QuestJournal.JournalBodySnapshot);
             }
             finally
             {
@@ -20622,14 +20599,10 @@ namespace TacSim.Tests
                 hud.QuestJournal.PressPrimary();
                 Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
 
-                // Quest Journal [J]: coral [!] 4. Surface Mining roadmap, RECOVER RIG [!] primary button
+                // Journal: the row says it in red, and leads to the page that has the button
                 hud.QuestJournal.SetOpen(true);
-                StringAssert.Contains("<color=#FF7766>[!] 4. Surface Mining</color>", hud.QuestJournal.JournalBodySnapshot);
-                StringAssert.Contains("[!] RECOVER RIG FIRST", hud.QuestJournal.JournalBodySnapshot);
-                Assert.IsFalse(hud.QuestJournal.JournalBodySnapshot.Contains("READY TO COMPLETE HERE"));
-                Assert.AreEqual("RECOVER RIG [!]", hud.QuestJournal.JournalPrimaryLabelSnapshot);
-                hud.QuestJournal.TriggerJournalPrimaryActionForTests();
-                Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
+                StringAssert.Contains("RECOVER RIG FIRST\n", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.DoesNotContain("READY TO HAND IN", hud.QuestJournal.JournalBodySnapshot);
 
                 // 2. Rig recovered (1t carbon_ore stowed) -> LIVE flip to COMPLETE [?] / COMPLETE QUEST & +quest/finish
                 // The rig is home and the player stands with the quest giver.
@@ -20647,9 +20620,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 Assert.AreEqual("COMPLETE [?]", hud.QuestJournal.TrackerActionLabelSnapshot);
-                Assert.AreEqual("COMPLETE QUEST", hud.QuestJournal.JournalPrimaryLabelSnapshot);
-                StringAssert.Contains("<color=#55EE99>[?] 4. Surface Mining</color>", hud.QuestJournal.JournalBodySnapshot);
-                hud.QuestJournal.TriggerJournalPrimaryActionForTests();
+                StringAssert.Contains("READY TO HAND IN\n", hud.QuestJournal.JournalBodySnapshot);
+                hud.QuestJournal.TriggerTrackerQuickAction();
                 Assert.AreEqual("+quest/finish #31=tok6", sent[sent.Count - 1]);
             }
             finally
@@ -41939,9 +41911,7 @@ namespace TacSim.Tests
                 var space = coord.SpaceStage;
 
                 var sentCommands = new System.Collections.Generic.List<string>();
-                var prefilledCommands = new System.Collections.Generic.List<string>();
                 journal.OnCommandRequested += cmd => sentCommands.Add(cmd);
-                journal.OnPrefillCommandRequested += cmd => prefilledCommands.Add(cmd);
 
                 journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1, ""room_id"": ""#99"", ""room_name"": ""Bridge"",
@@ -41993,12 +41963,10 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("+ship/plan", journal.TrackerDetailSnapshot);
 
                 sentCommands.Clear();
-                prefilledCommands.Clear();
                 journal.TriggerTrackerQuickAction();
                 Assert.IsFalse(sentCommands.Contains("+ship/leave"), "Active docking must not dispatch +ship/leave from tracker");
                 Assert.IsFalse(sentCommands.Contains("+ship/plan stickney"), "Active docking must not dispatch +ship/plan from tracker");
-                Assert.IsFalse(journal.TriggerJournalSuggestedPrefill(), "Active docking must block journal +ship/plan prefill");
-                Assert.AreEqual(0, prefilledCommands.Count);
+                journal.SetOpen(true); Assert.IsNull(journal.JournalPanel.ButtonOf("Sail to"), "Active docking must block the way to the desk for a voyage");
 
                 // 3. Hull wrecked -> suppresses restock need, Step ashore hint, ASHORE tracker action, and +ship/plan
                 space.StopDockingSession();
@@ -42009,7 +41977,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(journal.TryGetNextGuidedOfferPreflightSummary("ceres", out string wreckPf, out _));
                 StringAssert.DoesNotContain("Step ashore (+ship/leave)", wreckPf);
                 Assert.AreNotEqual("ASHORE", journal.TrackerActionLabelSnapshot);
-                Assert.IsFalse(journal.TriggerJournalSuggestedPrefill(), "Wrecked hull must block journal +ship/plan prefill");
+                journal.SetOpen(true); Assert.IsNull(journal.JournalPanel.ButtonOf("Sail to"), "Wrecked hull must block it too");
 
                 // 4. Voyage under way -> suppresses restock need and +ship/leave tracker route
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 95, ""delta_v_mps"": 200 }"));
@@ -43174,8 +43142,6 @@ namespace TacSim.Tests
                 var space = coord.SpaceStage;
                 var trade = coord.TradeState;
 
-                var prefilled = new System.Collections.Generic.List<string>();
-                journal.OnPrefillCommandRequested += prefilled.Add;
 
                 // Aboard docked ship at Ceres (both venue and aboard_docked_port set!) with cargo loaded for Stickney
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -43210,9 +43176,6 @@ namespace TacSim.Tests
                 journal.SetTrackerRouteBreadcrumb("Airlock", "aft", 1);
                 journal.BindSpaceStage(space);
                 Assert.IsFalse(journal.TryGetStowageAwareSuggestedCommand(activeQuest, out _, out _), "Wrecked hull must suppress +ship/plan suggestion");
-                prefilled.Clear();
-                Assert.IsFalse(journal.TriggerJournalSuggestedPrefill(), "TriggerJournalSuggestedPrefill must refuse blocked +ship/plan when wrecked");
-                Assert.AreEqual(0, prefilled.Count);
                 Assert.IsFalse(journal.TryGetNpcQuestQuickAction(activeQuest, out _, out _, out _), "Wrecked hull must suppress NPC SailPlan quick action");
                 StringAssert.DoesNotContain("Route:", journal.TrackerDetailSnapshot, "Wrecked hull must suppress aboard ship route even when venue is set");
 

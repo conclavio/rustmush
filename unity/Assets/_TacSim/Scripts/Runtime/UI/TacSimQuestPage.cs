@@ -9,8 +9,6 @@ namespace TacSim.UI
     /// <summary>What the page of a quest says and which acts it has, made anew at each draw.</summary>
     public sealed partial class TacSimQuestJournal
     {
-        private const string JobsBoard = "+market/jobs";
-
         /// <summary>All that it asks is met, and nothing of it is still in the rig: it only has to be handed in.</summary>
         private bool IsReadyToTurnIn(MushActiveQuest quest) =>
             !QuestNeedsRigRecovery(quest) && (quest.CanFinishNow || quest.ReadyToFinish || quest.CanCheckNow && quest.Checkpoints.All(step => step.Checked || step.LiveReady));
@@ -195,7 +193,7 @@ namespace TacSim.UI
             {
                 column.Acts(TacSimActRow.Even, TacSimKitButton.Primary,
                     goesOn && LeadsTo(next.GiverRoomEntry) ? new TacSimAct { Id = $"done:{done.Key}:route", Label = "Show route", Kind = TacSimKitKind.Way, Local = () => ShowRouteTo(done.Key, next.GiverRoomEntry) } : null,
-                    new TacSimAct { Id = $"done:{done.Key}:jobs", Label = "Jobs board", Command = JobsBoard, GoesOnce = true });
+                    JobsBoard($"done:{done.Key}:jobs"));
                 WriteShops(column, inFoot: true);
             });
             page.EndsWithRoom = IsPersonHere;

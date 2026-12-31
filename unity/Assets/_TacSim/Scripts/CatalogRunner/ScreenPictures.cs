@@ -92,7 +92,7 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "directory-decks", At = "directory DeckDirectory", Words = "Dockmaster's Office", Go = Ways(Named("Nav_Nav")) },
             new ScreenPicture { Id = "directory-people", At = "directory RoomPresence", Words = "LIVE ROOM PRESENCE", Go = Ways(Named("Nav_Nav"), Press("ROOM CAST")) },
             new ScreenPicture { Id = "directory-operations", At = "directory ActiveOps", Words = "ACTIVE WAYFINDER TRAIL", Go = Ways(Named("Nav_Nav"), Press("ACTIVE OPS")) },
-            new ScreenPicture { Id = "quests-log", At = "quests", Words = "GUIDED CORRIDOR TOUR", Go = Ways(Named("Nav_Journal")) },
+            new ScreenPicture { Id = "quests-log", At = "quests", Words = "QUESTS, PLANS AND CHARTERS", Go = Ways(Named("Nav_Journal")) },
             new ScreenPicture { Id = "quests-tracker-works", At = "StationWalk", Words = "Ready to hand in: A Return Load for Ceres (Ilse Oduya-Brandt)", Before = OrderAtTheWorks, Go = Ways(Press("▸")) },
         };
 

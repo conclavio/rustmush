@@ -1050,7 +1050,6 @@ namespace TacSim.Core
                 Hud.QuestJournal.ShopsOfKeeper = CountersOf;
                 Hud.QuestJournal.WayTo = WayToRoom;
                 Hud.QuestJournal.OnOpenShopRequested += OpenCounter;
-                Hud.QuestJournal.OnPrefillCommandRequested += cmd => Hud?.PrefillChatInput(cmd);
                 Hud.QuestJournal.OnWayfinderRoomRequested += targetRoom =>
                 {
                     if (_isAboardShip)

@@ -1335,6 +1335,7 @@ namespace TacSim.UI
             BuildPanels(_hudRoot.transform);
             QuestJournal = gameObject.GetComponent<TacSimQuestJournal>() ?? gameObject.AddComponent<TacSimQuestJournal>();
             QuestJournal.BuildUi(_hudRoot.transform, _uiFont, Panels, () => WhyNothingGoes);
+            BindJournal();
             Overlays?.BindQuestJournal(QuestJournal);
             GroundChart?.BindQuestJournal(QuestJournal);
             SolarMap?.BindQuestJournal(QuestJournal);

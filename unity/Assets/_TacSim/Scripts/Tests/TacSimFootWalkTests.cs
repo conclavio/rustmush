@@ -958,21 +958,31 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AWindowThatOpensEndsTheWalk_AndOneThatWasOpenHoldsItBack()
+        public void AWindowThatOpensEndsTheWalk_AndOneThatWasOpenHoldsItBack_ButNotTheJournal()
         {
             Show("room.c01_berth_gallery");
-            _coord.Hud.QuestJournal.SetOpen(true);
+            _coord.Hud.SocialModal.SetOpen(true);
             _coord.ExecutePlayerCommand("ui:walk_to room.c07_exchange");
             Vector3 at = At;
             Run(3f);
             Assert.AreEqual(at.x, At.x);
             Assert.IsTrue(Walks);
-            _coord.Hud.QuestJournal.SetOpen(false);
+            _coord.Hud.SocialModal.SetOpen(false);
             Run(2f);
             Assert.Greater(Vector3.Distance(at, At), 5f);
-            _coord.Hud.QuestJournal.SetOpen(true);
+            _coord.Hud.SocialModal.SetOpen(true);
             Run(0.2f);
             Assert.IsFalse(Walks);
+
+            // The Journal is a side panel, and the player walks on beside it.
+            _coord.Hud.SocialModal.SetOpen(false);
+            _coord.Hud.ShowLoginOverlay(false);
+            _coord.ExecutePlayerCommand("ui:walk_to room.c07_exchange");
+            _coord.Hud.QuestJournal.ToggleOpen();
+            at = At;
+            Run(2f);
+            Assert.IsTrue(_coord.Hud.QuestJournal.IsOpen);
+            Assert.Greater(Vector3.Distance(at, At), 5f);
         }
 
         [Test]
