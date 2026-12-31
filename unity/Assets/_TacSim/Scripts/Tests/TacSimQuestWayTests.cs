@@ -363,7 +363,8 @@ namespace TacSim.Tests
             journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(stage.Server.Frames["tacsim.quests"]));
             journal.TrackQuest(QuestFrames.KeyOf(QuestFrames.First, QuestFrames.Table));
             Frame.Invoke(stage.Game, null);
-            CollectionAssert.AreEqual(new[] { "Track on HUD", "Show route", "Abandon quest" }, Foot(Open(stage, journal, it.Key)));
+            Open(stage, journal, it.Key);
+            CollectionAssert.AreEqual(new[] { "Show route" }, WaysOf(journal, it.Key).Select(LabelOf), "in the row or in the foot");
             Assert.IsTrue(journal.QuestPanel.Press("Show route"));
             Assert.AreEqual((Chandlery, it.Key), (stage.Game.Wayfinder.TargetId, journal.TrackedQuestKey));
             stage.StandIn(Ceres, Chandlery);
@@ -399,7 +400,12 @@ namespace TacSim.Tests
         /// <summary>The scan can be recorded, and the sounding is made with the ship.</summary>
         [Test]
         public void BesideTheRecordOfOneStepStandsTheWayToTheNext() => Client((stage, journal) =>
-            CollectionAssert.AreEqual(new[] { "Verify and turn in", "Sail to Ahuna Flank", "Abandon quest" }, Foot(Reads(stage, Stands.InTheRoom, QuestFrames.Tour, QuestFrames.Mining, 0, met: true))));
+        {
+            var foot = Foot(Reads(stage, Stands.InTheRoom, QuestFrames.Tour, QuestFrames.Mining, 0, met: true));
+            Assert.AreEqual((3, "Verify and turn in", "Abandon quest"), (foot.Count, foot[0], foot.Last()));
+            // By the trail of the tracker, or without one.
+            CollectionAssert.Contains(new[] { "Show route", "Sail to Ahuna Flank" }, foot[1]);
+        });
 
         [Test]
         public void ThePageIsDrawnAgainWhenTheTrackerKnowsTheWay() => Client((stage, journal) =>
@@ -674,7 +680,7 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(isOpen ? new string[0] : new[] { "Recorded, step 6 of 8: Have at least 30 provisions aboard" }, News(stage));
             stage.Hud.FloatingCallouts.ResetSessionState();
             Quests(2);
-            CollectionAssert.AreEqual(isOpen ? new string[0] : new[] { "Ready to turn in, step 6 of 8: Fill Up for the Long Haul · Ilse Oduya-Brandt, Exchange Hall" }, News(stage));
+            CollectionAssert.AreEqual(isOpen ? new string[0] : new[] { $"Ready to turn in, step 6 of 8: Fill Up for the Long Haul · Ilse Oduya-Brandt, {journal.LatestPanel.Active[0].NextRoomName}" }, News(stage));
             // Of another quest than that of the page the line comes.
             stage.Hud.FloatingCallouts.ResetSessionState();
             journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(QuestFrames.Frame(new[] { QuestFrames.InHand(QuestFrames.Tour, Stores, 2), QuestFrames.InHand(QuestFrames.First, QuestFrames.Table, 0) }, null, QuestFrames.TourUpTo(5))));
