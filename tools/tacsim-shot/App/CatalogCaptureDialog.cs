@@ -108,13 +108,14 @@ public sealed class CatalogCaptureDialog : Form
 
         Text = "TacSim Shot — Screen Catalog Capture";
         StartPosition = FormStartPosition.CenterParent;
-        MinimumSize = new Size(880, 660);
-        ClientSize = new Size(980, 740);
+        MinimumSize = new Size(DarkTheme.S(this, 860), DarkTheme.S(this, 620));
+        ClientSize = new Size(DarkTheme.S(this, 1020), DarkTheme.S(this, 760));
         BackColor = DarkTheme.Bg;
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
-        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleMode = AutoScaleMode.None;
         ShowInTaskbar = false;
+        Load += (_, _) => DarkTheme.FitAndCenterDialog(this, logicalWidth: 1020, logicalHeight: 760, minLogicalWidth: 860, minLogicalHeight: 620);
 
         var root = new TableLayoutPanel
         {
@@ -151,10 +152,10 @@ public sealed class CatalogCaptureDialog : Form
             }
         };
 
-        _btnBrowseRepo = DarkTheme.MakeButton("Browse...", width: 92);
+        _btnBrowseRepo = DarkTheme.MakeScaledButton(this, "Browse...", minLogicalWidth: 94);
         _btnBrowseRepo.Click += (_, _) => BrowseRepoRoot();
 
-        var btnReload = DarkTheme.MakeButton("Reload", width: 78);
+        var btnReload = DarkTheme.MakeScaledButton(this, "Reload", minLogicalWidth: 80);
         btnReload.Click += (_, _) => LoadCatalogFromInput();
 
         _cmbRunner = new ComboBox
@@ -185,31 +186,33 @@ public sealed class CatalogCaptureDialog : Form
         }
         _cmbRunner.SelectedIndexChanged += (_, _) => { RefreshRunnerAvailability(); PopulateCatalogLists(); };
 
-        _btnBuildPlayer = DarkTheme.MakeButton("Build Player", width: 106);
+        _btnBuildPlayer = DarkTheme.MakeScaledButton(this, "Build Player", minLogicalWidth: 108);
         _btnBuildPlayer.Click += async (_, _) => await BuildStandalonePlayerAsync();
 
-        _btnBrowsePlayer = DarkTheme.MakeButton("Browse .exe", width: 98);
+        _btnBrowsePlayer = DarkTheme.MakeScaledButton(this, "Browse .exe", minLogicalWidth: 100);
         _btnBrowsePlayer.Click += (_, _) => BrowseCatalogPlayerExe();
 
         _lblRunnerStatus = new Label
         {
             AutoSize = true,
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
             Anchor = AnchorStyles.Left,
             Margin = new Padding(6, 4, 4, 2)
         };
 
-        var utilBar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(4, 4, 0, 0) };
-        _btnImportAssets = DarkTheme.MakeButton("Import Unity Assets");
+        var utilBar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(4, 4, 0, 0) };
+        _btnImportAssets = DarkTheme.MakeScaledButton(this, "Import Unity Assets");
         _btnImportAssets.Click += async (_, _) => await QuickImportUnityAssetsAsync();
 
-        _btnBuildTools = DarkTheme.MakeButton("Build Server & Client...");
+        _btnBuildTools = DarkTheme.MakeScaledButton(this, "Build Server & Client...");
         _btnBuildTools.Click += (_, _) => OpenBuildToolsModal();
 
         _lblAssetsStatus = new Label
         {
             AutoSize = true,
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
             Anchor = AnchorStyles.Left,
@@ -1196,6 +1199,7 @@ public sealed class CatalogCaptureDialog : Form
         stack.Controls.Add(new Label
         {
             Text = title,
+            UseMnemonic = false,
             ForeColor = DarkTheme.Accent,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
@@ -1210,6 +1214,7 @@ public sealed class CatalogCaptureDialog : Form
     private static Label MakeLabel(string text) => new()
     {
         Text = text,
+        UseMnemonic = false,
         ForeColor = DarkTheme.Text,
         Font = DarkTheme.UiFont,
         AutoSize = true,

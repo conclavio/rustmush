@@ -8,6 +8,7 @@ namespace TacSimShot.App;
 /// </summary>
 public sealed class NewSessionDialog : Form
 {
+    private readonly TableLayoutPanel _root;
     private readonly TextBox _txtName;
     private readonly TextBox _txtDesc;
     private readonly Label _lblSlugPreview;
@@ -15,10 +16,12 @@ public sealed class NewSessionDialog : Form
     public string SessionName => _txtName.Text.Trim();
     public string? SessionDescription => string.IsNullOrWhiteSpace(_txtDesc.Text) ? null : _txtDesc.Text.Trim();
 
+    private int S(int px) => DarkTheme.S(this, px);
+
     public NewSessionDialog(bool isEdit = false, string? initialName = null, string? initialDescription = null)
     {
         Text = isEdit ? "Edit Design Session" : "Create New Design Session";
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        FormBorderStyle = FormBorderStyle.Sizable;
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -26,29 +29,31 @@ public sealed class NewSessionDialog : Form
         BackColor = DarkTheme.Bg;
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(470, 285);
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(S(520), S(310));
 
-        var root = new TableLayoutPanel
+        _root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(18),
+            Padding = new Padding(S(18)),
             ColumnCount = 1,
             RowCount = 6
         };
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var lblName = new Label
         {
             Text = "Session Name (e.g. Onboarding Tour, Trade Terminal Pass):",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Text,
             AutoSize = true,
-            Margin = new Padding(0, 0, 0, 5)
+            Margin = new Padding(0, 0, 0, S(5))
         };
 
         _txtName = DarkTheme.MakeTextBox("Guided Tutorial Pass 1");
@@ -57,10 +62,11 @@ public sealed class NewSessionDialog : Form
 
         _lblSlugPreview = new Label
         {
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallFont,
             AutoSize = true,
-            Margin = new Padding(0, 4, 0, 12),
+            Margin = new Padding(0, S(4), 0, S(12)),
             Visible = !isEdit
         };
         UpdateSlugPreview();
@@ -69,14 +75,16 @@ public sealed class NewSessionDialog : Form
         var lblDesc = new Label
         {
             Text = "Design Goal / Notes (optional):",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Text,
             AutoSize = true,
-            Margin = new Padding(0, 0, 0, 5)
+            Margin = new Padding(0, 0, 0, S(5))
         };
 
         _txtDesc = DarkTheme.MakeTextBox("e.g. Collect arrival, quest journal, registry, and exchange screens in order");
         _txtDesc.Text = initialDescription ?? string.Empty;
         _txtDesc.Multiline = true;
+        _txtDesc.MinimumSize = new Size(0, S(72));
         _txtDesc.Dock = DockStyle.Fill;
         _txtDesc.ScrollBars = ScrollBars.Vertical;
 
@@ -85,10 +93,10 @@ public sealed class NewSessionDialog : Form
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.RightToLeft,
             AutoSize = true,
-            Padding = new Padding(0, 12, 0, 0)
+            Padding = new Padding(0, S(12), 0, 0)
         };
-        var btnOk = DarkTheme.MakeButton(isEdit ? "Save Session" : "Create Session", primary: true, width: 132);
-        var btnCancel = DarkTheme.MakeButton("Cancel", width: 92);
+        var btnOk = DarkTheme.MakeScaledButton(this, isEdit ? "Save Session" : "Create Session", primary: true, minLogicalWidth: 132);
+        var btnCancel = DarkTheme.MakeScaledButton(this, "Cancel", minLogicalWidth: 92);
         btnOk.Click += (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(_txtName.Text))
@@ -104,14 +112,14 @@ public sealed class NewSessionDialog : Form
         btnBar.Controls.Add(btnOk);
         btnBar.Controls.Add(btnCancel);
 
-        root.Controls.Add(lblName, 0, 0);
-        root.Controls.Add(_txtName, 0, 1);
-        root.Controls.Add(_lblSlugPreview, 0, 2);
-        root.Controls.Add(lblDesc, 0, 3);
-        root.Controls.Add(_txtDesc, 0, 4);
-        root.Controls.Add(btnBar, 0, 5);
+        _root.Controls.Add(lblName, 0, 0);
+        _root.Controls.Add(_txtName, 0, 1);
+        _root.Controls.Add(_lblSlugPreview, 0, 2);
+        _root.Controls.Add(lblDesc, 0, 3);
+        _root.Controls.Add(_txtDesc, 0, 4);
+        _root.Controls.Add(btnBar, 0, 5);
 
-        Controls.Add(root);
+        Controls.Add(_root);
         AcceptButton = btnOk;
         CancelButton = btnCancel;
     }
@@ -120,6 +128,19 @@ public sealed class NewSessionDialog : Form
     {
         base.OnHandleCreated(e);
         DarkTheme.EnableDarkTitleBar(this);
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        DarkTheme.FitAndCenterDialog(
+            this,
+            logicalWidth: 520,
+            logicalHeight: 320,
+            minLogicalWidth: 460,
+            minLogicalHeight: 280,
+            measureRoot: _root,
+            extraLogicalHeight: 20);
     }
 
     private void UpdateSlugPreview()

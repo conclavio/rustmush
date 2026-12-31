@@ -57,8 +57,9 @@ public sealed class VideoEditorDialog : Form
         _enableOcr = enableOcr;
 
         Text = $"Video Scrubber, Trim & GIF Export — #{sourceEntry.Sequence:D3} {sourceEntry.InferredTitle}";
-        Size = new Size(1140, 790);
-        MinimumSize = new Size(880, 620);
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(DarkTheme.S(this, 1140), DarkTheme.S(this, 790));
+        MinimumSize = new Size(DarkTheme.S(this, 860), DarkTheme.S(this, 600));
         StartPosition = FormStartPosition.CenterParent;
         BackColor = DarkTheme.Bg;
         ForeColor = DarkTheme.Text;
@@ -78,9 +79,10 @@ public sealed class VideoEditorDialog : Form
         var bottom = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = 200,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(14, 8, 14, 10)
+            Padding = new Padding(DarkTheme.S(this, 14), DarkTheme.S(this, 8), DarkTheme.S(this, 14), DarkTheme.S(this, 10))
         };
         bottom.Paint += (_, e) =>
         {
@@ -88,12 +90,13 @@ public sealed class VideoEditorDialog : Form
             e.Graphics.DrawLine(p, 0, 0, bottom.Width, 0);
         };
 
-        var stack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+        var stack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, RowCount = 5 };
+        stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (int i = 0; i < 5; i++)
             stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         // Row 0: Visual trim & timeline marker strip
-        _trimIndicator = new Panel { Dock = DockStyle.Fill, Height = 16, BackColor = DarkTheme.InputBg, Margin = new Padding(8, 0, 8, 2) };
+        _trimIndicator = new Panel { Dock = DockStyle.Fill, Height = DarkTheme.S(this, 16), BackColor = DarkTheme.InputBg, Margin = new Padding(DarkTheme.S(this, 8), 0, DarkTheme.S(this, 8), DarkTheme.S(this, 2)) };
         _trimIndicator.Paint += OnPaintTrimIndicator;
 
         // Row 1: Scrub trackbar
@@ -104,7 +107,7 @@ public sealed class VideoEditorDialog : Form
             Maximum = 1000,
             TickStyle = TickStyle.None,
             BackColor = DarkTheme.Surface,
-            Margin = new Padding(0, 0, 0, 2)
+            Margin = new Padding(0, 0, 0, DarkTheme.S(this, 2))
         };
         _trackScrub.ValueChanged += (_, _) =>
         {
@@ -113,30 +116,30 @@ public sealed class VideoEditorDialog : Form
         };
 
         // Row 2: Transport + In/Out markers + Timestamp & StateTimeline label
-        var transportFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        _btnPlayPause = DarkTheme.MakeButton("▶ Play", primary: true);
+        var transportFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
+        _btnPlayPause = DarkTheme.MakeScaledButton(this, "▶ Play", primary: true);
         _btnPlayPause.Click += (_, _) => TogglePlayback();
 
-        _btnBack = DarkTheme.MakeButton("← -1f");
+        _btnBack = DarkTheme.MakeScaledButton(this, "← -1f");
         _btnBack.Click += (_, _) => StepFrame(-1);
-        _btnFwd = DarkTheme.MakeButton("+1f →");
+        _btnFwd = DarkTheme.MakeScaledButton(this, "+1f →");
         _btnFwd.Click += (_, _) => StepFrame(+1);
 
-        _btnSetIn = DarkTheme.MakeButton("Set In [");
+        _btnSetIn = DarkTheme.MakeScaledButton(this, "Set In [");
         _btnSetIn.Click += (_, _) =>
         {
             _inSec = Math.Min(_currentTimeSec, Math.Max(0, _outSec - 0.1));
             _trimIndicator.Invalidate();
             UpdateTimeLabels();
         };
-        _btnSetOut = DarkTheme.MakeButton("Set Out ]");
+        _btnSetOut = DarkTheme.MakeScaledButton(this, "Set Out ]");
         _btnSetOut.Click += (_, _) =>
         {
             _outSec = Math.Max(_currentTimeSec, Math.Min(_durationSec, _inSec + 0.1));
             _trimIndicator.Invalidate();
             UpdateTimeLabels();
         };
-        _btnReset = DarkTheme.MakeButton("Reset Trim");
+        _btnReset = DarkTheme.MakeScaledButton(this, "Reset Trim");
         _btnReset.Click += (_, _) =>
         {
             _inSec = 0;
@@ -165,18 +168,18 @@ public sealed class VideoEditorDialog : Form
         transportFlow.Controls.AddRange([_btnPlayPause, _btnBack, _btnFwd, _btnSetIn, _btnSetOut, _btnReset, _lblTime, _lblTimelineState]);
 
         // Row 3: Export / Extract actions
-        var actionFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(0, 6, 0, 2) };
-        _btnExtract = DarkTheme.MakeButton("📸 Extract Frame as PNG Shot", primary: true);
+        var actionFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, DarkTheme.S(this, 6), 0, DarkTheme.S(this, 2)) };
+        _btnExtract = DarkTheme.MakeScaledButton(this, "📸 Extract Frame as PNG Shot", primary: true);
         _btnExtract.Click += async (_, _) => await ExtractCurrentFrameAsync();
 
-        _btnTrimMp4 = DarkTheme.MakeButton("✂ Save Trimmed MP4 to Session");
+        _btnTrimMp4 = DarkTheme.MakeScaledButton(this, "✂ Save Trimmed MP4 to Session");
         _btnTrimMp4.Click += async (_, _) => await SaveTrimmedMp4Async();
 
-        var lblGif = new Label { Text = "GIF:", ForeColor = DarkTheme.Muted, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(12, 8, 4, 0) };
-        _cmbGifFps = MakeSmallCombo(["8 fps", "10 fps", "12 fps", "15 fps"], 1, 78);
-        _cmbGifWidth = MakeSmallCombo(["640px", "800px", "960px", "1280px"], 2, 86);
+        var lblGif = new Label { Text = "GIF:", UseMnemonic = false, ForeColor = DarkTheme.Muted, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 8), DarkTheme.S(this, 4), 0) };
+        _cmbGifFps = MakeSmallCombo(["8 fps", "10 fps", "12 fps", "15 fps"], 1, DarkTheme.S(this, 86));
+        _cmbGifWidth = MakeSmallCombo(["640px", "800px", "960px", "1280px"], 2, DarkTheme.S(this, 96));
 
-        _btnExportGif = DarkTheme.MakeButton("🎞 Export Animated GIF...");
+        _btnExportGif = DarkTheme.MakeScaledButton(this, "🎞 Export Animated GIF...");
         _btnExportGif.Click += async (_, _) => await ExportGifAsync();
 
         actionFlow.Controls.AddRange([_btnExtract, _btnTrimMp4, lblGif, _cmbGifFps, _cmbGifWidth, _btnExportGif]);
@@ -185,10 +188,12 @@ public sealed class VideoEditorDialog : Form
         _lblStatus = new Label
         {
             Dock = DockStyle.Fill,
-            Height = 22,
+            UseMnemonic = false,
+            AutoSize = true,
+            MinimumSize = new Size(0, DarkTheme.S(this, 22)),
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
-            Margin = new Padding(4, 4, 4, 0),
+            Margin = new Padding(DarkTheme.S(this, 4), DarkTheme.S(this, 4), DarkTheme.S(this, 4), 0),
             Text = "Space: Play/Pause · Left/Right: Step frame · [ / ]: Set In/Out trim points"
         };
 
@@ -205,7 +210,11 @@ public sealed class VideoEditorDialog : Form
         _playTimer = new System.Windows.Forms.Timer { Interval = 80 };
         _playTimer.Tick += (_, _) => OnPlayTick();
 
-        Load += (_, _) => InitializeReader();
+        Load += (_, _) =>
+        {
+            DarkTheme.FitAndCenterDialog(this, logicalWidth: 1140, logicalHeight: 790, minLogicalWidth: 860, minLogicalHeight: 600);
+            InitializeReader();
+        };
         KeyDown += OnEditorKeyDown;
     }
 

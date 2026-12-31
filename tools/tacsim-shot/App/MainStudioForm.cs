@@ -141,9 +141,16 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnEditVideo;
 
     // UI Controls — Right Inspector & Bottom Status
+    private readonly SplitContainer _outerSplit;
+    private readonly SplitContainer _innerSplit;
     private readonly MetadataInspectorControl _inspector;
     private readonly Label _lblStatusLeft;
     private readonly Label _lblStatusRight;
+    private readonly MainWindowState? _restoredWindowState;
+    private Rectangle _lastNormalBounds;
+    private bool _windowStateReady;
+
+    private int S(int px) => DarkTheme.S(this, px);
 
     // Tray, Toast & Polling Timer
     private readonly NotifyIcon _trayIcon;
@@ -188,32 +195,69 @@ public sealed class MainStudioForm : Form
         BackColor = DarkTheme.Bg;
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(1180, 740);
-        Size = new Size(1680, 980);
+        AutoScaleMode = AutoScaleMode.None;
         KeyPreview = true;
+
+        Rectangle primaryArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
+        MinimumSize = new Size(
+            Math.Min(S(1120), Math.Max(S(720), primaryArea.Width - S(40))),
+            Math.Min(S(680), Math.Max(S(520), primaryArea.Height - S(40))));
+
+        _restoredWindowState = WindowStateStore.Load();
+        if (WindowStateStore.TryResolveRestoredBounds(
+            _restoredWindowState,
+            Screen.AllScreens.Select(s => s.WorkingArea).ToList(),
+            MinimumSize,
+            out var restoredBounds,
+            out _))
+        {
+            StartPosition = FormStartPosition.Manual;
+            Bounds = restoredBounds;
+            _lastNormalBounds = restoredBounds;
+        }
+        else
+        {
+            StartPosition = FormStartPosition.CenterScreen;
+            int defW = Math.Min(primaryArea.Width - S(40), S(1640));
+            int defH = Math.Min(primaryArea.Height - S(40), S(960));
+            Size = new Size(Math.Max(MinimumSize.Width, defW), Math.Max(MinimumSize.Height, defH));
+            _lastNormalBounds = new Rectangle(
+                primaryArea.Left + (primaryArea.Width - Width) / 2,
+                primaryArea.Top + (primaryArea.Height - Height) / 2,
+                Width,
+                Height);
+        }
 
         _trayIconHandle = BuildAppIcon();
         Icon = _trayIconHandle;
         _toast = new ToastOverlayForm();
         _recordingBorder = new RecordingBorderForm();
 
-        // ── 1. TOP HEADER (2 CRISP STRIPS) ───────────────────────────
-        var headerHost = new Panel
+        // ── 1. TOP HEADER (2 CRISP DPI-SCALED STRIPS) ────────────────
+        var headerHost = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 108,
-            BackColor = DarkTheme.Surface
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = DarkTheme.Surface,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
         };
+        headerHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        headerHost.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        headerHost.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         // Strip 1: Session Management + Live Game Status + Options
         var strip1 = new Panel
         {
-            Dock = DockStyle.Top,
-            Height = 54,
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(12, 10, 12, 8)
+            Padding = new Padding(S(12), S(8), S(12), S(8)),
+            Margin = new Padding(0)
         };
         strip1.Paint += (_, e) =>
         {
@@ -221,7 +265,7 @@ public sealed class MainStudioForm : Form
             e.Graphics.DrawLine(pen, 0, strip1.Height - 1, strip1.Width, strip1.Height - 1);
         };
 
-        var s1Grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
+        var s1Grid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) };
         s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         s1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -238,10 +282,11 @@ public sealed class MainStudioForm : Form
         var lblSess = new Label
         {
             Text = "SESSION",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Accent,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(0, 8, 8, 0)
+            Margin = new Padding(0, S(8), S(8), 0)
         };
 
         _cmbSessions = new ComboBox
@@ -251,16 +296,15 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.UiFontBold,
-            Width = 175,
-            Margin = new Padding(0, 3, 4, 0)
+            Width = S(265),
+            Margin = new Padding(0, S(3), S(6), 0)
         };
         _cmbSessions.SelectedIndexChanged += (_, _) => OnSessionComboChanged();
 
         Button MakeCompactHeaderBtn(string text, bool primary = false, bool danger = false)
         {
-            var b = DarkTheme.MakeButton(text, primary: primary, danger: danger);
-            b.Padding = new Padding(7, 2, 7, 2);
-            b.Margin = new Padding(2, 0, 2, 0);
+            var b = DarkTheme.MakeScaledButton(this, text, primary: primary, danger: danger, minLogicalHeight: 30, padX: 8, padY: 3);
+            b.Margin = new Padding(S(2), 0, S(2), 0);
             return b;
         }
 
@@ -297,6 +341,7 @@ public sealed class MainStudioForm : Form
         _lblGameStatus = new Label
         {
             Text = "○ Checking for TacSim 3D...",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Warning,
             Font = DarkTheme.SmallBold,
             Dock = DockStyle.Fill,
@@ -332,8 +377,11 @@ public sealed class MainStudioForm : Form
         var strip2 = new Panel
         {
             Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.FromArgb(14, 21, 33),
-            Padding = new Padding(12, 9, 12, 9)
+            Padding = new Padding(S(12), S(7), S(12), S(7)),
+            Margin = new Padding(0)
         };
         strip2.Paint += (_, e) =>
         {
@@ -341,14 +389,15 @@ public sealed class MainStudioForm : Form
             e.Graphics.DrawLine(pen, 0, strip2.Height - 1, strip2.Width, strip2.Height - 1);
         };
 
-        var s2Grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        var s2Grid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
         s2Grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         s2Grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         var captureBar = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
-            WrapContents = false,
+            AutoSize = true,
+            WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight,
             Margin = new Padding(0),
             Padding = new Padding(0)
@@ -361,8 +410,8 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Accent,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.SmallBold,
-            Width = 178,
-            Margin = new Padding(0, 4, 6, 0)
+            Width = S(186),
+            Margin = new Padding(0, S(3), S(6), 0)
         };
         _cmbCaptureTarget.Items.AddRange([
             new CaptureTargetItem(ManualCaptureSource.Unity, "Unity (TacSim 3D)"),
@@ -382,23 +431,24 @@ public sealed class MainStudioForm : Form
         _lblRegionBadge = new Label
         {
             Text = "Full Window",
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
             AutoSize = true,
-            Margin = new Padding(4, 9, 2, 0)
+            Margin = new Padding(S(4), S(8), S(2), 0)
         };
 
         _btnClearRegion = MakeCompactHeaderBtn("✕ Full");
         _btnClearRegion.Visible = false;
-        _btnClearRegion.Padding = new Padding(6, 2, 6, 2);
+        _btnClearRegion.Padding = new Padding(S(6), S(2), S(6), S(2));
         _btnClearRegion.Click += (_, _) => ClearActiveRegion();
 
         var sep = new Panel
         {
             Width = 1,
-            Height = 24,
+            Height = S(24),
             BackColor = DarkTheme.Border,
-            Margin = new Padding(5, 5, 5, 0)
+            Margin = new Padding(S(5), S(4), S(5), 0)
         };
 
         _btnRecord = MakeCompactHeaderBtn("● Record", danger: true);
@@ -410,9 +460,9 @@ public sealed class MainStudioForm : Form
         var sepCatalog = new Panel
         {
             Width = 1,
-            Height = 24,
+            Height = S(24),
             BackColor = DarkTheme.Border,
-            Margin = new Padding(5, 5, 5, 0)
+            Margin = new Padding(S(5), S(4), S(5), 0)
         };
 
         _btnCatalog = MakeCompactHeaderBtn("▤ Catalog...");
@@ -438,16 +488,8 @@ public sealed class MainStudioForm : Form
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
-        _chkAutoCopy = new CheckBox
-        {
-            Text = "Auto-copy",
-            Checked = _settings.AutoCopyToClipboard,
-            ForeColor = DarkTheme.Text,
-            Font = DarkTheme.SmallBold,
-            AutoSize = true,
-            Margin = new Padding(8, 8, 2, 0),
-            Cursor = Cursors.Hand
-        };
+        _chkAutoCopy = DarkTheme.MakeCheckBox("Auto-copy", _settings.AutoCopyToClipboard, DarkTheme.SmallBold);
+        _chkAutoCopy.Margin = new Padding(S(8), S(7), S(2), 0);
         _chkAutoCopy.CheckedChanged += (_, _) =>
         {
             _settings.AutoCopyToClipboard = _saved.AutoCopyToClipboard = _chkAutoCopy.Checked;
@@ -459,17 +501,16 @@ public sealed class MainStudioForm : Form
         s2Grid.Controls.Add(clipPanel, 1, 0);
         strip2.Controls.Add(s2Grid);
 
-        // Add strip2 first (Dock.Fill) then strip1 (Dock.Top)
-        headerHost.Controls.Add(strip2);
-        headerHost.Controls.Add(strip1);
+        headerHost.Controls.Add(strip1, 0, 0);
+        headerHost.Controls.Add(strip2, 0, 1);
 
         // ── 2. BOTTOM STATUS BAR ─────────────────────────────────────
         var bottomBar = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = 30,
+            Height = S(32),
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(12, 5, 12, 4)
+            Padding = new Padding(S(12), S(5), S(12), S(4))
         };
         bottomBar.Paint += (_, e) =>
         {
@@ -479,46 +520,49 @@ public sealed class MainStudioForm : Form
         var botGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         botGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
         botGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
-        _lblStatusLeft = new Label { Dock = DockStyle.Fill, ForeColor = DarkTheme.Muted, Font = DarkTheme.SmallFont, TextAlign = ContentAlignment.MiddleLeft };
-        _lblStatusRight = new Label { Dock = DockStyle.Fill, ForeColor = DarkTheme.Muted, Font = DarkTheme.SmallFont, TextAlign = ContentAlignment.MiddleRight };
+        _lblStatusLeft = new Label { Dock = DockStyle.Fill, UseMnemonic = false, ForeColor = DarkTheme.Muted, Font = DarkTheme.SmallFont, TextAlign = ContentAlignment.MiddleLeft };
+        _lblStatusRight = new Label { Dock = DockStyle.Fill, UseMnemonic = false, ForeColor = DarkTheme.Muted, Font = DarkTheme.SmallFont, TextAlign = ContentAlignment.MiddleRight };
         botGrid.Controls.Add(_lblStatusLeft, 0, 0);
         botGrid.Controls.Add(_lblStatusRight, 1, 0);
         bottomBar.Controls.Add(botGrid);
 
         // ── 3. MAIN 3-PANE SPLIT LAYOUT ──────────────────────────────
-        var outerSplit = new SplitContainer
+        _outerSplit = new SplitContainer
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
-            SplitterWidth = 5,
+            SplitterWidth = S(5),
             BackColor = DarkTheme.Border
         };
-        outerSplit.Panel1.BackColor = DarkTheme.Surface;
-        outerSplit.Panel2.BackColor = DarkTheme.Bg;
+        _outerSplit.Panel1.BackColor = DarkTheme.Surface;
+        _outerSplit.Panel2.BackColor = DarkTheme.Bg;
 
-        var innerSplit = new SplitContainer
+        _innerSplit = new SplitContainer
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
-            SplitterWidth = 5,
+            SplitterWidth = S(5),
             BackColor = DarkTheme.Border
         };
-        innerSplit.Panel1.BackColor = DarkTheme.Bg;
-        innerSplit.Panel2.BackColor = DarkTheme.Surface;
+        _innerSplit.Panel1.BackColor = DarkTheme.Bg;
+        _innerSplit.Panel2.BackColor = DarkTheme.Surface;
+
+        var outerSplit = _outerSplit;
+        var innerSplit = _innerSplit;
 
         // ── 3A. LEFT PANE: LIVE FILMSTRIP ────────────────────────────
-        var leftLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(8) };
+        var leftLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(S(8)) };
         leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var filterTopRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 6) };
+        var filterTopRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, S(6)) };
         filterTopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         filterTopRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         _txtFilter = DarkTheme.MakeTextBox("Filter shots, videos, modals, tags...");
         _txtFilter.Dock = DockStyle.Fill;
-        _txtFilter.Margin = new Padding(0, 1, 4, 0);
+        _txtFilter.Margin = new Padding(0, S(1), S(4), 0);
         _txtFilter.TextChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
 
         _cmbTriageFilter = new ComboBox
@@ -528,7 +572,7 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.SmallFont,
-            Width = 104,
+            Width = S(118),
             Margin = new Padding(0)
         };
         _cmbTriageFilter.Items.AddRange(["All Status", "NeedsRedesign", "Bug", "InProgress", "Approved", "Archived"]);
@@ -538,34 +582,22 @@ public sealed class MainStudioForm : Form
         filterTopRow.Controls.Add(_txtFilter, 0, 0);
         filterTopRow.Controls.Add(_cmbTriageFilter, 1, 0);
 
-        var filmSubBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, 6) };
+        var filmSubBar = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, S(6)) };
         filmSubBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         filmSubBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         filmSubBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-        _chkFollowLatest = new CheckBox
-        {
-            Text = "Follow latest",
-            Checked = _settings.FollowLatestShot,
-            ForeColor = DarkTheme.Muted,
-            Font = DarkTheme.SmallFont,
-            AutoSize = true
-        };
+        _chkFollowLatest = DarkTheme.MakeCheckBox("Follow latest", _settings.FollowLatestShot, DarkTheme.SmallFont);
+        _chkFollowLatest.ForeColor = DarkTheme.Muted;
         _chkFollowLatest.CheckedChanged += (_, _) =>
         {
             _settings.FollowLatestShot = _saved.FollowLatestShot = _chkFollowLatest.Checked;
             SaveSettings();
         };
 
-        _chkIssuesOnly = new CheckBox
-        {
-            Text = "Issues only",
-            Checked = false,
-            ForeColor = DarkTheme.Warning,
-            Font = DarkTheme.SmallFont,
-            AutoSize = true,
-            Margin = new Padding(8, 3, 0, 0)
-        };
+        _chkIssuesOnly = DarkTheme.MakeCheckBox("Issues only", false, DarkTheme.SmallFont);
+        _chkIssuesOnly.ForeColor = DarkTheme.Warning;
+        _chkIssuesOnly.Margin = new Padding(S(8), S(3), 0, 0);
         _chkIssuesOnly.CheckedChanged += (_, _) => RebuildFilmstrip(preserveSelection: true);
 
         _lblShotCount = new Label
@@ -651,13 +683,20 @@ public sealed class MainStudioForm : Form
         _preview.PlayVideoRequested += (_, _) => OpenSelectedMedia();
         _preview.AnnotationsChanged += OnPreviewAnnotationsChanged;
 
-        var markupBar = new Panel
+        var markupBar = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 72,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 2,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(8, 4, 8, 4)
+            Padding = new Padding(S(8), S(5), S(8), S(6)),
+            Margin = new Padding(0)
         };
+        markupBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        markupBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        markupBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         markupBar.Paint += (_, e) =>
         {
             using var pen = new Pen(DarkTheme.Border);
@@ -666,18 +705,18 @@ public sealed class MainStudioForm : Form
 
         var markupRow1 = new FlowLayoutPanel
         {
-            Dock = DockStyle.Top,
-            Height = 32,
-            WrapContents = false,
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight,
-            Margin = new Padding(0),
+            Margin = new Padding(0, 0, 0, S(4)),
             Padding = new Padding(0)
         };
         var markupRow2 = new FlowLayoutPanel
         {
-            Dock = DockStyle.Top,
-            Height = 32,
-            WrapContents = false,
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight,
             Margin = new Padding(0),
             Padding = new Padding(0)
@@ -685,11 +724,8 @@ public sealed class MainStudioForm : Form
 
         Button AddCanvasTool(CanvasToolMode mode, string label, bool active = false)
         {
-            var b = DarkTheme.MakeButton(label, primary: active);
-            b.Height = 28;
-            b.MinimumSize = new Size(0, 28);
-            b.Padding = new Padding(5, 1, 5, 1);
-            b.Margin = new Padding(2, 2, 2, 1);
+            var b = DarkTheme.MakeScaledButton(this, label, primary: active, minLogicalHeight: 28, padX: 7, padY: 3);
+            b.Margin = new Padding(S(2), S(1), S(2), S(1));
             b.Font = DarkTheme.SmallBold;
             b.Click += (_, _) => SetActiveCanvasTool(mode);
             _canvasToolButtons[mode] = b;
@@ -713,8 +749,8 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Warning,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.SmallBold,
-            Width = 92,
-            Margin = new Padding(2, 3, 4, 0)
+            Width = S(104),
+            Margin = new Padding(S(2), S(2), S(4), S(1))
         };
         _cmbMarkupSeverity.Items.AddRange(["Clutter", "Hierarchy", "Bug", "Copy", "Idea"]);
         _cmbMarkupSeverity.SelectedIndex = 0;
@@ -731,8 +767,8 @@ public sealed class MainStudioForm : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.SmallFont,
-            Width = 94,
-            Margin = new Padding(2, 3, 4, 0)
+            Width = S(112),
+            Margin = new Padding(S(2), S(2), S(4), S(1))
         };
         _cmbOverlayGrid.Items.AddRange(["No Grid", "Safe Areas", "32px Grid"]);
         _cmbOverlayGrid.SelectedIndex = 0;
@@ -741,36 +777,31 @@ public sealed class MainStudioForm : Form
 
         _chkShowMarkup = MakeToggleCheck("Markup");
         _chkShowMarkup.Checked = true;
-        _chkShowMarkup.Margin = new Padding(6, 6, 4, 0);
+        _chkShowMarkup.Margin = new Padding(S(6), S(5), S(4), 0);
         _chkShowMarkup.CheckedChanged += (_, _) => _preview.ShowAnnotations = _chkShowMarkup.Checked;
 
-        _btnUndoMarkup = DarkTheme.MakeButton("↶");
-        _btnUndoMarkup.Height = 26;
-        _btnUndoMarkup.MinimumSize = new Size(30, 26);
-        _btnUndoMarkup.Padding = new Padding(4, 1, 4, 1);
-        _btnUndoMarkup.Margin = new Padding(2, 2, 2, 1);
+        _btnUndoMarkup = DarkTheme.MakeScaledButton(this, "↶", minLogicalWidth: 32, minLogicalHeight: 28, padX: 6, padY: 2);
+        _btnUndoMarkup.Margin = new Padding(S(2), S(1), S(2), S(1));
         _btnUndoMarkup.Click += (_, _) => _preview.UndoLastAnnotation();
 
-        _btnCopyAnnotated = DarkTheme.MakeButton("Copy Marked");
-        _btnCopyAnnotated.Height = 26;
-        _btnCopyAnnotated.MinimumSize = new Size(0, 26);
-        _btnCopyAnnotated.Padding = new Padding(6, 1, 6, 1);
-        _btnCopyAnnotated.Margin = new Padding(4, 2, 2, 1);
+        _btnCopyAnnotated = DarkTheme.MakeScaledButton(this, "Copy Marked", minLogicalHeight: 28, padX: 8, padY: 2);
+        _btnCopyAnnotated.Margin = new Padding(S(4), S(1), S(2), S(1));
         _btnCopyAnnotated.Font = DarkTheme.SmallBold;
         _btnCopyAnnotated.Click += (_, _) => CopyAnnotatedToClipboard();
 
         _lblCaliperReadout = new Label
         {
             AutoSize = true,
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallBold,
-            Margin = new Padding(8, 6, 2, 0),
+            Margin = new Padding(S(8), S(6), S(2), 0),
             Text = string.Empty
         };
 
         markupRow2.Controls.AddRange([_cmbMarkupSeverity, _cmbOverlayGrid, _chkShowMarkup, _btnUndoMarkup, _btnCopyAnnotated, _lblCaliperReadout]);
-        markupBar.Controls.Add(markupRow2);
-        markupBar.Controls.Add(markupRow1);
+        markupBar.Controls.Add(markupRow1, 0, 0);
+        markupBar.Controls.Add(markupRow2, 0, 1);
 
         _preview.RulerMeasured += m => _lblCaliperReadout.Text = $"ΔX {m.DeltaX}px · ΔY {m.DeltaY}px · {m.DistancePx:0.0}px";
         _preview.EyedropperForegroundSampled += fg =>
@@ -787,9 +818,10 @@ public sealed class MainStudioForm : Form
         var previewBar = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = 76,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(12, 6, 12, 8)
+            Padding = new Padding(S(12), S(7), S(12), S(9))
         };
         previewBar.Paint += (_, e) =>
         {
@@ -797,47 +829,46 @@ public sealed class MainStudioForm : Form
             e.Graphics.DrawLine(pen, 0, 0, previewBar.Width, 0);
         };
 
-        var navStack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        var navStack = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0) };
+        navStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         navStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        navStack.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        navStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _lblNavStatus = new Label
         {
             Dock = DockStyle.Fill,
+            UseMnemonic = false,
             ForeColor = DarkTheme.Muted,
             Font = DarkTheme.SmallFont,
             TextAlign = ContentAlignment.MiddleLeft,
             AutoEllipsis = true,
-            Height = 20,
-            Margin = new Padding(2, 0, 2, 4),
+            Height = S(22),
+            Margin = new Padding(S(2), 0, S(2), S(5)),
             Text = "No captures yet"
         };
 
-        var navRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        var navRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
         navRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         navRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        var navLeft = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 12, 0) };
-        _btnPrev = DarkTheme.MakeButton("← Prev");
-        _btnPrev.Padding = new Padding(7, 2, 7, 2);
+        var navLeft = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, S(12), 0) };
+        _btnPrev = DarkTheme.MakeScaledButton(this, "← Prev", minLogicalHeight: 30, padX: 9, padY: 3);
         _btnPrev.Click += (_, _) => StepSelection(-1);
-        _btnNext = DarkTheme.MakeButton("Next →");
-        _btnNext.Padding = new Padding(7, 2, 7, 2);
+        _btnNext = DarkTheme.MakeScaledButton(this, "Next →", minLogicalHeight: 30, padX: 9, padY: 3);
         _btnNext.Click += (_, _) => StepSelection(+1);
         navLeft.Controls.AddRange([_btnPrev, _btnNext]);
 
         var navRight = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
+            AutoSize = true,
             FlowDirection = FlowDirection.RightToLeft,
-            WrapContents = false,
+            WrapContents = true,
             Margin = new Padding(0)
         };
-        _btnOpenExternal = DarkTheme.MakeButton("Open PNG");
-        _btnOpenExternal.Padding = new Padding(8, 2, 8, 2);
+        _btnOpenExternal = DarkTheme.MakeScaledButton(this, "Open PNG", minLogicalHeight: 30, padX: 10, padY: 3);
         _btnOpenExternal.Click += (_, _) => OpenSelectedMedia();
-        _btnEditVideo = DarkTheme.MakeButton("✂ Trim / GIF", primary: true);
-        _btnEditVideo.Padding = new Padding(8, 2, 8, 2);
+        _btnEditVideo = DarkTheme.MakeScaledButton(this, "✂ Trim / GIF", primary: true, minLogicalHeight: 30, padX: 10, padY: 3);
         _btnEditVideo.Visible = false;
         _btnEditVideo.Click += (_, _) => OpenVideoEditorForSelected();
         _chkCvRegions = MakeToggleCheck("CV Panels");
@@ -875,26 +906,51 @@ public sealed class MainStudioForm : Form
         Controls.Add(headerHost);
         Controls.Add(bottomBar);
 
-        // Set safe min sizes and balanced splitter distances once actual DPI-scaled layout completes
+        // Set safe DPI-scaled min sizes and restore balanced/persisted splitter distances once layout completes
         Shown += (_, _) =>
         {
-            if (outerSplit.Width > 950)
+            if (_restoredWindowState?.Maximized == true)
+                WindowState = FormWindowState.Maximized;
+
+            int outerMin1 = S(280);
+            int outerMin2 = S(580);
+            if (_outerSplit.Width > outerMin1 + outerMin2 + S(20))
             {
-                outerSplit.Panel1MinSize = 300;
-                outerSplit.Panel2MinSize = 620;
-                outerSplit.SplitterDistance = Math.Clamp(360, outerSplit.Panel1MinSize, outerSplit.Width - outerSplit.Panel2MinSize);
+                _outerSplit.Panel1MinSize = outerMin1;
+                _outerSplit.Panel2MinSize = outerMin2;
+                int desiredOuter = _restoredWindowState?.OuterSplitterDistance ?? S(360);
+                _outerSplit.SplitterDistance = Math.Clamp(desiredOuter, _outerSplit.Panel1MinSize, _outerSplit.Width - _outerSplit.Panel2MinSize);
             }
-            if (innerSplit.Width > 760)
+            int innerMin1 = S(380);
+            int innerMin2 = S(340);
+            if (_innerSplit.Width > innerMin1 + innerMin2 + S(20))
             {
-                innerSplit.Panel1MinSize = 420;
-                innerSplit.Panel2MinSize = 360;
-                innerSplit.SplitterDistance = Math.Clamp((int)(innerSplit.Width * 0.59), innerSplit.Panel1MinSize, innerSplit.Width - innerSplit.Panel2MinSize);
+                _innerSplit.Panel1MinSize = innerMin1;
+                _innerSplit.Panel2MinSize = innerMin2;
+                int desiredInner = _restoredWindowState?.InnerSplitterDistance ?? (int)(_innerSplit.Width * 0.58);
+                _innerSplit.SplitterDistance = Math.Clamp(desiredInner, _innerSplit.Panel1MinSize, _innerSplit.Width - _innerSplit.Panel2MinSize);
             }
+
+            if (WindowState == FormWindowState.Normal)
+                _lastNormalBounds = Bounds;
+            _windowStateReady = true;
+
+            _outerSplit.SplitterMoved += (_, _) => SaveWindowState();
+            _innerSplit.SplitterMoved += (_, _) => SaveWindowState();
+
             ActiveControl = _filmstrip;
             _instance.OnSecondStart(OnSecondStart);
             string notice = string.Join(" ", new[] { _hotkeyWarning, start.Notice, _store.Notice }.Where(n => n != null));
             if (notice.Length > 0) SetStatus(notice, start.NoticeIsError || _hotkeyWarning != null);
         };
+
+        ResizeEnd += (_, _) =>
+        {
+            CaptureNormalBounds();
+            SaveWindowState();
+        };
+        SizeChanged += (_, _) => CaptureNormalBounds();
+        LocationChanged += (_, _) => CaptureNormalBounds();
 
         // ── 4. SYSTEM TRAY ICON ──────────────────────────────────────
         var trayMenu = new ContextMenuStrip { Renderer = DarkTheme.CreateMenuRenderer(), BackColor = DarkTheme.Surface, ForeColor = DarkTheme.Text };
@@ -945,6 +1001,8 @@ public sealed class MainStudioForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        CaptureNormalBounds();
+        SaveWindowState();
         _inspector.SaveUnsavedText();
         if (!_forceExit && e.CloseReason == CloseReason.UserClosing && _settings.MinimizeToTrayOnClose)
         {
@@ -2072,6 +2130,13 @@ public sealed class MainStudioForm : Form
             }
 
             _cmbSessions.SelectedIndex = activeIdx;
+            int maxDropW = _cmbSessions.Width;
+            foreach (var obj in _cmbSessions.Items)
+            {
+                int itemW = TextRenderer.MeasureText(obj?.ToString() ?? string.Empty, _cmbSessions.Font).Width + S(28);
+                if (itemW > maxDropW) maxDropW = itemW;
+            }
+            _cmbSessions.DropDownWidth = Math.Min(maxDropW, S(520));
             _cmbSessions.EndUpdate();
         }
         finally
@@ -2979,15 +3044,37 @@ public sealed class MainStudioForm : Form
         UpdateHotkeyStatus();
     }
 
-    private static CheckBox MakeToggleCheck(string text) => new()
+    private void CaptureNormalBounds()
     {
-        Text = text,
-        ForeColor = DarkTheme.Text,
-        Font = DarkTheme.SmallFont,
-        AutoSize = true,
-        Margin = new Padding(6, 7, 6, 0),
-        Cursor = Cursors.Hand
-    };
+        if (!_windowStateReady || WindowState != FormWindowState.Normal) return;
+        if (Bounds.Width >= MinimumSize.Width && Bounds.Height >= MinimumSize.Height)
+            _lastNormalBounds = Bounds;
+    }
+
+    private void SaveWindowState()
+    {
+        if (!_windowStateReady || IsDisposed) return;
+        Rectangle b = WindowState == FormWindowState.Normal ? Bounds : _lastNormalBounds;
+        if (b.Width < 300 || b.Height < 240) return;
+
+        WindowStateStore.Save(new MainWindowState
+        {
+            X = b.X,
+            Y = b.Y,
+            Width = b.Width,
+            Height = b.Height,
+            Maximized = WindowState == FormWindowState.Maximized,
+            OuterSplitterDistance = _outerSplit.SplitterDistance > 0 ? _outerSplit.SplitterDistance : null,
+            InnerSplitterDistance = _innerSplit.SplitterDistance > 0 ? _innerSplit.SplitterDistance : null
+        });
+    }
+
+    private CheckBox MakeToggleCheck(string text)
+    {
+        var cb = DarkTheme.MakeCheckBox(text, false, DarkTheme.SmallFont);
+        cb.Margin = new Padding(S(6), S(6), S(6), 0);
+        return cb;
+    }
 
     private static void OpenPath(string path)
     {

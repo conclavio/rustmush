@@ -89,22 +89,25 @@ public sealed class CompareSessionsDialog : Form
         _initialShotFileName = focusShotFileName;
 
         Text = "TacSim Shot — Visual Diff & 3-Client Parity";
-        Size = new Size(1460, 920);
-        MinimumSize = new Size(1120, 720);
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(DarkTheme.S(this, 1460), DarkTheme.S(this, 920));
+        MinimumSize = new Size(DarkTheme.S(this, 1020), DarkTheme.S(this, 680));
         StartPosition = FormStartPosition.CenterParent;
         BackColor = DarkTheme.Bg;
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
         KeyPreview = true;
         HandleCreated += (_, _) => DarkTheme.EnableDarkTitleBar(this);
+        Load += (_, _) => DarkTheme.FitAndCenterDialog(this, logicalWidth: 1460, logicalHeight: 920, minLogicalWidth: 1020, minLogicalHeight: 680);
 
         // ── Top Segmented Tab Strip ──────────────────────────────────
         var topStrip = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 48,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(12, 7, 12, 7)
+            Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 7), DarkTheme.S(this, 12), DarkTheme.S(this, 7))
         };
         topStrip.Paint += (_, e) =>
         {
@@ -115,12 +118,13 @@ public sealed class CompareSessionsDialog : Form
         var tabFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
-            WrapContents = false,
+            AutoSize = true,
+            WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight
         };
-        _btnTabAb = DarkTheme.MakeButton("⇄  A/B Visual & State Diff", primary: true);
+        _btnTabAb = DarkTheme.MakeScaledButton(this, "⇄  A/B Visual & State Diff", primary: true);
         _btnTabAb.Click += (_, _) => SwitchMainTab(parity: false);
-        _btnTabParity = DarkTheme.MakeButton("▦  3-Client Parity (Unity · Web · Terminal)");
+        _btnTabParity = DarkTheme.MakeScaledButton(this, "▦  3-Client Parity (Unity · Web · Terminal)");
         _btnTabParity.Click += (_, _) => SwitchMainTab(parity: true);
         tabFlow.Controls.AddRange([_btnTabAb, _btnTabParity]);
         topStrip.Controls.Add(tabFlow);
@@ -135,9 +139,10 @@ public sealed class CompareSessionsDialog : Form
         var abControls = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 52,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.FromArgb(14, 21, 33),
-            Padding = new Padding(12, 8, 12, 8)
+            Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 8), DarkTheme.S(this, 12), DarkTheme.S(this, 8))
         };
         abControls.Paint += (_, e) =>
         {
@@ -147,32 +152,33 @@ public sealed class CompareSessionsDialog : Form
         var abFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
-            WrapContents = false,
+            AutoSize = true,
+            WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight
         };
 
-        var lblA = new Label { Text = "A:", ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, 8, 4, 0) };
-        _cmbSessionA = MakeCombo(200);
+        var lblA = new Label { Text = "A:", UseMnemonic = false, ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, DarkTheme.S(this, 8), DarkTheme.S(this, 4), 0) };
+        _cmbSessionA = MakeCombo(DarkTheme.S(this, 220));
         _cmbSessionA.SelectedIndexChanged += (_, _) => ReloadAbPairs();
 
-        var lblB = new Label { Text = "B:", ForeColor = DarkTheme.Success, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(8, 8, 4, 0) };
-        _cmbSessionB = MakeCombo(200);
+        var lblB = new Label { Text = "B:", UseMnemonic = false, ForeColor = DarkTheme.Success, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(DarkTheme.S(this, 8), DarkTheme.S(this, 8), DarkTheme.S(this, 4), 0) };
+        _cmbSessionB = MakeCombo(DarkTheme.S(this, 220));
         _cmbSessionB.SelectedIndexChanged += (_, _) => ReloadAbPairs();
 
-        _btnModeSwipe = DarkTheme.MakeButton("Swipe", primary: true);
+        _btnModeSwipe = DarkTheme.MakeScaledButton(this, "Swipe", primary: true);
         _btnModeSwipe.Click += (_, _) => SetCompareMode(CompareViewMode.SwipeSlider);
-        _btnModeSide = DarkTheme.MakeButton("Side-by-Side");
+        _btnModeSide = DarkTheme.MakeScaledButton(this, "Side-by-Side");
         _btnModeSide.Click += (_, _) => SetCompareMode(CompareViewMode.SideBySide);
-        _btnModeHeat = DarkTheme.MakeButton("Heatmap");
+        _btnModeHeat = DarkTheme.MakeScaledButton(this, "Heatmap");
         _btnModeHeat.Click += (_, _) => SetCompareMode(CompareViewMode.DiffHeatmap);
 
         _chkActualSize = MakeCheck("1:1 Zoom", false);
         _chkBoxes = MakeCheck("Diff Boxes", true);
         _chkIgnoreVolatile = MakeCheck("Ignore Timestamps", true);
 
-        _btnCopyDiff = DarkTheme.MakeButton("Copy Heatmap");
+        _btnCopyDiff = DarkTheme.MakeScaledButton(this, "Copy Heatmap");
         _btnCopyDiff.Click += (_, _) => CopyCurrentHeatmap();
-        _btnExportDiff = DarkTheme.MakeButton("Export Diff...");
+        _btnExportDiff = DarkTheme.MakeScaledButton(this, "Export Diff...");
         _btnExportDiff.Click += (_, _) => ExportCurrentHeatmap();
 
         abFlow.Controls.AddRange([
@@ -293,9 +299,10 @@ public sealed class CompareSessionsDialog : Form
         var parityBar = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 52,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.FromArgb(14, 21, 33),
-            Padding = new Padding(12, 8, 12, 8)
+            Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 8), DarkTheme.S(this, 12), DarkTheme.S(this, 8))
         };
         parityBar.Paint += (_, e) =>
         {
@@ -305,18 +312,19 @@ public sealed class CompareSessionsDialog : Form
         var parityFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
-            WrapContents = false,
+            AutoSize = true,
+            WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight
         };
 
-        var lblU = new Label { Text = "Unity:", ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, 8, 4, 0) };
-        _cmbParityUnity = MakeCombo(190);
-        var lblW = new Label { Text = "Web:", ForeColor = DarkTheme.Success, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(8, 8, 4, 0) };
-        _cmbParityWeb = MakeCombo(190);
-        var lblT = new Label { Text = "Terminal:", ForeColor = DarkTheme.Warning, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(8, 8, 4, 0) };
-        _cmbParityTerm = MakeCombo(190);
+        var lblU = new Label { Text = "Unity:", UseMnemonic = false, ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, DarkTheme.S(this, 8), DarkTheme.S(this, 4), 0) };
+        _cmbParityUnity = MakeCombo(DarkTheme.S(this, 210));
+        var lblW = new Label { Text = "Web:", UseMnemonic = false, ForeColor = DarkTheme.Success, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(DarkTheme.S(this, 8), DarkTheme.S(this, 8), DarkTheme.S(this, 4), 0) };
+        _cmbParityWeb = MakeCombo(DarkTheme.S(this, 210));
+        var lblT = new Label { Text = "Terminal:", UseMnemonic = false, ForeColor = DarkTheme.Warning, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(DarkTheme.S(this, 8), DarkTheme.S(this, 8), DarkTheme.S(this, 4), 0) };
+        _cmbParityTerm = MakeCombo(DarkTheme.S(this, 210));
 
-        _btnRefreshParity = DarkTheme.MakeButton("Rebuild Parity Matrix", primary: true);
+        _btnRefreshParity = DarkTheme.MakeScaledButton(this, "Rebuild Parity Matrix", primary: true);
         _btnRefreshParity.Click += (_, _) => LoadParityMatrix();
 
         _chkGapsOnly = MakeCheck("Parity Gaps Only", false);

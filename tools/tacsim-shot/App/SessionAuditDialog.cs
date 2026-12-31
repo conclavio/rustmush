@@ -39,22 +39,25 @@ public sealed class SessionAuditDialog : Form
         _repoRootPath = repoRootPath;
 
         Text = $"Session QA Audit — {store.Manifest.SessionName}";
-        Size = new Size(1180, 760);
-        MinimumSize = new Size(920, 580);
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(DarkTheme.S(this, 1180), DarkTheme.S(this, 760));
+        MinimumSize = new Size(DarkTheme.S(this, 880), DarkTheme.S(this, 560));
         StartPosition = FormStartPosition.CenterParent;
         BackColor = DarkTheme.Bg;
         ForeColor = DarkTheme.Text;
         Font = DarkTheme.UiFont;
         KeyPreview = true;
         HandleCreated += (_, _) => DarkTheme.EnableDarkTitleBar(this);
+        Load += (_, _) => DarkTheme.FitAndCenterDialog(this, logicalWidth: 1180, logicalHeight: 760, minLogicalWidth: 880, minLogicalHeight: 560);
 
         // Top summary banner
         var header = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 64,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = DarkTheme.Surface,
-            Padding = new Padding(14, 10, 14, 10)
+            Padding = new Padding(DarkTheme.S(this, 14), DarkTheme.S(this, 10), DarkTheme.S(this, 14), DarkTheme.S(this, 10))
         };
         header.Paint += (_, e) =>
         {
@@ -62,7 +65,7 @@ public sealed class SessionAuditDialog : Form
             e.Graphics.DrawLine(p, 0, header.Height - 1, header.Width, header.Height - 1);
         };
 
-        var hdrGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
+        var hdrGrid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, RowCount = 1 };
         hdrGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         hdrGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         hdrGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -70,17 +73,19 @@ public sealed class SessionAuditDialog : Form
         _lblHealthBadge = new Label
         {
             Text = "HEALTH —",
+            UseMnemonic = false,
             Font = DarkTheme.TitleFont,
             ForeColor = DarkTheme.Success,
             BackColor = DarkTheme.SurfaceElevated,
             AutoSize = true,
-            Padding = new Padding(12, 8, 12, 8),
-            Margin = new Padding(0, 2, 12, 0)
+            Padding = new Padding(DarkTheme.S(this, 12), DarkTheme.S(this, 6), DarkTheme.S(this, 12), DarkTheme.S(this, 6)),
+            Margin = new Padding(0, DarkTheme.S(this, 2), DarkTheme.S(this, 12), 0)
         };
 
         _lblCounts = new Label
         {
             Dock = DockStyle.Fill,
+            UseMnemonic = false,
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = DarkTheme.Text,
             Font = DarkTheme.UiFontBold,
@@ -88,11 +93,11 @@ public sealed class SessionAuditDialog : Form
         };
 
         var hdrActions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.LeftToRight };
-        _btnRerun = DarkTheme.MakeButton("↻ Re-run", primary: true);
+        _btnRerun = DarkTheme.MakeScaledButton(this, "↻ Re-run", primary: true);
         _btnRerun.Click += async (_, _) => await RunAuditAsync();
-        var btnCopyMd = DarkTheme.MakeButton("Copy Markdown");
+        var btnCopyMd = DarkTheme.MakeScaledButton(this, "Copy Markdown");
         btnCopyMd.Click += (_, _) => CopyMarkdownSummary();
-        var btnExportJson = DarkTheme.MakeButton("Export JSON...");
+        var btnExportJson = DarkTheme.MakeScaledButton(this, "Export JSON...");
         btnExportJson.Click += (_, _) => ExportJsonReport();
         hdrActions.Controls.AddRange([_btnRerun, btnCopyMd, btnExportJson]);
 
@@ -105,11 +110,12 @@ public sealed class SessionAuditDialog : Form
         var filterBar = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 44,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Color.FromArgb(14, 21, 33),
-            Padding = new Padding(14, 8, 14, 6)
+            Padding = new Padding(DarkTheme.S(this, 14), DarkTheme.S(this, 8), DarkTheme.S(this, 14), DarkTheme.S(this, 8))
         };
-        var filterFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, FlowDirection = FlowDirection.LeftToRight };
+        var filterFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, FlowDirection = FlowDirection.LeftToRight };
 
         _chkErrors = MakeCheck("Errors", DarkTheme.Danger, true);
         _chkWarnings = MakeCheck("Warnings", DarkTheme.Warning, true);
@@ -118,7 +124,7 @@ public sealed class SessionAuditDialog : Form
         _chkWarnings.CheckedChanged += (_, _) => PopulateFindingsList();
         _chkInfos.CheckedChanged += (_, _) => PopulateFindingsList();
 
-        var lblRule = new Label { Text = "Rule:", ForeColor = DarkTheme.Muted, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(14, 6, 6, 0) };
+        var lblRule = new Label { Text = "Rule:", UseMnemonic = false, ForeColor = DarkTheme.Muted, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(DarkTheme.S(this, 14), DarkTheme.S(this, 6), DarkTheme.S(this, 6), 0) };
         _cmbRuleFilter = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
@@ -126,8 +132,8 @@ public sealed class SessionAuditDialog : Form
             ForeColor = DarkTheme.Text,
             FlatStyle = FlatStyle.Flat,
             Font = DarkTheme.SmallBold,
-            Width = 220,
-            Margin = new Padding(0, 2, 8, 0)
+            Width = DarkTheme.S(this, 240),
+            Margin = new Padding(0, DarkTheme.S(this, 2), DarkTheme.S(this, 8), 0)
         };
         _cmbRuleFilter.Items.AddRange([
             "All Rules",
