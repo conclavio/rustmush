@@ -764,6 +764,7 @@ namespace TacSim.UI
             SocialModal = gameObject.GetComponent<TacSimSocialAndMailModal>() ?? gameObject.AddComponent<TacSimSocialAndMailModal>();
             SocialModal.BuildModal(_hudRoot.transform, _uiFont);
             SocialModal.OnUnreadMailCountChanged += PanelBar.ShowUnread;
+            SocialModal.WhyNothingGoes = () => WhyNothingGoes;
 
             KeybindHelp = gameObject.GetComponent<TacSimKeybindHelp>() ?? gameObject.AddComponent<TacSimKeybindHelp>();
             KeybindHelp.BuildModal(_hudRoot.transform, _uiFont);
@@ -1666,7 +1667,9 @@ namespace TacSim.UI
         /// has let go of the keys by then. So the Esc that leaves the log would also close the window beside it, and the Enter that
         /// ends a line, in a window or in the log itself, would also put the cursor into the log.
         /// </summary>
-        private bool _logHadKeys, _windowFieldHadKeys, _terminalHadKeys;
+        private bool _logHadKeys, _windowFieldHadKeys;
+        /// <summary>Whether a field that the player sees had them, and the window that it stands in, or null for one in no window.</summary>
+        private (bool HadKeys, RectTransform In) _fieldInFront;
 
         private bool LogHasKeys => _chatInput != null && _chatInput.isFocused || _commsSearchInput != null && _commsSearchInput.isFocused;
 
@@ -1674,10 +1677,38 @@ namespace TacSim.UI
         {
             _logHadKeys = LogHasKeys;
             _windowFieldHadKeys = !_logHadKeys && IsTextInputFocused;
-            _terminalHadKeys = Terminal != null && Terminal.HasKeys;
+            var field = _logHadKeys ? null : TacSimTextFields.Focused;
+            var front = field != null ? WindowInFront : null;
+            // One under another window can still have the keys. The player does not see it.
+            _fieldInFront = (field != null && (front == null || field.transform.IsChildOf(front)), front);
         }
 
-        /// <summary>Esc leaves the log first, then it closes a window, then it is for the world, and at last it opens the menu.</summary>
+        /// <summary>The window over all others, which is the next that Esc closes, or null (<see cref="TryCloseTopmostModal"/>).</summary>
+        private RectTransform WindowInFront =>
+            PanelBar != null && PanelBar.Menu.IsOpen ? PanelBar.Menu.Window :
+            ResolveActiveContentStudio() is { IsStudioOpen: true } studio ? studio.Window : WindowStack?.TopWindow;
+
+        /// <summary>
+        /// The first Esc in a field of any window: the field gives the keys back, its words stay (<see cref="TacSimPlainField"/>), and a first
+        /// press waits no longer. The window closes with the next one.
+        /// </summary>
+        /// <returns>False when no field in front had the keys.</returns>
+        private bool LeavesFieldInFront()
+        {
+            if (TacSimTextFields.AnyFocused) NoteWhoHasTheKeys();
+            var (hadKeys, window) = _fieldInFront;
+            if (!hadKeys || WindowInFront != window) return false;
+            _fieldInFront = default;
+            _windowFieldHadKeys = false;
+            // The engine can have taken the keys away already. It keeps the field as the selected one, and Enter would open it again.
+            TacSimTextFields.Focused?.DeactivateInputField();
+            EventSystem.current?.SetSelectedGameObject(null);
+            TacSimSecondPress.DropWaiting();
+            // The palette takes the keys by itself when it opens. With nothing written, one Esc is enough to be rid of it.
+            return CommandPalette == null || !CommandPalette.IsEmptyIn(window);
+        }
+
+        /// <summary>Esc leaves a field first, that of the log or of the window in front, then it closes a window, then it is for the world, and at last it opens the menu.</summary>
         internal void HandleEscape()
         {
             if (LogHasKeys || _logHadKeys)
@@ -1687,10 +1718,7 @@ namespace TacSim.UI
                 _commsSearchInput?.DeactivateInputField();
                 EventSystem.current?.SetSelectedGameObject(null);
             }
-            // A field of a side panel or of the trade terminal holds words that the player still needs, so the first Esc is for the field. In a palette,
-            // where the player types all the time, it closes the window.
-            else if (_windowFieldHadKeys && (Panels.LeavesField() || LeavesTerminalField())) _windowFieldHadKeys = false;
-            else if (!TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
+            else if (!LeavesFieldInFront() && !TryCloseTopmostModal() && !TacSimEscMenu.LeavesField() && OnEscapePressedWithNoModal?.Invoke() != true)
             {
                 PanelBar?.Menu.SetOpen(true);
             }

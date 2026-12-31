@@ -549,13 +549,15 @@ namespace TacSim.Tests
 
         // ---- The field ----------------------------------------------------------------------------------------
 
-        /// <summary>What the engine does with Esc in a field that was empty when the player came.</summary>
+        /// <summary>Esc in a field that was empty when the player came, before the client hears the key.</summary>
         internal static void Escapes(InputField field)
         {
+            string words = field.text;
             field.DeactivateInputField();
-            typeof(InputField).GetProperty("wasCanceled").SetValue(field, true);
-            field.text = string.Empty;
-            field.onEndEdit.Invoke(string.Empty);
+            field.SetTextWithoutNotify(string.Empty);
+            field.ActivateInputField();
+            field.SetTextWithoutNotify(words);
+            TacSimTerminalTabsTests.InAFrame(string.Empty, () => field.OnUpdateSelected(new UnityEngine.EventSystems.BaseEventData(null)));
         }
 
         private static void HoldEnter(bool isDown)
@@ -587,8 +589,7 @@ namespace TacSim.Tests
             _host.Follow(onFoot: true);
             Escapes(panel.Field.Input);
             Assert.AreEqual(("half a sentence", "half a sentence"), (draft, panel.Field.Input.text));
-            Assert.IsTrue(_host.LeavesField());
-            Assert.IsFalse(_host.LeavesField(), "the next Esc is for the panel");
+            Assert.IsFalse(panel.Field.Input.isFocused, "the next Esc is for the panel");
             panel.Redraw();
             StringAssert.Contains("half a sentence", panel.Words);
         }
@@ -840,7 +841,8 @@ namespace TacSim.Tests
             }));
             Assert.IsTrue(_host.TakesEnter());
             Assert.IsTrue(field.Input.isFocused);
-            Assert.IsTrue(_host.LeavesField());
+            field.Leave();
+            Assert.IsFalse(field.Input.isFocused);
             StringAssert.Contains("before\nSHIP NAME\n", panel.Words);
             float height = panel.Body.Height;
             put = false;

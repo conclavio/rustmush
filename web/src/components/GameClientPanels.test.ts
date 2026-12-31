@@ -137,6 +137,9 @@ describe("Review T-26: Web Game Client panel coverage (NotificationTray, WhoRail
       }
     }
 
+    // The player reads each question before the press.
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (clock += 1_000));
     const requests = new RequestStore();
     const respond = vi.fn().mockReturnValue(true);
     const app = { requests, respond } as unknown as GameApp;
@@ -188,5 +191,6 @@ describe("Review T-26: Web Game Client panel coverage (NotificationTray, WhoRail
     await fireEvent.input(input, { target: { value: "PHOENIX" } });
     await fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(respond).toHaveBeenCalledWith(3, { t: "text", d: "PHOENIX" });
+    vi.restoreAllMocks();
   });
 });

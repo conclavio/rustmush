@@ -199,12 +199,12 @@ impl PortWalkState {
         let asks = self
             .asks
             .iter()
-            .filter(|ask| need.matches_listing(&ask.good_id, &ask.good_name, false))
+            .filter(|ask| self.is_quest_ask(&need, ask))
             .map(|ask| (&ask.good_name, &ask.shop));
         let bids = self
             .bids
             .iter()
-            .filter(|bid| is_sold_here && need.matches_listing(&bid.good_id, &bid.good_name, true))
+            .filter(|bid| is_sold_here && bid.is_for(&need))
             .map(|bid| (&bid.good_name, &bid.shop));
         asks.chain(bids)
             .find_map(|(name, shop)| Some((name.as_str(), shop.as_ref()?)))

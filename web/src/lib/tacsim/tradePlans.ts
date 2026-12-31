@@ -4,6 +4,8 @@
 
 import { bestPostedBid, CONSTANTS, type GoodId, goodRef, GOODS, lockerCrewDays, type PortId, portRef, PORTS, postedBid, UNITS } from "./reference";
 import { icRate } from "./icRate.svelte";
+import { isForQuest } from "./fullHold";
+import { type HoldWants, isKeptForQuest } from "./holdStays";
 import type { Passage } from "./passage";
 import { type CargoLine, type SimulatorDebriefSummary, type StowageSnapshot } from "./spatial";
 import {
@@ -700,18 +702,22 @@ export interface VendorQuickBuyPlan {
 
 /**
  * Wave 175: Picks the best funded bid matching held ship cargo for a vendor NPC modal,
- * prioritizing an active sell-only quest commodity and skipping unfunded bids & consumables.
+ * prioritizing an active sell-only quest commodity and skipping unfunded bids & consumables. What a quest keeps aboard
+ * is not picked, and the quest's own sale only from a buyer that counts for it.
  */
 export function pickBestFundedVendorBid(
   bids: readonly PortListingRow[],
   stowage: StowageSnapshot,
   questSellSlug?: string | null,
+  wants: HoldWants = new Map(),
 ): { bid: PortListingRow; qty: number; sellAll: boolean; isQuest: boolean } | null {
   const offers = computeSellableCargoOffers(bids, stowage);
   if (offers.length === 0) return null;
   const wantQuest = questSellSlug ? canonicalCargoGoodSlug(questSellSlug) : "";
   if (wantQuest) {
-    const qMatch = offers.find(
+    // The best bid that the server names can be a person's.
+    const cargoLines = stowage.cargoLines.map((line) => (line.bidHere && !isForQuest(line.bidHere) ? { ...line, bidHere: undefined } : line));
+    const qMatch = computeSellableCargoOffers(bids.filter(isForQuest), { ...stowage, cargoLines }).find(
       (o) =>
         canonicalCargoGoodSlug(o.bid.goodId) === wantQuest ||
         canonicalCargoGoodSlug(o.bid.itemName) === wantQuest,
@@ -720,7 +726,8 @@ export function pickBestFundedVendorBid(
       return { bid: qMatch.bid, qty: qMatch.sellQty, sellAll: qMatch.sellAll, isQuest: true };
     }
   }
-  const top = offers[0]!;
+  const top = offers.find(({ bid }) => !isKeptForQuest(bid.goodId, bid, wants));
+  if (!top) return null;
   return { bid: top.bid, qty: top.sellQty, sellAll: top.sellAll, isQuest: false };
 }
 
@@ -737,6 +744,8 @@ export function computeVendorQuickBuyPlan(params: {
   slug: string;
   isQuestTarget: boolean;
   questTargetQty: number;
+  /** How much of its cargo is still to be bought, where the server says so. */
+  questLeft?: number;
   /** The voyage that the player is about to make, or null. */
   passage: Passage | null;
   asks: readonly PortListingRow[];
@@ -748,6 +757,7 @@ export function computeVendorQuickBuyPlan(params: {
     ask,
     isQuestTarget,
     questTargetQty,
+    questLeft,
     passage,
     asks,
     goodsById,
@@ -789,7 +799,7 @@ export function computeVendorQuickBuyPlan(params: {
   } else {
     desiredQty =
       isQuestTarget && questTargetQty > 0
-        ? Math.max(1, questTargetQty - haveQty)
+        ? Math.max(1, questLeft ?? questTargetQty - haveQty)
         : slug === "metals"
           ? 60
           : slug === "industrial_parts"

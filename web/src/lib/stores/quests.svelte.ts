@@ -9,7 +9,9 @@ import { padStep, type PadStep, type QuestShip, type RigWork, type ShipRig } fro
 import { busyWords, GameClock, isRefused, readDoing, type RigDoing, rigOrdered } from "../tacsim/rigDoing";
 import type { Passage } from "../tacsim/passage";
 import { countsSales, isSettling, progressWords, readProgress, type StepProgress, stepWords } from "../tacsim/questProgress";
+import { isForQuest, type TradeParty } from "../tacsim/fullHold";
 import { portRef } from "../tacsim/reference";
+import { boughtElsewhere, purchasePlace, type ShipPlace } from "../tacsim/runPurchase";
 
 export const QUESTS_FEED = "tacsim.quests";
 /** Who has something for the player where they stand. The server pushes it when it changes. */
@@ -43,6 +45,9 @@ export interface QuestObjective {
   quantity: number;
   /** The port of a purchase, a sale or an order at the works. */
   market: string;
+  /** Of a trade: the ports where the goods are bought and sold. */
+  origin?: string;
+  destination?: string;
   /** What the works make, and how often. */
   recipe: string;
 }
@@ -130,6 +135,12 @@ export interface QuestTradeNeed {
   wantsSell: boolean;
   /** The quest buys and sells in this one step, so nothing says whether the server has counted the purchase. */
   buyStepMissing?: boolean;
+  /** The port where the server counts the purchase. */
+  buyPort?: string;
+  /** Only what goes into the hold of a ship counts. */
+  intoHold?: boolean;
+  /** How much the server says is still to be bought. */
+  leftToBuy?: number;
   roomEntry?: string;
   roomName?: string;
 }
@@ -215,6 +226,17 @@ export function extractSurfaceMiningPrepActions(
   return mining.recoverRig ? [{ label: "Recover Rig", command: recoverCmd }] : [];
 }
 
+/**
+ * How much of what lies in the hold the quest counts. Of a run that still buys, the server says how much: goods that were bought
+ * before the quest, or came aboard out of a locker, are in the hold too. Unity's rule is `QuestTradeNeed.Aboard`.
+ */
+const countedAboard = ({ wantsSell, intoHold, leftToBuy, targetQuantity }: QuestTradeNeed, held: number): number =>
+  wantsSell && intoHold && leftToBuy !== undefined ? Math.min(held, Math.max(0, targetQuantity - leftToBuy)) : held;
+
+/** What is still to be bought, as the server counts it, or else what is not aboard. */
+export const stillToBuy = (need: QuestTradeNeed, has: QuestStowageReadiness): number =>
+  need.leftToBuy ?? Math.max(0, has.targetQty - has.currentQty);
+
 export function evaluateQuestStowageReadiness(
   need: QuestTradeNeed | null,
   stowage:
@@ -262,6 +284,7 @@ export function evaluateQuestStowageReadiness(
       currentQty += Math.max(0, line.qty);
     }
   }
+  currentQty = countedAboard(need, currentQty);
   return {
     commoditySlug: need.commoditySlug,
     label,
@@ -680,6 +703,7 @@ export function departureCheck(
         cargoQty += Math.max(0, line.qty);
       }
     }
+    cargoQty = countedAboard(need, cargoQty);
     cargoOk = cargoQty >= cargoTarget;
   }
 
@@ -763,7 +787,7 @@ export function needsOriginPortProcurement(
   if (!need || !need.wantsBuy) return false;
   if (need.commoditySlug === "propellant" || need.commoditySlug === "provisions") return false;
   const readiness = evaluateQuestStowageReadiness(need, stowage);
-  return readiness !== null && !readiness.ready;
+  return readiness !== null && stillToBuy(need, readiness) > 0;
 }
 
 /** Whether what the quest asks for is sold at `port`: that of the step's own room. */
@@ -1033,7 +1057,10 @@ export function resolveStowageObjectiveRoom(
       cargoLines: stowage.cargoLines ?? [],
     };
     const firstUnsatisfied =
-      needs.find((n) => evaluateQuestStowageReadiness(n, normalizedStowage)?.ready !== true) ?? null;
+      needs.find((n) => {
+        const has = evaluateQuestStowageReadiness(n, normalizedStowage);
+        return has === null || stillToBuy(n, has) > 0;
+      }) ?? null;
     if (firstUnsatisfied) {
       if (firstUnsatisfied.roomEntry) return firstUnsatisfied.roomEntry;
       if (firstUnsatisfied.commoditySlug === "provisions") return "room.c08_chandlery";
@@ -1427,6 +1454,8 @@ export function extractQuestSuggestedAction(
     cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
   } | null,
   currentPort?: string | null,
+  /** Where the ship is, so that no purchase is named that would not count. */
+  trade?: ShipPlace | null,
 ): QuestSuggestedAction | null {
   if (!quest) {
     return null;
@@ -1529,6 +1558,8 @@ export function extractQuestSuggestedAction(
       cargoLines: stowage.cargoLines ?? [],
     })
   ) {
+    // What is bought now would not count.
+    if (boughtElsewhere(extractActiveTradeNeed([quest], quest.key), trade) !== null) return null;
     return { label: "Buy Cargo (+market/list)", command: "+market/list" };
   }
   const dest = extractActiveDestinationPort([quest], quest.key);
@@ -1635,10 +1666,10 @@ export function normalizeGoodSlug(raw: string): string {
 
 export function matchesQuestTradeRow(
   need: QuestTradeNeed | null,
-  row: { goodId?: string; itemName?: string },
+  row: { goodId?: string; itemName?: string; party?: TradeParty },
   isBid: boolean,
 ): boolean {
-  if (!need) return false;
+  if (!need || !isForQuest(row)) return false;
   if (isBid ? !need.wantsSell : !need.wantsBuy) return false;
   // Real `PortListingRow`s carry `goodId` (lib/tacsim/trade.ts); `itemName` is the server's
   // display label ("reaction mass" for propellant) and only a fallback.
@@ -1742,6 +1773,7 @@ export function extractActiveTradeNeeds(
         wantsSell,
         // Once the server counts the sales, it has counted the purchase.
         ...(cp.objective?.kind === "trade" && !hasBuyStep && !(cp.progress && countsSales(cp)) ? { buyStepMissing: true } : {}),
+        ...(wantsBuy ? purchasePlace(q, cp) : {}),
         roomEntry: cp.roomEntry || undefined,
         roomName: cp.roomName || undefined,
       });
@@ -1808,14 +1840,15 @@ export function resolveContextualTradeNeed(
       }
     | null
     | undefined,
-  asks: ReadonlyArray<{ goodId?: string; itemName?: string }> = [],
-  bids: ReadonlyArray<{ goodId?: string; itemName?: string }> = [],
+  asks: ReadonlyArray<{ goodId?: string; itemName?: string; party?: TradeParty }> = [],
+  bids: ReadonlyArray<{ goodId?: string; itemName?: string; party?: TradeParty }> = [],
 ): QuestTradeNeed | null {
   if (needs.length === 0) return null;
 
   const isBuyAlreadySatisfied = (n: QuestTradeNeed): boolean => {
     if (!n.wantsBuy || n.wantsSell || !stowage) return false;
-    return evaluateQuestStowageReadiness(n, stowage)?.ready === true;
+    const has = evaluateQuestStowageReadiness(n, stowage);
+    return has !== null && stillToBuy(n, has) === 0;
   };
 
   const unsatisfied = needs.filter((n) => !isBuyAlreadySatisfied(n));
@@ -2274,7 +2307,8 @@ function parseObjective(raw: unknown): QuestObjective | null {
   const kind = asStr(o?.["kind"]);
   if (!o || !kind) return null;
   const words = { mode: asStr(o["mode"]), commodity: asStr(o["commodity"]), market: asStr(o["market"]), recipe: asStr(o["recipe"]) };
-  return { kind, quantity: asNum(o["quantity"]), ...words };
+  const ports = kind === "trade" ? { origin: asStr(o["origin"]), destination: asStr(o["destination"]) } : {};
+  return { kind, quantity: asNum(o["quantity"]), ...words, ...ports };
 }
 
 function parseCheckpoints(raw: unknown): QuestCheckpointView[] {

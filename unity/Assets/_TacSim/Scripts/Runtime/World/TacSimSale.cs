@@ -40,7 +40,8 @@ namespace TacSim.World
 
         /// <summary>The sale of a good into the bid of these rows, or null when none of it can be sold there.</summary>
         /// <param name="rows">The board, or the part of it that one shop has.</param>
-        internal static TacSimSale Of(TacSimTradeAndShipState trade, string good, IEnumerable<MarketListingRow> rows)
+        /// <param name="forQuest">It has to count for a quest, so a bid of a person is none, whatever it pays.</param>
+        internal static TacSimSale Of(TacSimTradeAndShipState trade, string good, IEnumerable<MarketListingRow> rows, bool forQuest = false)
         {
             string want = TacSimTradeAndShipState.CanonicalGoodSlug(good);
             // A house takes no goods from a locker, and a hold sells only in the port where the ship lies.
@@ -53,6 +54,8 @@ namespace TacSim.World
             // its word the client cannot tell which bids of persons are the player's own, so only those of the houses are left.
             var told = lots.Find(lot => lot.KnowsBidHere);
             var bid = told != null ? told.BidHere : bids.Where(row => !row.IsPersonal).OrderByDescending(row => row.UnitPriceMinor).ThenBy(row => row.ListingId).FirstOrDefault();
+            bool isTold = told != null;
+            if (forQuest && bid?.IsOfPerson == true) (bid, isTold) = (TacSimTradeAndShipState.BestCountedBid(bids, want), false);
             if (bid == null) return null;
             int units = Math.Min(lots.Sum(lot => lot.SellableQuantity), bid.Quantity);
             // Parts sell one at a time, whatever the line says.
@@ -63,7 +66,7 @@ namespace TacSim.World
             {
                 Bid = bid, OnBoard = bids.Find(row => row.ListingId == bid.ListingId), Units = units, GrossMinor = gross,
                 NetMinor = trade.NetOfSale(bid, units), PortTakesMinor = Math.Max(0L, gross - (bid.NetUnitMinor ?? bid.UnitPriceMinor) * units),
-                BlockedText = told?.SaleBlockedText,
+                BlockedText = isTold ? told.SaleBlockedText : null,
             };
         }
     }

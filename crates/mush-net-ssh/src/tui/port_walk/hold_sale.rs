@@ -5,10 +5,8 @@
 //! be made is left out, and the end says which ones and why, or that every lot is sold and what they bring by `sales`. No line of the server is read. The twins are `BatchRun` of the
 //! web client and `TacSimBatchCommandQueue` in Unity.
 
-use super::super::lode::is_find;
 use super::super::port_feeds::{Params, PortFeedStore, SectionView};
-use super::super::trade_desk::StowageItemDetail;
-use super::purchase::is_part;
+use super::hold_stays::stays_text;
 use super::*;
 
 /// How long one sale may take to show in the hold.
@@ -85,11 +83,10 @@ impl HoldSale {
         self.out.is_some() || !self.left.is_empty()
     }
 
-    /// `16 of 17 lots are sold`. A lot that a buyer took only some of is not sold. `parts` are those still aboard.
-    fn sold_lots(&self, parts: &[&StowageItemDetail]) -> String {
+    /// `16 of 17 lots are sold`. A lot that a buyer took only some of is not sold.
+    fn sold_lots(&self) -> String {
         let left = self.left.iter().map(|sale| &sale.good);
-        let parts = parts.iter().map(|row| &row.good);
-        let left: BTreeSet<_> = left.chain(&self.unsold).chain(parts).collect();
+        let left: BTreeSet<_> = left.chain(&self.unsold).collect();
         let (all, sold) = (self.lots.len(), self.lots.len() - left.len());
         format!("{sold} of {all} lots are sold")
     }
@@ -120,15 +117,6 @@ impl PortWalkState {
         rows.fold((0, 0), |(all, free), row| {
             (all + row.qty, free + row.qty - row.handing_over_qty)
         })
-    }
-
-    /// The parts of the run that are in the hold and not sold: a part sells by its number.
-    fn parts_aboard(&self, run: &HoldSale) -> Vec<&StowageItemDetail> {
-        let rows = self.stowage_details.iter();
-        rows.filter(|row| {
-            is_part(row) && run.lots.contains(&row.good) && row.qty > row.handing_over_qty
-        })
-        .collect()
     }
 
     fn can_go(&self, sale: &Sale) -> Now {
@@ -189,8 +177,6 @@ impl PortWalkState {
             let run = &mut self.hold_sale;
             if let Some(Sent { sale, .. }) = run.out.take()
                 && free > 0
-                // A part sells by its number, and the player agreed to no more of them.
-                && sale.command.ends_with("=all")
                 && !run.left.iter().any(|next| next.good == sale.good)
             {
                 run.count += 1;
@@ -255,9 +241,7 @@ impl PortWalkState {
         }
         self.hold_sale.waits = Some(waits);
         if begun.is_none() && is_held_up {
-            let sold = self
-                .hold_sale
-                .sold_lots(&self.parts_aboard(&self.hold_sale));
+            let sold = self.hold_sale.sold_lots();
             self.push_drawer_log(format!(
                 "[SELL] {sold} so far. The buyers are still settling the last sales, and the rest goes out by itself in a minute or two."
             ));
@@ -301,7 +285,7 @@ impl PortWalkState {
             (true, Some(why)) => why.to_owned(),
             (false, _) => format!("{how} {} of {} sales went out.", run.sent, run.count),
         }];
-        self.push_drawer_log(format!("[SELL] {}", said.join(" ")));
+        self.push_wrapped_log(format!("[SELL] {}", said.join(" ")));
         for (label, why) in run.left_out {
             let line = format!("Not sold: {label}. {why}");
             self.push_drawer_log(format!("[SELL] {line}"));
@@ -333,15 +317,13 @@ impl PortWalkState {
         sales.map(|(id, _)| *id).max().unwrap_or(0)
     }
 
-    /// The end of a run that left nothing out: the lots, what they bring, and the finds that are still aboard.
+    /// The end of a run that left nothing out: the lots, what they bring, and what is still aboard, and why.
     fn all_sold(&self, run: &HoldSale) -> String {
         let is_one = run.lots.len() == 1;
-        let parts = self.parts_aboard(run);
-        let mut said = match (parts.is_empty(), is_one) {
-            (true, true) => "The lot is sold.".to_owned(),
-            (true, false) => format!("All {} lots are sold.", run.lots.len()),
-            (false, true) => "Only some of the lot is sold.".to_owned(),
-            (false, false) => format!("{} whole.", run.sold_lots(&parts)),
+        let mut said = if is_one {
+            "The lot is sold.".to_owned()
+        } else {
+            format!("All {} lots are sold.", run.lots.len())
         };
         let sales = self.hold_sales.iter();
         let nets: Vec<i64> = sales
@@ -353,26 +335,9 @@ impl PortWalkState {
             let net = format_credits(nets.iter().sum());
             said.push_str(&format!(" {they} you {net}."));
         }
-        if !parts.is_empty() {
-            let parts = parts
-                .iter()
-                .map(|row| format!("{} × {}", row.qty - row.handing_over_qty, row.label));
-            said.push_str(&format!(
-                " Still aboard, for a part is sold by itself: {}.",
-                parts.collect::<Vec<_>>().join(", ")
-            ));
-        }
-        let finds: Vec<_> = self
-            .stowage_details
-            .iter()
-            .filter(|row| is_find(&row.good) && row.qty > row.handing_over_qty)
-            .map(|row| row.label.as_str())
-            .collect();
-        if !finds.is_empty() {
-            let finds = finds.join(", ");
-            said.push_str(&format!(
-                " Still aboard, for a find is sold by itself: {finds}."
-            ));
+        let stays = self.lots_that_stay();
+        if !stays.is_empty() {
+            said.push_str(&format!(" Still aboard: {}.", stays_text(&stays)));
         }
         said
     }

@@ -84,10 +84,11 @@ namespace TacSim.UI
         /// <summary>
         /// Whether goods are still to be bought, and at another port than this one. The load of a run is of one hold, so both the player and the ship
         /// have to be at the port where it begins: what is bought without her goes to a locker, and does not count. So it is with a purchase for that run.
+        /// Nothing at all is bought into her while she is cleared to leave (<see cref="IsHeldByClearance"/>).
         /// </summary>
         public bool IsBoughtElsewhere(TacSimTradeAndShipState trade)
         {
-            if (WantsBuy && CountsElsewhere(trade)) return true;
+            if (WantsBuy && CountsElsewhere(trade) || IsHeldByClearance(trade)) return true;
             if (!(TacSimQuestProgress.IsBuying(Step) || Step?.IsForRun == true) || Step.Progress?.Left == 0) return false;
             if (trade?.IsShipKnownElsewhere == true) return true;
             if (string.IsNullOrEmpty(Step.Objective.Origin)) return false;
@@ -96,15 +97,29 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Whether no sale on this board counts for it: its goods are sold at another port, or they lie in a hold that sells nothing here now. How much
-        /// of them is aboard makes no difference: a sale anywhere else counts for nothing, and takes them away from the quest.
+        /// Whether goods are still to be bought at the port where the ship lies, and she is cleared to leave. The server refuses what the client sends for
+        /// it then, fuel and stores too (`HOLD_CLEARED`), and an open locker makes no difference: while she lies here, goods are for her hold.
+        /// </summary>
+        internal bool IsHeldByClearance(TacSimTradeAndShipState trade)
+        {
+            if (!WantsBuy || trade == null || !trade.HasActiveVoyage || trade.IsShipElsewhere || trade.ShipDockedPort.Length == 0 || StillNeeded(trade) == 0) return false;
+            string from = Step?.Objective == null ? string.Empty : Step.Objective.Kind == "trade" ? Step.Objective.Origin : Step.Objective.Market;
+            return string.IsNullOrEmpty(from) || from == trade.PlanningPort;
+        }
+
+        /// <summary>
+        /// Whether no sale on this board counts for it: its goods are sold at another port, they lie in a hold that sells nothing here now, or only a
+        /// person buys them here. How much of them is aboard makes no difference: such a sale counts for nothing, and takes them away from the quest.
         /// </summary>
         internal bool IsSoldElsewhere(TacSimTradeAndShipState trade)
         {
-            if (trade?.IsHoldOutOfReach == true) return true;
+            if (trade?.IsHoldOutOfReach == true || trade?.OnlyPersons(CommoditySlug, buyers: true).Length > 0) return true;
             string port = Step?.Objective?.SalePort ?? string.Empty, here = trade?.ActiveVenue ?? string.Empty;
             return port.Length > 0 && here.Length > 0 && TacSimTradeAndShipState.ResolveCanonicalVenuePortId(here) != port;
         }
+
+        /// <summary>What the words about its sale end with at the port where it counts, while nothing is sold for it.</summary>
+        internal string WhyNotSoldHere(TacSimTradeAndShipState trade) => trade.IsHoldOutOfReach ? trade.OnceInReach : trade.OnlyPersons(CommoditySlug, buyers: true);
 
         private bool BuysHere(TacSimTradeAndShipState trade) => WantsBuy && !IsBoughtElsewhere(trade);
         private bool SellsHere(TacSimTradeAndShipState trade) => WantsSell && !IsBoughtFirst(trade) && !IsSoldElsewhere(trade);
@@ -128,20 +143,24 @@ namespace TacSim.UI
 
         /// <summary>
         /// What is in the way of buying the rest, and what the player can sell here to clear it:
-        /// `No room: 25 t more to buy, 0 t free. Sell 51 t of metal ore here first (70.00cr/t).` Nothing when it can be bought. Plain text.
+        /// `No room: 25 t more to buy, 0 t free. Sell 51 t of metal ore here first (70.00cr/t).` Nothing when it can be bought. Of a load that is only
+        /// to be sold, that no buyer here counts. Plain text.
         /// </summary>
         /// <param name="keeps">The goods that a quest wants sold elsewhere or put into the works, by their code. None of them is named.</param>
         public string InTheWay(TacSimTradeAndShipState trade, ICollection<string> keeps = null)
         {
             // What the server counts at another port is not to be bought here.
             if (CountsElsewhere(trade)) return string.Empty;
+            string unit = trade.FindGoodByNameOrCode(CommoditySlug)?.LedgerUnit;
+            if (IsHeldByClearance(trade)) return $"Bought here{trade.OnceInReach}: {TacSimFeedWords.Amount(StillNeeded(trade), unit)} more to buy.";
+            if (!WantsBuy && WantsSell && !trade.IsHoldOutOfReach && Step?.Objective?.SalePort is { Length: > 0 } port && port == TacSimTradeAndShipState.ResolveCanonicalVenuePortId(trade.ActiveVenue) &&
+                trade.OnlyPersons(CommoditySlug, buyers: true) is { Length: > 0 } nobody) return $"Sold here{nobody}.";
             var need = this;
             var asks = trade.Listings.Where(row => need.MatchesListing(row, trade) && !row.IsWantedBid && row.Quantity > 0 && row.UnitPriceMinor > 0L).ToList();
             // A run that is sold as well as bought is bought where the goods are for sale. Elsewhere its rest is on the way or sold.
             if (!WantsBuy || (WantsSell && asks.Count == 0)) return string.Empty;
             int left = StillNeeded(trade);
             if (left == 0) return string.Empty;
-            string unit = trade.FindGoodByNameOrCode(CommoditySlug)?.LedgerUnit;
             int? room = trade.RoomFor(CommoditySlug);
             long price = asks.Count > 0
                 ? asks.Min(row => row.UnitPriceMinor)
@@ -202,15 +221,10 @@ namespace TacSim.UI
 
         public bool MatchesListing(MarketListingRow row, TacSimTradeAndShipState trade)
         {
-            if (row == null || string.IsNullOrEmpty(CommoditySlug) || CountsElsewhere(trade)) return false;
-            if (!(row.IsWantedBid ? SellsHere(trade) : BuysHere(trade))) return false;
-
-            string code = NormalizeGoodSlug(row.GoodCode);
-            if (!string.IsNullOrEmpty(code) && string.Equals(code, CommoditySlug, StringComparison.OrdinalIgnoreCase))
-                return true;
-
-            string item = NormalizeGoodSlug(row.ItemName);
-            return !string.IsNullOrEmpty(item) && string.Equals(item, CommoditySlug, StringComparison.OrdinalIgnoreCase);
+            // What is traded with a person counts for no quest.
+            if (row == null || row.IsOfPerson || string.IsNullOrEmpty(CommoditySlug)) return false;
+            bool isOfGood = string.Equals(NormalizeGoodSlug(row.GoodCode), CommoditySlug, StringComparison.OrdinalIgnoreCase) || string.Equals(NormalizeGoodSlug(row.ItemName), CommoditySlug, StringComparison.OrdinalIgnoreCase);
+            return isOfGood && !CountsElsewhere(trade) && (row.IsWantedBid ? SellsHere(trade) : BuysHere(trade));
         }
 
         public static string NormalizeGoodSlug(string raw)
@@ -1175,7 +1189,7 @@ namespace TacSim.UI
         private bool SellsHere(MushQuestCheckpoint step, QuestTradeNeed need)
         {
             var trade = _boundTradeState;
-            if (!need.WantsSell || trade == null || !trade.AtBerth || trade.IsOnPad || trade.HasPassage || need.Aboard(trade) <= 0) return false;
+            if (!need.WantsSell || trade == null || !trade.AtBerth || trade.IsOnPad || trade.HasPassage || need.Aboard(trade) <= 0 || trade.OnlyPersons(need.CommoditySlug, buyers: true).Length > 0) return false;
             string here = TacSimTradeAndShipState.VenueNamed(trade.ShipDockedPort, out _);
             string sold = !string.IsNullOrEmpty(step.Objective?.SalePort) ? step.Objective.SalePort : InferStationPortFromRoomEntry(step.RoomEntry);
             return here.Length > 0 && here == sold && (trade.ActiveVenue.Length == 0 || TacSimTradeAndShipState.VenueNamed(trade.ActiveVenue, out _) == here);
@@ -1367,7 +1381,8 @@ namespace TacSim.UI
         }
 
         /// <summary>The goods aboard that an open step of any quest wants sold elsewhere or put into the works, by their code: they are not sold here to make room.</summary>
-        internal ICollection<string> CargoToKeep() => TacSimHoldStays.KeptOf(CargoOfTheQuests(PortOfTrade));
+        /// <param name="toAnyBuyer">Also what a quest sells here, while the best bid for it is that of a person. Without it only the goods that no sale here is for.</param>
+        internal ICollection<string> CargoToKeep(bool toAnyBuyer = true) => TacSimHoldStays.KeptOf(CargoOfTheQuests(PortOfTrade), toAnyBuyer ? _boundTradeState : null);
 
         private bool IsMiningOreStowed(QuestSurfaceMiningStatus status)
         {
@@ -1511,12 +1526,14 @@ namespace TacSim.UI
             bool isTradeHold = hasHold &&
                                (holdSum.StartsWith("[HOLD]", StringComparison.Ordinal) ||
                                 holdSum.StartsWith("[HOLD READY]", StringComparison.Ordinal));
+            // Nothing is bought into a ship that is cleared to leave, and to sail without the goods is no step of the quest.
+            if (hasTradeNeed && tradeNeed.IsHeldByClearance(_boundTradeState)) return false;
             if (isTradeHold && !holdReady && hasTradeNeed && tradeNeed.WantsBuy && !tradeNeed.IsBoughtElsewhere(_boundTradeState))
             {
                 kind = NpcQuestQuickActionKind.ExchangeBuy;
                 return true;
             }
-            if (isTradeHold && holdReady && hasTradeNeed && tradeNeed.WantsSell && atDest)
+            if (isTradeHold && holdReady && hasTradeNeed && tradeNeed.WantsSell && atDest && _boundTradeState.OnlyPersons(tradeNeed.CommoditySlug, buyers: true).Length == 0)
             {
                 kind = NpcQuestQuickActionKind.DestSell;
                 return true;
@@ -2262,7 +2279,7 @@ namespace TacSim.UI
         {
             var next = NextStepOf(q);
             port = next?.Objective?.Kind == "market_purchase" ? next.Objective.Market : next?.Objective?.Origin;
-            return TryExtractTradeNeedFromCheckpoint(string.Empty, next, out var need) && need.IsBoughtElsewhere(_boundTradeState) && !SellsHere(next, need) && !TryGetSaleHere(q, out _);
+            return TryExtractTradeNeedFromCheckpoint(string.Empty, next, out var need) && need.IsBoughtElsewhere(_boundTradeState) && !need.IsHeldByClearance(_boundTradeState) && !SellsHere(next, need) && !TryGetSaleHere(q, out _);
         }
 
         private bool TryGetDestinationPortForQuest(MushActiveQuest q, out QuestDestinationHint hint)

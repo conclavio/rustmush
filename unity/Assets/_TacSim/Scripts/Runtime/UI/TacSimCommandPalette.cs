@@ -98,6 +98,8 @@ namespace TacSim.UI
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
+        /// <summary>Whether this window is the palette and nothing is written in it.</summary>
+        internal bool IsEmptyIn(RectTransform window) => IsOpen && window != null && window.gameObject == _modalRoot && string.IsNullOrEmpty(_searchInput?.text);
         public int FilteredMatchCount => _filteredIndices.Count - (_filteredIndices.Contains(SendAsTyped) ? 1 : 0);
         private PaletteEntry FilteredEntry(int row) =>
             _filteredIndices[row] == SendAsTyped ? _typedEntry : _allEntries[_filteredIndices[row]];

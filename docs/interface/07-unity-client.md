@@ -74,11 +74,31 @@ closes it when it is on top. The options close when another window opens. The ca
 characters have a Quit button of their own, with one press. A talk, a question, the Co-op desk, a quest and the Journal are
 [side panels](#talks-questions-and-quests), which stop nothing while the player walks.
 
-**Esc** leaves the input line, or a field of a side panel or of the trade terminal, then closes the window on top, then ends a walk or
-drops the target, and only then opens the menu (`TacSimEscMenu`). In every other window it closes the window at once, also while a
-field has the keys. The menu pauses nothing. "Change character" and "Quit" take a second press, send `QUIT`, and wait two seconds at
-most for the server's goodbye. Closing the window of the client is no such clean way out: the server then keeps the character in the
-world for some minutes, as after a lost connection.
+**Esc** leaves the input line or the field that the player writes in, then closes the window on top, then ends a walk or drops the
+target, and only then opens the menu (`TacSimEscMenu`). The menu pauses nothing. "Change character" and "Quit" take a second press,
+send `QUIT`, and wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the
+server then keeps the character in the world for some minutes, as after a lost connection.
+- **In every window the first Esc leaves the field**, the typed words stay in it, and a first press waits no longer. The next Esc
+  closes the window. That holds for the palette, the options and the studio too, but an empty palette closes at once. On the sign-in Esc only leaves the field.
+- **One place has this rule**: the engine would put the old text back on Esc, and `TacSimPlainField` does not. A new field needs
+  nothing for it when it is made with `TacSimTextFields.AddTo`, and a test finds one that is made otherwise. `onEndEdit` hears the
+  typed words on Esc, so it must not send anything.
+- **What was not sent or saved still stands there** when the window opens again: a letter, a note, a ticket, a bug report, the own
+  description, a program, a macro, a size of the window. The palette alone begins anew.
+
+**What a player writes in the window of the mail stays in its box until the game has it** (`TacSimSocialAndMailModal.Send.cs`).
+Without a connection nothing goes out, and the window says so.
+- **A letter**: the server answers with a line of words, and no field of a frame says that it took the letter. But the letter then
+  stands in the folder SENT. So the client reads that folder, sends the command and reads the folder again. Over the form it says
+  that the letter is on its way, and then what became of it. The server's own answer stands at the bottom of the window.
+- **Without an answer nobody knows whether the letter went out.** The button then says `CHECK SENT`, looks for it and sends
+  nothing, so no letter goes out twice.
+- **A line on a channel** stays until the player's own line comes back on that channel. On an IC channel the word of the game that it
+  is on its way is enough, because the line itself comes later. A new channel stays in its boxes until it is in the list. A line
+  with the tag `error` is a refusal. After five seconds without an answer, sending the same again takes a second press.
+- **A note, an order, a guest and the names for a party** stay until their feed has them (`TacSimSentWords`).
+- The words outlive the end of a session. They are gone as soon as another character plays, together with what is known of their
+  way. The World window (requests, replies, proposals) empties its boxes by the same rule (`TacSimWordsOfOneCharacter`).
 
 **The tabs of the log** go by the type of a line (`TacSimLogLine`) and never by its words. LOCAL has the room and what is
 said in it, COMMS has pages, channels and mail, COMBAT has the fight and the controls, and SYSTEM has the commands and what the
@@ -296,12 +316,8 @@ at another port, the head shows the locker here when it is open, and else says t
 - **The five tabs** are the Exchange, the price history, jobs and crew, works and shipyard, and the sailing plan. The code of the three in
   the middle is in `TacSimEconomyPanels`.
 - **Another window over the terminal hides it whole**, and Esc brings it back. A run of trades goes on meanwhile.
-- **Esc** leaves a field, on every tab, then closes the list of the shops or the help page, then the window. The typed words stay in the
-  field, a first press waits no longer, and a run of trades goes on. Closing the window in any way stops the run. The keys 1 to 9 pick
-  nothing here.
-- **A new field needs nothing for that** when it is made with `TacSimTextFields.AddTo` and stands anywhere in the window. The engine
-  would put the old text back on Esc. In here (`TacSimEscKeepsWords`) Esc is like a click beside the field, so `onEndEdit` hears the
-  typed words. It must not send anything.
+- **Esc** leaves a field first, as in every window, then closes the list of the shops or the help page, then the window. A run of trades
+  goes on when a field is left. Closing the window in any way stops the run. The keys 1 to 9 pick nothing here.
 - **`Help`** puts the page of the open tab in place of the tab (`TacSimTerminalHelp`), and a second press or `Close help` brings the tab
   back. After five seconds without an answer it says so and offers `Try again`. A page that comes after the player closed it stays
   in the log.
@@ -342,7 +358,11 @@ no rows here: the head and the cargo window have them.
 - **`Sell all` takes two presses that are at least half a second apart.** It names what goes, what the player gets and what stays: what a
   quest wants elsewhere or for the works, finds, parts, munitions and kits stay aboard, and each has a button of its own.
 - **The lots go one after another.** When the window closes, the rest stays aboard.
-- **A ship that is cleared to leave** neither loads nor sells, and the three views say so.
+- **Goods that a quest sells here** bring what the best buyer pays whose purchase counts. When a person pays more, the note under the good says
+  how much, and that it does not count, and `Sell all` leaves the lot: a run sells into the best bid. Its own button sells to the house.
+  Where only a person buys, the row has that bid, and `Sell all` leaves the lot too.
+- **A ship that is cleared to leave** neither loads nor sells, and the three views say so. That goes for fuel and stores too, also with an open
+  locker: while the ship lies here, the server takes goods for its hold. A shopkeeper has the same acts off, with the reason.
 - `Cargo and locker` opens the cargo window over the terminal. Its `SELL` says what the player gets. Its other sums are still before the
   port's part and the Co-op's share.
 
@@ -366,9 +386,16 @@ nothing to say. On Spreads the band is silent while it is about the board.
 - **The band, the marked rows, the line of the ship, the notes in the hold, the counter of a talk and the tracker name the same good, port
   and amount.** `TacSimTradeQuestsTests` walks every quest that trades or has an order at the works through them. A sale is marked only at
   the port where the quest counts it.
+- **What is traded with a person counts for no quest** (`party` of a row and of `bid_here`), as the server counts a trade with an organization
+  alone, and the houses are organizations. Such a row stays and can be traded by hand, but has no mark, and no act for the quest names it. With no
+  other buyer the band says `sold here, but only a person buys now, and that does not count`, without an act. A row without `party` counts as
+  before.
 - **Without the ship nothing is sold for a quest**, whatever lies in the locker, and what is bought for a run does not count. The band says
   `sold here once your ship is here` or `bought here once your ship is here` then, and has no act. No row, counter or desk is marked for
-  it. The same goes for a sale while she is cleared to leave. While nobody has said where the ship is, the trade stands there.
+  it. The deed of a purchase by hand says before the second press that the goods go into the locker and do not count for the quest. While
+  nobody has said where the ship is, the trade stands there.
+- **With a ship here that is cleared to leave nothing is bought or sold for a quest** (`IsHeldByClearance`, `IsHoldOutOfReach`): `bought here, but
+  your ship is cleared to leave`, without an act or a mark. The tracker says the same. It asks for no supplies then either.
 - **A purchase that is a step of its own** (`market_purchase`) counts without the ship too, and stays marked. It waits for her only while a
   run of the same quest still wants the same goods from that port (`IsForRun`), or the player would have to buy them twice.
 - **A step at the works** has the words of the tracker, its port when that is another one, and the count. In a room of the works
@@ -495,7 +522,7 @@ dotnet test unity/CI~/TacSim.CI.csproj --configuration Release
 
 This needs the .NET 8 SDK and not Unity. It compiles the runtime, editor and test scripts as three
 assemblies, as Unity does. Each one sees only what its own `.asmdef` names. The engine is a set of
-hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,870 tests.
+hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,980 tests.
 
 What ties the client to the server:
 - **Recorded frames.** Rust tests write some of the server's frames to fixture files, and fail when the

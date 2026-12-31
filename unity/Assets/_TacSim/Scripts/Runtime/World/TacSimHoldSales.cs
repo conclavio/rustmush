@@ -33,8 +33,12 @@ namespace TacSim.World
         public string CostWords;
         /// <summary>A part was mined, and the cost is the average of all of it.</summary>
         public bool IsPartlyMined;
-        /// <summary>The best bid here that the player can sell into now, or null.</summary>
+        /// <summary>The best bid here that the player can sell into now, or null. Of goods that a quest sells here it is the best one that counts for it.</summary>
         public MarketListingRow Bid;
+        /// <summary>The bid of a person that pays more than <see cref="Bid"/>, for goods that a quest sells here, or null: a sale to that person counts for nothing.</summary>
+        public MarketListingRow PaysMore;
+        /// <summary>A quest wants the goods sold, and <see cref="Bid"/> is that of a person.</summary>
+        public bool CountsForNothing => (Quest == TacSimHoldNote.SellsHere || Quest == TacSimHoldNote.SellThere) && Bid?.IsOfPerson == true;
         /// <summary>How much of it one sale of all takes: what is free, and no more than the bid buys.</summary>
         public int Takes;
         /// <summary>What the player gets for that. It is worked out here when <see cref="IsAbout"/>, and not told by the server.</summary>
@@ -77,7 +81,7 @@ namespace TacSim.World
             if (trade == null) return rows;
             bool sells = SellsNow(trade);
             string lies = TacSimTradeAndShipState.VenueNamed(trade.ShipDockedPort, out _);
-            var stays = new HashSet<HoldCargoLot>(TacSimHoldStays.Of(trade, keeps ?? TacSimHoldStays.KeptOf(wants)).Select(one => one.Lot));
+            var stays = new HashSet<HoldCargoLot>(TacSimHoldStays.Of(trade, keeps ?? TacSimHoldStays.KeptOf(wants, trade)).Select(one => one.Lot));
             var inRun = new HashSet<ulong>();
             foreach (var lot in trade.CargoLots)
             {
@@ -98,7 +102,7 @@ namespace TacSim.World
                 if (wants != null && wants.TryGetValue(good, out var want)) (row.Quest, row.QuestPort) = (want.Note, want.Port);
                 if (sells) Price(trade, lot, row);
                 // The run finds the bid with the goods, where an older server names none.
-                row.InSellAll = row.Sells && lot.KnowsBidHere && (row.BlockedText == null || row.Waits) && !stays.Contains(lot) && inRun.Add(row.Bid.ListingId);
+                row.InSellAll = row.Sells && !row.CountsForNothing && lot.KnowsBidHere && (row.BlockedText == null || row.Waits) && !stays.Contains(lot) && inRun.Add(row.Bid.ListingId);
                 row.Elsewhere = BuyersOf(trade, good, lies, sells ? lies : null);
                 rows.Add(row);
             }
@@ -109,7 +113,13 @@ namespace TacSim.World
         {
             var bid = trade.BestBidHere(lot);
             if (bid == null || bid.Quantity <= 0) return;
-            (row.Bid, row.Takes, row.BlockedText, row.Waits) = (bid, Math.Min(row.Free, bid.Quantity), lot.SaleBlockedText, lot.SaleWaits);
+            (row.BlockedText, row.Waits) = (lot.SaleBlockedText, lot.SaleWaits);
+            if (row.Quest == TacSimHoldNote.SellsHere && bid.IsOfPerson && TacSimTradeAndShipState.BestCountedBid(trade.Listings, lot.GoodId) is { } counted)
+            {
+                // What the server says against a sale is about the other bid.
+                (row.PaysMore, bid, row.BlockedText, row.Waits) = (bid, counted, null, false);
+            }
+            (row.Bid, row.Takes) = (bid, Math.Min(row.Free, bid.Quantity));
             if (row.Takes == 0) return;
             long gross = bid.UnitPriceMinor * row.Takes, net = TacSimSale.Said(trade, bid, row.Takes);
             (row.NetMinor, row.IsAbout) = (net, net != gross || trade.CharterSharePermille > 0);

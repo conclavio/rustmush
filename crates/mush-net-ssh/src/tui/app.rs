@@ -45,6 +45,7 @@ mod offers;
 mod overlays;
 pub(crate) mod people;
 mod quest_way;
+mod questions;
 pub(crate) mod snapshot;
 mod voyage;
 
@@ -507,6 +508,8 @@ struct TuiRequest {
     /// the only thing a queue has to keep a dead ask from blocking the live
     /// ones behind it.
     deadline_ms: Option<u64>,
+    /// What the player wrote of the answer before they set it aside.
+    kept: String,
 }
 
 /// One command from the `commands.list` keyframe.
@@ -741,6 +744,8 @@ pub struct TuiApp {
     /// store answers `pending[0]`, so an overlay showing the newest would
     /// measure the player's answer against an ask they cannot see.
     requests: VecDeque<TuiRequest>,
+    /// The question on the screen. The others wait until the player opens them.
+    shown_question: Option<questions::ShownQuestion>,
     /// The request id whose free-text answer the input box is capturing (I10).
     answering: Option<(u64, String)>,
     thinking: Vec<(String, i64)>,
@@ -1226,6 +1231,7 @@ impl TuiApp {
             quest_milestones: QuestMilestoneTracker::default(),
             market: MarketDesk::new(),
             requests: VecDeque::new(),
+            shown_question: None,
             answering: None,
             thinking: Vec::new(),
             composing: Vec::new(),
@@ -1453,7 +1459,7 @@ impl TuiApp {
             || self.treasury_desk.open
             || self.jobs_desk.open
             || self.answering.is_some()
-            || !self.requests.is_empty()
+            || self.question_shown()
             || self.input_mode != InputMode::Normal
     }
 
@@ -2980,6 +2986,8 @@ impl TuiApp {
                 // one string. The line becomes the draft instead, and comes
                 // back the next time input mode opens empty.
                 if spec.mode != InputMode::Normal {
+                    // A password is no answer to a question.
+                    self.set_answer_aside();
                     self.workshop.open = false;
                     if !self.line.is_empty() {
                         self.draft = Some(self.line.text());
@@ -3630,30 +3638,18 @@ impl TuiApp {
                 options,
                 deadline_ms,
             } => {
-                // Interface plan I10: queue the ask, oldest first, and show
-                // the front one. A repeat of an id replaces in place (the
-                // producer re-sent it — a deadline moved, options changed);
-                // past the subject cap the newest is dropped, because the
-                // engine would not have opened it either. Expired fronts go
-                // first, so an ask that died while the player was away does
-                // not spend the cap or the front slot.
+                // Interface plan I10. Questions of a world that has restarted since are none any more.
                 self.requests.retain(|r| r.epoch == *epoch);
                 self.evict_expired_requests(now);
-                let req = TuiRequest {
+                self.receive_question(TuiRequest {
                     epoch: epoch.clone(),
                     id: *id,
                     kind: *kind,
                     prompt: prompt.clone(),
                     options: options.clone(),
                     deadline_ms: *deadline_ms,
-                };
-                match self.requests.iter().position(|q| q.id == req.id) {
-                    Some(at) => self.requests[at] = req,
-                    None if self.requests.len() < MAX_OPEN_REQUESTS_PER_SUBJECT => {
-                        self.requests.push_back(req);
-                    }
-                    None => {}
-                }
+                    kept: String::new(),
+                });
                 return queries;
             }
             OutputEvent::Hello { panels, .. } => {
@@ -4020,30 +4016,6 @@ impl TuiApp {
         self.scrollback_wrap = None;
     }
 
-    // ---- server-initiated asks (interface plan I10) -----------------------
-
-    /// Drop asks whose deadline has passed, front first; `true` if any went.
-    ///
-    /// The engine removes an expired request and emits NOTHING to the
-    /// subject, so the clock is all a client has. Without this a dead front
-    /// ask blocks every later one for the rest of the connection: the player
-    /// answers a request the engine has already dropped (silently discarded
-    /// server-side) and only then sees the next. Only the front is popped —
-    /// one further back is evicted when it reaches the front, which is the
-    /// first moment it could matter.
-    fn evict_expired_requests(&mut self, now_s: i64) -> bool {
-        let now_ms = u64::try_from(now_s.saturating_mul(1000)).unwrap_or(0);
-        let before = self.requests.len();
-        while self
-            .requests
-            .front()
-            .is_some_and(|req| req.deadline_ms.is_some_and(|d| d <= now_ms))
-        {
-            self.requests.pop_front();
-        }
-        self.requests.len() != before
-    }
-
     /// What a rig brought up that is news, with a sound.
     fn tell_lode(&mut self, news: &[String]) {
         for line in news {
@@ -4154,7 +4126,7 @@ impl TuiApp {
                 && !self.workshop.open
                 && !self.market.form_open()
                 && !(self.active == ScreenId(1) && self.port_walk.drawer_open())
-                && !(self.answering.is_none() && !self.requests.is_empty())
+                && !self.question_shown()
                 && !self.help;
             if !is_plain_input_char {
                 if control_keys >= MAX_TUI_BURST_CONTROL_KEYS {
@@ -4287,6 +4259,15 @@ impl TuiApp {
                 self.handle_mouse(ev, r);
                 return;
             }
+            // From every window and picture, and from a line that is being written.
+            Key::Ctrl('l')
+                if self.answering.is_none()
+                    && self.input_mode == InputMode::Normal
+                    && !self.requests.is_empty() =>
+            {
+                self.open_question();
+                return;
+            }
             // Only an offer the player can see: the bar is not on every screen.
             Key::Ctrl('y')
                 if self.last_offer_bar_hits.is_some()
@@ -4384,7 +4365,7 @@ impl TuiApp {
         }
         if key != Key::Ctrl(']')
             && self.workshop.open
-            && self.requests.is_empty()
+            && !self.question_shown()
             && self.answering.is_none()
             && self.input_mode == InputMode::Normal
         {
@@ -4404,7 +4385,7 @@ impl TuiApp {
         // inside it is the only key that sends — one typed request.
         if key != Key::Ctrl(']')
             && self.market.form_open()
-            && self.requests.is_empty()
+            && !self.question_shown()
             && self.answering.is_none()
             && self.input_mode == InputMode::Normal
         {
@@ -4425,7 +4406,7 @@ impl TuiApp {
             && !self.desk_open()
             && self.caps.width >= FLOOR_COLS
             && self.caps.height >= MIN_CHROME_ROWS
-            && self.requests.is_empty()
+            && !self.question_shown()
             && self.answering.is_none()
             && self.input_mode == InputMode::Normal
         {
@@ -4437,7 +4418,7 @@ impl TuiApp {
         }
         if key != Key::Ctrl(']')
             && self.desk_open()
-            && self.requests.is_empty()
+            && !self.question_shown()
             && self.answering.is_none()
             && self.input_mode == InputMode::Normal
         {
@@ -4485,20 +4466,12 @@ impl TuiApp {
             }
             _ => {}
         }
-        // The overlay owns the keyboard while an ask is showing — but not
-        // while the box is capturing a free-text answer to one (I10): the
-        // next ask waits its turn rather than eating what is being typed
-        // (which is also why the eviction below runs only when the overlay
-        // has the keys — it must never swallow a typed character).
-        if self.answering.is_none() && !self.requests.is_empty() {
-            // A dead ask never eats a key and never hides the ones behind it.
-            // The keystroke that finds one is SPENT on the eviction: the ask
-            // underneath is drawn before it can be answered by a player who
-            // has not seen it yet.
-            if self.evict_expired_requests(self.now()) {
-                return;
+        // The window of a question has the keys, but never while the box holds an answer.
+        if self.question_shown() {
+            // The key that finds the question over is spent, or it would act on what lies behind.
+            if !self.evict_expired_requests(self.now()) {
+                self.request_key(key, r);
             }
-            self.request_key(key, r);
             return;
         }
         if self.quests_overlay.open
@@ -6098,9 +6071,7 @@ impl TuiApp {
         match key {
             Key::Enter => {
                 if self.line.is_empty() {
-                    // An empty line IS the cancel `submit_line` documents —
-                    // it never reaches `submit_line`, so send it here.
-                    self.cancel_answer(r);
+                    self.set_answer_aside();
                     self.leave_input(false);
                     return;
                 }
@@ -6129,9 +6100,7 @@ impl TuiApp {
                 self.submit_line_with_budget(line, r, budget);
             }
             Key::Esc => {
-                // The overlay's own printed contract: "Esc cancels (the game
-                // decides for you)".
-                self.cancel_answer(r);
+                self.set_answer_aside();
                 self.leave_input(true);
                 budget.palette_dirty = false;
             }
@@ -6213,78 +6182,17 @@ impl TuiApp {
         }
     }
 
-    /// A submitted line: a client-local `/command`, else the sticky-mode
-    /// form of a game line (D-I-8: an explicit trigger or a channel alias
-    /// verb always wins).
-    /// Answer the server-initiated request overlay (interface plan I10,
-    /// D-I-21): `y`/`n` for a confirm, a digit for a choice, Enter to type a
-    /// target/text answer in the box, Esc to cancel (the server then applies
-    /// its default). Only the subject sees this, so nothing here idle-stamps.
-    /// Answers go to the OLDEST open ask, which is the one the overlay shows
-    /// and the one the engine's `respond` resolves.
-    fn request_key(&mut self, key: Key, r: &mut InputResult) {
-        let (id, epoch, kind) = match self.requests.front() {
-            Some(req) => (req.id, req.epoch.clone(), req.kind),
-            None => return,
-        };
-        let choice = match kind {
-            RequestKind::Confirm => match key {
-                Key::Char('y' | 'Y') => Some(RespondChoice::Confirm(true)),
-                Key::Char('n' | 'N') => Some(RespondChoice::Confirm(false)),
-                Key::Esc => Some(RespondChoice::Cancel),
-                _ => None,
-            },
-            RequestKind::Choice => match key {
-                Key::Char(c @ '1'..='9') => {
-                    let idx = (c as usize) - ('1' as usize);
-                    self.requests
-                        .front()
-                        .and_then(|req| req.options.get(idx))
-                        .map(|o| RespondChoice::Choose(o.id.clone()))
-                }
-                Key::Esc => Some(RespondChoice::Cancel),
-                _ => None,
-            },
-            RequestKind::Target | RequestKind::Text => match key {
-                Key::Enter => {
-                    // Capture the free-text answer in the box. The ask
-                    // leaves the queue here (`answering` carries its id), so
-                    // the box is not fighting its own overlay for keys.
-                    self.answering = Some((id, epoch));
-                    self.requests.pop_front();
-                    self.enter_input(None);
-                    return;
-                }
-                Key::Esc => Some(RespondChoice::Cancel),
-                _ => None,
-            },
-        };
-        match choice {
-            Some(c) => {
-                r.push_respond((id, epoch, c));
-                // Answered or cancelled, the front ask is done — and the
-                // next one, if any, is now showing.
-                self.requests.pop_front();
-            }
-            None => r.redraw = false,
-        }
-    }
-
     #[cfg(test)]
     fn submit_line(&mut self, line: String, r: &mut InputResult) {
         self.submit_line_with_budget(line, r, &BurstBudget::default());
     }
 
+    /// A submitted line: the answer that the box was opened for, a client-local `/command`, else the sticky-mode
+    /// form of a game line (D-I-8: an explicit trigger or a channel alias
+    /// verb always wins).
     fn submit_line_with_budget(&mut self, line: String, r: &mut InputResult, budget: &BurstBudget) {
-        if let Some((id, epoch)) = self.answering.take() {
-            // The box was capturing a target/text answer (I10): the line is
-            // the answer, not a command; an empty line cancels.
-            let choice = if line.trim().is_empty() {
-                RespondChoice::Cancel
-            } else {
-                RespondChoice::Text(line)
-            };
-            r.push_respond((id, epoch, choice));
+        if self.answering.is_some() {
+            self.send_answer(line, r);
             return;
         }
         if let Some(orders) = joined_orders(&line) {
@@ -6374,21 +6282,6 @@ impl TuiApp {
             StickyMode::Pose => "pose ",
             StickyMode::Emit => "@emit ",
             StickyMode::Ooc => "ooc ",
-        }
-    }
-
-    /// Cancel the ask the box is capturing a free-text answer for, if any.
-    ///
-    /// Every exit from that box goes through here. `answering` gates both the
-    /// key routing in [`TuiApp::handle_key`] and the overlay in
-    /// [`TuiApp::draw`], so one left dangling wedges the whole queue: the next
-    /// ask is neither drawn nor keyed, and the player's next command line is
-    /// eaten as an answer to an ask that is no longer on screen.
-    /// [`TuiApp::leave_input`] cannot do it — `Resumed` calls that too, and
-    /// there no answer should ride the wire.
-    fn cancel_answer(&mut self, r: &mut InputResult) {
-        if let Some((id, epoch)) = self.answering.take() {
-            r.push_respond((id, epoch, RespondChoice::Cancel));
         }
     }
 
@@ -6745,6 +6638,8 @@ impl TuiApp {
         self.port_walk
             .observe_quest_guidance(trade_needs.first().cloned(), dest_port);
         self.port_walk.observe_quest_trade_needs(trade_needs);
+        self.port_walk
+            .observe_quest_cargo(self.quests_snap.cargo_wants(), self.quests_snap.open_runs());
         let stowage = self.port_walk.quest_stowage_telemetry();
         self.port_walk
             .observe_quest_objective_room(self.quest_room(tracked, stowage.as_ref()));
@@ -8706,6 +8601,8 @@ impl TuiApp {
         }
         self.thinking.retain(|(_, at)| now - at < THINKING_TTL_S);
         self.composing.retain(|(_, at)| now - at < COMPOSING_TTL_S);
+        // A question whose time is over is never painted.
+        self.evict_expired_requests(now);
         // **The floor** (16b cut AB.1, 16c `Q-AB1`): narrower than
         // `FLOOR_COLS` no screen is laid out, so none is drawn — one sentence
         // and the box instead of a contorted cockpit. It comes BEFORE the
@@ -9239,16 +9136,17 @@ impl TuiApp {
                                         let need = single.active_trade_need(Some(&q.key))?;
                                         if need.commodity_slug != "provisions"
                                             && need.commodity_slug != "propellant"
-                                            && st.commodity_qty(&need.commodity_slug)
-                                                < need.target_quantity.max(1)
+                                            && need.counted_aboard(
+                                                st.commodity_qty(&need.commodity_slug),
+                                            ) < need.target_quantity.max(1)
                                         {
                                             if need.wants_sell && !need.wants_buy {
                                                 Some((
                                                     Some(need.commodity_slug.replace('_', " ")),
-                                                    false,
+                                                    None,
                                                 ))
                                             } else if need.wants_buy {
-                                                Some((None, true))
+                                                Some((None, Some(st.why_nothing_is_bought(&need))))
                                             } else {
                                                 None
                                             }
@@ -9256,7 +9154,7 @@ impl TuiApp {
                                             None
                                         }
                                     })
-                                    .unwrap_or((None, false));
+                                    .unwrap_or((None, None));
                                 let restock_cue = if let Some(ore_lbl) = sell_only_missing {
                                     format!(
                                         "  |  Stow/mine {ore_lbl} ({} | +chart/ground)",
@@ -9275,7 +9173,9 @@ impl TuiApp {
                                         "  |  Restock {} at {} (+market/list)",
                                         r.commodity_slug, r.room_name
                                     )
-                                } else if buy_cargo_missing {
+                                } else if let Some(Some(why)) = buy_cargo_missing {
+                                    format!("  |  {why}")
+                                } else if buy_cargo_missing.is_some() {
                                     "  |  Buy cargo (+market/list)".to_string()
                                 } else {
                                     "  |  Restock at station Exchange (+market/list)".to_string()
@@ -9402,12 +9302,7 @@ impl TuiApp {
             self.avatar_modal.draw(frame, area);
         }
         self.draw_desks(frame, area);
-        // An ask the engine has already expired is never painted: it would
-        // stand in front of every live one behind it (I10).
-        self.evict_expired_requests(now);
-        if self.answering.is_none() && !self.requests.is_empty() {
-            self.draw_request(frame, area);
-        }
+        self.draw_question(frame, area);
     }
 
     /// **The frame below the floor** (16b cut AB.1): the floor sentence
@@ -9690,6 +9585,9 @@ impl TuiApp {
                     Style::default().fg(col).add_modifier(Modifier::BOLD),
                 ));
             }
+        }
+        if let Some(notice) = self.question_notice_span() {
+            status_spans.splice(0..0, [notice, Span::raw("  |  ")]);
         }
         let status = fit::status(status_spans.into(), usize::from(areas.status.width));
         frame.render_widget(Paragraph::new(status), areas.status);
@@ -10461,16 +10359,17 @@ impl TuiApp {
     }
 
     fn draw_floor(&mut self, frame: &mut Frame<'_>, area: Rect) {
-        let now = self.now();
         let [top, input_area] = Layout::vertical([
             Constraint::Min(0),
             Constraint::Length(INPUT_H.min(area.height)),
         ])
         .areas(area);
         let sentence = [dim_span_owned(&floor_line(area.width))];
-        let lines: Vec<Line<'static>> = wrap_spans(&sentence, usize::from(top.width))
+        let sentence = wrap_spans(&sentence, usize::from(top.width));
+        let notice = self.question_notice_span().map(Line::from);
+        let lines: Vec<Line<'static>> = notice
             .into_iter()
-            .map(Line::from)
+            .chain(sentence.into_iter().map(Line::from))
             .collect();
         frame.render_widget(Paragraph::new(Text::from(lines)), top);
         self.market.draw(frame, top);
@@ -10504,10 +10403,7 @@ impl TuiApp {
             self.avatar_modal.draw(frame, area);
         }
         self.draw_desks(frame, area);
-        self.evict_expired_requests(now);
-        if self.answering.is_none() && !self.requests.is_empty() {
-            self.draw_request(frame, area);
-        }
+        self.draw_question(frame, area);
     }
 
     fn current_quest_port_owned(&self) -> Option<String> {
@@ -10589,6 +10485,10 @@ impl TuiApp {
             self.caps.color,
         );
         let sep = if self.caps.utf8 { " \u{00b7} " } else { " | " };
+        // In front, for the row is cut at its end.
+        if let Some(notice) = self.question_notice_span() {
+            line.spans.splice(0..0, [notice, dim_span_owned(sep)]);
+        }
         for (name, _) in &self.thinking {
             line.spans.push(dim_span_owned(sep));
             line.spans
@@ -11061,7 +10961,9 @@ impl TuiApp {
         if self.sticky != StickyMode::None {
             title.push_str(&format!(" \u{2039}{}\u{203a}", self.sticky.label()));
         }
-        if !input {
+        if self.answering.is_some() {
+            title = "your answer (Esc: later)".to_owned();
+        } else if !input {
             title.push_str(" \u{2039}nav\u{203a} Enter to type");
         }
         if !self.caps.utf8 {
@@ -11104,58 +11006,6 @@ impl TuiApp {
                 y: inner.y,
             });
         }
-    }
-
-    /// The server-initiated request overlay (interface plan I10): the prompt,
-    /// the options (a confirm as `y`/`n`, a choice numbered), and the keys.
-    fn draw_request(&self, frame: &mut Frame<'_>, area: Rect) {
-        let Some(req) = self.requests.front() else {
-            return;
-        };
-        let mut lines: Vec<Line<'static>> = vec![Line::from(Span::styled(
-            sanitize(&req.prompt.to_plain_text()),
-            Style::default().add_modifier(Modifier::BOLD),
-        ))];
-        lines.push(Line::from(""));
-        match req.kind {
-            RequestKind::Confirm => {
-                lines.push(Line::from("y  yes      n  no"));
-            }
-            RequestKind::Choice => {
-                for (i, o) in req.options.iter().enumerate().take(9) {
-                    lines.push(Line::from(format!("{}  {}", i + 1, sanitize(&o.label))));
-                }
-            }
-            RequestKind::Target | RequestKind::Text => {
-                lines.push(Line::from(dim_span_owned("Enter to type your answer")));
-            }
-        }
-        lines.push(Line::from(""));
-        lines.push(Line::from(dim_span_owned(
-            "Esc cancels (the game decides for you)",
-        )));
-        let h = u16::try_from(lines.len() + 2)
-            .unwrap_or(u16::MAX)
-            .min(area.height);
-        let w = area.width.min(64);
-        if h < 3 || w < 10 {
-            return;
-        }
-        let rect = Rect {
-            x: area.x + (area.width - w) / 2,
-            y: area.y + (area.height - h) / 2,
-            width: w,
-            height: h,
-        };
-        frame.render_widget(Clear, rect);
-        // With more than one ask open, say so: the answer goes to THIS one,
-        // and the next takes its place when it does.
-        let title = match self.requests.len() {
-            0 | 1 => "the game asks".to_string(),
-            n => format!("the game asks (1 of {n})"),
-        };
-        let block = Block::default().borders(Borders::ALL).title(title);
-        frame.render_widget(Paragraph::new(Text::from(lines)).block(block), rect);
     }
 
     /// The input as it should appear, honoring the current [`InputMode`].
@@ -11367,6 +11217,7 @@ mod tests {
     mod pad;
     mod picture_clicks;
     mod quest_way;
+    mod questions;
     mod recover_rig;
     mod rig_bars;
     mod sticky_prefill;
@@ -12750,73 +12601,6 @@ mod tests {
         assert_eq!(with_ic.input_text(), "rad ");
     }
 
-    /// I10: the server-initiated request overlay — a confirm answers with
-    /// `y`/`n`, a choice with a digit, a target/text opens the box so the next
-    /// line is the answer, and a key that answers nothing leaves it up. The
-    /// answers ride `InputResult.responds`.
-    #[test]
-    fn request_overlay_answers_across_kinds() {
-        let mut app = app();
-        let req = |id, kind, options: Vec<RequestOption>| OutputEvent::Request {
-            epoch: "test".into(),
-            id,
-            kind,
-            prompt: RichText::plain("?"),
-            options,
-            deadline_ms: None,
-        };
-
-        app.apply_event(&req(1, RequestKind::Confirm, vec![]));
-        assert_eq!(
-            app.feed_input(b"y").responds,
-            vec![(1, "test".into(), RespondChoice::Confirm(true))]
-        );
-
-        app.apply_event(&req(2, RequestKind::Confirm, vec![]));
-        assert_eq!(
-            app.feed_input(b"n").responds,
-            vec![(2, "test".into(), RespondChoice::Confirm(false))]
-        );
-
-        app.apply_event(&req(
-            3,
-            RequestKind::Choice,
-            vec![
-                RequestOption {
-                    id: "razor".into(),
-                    label: "Razor".into(),
-                },
-                RequestOption {
-                    id: "mara".into(),
-                    label: "Mara".into(),
-                },
-            ],
-        ));
-        assert_eq!(
-            app.feed_input(b"2").responds,
-            vec![(3, "test".into(), RespondChoice::Choose("mara".into()))]
-        );
-
-        // Target/Text: Enter opens the box, the next line is the answer.
-        app.apply_event(&req(4, RequestKind::Text, vec![]));
-        assert!(
-            app.feed_input(b"\r").responds.is_empty(),
-            "Enter opens the box"
-        );
-        assert_eq!(
-            app.feed_input(b"Fenris\r").responds,
-            vec![(4, "test".into(), RespondChoice::Text("Fenris".into()))]
-        );
-
-        // A key that answers nothing leaves the overlay up.
-        app.apply_event(&req(5, RequestKind::Confirm, vec![]));
-        assert!(app.feed_input(b"z").responds.is_empty());
-        assert_eq!(
-            app.feed_input(b"y").responds,
-            vec![(5, "test".into(), RespondChoice::Confirm(true))]
-        );
-    }
-
     /// I6: `^R` opens the box with `+roll ` ready and Tab completes the
     /// sheet's categorised dotted traits inside the line (after a space or
     /// a `+`); an uncategorised or non-dotted field is never offered. The
@@ -13375,328 +13159,6 @@ mod tests {
             after.queries[0].1["before_seq"], 7,
             "the cursor did NOT re-arm"
         );
-    }
-
-    /// I10 parity: asks QUEUE oldest-first. The engine's `respond` resolves
-    /// the lowest open id and the web store answers `pending[0]`; a TUI that
-    /// replaced the showing ask with the newest measured the player's answer
-    /// against one they could not see, and lost the older one silently.
-    #[test]
-    fn request_overlay_queues_and_answers_oldest_first() {
-        let mut app = app();
-        let choice = OutputEvent::Request {
-            epoch: "test".into(),
-            id: 7,
-            kind: RequestKind::Choice,
-            prompt: RichText::plain("which door?"),
-            options: vec![
-                RequestOption {
-                    id: "left".into(),
-                    label: "Left".into(),
-                },
-                RequestOption {
-                    id: "right".into(),
-                    label: "Right".into(),
-                },
-            ],
-            deadline_ms: None,
-        };
-        let confirm = OutputEvent::Request {
-            epoch: "test".into(),
-            id: 9,
-            kind: RequestKind::Confirm,
-            prompt: RichText::plain("end the scene?"),
-            options: vec![],
-            deadline_ms: None,
-        };
-        app.apply_event(&choice);
-        app.apply_event(&confirm);
-        let frame = super::super::frame_text(&mut app, 120, 34);
-        assert!(
-            frame.contains("which door?"),
-            "the OLDER ask shows: {frame}"
-        );
-        assert!(!frame.contains("end the scene?"));
-        assert!(frame.contains("the game asks (1 of 2)"), "{frame}");
-
-        assert_eq!(
-            app.feed_input(b"1").responds,
-            vec![(7, "test".into(), RespondChoice::Choose("left".into()))]
-        );
-        let frame = super::super::frame_text(&mut app, 120, 34);
-        assert!(frame.contains("end the scene?"), "the next ask: {frame}");
-        assert!(frame.contains("the game asks"), "{frame}");
-        assert!(!frame.contains("1 of"), "one left: {frame}");
-        assert_eq!(
-            app.feed_input(b"y").responds,
-            vec![(9, "test".into(), RespondChoice::Confirm(true))]
-        );
-        assert!(!super::super::frame_text(&mut app, 120, 34).contains("end the scene?"));
-
-        // Esc on the front one cancels it and reveals the next.
-        app.apply_event(&choice);
-        app.apply_event(&confirm);
-        assert_eq!(
-            app.feed_input(b"\x1b").responds,
-            vec![(7, "test".into(), RespondChoice::Cancel)]
-        );
-        assert!(super::super::frame_text(&mut app, 120, 34).contains("end the scene?"));
-
-        // A repeat of an open id replaces it in place — it does not queue
-        // twice and does not jump the line.
-        app.apply_event(&OutputEvent::Request {
-            epoch: "test".into(),
-            id: 9,
-            kind: RequestKind::Confirm,
-            prompt: RichText::plain("end the scene now?"),
-            options: vec![],
-            deadline_ms: None,
-        });
-        let frame = super::super::frame_text(&mut app, 120, 34);
-        assert!(frame.contains("end the scene now?"), "{frame}");
-        assert!(!frame.contains("1 of"), "still one ask: {frame}");
-
-        // The position rule, where it is observable: a re-send of the FRONT
-        // id while another waits behind it keeps the front slot. (The web
-        // store demoted it to the back and showed the other one; in-place is
-        // the rule that behaves on a remint collision, and the web is moving
-        // to match — D-I-29.)
-        app.apply_event(&choice);
-        let frame = super::super::frame_text(&mut app, 120, 34);
-        assert!(
-            frame.contains("end the scene now?"),
-            "still the front: {frame}"
-        );
-        assert!(frame.contains("the game asks (1 of 2)"), "{frame}");
-        app.apply_event(&OutputEvent::Request {
-            epoch: "test".into(),
-            id: 9,
-            kind: RequestKind::Confirm,
-            prompt: RichText::plain("end it here?"),
-            options: vec![],
-            deadline_ms: None,
-        });
-        let frame = super::super::frame_text(&mut app, 120, 34);
-        assert!(
-            frame.contains("end it here?"),
-            "the front was replaced in place: {frame}"
-        );
-        assert!(
-            !frame.contains("which door?"),
-            "it did not go to the back: {frame}"
-        );
-        assert!(
-            frame.contains("the game asks (1 of 2)"),
-            "still two: {frame}"
-        );
-    }
-
-    /// One `Confirm` ask, with a deadline.
-    fn timed_ask(id: u64, prompt: &str, deadline_ms: Option<u64>) -> OutputEvent {
-        OutputEvent::Request {
-            epoch: "test".into(),
-            id,
-            kind: RequestKind::Confirm,
-            prompt: RichText::plain(prompt),
-            options: vec![],
-            deadline_ms,
-        }
-    }
-
-    /// C5: the engine expires a request and emits NOTHING to the subject, so
-    /// the deadline is all a client has. A dead front ask must not be drawn,
-    /// must not eat the key that finds it, and must not hide the live ask
-    /// queued behind it. (HEAD's single slot self-healed — the newest ask
-    /// replaced the zombie; a queue makes every zombie a blocker.)
-    #[test]
-    fn an_expired_front_ask_is_evicted_before_it_can_eat_a_key() {
-        let mut app = app();
-        // The fixture clock is 52 200 s; `clock_ten_s_later` is 52 210 s.
-        app.apply_event(&timed_ask(1, "the stale ask", Some(52_205_000)));
-        app.apply_event(&timed_ask(2, "the live ask", Some(52_260_000)));
-        let frame = super::super::frame_text(&mut app, 120, 34);
-        assert!(frame.contains("the stale ask"), "{frame}");
-        assert!(frame.contains("the game asks (1 of 2)"), "{frame}");
-
-        app.set_clock(clock_ten_s_later);
-        let r = app.feed_input(b"y");
-        assert!(
-            r.responds.is_empty(),
-            "no answer rides for an ask the engine already dropped: {:?}",
-            r.responds
-        );
-        let frame = super::super::frame_text(&mut app, 120, 34);
-        assert!(
-            frame.contains("the live ask"),
-            "the next one shows: {frame}"
-        );
-        assert!(!frame.contains("the stale ask"), "{frame}");
-        assert!(!frame.contains("1 of"), "one left: {frame}");
-        assert_eq!(
-            app.feed_input(b"y").responds,
-            vec![(2, "test".into(), RespondChoice::Confirm(true))],
-            "and it answers normally"
-        );
-    }
-
-    /// The draw path evicts too, so a dead ask cannot be painted by a repaint
-    /// the player never caused.
-    #[test]
-    fn an_expired_ask_is_never_painted() {
-        let mut app = app();
-        app.apply_event(&timed_ask(1, "the stale ask", Some(52_205_000)));
-        app.set_clock(clock_ten_s_later);
-        let frame = super::super::frame_text(&mut app, 120, 34);
-        assert!(!frame.contains("the game asks"), "{frame}");
-        assert!(app.requests.is_empty(), "and it left the queue");
-    }
-
-    /// Over SSH the `Hello` IS the world-restart seam (`Resumed` reaches no
-    /// Ansi sink). The request registry is RAM-only and ids remint from 1, so
-    /// every open ask died with the world: the queue goes, and a box that was
-    /// capturing an answer to one of them hands its text back as a draft
-    /// rather than sending it to the new world as a command.
-    #[test]
-    fn a_hello_drops_every_open_ask() {
-        let mut app = app();
-        app.apply_event(&OutputEvent::Request {
-            epoch: "test".into(),
-            id: 1,
-            kind: RequestKind::Text,
-            prompt: RichText::plain("name them"),
-            options: vec![],
-            deadline_ms: None,
-        });
-        app.apply_event(&timed_ask(2, "sure?", None));
-        assert!(app.feed_input(b"\r").responds.is_empty(), "the box opens");
-        app.feed_input(b"Fenr");
-        app.apply_event(&OutputEvent::Hello {
-            proto: 1,
-            server: "rustmush".into(),
-            features: vec![],
-            panels: vec![],
-            asset_pack: None,
-        });
-        assert!(app.requests.is_empty(), "the queue is empty");
-        assert!(app.answering.is_none(), "and nothing is being answered");
-        assert_eq!(app.mode(), Mode::Nav);
-        assert_eq!(app.draft(), Some("Fenr"), "the typing is kept as a draft");
-        let frame = super::super::frame_text(&mut app, 120, 34);
-        assert!(!frame.contains("the game asks"), "{frame}");
-        assert!(
-            app.feed_input(b"y").responds.is_empty(),
-            "no answer can ride for a dead ask"
-        );
-    }
-
-    /// C6: Esc out of the box that is capturing a free-text answer cancels
-    /// that ask — the overlay's own printed contract. A dangling `answering`
-    /// wedges BOTH gates (key routing and the overlay), so the next ask would
-    /// be invisible and unkeyed until the player happened to submit a line —
-    /// which would then be eaten as an answer to an ask no longer on screen.
-    #[test]
-    fn esc_out_of_the_answer_box_cancels_the_ask_and_frees_the_queue() {
-        let mut app = app();
-        app.apply_event(&OutputEvent::Request {
-            epoch: "test".into(),
-            id: 1,
-            kind: RequestKind::Text,
-            prompt: RichText::plain("name them"),
-            options: vec![],
-            deadline_ms: None,
-        });
-        app.apply_event(&timed_ask(2, "sure?", None));
-        assert!(app.feed_input(b"\r").responds.is_empty(), "the box opens");
-        assert_eq!(
-            app.feed_input(b"\x1b").responds,
-            vec![(1, "test".into(), RespondChoice::Cancel)]
-        );
-        assert!(app.answering.is_none());
-        let frame = super::super::frame_text(&mut app, 120, 34);
-        assert!(frame.contains("sure?"), "ask 2 shows at once: {frame}");
-        assert_eq!(
-            app.feed_input(b"y").responds,
-            vec![(2, "test".into(), RespondChoice::Confirm(true))]
-        );
-    }
-
-    /// The same for the other exit: an empty line in the box IS the cancel
-    /// `submit_line` documents, and it never reaches `submit_line`.
-    #[test]
-    fn an_empty_line_in_the_answer_box_cancels_the_ask() {
-        let mut app = app();
-        app.apply_event(&OutputEvent::Request {
-            epoch: "test".into(),
-            id: 1,
-            kind: RequestKind::Text,
-            prompt: RichText::plain("name them"),
-            options: vec![],
-            deadline_ms: None,
-        });
-        assert!(app.feed_input(b"\r").responds.is_empty(), "the box opens");
-        assert_eq!(
-            app.feed_input(b"\r").responds,
-            vec![(1, "test".into(), RespondChoice::Cancel)]
-        );
-        assert!(app.answering.is_none());
-        assert_eq!(app.mode(), Mode::Nav);
-    }
-
-    /// Past the engine's own per-subject cap the newest ask is dropped, and
-    /// the ones already open still answer oldest-first.
-    #[test]
-    fn the_request_queue_is_capped_at_the_engine_s_own_limit() {
-        let mut app = app();
-        for id in 0..(MAX_OPEN_REQUESTS_PER_SUBJECT as u64 + 5) {
-            app.apply_event(&OutputEvent::Request {
-                epoch: "test".into(),
-                id,
-                kind: RequestKind::Confirm,
-                prompt: RichText::plain(format!("ask {id}")),
-                options: vec![],
-                deadline_ms: None,
-            });
-        }
-        assert_eq!(app.requests.len(), MAX_OPEN_REQUESTS_PER_SUBJECT);
-        assert_eq!(
-            app.feed_input(b"y").responds,
-            vec![(0, "test".into(), RespondChoice::Confirm(true))],
-            "the oldest is still the one answered"
-        );
-    }
-
-    /// A free-text ask hands the keyboard to the box: the ask behind it must
-    /// not steal the keys, and must be showing again once the line is sent.
-    #[test]
-    fn a_text_ask_keeps_the_box_while_the_next_ask_waits() {
-        let mut app = app();
-        app.apply_event(&OutputEvent::Request {
-            epoch: "test".into(),
-            id: 1,
-            kind: RequestKind::Text,
-            prompt: RichText::plain("name them"),
-            options: vec![],
-            deadline_ms: None,
-        });
-        app.apply_event(&OutputEvent::Request {
-            epoch: "test".into(),
-            id: 2,
-            kind: RequestKind::Confirm,
-            prompt: RichText::plain("sure?"),
-            options: vec![],
-            deadline_ms: None,
-        });
-        assert!(
-            app.feed_input(b"\r").responds.is_empty(),
-            "Enter opens the box"
-        );
-        let frame = super::super::frame_text(&mut app, 120, 34);
-        assert!(!frame.contains("sure?"), "the next ask waits: {frame}");
-        assert_eq!(
-            app.feed_input(b"Fenris\r").responds,
-            vec![(1, "test".into(), RespondChoice::Text("Fenris".into()))]
-        );
-        assert!(super::super::frame_text(&mut app, 120, 34).contains("sure?"));
     }
 
     // -----------------------------------------------------------------------
@@ -14673,7 +14135,14 @@ mod tests {
         assert_eq!(app.mode(), Mode::Nav);
 
         // A pending ask below the floor is painted.
-        app.apply_event(&timed_ask(9, "Hold the ford?", None));
+        app.apply_event(&OutputEvent::Request {
+            epoch: "test".into(),
+            id: 9,
+            kind: RequestKind::Confirm,
+            prompt: RichText::plain("Hold the ford?"),
+            options: vec![],
+            deadline_ms: None,
+        });
         let text = super::super::frame_text(&mut app, 80, 24);
         assert!(
             text.contains("the game asks") && text.contains("Hold the ford?"),

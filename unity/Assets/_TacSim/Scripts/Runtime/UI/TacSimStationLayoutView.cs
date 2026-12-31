@@ -28,6 +28,8 @@ namespace TacSim.UI
         private Text _roomDetailText;
         private InputField _roomNameInput;
         private InputField _roomShortInput;
+        /// <summary>The room whose words were last put into the two fields, and these words.</summary>
+        private (string Id, string Name, string Short) _shownMeta;
         private Button _connectModeBtn;
         private Text _connectModeLabel;
 
@@ -93,10 +95,6 @@ namespace TacSim.UI
         public TacSimStationAutoLayoutModel.StudioStationGeometryAuditReport LastGeometryAudit { get; private set; }
         public bool OccupancyHeatmapMode { get; set; }
         public bool WalkabilityOverlayMode { get; set; }
-        public bool HasFocusedInput =>
-            _root != null && _root.activeSelf && (
-                (_roomNameInput != null && _roomNameInput.isFocused) ||
-                (_roomShortInput != null && _roomShortInput.isFocused));
 
         public TacSimStationLayoutView(
             Transform parent,
@@ -1114,6 +1112,9 @@ namespace TacSim.UI
             sb.AppendLine();
             sb.Append($"NPCs here: {CountNpcsInRoom(rm.Id)}  |  Storefront manifolds: {CountItemsInRoom(rm.Id)}  |  Look details: {rm.Details.Count}");
             if (_roomDetailText != null) _roomDetailText.text = sb.ToString();
+            // The view is drawn again for many reasons. What was typed and not applied stays until another room is picked or the room has other words.
+            if (_shownMeta == (rm.Id, rm.Name, rm.ShortDesc)) return;
+            _shownMeta = (rm.Id, rm.Name, rm.ShortDesc);
             if (_roomNameInput != null) _roomNameInput.SetTextWithoutNotify(rm.Name);
             if (_roomShortInput != null) _roomShortInput.SetTextWithoutNotify(rm.ShortDesc);
         }
@@ -1385,7 +1386,7 @@ namespace TacSim.UI
             go.transform.SetParent(parent, false);
             var img = go.AddComponent<Image>();
             TacSimUiTheme.ApplyPanelChrome(img, new Color(0.06f, 0.09f, 0.14f, 0.98f), TacSimUiTheme.ChromeKind.Input);
-            var input = go.AddComponent<InputField>();
+            var input = TacSimTextFields.AddTo(go);
             var ph = CreateText(go.transform, placeholder, 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.50f, 0.60f, 0.72f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
             var txt = CreateText(go.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.92f, 0.96f, 1f));

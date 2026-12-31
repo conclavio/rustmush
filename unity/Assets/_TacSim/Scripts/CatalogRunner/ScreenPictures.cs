@@ -149,6 +149,16 @@ namespace TacSim.Tests
                 Id = "mail-compose", At = "squad Mail", Words = "The berth is paid until Friday.",
                 Go = Ways(Named("Nav_Social"), Press("MAIL"), stage => { stage.Type("Recipient pilot", "Bob"); stage.Type("Subject", "Your berth"); stage.Type("Message body", "The berth is paid until Friday."); }),
             },
+            new ScreenPicture
+            {
+                Id = "mail-on-its-way", At = "squad Mail", Words = TacSimSocialAndMailModal.LetterOnItsWay,
+                Go = Ways(Named("Nav_Social"), Press("MAIL"), stage => { stage.Type("Recipient pilot", "Bob"); stage.Type("Subject", "Your berth"); stage.Type("Message body", "The berth is paid until Friday."); }, Press("SEND IC MAIL")),
+            },
+            new ScreenPicture
+            {
+                Id = "mail-not-sent", At = "squad Mail", Words = "Enter a valid recipient name",
+                Go = Ways(Named("Nav_Social"), Press("MAIL"), stage => stage.Type("Message body", "The berth is paid until Friday."), Press("SEND IC MAIL")),
+            },
             new ScreenPicture { Id = "channels-list", At = "squad Channels", Words = "Mind the patrol at Kirkwood.", Go = Ways(Named("Nav_Social"), Press("CHANNELS")) },
             new ScreenPicture { Id = "who-list", At = "squad OnlineWho", Words = "Away until the evening", Go = Ways(Named("Nav_Social")) },
             new ScreenPicture { Id = "chart-sky", At = "chart", Words = "CORRIDOR DESTINATIONS", Go = Ways(Named("Nav_Map")) },

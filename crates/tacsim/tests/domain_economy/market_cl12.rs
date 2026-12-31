@@ -336,6 +336,7 @@ fn a_hold_row_has_the_best_bid_of_the_port_for_its_reader() {
             "sell_blocked_text": null,
             "sell_waits": false,
             "listing": listing,
+            "party": "house",
             "unit_price_minor": 7_000,
             "price_text": "70.00cr",
             "qty": 240,
@@ -404,9 +405,10 @@ fn a_hold_row_has_the_best_bid_of_the_port_for_its_reader() {
         (
             &best["unit_price_minor"],
             &best["net_unit_minor"],
-            &best["qty"]
+            &best["qty"],
+            &best["party"]
         ),
-        (&json!(9_000), &json!(8_640), &json!(5)),
+        (&json!(9_000), &json!(8_640), &json!(5), &json!("person")),
         "after the cut and the levy of the port"
     );
     let into = stores.0;

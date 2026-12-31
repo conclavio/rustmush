@@ -175,6 +175,11 @@ export class GameClock {
     return this.#read && this.#read.ic + ((ts - this.#read.ts) / 1_000) * icRate();
   }
 
+  /** The clock of the server in Unix milliseconds, or null before its first frame. */
+  get utcMs(): number | null {
+    return Number.isFinite(this.#ahead) ? performance.now() + this.#ahead : null;
+  }
+
   /** Null while nobody has said. */
   get now(): number | null {
     return this.#at(performance.now() + this.#ahead);

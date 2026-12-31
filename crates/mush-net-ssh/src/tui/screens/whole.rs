@@ -166,13 +166,40 @@ fn the_diagnostics_stay_on_the_top_line_of_a_cockpit() {
     assert!(top.ends_with('…') && !top.contains("drawing"), "{top}");
 }
 
+/// The window of a question hides the picture. Set aside, the question waits on the top line, and the picture is back.
+#[test]
+fn a_question_waits_on_the_top_line_of_a_picture() {
+    let captures = captures();
+    let capture = captures.iter().find(|it| it.id == "space-bridge");
+    let mut stage = Stage::open(capture.expect("a capture"), 120, 36);
+    stage.server.deliver(&mush_proto::OutputEvent::Request {
+        epoch: "test".into(),
+        id: 1,
+        kind: mush_proto::RequestKind::Confirm,
+        prompt: mush_proto::RichText::plain("End the scene?"),
+        options: Vec::new(),
+        deadline_ms: None,
+    });
+    let screen = stage.text();
+    assert!(screen.contains("End the scene?"), "{screen}");
+    assert!(!stage.server.app.pixel_active());
+    stage.server.press(b"\x1b");
+    assert!(stage.server.app.pixel_active());
+    let screen = stage.text();
+    let top = screen.lines().next().expect("a top line");
+    assert!(top.contains("1 question waits (Ctrl-L)"), "{top}");
+    stage.server.press(b"\x0c");
+    let screen = stage.text();
+    assert!(screen.contains("End the scene?"), "{screen}");
+}
+
 /// On a low terminal the way out of the help stays, and the lines that do not fit are counted.
 #[test]
 fn the_help_of_the_keys_keeps_its_way_out_on_a_low_terminal() {
     let captures = captures();
     let capture = captures.iter().find(|it| it.id == "main-key-help");
     let screen = Stage::open(capture.expect("a capture"), 120, 20).text();
-    assert!(screen.contains("+4 more lines"), "{screen}");
+    assert!(screen.contains("+5 more lines"), "{screen}");
     assert!(screen.contains("Esc closes"), "{screen}");
 }
 

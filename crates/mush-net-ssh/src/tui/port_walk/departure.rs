@@ -125,7 +125,7 @@ impl PortWalkState {
             .filter(|need| !["propellant", "provisions"].contains(&need.commodity_slug.as_str()));
         let cargo_label = need.map(|need| need.commodity_slug.replace('_', " "));
         let gap = need.and_then(|need| {
-            let have = self.hold_commodity_quantity(&need.commodity_slug);
+            let have = need.counted_aboard(self.hold_commodity_quantity(&need.commodity_slug));
             let target = need.target_quantity.max(1);
             (have < target)
                 .then(|| format!("{} {have}/{target}", need.commodity_slug.replace('_', " ")))

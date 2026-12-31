@@ -43,9 +43,6 @@ namespace TacSim.UI
 
         internal void Sent(string command) => Shown?.Page?.Sent?.Invoke(command);
 
-        /// <summary>Esc: the field of the open panel had the keys, and lets go of them. The words stay.</summary>
-        internal bool LeavesField() => Shown is { } panel && panel.LeavesField();
-
         /// <summary>Enter: the open panel has a field, which gets the keys.</summary>
         internal bool TakesEnter() => Shown is { } panel && panel.TakesEnter();
 

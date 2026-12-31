@@ -382,7 +382,10 @@ export class GameApp {
   market = new MarketStore();
   presence = new PresenceStore();
   genericViews = new GenericViewStore();
-  requests = new RequestStore();
+  requests = new RequestStore(
+    () => this.quests.clock.utcMs ?? Date.now(),
+    (prompt) => this.#localNotice(`The time is up. The game went on without your answer. It was: ${prompt}`),
+  );
   notifications = new NotificationStore();
   minds = new MindsStore((request, progress) => this.#mindRpc!.request(request, progress),
     (run, page) => this.#req({ kind: "mind.bulk" }, { t: "mind_bulk", d: { run, page } }));
@@ -544,11 +547,10 @@ export class GameApp {
         // re-asked it.
         this.replay.beginSegment();
         this.#armMapHeal();
-        // The server's request registry is RAM-only (I10, D-I-22), so a full
-        // re-attach means any pending request is gone server-side and its id
-        // may be reminted for something else — drop it so a stale answer is
-        // never sent.
-        this.requests.clear();
+        // The questions of the game stay (I10): the gap was this client's, and
+        // the server still waits for their answers. Its registry is RAM-only
+        // (D-I-22), but each question carries the epoch of its run of the
+        // server, so an answer to an old one is dropped there.
         this.tacsim.batch.stop("The session started again.");
         // Channel tabs have the same seam: their cached backlog may now be
         // missing the same messages, but `backlogFetched` would otherwise
@@ -710,7 +712,8 @@ export class GameApp {
     this.replay.clear(); // 16b cut I.2: nothing open, nothing dismissed
     this.#armMapHeal(); // unseated: stops the heal (16b cut B.2)
     this.genericViews.clear();
-    this.requests.clear();
+    // The same character on a new connection still has the questions of the game to answer.
+    this.requests.playedBy(`${this.account}:${this.activeCharKey}`);
     this.notifications.clear();
     this.presence.clear();
     // Review B-166: Clear session BEFORE tacsim so tacsim.clear() never reloads the prior character's avatar.
@@ -743,19 +746,23 @@ export class GameApp {
       this.#clearMinds();
       this.session.applyHello(env.d);
       this.tacsim.syncCharacterAvatarScope();
-      this.requests.clear();
-      // A hello is a new run of the world as far as this client can tell —
-      // the gauges it holds were numbered by the previous one (I1-C4).
-      // BEFORE `#hydrate`, so the keyframes it asks for are the frames the
-      // marks buy.
+      // A hello comes on EVERY attach, a resumed one too, and so it says nothing
+      // of a new run of the server. The questions of the game wait on, and the
+      // last answers go out once more: the old socket may have been dead.
+      for (const { id, epoch, choice } of this.requests.unheard) {
+        c.send({ t: "respond", d: { id, epoch, choice } });
+      }
+      // The gauges can have been numbered by a run before this one (I1-C4), and
+      // nothing here says whether they were. BEFORE `#hydrate`, so the
+      // keyframes it asks for are the frames the marks buy.
       this.vitals.resetWatermarks();
       this.#hydrate();
     });
     c.on("resumed", (env) => {
       // The gateway's reconnected seam, replayed half: the gap came back
-      // from the resume buffer, so there is no rehydrate and no fresh hello
-      // — this is the ONLY notice the client gets that it was away while
-      // the world may have restarted (I1-C4). The replayed frames arrive in
+      // from the resume buffer, so there is no rehydrate. A hello came before
+      // this one, as on every attach, and neither says whether the world has
+      // restarted meanwhile (I1-C4). The replayed frames arrive in
       // order, so the first re-seeds each feed and the rest compare
       // normally. The `replayed: false` half is `onFullRehydrate`, which
       // runs before this handler and resets there.
@@ -853,6 +860,7 @@ export class GameApp {
     });
     c.on("session_info", (env) => {
       const charChanged = this.session.character?.id !== env.d.character.id;
+      if (charChanged && this.session.character) this.requests.clear();
       if (charChanged) {
         this.#clearMinds();
         this.portFeeds.clear();
@@ -867,9 +875,11 @@ export class GameApp {
       if (charChanged) this.tacsim.syncCharacterAvatarScope();
     });
     c.on("request", (env) => {
-      // A server-initiated interaction (I10): hold it; RequestModal shows the
-      // oldest and the answer goes back by id.
+      // A server-initiated interaction (I10): hold it; RequestModal shows it,
+      // or a card for it, and the answer goes back by id.
       this.requests.push(env.d);
+      // One that comes again after a long time without a connection can be over already.
+      this.requests.expireDue();
     });
     c.on("prompt", (env) => {
       this.session.prompt = env.d;
@@ -2413,7 +2423,7 @@ export class GameApp {
     if (!req || !this.client.send({ t: "respond", d: { id, epoch: req.epoch, choice } })) {
       return false;
     }
-    this.requests.remove(id);
+    this.requests.answered(id, choice);
     return true;
   }
 
@@ -2667,7 +2677,7 @@ export class GameApp {
           tone: toneFromTag(trackedReadyTag),
         });
       }
-      const suggested = extractQuestSuggestedAction(tracked, liveStowage, palettePort);
+      const suggested = extractQuestSuggestedAction(tracked, liveStowage, palettePort, this.tacsim.trade);
       if (suggested && !isBlockedPaletteShipCmd(suggested.command)) {
         const sugLower = suggested.command.trim().toLowerCase();
         const dupFinish =

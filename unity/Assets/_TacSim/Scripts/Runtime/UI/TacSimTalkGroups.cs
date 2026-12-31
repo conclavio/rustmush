@@ -84,6 +84,8 @@ namespace TacSim.UI
         public Action Ask;
         /// <summary>The name of the player, so that nobody is offered what they sell themselves. Null while it is not known.</summary>
         public string Player;
+        /// <summary>Why a purchase out of this row does not count for a run that is open, as a sentence, or null.</summary>
+        public Func<MarketListingRow, string> NotForTheRun = _ => null;
 
         internal const string OneIsOut = "A trade is on its way. The amounts follow when it is done.";
 
@@ -114,7 +116,7 @@ namespace TacSim.UI
             foreach (string slug in goods.Where(slug => slug.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (made == Most) yield break;
-                var sale = TacSimSale.Of(Trade, slug, Rows);
+                var sale = TacSimSale.Of(Trade, slug, Rows, forQuest: IsQuest(slug) && QuestSells);
                 if (sale == null) continue;
                 var row = sale.OnBoard ?? sale.Bid;
                 string what = AmountOf(row, slug, sale.Units);
@@ -122,7 +124,7 @@ namespace TacSim.UI
                 var act = Made($"sell:{sale.Bid.ListingId}", $"Sell {what}", "+" + Gets(sale), IsQuest(slug) && QuestSells, isIncome: true,
                     $"sells {what} {(row.IsPersonal && !string.IsNullOrEmpty(row.VendorName) ? $"to {row.VendorName}" : $"at {PlaceOf(row)}")} for {TacSimKitWords.Credits(sale.GrossMinor)}{Taken(sale)}",
                     TacSimTradeAndShipState.SellCommandFor(sale.Bid, sale.Units, false));
-                if (sale.BlockedText != null) (act.Command, act.Reason) = (null, sale.BlockedText);
+                if ((Trade.IsClearedToLeave ? TacSimTradeActs.ClearedReason : sale.BlockedText) is { } why) (act.Command, act.Reason) = (null, why);
                 yield return act;
             }
         }
@@ -147,16 +149,19 @@ namespace TacSim.UI
             foreach (string slug in new[] { QuestGood }.Concat(Goods).Where(slug => !string.IsNullOrEmpty(slug)).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (made == Most) yield break;
-                var ask = TacSimGameCoordinator.FindBestVendorAskListing(rows, slug, null);
+                // What a person sells counts for no quest, whatever it costs.
+                var ask = TacSimGameCoordinator.FindBestVendorAskListing(IsQuest(slug) ? rows.FindAll(row => row != null && !row.IsOfPerson) : rows, slug, null);
                 if (ask == null) continue;
                 bool forQuest = IsQuest(slug) && QuestAmount > 0;
                 int amount = Trade.ComputeFuelSafeVendorQuickBuyQty(ask, slug, Wanted(slug, forQuest), forQuest, reserve, out bool isTopUp, out bool isFull, out bool keepsFuel);
                 if (amount <= 0 || isFull) continue;
                 string what = AmountOf(ask, slug, amount), price = TacSimKitWords.Credits(ask.UnitPriceMinor * amount);
                 made++;
-                yield return Made($"buy:{ask.ListingId}", $"{(isTopUp && !IsQuest(slug) ? "Top up" : "Buy")} {what}", price, IsQuest(slug), isIncome: false,
-                    $"buys {what} {(ask.IsPersonal && !string.IsNullOrEmpty(ask.VendorName) ? $"from {ask.VendorName}" : $"at {PlaceOf(ask)}")} for {price}{(keepsFuel ? ", with the fuel for the trip reserved" : string.Empty)}",
+                var act = Made($"buy:{ask.ListingId}", $"{(isTopUp && !IsQuest(slug) ? "Top up" : "Buy")} {what}", price, IsQuest(slug), isIncome: false,
+                    $"buys {what} {(ask.IsPersonal && !string.IsNullOrEmpty(ask.VendorName) ? $"from {ask.VendorName}" : $"at {PlaceOf(ask)}")} for {price}{(keepsFuel ? ", with the fuel for the trip reserved" : string.Empty)}{(NotForTheRun(ask) is { } note ? $". {note}" : string.Empty)}",
                     Trade.FormatOneClickAtomicBuyCommand(ask.ListingId, amount, ask.UnitPriceMinor));
+                if (Trade.IsClearedToLeave) (act.Command, act.Reason) = (null, TacSimTradeActs.ClearedReason);
+                yield return act;
             }
         }
 

@@ -1487,6 +1487,9 @@ the web client.**
   answers by id, Cancel sends `cancel`, the deadline drops it locally so the
   server applies its default), wired into `GameApp` (`c.on("request")`,
   `respond(id, choice)` sends `Respond`, cleared at every game-entry seam).
+  *Since 2026-12-31 a new connection of the same character keeps the pending
+  requests. Another character or a new run of the server (`epoch`) clears
+  them.*
   Tests in
   `requests.test.ts`.
 - **The additive-variant tax:** an ignore or seam arm in `mush-ansi` (line
@@ -2409,7 +2412,10 @@ Six standing rules:
   post-restart remint collision the fresh ask replaces a zombie at the front
   instead of queuing behind it. Recorded cost: the TUI mirrors
   `MAX_OPEN_REQUESTS_PER_SUBJECT` as a local constant (the transport crate
-  does not depend on `mush-core`).
+  does not depend on `mush-core`). *Since 2026-12-31 the web, the TUI and Unity
+  put the request with the nearest deadline first, and the player can open
+  another one. Each answer names its request by `id` and `epoch`. The engine's
+  line-mode `respond` still answers the oldest.*
 - **D-I-30** (I12) Line-mode `@history` is answered **transport-side**, like
   `@tui`, and **never stamps idle**; the TUI's backlog is a **prepend into the
   one scrollback** through the live renderer, with **no new key** (`g`,

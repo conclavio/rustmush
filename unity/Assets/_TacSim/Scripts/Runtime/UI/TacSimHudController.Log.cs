@@ -52,8 +52,6 @@ namespace TacSim.UI
         private string _lastPaged;
         /// <summary>The person whom a press put before the words, as in `Rook Adeyemi, `. The next press puts another one in that place.</summary>
         private string _addressed;
-        /// <summary>The words in the field, for when Esc puts back those from before.</summary>
-        private string _chatWords = string.Empty, _searchWords = string.Empty;
 
         /// <summary>The way out that the player pressed under the text of the room.</summary>
         internal Action<MushExitRef> ExitPressed { get; set; }
@@ -115,8 +113,6 @@ namespace TacSim.UI
             _log.OnTimes += () => SetShowCommsTimestamps(!ShowCommsTimestamps);
             _log.OnClear += () =>
             {
-                _searchWords = string.Empty;
-                // After Esc the field tells nothing of a new text until it has the keys again.
                 _commsSearchInput.SetTextWithoutNotify(string.Empty);
                 SetCommsSearchQuery(string.Empty);
                 _commsSearchInput.ActivateInputField();
@@ -128,20 +124,10 @@ namespace TacSim.UI
             CommsLog.Rows.OnOlderPressed += RequestEarlierNarrativeBacklog;
             CommsLog.Rows.OnExitPressed += exit => ExitPressed?.Invoke(exit);
 
-            _commsSearchInput.onValueChanged.AddListener(typed =>
-            {
-                // On Esc the engine puts the old words back. Each new search goes to the newest line, and the player would lose their place.
-                if (_commsSearchInput.wasCanceled && !_commsSearchInput.isFocused) return;
-                _searchWords = typed;
-                SetCommsSearchQuery(typed);
-            });
-            _commsSearchInput.onEndEdit.AddListener(_ =>
-            {
-                if (_commsSearchInput.wasCanceled) _commsSearchInput.SetTextWithoutNotify(_searchWords);
-            });
+            _commsSearchInput.onValueChanged.AddListener(SetCommsSearchQuery);
             _chatInput.onSubmit.AddListener(_ => SubmitChatInput());
             _chatInput.onValueChanged.AddListener(HandleChatInputValueChanged);
-            _chatInput.onEndEdit.AddListener(_ => LeaveChatInput());
+            _chatInput.onEndEdit.AddListener(_ => SetComposingState(false));
 
             BuildOffers(_log.OfferSlot);
             BuildQuestions(_log.QuestionSlot);
@@ -157,7 +143,6 @@ namespace TacSim.UI
             HasMoreNarrativeBacklog = true;
             _askedForOlderAt = null;
             _commsSearchQuery = string.Empty;
-            _searchWords = string.Empty;
             for (int i = 0; i < _chatTabUnread.Length; i++) _chatTabUnread[i] = false;
             ActiveChatTab = ChatLogTab.All;
             // Another character says other things to other people.
@@ -223,8 +208,7 @@ namespace TacSim.UI
         {
             InputMode = mode;
             PagesTo = to;
-            _chatWords = words ?? string.Empty;
-            _chatInput.SetTextWithoutNotify(_chatWords);
+            _chatInput.SetTextWithoutNotify(words ?? string.Empty);
             ShowInputMode();
         }
 
@@ -236,20 +220,6 @@ namespace TacSim.UI
             string to = mode != LogInputMode.Page ? PagesTo : InputMode == LogInputMode.Page && !string.IsNullOrEmpty(PagesTo) ? null : PagesTo ?? _lastPaged;
             WriteInput(mode, to, _chatInput.text);
             FocusChatInput();
-        }
-
-        /// <summary>
-        /// The player leaves the field. After Esc the engine puts the words back that stood there when they came, so what they wrote
-        /// since is written again.
-        /// </summary>
-        private void LeaveChatInput()
-        {
-            if (_chatInput.wasCanceled && _chatInput.text != _chatWords)
-            {
-                _chatInput.SetTextWithoutNotify(_chatWords);
-                ShowInputMode();
-            }
-            SetComposingState(false);
         }
 
         private static string PrimaryObjectName(string raw)
@@ -315,8 +285,6 @@ namespace TacSim.UI
 
         private void HandleChatInputValueChanged(string val)
         {
-            // While the engine puts the old words back, those of the player are not these.
-            if (!_chatInput.wasCanceled || _chatInput.isFocused) _chatWords = val;
             if (!string.IsNullOrEmpty(_chatFocusArmedPrefix) && _chatFocusArmedPrefix.Length == 1)
             {
                 if (Time.frameCount <= _chatFocusArmedFrame + 1 &&
@@ -581,7 +549,6 @@ namespace TacSim.UI
             }
             else
             {
-                _searchWords = string.Empty;
                 _commsSearchInput.SetTextWithoutNotify(string.Empty);
                 _commsSearchInput.DeactivateInputField();
                 if (_commsSearchQuery.Length > 0)

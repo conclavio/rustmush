@@ -147,6 +147,7 @@ impl TuiApp {
             Line::from("F10 or /minds: owned mind cards, ordered rules and read-only source"),
             Line::from("F11 quests   F12 World Affairs   ^B Squad desk   ^F your avatar's look"),
             Line::from("^Y first offer to the box   Alt+Shift+X clears offers   /mouse on or off"),
+            Line::from("^L opens a question of the game that waits; Esc sets one aside"),
             Line::from(""),
         ];
         for b in self.keys() {

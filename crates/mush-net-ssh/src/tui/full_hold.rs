@@ -26,6 +26,15 @@ pub struct BidHere {
     pub blocked: Option<String>,
     /// Whether that ends by itself.
     pub waits: bool,
+    /// A person buys here, so a sale counts for no quest (`party`).
+    pub by_person: bool,
+}
+
+/// Whether a person posted this row, or this bid. The server counts trades with an organization alone for a quest, and
+/// an older one does not say who it was.
+#[must_use]
+pub fn is_of_a_person(row: &Value) -> bool {
+    row["party"] == "person"
 }
 
 impl BidHere {
@@ -41,6 +50,7 @@ impl BidHere {
                 .then(|| raw["sell_blocked_text"].as_str().map(sanitize))
                 .map(|why| why.unwrap_or_else(|| "It cannot be sold now.".to_owned())),
             waits: raw["sell_waits"] == true,
+            by_person: is_of_a_person(raw),
         })
     }
 }

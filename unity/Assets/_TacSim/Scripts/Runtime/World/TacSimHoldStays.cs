@@ -20,13 +20,17 @@ namespace TacSim.World
     /// </summary>
     internal static class TacSimHoldStays
     {
-        /// <summary>The goods that stay aboard for a quest, of all that the quests want (<see cref="TacSim.UI.TacSimQuestJournal.CargoOfTheQuests"/>). What a quest sells here is not among them.</summary>
-        internal static ICollection<string> KeptOf(IReadOnlyDictionary<string, (TacSimHoldNote Note, string Port)> wants)
+        /// <summary>
+        /// The goods that stay aboard for a quest, of all that the quests want (<see cref="TacSim.UI.TacSimQuestJournal.CargoOfTheQuests"/>). What a quest sells here is
+        /// among them only while a person bids the most for it: a run sells each lot into its best bid, and that sale would not count. The lot's own button goes by the bid that counts.
+        /// </summary>
+        internal static ICollection<string> KeptOf(IReadOnlyDictionary<string, (TacSimHoldNote Note, string Port)> wants, TacSimTradeAndShipState trade)
         {
             var kept = new HashSet<string>(StringComparer.Ordinal);
             if (wants != null)
                 foreach (var one in wants)
-                    if (one.Value.Note != TacSimHoldNote.SellsHere) kept.Add(one.Key);
+                    if (one.Value.Note != TacSimHoldNote.SellsHere || trade != null && trade.CargoLots.Exists(lot =>
+                            lot != null && TacSimTradeAndShipState.CanonicalCargoGoodSlug(lot.GoodId) == one.Key && trade.BestBidHere(lot)?.IsOfPerson == true)) kept.Add(one.Key);
             return kept;
         }
 

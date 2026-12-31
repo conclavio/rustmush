@@ -123,6 +123,8 @@ From either mode:
                the palette puts in the box turns the mode off, so a command
                is not said aloud. A draft that you left keeps it.
   Ctrl-R       Open the box with `+roll ` ready (Tab completes sheet traits).
+  Ctrl-L       Open a question of the game that waits, the one with the nearest
+               deadline first. While one is open, go to the next.
   Ctrl-N       On the channel screen, highlight the next channel of the
                focused list (wrapping); Ctrl-O swaps between the IC and OOC
                lists. Elsewhere both do nothing.
@@ -370,11 +372,14 @@ cockpit picture are in `help cockpit`, and those of a ship's bridge in `help spa
   i, a                   Your own goods, or the arbitrage list; again to go
                          back.
   v, c                   Another kind of goods on the board. On your own
-                         goods, c does that and v sells every lot that has
-                         a bid here: the first press lists the lots and the
-                         total, the second sells. When the hold is ready for
-                         the refit of your quest, c on the board opens the
-                         Co-op tab.
+                         goods, c does that and v sells the lots that have
+                         a bid here: the first press lists them, the total
+                         and what stays aboard, the second sells. Goods that
+                         a quest sells at another port or needs for the
+                         works, parts, kits, munitions and finds stay aboard,
+                         and each sells by its own row. When the hold
+                         is ready for the refit of your quest, c on the board
+                         opens the Co-op tab.
   [ ]                    Less or more.
   m                      As much as fits.
   b, s, Enter            Buy, sell, or what the row does.
@@ -497,6 +502,19 @@ cockpit picture are in `help cockpit`, and those of a ship's bridge in `help spa
   r                      Ask again.
   PgUp, PgDn             Scroll.
   Esc, q                 Close.
+
+### The questions of the game
+
+  y, n                   Yes or no.
+  0-9, Up, Down          Pick an option. With no more than nine, its number
+                         answers at once. With more, type the number.
+  Enter                  Take the option you picked, or type an answer in the
+                         box.
+  Esc                    Later. The question waits, and Ctrl-L opens it again.
+  X                      Do not answer; only with Shift. The game decides for
+                         you. Not where the answer is written, since that can
+                         begin with an X.
+  Ctrl-X                 The same, for every question.
 
 ### Your avatar's look
 
@@ -794,9 +812,17 @@ through typing is put aside rather than carried into the password field: it
 comes back the next time you open the box on an empty line.
 
 When the game asks you something — a confirmation, a pick from a few
-options, a short line — an overlay opens over the screen. Pick an option and
-press Enter, or type the answer in the box for a free-text ask; Esc declines
-and the game takes its default. A notice (new mail, a page, an alert) prints
+options, a short line — an overlay opens over the screen. Pick an option, or
+type the answer in the box for a free-text ask. Esc never answers: it sets the
+question aside, also out of the box, where what you wrote of the answer is kept.
+The question goes on waiting until its time is over, the status line says how
+many wait, and Ctrl-L opens the one with the nearest deadline. Shift-X means "Do
+not answer", and then the game takes its default. Where the answer is written, that
+is Ctrl-X. A question that opens by itself takes no answer in its first half
+second, so a key that you meant for the screen does not answer it. An answer that
+is too long for the game stays in the box. While you write a line, or have
+one unfinished, a new question opens nothing and takes no key: it prints a line
+into the scrollback and waits for Ctrl-L. A notice (new mail, a page, an alert) prints
 into the scrollback as `[category] text`, with the reply command in
 parentheses; while the scene tail is off-screen the status line counts what
 arrived (`! 3 new`, or a bell where the terminal draws one), and the count

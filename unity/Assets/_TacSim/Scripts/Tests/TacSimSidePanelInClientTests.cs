@@ -255,12 +255,17 @@ namespace TacSim.Tests
         });
 
         [Test]
-        public void InAPaletteOverThePanelEscClosesThePalette() => With("main-log", stage =>
+        public void InAPaletteOverThePanelEscLeavesItsField_AndThenClosesThePaletteAlone() => With("main-log", stage =>
         {
             var hud = stage.Hud;
             var panel = Open(stage);
             hud.CommandPalette.SetOpen(true);
-            hud.Room.Named("CommandPaletteModal").GetComponentsInChildren<InputField>(true).First().ActivateInputField();
+            var field = hud.Room.Named("CommandPaletteModal").GetComponentsInChildren<InputField>(true).First();
+            field.text = "market";
+            field.ActivateInputField();
+            Frame(stage);
+            hud.HandleEscape();
+            Assert.AreEqual((true, true, false), (hud.CommandPalette.IsOpen, panel.IsOpen, hud.IsTextInputFocused));
             Frame(stage);
             hud.HandleEscape();
             Assert.AreEqual((false, true), (hud.CommandPalette.IsOpen, panel.IsOpen));

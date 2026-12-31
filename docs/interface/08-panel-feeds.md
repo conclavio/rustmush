@@ -2333,9 +2333,10 @@ reader's own business and nobody else gets it.
 
 **Where a load counts is in `objective`**, and never in the words of the quest: `market` of a `market_purchase` and of a `market_sale`,
 `origin` and `destination` of a `trade`. A client marks a bid for the quest only at the port of the sale, however much is aboard, and
-an offer only at the port of the purchase. A `trade` is of one hold, so what is bought for it into a locker does not count: mark its
-offers only while the ship is there. A sale for a quest needs the ship too, and she must not be cleared to leave: the houses of a port buy
-only out of a hold, and what a person buys counts for no quest. What the flight of a quest lacks comes from [`port.passage`](#a-voyage-before-it-is-filed).
+an offer only at the port of the purchase. A `trade` is of one hold, so what is bought for it into a locker does not count, and `stage`
+stays `buy`: mark its offers only while the ship is there. While she lies there and is cleared to leave, nothing can be bought into her. A sale
+for a quest needs the ship too, and she must not be cleared to leave: the houses of a port buy only out of a hold. What a person buys or sells
+counts for no quest (`party` in [`port.trade`](#porttrade)). What the flight of a quest lacks comes from [`port.passage`](#a-voyage-before-it-is-filed).
 
 The steps can be met in any order. `live_ready` of a row says that it is met now, and the server pushes the
 feed when that changes for any row. A step that is met is recorded by `check_cmd`, in the order of the
@@ -2350,9 +2351,11 @@ of the two is one, the check comes first. `next_room_name` and `next_step` go by
 at that time. One that can belong to either of two purchases frees neither button: ask for the section of each, which says
 what became of it.
 
-`instructions` of a step, and `next_instructions`, begin with a sentence of the server when the player's ship
-holds goods that they bought for the step before they accepted the quest. Those do not count, and it says how
-many to buy again.
+`instructions` of a step, and `next_instructions`, begin with a sentence of the server while something that the player traded
+does not count for the step. It says why, and what to do instead. Goods that went into a locker while the step is a `trade`,
+and trades with a person, are named only when they would be all that is missing. Else it is about goods that were bought
+before the quest was accepted, however few they are. A purchase
+for a `trade` that goes into a locker also has a line of its own when it settles, while the hold does not have enough yet.
 
 ## The rigs of the player's ship
 
@@ -2586,9 +2589,13 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
   `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. `wanted_qty` is
   all that the buyer asks for, and null on an ask. `net_unit_minor` is what a unit is worth to the seller,
   as in the order book, and null on an ask.
+- **Who posted a row.** `party` of a row in `listings` is `"house"` for a vendor of the port, `"organization"` or
+  `"person"`. It is in `bid_here` of a hold row too. A quest counts trades with a house or an organization only,
+  so a client does not mark a row of a person for one, not as seller and not as buyer. The player can still trade
+  with it by hand. An answer without `party` is from an older server.
 - **What a hold row sells for here.** `bid_here` of a row in `items` of the ship's `stowage` is the bid at the
   port where the player stands that pays them most for that good now, and null when they can sell it into
-  none: `listing` for `+market/sell <listing>=all`, `unit_price_minor`, `price_text`, `net_unit_minor` as in
+  none: `listing` for `+market/sell <listing>=all`, its `party`, `unit_price_minor`, `price_text`, `net_unit_minor` as in
   `listings`, and `qty`, what one sale into the bid can still take: 1 for a part, because parts sell one at a
   time, and `=all` sells one. It does not go by the page of `listings`, so it is there when
   the bid is on a later one. It counts only bids that they may see and sell into from that hold: not their own, not

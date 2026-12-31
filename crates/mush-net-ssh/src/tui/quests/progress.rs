@@ -34,6 +34,11 @@ impl StepProgress {
     pub(super) fn agreed(&self) -> i64 {
         self.have.saturating_add(self.pending)
     }
+
+    /// What the player has still to do.
+    pub(super) fn left(&self) -> i64 {
+        self.need.saturating_sub(self.agreed()).max(0)
+    }
 }
 
 /// What the works feed says of the player's orders, with the game's clock at the answer.

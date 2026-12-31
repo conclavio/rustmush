@@ -178,10 +178,12 @@ Nothing here holds up the next cuts.
   help page is in the new look.
 - **Two buttons still pick a run for the player**, `Queue Top Loop` and `Queue Backhaul` on the sailing plan. The second one does not look
   at the money either. They go with cut 8. The advisors of the works reckon a way home with the whole price of the first sale.
-- **The sale of the whole hold on the web and in the terminal client** takes parts, munitions and kits, and what a quest wants
-  elsewhere. In Unity they stay aboard.
-- **The other two clients.** On the web and in the terminal Esc still answers a question. They say `0/5 collected` where Unity says
-  `0 of 5 runs collected`, and days of the game first.
+- **The other two clients** say `0/5 collected` where Unity says `0 of 5 runs collected`, and days of the game first. They still mark
+  the bid of a quest while the ship is elsewhere or cleared to leave, though nothing can be sold then. These rules are the same in all
+  three: the sale of the whole hold leaves aboard parts, munitions, kits, what a quest wants elsewhere and what it sells here while a
+  person bids the most for it, Esc answers no question, and a row of a person is for no quest. One thing is not the same there: the own
+  button of that last lot sells to the best house in Unity, and to the person in the other two, which say beside it that the sale does
+  not count.
 - **The words of the content.** The instructions of a step still name commands to type, such as `+license/buy`. The client shows
   them whole, beside a button that does the same.
 - **The helm strip** has the new words and its old look, until the board of the helm.
@@ -298,10 +300,12 @@ This comes on top of §3. The owner can overrule each.
 4. **No order is a rank.** No row is marked, faded or colored as the best or the worst. Green is any gain and red any loss, always with
    the sign.
 5. **What the second press does stands under its row in a table and over the buttons in a foot**, so nothing moves away from the
-   pointer. A sentence about the picked trip can follow it.
+   pointer. It can have a second sentence: that the goods go into the locker and do not count for the quest. A sentence about the picked
+   trip can follow it.
 6. **A reason that is short stands on the button** in place of its name. The words of the server stand whole under the row.
 7. **The quest speaks once**, in the band over the views, with one act at most. The rows that it means have the diamond and the fill, and say
-   it in words. The diamond is 10 wide in the terminal, wherever it stands.
+   it in words. The diamond is 10 wide in the terminal, wherever it stands. A row of a person never has it, for such a trade counts for no quest,
+   and with a ship that is cleared to leave no row has it.
 8. **Any window over the terminal hides it whole.** Do not draw the terminal behind another window. The world behind the terminal is dark.
 9. **A shop is a filter of For sale and Wanted.** In hold and Spreads have none. All four pills are always there.
 10. **A state for "nobody has told" is not a zero.** Draw `unknown` for the hold, the tank, the money and an amount.

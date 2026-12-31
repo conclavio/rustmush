@@ -39,7 +39,9 @@
   import { inTheWay } from "$lib/tacsim/fullHold";
   import { INDUSTRY_FEED } from "$lib/tacsim/bayDesk";
   import { worksWords } from "$lib/tacsim/questProgress";
+  import { cargoOfTheQuests, portOfTheHold } from "$lib/tacsim/holdStays";
   import { buysAt, holdSoldHere, questPurchase } from "$lib/tacsim/questPurchase";
+  import { waitWords } from "$lib/tacsim/runPurchase";
   import { estimateDestinationCargoPayout, PORT_TRADE_FEED } from "$lib/tacsim/trade";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import { EVERY_ORDER } from "$lib/tacsim/worksDesk";
@@ -156,7 +158,7 @@
   const trackedIndex = $derived(
     tracked ? Math.max(0, q.active.findIndex((item) => item.key === tracked.key)) : 0,
   );
-  const suggested = $derived(extractQuestSuggestedAction(tracked, liveStowage, currentPort));
+  const suggested = $derived(extractQuestSuggestedAction(tracked, liveStowage, currentPort, app.tacsim?.trade));
   const tradeNeed = $derived(
     tracked && app.tacsim?.trade
       ? resolveContextualTradeNeed(
@@ -167,12 +169,16 @@
   const purchase = $derived(
     tradeNeed && questPurchase(tradeNeed, liveStowage, app.tacsim.trade, app.tacsim.goodsById, currentPort),
   );
+  /** The purchase that would not count here. */
+  const waits = $derived(buysAt(tradeNeed, currentPort) ? waitWords(tradeNeed, app.tacsim?.trade) : null);
   const buysHere = $derived(
-    Boolean(currentPort) && !onPad && !aboardUnderWay && (purchase !== null || (!liveStowage && buysAt(tradeNeed, currentPort))),
+    Boolean(currentPort) && !onPad && !aboardUnderWay && (purchase !== null || waits !== null || (!liveStowage && buysAt(tradeNeed, currentPort))),
   );
   // What lies in the hold and sells here, and what the purchase costs: the first page of the board, and the bulletin for the rest.
   $effect(() => (buysHere ? app.portFeeds.show(PORT_TRADE_FEED, ["listings", "market_bulletins", "ship"]) : undefined));
-  const blocked = $derived(purchase && inTheWay(purchase, holdSoldHere(tradeNeed, app.tacsim.trade, currentPort)));
+  const blocked = $derived(
+    waits ?? (purchase && inTheWay(purchase, holdSoldHere(tradeNeed, app.tacsim.trade, currentPort, cargoOfTheQuests(q.active, portOfTheHold(app.tacsim.trade))))),
+  );
   const holdReadiness = $derived(
     tracked ? formatQuestHoldReadinessSummary(tracked, liveStowage) : null,
   );

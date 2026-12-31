@@ -143,6 +143,10 @@ impl PortWalkState {
         if board || self.pending_quote.is_some() {
             shown.push(trade(&["open_quotes"]));
         }
+        // Without the ship a purchase goes into the locker, or has no place to go to.
+        if board && self.buys_go_to_locker() {
+            shown.push(trade(&["locker"]));
+        }
         // Each sale waits for the last one to show in the hold.
         if self.hold_sale.is_on() {
             shown.push(trade(&["ship"]));
@@ -216,8 +220,7 @@ impl PortWalkState {
         let Some(need) = self.effective_quest_trade_need() else {
             return;
         };
-        let on_bid = |bid: &BidRow| need.matches_listing(&bid.good_id, &bid.good_name, true);
-        let at = self.shown_bids().iter().position(on_bid);
+        let at = self.shown_bids().iter().position(|bid| bid.is_for(&need));
         self.quest_bid_due = self.bids.is_empty() || (at.is_none() && self.reads_on());
         let sells_elsewhere =
             self.sells_elsewhere(&need) || self.quest_trade_ready_to_sail_dest().is_some();
@@ -242,6 +245,8 @@ impl PortWalkState {
         self.balance_text.clear();
         self.own_hull_id = None;
         self.own_hull_name.clear();
+        self.has_no_ship = false;
+        self.quest_cargo = super::hold_stays::QuestCargo::default();
         self.reset_stowage();
         self.place = ShipPlace::default();
         self.berth_docked_hulls.clear();

@@ -52,6 +52,7 @@ namespace TacSim.UI
             {
                 View = view, Search = Exchange.Search, Lot = Exchange.Lot, IsMax = Exchange.IsMax, Typed = _listingRowQuantities, Trip = trip,
                 OfQuest = row => isWanted(row) ? QuestWordsOf(row, needs ? need : (QuestTradeNeed?)null, supplies) : null,
+                NotForTheRun = row => QuestJournal?.NotForTheRun(row),
                 QuestAmount = row => needs ? QuestRowQuantity(row, need) : 0,
                 Refused = Exchange.Refusals.Of, Stop = ShipStop,
                 OpenShop = OpenShopOfTheSearch,

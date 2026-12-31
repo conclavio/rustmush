@@ -5,10 +5,11 @@ import { matchesQuestTradeRow, normalizeGoodSlug, type QuestTradeNeed } from "..
 import { shortName } from "./fullHold";
 import { sellsElsewhere } from "./questPurchase";
 import { portRef, PORTS } from "./reference";
+import { boughtElsewhere, type ShipPlace } from "./runPurchase";
 import { type AtlasRoomDef, classifyStationDesk, SHOP_DESK, type StationDeskSpec } from "./spatial";
 import type { PortListingRow, PortShop, PortTradeSnapshot } from "./trade";
 
-type Board = Pick<PortTradeSnapshot, "asks" | "bids" | "shops">;
+type Board = Pick<PortTradeSnapshot, "asks" | "bids" | "shops"> & ShipPlace;
 
 /** `ARMS AND PARTS (INES ZABALA-QUINN)`. */
 export const shopTitle = (shop: PortShop): string =>
@@ -36,7 +37,7 @@ export function questShop(
 ): { shop: PortShop; good: string } | null {
   if (!need) return null;
   const rows = [
-    ...board.asks.filter((row) => matchesQuestTradeRow(need, row, false)),
+    ...(boughtElsewhere(need, board) === null ? board.asks.filter((row) => matchesQuestTradeRow(need, row, false)) : []),
     ...(sellsElsewhere(need, port) ? [] : board.bids.filter((row) => matchesQuestTradeRow(need, row, true))),
   ];
   for (const row of rows) {

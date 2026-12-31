@@ -61,6 +61,9 @@ mod quest_minerals;
 #[path = "quest_progress.rs"]
 mod quest_progress;
 
+#[path = "quest_partners.rs"]
+mod quest_partners;
+
 #[path = "tour_fit_out.rs"]
 mod tour_fit_out;
 
@@ -736,6 +739,15 @@ fn prospector(rig: &mut Rig, who: &str, seed: i64, name: &str) -> (ObjId, HullRo
 
 /// Seed `qty` of `good` into `vault`'s pool through `lot` (the inventory's own path).
 fn seed_pool(rig: &mut Rig, vault: VaultId, good: &str, qty: u64, lot: LotId) {
+    seed_steps(rig, vault, good, qty, lot, 2);
+}
+
+/// One sealed lot, as `+market/post` takes it.
+fn seed_lot(rig: &mut Rig, vault: VaultId, good: &str, qty: u64, lot: LotId) {
+    seed_steps(rig, vault, good, qty, lot, 1);
+}
+
+fn seed_steps(rig: &mut Rig, vault: VaultId, good: &str, qty: u64, lot: LotId, steps: u8) {
     let endpoint = EndpointRef(vault);
     let good = cid(good);
     let families = rig
@@ -745,7 +757,7 @@ fn seed_pool(rig: &mut Rig, vault: VaultId, good: &str, qty: u64, lot: LotId) {
         .expect("inventory handles")
         .0
         .clone();
-    for step in 0..2 {
+    for step in 0..steps {
         let engine = rig.tw.engine_mut();
         let prepared = {
             let mut txn = engine

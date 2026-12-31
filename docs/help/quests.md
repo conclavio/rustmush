@@ -383,9 +383,12 @@ A `market_purchase` objective adds up purchases. Reaction mass and provisions
 also count when they are already aboard a ship that the player has docked at that
 market.
 A `trade` objective adds up purchases at the origin and later sales at the
-destination, all of one hold. A sale counts only as far as the goods were bought
+destination, all of one hold. Goods that went into a locker do not count, and
+the player is told so. A sale counts only as far as the goods were bought
 and paid for before it. A sale back at the origin takes away from what was
 bought.
+Purchases and sales count when the other side is a port house or an
+organization, never when it is a person.
 A `works_order` objective adds up the runs of one recipe that the player ordered
 for themselves at the works of that port after acceptance, and collected. A
 canceled order counts for nothing, and neither does one for an organization.

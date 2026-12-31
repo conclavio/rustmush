@@ -176,9 +176,9 @@ namespace TacSim.Tests
         public void WhatStaysIsTheSameForTheCallout()
         {
             var trade = Trade(Frame(FullHoldFeed.TwelveLots()));
-            CollectionAssert.AreEquivalent(new[] { "metals", "metal_ore" }, TacSimHoldStays.KeptOf(Wants), "what the quest sells here is not kept");
+            CollectionAssert.AreEquivalent(new[] { "metals", "metal_ore" }, TacSimHoldStays.KeptOf(Wants, trade), "what the quest sells here is not kept");
             CollectionAssert.AreEqual(new[] { "metal concentrate: for the quest", "metal ore, run-of-mine: for the quest", "30 mm autocannon mount: sold one at a time", "lost survey rover: a find is sold by itself", "anti-armor missiles, canistered: munitions are sold by themselves" },
-                TacSimHoldStays.Of(trade, TacSimHoldStays.KeptOf(Wants)).Select(one => $"{one.Lot.Label}: {one.Why}"));
+                TacSimHoldStays.Of(trade, TacSimHoldStays.KeptOf(Wants, trade)).Select(one => $"{one.Lot.Label}: {one.Why}"));
             // The server says the class of a good that this build has never seen.
             var kit = FullHoldFeed.Lot("tacsim.hull_kit.new", "a new kit", 1, "unknown", "null");
             kit["category"] = JsonNode.FromString("kit");

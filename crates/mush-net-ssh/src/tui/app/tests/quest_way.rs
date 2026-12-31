@@ -437,3 +437,71 @@ fn a_side_quest_does_not_take_the_tracker_from_the_tour_nor_hide_what_waits_to_b
         Some("side.second")
     );
 }
+
+/// The seventh step, with none of its load bought.
+fn metals_run(have: i64, stage: &str) -> Value {
+    json!({
+        "key": GUIDED_TOUR_KEYS[6], "title": "Metals Down the Corridor", "category": "guided",
+        "next_step": "Haul 60 tonnes of metals", "next_room_entry": EXCHANGE,
+        "checkpoints": [{
+            "id": "deliver_metals", "title": "Haul 60 tonnes of metals", "instructions": "+ship/plan stickney",
+            "room_entry": "room.p07_receiving",
+            "progress": { "have": have, "need": 60, "pending": 0, "stage": stage },
+            "objective": {
+                "kind": "trade", "commodity": "metals", "quantity": 60, "origin": "ceres", "destination": "stickney",
+            },
+        }],
+    })
+}
+
+/// The player stands at Ceres, and the ship lies at `port`, with 60 t of ore.
+fn ship_at(app: &mut TuiApp, port: &str) {
+    let mut frame = crate::tui::recorded_server::sample("port_trade.json");
+    let ship = &mut frame["ship"];
+    ship["port_name"] = port.into();
+    let row = &mut ship["stowage"]["items"][0];
+    row["bid_here"] =
+        json!({ "listing": 1, "qty": 90, "unit_price_minor": 100, "price_text": "1.00cr" });
+    app.apply_event(&panel(PORT_TRADE_FEED, frame));
+}
+
+/// What goes to a locker is no load of a run, so nothing tells the player to buy it before the ship is here.
+#[test]
+fn a_run_without_its_ship_says_to_wait_for_her() {
+    for (port, waits) in [("Ceres Freeport", false), ("Stickney Yards", true)] {
+        let mut app = app();
+        stand(&mut app, EXCHANGE);
+        ship_at(&mut app, port);
+        quests(&mut app, &[metals_run(0, "buy")], &[]);
+        let said = "60 t of metal concentrate, bought here once your ship is here.";
+        assert_eq!(rail(&app).contains(said), waits, "{}", rail(&app));
+        assert_eq!(
+            rail(&app).contains("+market/list"),
+            !waits,
+            "{}",
+            rail(&app)
+        );
+        app.feed_input(b"\x1bc");
+        let sky = frame_text(&mut app, 260, 40);
+        let bar = "Buy cargo once your ship is here";
+        assert_eq!(sky.contains(bar), waits, "{port}\n{sky}");
+    }
+}
+
+/// The hold holds the load of the run, and Ceres buys it too. It stays aboard for Stickney.
+#[test]
+fn the_sale_of_the_hold_leaves_the_load_of_a_run() {
+    for (have, stays) in [(3, true), (0, false)] {
+        let mut app = app();
+        stand(&mut app, EXCHANGE);
+        ship_at(&mut app, "Ceres Freeport");
+        quests(&mut app, &[metals_run(have, "buy")], &[]);
+        app.feed_input(b"\x14i");
+        app.feed_input(b"v");
+        let screen = frame_text(&mut app, 120, 40);
+        let row = "sold on its own row: metal concentrate";
+        assert_eq!(screen.contains(row), stays, "{have}\n{screen}");
+        let sells = "sell the 1 lot that sells here";
+        assert_eq!(screen.contains(sells), !stays, "{have}\n{screen}");
+    }
+}
