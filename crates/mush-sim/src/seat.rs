@@ -83,6 +83,11 @@ pub struct ControlLeaseView {
     /// for ever and the rest were never mirrored at all. The scan resumes here,
     /// and `complete` is set only when a whole pass has wrapped.
     cursor: Option<SmolStr>,
+    /// Process-local `ActionStateStore::revision()` at which the last complete
+    /// mirror pass finished. When `complete && cursor.is_none()` and the store
+    /// revision has not moved, `refresh_control_lease_view` skips its 1 Hz
+    /// family scan with zero clones and zero `World` revision bumps.
+    last_seen_rev: Option<u64>,
 }
 
 impl std::fmt::Debug for ControlLeaseView {
@@ -107,6 +112,7 @@ impl ControlLeaseView {
             pending: BTreeSet::new(),
             complete: false,
             cursor: None,
+            last_seen_rev: None,
         }
     }
 
@@ -159,6 +165,7 @@ impl ControlLeaseView {
         self.pending.clear();
         self.cursor = None;
         self.complete = false;
+        self.last_seen_rev = None;
     }
 
     /// How many live lease holders the mirror carries.
@@ -193,6 +200,15 @@ pub fn channel_lease_holder(w: &World, unit: ObjId, channel: &ChannelId) -> Opti
 /// deployment past the page bound never mirrored the rest at all. The previous
 /// holders now survive a transient, and the cursor is stored on the view.
 pub(crate) fn refresh_control_lease_view(ctx: &mut Ctx<'_>) {
+    let store_rev = ctx.typed_state.store_revision();
+    if let Some(view) = ctx.w.module_state::<ControlLeaseView>()
+        && view.complete
+        && view.cursor.is_none()
+        && store_rev.is_some()
+        && view.last_seen_rev == store_rev
+    {
+        return;
+    }
     let Some((handle, mut holders, mut pending, mut after)) =
         ctx.w.module_state::<ControlLeaseView>().and_then(|view| {
             view.handle.clone().map(|handle| {
@@ -264,6 +280,11 @@ pub(crate) fn refresh_control_lease_view(ctx: &mut Ctx<'_>) {
         // A resumed pass that finally wraps has seen the whole family across
         // fires, which is what `is_complete` promises.
         view.complete = complete || (wrapped && resuming);
+        view.last_seen_rev = if view.complete && view.cursor.is_none() {
+            store_rev
+        } else {
+            None
+        };
     }
 }
 

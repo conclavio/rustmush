@@ -411,6 +411,31 @@ fn delivery_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     dispatch::reconcile(ctx);
     commerce::sweep(ctx);
     billing::maintain(ctx);
+    // Idle short-circuit: when there are no envelopes, phantoms, provenance
+    // rows, or unsettled retail purchases, skip cloning `SpatialState`,
+    // `ContactLedgerState`, and `PropagationStore` and skip rebuilding
+    // `RelayMetric::Snapshot` every 1 s.
+    let has_work = ctx
+        .w
+        .module_state::<record::PropagationStore>()
+        .is_some_and(|book| {
+            book.envelopes().next().is_some()
+                || book.phantoms().next().is_some()
+                || book.provenance().next().is_some()
+                || book
+                    .transport
+                    .service
+                    .as_ref()
+                    .and_then(|s| s.commerce.as_ref())
+                    .is_some_and(|m| {
+                        m.purchases.values().any(|p| {
+                            p.phase == commerce::Phase::Consumed && p.transaction.is_none()
+                        })
+                    })
+        });
+    if !has_work {
+        return;
+    }
     let at = ctx.w.world_ic_now();
     let Some(state) = ctx.w.module_state::<mush_sim::SpatialState>().cloned() else {
         return;
@@ -573,6 +598,19 @@ fn delivery_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
 /// and `@prop/held` drain (E4c V6).
 fn detection_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     if ctx.authoritative_commit_pending() {
+        return;
+    }
+    // Check for any pulsing domain read-only BEFORE cloning `SpatialState`.
+    let any_pulsing = ctx
+        .w
+        .module_state::<mush_sim::SpatialState>()
+        .is_some_and(|state| {
+            state
+                .domains
+                .values()
+                .any(|record| record.clock.is_pulsing())
+        });
+    if !any_pulsing {
         return;
     }
     let at = ctx.w.world_ic_now();

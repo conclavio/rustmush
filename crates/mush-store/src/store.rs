@@ -85,6 +85,18 @@ pub trait AuthoritativeStore: ObjectStore {
         expected_bundle_hash: CanonicalHash,
     ) -> BoxFuture<'_, Result<AuthoritativeReceipt, StoreError>>;
 
+    /// Fast path for [`reconcile_authoritative`](Self::reconcile_authoritative)
+    /// when the caller already holds the exact [`AuthoritativeBundle`] in RAM.
+    /// Backends that validate the bundle inside an atomic script (such as
+    /// Redis) can skip pre-loading the intent document; all others delegate to
+    /// `reconcile_authoritative`.
+    fn reconcile_authoritative_bundle<'a>(
+        &'a self,
+        bundle: &'a AuthoritativeBundle,
+    ) -> BoxFuture<'a, Result<AuthoritativeReceipt, StoreError>> {
+        self.reconcile_authoritative(bundle.token(), bundle.bundle_hash())
+    }
+
     /// Atomically replace a finalized action's full replay intent with its
     /// compact, hash-verified checkpoint witness. The idempotency binding and
     /// semantic result remain available for exact retries. Pending actions or
@@ -94,6 +106,19 @@ pub trait AuthoritativeStore: ObjectStore {
         token: CommitToken,
         expected_bundle_hash: CanonicalHash,
     ) -> BoxFuture<'_, Result<AuthoritativeCheckpointReceipt, StoreError>>;
+
+    /// Fast path for [`checkpoint_authoritative`](Self::checkpoint_authoritative)
+    /// when the caller already holds the exact [`AuthoritativeBundle`] and its
+    /// finalized [`AuthoritativeReceipt`] in RAM. Backends that verify the
+    /// intent, receipt, binding, and post-images inside an atomic script can
+    /// skip pre-loading them; all others delegate to `checkpoint_authoritative`.
+    fn checkpoint_authoritative_bundle<'a>(
+        &'a self,
+        bundle: &'a AuthoritativeBundle,
+        _receipt: &'a AuthoritativeReceipt,
+    ) -> BoxFuture<'a, Result<AuthoritativeCheckpointReceipt, StoreError>> {
+        self.checkpoint_authoritative(bundle.token(), bundle.bundle_hash())
+    }
 
     /// Release a never-finalized poisoned intent after the caller has durably
     /// preserved the complete bundle in the independent quarantine spool.

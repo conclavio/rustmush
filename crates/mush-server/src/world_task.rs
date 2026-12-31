@@ -151,8 +151,8 @@ use mush_ipc::{
 use mush_llm::LlmService;
 use mush_proto::{ActionStatusId, OutputEvent, ProjectedActionStatus, RichText};
 use mush_store::{
-    AccountRec, AuthoritativeReceipt, AuthoritativeStore, BoundIdempotencyStatus, BundleStatus,
-    DiscordBanRec, DiscordCodeRecord, InMemoryStore, IntentReceipt, ObjectStore, SshKeyRec,
+    AccountRec, AuthoritativeReceipt, AuthoritativeStore, BoundIdempotencyStatus, DiscordBanRec,
+    DiscordCodeRecord, InMemoryStore, IntentReceipt, ObjectStore, SshKeyRec,
 };
 use sha2::{Digest, Sha256};
 use smol_str::SmolStr;
@@ -566,6 +566,15 @@ pub enum AuthoritativeActionStartError {
     Rejected(String),
 }
 
+/// Terminal witness delivered directly over [`AuthoritativeActionWatch::finished`]
+/// once exact finalization and infallible RAM installation complete, avoiding a
+/// redundant post-commit store round-trip to re-read the finalized receipt.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FinishedAuthoritativeAction {
+    pub staged: StagedAuthoritativeAction,
+    pub receipt: Box<AuthoritativeReceipt>,
+}
+
 /// Two-phase result of a world-admitted authoritative action.
 ///
 /// `owned` resolves only after exact intent reservation. `finished` resolves
@@ -574,7 +583,8 @@ pub enum AuthoritativeActionStartError {
 /// ownership.
 pub struct AuthoritativeActionWatch {
     pub owned: oneshot::Receiver<Result<StagedAuthoritativeAction, AuthoritativeCommitFailure>>,
-    pub finished: oneshot::Receiver<Result<StagedAuthoritativeAction, AuthoritativeCommitFailure>>,
+    pub finished:
+        oneshot::Receiver<Result<FinishedAuthoritativeAction, AuthoritativeCommitFailure>>,
 }
 
 mod commit_pipeline;
@@ -1096,40 +1106,30 @@ impl WorldHandle {
             }
         };
         match tokio::time::timeout(Duration::from_secs(2), watch.finished).await {
-            Ok(Ok(Ok(finished))) if finished == owned => {
-                match store
-                    .authoritative_status(finished.token, finished.bundle_hash)
-                    .await
-                {
-                    Ok(BundleStatus::FinalizedExact(receipt)) => {
-                        match ActionCoordinator::project_finalized_receipt(
-                            &direct.projections,
-                            &PrincipalId::Object { id: input.actor },
-                            status.clone(),
-                            &receipt,
-                        ) {
-                            Ok(receipt) => ActionSend::Finished(receipt),
-                            Err(error) => {
-                                tracing::error!(error = %error, "in-process receipt projection failed");
-                                ActionSend::Owned(status)
-                            }
-                        }
-                    }
-                    Ok(other) => {
-                        tracing::error!(
-                            ?other,
-                            "finalized action did not have a finalized store receipt"
-                        );
-                        ActionSend::Owned(status)
-                    }
+            Ok(Ok(Ok(finished)))
+                if finished.staged == owned
+                    && finished.receipt.token() == owned.token
+                    && finished.receipt.bundle_hash() == owned.bundle_hash =>
+            {
+                match ActionCoordinator::project_finalized_receipt(
+                    &direct.projections,
+                    &PrincipalId::Object { id: input.actor },
+                    status.clone(),
+                    &finished.receipt,
+                ) {
+                    Ok(receipt) => ActionSend::Finished(receipt),
                     Err(error) => {
-                        tracing::error!(error = %error, "finalized action receipt read failed");
+                        tracing::error!(error = %error, "in-process receipt projection failed");
                         ActionSend::Owned(status)
                     }
                 }
             }
             Ok(Ok(Ok(finished))) => {
-                tracing::error!(owned_token = %owned.token, finished_token = %finished.token, "in-process terminal identity mismatch");
+                tracing::error!(
+                    owned_token = %owned.token,
+                    finished_token = %finished.staged.token,
+                    "in-process terminal identity mismatch"
+                );
                 ActionSend::Gone
             }
             Ok(Ok(Err(error))) => {
@@ -5668,6 +5668,17 @@ async fn run(
         let step_ms = u64::try_from(iteration_start.elapsed().as_millis()).unwrap_or(u64::MAX);
         let dirty_objs = engine.world.dirty_count();
         let module_ops = engine.module_ops().len();
+        const SLOW_STEP_WARN_MS: u64 = 50;
+        if step_ms >= SLOW_STEP_WARN_MS && matches!(wake_label, "cmd" | "query") {
+            tracing::warn!(
+                wake = wake_label,
+                detail = %wake_detail,
+                step_ms,
+                dirty_objs,
+                module_ops,
+                "slow synchronous command/query"
+            );
+        }
         let mut flush_ms: u64 = 0;
         let mut classified_effects = fx.drain_classified();
         if let Some(pending) = pending_commit.as_mut() {

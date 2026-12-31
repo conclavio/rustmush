@@ -77,6 +77,16 @@ pub(crate) fn refresh(ctx: &mut Ctx<'_>) {
             }
         }
     }
+    // Avoid mutating `TacsimStore` (which bumps `tacsim_rev` and busts
+    // `ClientContentQuery`'s L1 cache every 5 s) when the mirrored claims
+    // have not changed since the last refresh.
+    if ctx
+        .w
+        .module_state::<crate::store::TacsimStore>()
+        .is_some_and(|store| store.papers.read_ic.is_some() && store.papers.claims == claims)
+    {
+        return;
+    }
     let now = ctx.w.world_ic_now().at;
     if let Some(store) = ctx.w.module_state_mut::<crate::store::TacsimStore>() {
         store.papers = PapersMirror {
@@ -179,4 +189,51 @@ pub fn may_trade(
             .replace("{venue}", &venue_name)
             .replace("{label}", &label),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_law_refresh_preserves_tacsim_store_rev() {
+        let mut tw = crate::port_feed_wire::test_rig::wired_world();
+        let mut out = mush_core::Outbox::new();
+        // First refresh populates `read_ic` on `TacsimStore::papers`.
+        {
+            let engine = tw.engine_mut();
+            let mut ctx = Ctx {
+                w: &mut engine.world,
+                actor: mush_core::GOD,
+                switches: mush_core::SwitchSet::default(),
+                args: mush_core::ParsedArgs::default(),
+                out: &mut out,
+                reg: &engine.registry,
+                module: Some(smol_str::SmolStr::new_static(crate::NS)),
+                typed_state: mush_core::ModuleActionState::unavailable(),
+            };
+            refresh(&mut ctx);
+        }
+        let rev_after_first = tw.world().module_state_rev::<crate::store::TacsimStore>();
+        // Second refresh with unchanged claims must not bump `tacsim_rev`.
+        {
+            let engine = tw.engine_mut();
+            let mut ctx = Ctx {
+                w: &mut engine.world,
+                actor: mush_core::GOD,
+                switches: mush_core::SwitchSet::default(),
+                args: mush_core::ParsedArgs::default(),
+                out: &mut out,
+                reg: &engine.registry,
+                module: Some(smol_str::SmolStr::new_static(crate::NS)),
+                typed_state: mush_core::ModuleActionState::unavailable(),
+            };
+            refresh(&mut ctx);
+        }
+        assert_eq!(
+            tw.world().module_state_rev::<crate::store::TacsimStore>(),
+            rev_after_first,
+            "unchanged law::refresh must not bump tacsim_rev or bust ClientContentQuery L1 cache"
+        );
+    }
 }

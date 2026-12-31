@@ -4314,6 +4314,20 @@ impl Engine {
                 }
             }
             let item_us = u64::try_from(item_start.elapsed().as_micros()).unwrap_or(u64::MAX);
+            const SLOW_TICK_WARN_US: u64 = 50_000;
+            if item_us >= SLOW_TICK_WARN_US {
+                let ops_queued = self.module_ops.len().saturating_sub(module_ops_before)
+                    + out.deferred()[deferred_before..]
+                        .iter()
+                        .filter(|d| matches!(d, Deferred::Persist(_)))
+                        .count();
+                tracing::warn!(
+                    tick = %item_label,
+                    elapsed_ms = item_us / 1_000,
+                    ops_queued,
+                    "slow scheduled tick/timer"
+                );
+            }
             fired_count = fired_count.saturating_add(1);
             if fired_count == 1 || item_us > slowest_us {
                 slowest_us = item_us;

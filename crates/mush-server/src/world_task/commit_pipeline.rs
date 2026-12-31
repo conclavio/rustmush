@@ -747,7 +747,7 @@ pub(super) fn fail_action_completion(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn complete_pending_commit(
     pending: PendingCommit,
-    ack: Result<(), AuthoritativeCommitFailure>,
+    ack: Result<Option<Box<AuthoritativeReceipt>>, AuthoritativeCommitFailure>,
     engine: &mut Engine,
     gateway: &Gateway,
     health: &mut StoreHealth,
@@ -768,15 +768,22 @@ pub(super) fn complete_pending_commit(
         coalesced_reattach,
         ..
     } = pending;
-    let terminal_failure = ack.as_ref().err().cloned();
-    let (outcome, failure, mut integrity_failure) = match ack {
-        Ok(()) => (DeliveryOutcome::Committed, None, false),
-        Err(AuthoritativeCommitFailure::Refused(detail)) => {
-            (DeliveryOutcome::Aborted, Some(detail), false)
-        }
-        Err(AuthoritativeCommitFailure::Integrity(detail)) => {
-            (DeliveryOutcome::Aborted, Some(detail), true)
-        }
+    let (outcome, mut final_receipt, failure, mut integrity_failure, terminal_failure) = match ack {
+        Ok(receipt) => (DeliveryOutcome::Committed, receipt, None, false, None),
+        Err(AuthoritativeCommitFailure::Refused(detail)) => (
+            DeliveryOutcome::Aborted,
+            None,
+            Some(detail.clone()),
+            false,
+            Some(AuthoritativeCommitFailure::Refused(detail)),
+        ),
+        Err(AuthoritativeCommitFailure::Integrity(detail)) => (
+            DeliveryOutcome::Aborted,
+            None,
+            Some(detail.clone()),
+            true,
+            Some(AuthoritativeCommitFailure::Integrity(detail)),
+        ),
     };
     let has_abort_output = answers_an_abort(&sends);
     if let Some(installation) = prepared_installation {
@@ -900,7 +907,15 @@ pub(super) fn complete_pending_commit(
         && let Some(finished) = completion.finished.take()
     {
         let result = if outcome == DeliveryOutcome::Committed && completion.ownership_valid {
-            Ok(completion.staged.clone())
+            match final_receipt.take() {
+                Some(receipt) => Ok(FinishedAuthoritativeAction {
+                    staged: completion.staged.clone(),
+                    receipt,
+                }),
+                None => Err(AuthoritativeCommitFailure::Integrity(
+                    "authoritative action finalized without an exact receipt".to_owned(),
+                )),
+            }
         } else {
             Err(terminal_failure.unwrap_or_else(|| {
                 AuthoritativeCommitFailure::Integrity(

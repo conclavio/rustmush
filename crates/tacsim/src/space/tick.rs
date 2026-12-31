@@ -2131,6 +2131,49 @@ pub fn persist_space_state(ctx: &mut Ctx<'_>) {
     {
         return;
     }
+    // Fast zero-clone unchanged check: avoid cloning `SpaceBubbleBook`,
+    // `SalvageClaimBook`, and `StandingOrderBook` and avoid touching
+    // `module_state_mut::<TacsimStore>()` (which bumps `tacsim_rev` and busts
+    // `ClientContentQuery`'s L1 cache every 1 s) when nothing mutated.
+    {
+        let Some(book) = ctx.w.module_state::<SpaceBubbleBook>() else {
+            return;
+        };
+        let salvage = ctx.w.module_state::<SalvageClaimBook>();
+        let standing = mush_sim::tick::standing_orders(ctx.w);
+        let unchanged = match ctx.w.module_state::<TacsimStore>() {
+            Some(store) => match store.space_state.as_ref() {
+                Some(prev) => {
+                    // Legacy pre-CO.12 bubbles loaded with no `space_bubble_parts`
+                    // still fall through once so their snapshots split apart.
+                    let all_bubbles_parted = book
+                        .by_domain
+                        .keys()
+                        .all(|d| store.space_bubble_parts.contains_key(d));
+                    all_bubbles_parted
+                        && prev.book == *book
+                        && salvage.map_or_else(
+                            || prev.salvage == SalvageClaimBook::new(),
+                            |s| prev.salvage == *s,
+                        )
+                        && standing.map_or_else(
+                            || prev.standing_orders == mush_sim::tick::StandingOrderBook::default(),
+                            |s| prev.standing_orders == *s,
+                        )
+                }
+                None => {
+                    *book == SpaceBubbleBook::default()
+                        && salvage.is_none_or(|s| *s == SalvageClaimBook::new())
+                        && standing
+                            .is_none_or(|s| *s == mush_sim::tick::StandingOrderBook::default())
+                }
+            },
+            None => false,
+        };
+        if unchanged {
+            return;
+        }
+    }
     // Doc 47 unit CO.12: the open bubbles are most of the book and most of every bubble is
     // its snapshots, so the bubbles are neither copied nor compared whole here. The book is
     // copied with its bubbles lifted out, and the bubbles are diffed against the last save's
@@ -8059,5 +8102,34 @@ pub(super) mod interdictor_tests {
             active.bubble.ships["hull.20"].pos_m[0] > pos2_before[0],
             "approach should resume cleanly once hostile is disabled"
         );
+    }
+
+    #[test]
+    fn idle_persist_space_state_preserves_tacsim_store_rev() {
+        let mut world = mush_core::World::new_minimal();
+        world.module_state_insert(TacsimStore::default());
+        world.module_state_insert(SpaceBubbleBook::default());
+        world.module_state_insert(SalvageClaimBook::new());
+        world.module_state_insert(mush_sim::tick::StandingOrderBook::default());
+        let reg = mush_core::Registry::new();
+        let mut out = mush_core::Outbox::new();
+        let mut ctx = mush_core::Ctx {
+            w: &mut world,
+            actor: mush_core::GOD,
+            switches: mush_core::SwitchSet::default(),
+            args: mush_core::ParsedArgs::default(),
+            out: &mut out,
+            reg: &reg,
+            module: Some(SmolStr::new_static(crate::NS)),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+        let rev_before = ctx.w.module_state_rev::<TacsimStore>();
+        persist_space_state(&mut ctx);
+        assert_eq!(
+            ctx.w.module_state_rev::<TacsimStore>(),
+            rev_before,
+            "idle persist_space_state must not bump tacsim_rev or bust ClientContentQuery L1 cache"
+        );
+        assert!(ctx.out.deferred().is_empty());
     }
 }

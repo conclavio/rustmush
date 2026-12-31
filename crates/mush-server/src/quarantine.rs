@@ -1288,17 +1288,14 @@ impl QuarantineSpool {
         Ok(true)
     }
 
-    /// Preserve one poison seal. `Ok(true)` means the complete recovery record
-    /// is present in the required sink; an existing record is revalidated.
-    pub(crate) fn quarantine(
-        &self,
+    fn build_seal_record(
         ns: &str,
         key: &str,
         value: &serde_json::Value,
         serial: u64,
         err: &StoreError,
         attempts: u32,
-    ) -> Result<bool, QuarantineWriteError> {
+    ) -> (String, StoredQuarantineRecord) {
         let identity = seal_identity_hash(ns, key, value);
         let record = StoredQuarantineRecord::V2(QuarantineRecordV2 {
             record_version: QUARANTINE_RECORD_VERSION,
@@ -1315,19 +1312,14 @@ impl QuarantineSpool {
             quarantined_unix: unix_now_s(),
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
         });
-        self.preserve_record(identity, record)
+        (identity, record)
     }
 
-    /// Preserve every persisted post-image and operation from one legacy
-    /// writer batch. This is the authoritative custody unit for a dropped
-    /// legacy batch; seal-specific records remain supplemental evidence used
-    /// by the older isolation protocol.
-    pub(crate) fn quarantine_legacy_batch(
-        &self,
+    fn build_legacy_batch_record(
         batch: &WriteBatch,
         err: &StoreError,
         attempts: u32,
-    ) -> Result<bool, QuarantineWriteError> {
+    ) -> Result<(String, StoredQuarantineRecord), QuarantineWriteError> {
         if batch.is_empty() {
             return Err(QuarantineWriteError::InvalidCandidate(
                 "cannot quarantine an empty legacy batch".to_owned(),
@@ -1349,19 +1341,14 @@ impl QuarantineSpool {
             quarantined_unix: unix_now_s(),
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
         });
-        self.preserve_record(identity, record)
+        Ok((identity, record))
     }
 
-    /// Preserve one complete immutable K3 bundle after bounded deterministic
-    /// reconciliation failures. The store's original pending intent remains
-    /// authoritative; this record is the independent dead-letter copy and
-    /// boot gate.
-    pub(crate) fn quarantine_authoritative_bundle(
-        &self,
+    fn build_authoritative_bundle_record(
         bundle: &AuthoritativeBundle,
         err: &StoreError,
         attempts: u32,
-    ) -> Result<bool, QuarantineWriteError> {
+    ) -> (String, StoredQuarantineRecord) {
         let identity = authoritative_bundle_identity_hash(bundle);
         let record = StoredQuarantineRecord::V2(QuarantineRecordV2 {
             record_version: QUARANTINE_RECORD_VERSION,
@@ -1377,7 +1364,106 @@ impl QuarantineSpool {
             quarantined_unix: unix_now_s(),
             server_version: env!("CARGO_PKG_VERSION").to_owned(),
         });
+        (identity, record)
+    }
+
+    /// Preserve one poison seal. `Ok(true)` means the complete recovery record
+    /// is present in the required sink; an existing record is revalidated.
+    #[cfg(test)]
+    pub(crate) fn quarantine(
+        &self,
+        ns: &str,
+        key: &str,
+        value: &serde_json::Value,
+        serial: u64,
+        err: &StoreError,
+        attempts: u32,
+    ) -> Result<bool, QuarantineWriteError> {
+        let (identity, record) = Self::build_seal_record(ns, key, value, serial, err, attempts);
         self.preserve_record(identity, record)
+    }
+
+    /// Preserve every persisted post-image and operation from one legacy
+    /// writer batch. This is the authoritative custody unit for a dropped
+    /// legacy batch; seal-specific records remain supplemental evidence used
+    /// by the older isolation protocol.
+    #[cfg(test)]
+    pub(crate) fn quarantine_legacy_batch(
+        &self,
+        batch: &WriteBatch,
+        err: &StoreError,
+        attempts: u32,
+    ) -> Result<bool, QuarantineWriteError> {
+        let (identity, record) = Self::build_legacy_batch_record(batch, err, attempts)?;
+        self.preserve_record(identity, record)
+    }
+
+    /// Preserve one complete immutable K3 bundle after bounded deterministic
+    /// reconciliation failures. The store's original pending intent remains
+    /// authoritative; this record is the independent dead-letter copy and
+    /// boot gate.
+    #[cfg(test)]
+    pub(crate) fn quarantine_authoritative_bundle(
+        &self,
+        bundle: &AuthoritativeBundle,
+        err: &StoreError,
+        attempts: u32,
+    ) -> Result<bool, QuarantineWriteError> {
+        let (identity, record) = Self::build_authoritative_bundle_record(bundle, err, attempts);
+        self.preserve_record(identity, record)
+    }
+
+    async fn preserve_record_async(
+        &self,
+        identity: String,
+        record: StoredQuarantineRecord,
+    ) -> Result<bool, QuarantineWriteError> {
+        let spool = self.clone();
+        tokio::task::spawn_blocking(move || spool.preserve_record(identity, record))
+            .await
+            .map_err(|error| QuarantineWriteError::Durable {
+                path: PathBuf::from("<quarantine-blocking-task>"),
+                detail: error.to_string(),
+            })?
+    }
+
+    /// Async counterpart to `quarantine`, running synchronous disk
+    /// `fsync` writes on Tokio's blocking pool.
+    pub(crate) async fn quarantine_async(
+        &self,
+        ns: &str,
+        key: &str,
+        value: &serde_json::Value,
+        serial: u64,
+        err: &StoreError,
+        attempts: u32,
+    ) -> Result<bool, QuarantineWriteError> {
+        let (identity, record) = Self::build_seal_record(ns, key, value, serial, err, attempts);
+        self.preserve_record_async(identity, record).await
+    }
+
+    /// Async counterpart to `quarantine_legacy_batch`, running
+    /// synchronous disk `fsync` writes on Tokio's blocking pool.
+    pub(crate) async fn quarantine_legacy_batch_async(
+        &self,
+        batch: &WriteBatch,
+        err: &StoreError,
+        attempts: u32,
+    ) -> Result<bool, QuarantineWriteError> {
+        let (identity, record) = Self::build_legacy_batch_record(batch, err, attempts)?;
+        self.preserve_record_async(identity, record).await
+    }
+
+    /// Async counterpart to `quarantine_authoritative_bundle`, running
+    /// synchronous disk `fsync` writes on Tokio's blocking pool.
+    pub(crate) async fn quarantine_authoritative_bundle_async(
+        &self,
+        bundle: &AuthoritativeBundle,
+        err: &StoreError,
+        attempts: u32,
+    ) -> Result<bool, QuarantineWriteError> {
+        let (identity, record) = Self::build_authoritative_bundle_record(bundle, err, attempts);
+        self.preserve_record_async(identity, record).await
     }
 
     fn preserve_record(

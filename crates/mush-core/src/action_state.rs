@@ -692,6 +692,15 @@ impl<'a> ModuleActionState<'a> {
         self.lens.store().is_some() && self.owner.is_some()
     }
 
+    /// Monotonic process-local revision of the live [`ActionStateStore`], or
+    /// `None` when this reader is detached. Bumps on every committed install
+    /// (announcing or not), allowing read-only periodic mirrors to skip
+    /// redundant full-family scans when no typed state changed.
+    #[must_use]
+    pub fn store_revision(&self) -> Option<u64> {
+        self.lens.store().map(ActionStateStore::revision)
+    }
+
     /// Whether a prepared action owns the underlying typed store (doc 18 cut
     /// IC14, row 10): staged, or in the writer's custody, with its post-images
     /// not yet installed ([`ActionStateStore::has_prepared`]). One action is
