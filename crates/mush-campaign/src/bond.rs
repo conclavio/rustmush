@@ -120,8 +120,8 @@ pub fn live_hold(w: &World, operation: OperationId) -> Option<Hold> {
     let want = purpose(operation);
     w.module_state::<EconomyStore>()?
         .snapshot()
-        .holds()
-        .find(|h| h.purpose == want && h.status.is_held())
+        .held_reservations(BOND_PURPOSE)
+        .find(|h| h.purpose == want)
         .cloned()
 }
 

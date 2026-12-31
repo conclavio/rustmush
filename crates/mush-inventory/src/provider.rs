@@ -34,7 +34,7 @@ use mush_core::{
     ProjectedParameterKind, ProjectedParameterSchema, ProjectedTargetSchema, ProviderOfferDraft,
     Registrar, RevisionSet, RulesValue, SubjectKey,
 };
-use mush_economy::{EconomyStore, EndpointState, VaultId, endpoint_state};
+use mush_economy::{EndpointState, VaultId, endpoint_state};
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
@@ -262,40 +262,7 @@ pub fn endpoints_truncated(world: &mush_core::World, actor: ObjId) -> bool {
 }
 
 fn collect_live_endpoints(world: &mush_core::World, actor: ObjId) -> (Vec<VaultId>, bool) {
-    let Some(store) = world.module_state::<EconomyStore>() else {
-        return (Vec::new(), false);
-    };
-    // Two halves (the doc's SM.6 paragraph): held vaults first, machines after,
-    // each kept to one past the cap.
-    let mut out = Vec::new();
-    let mut machines = Vec::new();
-    for vault in store.snapshot().vaults() {
-        // Bounded on records VISITED: one past the cap is all it takes to know
-        // "there were more", and it is never an unbounded scan.
-        if out.len() > MAX_ENDPOINT_CHOICES {
-            break;
-        }
-        let machine = vault.is_system_owned();
-        if machine && machines.len() > MAX_ENDPOINT_CHOICES {
-            continue;
-        }
-        if !may_take(world, actor, EndpointRef(vault.id)) {
-            continue;
-        }
-        if endpoint_state(world, vault.id).is_live() {
-            if machine {
-                machines.push(vault.id);
-            } else {
-                out.push(vault.id);
-            }
-        }
-    }
-    out.sort_unstable();
-    machines.sort_unstable();
-    out.extend(machines);
-    let truncated = out.len() > MAX_ENDPOINT_CHOICES;
-    out.truncate(MAX_ENDPOINT_CHOICES);
-    (out, truncated)
+    mush_economy::live_takeable_vaults(world, actor, MAX_ENDPOINT_CHOICES)
 }
 
 fn endpoint_choices(endpoints: &[VaultId]) -> Vec<String> {

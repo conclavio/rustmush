@@ -321,7 +321,8 @@ pub use sweep::MAX_REPUBLISH_PER_SWEEP;
 // E2b/E3b1 public surface.
 // Doc 48 cut EX.4 (Q-48-54): the player-owed obligation class.
 pub use api::{
-    ARREARS_DUE_IC_SECS, create_player_obligation, player_obligations_of, reprice_player_obligation,
+    ARREARS_DUE_IC_SECS, create_player_obligation, is_staff as is_staff_actor,
+    player_obligations_of, reprice_player_obligation,
 };
 pub use api::{
     CadenceError, DebtCause, ENGINE_OWNED_RESERVATIONS, MAX_CADENCE_NAME_BYTES, MAX_CADENCES,
@@ -356,7 +357,7 @@ pub use commands::{
 };
 pub use custody::{
     ContainerProvider, CustodyError, CustodyProvider, CustodyTable, EndpointState, VaultUse,
-    endpoint_state, may_take_from_vault,
+    endpoint_state, live_takeable_vaults, may_take_from_vault,
 };
 pub use gates::{
     Asks, AssetAct, ContractAct, HoldAct, ObligationAct, approval_counts, condition_text,

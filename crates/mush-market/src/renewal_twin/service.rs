@@ -65,6 +65,14 @@ impl<I: Issuer> std::fmt::Debug for ServiceConfig<I> {
         f.write_str("RenewalServiceConfig")
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct IdleScanGate {
+    action_rev: u64,
+    roll_rev: u64,
+    econ_rev: u64,
+    next_ic_due: Option<i64>,
+}
+
 pub(crate) struct Runtime<I: Issuer> {
     pub enabled: bool,
     pub close: Option<CloseIntent<I>>,
@@ -73,6 +81,7 @@ pub(crate) struct Runtime<I: Issuer> {
     due_after: Option<String>,
     rotation: Option<String>,
     entries: BTreeMap<String, Entry>,
+    idle_gate: Option<IdleScanGate>,
 }
 impl<I: Issuer> Default for Runtime<I> {
     fn default() -> Self {
@@ -84,6 +93,7 @@ impl<I: Issuer> Default for Runtime<I> {
             due_after: None,
             rotation: None,
             entries: BTreeMap::new(),
+            idle_gate: None,
         }
     }
 }
@@ -376,6 +386,7 @@ fn admit<I: Issuer>(
             attempt: None,
         },
     );
+    r.idle_gate = None;
     Ok(())
 }
 fn rotation_order<I: Issuer>(r: &mut Runtime<I>) -> Vec<String> {
@@ -403,7 +414,23 @@ fn tick<I: Issuer>(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     }
     // Discovery runs under the actual registered service actor, not the tick's
     // incidental context. Its handler rechecks that actor and retained state.
-    if live(ctx.w, GOD) && !ctx.authoritative_pending(GOD) {
+    // Skip scheduling the 1 Hz GOD scan continuation when a previous full pass
+    // found no pending operations or due renewals and neither typed action
+    // state, RollStore, EconomyStore, nor the earliest renewal deadline moved.
+    let skip_scan = r.entries.is_empty()
+        && r.close.is_none()
+        && r.close_observation.is_none()
+        && r.after.is_none()
+        && r.due_after.is_none()
+        && r.idle_gate.is_some_and(|gate| {
+            ctx.typed_state.store_revision() == Some(gate.action_rev)
+                && ctx.w.module_state_rev::<mush_roll::RollStore>() == gate.roll_rev
+                && ctx.w.module_state_rev::<EconomyStore>() == gate.econ_rev
+                && gate
+                    .next_ic_due
+                    .is_none_or(|due| ctx.w.world_ic_now().at < due)
+        });
+    if !skip_scan && live(ctx.w, GOD) && !ctx.authoritative_pending(GOD) {
         let _ = ctx.schedule_continuation(&s.scan, GOD, "", 0);
     }
     r.entries
@@ -449,12 +476,18 @@ fn scan<I: Issuer>(ctx: &mut Ctx<'_>, s: &Service<I>) -> Result<(), CmdError> {
         r.close = None;
         r.close_observation = None;
     }
+    let single_page_start = r.after.is_none() && r.due_after.is_none();
+    r.idle_gate = None;
+    let mut any_pending_op = false;
     let page = ctx
         .scan_action_state(&s.families.operations, r.after.as_deref(), PAGE)
         .map_err(|_| unavailable())?;
     let rows: Vec<_> = page.entries().iter().map(|v| v.value().clone()).collect();
     r.after = page.next_after().map(ToString::to_string);
     for row in rows {
+        if row.state().pending() {
+            any_pending_op = true;
+        }
         if matches!(row.state(), RenewalStateV1::Funded { .. })
             && live(ctx.w, row.binding().holder().acting_character())
         {
@@ -518,21 +551,48 @@ fn scan<I: Issuer>(ctx: &mut Ctx<'_>, s: &Service<I>) -> Result<(), CmdError> {
         .and_then(I::inventory_of)
         .map_err(|_| unavailable())?;
     r.due_after = inventory.next_after().map(ToString::to_string);
+    let ic_now = ctx.w.world_ic_now().at;
+    let mut any_due_item = false;
+    let mut earliest_future_due: Option<i64> = None;
     for item in inventory.entries() {
         // Doc 44 MW.2: a licence the Roll says can never be renewed is not
         // work (its inventory leaves such a licence out; an entry is checked
         // all the same, so the rule holds whatever page shape the Roll sends).
-        if !item.attempted()
-            && item.stop().is_none()
-            && ctx.w.world_ic_now().at >= item.term_end().get()
-            && live(ctx.w, item.holder().acting_character())
-        {
-            let _ = admit(
-                &mut r,
-                Selection::Due(item.licence(), item.generation(), item.holder_generation()),
-                item.holder().acting_character(),
-            );
+        if !item.attempted() && item.stop().is_none() {
+            let term_end = item.term_end().get();
+            if ic_now >= term_end {
+                any_due_item = true;
+                if live(ctx.w, item.holder().acting_character()) {
+                    let _ = admit(
+                        &mut r,
+                        Selection::Due(item.licence(), item.generation(), item.holder_generation()),
+                        item.holder().acting_character(),
+                    );
+                }
+            } else {
+                earliest_future_due = Some(match earliest_future_due {
+                    Some(prev) => prev.min(term_end),
+                    None => term_end,
+                });
+            }
         }
+    }
+    if single_page_start
+        && r.after.is_none()
+        && r.due_after.is_none()
+        && !any_pending_op
+        && !any_due_item
+        && r.close.is_none()
+        && r.close_observation.is_none()
+        && r.entries.is_empty()
+        && let Some(action_rev) = ctx.typed_state.store_revision()
+    {
+        r.idle_gate = Some(IdleScanGate {
+            action_rev,
+            roll_rev: ctx.w.module_state_rev::<mush_roll::RollStore>(),
+            econ_rev: ctx.w.module_state_rev::<EconomyStore>(),
+            next_ic_due: earliest_future_due,
+        });
     }
     Ok(())
 }

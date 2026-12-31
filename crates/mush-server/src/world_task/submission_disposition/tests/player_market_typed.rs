@@ -293,7 +293,7 @@ async fn typed_refusals_are_the_line_refusals_byte_for_byte() -> TestResult {
                         Vec::<String>::new(),
                         "{name}: a typed refusal prints nothing: {line}"
                     );
-                    let lines = w.server.command(actor, line.clone()).await?;
+                    let lines = w.server.command_seen(actor, line.clone()).await?.own;
                     check_eq!(
                         lines,
                         vec![message.clone()],
@@ -342,8 +342,9 @@ async fn typed_refusals_are_the_line_refusals_byte_for_byte() -> TestResult {
         check_eq!(away, ("counter".to_owned(), COUNTER.to_owned()));
         check_eq!(
             w.server
-                .command(p.buyer, "+minds/buy/pay feed0001".into())
-                .await?,
+                .command_seen(p.buyer, "+minds/buy/pay feed0001".into())
+                .await?
+                .own,
             vec![COUNTER.to_owned()]
         );
         quiet(&w.server, p.buyer, &room, &known)?;
@@ -405,7 +406,7 @@ async fn typed_refusals_are_the_line_refusals_byte_for_byte() -> TestResult {
             let (got, message) = refused(typed(&w.server, p.accountless, action).await?)?;
             check_eq!(got.as_str(), word, "accountless: {line}");
             check_eq!(
-                w.server.command(p.accountless, line.into()).await?,
+                w.server.command_seen(p.accountless, line.into()).await?.own,
                 vec![message],
                 "accountless: the line's bytes: {line}"
             );
@@ -431,8 +432,9 @@ async fn typed_refusals_are_the_line_refusals_byte_for_byte() -> TestResult {
         );
         let gated = w
             .server
-            .command(p.accountless, "@mind/publish 999 form=sealed".into())
-            .await?;
+            .command_seen(p.accountless, "@mind/publish 999 form=sealed".into())
+            .await?
+            .own;
         check!(
             gated != vec![message.clone()],
             "the line meets the workshop's gate first: {gated:?} vs {message:?}"
@@ -971,7 +973,7 @@ async fn typed_accept_without_a_price_shows_and_submits_nothing() -> TestResult 
                 "{line}: nothing printed or submitted"
             );
             check_eq!(
-                w.server.command(p.buyer, line.into()).await?,
+                w.server.command_seen(p.buyer, line.into()).await?.own,
                 vec![message],
                 "{line}: the line's bytes"
             );

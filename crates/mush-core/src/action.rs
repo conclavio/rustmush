@@ -4565,6 +4565,236 @@ impl ActionProviderRegistry {
         }
     }
 
+    /// Project one exact durable root outcome directly from the registry
+    /// without cloning a [`ReceiptProjectionTable`].
+    pub fn project_receipt(
+        &self,
+        action: &DefinitionRef,
+        outcome: &RulesValue,
+        viewer: &PrincipalId,
+    ) -> Result<Option<mush_proto::ProjectedActionResult>, ReceiptProjectionError> {
+        let Some(entry) = self.entries.get(&action.locator()) else {
+            return Err(ReceiptProjectionError::Missing {
+                action: Box::new(action.clone()),
+            });
+        };
+        if entry.action.digest() != action.digest() {
+            return Err(ReceiptProjectionError::DigestMismatch {
+                requested: Box::new(action.clone()),
+                registered: Box::new(entry.action.clone()),
+            });
+        }
+        if outcome.schema().key().owner != entry.owner {
+            return Err(ReceiptProjectionError::OutcomeOwnerMismatch {
+                action: Box::new(action.clone()),
+                outcome: Box::new(outcome.schema().clone()),
+            });
+        }
+        self.owner_readiness
+            .require_ready(&entry.owner)
+            .map_err(|source| ReceiptProjectionError::OwnerNotReady {
+                action: Box::new(action.clone()),
+                source: Box::new(source),
+            })?;
+        let projected = entry
+            .provider
+            .project_receipt(&entry.action, outcome, viewer)
+            .map_err(|source| ReceiptProjectionError::Provider {
+                action: Box::new(action.clone()),
+                source: Box::new(source),
+            })?;
+        self.owner_readiness
+            .require_ready(&entry.owner)
+            .map_err(|source| ReceiptProjectionError::OwnerNotReady {
+                action: Box::new(action.clone()),
+                source: Box::new(source),
+            })?;
+        Ok(projected)
+    }
+
+    fn project_entry(
+        &self,
+        entry: &ActionProviderEntry,
+        engine: &crate::engine::Engine,
+        query: &crate::offer::LegalActionQuery,
+        keys: &crate::offer::OfferKeyRing,
+    ) -> Result<Option<crate::offer::InternalOffer>, crate::offer::LegalActionProjectionError> {
+        let projected = entry
+            .provider()
+            .project_offer(entry.action(), query, engine)
+            .map_err(
+                |source| crate::offer::LegalActionProjectionError::Provider {
+                    action: Box::new(entry.action().clone()),
+                    source: Box::new(source),
+                },
+            )?;
+        self.owner_readiness
+            .require_ready(entry.owner())
+            .map_err(
+                |_| crate::offer::LegalActionProjectionError::ProviderUnavailable {
+                    action: Box::new(entry.action().clone()),
+                },
+            )?;
+        let Some(mut projected) = projected else {
+            return Ok(None);
+        };
+        projected.guards = projected
+            .guards
+            .with_authority_guards(query.authority_guards())
+            .map_err(
+                |source| crate::offer::LegalActionProjectionError::SubjectAuthority {
+                    action: Box::new(entry.action().clone()),
+                    source: Box::new(source),
+                },
+            )?;
+        if !projected.required_channels.is_empty() {
+            let Some((grant_owner, grant)) =
+                select_offer_channel_grant(&engine.world, query, &projected.required_channels)
+            else {
+                return Ok(None);
+            };
+            projected.guards = projected
+                .guards
+                .with_channel_grant(&grant_owner, grant, &projected.required_channels)
+                .map_err(
+                    |source| crate::offer::LegalActionProjectionError::ChannelGrant {
+                        action: Box::new(entry.action().clone()),
+                        source: Box::new(source),
+                    },
+                )?;
+            let validators = engine
+                .registry
+                .authority_guard_validators()
+                .ok_or_else(|| {
+                    crate::offer::LegalActionProjectionError::AuthorityRegistryUnavailable {
+                        action: Box::new(entry.action().clone()),
+                    }
+                })?;
+            let context = AuthorityGuardContext::new(&engine.world, engine.action_state());
+            let mut lease_guards = Vec::with_capacity(projected.required_channels.len());
+            let mut all_leased = true;
+            for channel in &projected.required_channels {
+                let request = AuthorityWitnessRequest::ControlLease {
+                    provider: grant_owner.clone(),
+                    subject: grant.subject,
+                    channel: channel.clone(),
+                    holder: query.principal().clone(),
+                };
+                match validators.witness(&context, &request) {
+                    Ok(Some(witness)) => lease_guards.push(witness.guard().clone()),
+                    Ok(None) => {
+                        all_leased = false;
+                        break;
+                    }
+                    Err(source) => {
+                        return Err(
+                            crate::offer::LegalActionProjectionError::ControlLeaseAuthority {
+                                action: Box::new(entry.action().clone()),
+                                source: Box::new(source),
+                            },
+                        );
+                    }
+                }
+            }
+            if !all_leased {
+                return Ok(None);
+            }
+            projected.guards = projected
+                .guards
+                .with_authority_guards(&lease_guards)
+                .map_err(
+                    |source| crate::offer::LegalActionProjectionError::SubjectAuthority {
+                        action: Box::new(entry.action().clone()),
+                        source: Box::new(source),
+                    },
+                )?;
+        }
+        let offer = crate::offer::InternalOffer::new(
+            crate::offer::InternalOfferDraft {
+                action: entry.action().clone(),
+                route: crate::offer::OfferRouteId::derive(entry.action()).map_err(|source| {
+                    crate::offer::LegalActionProjectionError::Offer {
+                        action: Box::new(entry.action().clone()),
+                        source: Box::new(crate::offer::OfferBuildError::Hash(source)),
+                    }
+                })?,
+                viewer_scope: query.viewer_scope(),
+                truth_subject: query.truth_subject().clone(),
+                projected_subject: query.projected_subject().clone(),
+                fixed_parameters: projected.fixed_parameters,
+                parameters: projected.parameters,
+                targets: projected.targets,
+                required_channels: projected.required_channels,
+                expires: projected.expires,
+                presentation: projected.presentation,
+                guards: projected.guards,
+            },
+            keys,
+        )
+        .map_err(|source| crate::offer::LegalActionProjectionError::Offer {
+            action: Box::new(entry.action().clone()),
+            source: Box::new(source),
+        })?;
+        Ok(Some(offer))
+    }
+
+    /// Project a single exact action definition without running unrelated
+    /// providers (used by command-originated submissions whose action identity
+    /// is already known).
+    pub fn project_single_action(
+        &self,
+        action: &DefinitionRef,
+        engine: &crate::engine::Engine,
+        query: &crate::offer::LegalActionQuery,
+        keys: &crate::offer::OfferKeyRing,
+    ) -> Result<crate::offer::ProjectedLegalActionSink, crate::offer::LegalActionProjectionError>
+    {
+        let mut sink = crate::offer::ProjectedLegalActionSink::new(query.viewer_scope());
+        let Some(entry) = self.entries.get(&action.locator()) else {
+            return Ok(sink);
+        };
+        if entry.action() != action {
+            return Ok(sink);
+        }
+        if let Some(offer) = self.project_entry(entry, engine, query, keys)? {
+            sink.push(offer)
+                .map_err(|source| crate::offer::LegalActionProjectionError::Offer {
+                    action: Box::new(entry.action().clone()),
+                    source: Box::new(source),
+                })?;
+        }
+        Ok(sink)
+    }
+
+    /// Project the single action mapped to `route` without running unrelated
+    /// providers (used when resolving an already-routed opaque [`ActionOfferId`]).
+    /// Unknown routes return an empty sink so constant-time HMAC verification
+    /// refuses them identically to a full scan.
+    pub fn project_action_for_route(
+        &self,
+        route: crate::offer::OfferRouteId,
+        engine: &crate::engine::Engine,
+        query: &crate::offer::LegalActionQuery,
+        keys: &crate::offer::OfferKeyRing,
+    ) -> Result<crate::offer::ProjectedLegalActionSink, crate::offer::LegalActionProjectionError>
+    {
+        let mut sink = crate::offer::ProjectedLegalActionSink::new(query.viewer_scope());
+        let Some(locator) = self.offer_routes.get(&route) else {
+            return Ok(sink);
+        };
+        let Some(entry) = self.entries.get(locator) else {
+            return Ok(sink);
+        };
+        if let Some(offer) = self.project_entry(entry, engine, query, keys)? {
+            sink.push(offer)
+                .map_err(|source| crate::offer::LegalActionProjectionError::Offer {
+                    action: Box::new(entry.action().clone()),
+                    source: Box::new(source),
+                })?;
+        }
+        Ok(sink)
+    }
+
     /// Enumerate providers in canonical action order and stamp every returned
     /// draft with the exact frozen action identity. The callback runs against
     /// immutable engine truth and owner readiness is checked again after it
@@ -4578,127 +4808,14 @@ impl ActionProviderRegistry {
     {
         let mut sink = crate::offer::ProjectedLegalActionSink::new(query.viewer_scope());
         for entry in self.entries.values() {
-            let projected = entry
-                .provider()
-                .project_offer(entry.action(), query, engine)
-                .map_err(
-                    |source| crate::offer::LegalActionProjectionError::Provider {
+            if let Some(offer) = self.project_entry(entry, engine, query, keys)? {
+                sink.push(offer).map_err(|source| {
+                    crate::offer::LegalActionProjectionError::Offer {
                         action: Box::new(entry.action().clone()),
                         source: Box::new(source),
-                    },
-                )?;
-            self.owner_readiness
-                .require_ready(entry.owner())
-                .map_err(
-                    |_| crate::offer::LegalActionProjectionError::ProviderUnavailable {
-                        action: Box::new(entry.action().clone()),
-                    },
-                )?;
-            let Some(mut projected) = projected else {
-                continue;
-            };
-            projected.guards = projected
-                .guards
-                .with_authority_guards(query.authority_guards())
-                .map_err(
-                    |source| crate::offer::LegalActionProjectionError::SubjectAuthority {
-                        action: Box::new(entry.action().clone()),
-                        source: Box::new(source),
-                    },
-                )?;
-            if !projected.required_channels.is_empty() {
-                let Some((grant_owner, grant)) =
-                    select_offer_channel_grant(&engine.world, query, &projected.required_channels)
-                else {
-                    continue;
-                };
-                projected.guards = projected
-                    .guards
-                    .with_channel_grant(&grant_owner, grant, &projected.required_channels)
-                    .map_err(
-                        |source| crate::offer::LegalActionProjectionError::ChannelGrant {
-                            action: Box::new(entry.action().clone()),
-                            source: Box::new(source),
-                        },
-                    )?;
-                let validators = engine
-                    .registry
-                    .authority_guard_validators()
-                    .ok_or_else(|| {
-                        crate::offer::LegalActionProjectionError::AuthorityRegistryUnavailable {
-                            action: Box::new(entry.action().clone()),
-                        }
-                    })?;
-                let context = AuthorityGuardContext::new(&engine.world, engine.action_state());
-                let mut lease_guards = Vec::with_capacity(projected.required_channels.len());
-                let mut all_leased = true;
-                for channel in &projected.required_channels {
-                    let request = AuthorityWitnessRequest::ControlLease {
-                        provider: grant_owner.clone(),
-                        subject: grant.subject,
-                        channel: channel.clone(),
-                        holder: query.principal().clone(),
-                    };
-                    match validators.witness(&context, &request) {
-                        Ok(Some(witness)) => lease_guards.push(witness.guard().clone()),
-                        Ok(None) => {
-                            all_leased = false;
-                            break;
-                        }
-                        Err(source) => {
-                            return Err(
-                                crate::offer::LegalActionProjectionError::ControlLeaseAuthority {
-                                    action: Box::new(entry.action().clone()),
-                                    source: Box::new(source),
-                                },
-                            );
-                        }
                     }
-                }
-                if !all_leased {
-                    continue;
-                }
-                projected.guards = projected
-                    .guards
-                    .with_authority_guards(&lease_guards)
-                    .map_err(|source| {
-                        crate::offer::LegalActionProjectionError::SubjectAuthority {
-                            action: Box::new(entry.action().clone()),
-                            source: Box::new(source),
-                        }
-                    })?;
-            }
-            let offer = crate::offer::InternalOffer::new(
-                crate::offer::InternalOfferDraft {
-                    action: entry.action().clone(),
-                    route: crate::offer::OfferRouteId::derive(entry.action()).map_err(
-                        |source| crate::offer::LegalActionProjectionError::Offer {
-                            action: Box::new(entry.action().clone()),
-                            source: Box::new(crate::offer::OfferBuildError::Hash(source)),
-                        },
-                    )?,
-                    viewer_scope: query.viewer_scope(),
-                    truth_subject: query.truth_subject().clone(),
-                    projected_subject: query.projected_subject().clone(),
-                    fixed_parameters: projected.fixed_parameters,
-                    parameters: projected.parameters,
-                    targets: projected.targets,
-                    required_channels: projected.required_channels,
-                    expires: projected.expires,
-                    presentation: projected.presentation,
-                    guards: projected.guards,
-                },
-                keys,
-            )
-            .map_err(|source| crate::offer::LegalActionProjectionError::Offer {
-                action: Box::new(entry.action().clone()),
-                source: Box::new(source),
-            })?;
-            sink.push(offer)
-                .map_err(|source| crate::offer::LegalActionProjectionError::Offer {
-                    action: Box::new(entry.action().clone()),
-                    source: Box::new(source),
                 })?;
+            }
         }
         Ok(sink)
     }
@@ -5447,6 +5564,81 @@ impl ReceiptProjectionTable {
                 source: Box::new(source),
             })?;
         Ok(projected)
+    }
+}
+
+impl crate::engine::Engine {
+    fn legal_action_projection_ctx(
+        &self,
+        query: &crate::offer::LegalActionQuery,
+    ) -> Result<
+        Option<(&crate::offer::OfferKeyRing, &ActionProviderRegistry)>,
+        crate::offer::LegalActionProjectionError,
+    > {
+        if crate::cmd::check_command_gates(
+            &self.registry,
+            &self.world,
+            query.actor(),
+            "@legal_action",
+        )
+        .is_err()
+        {
+            return Ok(None);
+        }
+        let keys = self
+            .offer_keys
+            .as_ref()
+            .ok_or(crate::offer::LegalActionProjectionError::KeyRingUnavailable)?;
+        let providers = self
+            .registry
+            .action_providers()
+            .ok_or(crate::offer::LegalActionProjectionError::RegistryUnavailable)?;
+        Ok(Some((keys, providers)))
+    }
+
+    /// Enumerate the current viewer-safe legal actions through the frozen
+    /// provider registry and deployment offer key ring.
+    pub fn project_legal_actions(
+        &self,
+        query: &crate::offer::LegalActionQuery,
+    ) -> Result<crate::offer::ProjectedLegalActionSink, crate::offer::LegalActionProjectionError>
+    {
+        match self.legal_action_projection_ctx(query)? {
+            Some((keys, providers)) => providers.project_legal_actions(self, query, keys),
+            None => Ok(crate::offer::ProjectedLegalActionSink::new(
+                query.viewer_scope(),
+            )),
+        }
+    }
+
+    /// Project a single exact action definition without running unrelated providers.
+    pub fn project_single_legal_action(
+        &self,
+        action: &DefinitionRef,
+        query: &crate::offer::LegalActionQuery,
+    ) -> Result<crate::offer::ProjectedLegalActionSink, crate::offer::LegalActionProjectionError>
+    {
+        match self.legal_action_projection_ctx(query)? {
+            Some((keys, providers)) => providers.project_single_action(action, self, query, keys),
+            None => Ok(crate::offer::ProjectedLegalActionSink::new(
+                query.viewer_scope(),
+            )),
+        }
+    }
+
+    /// Project the single action mapped to `route` without running unrelated providers.
+    pub fn project_legal_action_for_route(
+        &self,
+        route: crate::offer::OfferRouteId,
+        query: &crate::offer::LegalActionQuery,
+    ) -> Result<crate::offer::ProjectedLegalActionSink, crate::offer::LegalActionProjectionError>
+    {
+        match self.legal_action_projection_ctx(query)? {
+            Some((keys, providers)) => providers.project_action_for_route(route, self, query, keys),
+            None => Ok(crate::offer::ProjectedLegalActionSink::new(
+                query.viewer_scope(),
+            )),
+        }
     }
 }
 

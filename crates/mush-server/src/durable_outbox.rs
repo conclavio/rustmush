@@ -17,9 +17,10 @@ use mush_store::{
     AuthoritativeOutboxAttemptResult, AuthoritativeOutboxRecord, AuthoritativeOutboxState,
     AuthoritativeStore, MAX_AUTHORITATIVE_OUTBOX_ERROR_BYTES, ObjectStore, StoreError,
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 
-const DURABLE_OUTBOX_POLL_INTERVAL: Duration = Duration::from_secs(1);
+const DURABLE_OUTBOX_IDLE_POLL_INTERVAL: Duration = Duration::from_secs(15);
+const DURABLE_OUTBOX_RETRY_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// One adapter's delivery result. Retryability is explicit; arbitrary adapter
 /// errors are never guessed from text.
@@ -438,7 +439,28 @@ pub async fn run_authoritative_outbox_worker(
     store: Arc<dyn ObjectStore>,
     registry: Arc<DurableOutboxRegistry>,
     policy: DurableOutboxPolicy,
+    stop: watch::Receiver<bool>,
+) {
+    run_authoritative_outbox_worker_with_wake(
+        store,
+        registry,
+        policy,
+        stop,
+        Arc::new(Notify::new()),
+    )
+    .await;
+}
+
+/// Event-driven variant of [`run_authoritative_outbox_worker`]: wakes
+/// immediately when `wake` is notified after an authoritative bundle with
+/// outbox items finalizes, retries every 1 s while retryable work remains,
+/// and falls back to a 15 s recovery poll when idle.
+pub async fn run_authoritative_outbox_worker_with_wake(
+    store: Arc<dyn ObjectStore>,
+    registry: Arc<DurableOutboxRegistry>,
+    policy: DurableOutboxPolicy,
     mut stop: watch::Receiver<bool>,
+    wake: Arc<Notify>,
 ) {
     let mut last_missing = 0_usize;
     loop {
@@ -446,6 +468,7 @@ pub async fn run_authoritative_outbox_worker(
             tracing::error!("durable outbox worker has no authoritative store; stopping");
             return;
         };
+        let mut next_poll = DURABLE_OUTBOX_IDLE_POLL_INTERVAL;
         let dispatch = dispatch_authoritative_outbox(authoritative, &registry, policy);
         tokio::select! {
             biased;
@@ -464,6 +487,9 @@ pub async fn run_authoritative_outbox_worker(
                         );
                     }
                     last_missing = report.missing_adapters;
+                    if report.retry_pending > 0 || report.attempted > 0 {
+                        next_poll = DURABLE_OUTBOX_RETRY_POLL_INTERVAL;
+                    }
                     if report.attempted != 0 || report.dead_lettered != 0 {
                         tracing::info!(
                             attempted = report.attempted,
@@ -476,6 +502,7 @@ pub async fn run_authoritative_outbox_worker(
                     }
                 }
                 Err(error) => {
+                    next_poll = DURABLE_OUTBOX_RETRY_POLL_INTERVAL;
                     tracing::error!(%error, "durable outbox dispatch failed; retaining work for retry");
                 }
             }
@@ -487,7 +514,8 @@ pub async fn run_authoritative_outbox_worker(
                     return;
                 }
             }
-            () = tokio::time::sleep(DURABLE_OUTBOX_POLL_INTERVAL) => {}
+            () = wake.notified() => {}
+            () = tokio::time::sleep(next_poll) => {}
         }
     }
 }

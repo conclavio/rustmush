@@ -603,6 +603,90 @@ pub fn may_take_from_vault(w: &World, actor: ObjId, vault: crate::ids::VaultId) 
         && crate::api::holds_capability(w, actor, "vault.withdraw", scope)
 }
 
+/// Indexed discovery of live vaults `actor` may take from, ordered held-first
+/// then machines (for staff) and capped at `max` (reporting whether truncated).
+///
+/// For non-staff actors, only `PrincipalId::Object(_)` vaults and
+/// `PrincipalId::Organization(org)` vaults where `org` is in
+/// `OrgState::orgs_in_reach(actor)` can pass [`may_take_from_vault`], skipping
+/// all `System` vaults and unrelated organization vaults without missing any
+/// controller/ZMO-delegated or policy-authorized vault.
+#[must_use]
+pub fn live_takeable_vaults(
+    w: &World,
+    actor: ObjId,
+    max: usize,
+) -> (Vec<crate::ids::VaultId>, bool) {
+    let Some(store) = w.module_state::<EconomyStore>() else {
+        return (Vec::new(), false);
+    };
+    let snap = store.snapshot();
+    if !crate::api::is_staff(w, actor) {
+        let mut out = Vec::new();
+        for vault in snap.object_vaults() {
+            if out.len() > max {
+                break;
+            }
+            if may_take_from_vault(w, actor, vault.id)
+                && endpoint_state(w, vault.id) == EndpointState::Live
+            {
+                out.push(vault.id);
+            }
+        }
+        if out.len() <= max
+            && let Some(org_store) = w.module_state::<mush_org::OrgStore>()
+        {
+            for org in org_store.state().orgs_in_reach(actor) {
+                if out.len() > max {
+                    break;
+                }
+                for vault in snap.vaults_of(&PrincipalId::Organization(org)) {
+                    if out.len() > max {
+                        break;
+                    }
+                    if may_take_from_vault(w, actor, vault.id)
+                        && endpoint_state(w, vault.id) == EndpointState::Live
+                    {
+                        out.push(vault.id);
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        let truncated = out.len() > max;
+        out.truncate(max);
+        return (out, truncated);
+    }
+    let mut out = Vec::new();
+    let mut machines = Vec::new();
+    for vault in snap.vaults() {
+        if out.len() > max {
+            break;
+        }
+        let machine = vault.is_system_owned();
+        if machine && machines.len() > max {
+            continue;
+        }
+        if !may_take_from_vault(w, actor, vault.id) {
+            continue;
+        }
+        if endpoint_state(w, vault.id) == EndpointState::Live {
+            if machine {
+                machines.push(vault.id);
+            } else {
+                out.push(vault.id);
+            }
+        }
+    }
+    out.sort_unstable();
+    machines.sort_unstable();
+    out.extend(machines);
+    let truncated = out.len() > max;
+    out.truncate(max);
+    (out, truncated)
+}
+
 /// Resolve one quantity endpoint's state, asking E3's own rules and rebuilding
 /// none of them.
 ///

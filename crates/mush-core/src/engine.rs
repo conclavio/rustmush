@@ -742,7 +742,7 @@ pub struct Engine {
     /// Process-local durable key ring for opaque legal-action offers. The
     /// deployment loader installs it before module boot; it is never part of
     /// world persistence or a projected DTO.
-    offer_keys: Option<crate::offer::OfferKeyRing>,
+    pub(crate) offer_keys: Option<crate::offer::OfferKeyRing>,
     /// Process-local durable key ring for authoritative resolution RNG. Only
     /// short-lived [`PrepareCtx`](crate::resolution::PrepareCtx) capabilities
     /// cross into providers; the ring and root bytes never do.
@@ -1545,36 +1545,6 @@ impl Engine {
             .schedule_sources()
             .ok_or(crate::schedule_source::ScheduleActionPlanError::RegistryUnavailable)?
             .plan_candidate(self, candidate, ingress)
-    }
-
-    /// Enumerate the current viewer-safe legal actions through the frozen
-    /// provider registry and deployment offer key ring.
-    pub fn project_legal_actions(
-        &self,
-        query: &crate::offer::LegalActionQuery,
-    ) -> Result<crate::offer::ProjectedLegalActionSink, crate::offer::LegalActionProjectionError>
-    {
-        if crate::cmd::check_command_gates(
-            &self.registry,
-            &self.world,
-            query.actor(),
-            "@legal_action",
-        )
-        .is_err()
-        {
-            return Ok(crate::offer::ProjectedLegalActionSink::new(
-                query.viewer_scope(),
-            ));
-        }
-        let keys = self
-            .offer_keys
-            .as_ref()
-            .ok_or(crate::offer::LegalActionProjectionError::KeyRingUnavailable)?;
-        let providers = self
-            .registry
-            .action_providers()
-            .ok_or(crate::offer::LegalActionProjectionError::RegistryUnavailable)?;
-        providers.project_legal_actions(self, query, keys)
     }
 
     /// Capture the private prompt-time witnesses for one exact projected
