@@ -74,7 +74,7 @@ closes it when it is on top. The options close when another window opens. The ca
 characters have a Quit button of their own, with one press. A talk, a question, the Co-op desk, a quest and the Journal are
 [side panels](#talks-questions-and-quests), which stop nothing while the player walks.
 
-**Esc** leaves the input line or the field of a panel, then closes the window on top, then ends a walk or drops the target, and only then opens
+**Esc** leaves the input line or the field of a window, then closes the window on top, then ends a walk or drops the target, and only then opens
 the menu (`TacSimEscMenu`). The menu pauses nothing. "Change character" and "Quit" take a second press, send `QUIT`, and
 wait two seconds at most for the server's goodbye. Closing the window of the client is no such clean way out: the server
 then keeps the character in the world for some minutes, as after a lost connection.
@@ -154,9 +154,14 @@ banners and the pill of a letter.
 **A button that spends or ends something** has one look for its second press in all windows (`TacSimKitLook`). `TacSimKitList`
 draws a list from its `PortSectionView`: loading, no answer, refused, not for this player, empty, out of date, cut short, and a
 further page. A failed answer never looks like an empty list, and wherever something went wrong there is Try again.
+- **A table** (`TacSimKitTable`) is the same list with columns. It keeps the row that the player reads or presses where it is when
+  others come above it. For half a second after its rows moved no other button takes a press.
+- **A list that is out of date** says so under its head, also when the player has scrolled down.
+- **A click counts for what stood on the button when the mouse went down.** When the act or its price has changed until the mouse
+  comes up, nothing goes.
 
-The trade terminal (`TacSimEconomyPanels`) opens from a desk in the station or from the palette. Its
-tabs are the exchange, price history, jobs, industry and the sailing plan.
+The trade terminal opens from a desk in the station, from a quest, from a chart or from the palette. [Its section](#the-trade-terminal)
+says what it does.
 
 **The palette can also send what you type.** The row `Send as typed` is always in sight. It is the
 first row, and so the one that Enter runs, when no entry holds your words.
@@ -214,7 +219,8 @@ and the foot stand, and what is between them scrolls.
 - **A page about the room closes when the player leaves the room**: a talk, a thing, a desk, an offer. A question, a quest in
   hand and the Journal stay.
 - **Another window over a panel hides it**, and Esc brings the panel back. The trade terminal is the exception: it and the
-  panel of a talk, a thing or a small desk close each other, and Esc brings neither back.
+  panel of a talk, a thing or a small desk close each other, and Esc brings neither back. A question, a quest or the Journal hides
+  the terminal, and Esc brings the terminal back.
 - **For half a second** after a page comes, or after its rows have moved, its acts take no press.
 
 **A talk** (`TacSimTalk`, `TacSimTalkView`) keeps the last 30 lines of the player and the person. What others say stands in the
@@ -225,7 +231,8 @@ where the panel shows them.
 - **What spends asks for a second press on its own button**: a trade, the license, the lease of a rig. While one trade is out,
   the others wait.
 - **The counter sells the loose units into the bid that the server names**, and shows what the player gets after the port's
-  part and the Co-op's share (`TacSimSale`). The trade terminal still shows the sum before both.
+  part and the Co-op's share. The trade terminal says the same figure, by the same rule (`TacSimSale`). The counter marks for the
+  quest only what the terminal marks.
 - **A plaque, the vehicle bay, the hold and the small desks** have the same panel, with a text and their acts.
 
 **A question from the game waits as a card in the log** (`TacSimQuestions`), over the offers and in every mode. The one whose
@@ -279,6 +286,91 @@ while the page of the quest says it. That the quest goes on in this room is said
 tracker does.
 
 **The scene that the player is in** stands as a pill in the middle of the view, with its title and whose turn it is. L or a press opens it.
+
+## The trade terminal
+
+**The window** (`TacSimTerminal`) has the room beside the left column and grows with the screen. Its head says the place, the title of
+the open tab or shop, how full the ship is, and the player's credits. What nobody has told reads `unknown`. While the ship lies
+at another port, the head shows the locker here when it is open, and else says that no ship of the player is here.
+- **The five tabs** are the Exchange, the price history, jobs and crew, works and shipyard, and the sailing plan. The code of the three in
+  the middle is in `TacSimEconomyPanels`.
+- **Another window over the terminal hides it whole**, and Esc brings it back. A run of trades goes on meanwhile.
+- **Esc** leaves a field, then closes the list of the shops or the help page, then the window. Closing the window in any way stops a run
+  of trades. The keys 1 to 9 pick nothing here.
+- **`Help`** puts the page of the open tab in place of the tab (`TacSimTerminalHelp`), and a second press or `Close help` brings the tab
+  back. After five seconds without an answer it says so and offers `Try again`. A page that comes after the player closed it stays
+  in the log.
+- **On History, Jobs and Works the box at the foot shows what the server says.** It is as high as its words, up to a fifth of the
+  tab, and scrolls from there. The lists have the rest. It never moves a row under the mouse.
+
+**The Exchange** (`TacSimExchange`) has four views, `For sale`, `Wanted`, `In hold` and `Spreads`, and one search for all of them. All
+four can be picked at any time. In hold and Spreads are about the whole port and leave an open shop when the window opens on them, and a
+press on Spreads leaves it too.
+- **The window picks the view once, when it opens**, and only the player changes it afterwards. It is In hold for `Sell here` and
+  `Clear the hold`, and when the quest only sells here. A shop that does not buy the good of the quest opens as named. Aboard and at sea
+  it is the hold, or the spreads when the hold is empty. A shop with a list of its own opens on Wanted, and all else on For sale.
+- **Another port or another character** begins anew: no search, the whole port and a lot of 1. Each list begins at its top when the
+  window opens.
+- **Nothing is marked or sorted as the best.** An order is a fact, and the head of the first column names it.
+
+**For sale and Wanted** (`TacSimSaleBoard`, `TacSimSaleView`) are tables by shop. The shop with the goods of the quest stands first. Under
+each good stand its seller, what the player holds of it, and what every other port pays, the nearest first.
+- **The button has the price of the whole lot.** A purchase takes a second press, and a sale takes one. Off, the button says why:
+  `Hold full`, `Room for 35 t`, `Locker full`, `No locker`, `Short 4,200 cr`, `Sold out`, `Unfunded`, `Cleared to leave`.
+- **The amount of a row** can be stepped, typed or picked for all rows as a lot. `Max` is what is there, has room and is paid for.
+  While a number is typed, the button beside it reads what a press would take, and a click that ends the typing takes just that.
+  What is no amount changes nothing, and the last one holds.
+- **The figure on `Sell` is what the player gets**, after the port's part and the Co-op's share. It is in whole credits wherever
+  something is taken off the price.
+- **What a buyer takes now** stands beside what was wanted: `5,166 of 5,400 t`.
+- **`You hold`** also counts goods in the locker here and aboard a ship at another port, and says where they are.
+- **Without a ship here a purchase needs a locker.** The line over the table opens one with one press and says what it costs.
+- **What the server says against a trade** stands whole under its row, and against the supplies over their button, until the next press.
+  The log has it too. While two trades are out no row claims such a line, since it does not say which one it is about.
+- **One lot is never sold twice from two windows**: a trade is on its way by its listing and not by its amount.
+- **The client reads the board on by itself** up to 100 rows of the open shop. After that, and when a page failed, there is `Load more`.
+
+**In hold** (`TacSimHoldSales`, `TacSimHoldView`) has the whole hold, whatever shop is open: what each lot cost, what it brings here, the
+gain after the Co-op's share, and every other buyer. A press on a buyer picks that trip and opens the sailing plan. Fuel and stores are
+no rows here: the head and the cargo window have them.
+- **`Sell all` takes two presses that are at least half a second apart.** It names what goes, what the player gets and what stays: what a
+  quest wants elsewhere or for the works, finds, parts, munitions and kits stay aboard, and each has a button of its own.
+- **The lots go one after another.** When the window closes, the rest stays aboard.
+- **A ship that is cleared to leave** neither loads nor sells, and the three views say so.
+- `Cargo and locker` opens the cargo window over the terminal. Its `SELL` says what the player gets. Its other sums are still before the
+  port's part and the Co-op's share.
+
+**Spreads** (`TacSimSpreads`, `TacSimSpreadsView`) lists every run of the free bulletin that sells for more than it costs, with the load
+that the player can carry and pay for now, the flight in real time, its fuel and stores, what is left, and that for an hour of the
+player's own time. A run that loses money after its fuel stands there too, in red with its sign. Long flights stand there like all
+others.
+- **A run starts where the ship lies.** Flights are known from that port alone, and the other runs say so.
+- **The load is named by its limit**: `hold`, `cash`, `stock` or `buyer`. The money for the fuel and the stores that the flight still needs
+  buys no cargo: `Keeps 2,300 cr for the fuel and stores that this flight still needs.` It is an estimate by the prices of the bulletin,
+  with a full hold. The server reckons with the live ones, so a plan can still wait.
+- **`Out and back`** has every pair of runs that brings the player home with a load. On the Co-op's charter the load home is reckoned with
+  what the player gets for the first sale, after the Co-op's share. The gains in its sentence are before the fuel and before that share. The
+  flight home has no figure yet, and its fuel, the berth and the import duty are not in the sums.
+- **`Load plan`** picks that trip and puts the run on the sailing plan as a draft. It sells its own load and nothing that was aboard before.
+  Nothing is filed before the second press there. It buys no fuel: `Top up` does.
+
+**The quest has one band over the views** (`TacSimTradeCall`): what it wants here, what is in the way, and at most one act. It comes from the
+data of the quest and never from its words. The tracked quest goes first, and another that is ready speaks only while the tracked one has
+nothing to say. On Spreads the band is silent while it is about the board.
+- **The band, the marked rows, the line of the ship, the notes in the hold and the counter of a talk name the same good, port and
+  amount.** `TacSimTradeQuestsTests` walks every quest that trades through them. A sale is marked only at the port where the quest counts
+  it. The goods of a run are marked only while the ship is here, since what goes into a locker does not count for it.
+- **What was aboard before the quest was accepted** does not count and is not kept for it.
+- **Fuel and stores for the flight of a quest** are marked by what that flight lacks. Only without its figures the band says 10 crew-days
+  and 5 t.
+- **What was done and only has to be recorded** has its room and its way in the band. In that room it has `Verify`, which opens the page of
+  the quest. `Turn in` opens that page too.
+- **An act of the band clears the search**, or it could hide the goods. A press on another view keeps it.
+
+**A trip is one that the player or the quest picked** (`TacSimTradeTrip`). The player's own pick goes first: a port on the sailing plan or a
+chart, a link in a view, or a warning about supplies. It is over at the arrival, and when the quest goes to another port. With a trip,
+For sale has one button for the fuel and the stores that the flight still needs. It buys both, or the one that the money covers.
+A purchase that leaves too little for them says so and is not held back.
 
 ## Content Studio
 
@@ -387,7 +479,7 @@ dotnet test unity/CI~/TacSim.CI.csproj --configuration Release
 
 This needs the .NET 8 SDK and not Unity. It compiles the runtime, editor and test scripts as three
 assemblies, as Unity does. Each one sees only what its own `.asmdef` names. The engine is a set of
-hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,250 tests.
+hand-written stand-ins under `unity/CI~/Stubs`. Then it runs about 4,820 tests.
 
 What ties the client to the server:
 - **Recorded frames.** Rust tests write some of the server's frames to fixture files, and fail when the
@@ -397,8 +489,9 @@ What ties the client to the server:
 
 What ties it to the web client: `crates/tacsim/tests/support/studio_twin_parity.json` and
 `web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. A Rust test works each section
-of the two out by the server's rules. `studio_advice_parity.json`, in the same folder as the second, holds the
-advice of the studio that no rule of the server decides. There both clients can be wrong together.
+of the two out by the server's rules. `spreads.json`, in the same folder as the second, holds the sums of the runs in Spreads. No
+rule of the server is behind those, so there both clients can be wrong together. `studio_advice_parity.json` there holds the
+advice of the studio, for which the same is true.
 
 The trade planners take the server's own figures from `web/src/lib/tacsim/reference.json`, which the web reads
 too: goods, recipes, hulls, the ports' posted prices, routes and constants. `TacSimReference.cs` reads it, in the
