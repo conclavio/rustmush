@@ -210,7 +210,12 @@ namespace TacSim.UI
             string key = DialogQuestKey, id = $"quest:{key}:";
             float now = Time.unscaledTime;
             bool isOut = false;
-            if (quest != null && command == quest.AbandonCmd) _check.Begin(TacSimQuestCheck.What.Abandon, key, id + "end", command, now);
+            if (quest != null && command == quest.AbandonCmd)
+            {
+                // Nobody hands in later what is given up now.
+                DropPress();
+                _check.Begin(TacSimQuestCheck.What.Abandon, key, id + "end", command, now);
+            }
             else if (quest != null && QuestNeedsRigRecovery(quest) && command == TacSimRecoverRig.Command) _check.Begin(TacSimQuestCheck.What.Recover, key, id + "recover", command, now);
             else if (quest != null && quest.CanFinishNow && command == quest.FinishCmd)
             {
