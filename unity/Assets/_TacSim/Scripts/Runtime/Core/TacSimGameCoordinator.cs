@@ -671,22 +671,16 @@ namespace TacSim.Core
                 {
                     if (_ws == null || !_ws.IsConnected)
                     {
-                        Hud.SolarMap.ApplyStatusMessage(
-                            "OFFLINE",
-                            "Not connected to server — sign in or wait for reconnect, then press <b>REFRESH SKY</b>.");
+                        Hud.SolarMap.Tell(PortSectionState.NoAnswer, "Not connected, so nobody can read the sky.");
                         return;
                     }
                     if (!_ws.HasAdvertisedPanel("sky.chart"))
                     {
-                        Hud.SolarMap.ApplyStatusMessage(
-                            "SKY.CHART NOT ADVERTISED",
-                            "Server did not advertise the <i>sky.chart</i> panel feed in this session's hello manifest. Probing feed now — if unavailable, reconnect after gateway sync or click <b>LAUNCH WINDOWS</b>.");
+                        Hud.SolarMap.Tell(PortSectionState.Refused, TacSimSolarSystemMap.NoFeed);
                         _ws.SendPanelSubscribe("sky.chart");
                         return;
                     }
-                    Hud.SolarMap.ApplyStatusMessage(
-                        "QUERYING LIVE SKY CHART...",
-                        "Requesting live <i>sky.chart</i> ephemeris from server...");
+                    Hud.SolarMap.Tell(PortSectionState.Loading, null);
                     _ws.SendPanelSubscribe("sky.chart");
                 };
                 Hud.SolarMap.OnCommandRequested += cmd => GivePanelCommand(cmd);
@@ -4826,12 +4820,7 @@ namespace TacSim.Core
                     else if (data != null && data.IsObject)
                     {
                         string why = data.Str("title", string.Empty);
-                        if (!string.IsNullOrWhiteSpace(why))
-                        {
-                            Hud?.SolarMap?.ApplyStatusMessage(
-                                "SKY CHART UNAVAILABLE",
-                                $"<b>Server sky.chart status:</b> {MushProtocol.EscapeUnityRichText(why)}");
-                        }
+                        if (!string.IsNullOrWhiteSpace(why)) Hud?.SolarMap?.Tell(PortSectionState.Refused, why);
                     }
                     break;
                 }

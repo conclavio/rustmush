@@ -11,15 +11,28 @@ namespace TacSim.UI
     /// <summary>What the old chart says of the quest: the two buttons over the sky, the words on top of the card, and which place is the quest's.</summary>
     public sealed partial class TacSimSolarSystemMap
     {
-        public string QuestDestinationPortId { get; private set; } = string.Empty;
-        public string QuestDestinationPortLabel { get; private set; } = string.Empty;
-        public string QuestMiningBodyId { get; private set; } = string.Empty;
-        public string QuestFocusButtonLabelSnapshot => _questFocusBtnLbl != null ? _questFocusBtnLbl.text : string.Empty;
-        public bool GroundChartQuestHighlighted { get; private set; }
-        public string GroundChartButtonLabel => _groundBtnLbl != null ? _groundBtnLbl.text : string.Empty;
-        public string FirstSidebarRouteLabelSnapshot { get; private set; } = string.Empty;
-        public string SidebarRoutesSummarySnapshot { get; private set; } = string.Empty;
-        public bool IsArrivedAtQuestDestination { get; private set; }
+        /// <summary>What the quest says of the chart, with all news read.</summary>
+        private OldQuest QuestNow
+        {
+            get
+            {
+                Read(TacSimChartTab.Places);
+                return _oldQuest;
+            }
+        }
+        private sealed class OldQuest
+        {
+            public string PortId = string.Empty, PortLabel = string.Empty, MiningBody = string.Empty;
+            public bool HighlightsGround, IsArrived;
+        }
+        private OldQuest _oldQuest = new OldQuest();
+        public string QuestDestinationPortId => QuestNow.PortId;
+        public string QuestDestinationPortLabel => QuestNow.PortLabel;
+        public string QuestMiningBodyId => QuestNow.MiningBody;
+        public string QuestFocusButtonLabelSnapshot => OldWords(TacSimChartTab.Places, _questFocusBtnLbl);
+        public bool GroundChartQuestHighlighted => QuestNow.HighlightsGround;
+        public string GroundChartButtonLabel => OldWords(TacSimChartTab.Places, _groundBtnLbl);
+        public bool IsArrivedAtQuestDestination => QuestNow.IsArrived;
 
         private Button _groundBtn;
         private Image _groundBtnImg;
@@ -29,17 +42,12 @@ namespace TacSim.UI
         private bool _needsRigRecovery;
         private bool _oreHoldReady;
 
-        private void BuildOldQuickBar(Transform leftPane)
+        private void BuildOldQuickBar(Transform pane)
         {
             // Dedicated quick-jump row so longer quest/ground labels (`GROUND [G]: CARBON`, `QUEST [4/8]: AHUNA`) never wrap or clip.
-            var quickBar = CreatePanel(leftPane, "OrreryQuickBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -68f), new Vector2(-8f, -40f), Color.clear);
-            var qbHlg = quickBar.AddComponent<HorizontalLayoutGroup>();
-            qbHlg.spacing = 6f;
-            qbHlg.childControlWidth = true;
-            qbHlg.childControlHeight = true;
-            qbHlg.childForceExpandWidth = true;
+            var quickBar = MakeOldRow(pane, "OrreryQuickBar", 0.95f, 1f);
 
-            _groundBtn = CreateButton(quickBar.transform, "GROUND [G]", new Color(0.14f, 0.44f, 0.38f), () => OnOpenGroundChartRequested?.Invoke(null, null));
+            _groundBtn = CreateButton(quickBar.transform, "GROUND [G]", new Color(0.14f, 0.44f, 0.38f), () => OpenGroundChart(null, null));
             _groundBtnImg = _groundBtn.GetComponent<Image>();
             _groundBtnLbl = _groundBtn.GetComponentInChildren<Text>();
             _questFocusBtn = CreateButton(quickBar.transform, "QUEST", new Color(0.56f, 0.40f, 0.10f), () => FocusQuestDestinationPort());
@@ -69,35 +77,14 @@ namespace TacSim.UI
 
         private bool TryResolveQuestDestinationHint(out QuestDestinationHint hint)
         {
-            hint = default;
-            if (_questJournal == null) return false;
-            if (_questJournal.TryGetActiveDestinationPort(out hint))
-                return true;
-            if (_questJournal.TryGetActiveSurfaceMiningStatus(out var qm) && qm.MineDone)
-            {
-                var tracked = _questJournal.GetTrackedActiveQuest();
-                string inferred = TacSimQuestJournal.InferStationPortFromRoomEntry(tracked?.NextRoomEntry);
-                if (string.IsNullOrEmpty(inferred)) inferred = "ceres";
-                string lbl = inferred switch
-                {
-                    "stickney" => "Stickney Yards",
-                    "luna" => "Aitken Basin",
-                    "deimos" => "Voltaire Base",
-                    "titan" => "Ligeia Dock",
-                    _ => "Ceres Freeport"
-                };
-                hint = new QuestDestinationHint(qm.QuestTitle, inferred, lbl);
-                return true;
-            }
-            string curVantage = !string.IsNullOrEmpty(CurrentFrame?.Vantage?.Port)
-                ? CurrentFrame.Vantage.Port
-                : CurrentFrame?.Vantage?.Body;
-            return _questJournal.TryGetNextGuidedOfferDestination(curVantage, out hint);
+            var found = TacSimChartGoal.HintOf(_questJournal, CurrentFrame);
+            hint = found ?? default;
+            return found != null;
         }
 
-        public void RefreshQuestGuidance()
+        private void DrawOldQuest()
         {
-            _staleWhileClosed = false;
+            _oldQuest = new OldQuest();
             var tracked = _questJournal?.GetTrackedActiveQuest();
             int stepNo = TacSimQuestJournal.GuidedStepNumber(tracked?.Key);
             string holdSummary = string.Empty;
@@ -108,9 +95,9 @@ namespace TacSim.UI
 
             if (TryResolveQuestDestinationHint(out var hint))
             {
-                QuestDestinationPortId = hint.PortId;
-                QuestDestinationPortLabel = hint.PortLabel;
-                IsArrivedAtQuestDestination = ComputeArrivedAtQuestDestination(hint);
+                _oldQuest.PortId = hint.PortId;
+                _oldQuest.PortLabel = hint.PortLabel;
+                _oldQuest.IsArrived = ComputeArrivedAtQuestDestination(hint);
                 if (_questFocusBtn != null)
                 {
                     _questFocusBtn.gameObject.SetActive(true);
@@ -119,7 +106,7 @@ namespace TacSim.UI
                     {
                         qImg.color = _needsRigRecovery
                             ? new Color(0.68f, 0.22f, 0.20f)
-                            : ((IsArrivedAtQuestDestination || _oreHoldReady)
+                            : ((_oldQuest.IsArrived || _oreHoldReady)
                                 ? new Color(0.14f, 0.52f, 0.34f)
                                 : new Color(0.56f, 0.40f, 0.10f));
                     }
@@ -132,7 +119,7 @@ namespace TacSim.UI
                     }
                     else
                     {
-                        string prefix = IsArrivedAtQuestDestination
+                        string prefix = _oldQuest.IsArrived
                             ? "ARRIVED"
                             : (_oreHoldReady ? "RETURN" : "QUEST");
                         _questFocusBtnLbl.text = stepNo > 0
@@ -143,35 +130,26 @@ namespace TacSim.UI
             }
             else
             {
-                QuestDestinationPortId = string.Empty;
-                QuestDestinationPortLabel = string.Empty;
-                IsArrivedAtQuestDestination = false;
                 if (_questFocusBtn != null) _questFocusBtn.gameObject.SetActive(false);
             }
 
             QuestSurfaceMiningStatus qm = default;
             bool hasMining = _questJournal != null && _questJournal.TryGetActiveSurfaceMiningStatus(out qm) && !qm.MineDone;
-            GroundChartQuestHighlighted = hasMining;
-            QuestMiningBodyId = hasMining
+            _oldQuest.HighlightsGround = hasMining;
+            _oldQuest.MiningBody = hasMining
                 ? (TacSimQuestJournal.InferStationPortFromRoomEntry(tracked?.NextRoomEntry) ?? "ceres")
                 : string.Empty;
             if (_groundBtnImg != null)
                 _groundBtnImg.color = hasMining ? new Color(0.62f, 0.44f, 0.12f) : new Color(0.14f, 0.44f, 0.38f);
             if (_groundBtnLbl != null)
                 _groundBtnLbl.text = hasMining ? $"GROUND [G]: {qm.RecommendedFamily.ToUpperInvariant()}" : "GROUND [G]";
-
-            RebuildSidebarList();
-            RefreshSelectedDossier();
-            _dirty = true;
-            RedrawOrreryTexture();
         }
 
         public bool FocusQuestDestinationPort()
         {
             if (_needsRigRecovery)
             {
-                SetOpen(false);
-                OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
+                Send(TacSimRecoverRig.Command);
                 return true;
             }
             if (!TryResolveQuestDestinationHint(out var hint))
@@ -183,36 +161,9 @@ namespace TacSim.UI
         private bool IsQuestDestinationRoute(SolarChartRoute route)
         {
             return route != null &&
-                   !string.IsNullOrEmpty(QuestDestinationPortId) &&
-                   (string.Equals(route.To, QuestDestinationPortId, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(route.Venue, QuestDestinationPortId, StringComparison.OrdinalIgnoreCase));
-        }
-
-        private bool IsQuestDestinationBody(SolarChartBody body)
-        {
-            if (body == null) return false;
-            if (!string.IsNullOrEmpty(QuestMiningBodyId) &&
-                string.Equals(body.Id, QuestMiningBodyId, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            if (string.IsNullOrEmpty(QuestDestinationPortId)) return false;
-            if (string.Equals(body.Id, QuestDestinationPortId, StringComparison.OrdinalIgnoreCase))
-                return true;
-            if (CurrentFrame != null)
-            {
-                for (int i = 0; i < CurrentFrame.Routes.Count; i++)
-                {
-                    var r = CurrentFrame.Routes[i];
-                    if ((string.Equals(r.To, QuestDestinationPortId, StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(r.Venue, QuestDestinationPortId, StringComparison.OrdinalIgnoreCase)) &&
-                        string.Equals(r.Body, body.Id, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
-                }
-            }
-            return false;
+                   !string.IsNullOrEmpty(_oldQuest.PortId) &&
+                   (string.Equals(route.To, _oldQuest.PortId, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(route.Venue, _oldQuest.PortId, StringComparison.OrdinalIgnoreCase));
         }
 
         private string OldQuestText()
@@ -220,19 +171,19 @@ namespace TacSim.UI
             string questHeader = string.Empty;
             int stepNo = TacSimQuestJournal.GuidedStepNumber(_questJournal?.GetTrackedActiveQuest()?.Key);
             string stepTag = TacSimQuestJournal.StepSuffix(stepNo);
-            if (_needsRigRecovery && !string.IsNullOrEmpty(QuestDestinationPortLabel))
+            if (_needsRigRecovery && !string.IsNullOrEmpty(_oldQuest.PortLabel))
             {
-                questHeader = $"<color=#FF7766><b>[RECOVER RIG FIRST] Stow mined ore ({TacSimRecoverRig.Command}) before returning to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color>\n";
+                questHeader = $"<color=#FF7766><b>[RECOVER RIG FIRST] Stow mined ore ({TacSimRecoverRig.Command}) before returning to {MushProtocol.EscapeUnityRichText(_oldQuest.PortLabel)}{stepTag}</b></color>\n";
             }
-            else if (IsArrivedAtQuestDestination && !string.IsNullOrEmpty(QuestDestinationPortLabel))
+            else if (_oldQuest.IsArrived && !string.IsNullOrEmpty(_oldQuest.PortLabel))
             {
-                questHeader = $"<color=#55EE99><b>[QUEST ARRIVED] At {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color> — Step ashore (+ship/leave) or turn in.\n";
+                questHeader = $"<color=#55EE99><b>[QUEST ARRIVED] At {MushProtocol.EscapeUnityRichText(_oldQuest.PortLabel)}{stepTag}</b></color> — Step ashore (+ship/leave) or turn in.\n";
             }
-            else if (!string.IsNullOrEmpty(QuestDestinationPortId) && _questJournal != null)
+            else if (!string.IsNullOrEmpty(_oldQuest.PortId) && _questJournal != null)
             {
-                if (_oreHoldReady && !string.IsNullOrEmpty(QuestDestinationPortLabel))
+                if (_oreHoldReady && !string.IsNullOrEmpty(_oldQuest.PortLabel))
                 {
-                    questHeader = $"<color=#55EE99><b>[ORE HOLD READY] Return to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color>\n";
+                    questHeader = $"<color=#55EE99><b>[ORE HOLD READY] Return to {MushProtocol.EscapeUnityRichText(_oldQuest.PortLabel)}{stepTag}</b></color>\n";
                 }
                 var trackedQ = _questJournal.GetTrackedActiveQuest();
                 string vantagePort = !string.IsNullOrEmpty(CurrentFrame?.Vantage?.Port)
@@ -265,7 +216,7 @@ namespace TacSim.UI
                         }
                         else if (isSurfacePad)
                         {
-                            questHeader += $"<color=#FFD166>Surface pad has no market — return to <b>{MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}</b> to restock.</color>\n";
+                            questHeader += $"<color=#FFD166>Surface pad has no market — return to <b>{MushProtocol.EscapeUnityRichText(_oldQuest.PortLabel)}</b> to restock.</color>\n";
                         }
                         else if (aboardBlocked)
                         {

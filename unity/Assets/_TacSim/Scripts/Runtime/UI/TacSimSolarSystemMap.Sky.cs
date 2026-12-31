@@ -12,7 +12,16 @@ namespace TacSim.UI
     {
         public bool IsTilted3D => _tiltDeg > 5f;
         public float Zoom => _zoom;
-        public bool LastOrreryHasQuestDestinationRing { get; private set; }
+        public bool LastOrreryHasQuestDestinationRing
+        {
+            get
+            {
+                Settle();
+                return _hasQuestRing;
+            }
+            private set => _hasQuestRing = value;
+        }
+        private bool _hasQuestRing;
 
         private const int TexSize = 512;
 
@@ -21,6 +30,10 @@ namespace TacSim.UI
         private Transform _labelsLayer;
         private Texture2D _orreryTex;
         private Color32[] _pixels;
+
+        private Text _captionText;
+        private bool _dirty = true;
+        private TacSimChartState _sky;
 
         private Image _tiltBtnImg;
         private Image _lagBtnImg;
@@ -43,12 +56,21 @@ namespace TacSim.UI
             public void OnPointerClick(PointerEventData eventData) => Owner?.HandleOrreryClick(eventData);
             public void OnDrag(PointerEventData eventData) => Owner?.HandleOrreryDrag(eventData);
             public void OnScroll(PointerEventData eventData) => Owner?.HandleOrreryScroll(eventData);
+
+            private void OnDestroy()
+            {
+                if (Owner == null || Owner._orreryTex == null) return;
+                if (Application.isPlaying) Destroy(Owner._orreryTex);
+                else DestroyImmediate(Owner._orreryTex);
+                Owner._orreryTex = null;
+            }
         }
 
-        private void BuildOldSky(GameObject card)
+        partial void PutOldSky()
         {
+            _bodyLabelPool.Clear();
             // Left pane: Interactive 512x512 Holo-Orrery viewport + toolbar
-            var leftPane = CreatePanel(card.transform, "OrreryPane", new Vector2(0f, 0f), new Vector2(0.58f, 1f), new Vector2(16f, 14f), new Vector2(-8f, -52f), new Color(0.02f, 0.04f, 0.07f, 0.96f));
+            var leftPane = CreatePanel(Chart.Sky, "OrreryPane", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, OldBack);
 
             var toolbar = CreatePanel(leftPane.transform, "OrreryToolbar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -36f), new Vector2(-8f, -6f), Color.clear);
             var tbHlg = toolbar.AddComponent<HorizontalLayoutGroup>();
@@ -63,13 +85,12 @@ namespace TacSim.UI
             CreateButton(toolbar.transform, "ZOOM -", new Color(0.14f, 0.26f, 0.38f), () => AdjustZoom(-0.25f));
             CreateButton(toolbar.transform, "ZOOM +", new Color(0.14f, 0.26f, 0.38f), () => AdjustZoom(+0.25f));
             CreateButton(toolbar.transform, "RESET", new Color(0.22f, 0.26f, 0.34f), ResetView);
-
-            BuildOldQuickBar(leftPane.transform);
+            CreateButton(toolbar.transform, "REFRESH", new Color(0.14f, 0.40f, 0.50f), AskForChart);
 
             var viewportGo = new GameObject("OrreryViewport", typeof(RectTransform), typeof(RawImage));
             viewportGo.transform.SetParent(leftPane.transform, false);
             _orreryRect = viewportGo.GetComponent<RectTransform>();
-            SetRect(_orreryRect, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 28f), new Vector2(-8f, -74f));
+            SetRect(_orreryRect, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 28f), new Vector2(-8f, -42f));
 
             _orreryTex = new Texture2D(TexSize, TexSize, TextureFormat.RGBA32, false)
             {
@@ -93,6 +114,19 @@ namespace TacSim.UI
 
             _captionText = CreateText(leftPane.transform, "Drag to orbit 3D holo | Scroll to zoom | Click any body to plot corridor passage", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.58f, 0.76f, 0.88f));
             SetRect(_captionText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 4f), new Vector2(-8f, 26f));
+            RefreshToggleHighlights();
+            RedrawOrreryTexture();
+            SkyView = new OldPane
+            {
+                Root = leftPane,
+                Draws = state =>
+                {
+                    _sky = state;
+                    if (state.Frame != null)
+                        _captionText.text = FormattableString.Invariant($"Log scale past {state.Frame.ScaleR0Au:0.0} AU (edge {state.Frame.ScaleAuMax:0.0} AU) | Rings: 3/6/12/24 light-min | Drag to orbit, scroll to zoom, click body");
+                    RedrawOrreryTexture();
+                },
+            };
         }
 
         public void ToggleTiltMode()
@@ -163,7 +197,7 @@ namespace TacSim.UI
             Vector2 uv = new Vector2((local.x - r.x) / r.width, (local.y - r.y) / r.height);
             var hit = CurrentFrame.FindNearestPrimaryBody(uv, _zoom, _panUv, _tiltDeg, _yawDeg, maxDistUv: 0.075f);
             if (hit != null)
-                SelectBody(hit.Id);
+                Pick(pick => pick.PickBody(hit.Id));
         }
 
         private void HandleOrreryDrag(PointerEventData eventData)
@@ -237,7 +271,7 @@ namespace TacSim.UI
                 {
                     var b = CurrentFrame.Bodies[i];
                     if (!string.IsNullOrEmpty(b.ParentId) || b.RadiusAu <= 0.01) continue;
-                    Color32 ringCol = string.Equals(b.Id, SelectedBodyId, StringComparison.OrdinalIgnoreCase)
+                    Color32 ringCol = string.Equals(b.Id, Picked.RingBody, StringComparison.OrdinalIgnoreCase)
                         ? new Color32(90, 175, 225, 255)
                         : (b.Here ? new Color32(140, 120, 58, 255) : orbitCol);
                     Vector2 prev = Vector2.zero;
@@ -270,9 +304,8 @@ namespace TacSim.UI
                     for (int i = 0; i < CurrentFrame.Routes.Count; i++)
                     {
                         var route = CurrentFrame.Routes[i];
-                        bool isQuestRoute = IsQuestDestinationRoute(route);
-                        bool isSel = string.Equals(route.PortId, SelectedPortId, StringComparison.OrdinalIgnoreCase) ||
-                                     string.Equals(route.Body, SelectedBodyId, StringComparison.OrdinalIgnoreCase);
+                        bool isQuestRoute = _sky?.QuestPort != null && string.Equals(route.PortId, _sky.QuestPort, StringComparison.OrdinalIgnoreCase);
+                        bool isSel = Picked.Port != null && string.Equals(route.PortId, Picked.Port, StringComparison.OrdinalIgnoreCase);
                         bool highlight = isSel || isQuestRoute;
                         Color32 routeCol = isQuestRoute
                             ? new Color32(255, 224, 96, 255)
@@ -323,10 +356,10 @@ namespace TacSim.UI
                     if (b.Here)
                         DrawCircleOutline(p, 11.5f, new Color32(242, 201, 76, 255));
 
-                    if (string.Equals(b.Id, SelectedBodyId, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(b.Id, Picked.RingBody, StringComparison.OrdinalIgnoreCase))
                         DrawCircleOutline(p, 14.5f, new Color32(92, 224, 255, 255));
 
-                    bool isQuestBody = IsQuestDestinationBody(b);
+                    bool isQuestBody = _sky?.QuestBody != null && string.Equals(b.Id, _sky.QuestBody, StringComparison.OrdinalIgnoreCase);
                     if (isQuestBody)
                     {
                         DrawCircleOutline(p, 16.5f, new Color32(255, 220, 72, 255));
@@ -370,7 +403,7 @@ namespace TacSim.UI
                 ? new Color(1f, 0.88f, 0.34f)
                 : (body.Here
                     ? new Color(0.96f, 0.82f, 0.34f)
-                    : (string.Equals(body.Id, SelectedBodyId, StringComparison.OrdinalIgnoreCase)
+                    : (string.Equals(body.Id, Picked.RingBody, StringComparison.OrdinalIgnoreCase)
                         ? new Color(0.45f, 0.94f, 1f)
                         : new Color(0.76f, 0.88f, 0.96f)));
             var rt = t.rectTransform;

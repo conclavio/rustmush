@@ -5054,7 +5054,7 @@ namespace TacSim.Tests
 
                 var cmds = new List<string>();
                 hud.SolarMap.OnCommandRequested += cmds.Add;
-                hud.SolarMap.ApplyChartFrame(frame);
+                hud.SolarMap.ApplyChartFrame(frame); hud.SolarMap.SelectBody("mars"); // The chart picks nothing by itself.
                 Assert.AreEqual("stickney", hud.SolarMap.SelectedPortId);
 
                 hud.SolarMap.SetOpen(true);
@@ -22559,19 +22559,19 @@ namespace TacSim.Tests
                 coord.Hud.SolarMap.SetOpen(true);
                 Assert.IsTrue(coord.Hud.HasHudCanvasModalOpen, "SolarMap must count as an open TacSimCanvas modal");
                 Assert.IsTrue(coord.Hud.IsModalOpen, "IsModalOpen must include SolarMap");
-                StringAssert.Contains("Not connected to server", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("Not connected", coord.Hud.SolarMap.DossierSnapshot);
 
-                // 2. Verify two-row toolbar separation (`OrreryToolbar` + `OrreryQuickBar`) so `GROUND [G]:` and `QUEST [7/8]:` never clip.
+                // 2. The controls of the picture stand over it (`OrreryToolbar`), and those of the quest over the ports (`OrreryQuickBar`), so `GROUND [G]:` and `QUEST [7/8]:` never clip.
                 var overlayField = typeof(TacSim.UI.TacSimSolarSystemMap).GetField("_overlay", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 var overlayGo = overlayField?.GetValue(coord.Hud.SolarMap) as UnityEngine.GameObject;
                 Assert.IsNotNull(overlayGo);
                 var cardTr = overlayGo.transform.Find("SolarSystemMapCard");
-                var leftPaneTr = cardTr?.Find("OrreryPane");
+                var leftPaneTr = cardTr?.Find("ChartSky")?.Find("OrreryPane");
                 var toolbarTr = leftPaneTr?.Find("OrreryToolbar");
-                var quickBarTr = leftPaneTr?.Find("OrreryQuickBar");
+                var quickBarTr = cardTr?.Find("ChartRight")?.Find("AstrogationSidebar")?.Find("OrreryQuickBar");
                 Assert.IsNotNull(toolbarTr, "OrreryToolbar row must exist");
                 Assert.IsNotNull(quickBarTr, "Dedicated OrreryQuickBar row must exist for GROUND [G] and QUEST buttons");
-                Assert.AreEqual(6, toolbarTr.childCount, "Top toolbar holds only the 6 compact view controls");
+                Assert.AreEqual(7, toolbarTr.childCount, "Top toolbar holds only the 6 compact view controls and the refresh");
                 Assert.AreEqual(2, quickBarTr.childCount, "Quick bar gives full half-pane width to GROUND [G] and QUEST buttons");
 
                 // 3. Inject canonical `hello` via ws and verify `sky.chart` is subscribed ONCE (no duplicate burst).

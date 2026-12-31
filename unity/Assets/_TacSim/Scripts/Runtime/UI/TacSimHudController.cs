@@ -1643,6 +1643,7 @@ namespace TacSim.UI
                 WindowStack.Follow();
                 Panels.Follow(OnFoot);
                 FollowTerminal();
+                SolarMap?.Follow();
                 Room.NoContacts = Overlays.ShownContactRows == 0;
                 Room.SidePanel = Panels.Shown?.Root;
                 Room.PanelIsFree = Panels.Shown != null && !HoldsControls;

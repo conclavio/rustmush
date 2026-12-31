@@ -12,18 +12,33 @@ namespace TacSim.UI
     /// <summary>The old card of what is picked: its text, the three pills under it, the top-up and the orders.</summary>
     public sealed partial class TacSimSolarSystemMap
     {
-        public string DossierSnapshot => _dossierText != null ? _dossierText.text : string.Empty;
-        public bool PreflightFuelReady { get; private set; }
-        public bool PreflightStoresReady { get; private set; }
-        public bool IsDepartButtonInteractable => _departBtn != null && _departBtn.interactable;
-        public bool IsPlotCourseInteractable => _plotBtn != null && _plotBtn.interactable;
-        public string DepartButtonLabelSnapshot => _departBtnLbl != null ? _departBtnLbl.text : string.Empty;
-        public bool HasInlineTurnaroundFix => _pfFixBtn != null && _pfFixBtn.gameObject.activeSelf;
-        public string InlineFixButtonLabelSnapshot => _pfFixBtnLbl != null ? _pfFixBtnLbl.text : string.Empty;
-        public string PreflightDrawerSnapshot =>
-            $"{(_pfFuelPillText != null ? _pfFuelPillText.text : string.Empty)} | " +
-            $"{(_pfStoresPillText != null ? _pfStoresPillText.text : string.Empty)} | " +
-            $"{(_pfHoldPillText != null ? _pfHoldPillText.text : string.Empty)}";
+        public bool PreflightFuelReady
+        {
+            get
+            {
+                Read(TacSimChartTab.Places);
+                return _hasFuel;
+            }
+        }
+        public bool PreflightStoresReady
+        {
+            get
+            {
+                Read(TacSimChartTab.Places);
+                return _hasStores;
+            }
+        }
+        private bool _hasFuel, _hasStores;
+        public bool IsDepartButtonInteractable => IsOldOn(TacSimChartTab.Places, _departBtn);
+        public bool IsPlotCourseInteractable => IsOldOn(TacSimChartTab.Places, _plotBtn);
+        public string DepartButtonLabelSnapshot => OldWords(TacSimChartTab.Places, _departBtnLbl);
+        public bool HasInlineTurnaroundFix => IsOldShown(TacSimChartTab.Places, _pfFixBtn);
+        public string InlineFixButtonLabelSnapshot => OldWords(TacSimChartTab.Places, _pfFixBtnLbl);
+        public string PreflightDrawerSnapshot => string.Join(" | ", OldWords(TacSimChartTab.Places, _pfFuelPillText), OldWords(TacSimChartTab.Places, _pfStoresPillText), OldWords(TacSimChartTab.Places, _pfHoldPillText));
+        /// <summary>The second press of the supplies.</summary>
+        private readonly TacSimSecondPress _twiceSupplies = new TacSimSecondPress();
+        /// <summary>The player has picked a port that a flight goes to.</summary>
+        private bool IsOldRoutePicked => Picked.Place?.Route != null;
 
         private Text _dossierText;
         private Button _plotBtn;
@@ -49,9 +64,7 @@ namespace TacSim.UI
 
         private void BuildOldCard(GameObject rightPane)
         {
-            var dossierBox = CreatePanel(rightPane.transform, "TargetDossierBox", new Vector2(0f, 0.255f), new Vector2(1f, 0.595f), new Vector2(10f, 4f), new Vector2(-10f, -4f), new Color(0.04f, 0.08f, 0.13f, 0.95f));
-            _dossierText = CreateText(dossierBox.transform, "Press <b>REFRESH SKY</b> or wait for the server's live <i>sky.chart</i> ephemeris feed to inspect orbital bodies, light lag, and corridor launch windows.", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 0.98f));
-            TacSimEconomyPanels.MakeScrolling(dossierBox, _dossierText);
+            _dossierText = MakeOldText(rightPane.transform, 0.255f, 0.595f);
 
             // Wave C (P3): Map-First 3-Icon Route & Preflight Drawer Strip
             _preflightDrawerBar = CreatePanel(rightPane.transform, "PreflightDrawerBar", new Vector2(0f, 0.155f), new Vector2(1f, 0.25f), new Vector2(10f, 2f), new Vector2(-10f, -2f), new Color(0.04f, 0.09f, 0.14f, 0.96f));
@@ -84,27 +97,14 @@ namespace TacSim.UI
             _pfFixBtn.gameObject.SetActive(false);
 
             // One-click astrogation actions
-            var actRow1 = CreatePanel(rightPane.transform, "NavActionsRow1", new Vector2(0f, 0.08f), new Vector2(1f, 0.15f), new Vector2(10f, 2f), new Vector2(-10f, -2f), Color.clear);
-            var a1Hlg = actRow1.AddComponent<HorizontalLayoutGroup>();
-            a1Hlg.spacing = 6f;
-            a1Hlg.childControlWidth = true;
-            a1Hlg.childControlHeight = true;
-            a1Hlg.childForceExpandWidth = true;
-
+            var actRow1 = MakeOldRow(rightPane.transform, "NavActionsRow1", 0.08f, 0.15f);
             _plotBtn = CreateButton(actRow1.transform, "PLOT COURSE", new Color(0.14f, 0.46f, 0.58f), DispatchPlotCourse);
             _departBtn = CreateButton(actRow1.transform, "QUEUE DEPART", new Color(0.16f, 0.54f, 0.40f), DispatchQueueDepart);
             _departBtnLbl = _departBtn.GetComponentInChildren<Text>();
 
-            var actRow2 = CreatePanel(rightPane.transform, "NavActionsRow2", new Vector2(0f, 0.01f), new Vector2(1f, 0.08f), new Vector2(10f, 2f), new Vector2(-10f, -2f), Color.clear);
-            var a2Hlg = actRow2.AddComponent<HorizontalLayoutGroup>();
-            a2Hlg.spacing = 6f;
-            a2Hlg.childControlWidth = true;
-            a2Hlg.childControlHeight = true;
-            a2Hlg.childForceExpandWidth = true;
-
+            var actRow2 = MakeOldRow(rightPane.transform, "NavActionsRow2", 0.01f, 0.08f);
             _windowBtn = CreateButton(actRow2.transform, "LAUNCH WINDOWS", new Color(0.24f, 0.34f, 0.52f), DispatchWindowScan);
             _sailingTabBtn = CreateButton(actRow2.transform, "OPEN SAILING PLAN", new Color(0.46f, 0.34f, 0.14f), DispatchOpenSailingPlan);
-            BuildOldBelts(actRow2);
         }
 
         private bool IsPlanBlocked() =>
@@ -135,7 +135,7 @@ namespace TacSim.UI
                 label = "RECOVER RIG FIRST";
                 return true;
             }
-            if (!_routePicked)
+            if (!IsOldRoutePicked)
             {
                 label = "PICK A ROUTE FIRST";
                 return true;
@@ -182,9 +182,7 @@ namespace TacSim.UI
 
         public void DispatchOpenSailingPlan()
         {
-            string port = TryResolveSelectedSafePort(out string safePort) ? safePort : string.Empty;
-            SetOpen(false);
-            OnOpenSailingPlanRequested?.Invoke(port);
+            OpenSailingPlan(TryResolveSelectedSafePort(out string safePort) ? safePort : string.Empty);
         }
 
         /// <summary>
@@ -193,7 +191,6 @@ namespace TacSim.UI
         /// </summary>
         private string PlaceBlock(SolarChartRoute route, SolarChartBody body)
         {
-            if (!string.IsNullOrEmpty(SelectedClusterId)) return string.Empty;
             var here = CurrentFrame.Vantage;
             bool isHere = route == null && body != null && string.Equals(body.Id, here.Body, StringComparison.OrdinalIgnoreCase) &&
                 (string.IsNullOrEmpty(SelectedPortId) || string.Equals(SelectedPortId, body.Id, StringComparison.OrdinalIgnoreCase));
@@ -202,14 +199,15 @@ namespace TacSim.UI
             return $"<color=#FFDD66><b>{MushProtocol.EscapeUnityRichText(route != null ? route.To : here.Port)}</b></color>\n{about.MarkupWithKind}\n";
         }
 
+        /// <summary>The text of what is picked begins with what the place is.</summary>
+        private (TacSimChartPicks, string, string) _drawnPick;
+
         private void RefreshSelectedDossier()
         {
             if (_dossierText == null) return;
             if (CurrentFrame == null)
             {
-                _dossierText.text = !string.IsNullOrEmpty(_statusMessage)
-                    ? _statusMessage
-                    : "No live <i>sky.chart</i> frame yet — press <b>REFRESH SKY</b>.";
+                _dossierText.text = MushProtocol.EscapeUnityRichText(_places.View.Notice);
                 return;
             }
             var body = CurrentFrame.FindBody(SelectedBodyId) ?? CurrentFrame.FindHereBody();
@@ -254,21 +252,13 @@ namespace TacSim.UI
                     liveRouteBlock = rsb.ToString();
                 }
             }
-            string clusterDossierBlock = OldBeltText();
-            _dossierText.text = PlaceBlock(route, body) + clusterDossierBlock + questHeader + liveRouteBlock + CurrentFrame.BuildBodyAndRouteDossier(body, route);
+            _dossierText.text = PlaceBlock(route, body) + questHeader + liveRouteBlock + CurrentFrame.BuildBodyAndRouteDossier(body, route);
+            if (_drawnPick != (Picked.Kind, Picked.Port, Picked.Body)) _dossierText.rectTransform.anchoredPosition = Vector2.zero;
+            _drawnPick = (Picked.Kind, Picked.Port, Picked.Body);
             RefreshPreflightDrawer(route);
 
             bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.PortId, out _, maxLen: 48);
             bool departBlocked = IsDepartureBlocked(out string departLabel);
-            // Review B-208: Clarify that the port DEPART CTA targets the cluster's anchor port (not the belt itself).
-            if (!departBlocked && !string.IsNullOrEmpty(SelectedClusterId))
-            {
-                if (hasPort)
-                    departLabel = $"ANCHOR PORT ({route.PortId.ToUpperInvariant()})";
-                else if (string.Equals(SelectedBodyId, CurrentFrame.Vantage.Body, StringComparison.OrdinalIgnoreCase) &&
-                    IsShipAtVantagePort())
-                    departLabel = "AT ANCHOR PORT";
-            }
             if (_departBtn != null) _departBtn.interactable = hasPort && !departBlocked;
             if (_departBtnLbl != null) _departBtnLbl.text = departLabel;
             if (_plotBtn != null) _plotBtn.interactable = !IsPlanBlocked();
@@ -286,7 +276,7 @@ namespace TacSim.UI
             {
                 string sends = string.Join("\n", _inlineTurnaroundCmds);
                 if (_boundTradeState.AreSuppliesOut(sends)) return false;
-                if (!_twice.PressToPay(sends, _inlineTurnaroundTotal, _pfFixBtnLbl)) return true;
+                if (!_twiceSupplies.PressToPay(sends, _inlineTurnaroundTotal, _pfFixBtnLbl)) return true;
                 OnTurnaroundCommandsRequested?.Invoke(new List<string>(_inlineTurnaroundCmds));
                 _boundTradeState.NoteTradeSent(sends);
                 DrawInlineFixAsSent(sends);
@@ -295,14 +285,12 @@ namespace TacSim.UI
             if (_inlineFixStepsAshore)
             {
                 // The character walks to the airlock, and does not while a window is open.
-                SetOpen(false);
-                OnCommandRequested?.Invoke("+ship/leave");
+                Send("+ship/leave");
                 return true;
             }
             if (_inlineFixOpensExchange)
             {
-                SetOpen(false);
-                OnOpenExchangeRequested?.Invoke();
+                OpenExchange();
                 return true;
             }
             return false;
@@ -321,8 +309,8 @@ namespace TacSim.UI
             _inlineTurnaroundCmds.Clear();
             _inlineFixOpensExchange = false;
             _inlineFixStepsAshore = false;
-            PreflightFuelReady = true;
-            PreflightStoresReady = true;
+            _hasFuel = true;
+            _hasStores = true;
 
             if (_preflightDrawerBar == null) return;
             if (_pfFixBtn != null) _pfFixBtn.interactable = true;
@@ -347,10 +335,10 @@ namespace TacSim.UI
                 return;
             }
 
-            PreflightFuelReady = !(passage.TankShortT > 0);
-            PreflightStoresReady = !(passage.StoresShortDays > 0);
+            _hasFuel = !(passage.TankShortT > 0);
+            _hasStores = !(passage.StoresShortDays > 0);
 
-            if (_pfFuelPillBg != null) _pfFuelPillBg.color = PreflightFuelReady ? infoBg : warnBg;
+            if (_pfFuelPillBg != null) _pfFuelPillBg.color = _hasFuel ? infoBg : warnBg;
             if (_pfFuelPillText != null)
             {
                 _pfFuelPillText.text = PreflightFuelReady
@@ -358,7 +346,7 @@ namespace TacSim.UI
                     : $"✗ FUEL {passage.TankT}/{passage.TankNeededT}t (+{passage.TankShortT}t)";
             }
 
-            if (_pfStoresPillBg != null) _pfStoresPillBg.color = PreflightStoresReady ? infoBg : warnBg;
+            if (_pfStoresPillBg != null) _pfStoresPillBg.color = _hasStores ? infoBg : warnBg;
             if (_pfStoresPillText != null)
             {
                 _pfStoresPillText.text = PreflightStoresReady
@@ -383,7 +371,7 @@ namespace TacSim.UI
                 if (_pfHoldPillText != null) _pfHoldPillText.text = $"HOLD {_boundTradeState.HoldMassTonnes}/{_boundTradeState.HoldMassLimitTonnes}t";
             }
 
-            bool needsFix = !PreflightFuelReady || !PreflightStoresReady;
+            bool needsFix = !_hasFuel || !_hasStores;
             string vantagePort = !string.IsNullOrEmpty(CurrentFrame?.Vantage?.Port)
                 ? CurrentFrame.Vantage.Port
                 : CurrentFrame?.Vantage?.Body;
@@ -397,26 +385,26 @@ namespace TacSim.UI
             }
 
             var plan = _boundTradeState.ComputeDockedTurnaroundPlan(
-                targetFuelTonnes: PreflightFuelReady ? -1 : _boundTradeState.FuelForVoyage(passage).Value,
-                targetStoresDays: PreflightStoresReady ? -1 : passage.StoresNeededDays.Value);
+                targetFuelTonnes: _hasFuel ? -1 : _boundTradeState.FuelForVoyage(passage).Value,
+                targetStoresDays: _hasStores ? -1 : passage.StoresNeededDays.Value);
 
-            if (!PreflightFuelReady && plan.HasFuelBuy && !string.IsNullOrEmpty(plan.FuelBuyCommand))
+            if (!_hasFuel && plan.HasFuelBuy && !string.IsNullOrEmpty(plan.FuelBuyCommand))
                 _inlineTurnaroundCmds.Add(plan.FuelBuyCommand);
-            if (!PreflightStoresReady && plan.HasStoresBuy && !string.IsNullOrEmpty(plan.StoresBuyCommand))
+            if (!_hasStores && plan.HasStoresBuy && !string.IsNullOrEmpty(plan.StoresBuyCommand))
                 _inlineTurnaroundCmds.Add(plan.StoresBuyCommand);
 
             if (_inlineTurnaroundCmds.Count > 0)
             {
                 if (_pfFixBtn != null) _pfFixBtn.gameObject.SetActive(true);
                 bool both = _inlineTurnaroundCmds.Count == 2;
-                bool fuel = !both && !PreflightFuelReady && plan.HasFuelBuy;
+                bool fuel = !both && !_hasFuel && plan.HasFuelBuy;
                 _inlineTurnaroundTotal = $"{(both ? plan.TotalCostMinor : fuel ? plan.FuelBuy.CostMinor : plan.StoresBuy.CostMinor) / 100.0:0.00}cr";
                 if (_pfFixBtnLbl != null)
                 {
                     string what = both ? "FUEL & STORES" : fuel ? $"FUEL +{plan.FuelBuy.BuyQuantity}t" : $"STORES +{plan.StoresBuy.BuyQuantity}d";
                     _pfFixBtnLbl.text = $"TOP UP {what} ({_inlineTurnaroundTotal})";
                     string sends = string.Join("\n", _inlineTurnaroundCmds);
-                    if (!DrawInlineFixAsSent(sends)) _twice.RedrawnToPay(sends, _inlineTurnaroundTotal, _pfFixBtnLbl);
+                    if (!DrawInlineFixAsSent(sends)) _twiceSupplies.RedrawnToPay(sends, _inlineTurnaroundTotal, _pfFixBtnLbl);
                 }
             }
             else if (!string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint))

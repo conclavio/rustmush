@@ -264,6 +264,20 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AnAnswerFromBeforeItWasOpenedForAnotherBodyDoesNotDropThePick()
+        {
+            using var stage = Stage(one => one.Server.Frames["body.ground body"] = GroundOf("vesta", "rheasilvia"));
+            stage.Hud.GroundChart.SetOpen(true);
+            stage.Hud.GroundChart.SetOpen(false);
+            stage.Hud.GroundChart.OpenAt("vesta", "rheasilvia");
+            stage.Hud.GroundChart.ApplyGroundFrame(ScreenStage.Fixture("site/body_ground.json"));
+            Assert.IsNull(stage.Hud.GroundChart.CurrentFrame);
+            Assert.AreEqual("rheasilvia", stage.Hud.GroundChart.SelectedSiteVenue);
+            stage.Pass(200);
+            Assert.AreEqual(("vesta", "rheasilvia"), (stage.Hud.GroundChart.CurrentFrame.Body, stage.Hud.GroundChart.SelectedSiteVenue));
+        }
+
+        [Test]
         public void ASurveyForACardLeavesTheGroundChartAlone()
         {
             using var stage = Stage(one => one.Server.Frames["body.ground body"] = GroundOf("vesta", "rheasilvia"));

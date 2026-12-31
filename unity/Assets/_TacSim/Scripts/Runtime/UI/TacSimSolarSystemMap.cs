@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
+using System.Linq;
+using TacSim.Core;
+using TacSim.Net;
 using TacSim.Space;
 using TacSim.World;
 using UnityEngine;
@@ -9,10 +11,9 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// Interactive Solar System Holo-Orrery &amp; Astrogation Modal (`[M] STAR CHART`).
-    /// Renders live `sky.chart` ephemeris keyframes with logarithmic orbital spacing, 3D tiltable/rotatable
-    /// ecliptic projection, 3/6/12/24 light-minute rings, multi-leg trade corridor arcs, launch windows,
-    /// and one-click authoritative navigation orders (`+ship/plan`, `+ship/order depart`, `+chart`).
+    /// The solar chart: what holds its window (<see cref="TacSimChart"/>), its frame, what is picked and its three parts together. It asks for the
+    /// chart, says how that stands, and is the one way out of the window. Each part draws itself (<see cref="ITacSimChartView"/>) and is put here
+    /// by a file of its own: `.PutSky.cs`, `.PutPlaces.cs` and `.PutBelts.cs`.
     /// </summary>
     public sealed partial class TacSimSolarSystemMap : MonoBehaviour
     {
@@ -24,31 +25,98 @@ namespace TacSim.UI
         public event Action<IReadOnlyList<string>> OnTurnaroundCommandsRequested;
         public event Action OnOpenExchangeRequested;
 
-        public bool IsOpen => _overlay != null && _overlay.activeSelf;
-        public TacSimSolarChartFrame CurrentFrame { get; private set; }
-        public string SelectedBodyId { get; private set; }
-        public string SelectedPortId { get; private set; }
-        /// <summary>The surveys of the ground, by body.</summary>
-        internal TacSimSurveys Surveys { get; } = new TacSimSurveys();
+        public enum OrbitalClusterZoneFilter
+        {
+            All = 0,
+            Core = 1,
+            Frontier = 2
+        }
+
+        /// <summary>`tools/tacsim-shot` and the exporter of the screens read this one and <see cref="_overlay"/> by their names.</summary>
+        public OrbitalClusterZoneFilter ClusterZoneFilter { get; private set; } = OrbitalClusterZoneFilter.All;
+        private GameObject _overlay;
+
+        /// <summary>How long an answer can take before the chart says that none came.</summary>
+        internal const float NoAnswerAfter = 5f;
+        /// <summary>After a real hour the sky has moved by a day of the game, and an open chart is asked for again.</summary>
+        internal const float OldAfter = 3_600f;
+        /// <summary>Between two questions that the chart asks by itself.</summary>
+        private const float BetweenQuestions = 5f;
+        /// <summary>An open chart is drawn so often also without news: the passage that a card reads is dropped after two minutes, and a flight goes on.</summary>
+        internal const float DrawsEach = 60f;
+        internal const string NoAnswer = "No answer from the game.", NoFeed = "This server has no solar chart.";
 
         private Font _font;
         private TacSimQuestJournal _questJournal;
         private TacSimTradeAndShipState _boundTradeState;
         private SpaceFlightController _boundSpaceStage;
-        private GameObject _overlay;
-        private Text _headingText;
-        private Text _captionText;
 
-        private bool _dirty = true;
-        // The chart selects a route by itself when it opens. An order to depart needs one that the player picked.
-        private bool _routePicked;
+        /// <summary>The state that <see cref="Tell"/> has told, the words with it, and since when the chart is waited for.</summary>
+        private PortSectionState _told = PortSectionState.Loading;
+        private string _trouble;
+        private float? _askedAt;
+        private float _readAt, _drawnAt, _askedLastAt = float.MinValue;
+        /// <summary>What the ship weighed at the last question: the hold and the tank.</summary>
+        private (long, long)? _weighed;
+        private PortSectionView _licenseRead;
         // The pick ends with the trip, so it goes when a voyage starts and when it is over.
         private bool _underWay;
-        // The port that FocusPort was asked for. The frame at hand may be from before a trip, so the next one decides.
-        private string _focusAwaitsFrame;
-        // A trade update came while the chart was closed. It is drawn once, when the chart opens.
-        private bool _staleWhileClosed;
-        private string _statusMessage;
+        /// <summary>Something has changed since the last draw. A closed chart is drawn once, when it opens.</summary>
+        private bool _isStale;
+        private bool _isDrawing;
+
+        internal TacSimChart Chart { get; private set; }
+        /// <summary>What is picked. A view changes it with <see cref="Pick"/>.</summary>
+        internal TacSimChartPick Picked { get; } = new TacSimChartPick();
+        /// <summary>The surveys of the ground, by body.</summary>
+        internal TacSimSurveys Surveys { get; } = new TacSimSurveys();
+        /// <summary>The desk of all acts in the window. A first press does not live on under another window.</summary>
+        internal TacSimKitDesk Desk { get; private set; }
+        internal TacSimChartTab Tab { get; private set; }
+        /// <summary>The three parts. Each is put here once, when the window is built.</summary>
+        internal ITacSimChartView SkyView { get; private set; }
+        internal ITacSimChartView PlacesView { get; private set; }
+        internal ITacSimChartView BeltsView { get; private set; }
+
+        private TacSimHudController _hud;
+        internal TacSimHudController Hud => _hud != null ? _hud : _hud = GetComponent<TacSimHudController>();
+        internal TacSimTradeAndShipState Trade => _boundTradeState;
+        internal SpaceFlightController Space => _boundSpaceStage;
+        internal TacSimQuestJournal Journal => _questJournal;
+        internal Font Font => _font;
+
+        /// <summary>News while the chart is open waits for the end of the frame, so that ten changes are one draw. A test sees no frames, and there it is drawn at once.</summary>
+        internal bool DrawsLater { get; set; }
+        /// <summary>How many times it was drawn.</summary>
+        internal int Drawings { get; private set; }
+
+        public bool IsOpen => _overlay != null && _overlay.activeSelf;
+        public TacSimSolarChartFrame CurrentFrame { get; private set; }
+        /// <summary>The picked port or site, or null.</summary>
+        public string SelectedPortId => Picked.Port;
+        /// <summary>The body of what is picked, and without a pick the one where the chart is of.</summary>
+        public string SelectedBodyId => Picked.Kind == TacSimChartPicks.Here ? CurrentFrame?.FindHereBody()?.Id : Picked.Body ?? Picked.RingBody;
+        /// <summary>All words of the side that is open, a line each.</summary>
+        public string DossierSnapshot
+        {
+            get
+            {
+                Settle();
+                return Shown?.Words ?? string.Empty;
+            }
+        }
+
+        private ITacSimChartView Shown => Tab == TacSimChartTab.Belts ? BeltsView : PlacesView;
+        private IEnumerable<ITacSimChartView> Views => new[] { SkyView, PlacesView, BeltsView }.Where(view => view != null);
+
+        // One in the file of each part. It sets the view of that part.
+        partial void PutSky();
+        partial void PutPlaces();
+        partial void PutBelts();
+        // The panes of before, for each part that has no view yet. They go with their files.
+        partial void PutOldSky();
+        partial void PutOldPlaces();
+        partial void PutOldBelts();
 
         public void BuildModal(Transform canvasRoot, Font sharedFont)
         {
@@ -59,74 +127,55 @@ namespace TacSim.UI
                 else DestroyImmediate(_overlay);
                 _overlay = null;
             }
-            _bodyLabelPool.Clear();
-
-            _overlay = CreatePanel(
-                canvasRoot,
-                "SolarSystemMapOverlay",
-                Vector2.zero,
-                Vector2.one,
-                Vector2.zero,
-                Vector2.zero,
-                Color.clear); // It dims nothing: the log beside the chart is read and written in while it is open.
-
-            var card = CreatePanel(
-                _overlay.transform,
-                "SolarSystemMapCard",
-                new Vector2(0.5f, 0.5f),
-                new Vector2(0.5f, 0.5f),
-                new Vector2(-540f, -330f),
-                new Vector2(540f, 330f),
-                new Color(0.04f, 0.07f, 0.12f, 0.99f));
-
-            _headingText = CreateText(card.transform, "SOLAR SYSTEM HOLO-ORRERY  //  WAITING FOR LIVE SKY CHART...", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.92f, 1f));
-            SetRect(_headingText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -44f), new Vector2(-240f, -8f));
-
-            var refreshBtn = CreateButton(card.transform, "REFRESH SKY", new Color(0.14f, 0.40f, 0.50f), () => OnRefreshChartRequested?.Invoke());
-            SetRect(refreshBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-236f, -42f), new Vector2(-124f, -10f));
-
-            var closeBtn = CreateButton(card.transform, "CLOSE [ESC]", new Color(0.45f, 0.16f, 0.18f), () => SetOpen(false));
-            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-116f, -42f), new Vector2(-14f, -10f));
-
-            BuildOldSky(card);
-
-            // Right pane: Cleared Routes / Bodies List + Dossier + One-Click Navigation Actions
-            var rightPane = CreatePanel(card.transform, "AstrogationSidebar", new Vector2(0.58f, 0f), new Vector2(1f, 1f), new Vector2(8f, 14f), new Vector2(-16f, -52f), new Color(0.03f, 0.06f, 0.10f, 0.96f));
-
-            BuildOldList(rightPane);
-            BuildOldCard(rightPane);
-
-            RefreshToggleHighlights();
-            RedrawOrreryTexture();
-            _overlay.SetActive(false);
+            DrawsLater = Application.isPlaying;
+            Chart = new TacSimChart(canvasRoot, _font, Show, () => SetOpen(false));
+            _overlay = Chart.Root;
+            Desk = new TacSimKitDesk(Send, () => Hud != null ? Hud.WhyNothingGoes : null, () => Chart.IsSeen);
+            Desk.OnChanged += AskToDraw;
+            Chart.OnSized += AskToDraw;
+            Surveys.OnChanged -= AskToDraw;
+            Surveys.OnChanged += AskToDraw;
+            (SkyView, PlacesView, BeltsView) = (null, null, null);
+            PutSky();
+            PutPlaces();
+            PutBelts();
+            if (SkyView == null) PutOldSky();
+            if (PlacesView == null) PutOldPlaces();
+            if (BeltsView == null) PutOldBelts();
+            foreach (var view in Views) view.SetShown(false);
+            _isStale = true;
         }
 
         public void BindQuestJournal(TacSimQuestJournal journal)
         {
             if (_questJournal == journal) return;
-            if (_questJournal != null)
-                _questJournal.OnQuestsPanelUpdated -= RefreshQuestGuidance;
+            if (_questJournal != null) _questJournal.OnQuestsPanelUpdated -= RefreshQuestGuidance;
             _questJournal = journal;
-            if (_questJournal != null)
-                _questJournal.OnQuestsPanelUpdated += RefreshQuestGuidance;
-            RefreshQuestGuidance();
+            if (_questJournal != null) _questJournal.OnQuestsPanelUpdated += RefreshQuestGuidance;
+            AskToDraw();
         }
 
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
             if (_boundTradeState == trade) return;
-            if (_boundTradeState != null)
-                _boundTradeState.OnStateChanged -= HandleTradeStateChanged;
+            if (_boundTradeState != null) _boundTradeState.OnStateChanged -= HandleTradeStateChanged;
             _boundTradeState = trade;
-            if (_boundTradeState != null)
-                _boundTradeState.OnStateChanged += HandleTradeStateChanged;
-            RefreshQuestGuidance();
+            if (_boundTradeState != null) _boundTradeState.OnStateChanged += HandleTradeStateChanged;
+            AskToDraw();
         }
 
         public void BindSpaceStage(SpaceFlightController space)
         {
             _boundSpaceStage = space;
-            RefreshQuestGuidance();
+            AskToDraw();
+        }
+
+        private void OnDestroy()
+        {
+            if (_questJournal != null) _questJournal.OnQuestsPanelUpdated -= RefreshQuestGuidance;
+            if (_boundTradeState == null) return;
+            _boundTradeState.OnStateChanged -= HandleTradeStateChanged;
+            _boundTradeState = null;
         }
 
         private void HandleTradeStateChanged()
@@ -134,227 +183,286 @@ namespace TacSim.UI
             if (_underWay != _boundTradeState.HasActiveVoyage)
             {
                 _underWay = !_underWay;
-                _routePicked = false;
+                Picked.VoyageChanged(_underWay);
             }
-            if (IsOpen) RefreshQuestGuidance();
-            else _staleWhileClosed = true;
+            AskToDraw();
+        }
+
+        /// <summary>The quest, the ship or the space around it says something new.</summary>
+        public void RefreshQuestGuidance() => AskToDraw();
+
+        /// <summary>The feeds have brought something: the license among it changes the cards of the belts.</summary>
+        public void ReadLicense()
+        {
+            var license = _boundTradeState?.Charter.License;
+            if (ReferenceEquals(license, _licenseRead)) return;
+            _licenseRead = license;
+            AskToDraw();
         }
 
         public void ResetSessionState()
         {
             CurrentFrame = null;
-            SelectedBodyId = null;
-            SelectedPortId = null;
-            _focusAwaitsFrame = null;
-            LastOrreryHasQuestDestinationRing = false;
-            QuestDestinationPortId = string.Empty;
-            QuestDestinationPortLabel = string.Empty;
-            IsArrivedAtQuestDestination = false;
-            _needsRigRecovery = false;
-            _oreHoldReady = false;
-            _statusMessage = null;
+            Picked.Forget();
             Surveys.Forget();
-            QuestMiningBodyId = string.Empty;
-            GroundChartQuestHighlighted = false;
-            if (_groundBtnImg != null) _groundBtnImg.color = new Color(0.14f, 0.44f, 0.38f);
-            if (_groundBtnLbl != null) _groundBtnLbl.text = "GROUND [G]";
-            if (_questFocusBtn != null) _questFocusBtn.gameObject.SetActive(false);
-            if (_overlay != null) _overlay.SetActive(false);
-            if (_headingText != null) _headingText.text = "SOLAR SYSTEM HOLO-ORRERY  //  WAITING FOR LIVE SKY CHART...";
-            if (_dossierText != null) _dossierText.text = "Press <b>REFRESH SKY</b> to query the server's live <i>sky.chart</i> ephemeris.";
-            RebuildSidebarList();
-            _dirty = true;
-            RedrawOrreryTexture();
+            Desk?.Forget();
+            (_told, _trouble, _askedAt, _weighed, _licenseRead) = (PortSectionState.Loading, null, null, null, null);
+            Tab = TacSimChartTab.Places;
+            foreach (var view in Views)
+            {
+                view.SetShown(false);
+                view.Reset();
+            }
+            Chart?.SetOpen(false);
+            _isStale = true;
         }
+
+        // ---- Open, closed, and which side -----------------------------------------------------------------------
 
         public void SetOpen(bool open)
         {
             if (_overlay == null) return;
-            if (open)
+            if (!open)
             {
-                _overlay.transform.SetAsLastSibling();
-                _overlay.SetActive(true);
-                if (_staleWhileClosed) RefreshQuestGuidance();
-                else RedrawOrreryTexture();
-                OnRefreshChartRequested?.Invoke();
+                Chart.SetOpen(false);
+                Desk.Disarm();
+                foreach (var view in Views) view.SetShown(false);
+                return;
             }
-            else
-            {
-                _overlay.SetActive(false);
-                _twice.Disarm();
-            }
+            LayOut();
+            Chart.SetOpen(true);
+            ShowSide();
+            AskForChart();
+            Settle();
         }
 
-        public void ApplyStatusMessage(string headingSuffix, string dossierMessage)
+        /// <summary>Esc: what lies open in the window goes first, and then the window.</summary>
+        internal void Leave()
         {
-            _statusMessage = dossierMessage ?? string.Empty;
-            if (CurrentFrame == null)
+            if (SkyView?.Leaves() == true || Shown?.Leaves() == true) return;
+            SetOpen(false);
+        }
+
+        /// <summary>Opens this side. What is picked stays, also while the other side is open.</summary>
+        internal void Show(TacSimChartTab tab)
+        {
+            if (Tab == tab) return;
+            Tab = tab;
+            Desk.Disarm();
+            ShowSide();
+            Draw();
+        }
+
+        private void ShowSide()
+        {
+            SkyView?.SetShown(IsOpen);
+            PlacesView?.SetShown(IsOpen && Tab == TacSimChartTab.Places);
+            BeltsView?.SetShown(IsOpen && Tab == TacSimChartTab.Belts);
+        }
+
+        private void LayOut()
+        {
+            if (_overlay.transform.parent is RectTransform screen) Chart.LayOut(screen.rect.size);
+        }
+
+        /// <summary>In each frame, before the windows are arranged: it asks again when something is old, says when no answer came, and draws once when there was news.</summary>
+        internal void Follow()
+        {
+            if (!IsOpen) return;
+            LayOut();
+            Surveys.Tick();
+            float now = Time.unscaledTime;
+            if (_askedAt is { } asked && now - asked >= NoAnswerAfter) Tell(PortSectionState.NoAnswer, NoAnswer);
+            if (Chart.IsSeen)
             {
-                if (_headingText != null && !string.IsNullOrEmpty(headingSuffix))
-                    _headingText.text = $"SOLAR SYSTEM HOLO-ORRERY  //  {headingSuffix}";
-                if (_dossierText != null && !string.IsNullOrEmpty(_statusMessage))
-                    _dossierText.text = _statusMessage;
+                bool isOld = CurrentFrame != null && now - _readAt >= OldAfter, isOther = _weighed != null && Weighs is { } weighs && !weighs.Equals(_weighed);
+                if ((isOld || isOther) && now - _askedLastAt >= (isOld ? DrawsEach : BetweenQuestions)) AskForChart();
+                if (now - _drawnAt >= DrawsEach) _isStale = true;
+            }
+            Settle();
+        }
+
+        // ---- The chart: asked for, here, or not -----------------------------------------------------------------
+
+        private (long, long)? Weighs => _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId) ? ((long, long)?)null : (_boundTradeState.HoldMassKg, _boundTradeState.TankKg);
+
+        /// <summary>Asks the server for the sky, as `Refresh` does. The surveys count as old then too.</summary>
+        internal void AskForChart()
+        {
+            _askedLastAt = Time.unscaledTime;
+            _weighed = Weighs;
+            Surveys.AskAgain();
+            OnRefreshChartRequested?.Invoke();
+        }
+
+        /// <summary>How the question for the chart stands. An older chart stays in view, and says then that it may be out of date.</summary>
+        /// <param name="plain">Why there is none, whole and in plain text. Null while it is waited for.</param>
+        internal void Tell(PortSectionState state, string plain)
+        {
+            var was = View;
+            _askedAt = state == PortSectionState.Loading ? _askedAt ?? Time.unscaledTime : (float?)null;
+            (_told, _trouble) = (state, plain);
+            var now = View;
+            if (was.State != now.State || was.Trouble != now.Trouble) AskToDraw();
+        }
+
+        private PortSectionView View
+        {
+            get
+            {
+                bool waits = _told == PortSectionState.Loading || _told == PortSectionState.Data;
+                if (CurrentFrame == null) return waits ? PortSectionView.Loading : new PortSectionView(_told, trouble: _trouble);
+                var data = JsonNode.NewObject();
+                return waits ? new PortSectionView(PortSectionState.Data, data, data) : new PortSectionView(PortSectionState.Data, data, data, old: true, trouble: _trouble);
             }
         }
 
         public void ApplyChartFrame(TacSimSolarChartFrame frame)
         {
             if (frame == null) return;
-            _statusMessage = null;
             CurrentFrame = frame;
+            (_told, _trouble, _askedAt, _readAt) = (PortSectionState.Data, null, null, Time.unscaledTime);
+            Picked.Frame(frame);
+            AskToDraw();
+        }
 
-            // Default selection: first cleared route's body/port, else the vantage body
-            if (_focusAwaitsFrame != null)
+        // ---- The pick -------------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// The way back from a view: it changes what is picked, and all is drawn once. A belt opens the side of the belts, and anything else that of
+        /// the ports.
+        /// </summary>
+        internal void Pick(Action<TacSimChartPick> how)
+        {
+            how(Picked);
+            var tab = Picked.Kind == TacSimChartPicks.Belt ? TacSimChartTab.Belts : TacSimChartTab.Places;
+            if (Tab != tab)
             {
-                PickPort(_focusAwaitsFrame);
-                _focusAwaitsFrame = null;
+                Tab = tab;
+                Desk?.Disarm();
+                ShowSide();
             }
-            else if (string.IsNullOrEmpty(SelectedBodyId) || frame.FindBody(SelectedBodyId) == null)
-            {
-                _routePicked = false;
-                SelectedClusterId = string.Empty;
-                if (frame.Routes.Count > 0)
-                {
-                    SelectedPortId = frame.Routes[0].PortId;
-                    SelectedBodyId = !string.IsNullOrEmpty(frame.Routes[0].Body) ? frame.Routes[0].Body : frame.Routes[0].To;
-                }
-                else
-                {
-                    var here = frame.FindHereBody();
-                    SelectedBodyId = here != null ? here.Id : (frame.Bodies.Count > 0 ? frame.Bodies[0].Id : null);
-                    SelectedPortId = null;
-                }
-            }
-
-            if (_headingText != null)
-                _headingText.text = frame.BuildHeadingText();
-            if (_captionText != null)
-                _captionText.text = string.Format(
-                    CultureInfo.InvariantCulture,
-                    "Log scale past {0:0.0} AU (edge {1:0.0} AU) | Rings: 3/6/12/24 light-min | Drag to orbit, scroll to zoom, click body",
-                    frame.ScaleR0Au,
-                    frame.ScaleAuMax);
-
-            RefreshSelectedDossier();
-            RefreshQuestGuidance();
+            Draw();
         }
 
         public void SelectBody(string bodyId, string explicitPortId = null)
         {
             if (CurrentFrame == null) return;
-            _focusAwaitsFrame = null;
-            SelectedClusterId = string.Empty;
-            SelectedBodyId = bodyId;
-            SelectedPortId = !string.IsNullOrEmpty(explicitPortId)
-                ? explicitPortId
-                : CurrentFrame.FindRouteForBodyOrPort(bodyId)?.PortId;
-            _routePicked = SelectedPortId != null;
-            ShowDossierFromTop();
-            RebuildSidebarList();
-            RefreshSelectedDossier();
-            _dirty = true;
-            RedrawOrreryTexture();
+            Pick(pick =>
+            {
+                if (string.IsNullOrEmpty(explicitPortId)) pick.PickBody(bodyId);
+                else pick.PickPort(explicitPortId);
+            });
         }
 
+        /// <summary>Opens the chart with this port, site or body picked. Without one it opens as it was.</summary>
         public void FocusPort(string portSlug)
         {
-            if (string.IsNullOrWhiteSpace(portSlug))
+            if (!string.IsNullOrWhiteSpace(portSlug)) Pick(pick => pick.PickPort(portSlug));
+            SetOpen(true);
+        }
+
+        // ---- The ways out ---------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// Sends the line or the lines of an act. Supplies go out together, one after another, and count as on their way. An act that walks or that
+        /// opens a room closes the chart first: a character walks nowhere while a window is open.
+        /// </summary>
+        internal void Send(string lines)
+        {
+            var each = (lines ?? string.Empty).Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
+            if (each.Exists(line => line.StartsWith("+market/buy", StringComparison.Ordinal)))
             {
-                SetOpen(true);
+                OnTurnaroundCommandsRequested?.Invoke(each);
+                _boundTradeState?.NoteTradeSent(lines);
                 return;
             }
-            _focusAwaitsFrame = portSlug.Trim().ToLowerInvariant();
-            PickPort(_focusAwaitsFrame);
-            ShowDossierFromTop();
-            SetOpen(true);
-            RefreshSelectedDossier();
-            _dirty = true;
-            RedrawOrreryTexture();
-        }
-
-        /// <summary>The text of what is picked begins with what the place is.</summary>
-        private void ShowDossierFromTop()
-        {
-            if (_dossierText != null) _dossierText.rectTransform.anchoredPosition = Vector2.zero;
-        }
-
-        private void PickPort(string slug)
-        {
-            SelectedClusterId = string.Empty;
-            SelectedPortId = slug;
-            var route = CurrentFrame?.FindRouteForBodyOrPort(slug);
-            _routePicked = route != null;
-            if (route != null)
+            foreach (string line in each)
             {
-                SelectedBodyId = !string.IsNullOrEmpty(route.Body) ? route.Body : route.To;
-                SelectedPortId = route.PortId;
-            }
-            else
-            {
-                var body = CurrentFrame?.FindBody(slug);
-                if (body != null)
-                    SelectedBodyId = body.Id;
+                if (line == "+ship/leave" || line == TacSimRecoverRig.Command) SetOpen(false);
+                OnCommandRequested?.Invoke(line);
             }
         }
 
-        private void OnDestroy()
+        /// <summary>Closes the chart and opens the sailing plan, with this place as the picked trip, or with the one that is picked there for null.</summary>
+        internal void OpenSailingPlan(string venue)
         {
-            if (_questJournal != null)
-                _questJournal.OnQuestsPanelUpdated -= RefreshQuestGuidance;
-            if (_boundTradeState != null)
+            SetOpen(false);
+            OnOpenSailingPlanRequested?.Invoke(venue ?? string.Empty);
+        }
+
+        internal void OpenExchange()
+        {
+            SetOpen(false);
+            OnOpenExchangeRequested?.Invoke();
+        }
+
+        /// <summary>Closes the chart and opens the ground of this body with this site picked, or the ground where the ship lies for two nulls.</summary>
+        internal void OpenGroundChart(string body, string venue)
+        {
+            SetOpen(false);
+            OnOpenGroundChartRequested?.Invoke(body, venue);
+        }
+
+        // ---- Drawing --------------------------------------------------------------------------------------------
+
+        /// <summary>There is news. An open chart is drawn once in this frame, and a closed one when it opens.</summary>
+        internal void AskToDraw()
+        {
+            // The words of a picked act come and go while it is drawn.
+            if (_isDrawing) return;
+            _isStale = true;
+            if (IsOpen && !DrawsLater) Settle();
+        }
+
+        /// <summary>Draws it when there was news since the last draw. What reads words from it calls this first.</summary>
+        internal void Settle()
+        {
+            if (_isStale && Chart != null && !_isDrawing) Draw();
+        }
+
+        /// <summary>
+        /// A side with all news drawn, also while the other one is open: for the ways in of older tests, which read a side without opening it.
+        /// </summary>
+        internal ITacSimChartView Read(TacSimChartTab side)
+        {
+            var view = side == TacSimChartTab.Belts ? BeltsView : PlacesView;
+            if (_isDrawing) return view;
+            Settle();
+            if (side != Tab && Chart != null) view?.Draw(StateNow(), new Vector2(Chart.RightWidth, Chart.RightHeight));
+            return view;
+        }
+
+        private TacSimChartState StateNow()
+        {
+            var goal = TacSimChartGoal.Of(Hud, _questJournal, CurrentFrame);
+            return new TacSimChartState
             {
-                _boundTradeState.OnStateChanged -= HandleTradeStateChanged;
-                _boundTradeState = null;
-            }
-            if (_orreryTex != null)
+                View = View, Frame = CurrentFrame, Pick = Picked, Surveys = Surveys, Desk = Desk, Trade = _boundTradeState, Space = _boundSpaceStage, Journal = _questJournal, Hud = Hud,
+                QuestPort = goal.Port, QuestBody = goal.Body,
+            };
+        }
+
+        private void Draw()
+        {
+            if (Chart == null) return;
+            _isStale = false;
+            _isDrawing = true;
+            try
             {
-                if (Application.isPlaying) Destroy(_orreryTex);
-                else DestroyImmediate(_orreryTex);
-                _orreryTex = null;
+                Drawings++;
+                _drawnAt = Time.unscaledTime;
+                var frame = CurrentFrame;
+                Chart.Show(frame == null ? "Solar chart" : $"Solar chart · {frame.Date}{(Math.Abs(frame.RatePermille) < 0.001 ? " · standing still" : string.Empty)}",
+                    frame == null || frame.Vantage.Port.Length == 0 ? "Solar chart" : $"From {frame.Vantage.Port}", Tab);
+                var state = StateNow();
+                SkyView?.Draw(state, new Vector2(Chart.SkySize, Chart.SkyHeight));
+                Shown?.Draw(state, new Vector2(Chart.RightWidth, Chart.RightHeight));
             }
-        }
-
-        private GameObject CreatePanel(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax, Color bg)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            SetRect(go.GetComponent<RectTransform>(), anchorMin, anchorMax, offsetMin, offsetMax);
-            var img = go.GetComponent<Image>();
-            TacSimUiTheme.ApplyPanelChrome(img, bg);
-            return go;
-        }
-
-        private Text CreateText(Transform parent, string content, int size, FontStyle style, TextAnchor align, Color color)
-        {
-            var t = TacSimFonts.CreateText(parent, "Text", _font, content, size, style, align, color);
-            t.supportRichText = false;
-            t.raycastTarget = false;
-            return t;
-        }
-
-        private Button CreateButton(Transform parent, string label, Color bg, Action onClick)
-        {
-            var go = new GameObject("Btn_" + label, typeof(RectTransform), typeof(Image), typeof(Button));
-            go.transform.SetParent(parent, false);
-            var img = go.GetComponent<Image>();
-            var btn = go.GetComponent<Button>();
-            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: true);
-            btn.onClick.AddListener(() => onClick?.Invoke());
-
-            var txt = CreateText(go.transform, label, 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
-            txt.resizeTextForBestFit = true;
-            txt.resizeTextMinSize = 9;
-            txt.resizeTextMaxSize = 12;
-            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
-            return btn;
-        }
-
-        private static void SetRect(RectTransform rt, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)
-        {
-            rt.anchorMin = anchorMin;
-            rt.anchorMax = anchorMax;
-            rt.offsetMin = offsetMin;
-            rt.offsetMax = offsetMax;
+            finally
+            {
+                _isDrawing = false;
+            }
         }
     }
 }

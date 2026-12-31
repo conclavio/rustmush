@@ -11,7 +11,7 @@ namespace TacSim.Tests
         // A method, since the order of static fields over two files is not defined.
         private static ScreenPicture[] ChartPlacesPictures() => new[]
         {
-            new ScreenPicture { Id = "chart-sky", At = "chart", Words = "CORRIDOR DESTINATIONS", Go = Ways(Named("Nav_Map")) },
+            new ScreenPicture { Id = "chart-sky", At = "chart", Words = "From Ceres Freeport", Go = Ways(Named("Nav_Map")) },
             new ScreenPicture { Id = "quarry-ground", At = "ground", Words = "PROSPECTING SITES", Go = Ways(Named("Nav_Map"), Press("GROUND [G]")) },
             new ScreenPicture
             {

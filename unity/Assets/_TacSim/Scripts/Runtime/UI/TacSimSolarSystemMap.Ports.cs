@@ -13,40 +13,46 @@ namespace TacSim.UI
     {
         private Transform _routeListRoot;
 
-        private void BuildOldList(GameObject rightPane)
+        public string FirstSidebarRouteLabelSnapshot
         {
-            var listHdr = CreateText(rightPane.transform, "CORRIDOR DESTINATIONS & SYSTEM BODIES", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 0.98f));
-            SetRect(listHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -30f), new Vector2(-12f, -6f));
-
-            var listViewport = CreatePanel(rightPane.transform, "DestinationsViewport", new Vector2(0f, 0.60f), new Vector2(1f, 1f), new Vector2(10f, 4f), new Vector2(-10f, -34f), new Color(0.02f, 0.04f, 0.07f, 0.92f));
-            listViewport.AddComponent<RectMask2D>();
-            var listScroll = TacSimScroll.AddTo(listViewport);
-            var contentGo = new GameObject("DestinationsContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
-            contentGo.transform.SetParent(listViewport.transform, false);
-            var contentRt = contentGo.GetComponent<RectTransform>();
-            contentRt.anchorMin = new Vector2(0f, 1f);
-            contentRt.anchorMax = new Vector2(1f, 1f);
-            contentRt.pivot = new Vector2(0.5f, 1f);
-            contentRt.offsetMin = Vector2.zero;
-            contentRt.offsetMax = Vector2.zero;
-            var vlg = contentGo.GetComponent<VerticalLayoutGroup>();
-            vlg.spacing = 4f;
-            vlg.padding = new RectOffset(6, 6, 6, 6);
-            vlg.childControlWidth = true;
-            // The height of a row is in its layout element, which the group reads only when it controls the height.
-            vlg.childControlHeight = true;
-            vlg.childForceExpandWidth = true;
-            vlg.childForceExpandHeight = false;
-            var fitter = contentGo.GetComponent<ContentSizeFitter>();
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            listScroll.viewport = listViewport.GetComponent<RectTransform>();
-            listScroll.content = contentRt;
-            listScroll.horizontal = false;
-            listScroll.vertical = true;
-            listScroll.movementType = ScrollRect.MovementType.Clamped;
-            listScroll.scrollSensitivity = 26f;
-            _routeListRoot = contentGo.transform;
+            get
+            {
+                Read(TacSimChartTab.Places);
+                return _firstRoute;
+            }
         }
+        public string SidebarRoutesSummarySnapshot
+        {
+            get
+            {
+                Read(TacSimChartTab.Places);
+                return _allRoutes;
+            }
+        }
+        private string _firstRoute = string.Empty, _allRoutes = string.Empty;
+
+        partial void PutOldPlaces()
+        {
+            var pane = CreatePanel(Chart.Right, "AstrogationSidebar", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, OldBack);
+            BuildOldQuickBar(pane.transform);
+            var listHdr = CreateText(pane.transform, "CORRIDOR DESTINATIONS & SYSTEM BODIES", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 0.98f));
+            SetRect(listHdr.rectTransform, new Vector2(0f, 0.91f), new Vector2(1f, 0.95f), new Vector2(12f, 0f), new Vector2(-12f, 0f));
+            _routeListRoot = MakeOldList(pane.transform, "Destinations", 0.60f, 0.91f);
+            BuildOldCard(pane);
+            PlacesView = new OldPane
+            {
+                Root = pane, Says = () => _dossierText.text, Hides = () => _twiceSupplies.Disarm(),
+                Draws = state =>
+                {
+                    _places = state;
+                    DrawOldQuest();
+                    RebuildSidebarList();
+                    RefreshSelectedDossier();
+                },
+            };
+        }
+
+        private TacSimChartState _places;
 
         private static string RealTime(SolarChartPassage passage) => TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds);
         /// <summary>The load that `loaded` of a route is for.</summary>
@@ -54,21 +60,13 @@ namespace TacSim.UI
 
         private void RebuildSidebarList()
         {
-            FirstSidebarRouteLabelSnapshot = string.Empty;
-            SidebarRoutesSummarySnapshot = string.Empty;
-            if (_routeListRoot == null) return;
-            for (int i = _routeListRoot.childCount - 1; i >= 0; i--)
-            {
-                var ch = _routeListRoot.GetChild(i).gameObject;
-                if (Application.isPlaying) Destroy(ch);
-                else DestroyImmediate(ch);
-            }
+            _firstRoute = _allRoutes = string.Empty;
+            EmptyOldList(_routeListRoot);
 
             if (CurrentFrame == null) return;
 
             DrawOldRoutes();
             DrawOldBodies();
-            DrawOldBelts();
         }
 
         private void DrawOldRoutes()
@@ -89,7 +87,6 @@ namespace TacSim.UI
             for (int i = 0; i < orderedRoutes.Count; i++)
             {
                 var r = orderedRoutes[i];
-                string bodyId = !string.IsNullOrEmpty(r.Body) ? r.Body : r.To;
                 string portId = r.PortId;
                 bool isQuest = IsQuestDestinationRoute(r);
                 string tradeBadge = string.Empty;
@@ -112,16 +109,15 @@ namespace TacSim.UI
                     : (isSel ? new Color(0.22f, 0.56f, 0.72f) : new Color(0.14f, 0.28f, 0.40f));
                 string prefix = isQuest ? "[QUEST] ROUTE: " : "ROUTE: ";
                 string labelText = prefix + summary;
-                if (i == 0) FirstSidebarRouteLabelSnapshot = labelText;
+                if (i == 0) _firstRoute = labelText;
                 if (sidebarSummary.Length > 0) sidebarSummary.Append(" | ");
                 sidebarSummary.Append(labelText);
-                var btn = CreateButton(_routeListRoot, labelText, col, () => SelectBody(bodyId, portId));
-                var le = btn.gameObject.AddComponent<LayoutElement>();
-                le.minHeight = 30f;
-                le.preferredHeight = 30f;
+                AddOldRow(_routeListRoot, labelText, col, 30f, () => Pick(pick => pick.PickPort(portId)));
             }
-            SidebarRoutesSummarySnapshot = sidebarSummary.ToString();
+            _allRoutes = sidebarSummary.ToString();
         }
+
+        private bool IsOldQuestBody(SolarChartBody body) => _places.QuestBody != null && string.Equals(body.Id, _places.QuestBody, StringComparison.OrdinalIgnoreCase);
 
         private void DrawOldBodies()
         {
@@ -134,8 +130,8 @@ namespace TacSim.UI
             }
             sorted.Sort((a, b) =>
             {
-                int ra = a.Here ? 0 : (IsQuestDestinationBody(a) ? 1 : 2);
-                int rb = b.Here ? 0 : (IsQuestDestinationBody(b) ? 1 : 2);
+                int ra = a.Here ? 0 : (IsOldQuestBody(a) ? 1 : 2);
+                int rb = b.Here ? 0 : (IsOldQuestBody(b) ? 1 : 2);
                 if (ra != rb) return ra.CompareTo(rb);
                 return a.RadiusAu.CompareTo(b.RadiusAu);
             });
@@ -144,21 +140,18 @@ namespace TacSim.UI
             {
                 var b = sorted[i];
                 string bId = b.Id;
-                bool isQuest = IsQuestDestinationBody(b);
+                bool isQuest = IsOldQuestBody(b);
                 string tag = b.Here
                     ? "HERE"
                     : (b.LagSeconds.HasValue ? TacSimSolarChartFrame.FormatLightLag(b.LagSeconds.Value) : $"{b.RadiusAu:0.00} AU");
-                bool isSel = string.Equals(SelectedBodyId, bId, StringComparison.OrdinalIgnoreCase);
+                bool isSel = string.Equals(Picked.RingBody, bId, StringComparison.OrdinalIgnoreCase);
                 Color col = isQuest && !b.Here
                     ? new Color(0.48f, 0.36f, 0.12f)
                     : (b.Here
                         ? new Color(0.42f, 0.34f, 0.12f)
                         : (isSel ? new Color(0.22f, 0.56f, 0.72f) : new Color(0.10f, 0.17f, 0.25f)));
                 string prefix = isQuest ? "[QUEST] " : string.Empty;
-                var btn = CreateButton(_routeListRoot, $"{prefix}{b.Label}  —  {b.RadiusAu:0.00} AU  [{tag}]", col, () => SelectBody(bId));
-                var le = btn.gameObject.AddComponent<LayoutElement>();
-                le.minHeight = 26f;
-                le.preferredHeight = 26f;
+                AddOldRow(_routeListRoot, $"{prefix}{b.Label}  —  {b.RadiusAu:0.00} AU  [{tag}]", col, 26f, () => Pick(pick => pick.PickBody(bId)));
             }
         }
     }

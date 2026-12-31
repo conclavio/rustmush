@@ -13,42 +13,40 @@ namespace TacSim.UI
     /// <summary>The old belts: their rows in the list, their words in the card, the filter, the autopilot and the license.</summary>
     public sealed partial class TacSimSolarSystemMap
     {
-        public enum OrbitalClusterZoneFilter
+        /// <summary>The belt that is picked, or nothing. One that the filter hides is none.</summary>
+        public string SelectedClusterId => Picked.Belt ?? string.Empty;
+        private T OfBelts<T>(Func<T> read)
         {
-            All = 0,
-            Core = 1,
-            Frontier = 2
+            Read(TacSimChartTab.Belts);
+            return read();
         }
-
-        public string SelectedClusterId { get; private set; } = string.Empty;
-        public OrbitalClusterZoneFilter ClusterZoneFilter { get; private set; } = OrbitalClusterZoneFilter.All;
-        public int VisibleClusterCountSnapshot => _cachedClusters.Count;
-        public string BestBeltClusterIdSnapshot { get; private set; } = string.Empty;
-        public string BestBeltRecommendationSnapshot { get; private set; } = string.Empty;
-        public string ClusterZoneButtonLabelSnapshot => _clusterZoneBtnLbl != null ? _clusterZoneBtnLbl.text : string.Empty;
-        public string OrbitalClustersSummarySnapshot { get; private set; } = string.Empty;
-        public bool IsClusterAutopilotVisible => _clusterAutopilotBtn != null && _clusterAutopilotBtn.gameObject.activeSelf;
-        public bool IsClusterAutopilotInteractable => _clusterAutopilotBtn != null && _clusterAutopilotBtn.gameObject.activeSelf && _clusterAutopilotBtn.interactable;
-        public string ClusterAutopilotButtonLabelSnapshot => _clusterAutopilotBtnLbl != null ? _clusterAutopilotBtnLbl.text : string.Empty;
+        public int VisibleClusterCountSnapshot => OfBelts(() => _cachedClusters.Count);
+        private string _bestBelt = string.Empty, _bestBeltWords = string.Empty, _beltRows = string.Empty, _licenseWords = string.Empty;
+        public string BestBeltClusterIdSnapshot => OfBelts(() => _bestBelt);
+        public string BestBeltRecommendationSnapshot => OfBelts(() => _bestBeltWords);
+        public string ClusterZoneButtonLabelSnapshot => OldWords(TacSimChartTab.Belts, _clusterZoneBtnLbl);
+        public string OrbitalClustersSummarySnapshot => OfBelts(() => _beltRows);
+        public bool IsClusterAutopilotVisible => IsOldShown(TacSimChartTab.Belts, _clusterAutopilotBtn);
+        public bool IsClusterAutopilotInteractable => IsOldOn(TacSimChartTab.Belts, _clusterAutopilotBtn);
+        public string ClusterAutopilotButtonLabelSnapshot => OldWords(TacSimChartTab.Belts, _clusterAutopilotBtnLbl);
         public bool TriggerClusterAutopilotForTests()
         {
-            if (_clusterAutopilotBtn == null || !_clusterAutopilotBtn.gameObject.activeSelf || !_clusterAutopilotBtn.interactable)
-                return false;
+            if (!IsClusterAutopilotInteractable) return false;
             _clusterAutopilotBtn.onClick.Invoke();
             return true;
         }
         /// <summary>Review T-15: Selects the top-ranked cluster and invokes the live Belt Autopilot button.</summary>
         public bool TriggerBestBeltAutopilotForTests()
         {
-            if (_cachedClusters.Count == 0) return false;
+            if (VisibleClusterCountSnapshot == 0) return false;
             SelectOrbitalCluster(_cachedClusters[0].ClusterId);
             return TriggerClusterAutopilotForTests();
         }
         public void SetClusterZoneFilter(OrbitalClusterZoneFilter filter)
         {
             ClusterZoneFilter = filter;
-            RebuildSidebarList();
-            RefreshSelectedDossier();
+            Show(TacSimChartTab.Belts);
+            Draw();
         }
         public OrbitalClusterZoneFilter CycleClusterZoneFilter()
         {
@@ -56,13 +54,15 @@ namespace TacSim.UI
             SetClusterZoneFilter(next);
             return ClusterZoneFilter;
         }
-        public string ClusterLicenseStatusSnapshot { get; private set; } = string.Empty;
-        public bool IsClusterLicenseButtonVisible => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf;
-        public bool IsClusterLicenseButtonInteractable => _clusterLicenseBtn != null && _clusterLicenseBtn.gameObject.activeSelf && _clusterLicenseBtn.interactable;
-        public string ClusterLicenseButtonLabelSnapshot => _clusterLicenseBtnLbl != null ? _clusterLicenseBtnLbl.text : string.Empty;
+        public string ClusterLicenseStatusSnapshot => OfBelts(() => _licenseWords);
+        public bool IsClusterLicenseButtonVisible => IsOldShown(TacSimChartTab.Belts, _clusterLicenseBtn);
+        public bool IsClusterLicenseButtonInteractable => IsOldOn(TacSimChartTab.Belts, _clusterLicenseBtn);
+        public string ClusterLicenseButtonLabelSnapshot => OldWords(TacSimChartTab.Belts, _clusterLicenseBtnLbl);
         public bool IsClusterLicenseArmed => _license != null && _license.Act != null && _twice.IsArmed(_license.Act.Command, _license.Act.Names);
         public bool TriggerClusterLicenseForTests() => TriggerClusterLicenseAction();
 
+        private Transform _beltListRoot;
+        private Text _beltText;
         private Button _clusterZoneBtn;
         private Image _clusterZoneBtnImg;
         private Text _clusterZoneBtnLbl;
@@ -78,8 +78,12 @@ namespace TacSim.UI
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _allClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
         private readonly List<TacSimTradeAndShipState.OrbitalMiningClusterSummary> _cachedClusters = new List<TacSimTradeAndShipState.OrbitalMiningClusterSummary>();
 
-        private void BuildOldBelts(GameObject actRow2)
+        partial void PutOldBelts()
         {
+            var pane = CreatePanel(Chart.Right, "BeltsSidebar", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, OldBack);
+            _beltListRoot = MakeOldList(pane.transform, "Belts", 0.60f, 1f);
+            _beltText = MakeOldText(pane.transform, 0.09f, 0.595f);
+            var actRow2 = MakeOldRow(pane.transform, "BeltActionsRow", 0.01f, 0.08f);
             _clusterZoneBtn = CreateButton(actRow2.transform, "BELTS: ALL", new Color(0.16f, 0.34f, 0.44f), () => CycleClusterZoneFilter());
             _clusterZoneBtnImg = _clusterZoneBtn.GetComponent<Image>();
             _clusterZoneBtnLbl = _clusterZoneBtn.GetComponentInChildren<Text>();
@@ -97,6 +101,17 @@ namespace TacSim.UI
             });
             _clusterLicenseBtnLbl = _clusterLicenseBtn.GetComponentInChildren<Text>();
             _clusterLicenseBtn.gameObject.SetActive(false);
+            BeltsView = new OldPane
+            {
+                Root = pane, Says = () => _beltText.text, Hides = () => _twice.Disarm(),
+                Draws = state =>
+                {
+                    EmptyOldList(_beltListRoot);
+                    DrawOldBelts();
+                    string belt = OldBeltText();
+                    _beltText.text = belt.Length > 0 ? belt : MushProtocol.EscapeUnityRichText(state.View.Notice ?? "Pick a belt in the list.");
+                },
+            };
         }
 
         private void DrawOldBelts()
@@ -104,9 +119,7 @@ namespace TacSim.UI
             // 3. Wave MR + NP: Orbital Asteroid Mining Clusters with zone risk filter, syndicate risk flag, and Best-Belt recommender
             _allClusters.Clear();
             _cachedClusters.Clear();
-            OrbitalClustersSummarySnapshot = string.Empty;
-            BestBeltClusterIdSnapshot = string.Empty;
-            BestBeltRecommendationSnapshot = string.Empty;
+            _beltRows = _bestBelt = _bestBeltWords = string.Empty;
             int coreCount = 0;
             int frontierCount = 0;
             if (_boundTradeState != null)
@@ -129,30 +142,16 @@ namespace TacSim.UI
                         _cachedClusters.Add(cl);
                 }
 
-                if (!string.IsNullOrEmpty(SelectedClusterId))
-                {
-                    bool stillVisible = false;
-                    for (int i = 0; i < _cachedClusters.Count; i++)
-                    {
-                        if (string.Equals(_cachedClusters[i].ClusterId, SelectedClusterId, StringComparison.OrdinalIgnoreCase))
-                        {
-                            stillVisible = true;
-                            break;
-                        }
-                    }
-                    if (!stillVisible) SelectedClusterId = string.Empty;
-                }
-
                 if (_cachedClusters.Count > 0)
                 {
                     var best = _cachedClusters[0];
-                    BestBeltClusterIdSnapshot = best.ClusterId;
+                    _bestBelt = best.ClusterId;
                     long bestCrPerT = (long)Math.Round(best.TopBidMinor / 100.0);
                     long bestHoldCr = (long)Math.Round(best.EstFullHoldMinor / 100.0);
                     string riskTag = best.IsSyndicateHeld
                         ? " · [SYNDICATE RISK]"
                         : (string.Equals(best.Zone, "Core", StringComparison.OrdinalIgnoreCase) ? " · [SAFE COMMONS]" : string.Empty);
-                    BestBeltRecommendationSnapshot =
+                    _bestBeltWords =
                         $"BEST BELT: {best.Label} ({best.Zone} · {best.TopOreLabel} {bestCrPerT:0}cr/t @ {best.BestPortLabel} · ~{bestHoldCr:0}cr / {best.FreeHoldTonnes}t free){riskTag}";
                 }
 
@@ -171,12 +170,9 @@ namespace TacSim.UI
                         ? new Color(0.58f, 0.42f, 0.12f)
                         : (cl.HasMType ? new Color(0.28f, 0.22f, 0.10f) : new Color(0.12f, 0.20f, 0.26f));
                     string capturedId = cl.ClusterId;
-                    var cBtn = CreateButton(_routeListRoot, line, clCol, () => SelectOrbitalCluster(capturedId));
-                    var cLe = cBtn.gameObject.AddComponent<LayoutElement>();
-                    cLe.minHeight = 28f;
-                    cLe.preferredHeight = 28f;
+                    AddOldRow(_beltListRoot, line, clCol, 28f, () => SelectOrbitalCluster(capturedId));
                 }
-                OrbitalClustersSummarySnapshot = cSb.ToString();
+                _beltRows = cSb.ToString();
             }
             if (_clusterZoneBtn != null)
             {
@@ -202,40 +198,12 @@ namespace TacSim.UI
             RefreshClusterAutopilotButton();
         }
 
-        public void SelectOrbitalCluster(string clusterId)
-        {
-            _focusAwaitsFrame = null;
-            _routePicked = true;
-            SelectedClusterId = (clusterId ?? string.Empty).Trim().ToLowerInvariant();
-            if (!string.IsNullOrEmpty(SelectedClusterId))
-            {
-                for (int i = 0; i < _cachedClusters.Count; i++)
-                {
-                    if (string.Equals(_cachedClusters[i].ClusterId, SelectedClusterId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        SelectedBodyId = _cachedClusters[i].AnchorBody;
-                        SelectedPortId = string.Empty;
-                        break;
-                    }
-                }
-            }
-            RebuildSidebarList();
-            RefreshSelectedDossier();
-            RedrawOrreryTexture();
-        }
+        public void SelectOrbitalCluster(string clusterId) => Pick(pick => pick.PickBelt(clusterId));
 
         private bool IsShipDockedForClusterAutopilot() =>
             _boundTradeState != null &&
             !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) &&
             !_boundTradeState.HasActiveVoyage;
-
-        /// <summary>The server's chart for a player who is aboard can name a port where the ship is not.</summary>
-        private bool IsShipAtVantagePort() =>
-            _boundTradeState != null &&
-            string.Equals(
-                TacSimTradeAndShipState.FormatArrivalPortDisplayName(_boundTradeState.ShipDockedPort),
-                TacSimTradeAndShipState.FormatArrivalPortDisplayName(CurrentFrame.Vantage.Port),
-                StringComparison.OrdinalIgnoreCase);
 
         private void RefreshClusterAutopilotButton()
         {
@@ -290,34 +258,25 @@ namespace TacSim.UI
 
         private PortSectionView LicenseView => _boundTradeState?.Charter.License ?? PortSectionView.Loading;
 
-        /// <summary>Draws the license again when the feed has brought it.</summary>
-        public void ReadLicense()
-        {
-            if (!IsOpen) return;
-            string was = ClusterLicenseStatusSnapshot;
-            RefreshClusterLicenseReadiness();
-            if (was != ClusterLicenseStatusSnapshot) RefreshSelectedDossier();
-        }
-
         private void RefreshClusterLicenseReadiness()
         {
-            ClusterLicenseStatusSnapshot = string.Empty;
+            _licenseWords = string.Empty;
             // One that is in force needs no button here. The character sheet has it.
             var row = LicenseView.Data;
             _license?.Show(_cachedClusters.Count == 0 || row == null || row.Str("status") == "in_force" ? null : TacSimTreasury.LicenseAct(row));
             if (_cachedClusters.Count == 0) return;
             string line = _license != null ? _license.Line : string.Empty;
-            ClusterLicenseStatusSnapshot = TacSimTreasury.LicenseLine(LicenseView) + (line.Length > 0 ? $" — {line}" : string.Empty);
+            _licenseWords = TacSimTreasury.LicenseLine(LicenseView) + (line.Length > 0 ? $" — {line}" : string.Empty);
         }
 
-        public bool TriggerClusterLicenseAction() => _license.Press(RefreshSelectedDossier);
+        public bool TriggerClusterLicenseAction() => _license.Press(Draw);
 
         public bool TriggerSelectedClusterAutopilot()
         {
             // The press answers the label. If the ship or the list changed since, the label is drawn again and nothing is sent.
             string shown = _activeClusterAutopilotCmd;
             RefreshClusterAutopilotButton();
-            if (!IsClusterAutopilotVisible || !IsClusterAutopilotInteractable || string.IsNullOrEmpty(shown) || shown != _activeClusterAutopilotCmd)
+            if (!_clusterAutopilotBtn.gameObject.activeSelf || !_clusterAutopilotBtn.interactable || string.IsNullOrEmpty(shown) || shown != _activeClusterAutopilotCmd)
                 return false;
             OnCommandRequested?.Invoke(shown);
             return true;
@@ -339,11 +298,11 @@ namespace TacSim.UI
                         : $" <color=#55EE99>({MushProtocol.EscapeUnityRichText(cl.AutopilotCommand)})</color>";
                     string licLine = string.Empty;
                     RefreshClusterLicenseReadiness();
-                    if (!string.IsNullOrEmpty(ClusterLicenseStatusSnapshot))
+                    if (!string.IsNullOrEmpty(_licenseWords))
                     {
                         var may = LicenseView.Data != null && LicenseView.Data["authorized"].Kind == JsonKind.Bool ? LicenseView.Data.Bool("authorized") : (bool?)null;
                         string licColor = may == null ? "#88CCEE" : may == true ? "#55EE99" : "#FF7766";
-                        licLine = $"<color={licColor}><b>Prospecting {MushProtocol.EscapeUnityRichText(ClusterLicenseStatusSnapshot)}</b></color>\n";
+                        licLine = $"<color={licColor}><b>Prospecting {MushProtocol.EscapeUnityRichText(_licenseWords)}</b></color>\n";
                     }
                     clusterDossierBlock =
                         $"<color=#FFDD55><b>[ORBITAL CLUSTER] {MushProtocol.EscapeUnityRichText(cl.Label.ToUpperInvariant())}</b></color> ({MushProtocol.EscapeUnityRichText(cl.Zone)} · {MushProtocol.EscapeUnityRichText(cl.TenureSummary)} · Rocks {MushProtocol.EscapeUnityRichText(cl.RockComposition)})\n" +

@@ -18,6 +18,16 @@ namespace TacSim.Tests
                     stage.PressNamed(KitTableBoard.Shops);
                 }),
             },
+            new ScreenPicture
+            {
+                Id = "kit-chart", At = "StationWalk", Words = "Press again to send: leaves for Stickney Yards at once. 5 h 21 min",
+                Go = Ways(KitChartBoard.Cards, stage =>
+                {
+                    ScreenStage.AMoment();
+                    stage.PressNamed("kit:depart");
+                }),
+            },
+            new ScreenPicture { Id = "kit-chart-reasons", At = "StationWalk", Words = KitChartBoard.Title, Go = Ways(KitChartBoard.Cards) },
             new ScreenPicture { Id = "kit-table-long", At = "StationWalk", Words = KitTableBoard.LongTitle, Go = Ways(KitTableBoard.Long) },
         };
     }

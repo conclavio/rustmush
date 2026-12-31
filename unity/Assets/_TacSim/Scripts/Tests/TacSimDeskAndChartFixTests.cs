@@ -71,13 +71,13 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B323_TheDepartButtonNamesTheAnchorPortOfASelectedBelt()
+        public void B323_NobodyDepartsForAPortThatNobodyPicked_NorForABelt()
         {
             var map = BuildHud(out var trade).SolarMap;
             var sent = new List<string>();
             map.OnCommandRequested += sent.Add;
             var depart = Part<Button>(map, "_departBtn");
-            // The chart shows a route by itself. Nobody picked it, so no ship leaves for it (B-338).
+            // Nobody picked a port, so no ship leaves for one (B-338).
             Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
             Assert.IsFalse(depart.interactable);
             map.DispatchQueueDepart();
@@ -89,24 +89,19 @@ namespace TacSim.Tests
             depart.onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "+ship/order depart stickney" }, sent);
 
-            // The belt's anchor is where the ship is. No other port on Ceres stands in for it.
+            // A belt is no port: no other place near it stands in for it.
             map.SelectOrbitalCluster("ceres_halo");
-            Assert.AreEqual("AT ANCHOR PORT", map.DepartButtonLabelSnapshot);
-            Assert.IsFalse(depart.interactable);
+            Assert.IsNull(map.SelectedPortId);
+            Assert.AreEqual("PICK A ROUTE FIRST", map.DepartButtonLabelSnapshot);
+            Assert.IsFalse(map.IsDepartButtonInteractable);
             map.DispatchQueueDepart();
             Assert.AreEqual(1, sent.Count);
-            map.ApplyChartFrame(ChartFromStickney());
-            map.SelectOrbitalCluster("ceres_halo");
-            Assert.AreEqual("ANCHOR PORT (CERES)", map.DepartButtonLabelSnapshot);
-            depart.onClick.Invoke();
-            Assert.AreEqual("+ship/order depart ceres", sent[1]);
 
-            // The player boards. The server's chart then names Ceres, but the ship is still at Stickney.
-            ShipFeed(trade, "stickney_port");
-            map.ApplyChartFrame(ChartFromCeres());
+            // The player boards. The server's chart then names another port, but the ship did not move.
+            map.ApplyChartFrame(ChartFromStickney());
             Assert.AreEqual("ceres_halo", map.SelectedClusterId);
-            Assert.AreEqual("QUEUE DEPART", map.DepartButtonLabelSnapshot);
-            Assert.IsFalse(depart.interactable);
+            map.DispatchQueueDepart();
+            Assert.AreEqual(1, sent.Count);
         }
 
         /// <summary>The pills show the voyage with the arrival of the sailing desk, so the buttons below them must mean the same one.</summary>
