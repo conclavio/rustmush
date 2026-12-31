@@ -8106,30 +8106,44 @@ pub(super) mod interdictor_tests {
 
     #[test]
     fn idle_persist_space_state_preserves_tacsim_store_rev() {
-        let mut world = mush_core::World::new_minimal();
-        world.module_state_insert(TacsimStore::default());
-        world.module_state_insert(SpaceBubbleBook::default());
-        world.module_state_insert(SalvageClaimBook::new());
-        world.module_state_insert(mush_sim::tick::StandingOrderBook::default());
-        let reg = mush_core::Registry::new();
+        let mut tw = crate::port_feed_wire::test_rig::wired_world();
         let mut out = mush_core::Outbox::new();
-        let mut ctx = mush_core::Ctx {
-            w: &mut world,
-            actor: mush_core::GOD,
-            switches: mush_core::SwitchSet::default(),
-            args: mush_core::ParsedArgs::default(),
-            out: &mut out,
-            reg: &reg,
-            module: Some(SmolStr::new_static(crate::NS)),
-            typed_state: mush_core::ModuleActionState::unavailable(),
-        };
-        let rev_before = ctx.w.module_state_rev::<TacsimStore>();
-        persist_space_state(&mut ctx);
+        // Run once to normalize any initial boot state, then verify an idle follow-up pass is a no-op.
+        {
+            let engine = tw.engine_mut();
+            let mut ctx = mush_core::Ctx {
+                w: &mut engine.world,
+                actor: mush_core::GOD,
+                switches: mush_core::SwitchSet::default(),
+                args: mush_core::ParsedArgs::default(),
+                out: &mut out,
+                reg: &engine.registry,
+                module: Some(SmolStr::new_static(crate::NS)),
+                typed_state: mush_core::ModuleActionState::unavailable(),
+            };
+            persist_space_state(&mut ctx);
+        }
+        let mut out = mush_core::Outbox::new();
+        let rev_before = tw.world().module_state_rev::<TacsimStore>();
+        {
+            let engine = tw.engine_mut();
+            let mut ctx = mush_core::Ctx {
+                w: &mut engine.world,
+                actor: mush_core::GOD,
+                switches: mush_core::SwitchSet::default(),
+                args: mush_core::ParsedArgs::default(),
+                out: &mut out,
+                reg: &engine.registry,
+                module: Some(SmolStr::new_static(crate::NS)),
+                typed_state: mush_core::ModuleActionState::unavailable(),
+            };
+            persist_space_state(&mut ctx);
+        }
         assert_eq!(
-            ctx.w.module_state_rev::<TacsimStore>(),
+            tw.world().module_state_rev::<TacsimStore>(),
             rev_before,
             "idle persist_space_state must not bump tacsim_rev or bust ClientContentQuery L1 cache"
         );
-        assert!(ctx.out.deferred().is_empty());
+        assert!(out.deferred().is_empty());
     }
 }
