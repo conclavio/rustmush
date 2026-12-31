@@ -41,7 +41,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use mush_config::metrics::{AuthoritativeCommitOutcome, Metrics};
+use mush_config::metrics::{AuthoritativeCommitOutcome, AuthoritativePhase, Metrics};
 use mush_core::{AuthoritativeBundle, CommitToken, ObjId, World};
 use mush_store::{
     AuthoritativeReceipt, AuthoritativeRetentionUsage, AuthoritativeStore, BundleStatus,
@@ -863,6 +863,14 @@ async fn writer_loop(
                     .await;
                     Err(detail)
                 } else {
+                    let batch_ops = u64::try_from(
+                        batch.upserts.len()
+                            + batch.deletes.len()
+                            + batch.module_ops.len()
+                            + usize::from(batch.next_id.is_some()),
+                    )
+                    .unwrap_or(u64::MAX);
+                    let batch_start = Instant::now();
                     let result = write_with_retry(
                         &*store,
                         batch,
@@ -873,6 +881,11 @@ async fn writer_loop(
                         &integrity,
                     )
                     .await;
+                    if result.is_ok() {
+                        let batch_ms =
+                            u64::try_from(batch_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                        metrics.observe_store_batch(batch_ms, batch_ops);
+                    }
                     if let Err(detail) = &result {
                         // Defensive backstop: every terminal result must make
                         // the process-wide snapshot barrier visible before the
@@ -1065,11 +1078,18 @@ async fn commit_authoritative_inner(
     let mut ownership = Some(ownership);
 
     let intent = loop {
+        let reserve_start = Instant::now();
         match authoritative
             .reserve_authoritative_intent(bundle.clone())
             .await
         {
-            Ok(receipt) if receipt.token == token && receipt.bundle_hash == hash => break receipt,
+            Ok(receipt) if receipt.token == token && receipt.bundle_hash == hash => {
+                let reserve_ms =
+                    u64::try_from(reserve_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                slot.metrics
+                    .observe_authoritative_phase(AuthoritativePhase::Reserve, reserve_ms);
+                break receipt;
+            }
             Ok(_) => {
                 let failure = AuthoritativeCommitFailure::Integrity(format!(
                     "authoritative reservation returned a non-exact witness for {token}"
@@ -1192,8 +1212,13 @@ async fn commit_authoritative_inner(
     crate::process_fault::terminate_at("after_ownership_before_materialization").await;
 
     loop {
-        match authoritative.reconcile_authoritative(token, hash).await {
+        let reconcile_start = Instant::now();
+        match authoritative.reconcile_authoritative_bundle(&bundle).await {
             Ok(receipt) if receipt.token() == token && receipt.bundle_hash() == hash => {
+                let reconcile_ms =
+                    u64::try_from(reconcile_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                slot.metrics
+                    .observe_authoritative_phase(AuthoritativePhase::Reconcile, reconcile_ms);
                 crate::process_fault::terminate_at("after_finalize_before_checkpoint").await;
                 return checkpoint_finalized_with_retry(
                     authoritative,
@@ -1256,11 +1281,12 @@ async fn commit_authoritative_inner(
                     }
                     slot.metrics.authoritative_bundle_quarantined();
                     quarantine_spool
-                        .quarantine_authoritative_bundle(
+                        .quarantine_authoritative_bundle_async(
                             &bundle,
                             &error,
                             deterministic_reconcile_attempts,
                         )
+                        .await
                         .map_err(|quarantine_error| {
                             AuthoritativeCommitFailure::Integrity(format!(
                                 "authoritative bundle {token} remained pending after {deterministic_reconcile_attempts} deterministic attempts and its dead-letter could not be preserved: {quarantine_error}"
@@ -1365,11 +1391,18 @@ async fn checkpoint_finalized_with_retry(
     let hash = bundle.bundle_hash();
     let mut deterministic_attempts = 0u32;
     loop {
-        match store.checkpoint_authoritative(token, hash).await {
+        let checkpoint_start = Instant::now();
+        match store
+            .checkpoint_authoritative_bundle(bundle, &receipt)
+            .await
+        {
             Ok(checkpoint)
                 if checkpoint.receipt.token() == token
                     && checkpoint.receipt.bundle_hash() == hash =>
             {
+                let checkpoint_ms =
+                    u64::try_from(checkpoint_start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                metrics.observe_authoritative_phase(AuthoritativePhase::Checkpoint, checkpoint_ms);
                 mark_authoritative_recovered(healthy, signals, token);
                 crate::process_fault::terminate_at("after_checkpoint_before_final_ack").await;
                 return Ok(checkpoint.receipt);
@@ -1406,7 +1439,8 @@ async fn checkpoint_finalized_with_retry(
                 }
                 metrics.authoritative_bundle_quarantined();
                 quarantine_spool
-                    .quarantine_authoritative_bundle(bundle, &error, deterministic_attempts)
+                    .quarantine_authoritative_bundle_async(bundle, &error, deterministic_attempts)
+                    .await
                     .map_err(|quarantine_error| {
                         AuthoritativeCommitFailure::Integrity(format!(
                             "finalized authoritative bundle {token} could not be checkpointed and its dead-letter could not be preserved: {quarantine_error}"
@@ -2068,7 +2102,7 @@ async fn handle_poison_seals(
 /// Durably preserve a confirmed-poison sealed chunk in the required quarantine
 /// spool. Production cannot construct the writer without an opened durable
 /// implementation; tests opt into an explicit in-memory implementation.
-fn spool_quarantine(
+async fn spool_quarantine(
     spool: &QuarantineSpool,
     ns: &str,
     key: &str,
@@ -2077,7 +2111,10 @@ fn spool_quarantine(
     err: &StoreError,
     attempts: u32,
 ) -> bool {
-    match spool.quarantine(ns, key, value, serial, err, attempts) {
+    match spool
+        .quarantine_async(ns, key, value, serial, err, attempts)
+        .await
+    {
         Ok(true) => {
             tracing::error!(
                 ns,
@@ -2110,7 +2147,7 @@ async fn spool_quarantine_until_preserved(
 ) {
     let mut delay = QUARANTINE_RETRY_INITIAL;
     loop {
-        if spool_quarantine(spool, ns, key, value, serial, err, attempts) {
+        if spool_quarantine(spool, ns, key, value, serial, err, attempts).await {
             return;
         }
         tracing::error!(
@@ -2125,13 +2162,16 @@ async fn spool_quarantine_until_preserved(
     }
 }
 
-fn spool_legacy_batch(
+async fn spool_legacy_batch(
     spool: &QuarantineSpool,
     batch: &WriteBatch,
     err: &StoreError,
     attempts: u32,
 ) -> bool {
-    match spool.quarantine_legacy_batch(batch, err, attempts) {
+    match spool
+        .quarantine_legacy_batch_async(batch, err, attempts)
+        .await
+    {
         Ok(true) => {
             tracing::error!(
                 serial = batch.serial,
@@ -2171,7 +2211,7 @@ async fn spool_legacy_batch_until_preserved(
     }
     let mut delay = QUARANTINE_RETRY_INITIAL;
     loop {
-        if spool_legacy_batch(spool, batch, err, attempts) {
+        if spool_legacy_batch(spool, batch, err, attempts).await {
             return;
         }
         tracing::error!(

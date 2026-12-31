@@ -4,7 +4,7 @@ use super::*;
 
 pub(super) enum PendingReceiptEvent {
     Owned(Result<IntentReceipt, AuthoritativeCommitFailure>),
-    Final(Result<(), AuthoritativeCommitFailure>),
+    Final(Result<Option<Box<AuthoritativeReceipt>>, AuthoritativeCommitFailure>),
 }
 
 pub(super) type ClassifiedSend = (DeliveryClass, SendTarget, Arc<OutputEvent>);
@@ -20,7 +20,7 @@ pub(super) struct ActionCompletion {
     pub(super) owned:
         Option<oneshot::Sender<Result<StagedAuthoritativeAction, AuthoritativeCommitFailure>>>,
     pub(super) finished:
-        Option<oneshot::Sender<Result<StagedAuthoritativeAction, AuthoritativeCommitFailure>>>,
+        Option<oneshot::Sender<Result<FinishedAuthoritativeAction, AuthoritativeCommitFailure>>>,
     pub(super) ownership_valid: bool,
     pub(super) post_commit_decision: Option<DecisionPostCommit>,
     pub(super) post_commit_decision_response: Option<DecisionResponsePostCommit>,
@@ -103,13 +103,15 @@ impl PendingReceipt {
         }
     }
 
-    pub(super) async fn receive(&mut self) -> Result<(), AuthoritativeCommitFailure> {
+    pub(super) async fn receive(
+        &mut self,
+    ) -> Result<Option<Box<AuthoritativeReceipt>>, AuthoritativeCommitFailure> {
         match self {
             Self::Legacy {
                 expected_serial,
                 receiver,
             } => match receiver.await {
-                Ok(Ok(serial)) if serial == *expected_serial => Ok(()),
+                Ok(Ok(serial)) if serial == *expected_serial => Ok(None),
                 Ok(Ok(serial)) => Err(AuthoritativeCommitFailure::Integrity(format!(
                     "commit receipt identity mismatch: expected serial {expected_serial}, received {serial}"
                 ))),
@@ -128,7 +130,7 @@ impl PendingReceipt {
                     if receipt.token() == *expected_token
                         && receipt.bundle_hash() == *expected_hash =>
                 {
-                    Ok(())
+                    Ok(Some(Box::new(receipt)))
                 }
                 Ok(Ok(receipt)) => Err(AuthoritativeCommitFailure::Integrity(format!(
                     "authoritative receipt identity mismatch: expected {expected_token}/{expected_hash}, received {}/{}",

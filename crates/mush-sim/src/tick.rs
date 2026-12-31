@@ -626,6 +626,13 @@ pub fn clear_unit_standing_orders(world: &mut mush_core::World, unit: ObjId) {
 }
 
 /// Snapshot `mush-sim`'s [`StandingOrderBook`] for persistence across restarts.
+/// Borrow `mush-sim`'s [`StandingOrderBook`] without cloning.
+#[must_use]
+pub fn standing_orders(world: &mush_core::World) -> Option<&StandingOrderBook> {
+    world.module_state::<StandingOrderBook>()
+}
+
+/// Snapshot `mush-sim`'s [`StandingOrderBook`] for persistence.
 #[must_use]
 pub fn standing_orders_snapshot(world: &mush_core::World) -> StandingOrderBook {
     world

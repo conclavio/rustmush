@@ -81,6 +81,17 @@ pub enum AuthoritativeCommitOutcome {
     Integrity,
 }
 
+/// Phase of one K3 authoritative store commit for `mush_authoritative_phase_ms`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthoritativePhase {
+    /// Durable intent reservation (`reserve_authoritative_intent`).
+    Reserve,
+    /// Post-image replay & witness finalization (`reconcile_authoritative*`).
+    Reconcile,
+    /// Full-intent compaction to compact witness (`checkpoint_authoritative*`).
+    Checkpoint,
+}
+
 /// Cumulative LLM counters for one (feature route, provider) pair, since boot.
 /// Sourced from the `mush-llm` audit aggregate; every field is monotonic, so
 /// they render as Prometheus counters.
@@ -219,6 +230,23 @@ pub struct Metrics {
     auth_commits_refused_total: AtomicU64,
     auth_commits_integrity_total: AtomicU64,
     auth_commits_quarantined_total: AtomicU64,
+    // Per-phase authoritative store commit histograms (reserve / reconcile / checkpoint).
+    auth_phase_reserve_buckets: [AtomicU64; 12],
+    auth_phase_reserve_count: AtomicU64,
+    auth_phase_reserve_sum_ms: AtomicU64,
+    auth_phase_reconcile_buckets: [AtomicU64; 12],
+    auth_phase_reconcile_count: AtomicU64,
+    auth_phase_reconcile_sum_ms: AtomicU64,
+    auth_phase_checkpoint_buckets: [AtomicU64; 12],
+    auth_phase_checkpoint_count: AtomicU64,
+    auth_phase_checkpoint_sum_ms: AtomicU64,
+    // Legacy write-batch latency (ms) and op-count histograms.
+    store_batch_ms_buckets: [AtomicU64; 12],
+    store_batch_ms_count: AtomicU64,
+    store_batch_ms_sum: AtomicU64,
+    store_batch_ops_buckets: [AtomicU64; 11],
+    store_batch_ops_count: AtomicU64,
+    store_batch_ops_sum: AtomicU64,
 
     // -- NPC agents (published each sample) --
     npc_active: AtomicI64,
@@ -851,6 +879,54 @@ impl Metrics {
             .fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Record one K3 authoritative store phase duration (`reserve`,
+    /// `reconcile`, or `checkpoint`), milliseconds.
+    pub fn observe_authoritative_phase(&self, phase: AuthoritativePhase, ms: u64) {
+        let (buckets, count, sum) = match phase {
+            AuthoritativePhase::Reserve => (
+                &self.auth_phase_reserve_buckets,
+                &self.auth_phase_reserve_count,
+                &self.auth_phase_reserve_sum_ms,
+            ),
+            AuthoritativePhase::Reconcile => (
+                &self.auth_phase_reconcile_buckets,
+                &self.auth_phase_reconcile_count,
+                &self.auth_phase_reconcile_sum_ms,
+            ),
+            AuthoritativePhase::Checkpoint => (
+                &self.auth_phase_checkpoint_buckets,
+                &self.auth_phase_checkpoint_count,
+                &self.auth_phase_checkpoint_sum_ms,
+            ),
+        };
+        count.fetch_add(1, Ordering::Relaxed);
+        sum.fetch_add(ms, Ordering::Relaxed);
+        for (i, &bound) in LAG_BUCKETS_MS.iter().enumerate() {
+            if ms <= bound {
+                buckets[i].fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Record one legacy `WriteBatch` commit's duration (ms) and total
+    /// operation count (upserts + deletes + module_ops + allocator update).
+    pub fn observe_store_batch(&self, ms: u64, ops: u64) {
+        self.store_batch_ms_count.fetch_add(1, Ordering::Relaxed);
+        self.store_batch_ms_sum.fetch_add(ms, Ordering::Relaxed);
+        for (i, &bound) in LAG_BUCKETS_MS.iter().enumerate() {
+            if ms <= bound {
+                self.store_batch_ms_buckets[i].fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        self.store_batch_ops_count.fetch_add(1, Ordering::Relaxed);
+        self.store_batch_ops_sum.fetch_add(ops, Ordering::Relaxed);
+        for (i, &bound) in WRITE_BUCKETS.iter().enumerate() {
+            if ops <= bound {
+                self.store_batch_ops_buckets[i].fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
     /// Record that the store acknowledged a write at `unix_s`.
     pub fn set_store_last_ack_unix(&self, unix_s: i64) {
         self.store_last_ack_unix.store(unix_s, Ordering::Relaxed);
@@ -1114,6 +1190,31 @@ impl Metrics {
             auth_commits_quarantined_total: self
                 .auth_commits_quarantined_total
                 .load(Ordering::Relaxed),
+            auth_phase_reserve_buckets: std::array::from_fn(|i| {
+                self.auth_phase_reserve_buckets[i].load(Ordering::Relaxed)
+            }),
+            auth_phase_reserve_count: self.auth_phase_reserve_count.load(Ordering::Relaxed),
+            auth_phase_reserve_sum_ms: self.auth_phase_reserve_sum_ms.load(Ordering::Relaxed),
+            auth_phase_reconcile_buckets: std::array::from_fn(|i| {
+                self.auth_phase_reconcile_buckets[i].load(Ordering::Relaxed)
+            }),
+            auth_phase_reconcile_count: self.auth_phase_reconcile_count.load(Ordering::Relaxed),
+            auth_phase_reconcile_sum_ms: self.auth_phase_reconcile_sum_ms.load(Ordering::Relaxed),
+            auth_phase_checkpoint_buckets: std::array::from_fn(|i| {
+                self.auth_phase_checkpoint_buckets[i].load(Ordering::Relaxed)
+            }),
+            auth_phase_checkpoint_count: self.auth_phase_checkpoint_count.load(Ordering::Relaxed),
+            auth_phase_checkpoint_sum_ms: self.auth_phase_checkpoint_sum_ms.load(Ordering::Relaxed),
+            store_batch_ms_buckets: std::array::from_fn(|i| {
+                self.store_batch_ms_buckets[i].load(Ordering::Relaxed)
+            }),
+            store_batch_ms_count: self.store_batch_ms_count.load(Ordering::Relaxed),
+            store_batch_ms_sum: self.store_batch_ms_sum.load(Ordering::Relaxed),
+            store_batch_ops_buckets: std::array::from_fn(|i| {
+                self.store_batch_ops_buckets[i].load(Ordering::Relaxed)
+            }),
+            store_batch_ops_count: self.store_batch_ops_count.load(Ordering::Relaxed),
+            store_batch_ops_sum: self.store_batch_ops_sum.load(Ordering::Relaxed),
             npc_active: self.npc_active.load(Ordering::Relaxed),
             npc_thinking: self.npc_thinking.load(Ordering::Relaxed),
             npc_decisions_ready: self.npc_decisions_ready.load(Ordering::Relaxed),
@@ -1465,6 +1566,36 @@ pub struct MetricsSnapshot {
     pub auth_commits_integrity_total: u64,
     /// Bundles spooled to the quarantine dead-letter since boot.
     pub auth_commits_quarantined_total: u64,
+    /// Cumulative reserve-phase latency buckets (aligned to [`LAG_BUCKETS_MS`]).
+    pub auth_phase_reserve_buckets: [u64; 12],
+    /// Reserve-phase observations.
+    pub auth_phase_reserve_count: u64,
+    /// Sum of reserve-phase latencies, ms.
+    pub auth_phase_reserve_sum_ms: u64,
+    /// Cumulative reconcile-phase latency buckets (aligned to [`LAG_BUCKETS_MS`]).
+    pub auth_phase_reconcile_buckets: [u64; 12],
+    /// Reconcile-phase observations.
+    pub auth_phase_reconcile_count: u64,
+    /// Sum of reconcile-phase latencies, ms.
+    pub auth_phase_reconcile_sum_ms: u64,
+    /// Cumulative checkpoint-phase latency buckets (aligned to [`LAG_BUCKETS_MS`]).
+    pub auth_phase_checkpoint_buckets: [u64; 12],
+    /// Checkpoint-phase observations.
+    pub auth_phase_checkpoint_count: u64,
+    /// Sum of checkpoint-phase latencies, ms.
+    pub auth_phase_checkpoint_sum_ms: u64,
+    /// Cumulative legacy store-batch latency buckets (aligned to [`LAG_BUCKETS_MS`]).
+    pub store_batch_ms_buckets: [u64; 12],
+    /// Legacy store-batch latency observations.
+    pub store_batch_ms_count: u64,
+    /// Sum of legacy store-batch latencies, ms.
+    pub store_batch_ms_sum: u64,
+    /// Cumulative legacy store-batch op-count buckets (aligned to [`WRITE_BUCKETS`]).
+    pub store_batch_ops_buckets: [u64; 11],
+    /// Legacy store-batch op-count observations.
+    pub store_batch_ops_count: u64,
+    /// Sum of legacy store-batch op counts.
+    pub store_batch_ops_sum: u64,
     /// NPCs with a live runtime.
     pub npc_active: i64,
     /// NPCs with an in-flight turn.
@@ -2130,6 +2261,51 @@ impl MetricsSnapshot {
             self.auth_writes_count,
             self.auth_writes_sum,
         );
+        write_labeled_histograms(
+            o,
+            "mush_authoritative_phase_ms",
+            "Authoritative store commit phase latency, milliseconds.",
+            &LAG_BUCKETS_MS,
+            "phase",
+            &[
+                (
+                    "reserve",
+                    &self.auth_phase_reserve_buckets,
+                    self.auth_phase_reserve_count,
+                    self.auth_phase_reserve_sum_ms,
+                ),
+                (
+                    "reconcile",
+                    &self.auth_phase_reconcile_buckets,
+                    self.auth_phase_reconcile_count,
+                    self.auth_phase_reconcile_sum_ms,
+                ),
+                (
+                    "checkpoint",
+                    &self.auth_phase_checkpoint_buckets,
+                    self.auth_phase_checkpoint_count,
+                    self.auth_phase_checkpoint_sum_ms,
+                ),
+            ],
+        );
+        write_histogram(
+            o,
+            "mush_store_batch_ms",
+            "Legacy WriteBatch persistence latency, milliseconds.",
+            &LAG_BUCKETS_MS,
+            &self.store_batch_ms_buckets,
+            self.store_batch_ms_count,
+            self.store_batch_ms_sum,
+        );
+        write_histogram(
+            o,
+            "mush_store_batch_ops",
+            "Total operations (upserts, deletes, module ops, allocator) per legacy WriteBatch.",
+            &WRITE_BUCKETS,
+            &self.store_batch_ops_buckets,
+            self.store_batch_ops_count,
+            self.store_batch_ops_sum,
+        );
         metric(
             o,
             "mush_authoritative_commits_total",
@@ -2327,6 +2503,35 @@ fn write_histogram(
     o.push_str(&format!("{name}_bucket{{le=\"+Inf\"}} {count}\n"));
     o.push_str(&format!("{name}_sum {sum}\n"));
     o.push_str(&format!("{name}_count {count}\n"));
+}
+
+/// One labeled Prometheus histogram family (e.g. `phase="reserve|reconcile|checkpoint"`).
+fn write_labeled_histograms(
+    o: &mut String,
+    name: &str,
+    help: &str,
+    bounds: &[u64],
+    label_key: &str,
+    series: &[(&str, &[u64], u64, u64)],
+) {
+    o.push_str(&format!("# HELP {name} {help}\n"));
+    o.push_str(&format!("# TYPE {name} histogram\n"));
+    for &(label_val, counts, count, sum) in series {
+        let escaped = esc(label_val);
+        for (i, &bound) in bounds.iter().enumerate() {
+            o.push_str(&format!(
+                "{name}_bucket{{{label_key}=\"{escaped}\",le=\"{bound}\"}} {}\n",
+                counts[i]
+            ));
+        }
+        o.push_str(&format!(
+            "{name}_bucket{{{label_key}=\"{escaped}\",le=\"+Inf\"}} {count}\n"
+        ));
+        o.push_str(&format!("{name}_sum{{{label_key}=\"{escaped}\"}} {sum}\n"));
+        o.push_str(&format!(
+            "{name}_count{{{label_key}=\"{escaped}\"}} {count}\n"
+        ));
+    }
 }
 
 fn metric(o: &mut String, name: &str, kind: &str, help: &str, samples: &[(&[(&str, &str)], f64)]) {
@@ -3110,6 +3315,49 @@ mod tests {
             "mush_market_settle_latency_ms_bucket{le=\"50\"} 2",
             "mush_market_settle_latency_ms_count 2",
             "mush_market_settle_latency_ms_sum 60",
+        ] {
+            assert!(prom.contains(needle), "missing {needle:?} in:\n{prom}");
+        }
+    }
+
+    #[test]
+    fn authoritative_phase_and_store_batch_histograms_render_in_prometheus() {
+        let m = Metrics::new();
+        m.observe_authoritative_phase(AuthoritativePhase::Reserve, 2);
+        m.observe_authoritative_phase(AuthoritativePhase::Reconcile, 5);
+        m.observe_authoritative_phase(AuthoritativePhase::Checkpoint, 3);
+        m.observe_store_batch(4, 3);
+        m.observe_store_batch(12, 10);
+
+        let snap = m.snapshot();
+        assert_eq!(snap.auth_phase_reserve_count, 1);
+        assert_eq!(snap.auth_phase_reserve_sum_ms, 2);
+        assert_eq!(snap.auth_phase_reconcile_count, 1);
+        assert_eq!(snap.auth_phase_reconcile_sum_ms, 5);
+        assert_eq!(snap.auth_phase_checkpoint_count, 1);
+        assert_eq!(snap.auth_phase_checkpoint_sum_ms, 3);
+        assert_eq!(snap.store_batch_ms_count, 2);
+        assert_eq!(snap.store_batch_ms_sum, 16);
+        assert_eq!(snap.store_batch_ops_count, 2);
+        assert_eq!(snap.store_batch_ops_sum, 13);
+
+        let prom = snap.to_prometheus(10);
+        for needle in [
+            "mush_authoritative_phase_ms_bucket{phase=\"reserve\",le=\"2\"} 1",
+            "mush_authoritative_phase_ms_sum{phase=\"reserve\"} 2",
+            "mush_authoritative_phase_ms_count{phase=\"reserve\"} 1",
+            "mush_authoritative_phase_ms_bucket{phase=\"reconcile\",le=\"5\"} 1",
+            "mush_authoritative_phase_ms_count{phase=\"reconcile\"} 1",
+            "mush_authoritative_phase_ms_bucket{phase=\"checkpoint\",le=\"5\"} 1",
+            "mush_authoritative_phase_ms_count{phase=\"checkpoint\"} 1",
+            "mush_store_batch_ms_bucket{le=\"5\"} 1",
+            "mush_store_batch_ms_bucket{le=\"25\"} 2",
+            "mush_store_batch_ms_count 2",
+            "mush_store_batch_ms_sum 16",
+            "mush_store_batch_ops_bucket{le=\"4\"} 1",
+            "mush_store_batch_ops_bucket{le=\"16\"} 2",
+            "mush_store_batch_ops_count 2",
+            "mush_store_batch_ops_sum 13",
         ] {
             assert!(prom.contains(needle), "missing {needle:?} in:\n{prom}");
         }

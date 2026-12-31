@@ -54,7 +54,7 @@ use mush_ipc::{
     MAX_IN_FLIGHT_LIFECYCLE_OBLIGATIONS, MAX_IN_FLIGHT_SERVICE_REQUESTS, MAX_TOKEN_HASH_BYTES,
     ProtoWindow, RequestUid, ServiceReq, ServiceResp, ToGateway, ToServer,
 };
-use mush_store::{BundleStatus, InMemoryStore, ObjectStore, RedisStore};
+use mush_store::{InMemoryStore, ObjectStore, RedisStore};
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
@@ -2167,38 +2167,29 @@ async fn handle_authoritative_input(
     );
 
     match watch.finished.await {
-        Ok(Ok(finished)) if finished == owned => {
-            match authoritative_store
-                .authoritative_status(finished.token, finished.bundle_hash)
-                .await
-            {
-                Ok(BundleStatus::FinalizedExact(receipt)) => {
-                    match world.project_known_action_receipt(actor, status.clone(), &receipt) {
-                        Ok(receipt) => request_disposition(
-                            &sink,
-                            uid,
-                            GatewayRequestDisposition::Finished {
-                                recipient: actor,
-                                receipt,
-                            },
-                        ),
-                        Err(error) => {
-                            tracing::error!(%uid, error = %error, "terminal receipt projection failed");
-                        }
-                    }
-                }
-                Ok(other) => {
-                    tracing::error!(%uid, ?other, "terminal action lacks a finalized receipt")
-                }
+        Ok(Ok(finished))
+            if finished.staged == owned
+                && finished.receipt.token() == owned.token
+                && finished.receipt.bundle_hash() == owned.bundle_hash =>
+        {
+            match world.project_known_action_receipt(actor, status.clone(), &finished.receipt) {
+                Ok(receipt) => request_disposition(
+                    &sink,
+                    uid,
+                    GatewayRequestDisposition::Finished {
+                        recipient: actor,
+                        receipt,
+                    },
+                ),
                 Err(error) => {
-                    tracing::error!(%uid, error = %error, "terminal action receipt read failed")
+                    tracing::error!(%uid, error = %error, "terminal receipt projection failed");
                 }
             }
         }
         Ok(Ok(finished)) => tracing::error!(
             %uid,
             owned_token = %owned.token,
-            finished_token = %finished.token,
+            finished_token = %finished.staged.token,
             "coordinator terminal identity differed from owned intent"
         ),
         Ok(Err(failure)) => tracing::error!(

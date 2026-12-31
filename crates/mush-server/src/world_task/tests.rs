@@ -5975,7 +5975,7 @@ fn a_foreign_prepared_installation_freezes_the_commit_seam_and_the_writer_lives(
 
     let completed = complete_pending_commit(
         pending,
-        Ok(()),
+        Ok(None),
         &mut engine,
         &gateway,
         &mut health,
@@ -6844,7 +6844,7 @@ fn prepared_action_integrity_failure_blocks_reuse_without_installation() {
 
         let completed = complete_pending_commit(
             pending,
-            ack,
+            ack.map(|()| None),
             &mut engine,
             &gateway,
             &mut health,
@@ -8026,7 +8026,7 @@ fn ap4_the_held_trailer_closes_the_step_on_either_ack() {
         let (tx, _rx) = mpsc::channel(1);
         let completed = complete_pending_commit(
             pending,
-            ack,
+            ack.map(|()| None),
             &mut engine,
             &gateway,
             &mut health,
