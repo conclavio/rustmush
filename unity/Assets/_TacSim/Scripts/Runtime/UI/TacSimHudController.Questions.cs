@@ -39,7 +39,7 @@ namespace TacSim.UI
 
         private void BuildQuestionPage()
         {
-            _questionPage = new TacSimQuestionPage(QuestionPanel, _uiFont, Questions, () => _boundWs?.ServerNow);
+            _questionPage = new TacSimQuestionPage(QuestionPanel, _uiFont, Questions, () => _boundWs?.ServerNow, DrawQuestions);
             QuestionPanel.OnClosed = () =>
             {
                 _questionPage.Closed();

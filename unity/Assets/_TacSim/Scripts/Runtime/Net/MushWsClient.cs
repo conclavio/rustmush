@@ -401,6 +401,7 @@ namespace TacSim.Net
                     TacSimIcRate.Clear();
                     FrameSeq = 0;
                     _serverAhead = null;
+                    _answered.Clear();
                 }
 
                 await OpenSocketInternalAsync(isReconnect: !resetResume && _lastSeq > 0);
@@ -674,9 +675,31 @@ namespace TacSim.Net
             return SendInvoke("unit_design", designRequest);
         }
 
+        /// <summary>The last answers to the questions of the game, and when they were given.</summary>
+        private readonly List<(string Json, double At)> _answered = new List<(string, double)>();
+        private const int MostAnswered = 8;
+        private const double AnsweredSeconds = 600.0;
+
         /// <returns>False when it did not go out, so that the player can answer again.</returns>
-        public bool SendAnswer(MushServerRequest asked, MushAnswer answer) =>
-            asked != null && answer.Fits(asked.Kind) && EnqueueRaw(MushProtocol.BuildAnswer(asked.Id, asked.Epoch, answer));
+        public bool SendAnswer(MushServerRequest asked, MushAnswer answer)
+        {
+            if (asked == null || !answer.Fits(asked.Kind)) return false;
+            string json = MushProtocol.BuildAnswer(asked.Id, asked.Epoch, answer);
+            if (!EnqueueRaw(json)) return false;
+            if (_answered.Count == MostAnswered) _answered.RemoveAt(0);
+            _answered.Add((json, MonotonicSeconds()));
+            return true;
+        }
+
+        /// <summary>
+        /// A socket can be dead for a while before the client knows it. What was answered then is lost, nobody says so, and the server does not ask
+        /// again. So the last answers go out once more on the next socket. The server takes none for a question that is closed.
+        /// </summary>
+        private void AnswerAgain()
+        {
+            _answered.RemoveAll(one => MonotonicSeconds() > one.At + AnsweredSeconds);
+            foreach (var (json, _) in _answered) EnqueueRaw(json);
+        }
 
         public JsonNode GetPanelFeed(string feedId)
         {
@@ -924,6 +947,7 @@ namespace TacSim.Net
                     // What was asked for on the last socket is never answered on this one.
                     PortFeeds.Connected();
                     _privateTalk.Clear();
+                    AnswerAgain();
                     break;
 
                 case "session_info":

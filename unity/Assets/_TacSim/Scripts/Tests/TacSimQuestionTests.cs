@@ -396,6 +396,69 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void AfterAnAnswerTheCardShowsTheOneBehindTheNewPage() => With("main-log", stage =>
+        {
+            Ask(stage, words: "Number one?", minutesLeft: 5);
+            Ask(stage, words: "Number two?", id: 2, minutesLeft: 8);
+            Ask(stage, words: "Number three?", id: 3, minutesLeft: 11);
+            Answer(stage);
+            Assert.IsTrue(Panel(stage).Press("Yes"));
+            StringAssert.Contains("Number two?", Panel(stage).Words);
+            StringAssert.Contains("Number three?", Card(stage));
+            StringAssert.DoesNotContain("Number two?", Card(stage));
+            Assert.AreEqual("Number two?", stage.Hud.AskedNow.PlainPrompt);
+            ScreenStage.AMoment();
+            Assert.IsTrue(Panel(stage).Press("Do not answer"));
+            Assert.AreEqual(("Number three?", string.Empty), (stage.Hud.AskedNow.PlainPrompt, Card(stage)), "no other one waits");
+        });
+
+        [Test]
+        public void AnEnterThatSendsNothingLeavesTheKeysInTheField() => With("main-log", stage =>
+        {
+            Ask(stage, "text", "Name this scene.");
+            Ask(stage, "text", "And its place?", 2);
+            Answer(stage);
+            var field = Panel(stage).Field;
+            // The engine takes the keys away with Enter, before the field hears of it.
+            void Enter()
+            {
+                field.Input.DeactivateInputField();
+                ScreenStage.AMoment();
+                field.Input.onSubmit.Invoke(field.Input.text);
+            }
+            field.Focus();
+            field.Input.text = new string('a', MushAnswer.MostTextBytes + 1);
+            Enter();
+            Assert.AreEqual((true, true), (field.Input.isFocused, Panel(stage).IsOpen), "too long: the player goes on and cuts it");
+            field.Input.text = "Timestop";
+            stage.SetConnection(MushWsConnectionState.Reconnecting, 20.0);
+            Frame(stage);
+            Enter();
+            Assert.AreEqual((true, "Timestop"), (field.Input.isFocused, field.Input.text), "without a connection the words wait, and the keys do not steer the game");
+            stage.SetConnection(MushWsConnectionState.Online, 0.0);
+            Frame(stage);
+            Enter();
+            StringAssert.Contains("And its place?", Panel(stage).Words);
+            Assert.IsFalse(field.Input.isFocused, "the player has not read the next question yet");
+        });
+
+        [Test]
+        public void AnAnswerThatADeadSocketTookGoesOutAgainOnTheNextOne() => With("main-log", stage =>
+        {
+            Ask(stage);
+            Answer(stage);
+            Assert.IsTrue(Panel(stage).Press("Yes"));
+            stage.Pass(300);
+            Assert.AreEqual(1, _responds.Count);
+            stage.Tell("resumed", JsonNode.Parse(@"{""replayed"":true}"));
+            stage.Pass(300);
+            Assert.AreEqual((2, 1), (_responds.Count, _responds.Distinct().Count()), "the same answer: nobody knows whether the first one came");
+            stage.Tell("hello", JsonNode.Parse(@"{""proto"":1,""server"":""Recorded"",""features"":[],""panels"":[]}"));
+            stage.Pass(300);
+            Assert.AreEqual(2, _responds.Count, "a session that begins anew knows none of the old questions");
+        });
+
+        [Test]
         public void ANewConnectionKeepsThem_AndAnotherCharacterDoesNot() => With("main-log", stage =>
         {
             Ask(stage, "text", "Name this scene.");

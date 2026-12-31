@@ -28,6 +28,7 @@ namespace TacSim.UI
 
         private readonly TacSimQuestions _all;
         private readonly Func<double?> _now;
+        private readonly Action _turned;
         private readonly RectTransform _promptBox, _timeBox;
         private readonly TacSimPanelText _prompt, _time, _measure;
         private readonly TacSimTimeBar _bar;
@@ -36,8 +37,10 @@ namespace TacSim.UI
 
         /// <param name="panel">Where its parts are made. The panel takes them into its body.</param>
         /// <param name="now">The time of the server, or null.</param>
-        internal TacSimQuestionPage(TacSimSidePanel panel, Font font, TacSimQuestions all, Func<double?> now)
+        /// <param name="turned">Another question stands on the page now, so the card of those that wait shows another one too.</param>
+        internal TacSimQuestionPage(TacSimSidePanel panel, Font font, TacSimQuestions all, Func<double?> now, Action turned)
         {
+            _turned = turned;
             Panel = panel;
             _all = all;
             _now = now;
@@ -78,8 +81,13 @@ namespace TacSim.UI
             }
             On = _all.Waiting.FirstOrDefault();
             _wasNotSent = false;
-            if (On == null) Panel.Close();
-            else Panel.Redraw();
+            if (On == null)
+            {
+                Panel.Close();
+                return;
+            }
+            _turned();
+            Panel.Redraw();
         }
 
         private TacSimPanelPage Page()
@@ -113,7 +121,10 @@ namespace TacSim.UI
                     },
                     OnEnter = words =>
                     {
-                        if (waits && WhyNot(words) == null) Send(Words);
+                        if (!waits) return;
+                        if (WhyNot(words) == null) Send(Words);
+                        // The words stay, and the player goes on with them.
+                        else Panel.Field.Focus();
                     },
                     Beside = Of(one, Words, SendLabel, MushAnswer.Words(null), waits, why),
                 },
