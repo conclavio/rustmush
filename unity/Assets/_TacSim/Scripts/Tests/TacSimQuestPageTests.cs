@@ -239,7 +239,7 @@ namespace TacSim.Tests
         [TestCase("ship_refit", Registry, Registry, "Open yard")]
         [TestCase("market_purchase", Chandlery, Chandlery, "Open shop")]
         [TestCase("market_purchase", Chandlery, Exchange, "Show route")]
-        [TestCase("market_sale", Exchange, Exchange, "Sell here")]
+        [TestCase("market_sale", Exchange, Exchange, null)]
         [TestCase("works_order", Chandlery, Chandlery, "Open works")]
         [TestCase("rig_aboard", Registry, Exchange, "Show route")]
         [TestCase("contact", Exchange, Exchange, null)]

@@ -89,47 +89,28 @@ namespace TacSim.UI
             return $"UNSTOPPABLE ({matchKills} KILLS) — {tgt}!";
         }
 
-        public static string FormatQuestCompletionBanner(
-            string questTitle,
-            int tourDone,
-            int tourTotal,
-            bool tourAllDone,
-            string nextStepHint = null,
-            bool includeJobsHint = false,
-            int guidedStep = 0)
+        /// <summary>
+        /// What a quest has come to, in plain words, for a line in the middle of the screen while no page of the panel says it. The end of
+        /// the tour is <see cref="TourIsOver"/>.
+        /// </summary>
+        /// <param name="kind">As <see cref="TacSimQuestJournal.OnQuestMilestoneReached"/> has it.</param>
+        public static string QuestNews(string kind, string title, int guidedStep = 0)
         {
-            if (tourAllDone && tourTotal > 0)
+            string what = string.IsNullOrWhiteSpace(title) ? "a quest" : title.Trim();
+            string step = guidedStep > 0 ? $", step {guidedStep} of {TacSimQuestJournal.TourSteps}" : string.Empty;
+            return kind switch
             {
-                string core = $"CORRIDOR CAPTAIN — GUIDED TOUR COMPLETE ({tourDone}/{tourTotal})";
-                return includeJobsHint ? $"{core} · TRY +market/jobs" : core;
-            }
-            string title = string.IsNullOrWhiteSpace(questTitle) ? "QUEST" : questTitle.Trim().ToUpperInvariant();
-            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
-            if (!string.IsNullOrWhiteSpace(nextStepHint))
-                return $"QUEST COMPLETED{stepTag}: {title} · {nextStepHint.Trim().ToUpperInvariant()}";
-            return $"QUEST COMPLETED{stepTag}: {title}";
+                "completed" => $"Quest complete{step}: {what}",
+                "recover_rig" => $"Recover the rig first{step}: {what}",
+                "ready" => $"Ready to turn in{step}: {what}",
+                "checkpoint" => $"Recorded{step}: {what}",
+                "accepted" => $"Quest accepted{step}: {what}",
+                "abandoned" => $"Quest abandoned{step}: {what}",
+                _ => what,
+            };
         }
 
-        public static string FormatQuestMilestoneCallout(string kind, string title, int guidedStep = 0)
-        {
-            string label = string.IsNullOrWhiteSpace(title) ? "QUEST" : title.Trim().ToUpperInvariant();
-            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
-            switch (kind)
-            {
-                case "recover_rig":
-                    return $"RECOVER RIG FIRST [!]{stepTag}: {label} ({TacSimRecoverRig.Command})";
-                case "ready":
-                    return $"READY TO TURN IN [?]{stepTag}: {label}";
-                case "checkpoint":
-                    return $"OBJECTIVE COMPLETE [✓]{stepTag}: {label}";
-                case "accepted":
-                    return $"QUEST ACCEPTED{stepTag}: {label}";
-                case "abandoned":
-                    return $"QUEST ABANDONED{stepTag}: {label}";
-                default:
-                    return $"{label}{stepTag}";
-            }
-        }
+        public static string TourIsOver => $"Guided tour complete, {TacSimQuestJournal.TourSteps} of {TacSimQuestJournal.TourSteps}. The jobs board has hauls and escorts.";
 
         public static string FormatQuestRoomArrivalCallout(
             string roomName,

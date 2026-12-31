@@ -33,6 +33,9 @@ namespace TacSim.UI
         private float _drawPageAt;
         /// <summary>The room for which the page says how far each step is.</summary>
         private string _drawnIn = string.Empty;
+        /// <summary>The way of the tracker with which the page was drawn. It becomes known only after the page has opened, and changes with each room.</summary>
+        private string _drawnWay = string.Empty;
+        private string TrackerWay => _card?.Main is { } main ? $"{main.Id} {main.Label}" : string.Empty;
 
         internal TacSimSidePanel QuestPanel { get; private set; }
 
@@ -276,8 +279,12 @@ namespace TacSim.UI
             _pendingAutoFinishStepsRemaining = 0;
             _checkedBefore = -1;
             _recording = default;
-            if (_check.Command == TacSimTreasury.BuyLicense) _licenseOut.Forget();
-            else if (_check.Command == TacSimFieldAndRigsCommands.BuildTvLeaseCommand(null)) _leaseOut.Forget();
+            // Only a refusal of this very purchase frees it. After any other end it may have gone through, and its section says so.
+            if (_check.Ended == TacSimQuestCheck.End.Refused)
+            {
+                if (_check.Command == TacSimTreasury.BuyLicense) _licenseOut.Forget();
+                else if (_check.Command == TacSimFieldAndRigsCommands.BuildTvLeaseCommand(null)) _leaseOut.Forget();
+            }
             QuestPanel?.Desk.WasRead(_check.Id);
         }
 
@@ -299,7 +306,7 @@ namespace TacSim.UI
         internal void FollowQuestPage()
         {
             float now = Time.unscaledTime;
-            bool draws = _pageCountsDown && now >= _drawPageAt || _drawnIn != _shownRoomEntry;
+            bool draws = _pageCountsDown && now >= _drawPageAt || _drawnIn != _shownRoomEntry || IsQuestDialogOpen && _drawnWay != TrackerWay;
             if (_whyNot?.Invoke() != null)
             {
                 // Commands are dropped, so no answer will come, and nothing may open later by itself.
@@ -332,7 +339,7 @@ namespace TacSim.UI
             get
             {
                 var quest = FindActiveByKey(DialogQuestKey);
-                return PrimaryAct(quest, FindAvailableByKey(DialogQuestKey)) ?? (quest == null ? null : TrackAct(quest) is { Offered: true } track ? track : RouteAct(quest));
+                return PrimaryAct(quest, FindAvailableByKey(DialogQuestKey)) ?? (quest == null ? null : TrackAct(quest) is { Offered: true } track ? track : WayOn(quest));
             }
         }
 

@@ -83,7 +83,7 @@ namespace TacSim.UI
         /// <summary>From 1.</summary>
         public int Number;
         public string Id, Title, Instructions;
-        /// <summary>`12/20 sold`, or empty when the server does not count.</summary>
+        /// <summary>`12 of 20 t sold`, or empty when the server does not count.</summary>
         public string Count;
         public TacSimStepState State;
         public TacSimStepPlace Place;

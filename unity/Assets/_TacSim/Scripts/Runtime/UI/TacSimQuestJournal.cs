@@ -217,6 +217,8 @@ namespace TacSim.UI
         public readonly bool SoundDone;
         public readonly bool HasMineStep;
         public readonly bool MineDone;
+        /// <summary>Nothing is left to do at the landing site. A quest that only scans and sounds is done there without any ore.</summary>
+        internal bool IsSiteDone => HasMineStep ? MineDone : (ScanDone || !HasScanStep) && (SoundDone || !HasSoundStep);
         /// <summary>The ore is mined and a rig is known to be out. Not where the quest can be finished, or its last
         /// steps verified beside the person who takes it in. A step verified elsewhere does not lift this.</summary>
         public readonly bool RecoverRig;
@@ -766,7 +768,7 @@ namespace TacSim.UI
             if (!_hasHydratedPanel || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                 return;
 
-            List<(string title, int step)> deferredReady = null;
+            List<(string title, int step, string key)> deferredReady = null;
             for (int i = 0; i < LatestPanel.Active.Count; i++)
             {
                 var a = LatestPanel.Active[i];
@@ -783,13 +785,8 @@ namespace TacSim.UI
                     if ((a.ReadyToFinish || a.CanFinishNow) && !_seenReadyKeys.Contains(a.Key))
                     {
                         _seenReadyKeys.Add(a.Key);
-                        string readyLabel = !string.IsNullOrEmpty(a.TurnInName)
-                            ? (!string.IsNullOrEmpty(a.NextRoomName)
-                                ? $"{a.Title} -> {a.TurnInName} ({a.NextRoomName})"
-                                : $"{a.Title} -> {a.TurnInName}")
-                            : a.Title;
-                        deferredReady ??= new List<(string, int)>(2);
-                        deferredReady.Add((readyLabel, GuidedStepNumber(a.Key)));
+                        deferredReady ??= new List<(string, int, string)>(2);
+                        deferredReady.Add((ReadyWords(a), GuidedStepNumber(a.Key), a.Key));
                     }
                 }
             }
@@ -798,6 +795,7 @@ namespace TacSim.UI
                 for (int i = 0; i < deferredReady.Count; i++)
                 {
                     LastMilestoneStep = deferredReady[i].step;
+                    LastMilestoneQuest = deferredReady[i].key;
                     OnQuestMilestoneReached?.Invoke("ready", deferredReady[i].title);
                 }
             }
@@ -1221,7 +1219,8 @@ namespace TacSim.UI
             }
             if (qNeeds.Count == 0)
             {
-                if (!TryGetSurfaceMiningStatusForQuest(q, out var qm))
+                // A quest that only scans and sounds asks for no ore.
+                if (!TryGetSurfaceMiningStatusForQuest(q, out var qm) || !qm.HasMineStep)
                     return false;
                 int oreCur = _boundTradeState.GetHoldCommodityQuantity(qm.TargetOreSlug);
                 ready = oreCur >= 1;
@@ -1391,7 +1390,9 @@ namespace TacSim.UI
             stocked = cargoOk && IsStocked(passage);
             QuestTradeNeed restockNeed = default;
             if (!stocked) TryGetOriginPortRestockNeed(q, out restockNeed);
-            string line = summary = DepartureLine(passage, cargoSeg, destLabel, destPortId, restockNeed);
+            summary = DepartureLine(passage, cargoSeg, destLabel, destPortId, restockNeed);
+            // The page and the tracker have the player's own time first.
+            string line = DepartureLine(passage, cargoSeg, destLabel, destPortId, restockNeed, passage.OwnTime);
             // The tag at the start is the one that the line was made with.
             string tag = new[] { CargoMissing, passage.Tag }.FirstOrDefault(one => line.StartsWith(one, StringComparison.Ordinal)) ?? string.Empty;
             said = new TacSimQuestReadiness(line.Substring(tag.Length).TrimStart(), stocked);
@@ -1558,7 +1559,7 @@ namespace TacSim.UI
         {
             var active = GetTrackedActiveQuest();
             if (active == null || active.ReadyToFinish || active.CanFinishNow) return false;
-            if (!TryGetSurfaceMiningStatusForQuest(active, out var mining) || mining.MineDone)
+            if (!TryGetSurfaceMiningStatusForQuest(active, out var mining) || mining.IsSiteDone)
                 return false;
             if (TryGetOriginPortRestockNeed(active, out _))
                 return false;
@@ -1612,7 +1613,7 @@ namespace TacSim.UI
             targetCompartment = string.Empty;
             var active = GetTrackedActiveQuest();
             if (active != null && IsSaleSettling(active)) return false;
-            if (TryGetPadAct(active, out var padAct))
+            if (TryGetSiteAct(active, out var padAct))
             {
                 targetCompartment = padAct.AtHelm ? "bridge" : "bay";
                 return true;
@@ -1623,7 +1624,7 @@ namespace TacSim.UI
             if (!string.IsNullOrWhiteSpace(dockedStation))
             {
                 string dockedTrim = dockedStation.Trim();
-                bool miningBlocking = hasMining && !mining.MineDone;
+                bool miningBlocking = hasMining && !mining.IsSiteDone;
                 if (active != null &&
                     (!miningBlocking || active.ReadyToFinish || active.CanFinishNow))
                 {
@@ -1667,7 +1668,7 @@ namespace TacSim.UI
             }
             if (hasMining)
             {
-                if (!mining.MineDone)
+                if (!mining.IsSiteDone)
                 {
                     if (!string.IsNullOrWhiteSpace(dockedStation) &&
                         _boundTradeState != null &&
@@ -1680,7 +1681,7 @@ namespace TacSim.UI
                     targetCompartment = !string.IsNullOrWhiteSpace(dockedStation) ? "bridge" : "bay";
                     return true;
                 }
-                if (_boundTradeState != null &&
+                if (mining.HasMineStep && _boundTradeState != null &&
                     !string.IsNullOrEmpty(_boundTradeState.ShipHullId) &&
                     !IsMiningOreStowed(mining))
                 {
@@ -2447,15 +2448,15 @@ namespace TacSim.UI
         /// What a card says of a departure: the server's verdict for the ship as she is, what the voyage takes with what is short,
         /// and why she cannot leave. Plain text.
         /// </summary>
-        private string DepartureLine(TacSimPassage passage, string cargo, string destLabel, string destPortId, QuestTradeNeed restock)
+        private string DepartureLine(TacSimPassage passage, string cargo, string destLabel, string destPortId, QuestTradeNeed restock, string time = null)
         {
             string desk = string.IsNullOrEmpty(restock.RoomName) ? string.Empty
                 : !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint) ? $"Step ashore (+ship/leave) → {restock.RoomName}"
                 : $"Restock {restock.CommoditySlug} at {restock.RoomName}";
-            return DepartureLine(_boundTradeState, passage, cargo, destLabel, destPortId, desk);
+            return DepartureLine(_boundTradeState, passage, cargo, destLabel, destPortId, desk, time);
         }
 
-        private static string DepartureLine(TacSimTradeAndShipState trade, TacSimPassage passage, string cargo, string destLabel, string destPortId, string desk)
+        private static string DepartureLine(TacSimTradeAndShipState trade, TacSimPassage passage, string cargo, string destLabel, string destPortId, string desk, string time = null)
         {
             string supplies = passage.Supplies.Length > 0
                 ? passage.Supplies
@@ -2464,7 +2465,8 @@ namespace TacSim.UI
             if (trade.HasPassage) return $"{passage.Tag} {supplies} · {passage.Why}";
             string rig = trade.RigWarning(destPortId);
             var parts = new List<string> { cargo.Length > 0 ? $"{CargoMissing} {QuestSailingPreflightReadiness.MissingWords(cargo, passage)} → {destLabel}" : $"{passage.Tag} {supplies} → {destLabel}" };
-            if (passage.Time.Length > 0) parts.Add(passage.Time);
+            time ??= passage.Time;
+            if (time.Length > 0) parts.Add(time);
             if (trade.TryEstimateDestinationCargoPayout(destPortId, out var payout)) parts.Add($"Cargo ~{payout.EstimatedGrossMinor / 100}cr");
             if (desk.Length > 0) parts.Add(desk);
             return string.Join(" · ", parts) + (passage.Why.Length > 0 ? $" {passage.Why}" : string.Empty) + (rig.Length > 0 ? $" {rig}" : string.Empty);
@@ -2542,7 +2544,7 @@ namespace TacSim.UI
 
             if (active.ReadyToFinish || active.CanFinishNow) return false;
             bool isPreMineExpedition = TryGetSurfaceMiningStatusForQuest(active, out var miningStatus);
-            if (isPreMineExpedition && miningStatus.MineDone) return false;
+            if (isPreMineExpedition && miningStatus.IsSiteDone) return false;
 
             string bound = TryGetDestinationPortForQuest(active, out var dest) ? dest.PortId : string.Empty;
             if (string.IsNullOrEmpty(bound) || string.Equals(bound, portSlug, StringComparison.OrdinalIgnoreCase)) return false;
@@ -2751,6 +2753,7 @@ namespace TacSim.UI
             _seenCompletedKeys.Clear();
             LastCompletedNextStepHint = string.Empty;
             LastMilestoneStep = 0;
+            LastMilestoneQuest = string.Empty;
             ForgetTracker();
             CloseQuestDialog();
             SetOpen(false);
@@ -2927,8 +2930,8 @@ namespace TacSim.UI
             }
             int nextStepNo = stepNo + 1;
             nextHint = offeredHere
-                ? $"Next ({nextStepNo}/{GuidedTourRoadmapMeta.Length}): Speak with {nextMeta.giverLabel} here"
-                : $"Next ({nextStepNo}/{GuidedTourRoadmapMeta.Length}): {nextMeta.giverLabel} in {nextMeta.giverRoomName}";
+                ? $"Next, step {nextStepNo} of {GuidedTourRoadmapMeta.Length}: speak with {nextMeta.giverLabel} here"
+                : $"Next, step {nextStepNo} of {GuidedTourRoadmapMeta.Length}: {nextMeta.giverLabel}, {nextMeta.giverRoomName}";
             return true;
         }
 

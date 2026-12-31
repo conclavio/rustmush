@@ -19,6 +19,7 @@ namespace TacSim.UI
             if (LatestPanel == null) return null;
             _pageCountsDown = false;
             _drawnIn = _shownRoomEntry;
+            _drawnWay = TrackerWay;
             var active = FindActiveByKey(DialogQuestKey);
             if (active != null) return PageOf(active);
             var offer = FindAvailableByKey(DialogQuestKey);
@@ -112,10 +113,15 @@ namespace TacSim.UI
                 WriteOutcome(column);
                 var primary = PrimaryAct(quest, null);
                 // Whom it asks and for which step takes the whole width.
-                if (primary != null) column.Acts(TacSimActRow.FirstWide, TacSimKitButton.Primary, primary, primary.IsOut ? null : EndAct(quest, null));
+                if (primary != null)
+                {
+                    // One step can be recorded, and the quest goes on elsewhere.
+                    bool goesOn = !primary.IsOut && !rigFirst && !isReady;
+                    column.Acts(TacSimActRow.FirstWide, TacSimKitButton.Primary, primary, goesOn ? WayOn(quest) : null, primary.IsOut ? null : EndAct(quest, null));
+                }
                 else
                 {
-                    TacSimAct track = TrackAct(quest), route = RouteAct(quest);
+                    TacSimAct track = TrackAct(quest), route = WayOn(quest);
                     // To give the quest up is never the one act of the page.
                     var close = track.Offered || route != null ? null : new TacSimAct { Id = $"quest:{quest.Key}:close", Label = "Close", Local = CloseQuestDialog };
                     column.Acts(TacSimActRow.FirstWide, TacSimKitButton.Primary, track, route, close, EndAct(quest, null));
@@ -147,12 +153,25 @@ namespace TacSim.UI
                 column.Words($"Every step is recorded. {Known(quest.TurnInName)} takes this quest in{(string.IsNullOrEmpty(quest.NextRoomName) ? string.Empty : $": {WhereIs(quest.NextRoomEntry, quest.NextRoomName)}")}.", TacSimPanelInk.Small);
             else if (!quest.CanCheckNow && !quest.CanFinishNow && !rigFirst && (quest.NextObjectiveReady || quest.Checkpoints.Count > 0 && quest.Checkpoints.All(step => step.Checked)))
                 column.Words(string.IsNullOrEmpty(quest.NextInstructions) ? quest.NextStep : quest.NextInstructions, TacSimPanelInk.Small);
+            else if (!quest.CanCheckNow && HasNoneToSell(NextStepOf(quest)))
+                column.Words($"No {GoodLabel(NextStepOf(quest).Objective.Commodity)} is aboard to sell. The step says where it comes from.{(_boundTradeState.IsOnPad ? " On a pad the rigs take their orders in the vehicle bay." : string.Empty)}", TacSimPanelInk.Small);
+            else if (!isReady && !quest.CanCheckNow && !rigFirst && IsDoneHere(NextStepOf(quest)) && rows.Find(row => row.Id == NextStepOf(quest).Id)?.Act == null)
+                column.Words("The next step is done here, in this room. Its instructions say how.", TacSimPanelInk.Small);
             else if (!isReady && !quest.CanCheckNow && !rigFirst && IsPersonHere && rows.TrueForAll(row => row.Act == null || row.Act.Label == "Show route"))
                 column.Words($"Nothing to do here yet. {Known(quest.TurnInName)} takes this quest in.", TacSimPanelInk.Small);
+
+            // With every step met, the rig can still be at work on the pad, and no row says it.
+            if (!rigFirst && NextStepOf(quest) == null && TryGetSiteAct(quest, out var pad) && pad.Command.Length == 0 && pad.Line.Length > 0)
+            {
+                _pageCountsDown = true;
+                column.Words(pad.Line, TacSimPanelInk.Small);
+            }
 
             // What the ship lacks. Goods that a step counts stand there already, and a quest that only has to be handed in asks for the flight alone.
             if (!isReady && !rigFirst && rows.TrueForAll(row => string.IsNullOrEmpty(row.Count)) && TryGetHold(quest, out _, out var goods)) WriteShip(column, goods);
             if (!(isReady && quest.TurnInHere) && !rigFirst && TryGetFlight(quest, out _, out var flight)) WriteShip(column, flight);
+            // How long she still flies stands there too when the quest asks nothing of the flight.
+            else if (IsAboardShipContext && IsAboardUnderWay) WriteShip(column, new TacSimQuestReadiness(_boundTradeState.VoyageLine, true));
 
             if (StillToPay(quest) is { } costs)
             {
@@ -166,6 +185,8 @@ namespace TacSim.UI
         {
             if (ship.Words.Length > 0) column.Words(ship.Words, TacSimPanelInk.Small, ship.IsShort ? "Short:" : "Your ship:");
         }
+
+        private static string GoodLabel(string good) => TacSimReference.HasGood(good) ? TacSimReference.Text("goods", good, "label").ToLowerInvariant() : GoodWords(good);
 
         private string WhereIs(string entry, string name)
         {
@@ -251,10 +272,13 @@ namespace TacSim.UI
             if (acts.Length > 0) column.Acts(TacSimActRow.Even, TacSimKitButton.Wide, acts);
         }
 
-        /// <summary>How the last press ended, over the button of it, when the quest itself does not say it.</summary>
+        /// <summary>
+        /// How the last press ended, over the button of it, when the quest itself does not say it. A refusal of the act of a step stands in
+        /// its row. One that can be the answer to another command belongs to no row, and stands here.
+        /// </summary>
         private void WriteOutcome(TacSimPanelColumn column)
         {
-            if (_check.Is != TacSimQuestCheck.What.Step) column.Line(_check.Says, _check.Ended == TacSimQuestCheck.End.Refused ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason);
+            if (_check.Is != TacSimQuestCheck.What.Step || _check.Ended == TacSimQuestCheck.End.Unclear) column.Line(_check.Says, _check.Ended == TacSimQuestCheck.End.Refused ? TacSimKitLine.Tone.Refused : TacSimKitLine.Tone.Reason);
         }
 
         // ---- The acts of the foot -----------------------------------------------------------------------------
@@ -311,12 +335,6 @@ namespace TacSim.UI
                 CloseQuestDialog();
             },
         };
-
-        private TacSimAct RouteAct(MushActiveQuest quest)
-        {
-            string to = WayOf(quest);
-            return LeadsTo(to) ? ShowsRoute($"quest:{quest.Key}:route", quest.Key, to, isNext: true) : null;
-        }
 
         /// <summary>Gives the quest up, or turns the offer down. Its deed says whether it can be had again.</summary>
         private TacSimAct EndAct(MushActiveQuest quest, MushAvailableQuest offer)
