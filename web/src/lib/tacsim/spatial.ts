@@ -6,7 +6,7 @@ import { exitCommand } from "../keys";
 import type { RoomView } from "../proto";
 import { plainText } from "../render";
 import { recoverRigCommand } from "../stores/quests.svelte";
-import type { BidHere } from "./fullHold";
+import { type BidHere, partyIn } from "./fullHold";
 import { GO_TO_BAY, GO_TO_BRIDGE, type PadStep, type ShipRig } from "./pad";
 
 export interface Vec2 {
@@ -1800,6 +1800,7 @@ function parseBidHere(raw: unknown): BidHere | null {
     priceText: asStr(bid["price_text"]),
     qty,
     ...(typeof net === "number" ? { netUnitMinor: net } : {}),
+    ...partyIn(bid["party"]),
   };
 }
 

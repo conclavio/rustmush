@@ -176,7 +176,7 @@
     return false;
   }
   const suggestedAction = $derived.by(() => {
-    const raw = trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort) : null;
+    const raw = trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort, app.tacsim?.trade) : null;
     if (!raw) return null;
     if (isBlockedSheetCmd(raw.command)) return null;
     return raw;

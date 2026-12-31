@@ -178,9 +178,9 @@ Nothing here holds up the next cuts.
   help page is in the new look.
 - **Two buttons still pick a run for the player**, `Queue Top Loop` and `Queue Backhaul` on the sailing plan. The second one does not look
   at the money either. They go with cut 8. The advisors of the works reckon a way home with the whole price of the first sale.
-- **The sale of the whole hold on the web and in the terminal client** takes parts, munitions and kits, and what a quest wants
-  elsewhere. In Unity they stay aboard.
-- **The other two clients.** On the web and in the terminal Esc still answers a question. They say `0/5 collected` where Unity says
+- **The sale of the whole hold in the terminal client** takes parts, munitions and kits, and what a quest wants
+  elsewhere. In Unity and on the web they stay aboard.
+- **The other two clients.** In the terminal Esc still answers a question. Both say `0/5 collected` where Unity says
   `0 of 5 runs collected`, and days of the game first.
 - **The words of the content.** The instructions of a step still name commands to type, such as `+license/buy`. The client shows
   them whole, beside a button that does the same.

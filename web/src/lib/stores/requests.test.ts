@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { parseRequest, RequestStore } from "./requests.svelte";
+import { parseRequest, requestTimeLeft, RequestStore } from "./requests.svelte";
 
 const choice = (id: number, deadline?: number) => ({
   id,
@@ -107,4 +107,93 @@ it("a new epoch discards all queued offers from the prior engine", () => {
   store.push({...choice(2), epoch:"old"});
   store.push({...choice(1), epoch:"new"});
   expect(store.pending.map(r=>[r.id,r.epoch])).toEqual([[1,"new"]]);
+});
+
+describe("the open question, and those that wait", () => {
+  const ids = (s: RequestStore) => [s.open?.id ?? null, ...s.waiting.map((r) => r.id)];
+
+  it("opens a new one by itself, and has the others wait, the nearest deadline first", () => {
+    const s = new RequestStore();
+    s.push(choice(1));
+    s.push(choice(2, 9_000));
+    s.push(choice(3, 5_000));
+    expect(ids(s)).toEqual([1, 3, 2]);
+    s.setAside();
+    expect(ids(s)).toEqual([null, 3, 2, 1]);
+    s.show(2);
+    expect(ids(s)).toEqual([2, 3, 1]);
+    s.answered(2, { t: "choose", d: "mara" });
+    expect(ids(s)).toEqual([3, 1]);
+  });
+
+  it("keeps one that was set aside there when it is asked again, with what the player wrote", () => {
+    const s = new RequestStore();
+    s.push(choice(1));
+    s.write(1, "half an answer");
+    s.setAside();
+    s.push(choice(1));
+    expect(ids(s)).toEqual([null, 1]);
+    expect(s.pending[0]?.draft).toBe("half an answer");
+  });
+
+  it("never puts a question of a new run of the server in the place of the open one of the old", () => {
+    const s = new RequestStore();
+    s.push({ ...choice(1), epoch: "old" });
+    s.push({ ...choice(2), epoch: "old" });
+    s.show(2);
+    s.push({ ...choice(1), epoch: "new" });
+    s.push({ ...choice(2), epoch: "new" });
+    expect(ids(s)).toEqual([1, 2]);
+  });
+
+  it("says the words of one whose time was up, by the clock of the server", () => {
+    let now = 1_000;
+    const over: string[] = [];
+    const s = new RequestStore(() => now, (prompt) => over.push(prompt));
+    s.push(choice(1, 5_000));
+    expect(s.expireDue()).toEqual([]);
+    now = 5_000;
+    expect(s.expireDue()).toEqual([1]);
+    expect(over).toEqual(["Aim at whom?"]);
+    expect(ids(s)).toEqual([null]);
+  });
+
+  it("goes with another player only, and so do the answers", () => {
+    const s = new RequestStore(() => 0);
+    const ask = (id: number, deadline?: number) => s.push({ ...choice(id, deadline), epoch: "run" });
+    s.playedBy("ann:7");
+    ask(1);
+    ask(2, 500);
+    s.answered(1, { t: "cancel" });
+    s.answered(2, { t: "choose", d: "mara" });
+    ask(3);
+    s.playedBy("ann:7");
+    expect([s.pending.length, s.unheard.map((sent) => sent.id)]).toEqual([1, [1, 2]]);
+    s.playedBy("ann:8");
+    expect([s.pending.length, s.unheard.length]).toEqual([0, 0]);
+  });
+
+  it("sends again no answer to a question that is over, that another run asked, or beyond the last eight", () => {
+    let now = 0;
+    const s = new RequestStore(() => now);
+    const answer = (id: number, epoch: string, deadline?: number) => {
+      s.push({ ...choice(id, deadline), epoch });
+      s.answered(id, { t: "cancel" });
+    };
+    for (let id = 1; id <= 10; id += 1) answer(id, "run", id === 5 ? 100 : undefined);
+    now = 100;
+    expect(s.unheard.map((sent) => sent.id)).toEqual([3, 4, 6, 7, 8, 9, 10]);
+    answer(1, "next");
+    expect(s.unheard.map((sent) => [sent.id, sent.epoch])).toEqual([[1, "next"]]);
+    answer(1, "");
+    expect(s.unheard).toEqual([]);
+  });
+
+  it("says how long is left in whole units, rounded down", () => {
+    const minutes = [0.5, 1, 59.9, 60, 125, 180, 47 * 60, 49 * 60];
+    expect(minutes.map((min) => requestTimeLeft(min * 60_000, 0))).toEqual([
+      "under 1 min left", "1 min left", "59 min left", "1 h 00 min left", "2 h 05 min left", "3 h left", "47 h left", "2 days left",
+    ]);
+    expect(requestTimeLeft(null, 0)).toBe("");
+  });
 });

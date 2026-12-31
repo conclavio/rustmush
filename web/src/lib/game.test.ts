@@ -1039,13 +1039,6 @@ describe("a server-initiated request", () => {
     expect(app.requests.current).toBeNull();
   });
 
-  it("drops obsolete asks on Hello", () => {
-    const {app, ws} = boot();
-    ws.deliver(request(5, 5));
-    ws.deliver({...hello(), seq:6});
-    expect(app.requests.current).toBeNull();
-  });
-
   it("reaches the store, answers by id on the wire, and is dropped locally", () => {
     const { app, ws } = boot();
 
@@ -1065,31 +1058,78 @@ describe("a server-initiated request", () => {
     expect(app.requests.current).toBeNull();
   });
 
-  it("is cleared at a game-entry seam: the registry is RAM-only server-side", () => {
+  /** A question of one run of the server, with its time by the clock of the server. */
+  function asked(seq: number, id: number, epoch = "run", leftMs?: number): Envelope {
+    const event = request(seq, id);
+    if (event.t === "request") Object.assign(event.d, { epoch, ...(leftMs === undefined ? {} : { deadline_ms: event.ts + leftMs }) });
+    return event;
+  }
+  const answers = (ws: FakeSocket) => ws.sentJson().filter((frame) => frame.t === "respond").map((frame) => (frame.d as { id: number }).id);
+  function reconnected(ws: FakeSocket): FakeSocket {
+    ws.drop();
+    vi.advanceTimersByTime(2_000);
+    const next = lastSocket();
+    expect(next).not.toBe(ws);
+    return openHello();
+  }
+
+  it("lives through a new connection, whether or not the server can fill the gap", () => {
+    const { app, ws } = boot();
+    ws.deliver(asked(5, 5));
+    for (const replayed of [true, false]) {
+      const next = reconnected(lastSocket());
+      next.deliver(env(0, { t: "resumed", d: { replayed } }));
+      expect(app.requests.pending.map((r) => r.id)).toEqual([5]);
+    }
+    expect(app.respond(5, { t: "choose", d: "mara" })).toBe(true);
+    expect(answers(lastSocket())).toEqual([5]);
+  });
+
+  it("has its answer sent again on the next connection, for the last one may have been dead", () => {
+    const { app, ws } = boot();
+    ws.deliver(asked(5, 5));
+    ws.deliver(asked(6, 6, "run", 1_500));
+    // The socket is dead, and nothing says so yet.
+    app.respond(5, { t: "choose", d: "mara" });
+    app.respond(6, { t: "cancel" });
+    const next = reconnected(ws);
+    expect(answers(next)).toEqual([5]);
+    expect(next.sentJson().find((frame) => frame.t === "respond")).toEqual({ t: "respond", d: { id: 5, epoch: "run", choice: { t: "choose", d: "mara" } } });
+  });
+
+  it("goes with a new run of the server, and when its time is up, which the log says", () => {
+    const { app, ws } = boot();
+    ws.deliver(asked(5, 5));
+    ws.deliver(asked(6, 5, "the next run", 60_000));
+    expect(app.requests.pending.map((r) => r.epoch)).toEqual(["the next run"]);
+    vi.advanceTimersByTime(61_000);
+    expect(app.respond(5, { t: "cancel" })).toBe(false);
+    expect(app.requests.pending).toEqual([]);
+    expect(lineTexts(app)).toContain("The time is up. The game went on without your answer. It was: Who takes point?");
+    // One that comes after its time, as in a replayed gap, is not shown at all.
+    ws.deliver(asked(7, 8, "the next run", -1));
+    expect(app.requests.pending).toEqual([]);
+  });
+
+  it("stays with the same character who enters again, and goes with another one", () => {
     vi.stubGlobal(
       "localStorage",
       memoryStorage({
         "rustmush.token": "tok",
-        "rustmush.chars": JSON.stringify([{ key: 7, name: "Atlas" }]),
+        "rustmush.account": "ann",
+        "rustmush.chars": JSON.stringify([{ key: 7, name: "Atlas" }, { key: 8, name: "Mara" }]),
       }),
     );
     const app = makeApp();
-    app.client.connect("tok", "7");
-    const ws = openHello();
-    ws.deliver(request(6, 6));
-    expect(app.requests.current?.id).toBe(6);
-
-    // A re-attach: the server's request registry is RAM-only (D-I-22) and
-    // the id may be reminted for something else, so a stale answer must
-    // never be sendable.
     app.enterGame(7);
-    expect(app.requests.pending).toEqual([]);
-
-    // Same rule at the resume-gap seam.
-    const next = openHello();
-    next.deliver(request(7, 7));
-    expect(app.requests.current?.id).toBe(7);
-    next.deliver(env(0, { t: "resumed", d: { replayed: false } }));
+    openHello().deliver(asked(5, 5));
+    app.toCharSelect();
+    app.enterGame(7);
+    openHello();
+    app.reconnect();
+    openHello();
+    expect(app.requests.pending.map((r) => r.id)).toEqual([5]);
+    app.enterGame(8);
     expect(app.requests.pending).toEqual([]);
   });
 });
