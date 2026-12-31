@@ -86,13 +86,18 @@ public sealed class StoryboardDialog : Form
         var btnFlowGraph = DarkTheme.MakeScaledButton(this, "🔀 Flow Graph...");
         btnFlowGraph.Click += (_, _) =>
         {
-            using var dlg = new FlowGraphDialog(_store, repoRootPath: _repoRootPath);
-            dlg.JumpToShotRequested += seq =>
+            int? flowJumpSeq = null;
+            using (var dlg = new FlowGraphDialog(_store, repoRootPath: _repoRootPath, overrideOrder: _dirty ? _workingOrder : null))
             {
-                JumpToShotRequested?.Invoke(seq);
-                dlg.Close();
-            };
-            dlg.ShowDialog(this);
+                dlg.JumpToShotRequested += seq =>
+                {
+                    flowJumpSeq = seq;
+                    dlg.Close();
+                };
+                dlg.ShowDialog(this);
+            }
+            if (flowJumpSeq.HasValue)
+                JumpToShotRequested?.Invoke(flowJumpSeq.Value);
         };
 
         _lblOrderStatus = new Label

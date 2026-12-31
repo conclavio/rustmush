@@ -20,6 +20,7 @@ public sealed class CompareSessionsDialog : Form
     private readonly SessionManager _sessionManager;
     private readonly string _initialSessionFolder;
     private readonly string? _initialShotFileName;
+    private readonly string? _repoRootPath;
 
     // Top tab switcher
     private readonly Button _btnTabAb;
@@ -82,11 +83,16 @@ public sealed class CompareSessionsDialog : Form
         public override string ToString() => Label;
     }
 
-    public CompareSessionsDialog(SessionManager sessionManager, string currentSessionFolder, string? focusShotFileName = null)
+    public CompareSessionsDialog(
+        SessionManager sessionManager,
+        string currentSessionFolder,
+        string? focusShotFileName = null,
+        string? repoRootPath = null)
     {
         _sessionManager = sessionManager;
         _initialSessionFolder = currentSessionFolder;
         _initialShotFileName = focusShotFileName;
+        _repoRootPath = repoRootPath;
 
         Text = "TacSim Shot — Visual Diff & 3-Client Parity";
         AutoScaleMode = AutoScaleMode.None;
@@ -126,9 +132,22 @@ public sealed class CompareSessionsDialog : Form
         var btnBurndown = DarkTheme.MakeScaledButton(this, "📊  Burndown & Baseline Gate");
         btnBurndown.Click += (_, _) =>
         {
-            var curStore = _sessionManager.OpenSession(_initialSessionFolder);
-            using var dlg = new BurndownDialog(_sessionManager, curStore, repoRootPath: null);
-            dlg.ShowDialog(this);
+            try
+            {
+                string? curDir = _sessionManager.FindSession(_initialSessionFolder);
+                if (curDir == null)
+                {
+                    MessageBox.Show(this, $"Session '{_initialSessionFolder}' no longer exists on disk.", "Session Not Found", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                var curStore = new SessionStore(curDir);
+                using var dlg = new BurndownDialog(_sessionManager, curStore, _repoRootPath);
+                dlg.ShowDialog(this);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Could not open Burndown dashboard:\n{ex.Message}", "Burndown Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         };
         topStrip.Controls.AddRange([_btnTabAb, _btnTabParity, btnAspectMatrix, btnBurndown]);
 
@@ -179,7 +198,7 @@ public sealed class CompareSessionsDialog : Form
         btnPrPng.Click += (_, _) => ExportPrShowcasePng();
 
         var btnPrGif = DarkTheme.MakeScaledButton(this, "🎞 PR Wipe GIF...");
-        btnPrGif.Click += (_, _) => ExportPrShowcaseGif();
+        btnPrGif.Click += async (_, _) => await ExportPrShowcaseGifAsync(btnPrGif);
 
         abControls.Controls.AddRange([
             lblA, _cmbSessionA, lblB, _cmbSessionB,
@@ -860,21 +879,29 @@ public sealed class CompareSessionsDialog : Form
             return;
         }
 
+        string safeStem = AspectRatioMatrixEngine.SanitizeFileStem(pair.MatchKey);
         using var sfd = new SaveFileDialog
         {
             Title = "Save PR Before/After Composite PNG",
             Filter = "PNG Image (*.png)|*.png",
-            FileName = $"showcase_{pair.MatchKey}.png"
+            FileName = $"showcase_{safeStem}.png"
         };
         if (sfd.ShowDialog(this) != DialogResult.OK) return;
 
-        using var composite = TacSimShot.Export.ShowcaseGenerator.RenderBeforeAfterCompositePng(
-            pair.LeftPath, pair.RightPath, pair.DisplayLabel);
-        composite.Save(sfd.FileName, ImageFormat.Png);
-        _lblPairStats.Text = $"Saved PR Before/After showcase PNG -> {Path.GetFileName(sfd.FileName)}";
+        try
+        {
+            using var composite = TacSimShot.Export.ShowcaseGenerator.RenderBeforeAfterCompositePng(
+                pair.LeftPath, pair.RightPath, pair.DisplayLabel);
+            composite.Save(sfd.FileName, ImageFormat.Png);
+            _lblPairStats.Text = $"Saved PR Before/After showcase PNG -> {Path.GetFileName(sfd.FileName)}";
+        }
+        catch (Exception ex)
+        {
+            _lblPairStats.Text = $"Could not export showcase PNG: {ex.Message}";
+        }
     }
 
-    private void ExportPrShowcaseGif()
+    private async Task ExportPrShowcaseGifAsync(Button triggerButton)
     {
         if (_lstPairs.SelectedItem is not ShotPairMatch pair ||
             string.IsNullOrEmpty(pair.LeftPath) || string.IsNullOrEmpty(pair.RightPath) ||
@@ -884,24 +911,42 @@ public sealed class CompareSessionsDialog : Form
             return;
         }
 
+        string safeStem = AspectRatioMatrixEngine.SanitizeFileStem(pair.MatchKey);
         using var sfd = new SaveFileDialog
         {
             Title = "Export PR Before/After Wipe-Reveal GIF",
             Filter = "Animated GIF (*.gif)|*.gif",
-            FileName = $"wipe_{pair.MatchKey}.gif"
+            FileName = $"wipe_{safeStem}.gif"
         };
         if (sfd.ShowDialog(this) != DialogResult.OK) return;
 
+        string leftPath = pair.LeftPath;
+        string rightPath = pair.RightPath;
+        string label = pair.DisplayLabel;
+        string outPath = sfd.FileName;
+
+        triggerButton.Enabled = false;
         UseWaitCursor = true;
+        _lblPairStats.Text = "Encoding PR Wipe-Reveal GIF...";
         try
         {
-            int frames = TacSimShot.Export.ShowcaseGenerator.ExportBeforeAfterWipeGif(
-                pair.LeftPath, pair.RightPath, sfd.FileName, pair.DisplayLabel);
-            _lblPairStats.Text = $"Exported PR Wipe-Reveal GIF ({frames} frames) -> {Path.GetFileName(sfd.FileName)}";
+            int frames = await Task.Run(() => TacSimShot.Export.ShowcaseGenerator.ExportBeforeAfterWipeGif(
+                leftPath, rightPath, outPath, label));
+            if (!IsDisposed && !Disposing)
+                _lblPairStats.Text = $"Exported PR Wipe-Reveal GIF ({frames} frames) -> {Path.GetFileName(outPath)}";
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed && !Disposing)
+                _lblPairStats.Text = $"Could not export showcase GIF: {ex.Message}";
         }
         finally
         {
-            UseWaitCursor = false;
+            if (!IsDisposed && !Disposing)
+            {
+                triggerButton.Enabled = true;
+                UseWaitCursor = false;
+            }
         }
     }
 

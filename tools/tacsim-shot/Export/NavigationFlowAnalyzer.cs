@@ -61,17 +61,20 @@ public static partial class NavigationFlowAnalyzer
         string sessionName,
         string sessionDir,
         IReadOnlyList<SessionShotEntry> shots,
-        string? repoRootPath = null)
+        string? repoRootPath = null,
+        bool preserveInputOrder = false)
     {
-        var ordered = shots.Where(s => !s.IsVideo).OrderBy(s => s.Sequence).ToList();
+        var ordered = preserveInputOrder
+            ? shots.Where(s => !s.IsVideo).ToList()
+            : shots.Where(s => !s.IsVideo).OrderBy(s => s.Sequence).ToList();
         var nodeOrder = new List<string>();
         var nodeAcc = new Dictionary<string, NodeAcc>(StringComparer.OrdinalIgnoreCase);
-        var edgeAcc = new Dictionary<(string From, string To, string Trigger), EdgeAcc>();
+        var edgeAcc = new Dictionary<(string From, string To, string Trigger), EdgeAcc>(new EdgeKeyComparer());
         var diagnostics = new List<FlowDiagnostic>();
 
         string? prevNodeId = null;
         SessionShotEntry? prevShot = null;
-        int currentModalChain = 0;
+        var activeModalChainNodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int maxModalChain = 0;
         var deepChainSeqs = new List<int>();
         var visitedScreens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -86,24 +89,25 @@ public static partial class NavigationFlowAnalyzer
             string client = InferClientFromShot(shot);
             clientCounts[client] = clientCounts.GetValueOrDefault(client) + 1;
 
+            var openModals = shot.OpenModals ?? [];
             var (nodeId, label, kind) = DeriveNodeIdentity(shot);
-            bool hasModal = shot.OpenModals.Count > 0;
+            bool hasModal = openModals.Count > 0;
+            int currentModalDepth;
 
             if (hasModal)
             {
-                if (prevNodeId != null && !string.Equals(prevNodeId, nodeId, StringComparison.OrdinalIgnoreCase))
-                    currentModalChain++;
-                else if (currentModalChain == 0)
-                    currentModalChain = 1;
+                activeModalChainNodes.Add(nodeId);
+                currentModalDepth = Math.Max(activeModalChainNodes.Count, openModals.Count);
             }
             else
             {
-                currentModalChain = 0;
+                activeModalChainNodes.Clear();
+                currentModalDepth = 0;
             }
 
-            if (currentModalChain > maxModalChain)
-                maxModalChain = currentModalChain;
-            if (currentModalChain >= 4)
+            if (currentModalDepth > maxModalChain)
+                maxModalChain = currentModalDepth;
+            if (currentModalDepth >= 4)
                 deepChainSeqs.Add(shot.Sequence);
 
             if (!nodeAcc.TryGetValue(nodeId, out var acc))
@@ -124,7 +128,7 @@ public static partial class NavigationFlowAnalyzer
             }
             acc.Sequences.Add(shot.Sequence);
             acc.VisitCount++;
-            acc.ModalDepth = Math.Max(acc.ModalDepth, Math.Max(shot.OpenModals.Count, currentModalChain));
+            acc.ModalDepth = Math.Max(acc.ModalDepth, currentModalDepth);
             if (!string.IsNullOrWhiteSpace(shot.TriageStatus))
                 acc.TriageStatus = shot.TriageStatus;
 
@@ -155,9 +159,8 @@ public static partial class NavigationFlowAnalyzer
         for (int i = 0; i < nodeOrder.Count; i++)
         {
             var a = nodeAcc[nodeOrder[i]];
-            bool isLastNode = nodeOrder.Count > 1 && prevNodeId != null && string.Equals(a.NodeId, prevNodeId, StringComparison.OrdinalIgnoreCase);
             bool hasOut = outgoingCounts.GetValueOrDefault(a.NodeId) > 0;
-            bool isDeadEnd = nodeOrder.Count > 1 && !hasOut && (a.Kind == "modal" || !isLastNode);
+            bool isDeadEnd = nodeOrder.Count > 1 && !hasOut && a.Kind == "modal";
             if (isDeadEnd) deadEnds++;
 
             nodes.Add(new FlowNode(
@@ -288,22 +291,27 @@ public static partial class NavigationFlowAnalyzer
 
     private static (string NodeId, string Label, string Kind) DeriveNodeIdentity(SessionShotEntry shot)
     {
-        if (shot.OpenModals.Count > 0)
+        var openModals = shot.OpenModals ?? [];
+        var activeTabs = shot.ActiveTabs;
+        if (openModals.Count > 0)
         {
-            string primaryModal = shot.OpenModals[^1];
-            string? tab = shot.ActiveTabs.TryGetValue(primaryModal, out string? t) && !string.IsNullOrWhiteSpace(t) ? t : null;
+            string primaryModal = openModals[^1];
+            string? tab = activeTabs != null && activeTabs.TryGetValue(primaryModal, out string? t) && !string.IsNullOrWhiteSpace(t) ? t : null;
             string id = tab != null ? $"modal:{primaryModal}:{tab}" : $"modal:{primaryModal}";
             string label = tab != null ? $"{primaryModal} [{tab}]" : primaryModal;
-            return (NormalizeNodeId(id), label, "modal");
+            return (NormalizeNodeId(id), Truncate(label, 42), "modal");
         }
 
         if (!string.IsNullOrWhiteSpace(shot.ActiveScreen))
         {
             string scr = shot.ActiveScreen.Trim();
+            string id = !string.IsNullOrWhiteSpace(shot.RoomId)
+                ? $"screen:{scr}:{shot.RoomId.Trim()}"
+                : $"screen:{scr}";
             string label = !string.IsNullOrWhiteSpace(shot.Location) && !shot.Location.Equals(scr, StringComparison.OrdinalIgnoreCase)
                 ? $"{shot.Location} ({scr})"
                 : scr;
-            return (NormalizeNodeId($"screen:{scr}"), Truncate(label, 42), "screen");
+            return (NormalizeNodeId(id), Truncate(label, 42), "screen");
         }
 
         if (!string.IsNullOrWhiteSpace(shot.RoomId))
@@ -312,26 +320,33 @@ public static partial class NavigationFlowAnalyzer
             return (NormalizeNodeId($"room:{shot.RoomId}"), Truncate(loc, 42), "location");
         }
 
-        string fallback = !string.IsNullOrWhiteSpace(shot.Location) ? shot.Location! : shot.InferredTitle;
+        string fallback = !string.IsNullOrWhiteSpace(shot.Location) ? shot.Location! : (shot.InferredTitle ?? shot.FileName);
         return (NormalizeNodeId($"loc:{fallback}"), Truncate(fallback, 42), "location");
     }
 
     private static string DescribeTransitionTrigger(SessionShotEntry prev, SessionShotEntry next)
     {
-        var addedModals = next.OpenModals.Except(prev.OpenModals, StringComparer.OrdinalIgnoreCase).ToList();
+        var prevModals = prev.OpenModals ?? [];
+        var nextModals = next.OpenModals ?? [];
+        var addedModals = nextModals.Except(prevModals, StringComparer.OrdinalIgnoreCase).ToList();
         if (addedModals.Count > 0) return $"Open {addedModals[0]}";
 
-        var removedModals = prev.OpenModals.Except(next.OpenModals, StringComparer.OrdinalIgnoreCase).ToList();
-        if (removedModals.Count > 0 && next.OpenModals.Count == 0) return $"Close {removedModals[0]}";
+        var removedModals = prevModals.Except(nextModals, StringComparer.OrdinalIgnoreCase).ToList();
+        if (removedModals.Count > 0) return $"Close {removedModals[0]}";
 
-        foreach (var kv in next.ActiveTabs)
+        var prevTabs = prev.ActiveTabs;
+        var nextTabs = next.ActiveTabs;
+        if (nextTabs != null)
         {
-            if (!prev.ActiveTabs.TryGetValue(kv.Key, out string? oldTab) || !string.Equals(oldTab, kv.Value, StringComparison.OrdinalIgnoreCase))
-                return $"Tab {kv.Value}";
+            foreach (var kv in nextTabs)
+            {
+                if (prevTabs == null || !prevTabs.TryGetValue(kv.Key, out string? oldTab) || !string.Equals(oldTab, kv.Value, StringComparison.OrdinalIgnoreCase))
+                    return $"Tab {kv.Value}";
+            }
         }
 
         if (!string.Equals(prev.RoomId, next.RoomId, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(next.Location))
-            return $"Move -> {Truncate(next.Location!, 22)}";
+            return $"Move → {Truncate(next.Location!, 22)}";
 
         if (!string.Equals(prev.ActiveScreen, next.ActiveScreen, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(next.ActiveScreen))
             return $"Go {Truncate(next.ActiveScreen!, 22)}";
@@ -341,21 +356,59 @@ public static partial class NavigationFlowAnalyzer
 
     private static string InferClientFromShot(SessionShotEntry shot)
     {
-        if (shot.Tags.Any(t => t.Equals("web", StringComparison.OrdinalIgnoreCase) || t.Equals("edge", StringComparison.OrdinalIgnoreCase)))
+        string? detected = ShotComparisonEngine.TryDetectClientKind(shot);
+        if (!string.IsNullOrEmpty(detected)) return detected;
+
+        var tags = shot.Tags ?? [];
+        if (tags.Any(t => t.Equals("web", StringComparison.OrdinalIgnoreCase) || t.Equals("edge", StringComparison.OrdinalIgnoreCase) || t.Equals("edge-web", StringComparison.OrdinalIgnoreCase) || t.Equals("catalog-web", StringComparison.OrdinalIgnoreCase)))
             return "web";
-        if (shot.Tags.Any(t => t.Equals("terminal", StringComparison.OrdinalIgnoreCase) || t.Equals("w11term", StringComparison.OrdinalIgnoreCase)))
+        if (tags.Any(t => t.Equals("terminal", StringComparison.OrdinalIgnoreCase) || t.Equals("w11term", StringComparison.OrdinalIgnoreCase) || t.Equals("tui", StringComparison.OrdinalIgnoreCase) || t.Equals("catalog-terminal", StringComparison.OrdinalIgnoreCase)))
             return "terminal";
+        if (shot.FileName.Contains("_w11term_", StringComparison.OrdinalIgnoreCase) || shot.FileName.Contains("_terminal_", StringComparison.OrdinalIgnoreCase))
+            return "terminal";
+        if (shot.FileName.Contains("_web_", StringComparison.OrdinalIgnoreCase) || shot.FileName.Contains("_edge_", StringComparison.OrdinalIgnoreCase))
+            return "web";
         return "unity";
     }
 
     private static string NormalizeNodeId(string raw) =>
         NonIdCharsRegex().Replace(raw.Trim().ToLowerInvariant(), "_").Trim('_');
 
-    private static string SanitizeMermaidLabel(string s) =>
-        s.Replace("\"", "'").Replace("\r", " ").Replace("\n", " ").Trim();
+    private static string SanitizeMermaidLabel(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return string.Empty;
+        string clean = s
+            .Replace("\r", " ", StringComparison.Ordinal)
+            .Replace("\n", " ", StringComparison.Ordinal)
+            .Replace("\"", "'", StringComparison.Ordinal)
+            .Replace("`", "'", StringComparison.Ordinal)
+            .Replace("|", "/", StringComparison.Ordinal)
+            .Replace("%%", "% %", StringComparison.Ordinal)
+            .Replace("<", "&lt;", StringComparison.Ordinal)
+            .Replace(">", "&gt;", StringComparison.Ordinal)
+            .Replace(";", ",", StringComparison.Ordinal);
+        return clean.Trim();
+    }
 
-    private static string Truncate(string s, int max) =>
-        s.Length <= max ? s : s[..Math.Max(1, max - 1)] + "…";
+    private static string Truncate(string? s, int max)
+    {
+        if (string.IsNullOrEmpty(s)) return string.Empty;
+        return s.Length <= max ? s : s[..Math.Max(1, max - 1)] + "…";
+    }
+
+    private sealed class EdgeKeyComparer : IEqualityComparer<(string From, string To, string Trigger)>
+    {
+        public bool Equals((string From, string To, string Trigger) x, (string From, string To, string Trigger) y) =>
+            StringComparer.OrdinalIgnoreCase.Equals(x.From, y.From) &&
+            StringComparer.OrdinalIgnoreCase.Equals(x.To, y.To) &&
+            StringComparer.OrdinalIgnoreCase.Equals(x.Trigger, y.Trigger);
+
+        public int GetHashCode((string From, string To, string Trigger) obj) =>
+            HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.From),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.To),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Trigger));
+    }
 
     private sealed class NodeAcc
     {

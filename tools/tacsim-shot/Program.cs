@@ -65,6 +65,7 @@ internal static class Program
         bool pinBaseline = false;
         bool checkBaseline = false;
         string? baselineSessionName = null;
+        bool runShowcase = false;
         string? showcaseBefore = null;
         string? showcaseAfter = null;
         string? showcaseOut = null;
@@ -287,7 +288,7 @@ internal static class Program
                     if (!TryNextArg(args, ref i, a, out briefScreensSpec)) return 2;
                     break;
                 case "--search":
-                    if (!TryNextArg(args, ref i, a, out globalSearchQuery)) return 2;
+                    if (!TryNextArg(args, ref i, a, out globalSearchQuery, allowEmpty: true)) return 2;
                     break;
                 case "--ghost":
                     if (!TryNextArg(args, ref i, a, out ghostMockupPath)) return 2;
@@ -310,6 +311,7 @@ internal static class Program
                     if (!TryNextArg(args, ref i, a, out baselineSessionName)) return 2;
                     break;
                 case "--showcase":
+                    runShowcase = true;
                     if (!TryNextArg(args, ref i, a, out showcaseBefore)) return 2;
                     if (!TryNextArg(args, ref i, a, out showcaseAfter)) return 2;
                     if (!TryNextArg(args, ref i, a, out showcaseOut)) return 2;
@@ -430,8 +432,13 @@ internal static class Program
                 return 0;
             }
 
-            if (!string.IsNullOrWhiteSpace(showcaseBefore) && !string.IsNullOrWhiteSpace(showcaseAfter) && !string.IsNullOrWhiteSpace(showcaseOut))
+            if (runShowcase)
             {
+                if (string.IsNullOrWhiteSpace(showcaseBefore) || string.IsNullOrWhiteSpace(showcaseAfter) || string.IsNullOrWhiteSpace(showcaseOut))
+                {
+                    Console.Error.WriteLine("--showcase requires <before.png> <after.png> <out.png|out.gif>.");
+                    return 2;
+                }
                 if (showcaseOut.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
                 {
                     int frames = ShowcaseGenerator.ExportBeforeAfterWipeGif(showcaseBefore, showcaseAfter, showcaseOut, title: sessionName);
@@ -440,7 +447,7 @@ internal static class Program
                 else
                 {
                     using var bmp = ShowcaseGenerator.RenderBeforeAfterCompositePng(showcaseBefore, showcaseAfter, sessionName ?? "Before vs After");
-                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(showcaseOut))!);
+                    EnsureParentDir(showcaseOut);
                     bmp.Save(showcaseOut, System.Drawing.Imaging.ImageFormat.Png);
                     Console.WriteLine($"Exported PR Before/After PNG: {Path.GetFullPath(showcaseOut)}");
                 }
@@ -478,7 +485,7 @@ internal static class Program
             return RunAuditCli(rootDir, sessionName, auditSettings.RepoRootPath, reportOutPath);
         }
 
-        if (runStyleDna)
+        if (runStyleDna || !string.IsNullOrWhiteSpace(tokensOutDir))
         {
             return RunStyleDnaCli(rootDir, sessionName, reportOutPath, tokensOutDir);
         }
@@ -504,8 +511,10 @@ internal static class Program
                 ghostSettings.ProcessName,
                 ghostSettings.WindowTitleFilter,
                 ghostOpacityPct / 100.0);
+            using var ctx = new ApplicationContext();
+            ghost.OverlayClosed += () => ctx.ExitThread();
             ghost.StartTracking();
-            Application.Run(ghost);
+            Application.Run(ctx);
             return 0;
         }
 
@@ -1104,7 +1113,7 @@ internal static class Program
         return Directory.GetCurrentDirectory();
     }
 
-    private static bool TryNextArg(string[] args, ref int index, string flag, out string? value)
+    private static bool TryNextArg(string[] args, ref int index, string flag, out string? value, bool allowEmpty = false)
     {
         if (index + 1 >= args.Length)
         {
@@ -1113,7 +1122,27 @@ internal static class Program
             return false;
         }
         value = args[++index];
+        if (!allowEmpty && string.IsNullOrWhiteSpace(value))
+        {
+            Console.Error.WriteLine($"Empty value after {flag}.");
+            value = null;
+            return false;
+        }
         return true;
+    }
+
+    private static void EnsureParentDir(string filePath)
+    {
+        string full = Path.GetFullPath(filePath);
+        string? dir = Path.GetDirectoryName(full);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+    }
+
+    private static void WriteTextFileEnsuringDir(string filePath, string content)
+    {
+        EnsureParentDir(filePath);
+        File.WriteAllText(filePath, content, new UTF8Encoding(false));
     }
 
     private static int RunCompareCli(string rootDir, string sessionA, string sessionB, string? reportOutPath)
@@ -1191,6 +1220,11 @@ internal static class Program
             var store = new SessionStore(dir);
             sources.Add((store.Manifest.SessionName, dir, store.Manifest.Shots));
         }
+        if (sources.Count == 0)
+        {
+            Console.Error.WriteLine("--aspect-matrix requires at least one session name.");
+            return 2;
+        }
 
         var report = AspectRatioMatrixEngine.BuildMatrix(sources);
         Console.WriteLine($"Aspect-Ratio Matrix: {report.TotalScreens} screen(s) · {report.CompleteThreeTargetScreens} complete 3-target · {report.ResponsiveIssueCount} warning(s)");
@@ -1202,18 +1236,30 @@ internal static class Program
 
         if (!string.IsNullOrWhiteSpace(reportOutPath))
         {
-            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            WriteTextFileEnsuringDir(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
             Console.WriteLine($"Wrote aspect-matrix report: {Path.GetFullPath(reportOutPath)}");
         }
         if (!string.IsNullOrWhiteSpace(triptychOutDir))
         {
-            Directory.CreateDirectory(triptychOutDir);
+            string fullOutRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(triptychOutDir));
+            Directory.CreateDirectory(fullOutRoot);
+            string outRootWithSep = fullOutRoot + Path.DirectorySeparatorChar;
+            var usedStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             foreach (var row in report.Rows)
             {
+                string baseStem = AspectRatioMatrixEngine.SanitizeFileStem(row.ScreenKey);
+                string stem = baseStem;
+                int suffix = 2;
+                while (!usedStems.Add(stem))
+                    stem = $"{baseStem}_{suffix++}";
+
+                string dest = Path.GetFullPath(Path.Combine(fullOutRoot, $"triptych_{stem}.png"));
+                if (!dest.StartsWith(outRootWithSep, StringComparison.OrdinalIgnoreCase)) continue;
                 using var bmp = AspectRatioMatrixEngine.RenderTriptychPng(row, drawUltrawideSafeZone: true);
-                bmp.Save(Path.Combine(triptychOutDir, $"triptych_{row.ScreenKey}.png"), System.Drawing.Imaging.ImageFormat.Png);
+                bmp.Save(dest, System.Drawing.Imaging.ImageFormat.Png);
             }
-            Console.WriteLine($"Wrote {report.Rows.Count} Triptych PNG(s): {Path.GetFullPath(triptychOutDir)}");
+            Console.WriteLine($"Wrote {report.Rows.Count} Triptych PNG(s): {fullOutRoot}");
         }
         return report.ResponsiveIssueCount > 0 ? 1 : 0;
     }
@@ -1242,7 +1288,7 @@ internal static class Program
 
         if (!string.IsNullOrWhiteSpace(reportOutPath))
         {
-            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            WriteTextFileEnsuringDir(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
             Console.WriteLine($"Wrote audit report: {Path.GetFullPath(reportOutPath)}");
         }
         return report.ErrorCount > 0 ? 1 : 0;
@@ -1269,7 +1315,7 @@ internal static class Program
 
         if (!string.IsNullOrWhiteSpace(reportOutPath))
         {
-            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            WriteTextFileEnsuringDir(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
             Console.WriteLine($"Wrote Style DNA report: {Path.GetFullPath(reportOutPath)}");
         }
         if (!string.IsNullOrWhiteSpace(tokensOutDir))
@@ -1299,7 +1345,7 @@ internal static class Program
 
         if (!string.IsNullOrWhiteSpace(reportOutPath))
         {
-            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            WriteTextFileEnsuringDir(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
             Console.WriteLine($"Wrote IA report: {Path.GetFullPath(reportOutPath)}");
         }
 
@@ -1307,22 +1353,23 @@ internal static class Program
         {
             var selected = FilterShotsForBrief(man.Shots, screensSpec);
             string md = InfoArchAnalyzer.BuildRedesignBrief(store, selected);
-            File.WriteAllText(briefOutPath, md, new UTF8Encoding(false));
+            WriteTextFileEnsuringDir(briefOutPath, md);
             Console.WriteLine($"Wrote Redesign Brief ({selected.Count} screen(s)): {Path.GetFullPath(briefOutPath)}");
         }
         return 0;
     }
 
-    private static List<SessionShotEntry> FilterShotsForBrief(IReadOnlyList<SessionShotEntry> shots, string? spec)
+    internal static List<SessionShotEntry> FilterShotsForBrief(IReadOnlyList<SessionShotEntry> shots, string? spec)
     {
         var images = shots.Where(s => !s.IsVideo).OrderBy(s => s.Sequence).ToList();
         if (string.IsNullOrWhiteSpace(spec)) return images;
 
         var tokens = spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return images.Where(s => tokens.Any(tok =>
-            (int.TryParse(tok, out int seq) && s.Sequence == seq) ||
-            (!string.IsNullOrWhiteSpace(s.ActiveScreen) && s.ActiveScreen.Equals(tok, StringComparison.OrdinalIgnoreCase)) ||
-            s.FileName.Contains(tok, StringComparison.OrdinalIgnoreCase))).ToList();
+            int.TryParse(tok, out int seq)
+                ? s.Sequence == seq
+                : ((!string.IsNullOrWhiteSpace(s.ActiveScreen) && s.ActiveScreen.Equals(tok, StringComparison.OrdinalIgnoreCase)) ||
+                   s.FileName.Contains(tok, StringComparison.OrdinalIgnoreCase)))).ToList();
     }
 
     private static int RunFlowCli(string rootDir, string? sessionName, string? repoRootPath, string? reportOutPath, string? mermaidOutPath, string? flowHtmlOutPath)
@@ -1341,19 +1388,23 @@ internal static class Program
 
         if (!string.IsNullOrWhiteSpace(reportOutPath))
         {
-            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(graph, TacSimJsonOptions.Pretty));
+            WriteTextFileEnsuringDir(reportOutPath, JsonSerializer.Serialize(graph, TacSimJsonOptions.Pretty));
             Console.WriteLine($"Wrote flow graph JSON: {Path.GetFullPath(reportOutPath)}");
         }
         if (!string.IsNullOrWhiteSpace(mermaidOutPath))
         {
-            File.WriteAllText(mermaidOutPath, NavigationFlowAnalyzer.ToMermaidFlowchart(graph), new UTF8Encoding(false));
+            WriteTextFileEnsuringDir(mermaidOutPath, NavigationFlowAnalyzer.ToMermaidFlowchart(graph));
             Console.WriteLine($"Wrote Mermaid flowchart: {Path.GetFullPath(mermaidOutPath)}");
         }
         if (!string.IsNullOrWhiteSpace(flowHtmlOutPath))
         {
-            string html = OfflineReviewAppBuilder.BuildOfflineReviewHtml(store.Manifest, dir, repoRootPath, startOnFlowTab: true);
-            File.WriteAllText(flowHtmlOutPath, html, new UTF8Encoding(false));
-            Console.WriteLine($"Wrote offline interactive review app: {Path.GetFullPath(flowHtmlOutPath)}");
+            string fullHtmlPath = Path.GetFullPath(flowHtmlOutPath);
+            string htmlDir = Path.GetDirectoryName(fullHtmlPath) ?? Directory.GetCurrentDirectory();
+            string relMediaBase = Path.GetRelativePath(htmlDir, dir);
+            string html = OfflineReviewAppBuilder.BuildOfflineReviewHtml(
+                store.Manifest, dir, repoRootPath, startOnFlowTab: true, mediaBasePath: relMediaBase);
+            WriteTextFileEnsuringDir(fullHtmlPath, html);
+            Console.WriteLine($"Wrote offline interactive review app: {fullHtmlPath}");
         }
         return 0;
     }
@@ -1384,10 +1435,26 @@ internal static class Program
             return 1;
         }
 
+        string normBase = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDir));
         string? curDir = !string.IsNullOrWhiteSpace(sessionName)
             ? mgr.FindSession(sessionName)
-            : mgr.ListSessions().FirstOrDefault()?.FullPath;
-        if (curDir == null) { Console.Error.WriteLine($"Current session not found under '{rootDir}'."); return 1; }
+            : mgr.ListSessions()
+                .FirstOrDefault(s => !string.Equals(
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(s.FullPath)),
+                    normBase, StringComparison.OrdinalIgnoreCase))
+                ?.FullPath;
+        if (curDir == null)
+        {
+            Console.Error.WriteLine($"No target session found (other than baseline '{Path.GetFileName(normBase)}') under '{rootDir}'. Pass --session <name>.");
+            return 1;
+        }
+
+        string normCur = Path.TrimEndingDirectorySeparator(Path.GetFullPath(curDir));
+        if (string.Equals(normBase, normCur, StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine($"Refusing self-comparison: baseline and current both resolve to '{normCur}'. Pass a different --session or --baseline.");
+            return 1;
+        }
 
         var report = RedesignBurndownEngine.EvaluateAgainstBaseline(
             new SessionStore(baseDir),
@@ -1396,7 +1463,7 @@ internal static class Program
         Console.WriteLine(RedesignBurndownEngine.FormatMarkdownSummary(report));
         if (!string.IsNullOrWhiteSpace(reportOutPath))
         {
-            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            WriteTextFileEnsuringDir(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
             Console.WriteLine($"Wrote burndown report: {Path.GetFullPath(reportOutPath)}");
         }
         return report.GatePassed ? 0 : 1;
@@ -1412,7 +1479,7 @@ internal static class Program
 
         if (!string.IsNullOrWhiteSpace(reportOutPath))
         {
-            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(res, TacSimJsonOptions.Pretty));
+            WriteTextFileEnsuringDir(reportOutPath, JsonSerializer.Serialize(res, TacSimJsonOptions.Pretty));
             Console.WriteLine($"Wrote search results: {Path.GetFullPath(reportOutPath)}");
         }
         return 0;

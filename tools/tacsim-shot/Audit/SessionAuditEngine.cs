@@ -7,6 +7,7 @@ using TacSimShot.Catalog;
 using TacSimShot.Compare;
 using TacSimShot.Models;
 using TacSimShot.Png;
+using TacSimShot.Session;
 
 namespace TacSimShot.Audit;
 
@@ -59,7 +60,8 @@ public static class SessionAuditEngine
         string sessionName,
         string sessionDir,
         IReadOnlyList<SessionShotEntry> shots,
-        AuditOptions? options = null)
+        AuditOptions? options = null,
+        CancellationToken ct = default)
     {
         var opts = options ?? new AuditOptions();
         var findings = new List<AuditFinding>();
@@ -76,6 +78,8 @@ public static class SessionAuditEngine
 
         foreach (var shot in imageShots)
         {
+            ct.ThrowIfCancellationRequested();
+            if (!SessionStore.IsSafeBareFileName(shot.FileName)) continue;
             string pngPath = Path.Combine(sessionDir, shot.FileName);
             var chunks = ReadChunksSafe(pngPath);
             var meta = TryDeserialize<MetaChunk>(chunks, PngChunkKeywords.Meta);

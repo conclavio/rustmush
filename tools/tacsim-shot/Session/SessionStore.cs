@@ -21,6 +21,7 @@ public sealed partial class SessionStore
     public const string PostersFolderName = ".posters";
 
     private readonly object _gate = new();
+    private readonly Dictionary<string, (long Size, DateTime WriteUtc, JsonObject? Extra)> _indexExtrasCache = new(StringComparer.OrdinalIgnoreCase);
     public string OutputDirectory { get; }
     public string ManifestPath => Path.Combine(OutputDirectory, "manifest.json");
     public string IndexHtmlPath => Path.Combine(OutputDirectory, "index.html");
@@ -39,11 +40,35 @@ public sealed partial class SessionStore
 
     public SessionStore(string outputDirectory, string? sessionName = null, string? description = null)
     {
-        OutputDirectory = Path.GetFullPath(outputDirectory);
+        OutputDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputDirectory));
         Directory.CreateDirectory(OutputDirectory);
         using var pathLock = PathLock.Take(OutputDirectory, LockTimeout);
         Manifest = LoadManifest(NewManifest(sessionName ?? Path.GetFileName(OutputDirectory), description), out string? notice);
         Notice = notice;
+    }
+
+    /// <summary>
+    /// Lock-free, side-effect-free manifest read for read-only consumers (Global Search, 3-Way Tracker).
+    /// Never acquires <see cref="PathLock"/>, never renames damaged manifests, and filters unsafe paths.
+    /// </summary>
+    public static SessionManifest? TryReadManifestReadOnly(string sessionDir)
+    {
+        try
+        {
+            string normDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sessionDir));
+            string manifestPath = Path.Combine(normDir, "manifest.json");
+            if (!File.Exists(manifestPath)) return null;
+
+            using var fs = new FileStream(manifestPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var manifest = JsonSerializer.Deserialize<SessionManifest>(fs, TacSimJsonOptions.Pretty);
+            if (manifest?.Shots == null) return null;
+            SanitizeManifestPaths(manifest);
+            return manifest;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -87,12 +112,30 @@ public sealed partial class SessionStore
             Shots = new List<SessionShotEntry>(basis.Shots)
         };
 
-        // Defense-in-depth: drop any crafted manifest entry whose FileName contains path separators or traversal
-        manifest.Shots.RemoveAll(s => !IsSafeBareFileName(s.FileName));
+        // Defense-in-depth: drop any crafted manifest entry whose FileName contains path separators or traversal,
+        // and strip any unsafe PosterFileName or MetadataSidecarFileName.
+        SanitizeManifestPaths(manifest);
 
         AddUnlistedShots(manifest, notices);
         notice = notices.Count > 0 ? string.Join(" ", notices) : null;
         return manifest;
+    }
+
+    internal static void SanitizeManifestPaths(SessionManifest manifest)
+    {
+        manifest.Shots.RemoveAll(s => s == null || !IsSafeBareFileName(s.FileName));
+        foreach (var s in manifest.Shots)
+        {
+            if (!string.IsNullOrEmpty(s.MetadataSidecarFileName) && !IsSafeBareFileName(s.MetadataSidecarFileName))
+                s.MetadataSidecarFileName = null;
+            if (!string.IsNullOrEmpty(s.PosterFileName))
+            {
+                if (TryNormalizeSafePosterPath(s.PosterFileName, out string normPoster))
+                    s.PosterFileName = normPoster;
+                else
+                    s.PosterFileName = null;
+            }
+        }
     }
 
     internal static bool IsSafeBareFileName(string? fileName)
@@ -102,6 +145,33 @@ public sealed partial class SessionStore
         if (Path.IsPathRooted(fileName)) return false;
         if (fileName.IndexOfAny(['\\', '/', ':']) >= 0) return false;
         return string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal);
+    }
+
+    internal static bool TryNormalizeSafePosterPath(string? posterRelPath, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(posterRelPath)) return false;
+        string trimmed = posterRelPath.Trim().Replace('\\', '/');
+        string prefix = $"{PostersFolderName}/";
+        if (!trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        string bare = trimmed[prefix.Length..];
+        if (!IsSafeBareFileName(bare)) return false;
+        normalized = $"{PostersFolderName}/{bare}";
+        return true;
+    }
+
+    private string? ResolveSafeSidecarPath(SessionShotEntry entry, string stem)
+    {
+        if (!string.IsNullOrEmpty(entry.MetadataSidecarFileName) && IsSafeBareFileName(entry.MetadataSidecarFileName))
+            return Path.Combine(OutputDirectory, entry.MetadataSidecarFileName);
+        return entry.IsVideo ? Path.Combine(OutputDirectory, $"{stem}.tacsim.json") : null;
+    }
+
+    private string? ResolveSafePosterPath(SessionShotEntry entry, string stem)
+    {
+        if (!string.IsNullOrEmpty(entry.PosterFileName) && TryNormalizeSafePosterPath(entry.PosterFileName, out string norm))
+            return Path.Combine(OutputDirectory, norm.Replace('/', Path.DirectorySeparatorChar));
+        return entry.IsVideo ? Path.Combine(PostersDirectory, $"{stem}.png") : null;
     }
 
     private void AddUnlistedShots(SessionManifest manifest, List<string> notices)
@@ -464,16 +534,12 @@ public sealed partial class SessionStore
         string json = Path.Combine(UndoneDirectory, name + ".json");
         bool hasMedia = File.Exists(from);
 
-        string? fromSidecar = !string.IsNullOrEmpty(entry.MetadataSidecarFileName)
-            ? Path.Combine(OutputDirectory, entry.MetadataSidecarFileName)
-            : (entry.IsVideo ? Path.Combine(OutputDirectory, $"{stem}.tacsim.json") : null);
+        string? fromSidecar = ResolveSafeSidecarPath(entry, stem);
         string? destSidecar = fromSidecar != null && File.Exists(fromSidecar)
             ? Path.Combine(UndoneDirectory, name + ".tacsim.json")
             : null;
 
-        string? fromPoster = !string.IsNullOrEmpty(entry.PosterFileName)
-            ? Path.Combine(OutputDirectory, entry.PosterFileName.Replace('/', Path.DirectorySeparatorChar))
-            : (entry.IsVideo ? Path.Combine(PostersDirectory, $"{stem}.png") : null);
+        string? fromPoster = ResolveSafePosterPath(entry, stem);
         string? destPoster = fromPoster != null && File.Exists(fromPoster)
             ? Path.Combine(UndoneDirectory, name + ".poster.png")
             : null;
@@ -537,10 +603,8 @@ public sealed partial class SessionStore
 
             if (entry.IsVideo)
             {
-                string? sidecarPath = !string.IsNullOrEmpty(entry.MetadataSidecarFileName)
-                    ? Path.Combine(OutputDirectory, entry.MetadataSidecarFileName)
-                    : Path.Combine(OutputDirectory, $"{Path.GetFileNameWithoutExtension(entry.FileName)}.tacsim.json");
-                if (File.Exists(sidecarPath) &&
+                string? sidecarPath = ResolveSafeSidecarPath(entry, Path.GetFileNameWithoutExtension(entry.FileName));
+                if (sidecarPath != null && File.Exists(sidecarPath) &&
                     JsonNode.Parse(AtomicFile.Retry(() => File.ReadAllText(sidecarPath))) is JsonObject sidecarObj &&
                     sidecarObj["meta"] is JsonObject metaObj)
                 {
@@ -699,10 +763,8 @@ public sealed partial class SessionStore
 
                 if (entry.IsVideo)
                 {
-                    string sidecarPath = !string.IsNullOrEmpty(entry.MetadataSidecarFileName)
-                        ? Path.Combine(OutputDirectory, entry.MetadataSidecarFileName)
-                        : Path.Combine(OutputDirectory, $"{Path.GetFileNameWithoutExtension(entry.FileName)}.tacsim.json");
-                    PatchVideoSidecarMetadata(sidecarPath, (metaObj, _) =>
+                    string? sidecarPath = ResolveSafeSidecarPath(entry, Path.GetFileNameWithoutExtension(entry.FileName));
+                    if (sidecarPath != null) PatchVideoSidecarMetadata(sidecarPath, (metaObj, _) =>
                     {
                         if (setTriageStatus)
                         {
@@ -829,10 +891,8 @@ public sealed partial class SessionStore
                 string? srcSidecar = null, tmpSidecar = null, dstSidecar = null, newSidecarName = null;
                 if (entry.IsVideo)
                 {
-                    string scCandidate = !string.IsNullOrEmpty(entry.MetadataSidecarFileName)
-                        ? Path.Combine(OutputDirectory, entry.MetadataSidecarFileName)
-                        : Path.Combine(OutputDirectory, $"{Path.GetFileNameWithoutExtension(entry.FileName)}.tacsim.json");
-                    if (File.Exists(scCandidate))
+                    string? scCandidate = ResolveSafeSidecarPath(entry, Path.GetFileNameWithoutExtension(entry.FileName));
+                    if (scCandidate != null && File.Exists(scCandidate))
                     {
                         srcSidecar = scCandidate;
                         tmpSidecar = Path.Combine(OutputDirectory, $".reorder-{nonce}-{i}.tacsim.json");
@@ -845,10 +905,8 @@ public sealed partial class SessionStore
                 string? srcPoster = null, tmpPoster = null, dstPoster = null, newPosterRel = null;
                 if (entry.IsVideo)
                 {
-                    string pCandidate = !string.IsNullOrEmpty(entry.PosterFileName)
-                        ? Path.Combine(OutputDirectory, entry.PosterFileName.Replace('/', Path.DirectorySeparatorChar))
-                        : Path.Combine(PostersDirectory, $"{Path.GetFileNameWithoutExtension(entry.FileName)}.png");
-                    if (File.Exists(pCandidate))
+                    string? pCandidate = ResolveSafePosterPath(entry, Path.GetFileNameWithoutExtension(entry.FileName));
+                    if (pCandidate != null && File.Exists(pCandidate))
                     {
                         srcPoster = pCandidate;
                         tmpPoster = Path.Combine(PostersDirectory, $".reorder-{nonce}-{i}.png");
@@ -922,6 +980,7 @@ public sealed partial class SessionStore
             }
 
             // Phase 3: best-effort embedded PNG tacsim.meta / video sidecar patching after all renames committed
+            var mockupRenames = new List<(string OldKey, string NewKey)>();
             foreach (var item in plan)
             {
                 if (!item.Entry.IsVideo && File.Exists(item.DstMedia))
@@ -961,9 +1020,20 @@ public sealed partial class SessionStore
                 if (item.NewPosterRel != null)
                     item.Entry.PosterFileName = item.NewPosterRel;
 
+                string oldStem = Path.GetFileNameWithoutExtension(item.Entry.FileName);
+                string newStemVal = Path.GetFileNameWithoutExtension(item.NewFileName);
+                if (string.IsNullOrWhiteSpace(item.Entry.ActiveScreen) &&
+                    !string.Equals(oldStem, newStemVal, StringComparison.OrdinalIgnoreCase))
+                {
+                    mockupRenames.Add((oldStem, newStemVal));
+                }
+
                 item.Entry.Sequence = item.NewSeq;
                 item.Entry.FileName = item.NewFileName;
             }
+
+            if (mockupRenames.Count > 0)
+                MockupStore.RenameScreenKeys(OutputDirectory, mockupRenames);
 
             manifest.Shots = ordered;
             manifest.NextSequence = ordered.Count + 1;
@@ -1012,6 +1082,7 @@ public sealed partial class SessionStore
             if (string.IsNullOrEmpty(ext)) ext = entry.IsVideo ? ".mp4" : ".png";
 
             int addedTargetSeq = -1;
+            SessionShotEntry? addedTargetEntry = null;
             targetStore.Change(targetMan =>
             {
                 int newSeq = Math.Max(targetMan.NextSequence, targetMan.Shots.Count > 0 ? targetMan.Shots.Max(s => s.Sequence) + 1 : 1);
@@ -1064,10 +1135,8 @@ public sealed partial class SessionStore
                     string? newPoster = null;
                     if (entry.IsVideo)
                     {
-                        string srcP = !string.IsNullOrEmpty(entry.PosterFileName)
-                            ? Path.Combine(OutputDirectory, entry.PosterFileName.Replace('/', Path.DirectorySeparatorChar))
-                            : Path.Combine(PostersDirectory, $"{Path.GetFileNameWithoutExtension(entry.FileName)}.png");
-                        if (File.Exists(srcP))
+                        string? srcP = ResolveSafePosterPath(entry, Path.GetFileNameWithoutExtension(entry.FileName));
+                        if (srcP != null && File.Exists(srcP))
                         {
                             Directory.CreateDirectory(targetStore.PostersDirectory);
                             newPoster = $"{PostersFolderName}/{newStem}.png";
@@ -1080,10 +1149,8 @@ public sealed partial class SessionStore
                     string? newSidecar = null;
                     if (entry.IsVideo)
                     {
-                        string srcSc = !string.IsNullOrEmpty(entry.MetadataSidecarFileName)
-                            ? Path.Combine(OutputDirectory, entry.MetadataSidecarFileName)
-                            : Path.Combine(OutputDirectory, $"{Path.GetFileNameWithoutExtension(entry.FileName)}.tacsim.json");
-                        if (File.Exists(srcSc))
+                        string? srcSc = ResolveSafeSidecarPath(entry, Path.GetFileNameWithoutExtension(entry.FileName));
+                        if (srcSc != null && File.Exists(srcSc))
                         {
                             newSidecar = $"{newStem}.tacsim.json";
                             string dstSc = Path.Combine(targetStore.OutputDirectory, newSidecar);
@@ -1137,6 +1204,7 @@ public sealed partial class SessionStore
                     targetMan.NextSequence = newSeq + 1;
                     targetMan.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
                     addedTargetSeq = newSeq;
+                    addedTargetEntry = cloned;
                     return true;
                 }
                 catch
@@ -1148,6 +1216,9 @@ public sealed partial class SessionStore
                     throw;
                 }
             });
+
+            if (addedTargetEntry != null && !entry.IsVideo)
+                MockupStore.CopyMockupToSession(OutputDirectory, entry, targetStore, addedTargetEntry);
 
             if (move)
             {
@@ -1201,7 +1272,8 @@ public sealed partial class SessionStore
     {
         string html = TacSimShot.Export.OfflineReviewAppBuilder.BuildOfflineReviewHtml(
             Manifest,
-            OutputDirectory);
+            OutputDirectory,
+            extrasCache: _indexExtrasCache);
         AtomicFile.Write(IndexHtmlPath, html);
     }
 }

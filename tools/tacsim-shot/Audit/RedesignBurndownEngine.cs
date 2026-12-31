@@ -69,13 +69,29 @@ public static class RedesignBurndownEngine
 
     public static BaselinePinRecord PinBaseline(string rootDir, SessionStore baselineStore, string? note = null)
     {
-        string folder = string.Equals(
-            Path.GetFullPath(baselineStore.OutputDirectory).TrimEnd('\\', '/'),
-            Path.GetFullPath(rootDir).TrimEnd('\\', '/'),
-            StringComparison.OrdinalIgnoreCase)
-            ? "."
-            : Path.GetFileName(baselineStore.OutputDirectory);
+        string normRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDir));
+        string normBase = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baselineStore.OutputDirectory));
+        string folder;
 
+        if (string.Equals(normBase, normRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            folder = ".";
+        }
+        else
+        {
+            string rootWithSep = normRoot + Path.DirectorySeparatorChar;
+            string? parent = Path.GetDirectoryName(normBase);
+            if (!normBase.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(parent, normRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException($"Baseline session '{normBase}' must live directly inside shots root '{normRoot}'.", nameof(baselineStore));
+            }
+            folder = Path.GetFileName(normBase);
+            if (!SessionStore.IsSafeBareFileName(folder))
+                throw new ArgumentException($"Invalid baseline session folder name '{folder}'.", nameof(baselineStore));
+        }
+
+        Directory.CreateDirectory(normRoot);
         var rec = new BaselinePinRecord
         {
             SessionFolder = folder,
@@ -83,7 +99,7 @@ public static class RedesignBurndownEngine
             PinnedAtUtc = DateTime.UtcNow.ToString("O"),
             Note = note
         };
-        AtomicFile.Write(Path.Combine(rootDir, BaselineFileName), JsonSerializer.Serialize(rec, TacSimJsonOptions.Pretty));
+        AtomicFile.Write(Path.Combine(normRoot, BaselineFileName), JsonSerializer.Serialize(rec, TacSimJsonOptions.Pretty));
         return rec;
     }
 
@@ -93,7 +109,14 @@ public static class RedesignBurndownEngine
         if (!File.Exists(path)) return null;
         try
         {
-            return JsonSerializer.Deserialize<BaselinePinRecord>(File.ReadAllText(path, Encoding.UTF8), TacSimJsonOptions.Pretty);
+            var rec = JsonSerializer.Deserialize<BaselinePinRecord>(File.ReadAllText(path, Encoding.UTF8), TacSimJsonOptions.Pretty);
+            if (rec == null || string.IsNullOrWhiteSpace(rec.SessionFolder))
+                return null;
+            string trimmed = rec.SessionFolder.Trim();
+            if (trimmed != "." && (!SessionStore.IsSafeBareFileName(trimmed) || SessionManager.IsReservedName(trimmed)))
+                return null;
+            rec.SessionFolder = trimmed;
+            return rec;
         }
         catch
         {
@@ -237,53 +260,85 @@ public static class RedesignBurndownEngine
                 continue;
             }
 
-            if (pair.Left == null || pair.Right == null) continue;
+            if (pair.Right == null) continue;
 
-            // 2. Unexpected pixel drift on a screen already Approved in baseline
-            if (opts.FailOnApprovedPixelDrift && baseApproved &&
-                pair.LeftPath != null && pair.RightPath != null &&
-                File.Exists(pair.LeftPath) && File.Exists(pair.RightPath))
+            // 2. Unexpected pixel drift (or missing/corrupt PNG) on a screen already Approved in baseline
+            if (opts.FailOnApprovedPixelDrift && baseApproved && pair.Left != null)
             {
-                try
+                if (string.IsNullOrEmpty(pair.LeftPath) || string.IsNullOrEmpty(pair.RightPath) ||
+                    !File.Exists(pair.LeftPath) || !File.Exists(pair.RightPath))
                 {
-                    using var bmpA = ShotComparisonEngine.LoadBitmapUnlocked(pair.LeftPath);
-                    using var bmpB = ShotComparisonEngine.LoadBitmapUnlocked(pair.RightPath);
-                    using var diff = ShotComparisonEngine.ComputeVisualDiff(bmpA, bmpB);
-                    if (diff.ChangedPercent > opts.ApprovedMaxPixelDriftPercent)
+                    regressions.Add(new ApprovedRegressionHit(
+                        pair.MatchKey, pair.DisplayLabel, pair.Left.Sequence, pair.Right.Sequence,
+                        "ApprovedImageUnreadable",
+                        "Baseline or current PNG for Approved screen is missing on disk; pixel regression gate could not verify it."));
+                }
+                else
+                {
+                    try
+                    {
+                        using var bmpA = ShotComparisonEngine.LoadBitmapUnlocked(pair.LeftPath);
+                        using var bmpB = ShotComparisonEngine.LoadBitmapUnlocked(pair.RightPath);
+                        using var diff = ShotComparisonEngine.ComputeVisualDiff(bmpA, bmpB, buildHeatmap: false);
+                        if (diff.ChangedPercent > opts.ApprovedMaxPixelDriftPercent)
+                        {
+                            regressions.Add(new ApprovedRegressionHit(
+                                pair.MatchKey, pair.DisplayLabel, pair.Left.Sequence, pair.Right.Sequence,
+                                "ApprovedPixelDrift",
+                                $"Approved screen shifted by {diff.ChangedPercent:0.00}% pixels (budget: ≤ {opts.ApprovedMaxPixelDriftPercent:0.0}%)."));
+                        }
+                    }
+                    catch (Exception ex)
                     {
                         regressions.Add(new ApprovedRegressionHit(
                             pair.MatchKey, pair.DisplayLabel, pair.Left.Sequence, pair.Right.Sequence,
-                            "ApprovedPixelDrift",
-                            $"Approved screen shifted by {diff.ChangedPercent:0.00}% pixels (budget: ≤ {opts.ApprovedMaxPixelDriftPercent:0.0}%)."));
+                            "ApprovedImageUnreadable",
+                            $"Could not decode Approved screen PNG for diff verification: {ex.Message}"));
                     }
                 }
-                catch { }
             }
 
-            // 3. New QA Error/Warning introduced on an Approved screen
-            if (opts.FailOnApprovedNewQaIssue)
+            // 3. New QA Error/Warning, severity escalation (Warning -> Error), or increased finding count on an Approved screen
+            if (opts.FailOnApprovedNewQaIssue && curFindingsBySeq.TryGetValue(pair.Right.Sequence, out var cf))
             {
-                var baseRules = baseFindingsBySeq.TryGetValue(pair.Left.Sequence, out var bf)
-                    ? bf.Where(x => x.Severity != AuditSeverity.Info).Select(x => x.RuleId).ToHashSet(StringComparer.OrdinalIgnoreCase)
-                    : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                if (curFindingsBySeq.TryGetValue(pair.Right.Sequence, out var cf))
+                var curNonInfo = cf.Where(x => x.Severity != AuditSeverity.Info).ToList();
+                if (curNonInfo.Count > 0)
                 {
-                    foreach (var nf in cf.Where(x => x.Severity != AuditSeverity.Info && !baseRules.Contains(x.RuleId)))
+                    var baseNonInfo = pair.Left != null && baseFindingsBySeq.TryGetValue(pair.Left.Sequence, out var bf)
+                        ? bf.Where(x => x.Severity != AuditSeverity.Info).ToList()
+                        : [];
+
+                    var baseByRuleSev = baseNonInfo
+                        .GroupBy(x => (Rule: x.RuleId.ToLowerInvariant(), x.Severity))
+                        .ToDictionary(g => g.Key, g => g.Count());
+
+                    foreach (var grp in curNonInfo.GroupBy(x => (Rule: x.RuleId.ToLowerInvariant(), x.Severity)))
                     {
-                        regressions.Add(new ApprovedRegressionHit(
-                            pair.MatchKey, pair.DisplayLabel, pair.Left.Sequence, pair.Right.Sequence,
-                            "ApprovedNewQaIssue",
-                            $"New {nf.Severity} `{nf.RuleId}` on Approved screen: {nf.Title}"));
+                        int baseCount = baseByRuleSev.GetValueOrDefault(grp.Key, 0);
+                        int curCount = grp.Count();
+                        if (curCount > baseCount)
+                        {
+                            var sample = grp.First();
+                            string deltaNote = baseCount == 0
+                                ? $"New {sample.Severity} `{sample.RuleId}` on Approved screen: {sample.Title}"
+                                : $"{sample.Severity} `{sample.RuleId}` increased ({baseCount} -> {curCount}) on Approved screen: {sample.Title}";
+                            regressions.Add(new ApprovedRegressionHit(
+                                pair.MatchKey, pair.DisplayLabel, pair.Left?.Sequence, pair.Right.Sequence,
+                                "ApprovedNewQaIssue",
+                                deltaNote));
+                        }
                     }
                 }
             }
+
+            if (pair.Left == null) continue;
 
             // 4. Dropped client panel feed on an Approved screen
-            if (opts.FailOnApprovedFeedDropped && pair.Left.PanelFeedKeys.Count > 0)
+            var baseFeeds = pair.Left.PanelFeedKeys ?? [];
+            if (opts.FailOnApprovedFeedDropped && baseFeeds.Count > 0)
             {
-                var curSet = new HashSet<string>(pair.Right.PanelFeedKeys, StringComparer.OrdinalIgnoreCase);
-                var dropped = pair.Left.PanelFeedKeys.Where(k => !curSet.Contains(k)).ToList();
+                var curSet = new HashSet<string>(pair.Right.PanelFeedKeys ?? [], StringComparer.OrdinalIgnoreCase);
+                var dropped = baseFeeds.Where(k => !curSet.Contains(k)).ToList();
                 if (dropped.Count > 0)
                 {
                     regressions.Add(new ApprovedRegressionHit(
