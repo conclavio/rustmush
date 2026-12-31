@@ -13,6 +13,7 @@ namespace TacSimShot.App;
 public sealed class StoryboardDialog : Form
 {
     private readonly SessionStore _store;
+    private readonly string? _repoRootPath;
     private readonly ComboBox _cmbGroupBy;
     private readonly FlowLayoutPanel _boardFlow;
     private readonly Label _lblOrderStatus;
@@ -30,9 +31,10 @@ public sealed class StoryboardDialog : Form
     public bool OrderChanged { get; private set; }
     public bool HasPendingReorder => _dirty;
 
-    public StoryboardDialog(SessionStore store)
+    public StoryboardDialog(SessionStore store, string? repoRootPath = null)
     {
         _store = store;
+        _repoRootPath = repoRootPath;
         _workingOrder = store.Manifest.Shots.OrderBy(s => s.Sequence).ToList();
 
         Text = $"Storyboard & Flow Map — {store.Manifest.SessionName}";
@@ -81,6 +83,18 @@ public sealed class StoryboardDialog : Form
         _btnApplyOrder.Enabled = false;
         _btnApplyOrder.Click += (_, _) => ApplyReorder();
 
+        var btnFlowGraph = DarkTheme.MakeScaledButton(this, "🔀 Flow Graph...");
+        btnFlowGraph.Click += (_, _) =>
+        {
+            using var dlg = new FlowGraphDialog(_store, repoRootPath: _repoRootPath);
+            dlg.JumpToShotRequested += seq =>
+            {
+                JumpToShotRequested?.Invoke(seq);
+                dlg.Close();
+            };
+            dlg.ShowDialog(this);
+        };
+
         _lblOrderStatus = new Label
         {
             AutoSize = true,
@@ -91,7 +105,7 @@ public sealed class StoryboardDialog : Form
             Text = "Click a card to select · Use arrows to reorder · Double-click to open in Studio"
         };
 
-        topBar.Controls.AddRange([lblGrp, _cmbGroupBy, _btnMoveLeft, _btnMoveRight, _btnApplyOrder, _lblOrderStatus]);
+        topBar.Controls.AddRange([lblGrp, _cmbGroupBy, _btnMoveLeft, _btnMoveRight, _btnApplyOrder, btnFlowGraph, _lblOrderStatus]);
 
         _boardFlow = new FlowLayoutPanel
         {

@@ -1,0 +1,386 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using TacSimShot.Audit;
+using TacSimShot.Catalog;
+using TacSimShot.Compare;
+using TacSimShot.Models;
+using TacSimShot.Session;
+
+namespace TacSimShot.Export;
+
+public sealed record FlowNode(
+    string NodeId,
+    string Label,
+    string Kind,
+    int FirstSequence,
+    List<int> Sequences,
+    int VisitCount,
+    int ModalDepth,
+    string? ActiveScreen,
+    string? RoomId,
+    string? TriageStatus,
+    bool IsEntry,
+    bool IsDeadEnd);
+
+public sealed record FlowEdge(
+    string FromNodeId,
+    string ToNodeId,
+    string TriggerLabel,
+    int Count,
+    List<int> SampleSequences);
+
+public sealed record FlowDiagnostic(
+    string RuleId,
+    AuditSeverity Severity,
+    string Title,
+    string Detail,
+    List<int> AffectedSequences);
+
+public sealed record NavigationFlowGraph(
+    string SessionName,
+    string GeneratedAtUtc,
+    int TotalShots,
+    int NodeCount,
+    int EdgeCount,
+    int MaxModalChainDepth,
+    int DeadEndCount,
+    List<string> UncapturedCatalogScreens,
+    List<FlowNode> Nodes,
+    List<FlowEdge> Edges,
+    List<FlowDiagnostic> Diagnostics);
+
+/// <summary>
+/// Auto-infers a directed screen navigation flow graph from ordered captures using each shot's
+/// <c>roomId</c>, <c>location</c>, <c>activeScreen</c>, <c>openModals</c>, and <c>activeTabs</c>.
+/// Surfaces deep modal chains (≥ 4 hops), dead-ends, and uncaptured catalog screens, and exports
+/// clean Mermaid flowcharts.
+/// </summary>
+public static partial class NavigationFlowAnalyzer
+{
+    public static NavigationFlowGraph Analyze(
+        string sessionName,
+        string sessionDir,
+        IReadOnlyList<SessionShotEntry> shots,
+        string? repoRootPath = null)
+    {
+        var ordered = shots.Where(s => !s.IsVideo).OrderBy(s => s.Sequence).ToList();
+        var nodeOrder = new List<string>();
+        var nodeAcc = new Dictionary<string, NodeAcc>(StringComparer.OrdinalIgnoreCase);
+        var edgeAcc = new Dictionary<(string From, string To, string Trigger), EdgeAcc>();
+        var diagnostics = new List<FlowDiagnostic>();
+
+        string? prevNodeId = null;
+        SessionShotEntry? prevShot = null;
+        int currentModalChain = 0;
+        int maxModalChain = 0;
+        var deepChainSeqs = new List<int>();
+        var visitedScreens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var clientCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            var shot = ordered[i];
+            if (!string.IsNullOrWhiteSpace(shot.ActiveScreen))
+                visitedScreens.Add(shot.ActiveScreen.Trim());
+
+            string client = InferClientFromShot(shot);
+            clientCounts[client] = clientCounts.GetValueOrDefault(client) + 1;
+
+            var (nodeId, label, kind) = DeriveNodeIdentity(shot);
+            bool hasModal = shot.OpenModals.Count > 0;
+
+            if (hasModal)
+            {
+                if (prevNodeId != null && !string.Equals(prevNodeId, nodeId, StringComparison.OrdinalIgnoreCase))
+                    currentModalChain++;
+                else if (currentModalChain == 0)
+                    currentModalChain = 1;
+            }
+            else
+            {
+                currentModalChain = 0;
+            }
+
+            if (currentModalChain > maxModalChain)
+                maxModalChain = currentModalChain;
+            if (currentModalChain >= 4)
+                deepChainSeqs.Add(shot.Sequence);
+
+            if (!nodeAcc.TryGetValue(nodeId, out var acc))
+            {
+                acc = new NodeAcc
+                {
+                    NodeId = nodeId,
+                    Label = label,
+                    Kind = kind,
+                    FirstSequence = shot.Sequence,
+                    ActiveScreen = shot.ActiveScreen,
+                    RoomId = shot.RoomId,
+                    TriageStatus = shot.TriageStatus,
+                    IsEntry = i == 0
+                };
+                nodeAcc[nodeId] = acc;
+                nodeOrder.Add(nodeId);
+            }
+            acc.Sequences.Add(shot.Sequence);
+            acc.VisitCount++;
+            acc.ModalDepth = Math.Max(acc.ModalDepth, Math.Max(shot.OpenModals.Count, currentModalChain));
+            if (!string.IsNullOrWhiteSpace(shot.TriageStatus))
+                acc.TriageStatus = shot.TriageStatus;
+
+            if (prevNodeId != null && prevShot != null && !string.Equals(prevNodeId, nodeId, StringComparison.OrdinalIgnoreCase))
+            {
+                string trigger = DescribeTransitionTrigger(prevShot, shot);
+                var eKey = (prevNodeId, nodeId, trigger);
+                if (!edgeAcc.TryGetValue(eKey, out var ea))
+                {
+                    ea = new EdgeAcc { From = prevNodeId, To = nodeId, Trigger = trigger };
+                    edgeAcc[eKey] = ea;
+                }
+                ea.Count++;
+                if (ea.SampleSequences.Count < 8)
+                    ea.SampleSequences.Add(shot.Sequence);
+            }
+
+            prevNodeId = nodeId;
+            prevShot = shot;
+        }
+
+        var outgoingCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in edgeAcc.Values)
+            outgoingCounts[e.From] = outgoingCounts.GetValueOrDefault(e.From) + 1;
+
+        var nodes = new List<FlowNode>();
+        int deadEnds = 0;
+        for (int i = 0; i < nodeOrder.Count; i++)
+        {
+            var a = nodeAcc[nodeOrder[i]];
+            bool isLastNode = nodeOrder.Count > 1 && prevNodeId != null && string.Equals(a.NodeId, prevNodeId, StringComparison.OrdinalIgnoreCase);
+            bool hasOut = outgoingCounts.GetValueOrDefault(a.NodeId) > 0;
+            bool isDeadEnd = nodeOrder.Count > 1 && !hasOut && (a.Kind == "modal" || !isLastNode);
+            if (isDeadEnd) deadEnds++;
+
+            nodes.Add(new FlowNode(
+                NodeId: a.NodeId,
+                Label: a.Label,
+                Kind: a.Kind,
+                FirstSequence: a.FirstSequence,
+                Sequences: a.Sequences,
+                VisitCount: a.VisitCount,
+                ModalDepth: a.ModalDepth,
+                ActiveScreen: a.ActiveScreen,
+                RoomId: a.RoomId,
+                TriageStatus: a.TriageStatus,
+                IsEntry: a.IsEntry,
+                IsDeadEnd: isDeadEnd));
+        }
+
+        var edges = edgeAcc.Values
+            .OrderBy(e => e.SampleSequences.FirstOrDefault())
+            .Select(e => new FlowEdge(e.From, e.To, e.Trigger, e.Count, e.SampleSequences))
+            .ToList();
+
+        if (maxModalChain >= 4)
+        {
+            diagnostics.Add(new FlowDiagnostic(
+                "DeepModalChain",
+                AuditSeverity.Warning,
+                $"Deep modal navigation chain ({maxModalChain} consecutive hops)",
+                $"Player traversed {maxModalChain} consecutive modal/tab hops without returning to gameplay. Flatten hierarchy or surface direct shortcuts.",
+                deepChainSeqs.Distinct().ToList()));
+        }
+
+        if (deadEnds > 0)
+        {
+            var deadNodes = nodes.Where(n => n.IsDeadEnd).ToList();
+            diagnostics.Add(new FlowDiagnostic(
+                "DeadEndScreen",
+                AuditSeverity.Info,
+                $"{deadEnds} dead-end modal/screen node(s) with no outgoing transition",
+                $"Nodes with no recorded exit: {string.Join(", ", deadNodes.Take(6).Select(n => n.Label))}.",
+                deadNodes.Select(n => n.FirstSequence).ToList()));
+        }
+
+        var uncapturedCatalog = new List<string>();
+        string? repoRoot = ScreenCatalog.FindRepoRoot(repoRootPath);
+        if (repoRoot != null && visitedScreens.Count > 0)
+        {
+            try
+            {
+                var cat = ScreenCatalog.Load(repoRoot);
+                string primaryClient = clientCounts.OrderByDescending(kv => kv.Value).FirstOrDefault().Key ?? "unity";
+                foreach (var entry in cat.ForClient(primaryClient))
+                {
+                    if (!visitedScreens.Contains(entry.Id))
+                        uncapturedCatalog.Add(entry.Id);
+                }
+                if (uncapturedCatalog.Count > 0)
+                {
+                    diagnostics.Add(new FlowDiagnostic(
+                        "UncapturedCatalogScreens",
+                        AuditSeverity.Info,
+                        $"{uncapturedCatalog.Count} {primaryClient} catalog screen(s) not visited in flow",
+                        $"Unvisited IDs: {string.Join(", ", uncapturedCatalog.Take(10))}{(uncapturedCatalog.Count > 10 ? $" (+{uncapturedCatalog.Count - 10} more)" : "")}",
+                        new List<int>()));
+                }
+            }
+            catch { }
+        }
+
+        return new NavigationFlowGraph(
+            SessionName: sessionName,
+            GeneratedAtUtc: DateTime.UtcNow.ToString("O"),
+            TotalShots: ordered.Count,
+            NodeCount: nodes.Count,
+            EdgeCount: edges.Count,
+            MaxModalChainDepth: maxModalChain,
+            DeadEndCount: deadEnds,
+            UncapturedCatalogScreens: uncapturedCatalog,
+            Nodes: nodes,
+            Edges: edges,
+            Diagnostics: diagnostics);
+    }
+
+    /// <summary>Exports the navigation graph as a valid Mermaid flowchart with quoted labels.</summary>
+    public static string ToMermaidFlowchart(NavigationFlowGraph graph, bool topDown = false)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine(topDown ? "flowchart TD" : "flowchart LR");
+
+        var idMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < graph.Nodes.Count; i++)
+        {
+            var n = graph.Nodes[i];
+            string mid = $"N{i + 1}";
+            idMap[n.NodeId] = mid;
+            string safeLabel = SanitizeMermaidLabel($"{n.Label} (#{n.FirstSequence:D3})");
+            string shape = n.Kind == "modal"
+                ? $"{mid}(\"{safeLabel}\")"
+                : $"{mid}[\"{safeLabel}\"]";
+            sb.AppendLine($"  {shape}");
+        }
+
+        foreach (var e in graph.Edges)
+        {
+            if (!idMap.TryGetValue(e.FromNodeId, out string? fromId) ||
+                !idMap.TryGetValue(e.ToNodeId, out string? toId))
+                continue;
+            string trig = SanitizeMermaidLabel(e.Count > 1 ? $"{e.TriggerLabel} ×{e.Count}" : e.TriggerLabel);
+            sb.AppendLine($"  {fromId} -->|\"{trig}\"| {toId}");
+        }
+
+        // Visual styling classes for entry, modal, and dead-end nodes
+        var modalIds = graph.Nodes.Where(n => n.Kind == "modal").Select(n => idMap[n.NodeId]).ToList();
+        var deadIds = graph.Nodes.Where(n => n.IsDeadEnd).Select(n => idMap[n.NodeId]).ToList();
+        if (modalIds.Count > 0)
+        {
+            sb.AppendLine("  classDef modal fill:#1b2c4a,stroke:#4ea8ff,color:#e8effa;");
+            sb.AppendLine($"  class {string.Join(",", modalIds)} modal;");
+        }
+        if (deadIds.Count > 0)
+        {
+            sb.AppendLine("  classDef deadend fill:#3a2028,stroke:#f26464,color:#ffe6ea;");
+            sb.AppendLine($"  class {string.Join(",", deadIds)} deadend;");
+        }
+
+        return sb.ToString();
+    }
+
+    private static (string NodeId, string Label, string Kind) DeriveNodeIdentity(SessionShotEntry shot)
+    {
+        if (shot.OpenModals.Count > 0)
+        {
+            string primaryModal = shot.OpenModals[^1];
+            string? tab = shot.ActiveTabs.TryGetValue(primaryModal, out string? t) && !string.IsNullOrWhiteSpace(t) ? t : null;
+            string id = tab != null ? $"modal:{primaryModal}:{tab}" : $"modal:{primaryModal}";
+            string label = tab != null ? $"{primaryModal} [{tab}]" : primaryModal;
+            return (NormalizeNodeId(id), label, "modal");
+        }
+
+        if (!string.IsNullOrWhiteSpace(shot.ActiveScreen))
+        {
+            string scr = shot.ActiveScreen.Trim();
+            string label = !string.IsNullOrWhiteSpace(shot.Location) && !shot.Location.Equals(scr, StringComparison.OrdinalIgnoreCase)
+                ? $"{shot.Location} ({scr})"
+                : scr;
+            return (NormalizeNodeId($"screen:{scr}"), Truncate(label, 42), "screen");
+        }
+
+        if (!string.IsNullOrWhiteSpace(shot.RoomId))
+        {
+            string loc = !string.IsNullOrWhiteSpace(shot.Location) ? shot.Location! : shot.RoomId!;
+            return (NormalizeNodeId($"room:{shot.RoomId}"), Truncate(loc, 42), "location");
+        }
+
+        string fallback = !string.IsNullOrWhiteSpace(shot.Location) ? shot.Location! : shot.InferredTitle;
+        return (NormalizeNodeId($"loc:{fallback}"), Truncate(fallback, 42), "location");
+    }
+
+    private static string DescribeTransitionTrigger(SessionShotEntry prev, SessionShotEntry next)
+    {
+        var addedModals = next.OpenModals.Except(prev.OpenModals, StringComparer.OrdinalIgnoreCase).ToList();
+        if (addedModals.Count > 0) return $"Open {addedModals[0]}";
+
+        var removedModals = prev.OpenModals.Except(next.OpenModals, StringComparer.OrdinalIgnoreCase).ToList();
+        if (removedModals.Count > 0 && next.OpenModals.Count == 0) return $"Close {removedModals[0]}";
+
+        foreach (var kv in next.ActiveTabs)
+        {
+            if (!prev.ActiveTabs.TryGetValue(kv.Key, out string? oldTab) || !string.Equals(oldTab, kv.Value, StringComparison.OrdinalIgnoreCase))
+                return $"Tab {kv.Value}";
+        }
+
+        if (!string.Equals(prev.RoomId, next.RoomId, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(next.Location))
+            return $"Move -> {Truncate(next.Location!, 22)}";
+
+        if (!string.Equals(prev.ActiveScreen, next.ActiveScreen, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(next.ActiveScreen))
+            return $"Go {Truncate(next.ActiveScreen!, 22)}";
+
+        return "Next";
+    }
+
+    private static string InferClientFromShot(SessionShotEntry shot)
+    {
+        if (shot.Tags.Any(t => t.Equals("web", StringComparison.OrdinalIgnoreCase) || t.Equals("edge", StringComparison.OrdinalIgnoreCase)))
+            return "web";
+        if (shot.Tags.Any(t => t.Equals("terminal", StringComparison.OrdinalIgnoreCase) || t.Equals("w11term", StringComparison.OrdinalIgnoreCase)))
+            return "terminal";
+        return "unity";
+    }
+
+    private static string NormalizeNodeId(string raw) =>
+        NonIdCharsRegex().Replace(raw.Trim().ToLowerInvariant(), "_").Trim('_');
+
+    private static string SanitizeMermaidLabel(string s) =>
+        s.Replace("\"", "'").Replace("\r", " ").Replace("\n", " ").Trim();
+
+    private static string Truncate(string s, int max) =>
+        s.Length <= max ? s : s[..Math.Max(1, max - 1)] + "…";
+
+    private sealed class NodeAcc
+    {
+        public string NodeId = string.Empty;
+        public string Label = string.Empty;
+        public string Kind = "location";
+        public int FirstSequence;
+        public List<int> Sequences { get; } = new();
+        public int VisitCount;
+        public int ModalDepth;
+        public string? ActiveScreen;
+        public string? RoomId;
+        public string? TriageStatus;
+        public bool IsEntry;
+    }
+
+    private sealed class EdgeAcc
+    {
+        public string From = string.Empty;
+        public string To = string.Empty;
+        public string Trigger = string.Empty;
+        public int Count;
+        public List<int> SampleSequences { get; } = new();
+    }
+
+    [GeneratedRegex(@"[^a-z0-9:_-]+")]
+    private static partial Regex NonIdCharsRegex();
+}

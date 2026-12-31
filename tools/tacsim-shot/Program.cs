@@ -68,6 +68,9 @@ internal static class Program
         string? showcaseBefore = null;
         string? showcaseAfter = null;
         string? showcaseOut = null;
+        bool runFlow = false;
+        string? mermaidOutPath = null;
+        string? flowHtmlOutPath = null;
         string? exportPackOut = null;
         string? exportGifSrc = null;
         string? exportGifOut = null;
@@ -311,6 +314,15 @@ internal static class Program
                     if (!TryNextArg(args, ref i, a, out showcaseAfter)) return 2;
                     if (!TryNextArg(args, ref i, a, out showcaseOut)) return 2;
                     break;
+                case "--flow":
+                    runFlow = true;
+                    break;
+                case "--mermaid":
+                    if (!TryNextArg(args, ref i, a, out mermaidOutPath)) return 2;
+                    break;
+                case "--html":
+                    if (!TryNextArg(args, ref i, a, out flowHtmlOutPath)) return 2;
+                    break;
                 case "--export-pack":
                     if (!TryNextArg(args, ref i, a, out exportPackOut)) return 2;
                     break;
@@ -435,7 +447,7 @@ internal static class Program
                 return 0;
             }
 
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, aspectMatrixSessions, triptychOutDir, reportOutPath, runAudit, runStyleDna, tokensOutDir, runIa, briefOutPath, briefScreensSpec, globalSearchQuery, ghostMockupPath, ghostOpacityPct, pinBaseline, checkBaseline, baselineSessionName, exportPackOut);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, aspectMatrixSessions, triptychOutDir, reportOutPath, runAudit, runStyleDna, tokensOutDir, runIa, briefOutPath, briefScreensSpec, globalSearchQuery, ghostMockupPath, ghostOpacityPct, pinBaseline, checkBaseline, baselineSessionName, runFlow, mermaidOutPath, flowHtmlOutPath, exportPackOut);
         }
         catch (Exception ex)
         {
@@ -444,7 +456,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? aspectMatrixSessions, string? triptychOutDir, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, bool runIa, string? briefOutPath, string? briefScreensSpec, string? globalSearchQuery, string? ghostMockupPath, int ghostOpacityPct, bool pinBaseline, bool checkBaseline, string? baselineSessionName, string? exportPackOut)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? aspectMatrixSessions, string? triptychOutDir, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, bool runIa, string? briefOutPath, string? briefScreensSpec, string? globalSearchQuery, string? ghostMockupPath, int ghostOpacityPct, bool pinBaseline, bool checkBaseline, string? baselineSessionName, bool runFlow, string? mermaidOutPath, string? flowHtmlOutPath, string? exportPackOut)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -504,6 +516,12 @@ internal static class Program
         {
             var baseSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
             return RunCheckBaselineCli(rootDir, sessionName, baselineSessionName, baseSettings.RepoRootPath, reportOutPath);
+        }
+
+        if (runFlow || !string.IsNullOrWhiteSpace(mermaidOutPath) || !string.IsNullOrWhiteSpace(flowHtmlOutPath))
+        {
+            var flowSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunFlowCli(rootDir, sessionName, flowSettings.RepoRootPath, reportOutPath, mermaidOutPath, flowHtmlOutPath);
         }
 
         if (globalSearchQuery != null)
@@ -1307,6 +1325,39 @@ internal static class Program
             s.FileName.Contains(tok, StringComparison.OrdinalIgnoreCase))).ToList();
     }
 
+    private static int RunFlowCli(string rootDir, string? sessionName, string? repoRootPath, string? reportOutPath, string? mermaidOutPath, string? flowHtmlOutPath)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (dir == null) { Console.Error.WriteLine($"Session not found under '{rootDir}'."); return 1; }
+
+        var store = new SessionStore(dir);
+        var graph = NavigationFlowAnalyzer.Analyze(store.Manifest.SessionName, dir, store.Manifest.Shots, repoRootPath);
+        Console.WriteLine($"Navigation Flow: {graph.SessionName} — {graph.NodeCount} node(s), {graph.EdgeCount} edge(s), max modal chain={graph.MaxModalChainDepth}, dead-ends={graph.DeadEndCount}");
+        foreach (var d in graph.Diagnostics)
+            Console.WriteLine($"  [{d.Severity,-7}] {d.RuleId,-24} {d.Title}");
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(graph, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote flow graph JSON: {Path.GetFullPath(reportOutPath)}");
+        }
+        if (!string.IsNullOrWhiteSpace(mermaidOutPath))
+        {
+            File.WriteAllText(mermaidOutPath, NavigationFlowAnalyzer.ToMermaidFlowchart(graph), new UTF8Encoding(false));
+            Console.WriteLine($"Wrote Mermaid flowchart: {Path.GetFullPath(mermaidOutPath)}");
+        }
+        if (!string.IsNullOrWhiteSpace(flowHtmlOutPath))
+        {
+            string html = OfflineReviewAppBuilder.BuildOfflineReviewHtml(store.Manifest, dir, repoRootPath, startOnFlowTab: true);
+            File.WriteAllText(flowHtmlOutPath, html, new UTF8Encoding(false));
+            Console.WriteLine($"Wrote offline interactive review app: {Path.GetFullPath(flowHtmlOutPath)}");
+        }
+        return 0;
+    }
+
     private static int RunPinBaselineCli(string rootDir, string? sessionName)
     {
         var mgr = new SessionManager(rootDir);
@@ -1411,6 +1462,7 @@ USAGE:
   tacsim-shot --pin-baseline --session <n>   Pin a session as the "Before Redesign" baseline for burndown & regression checks
   tacsim-shot --check-baseline [--session n] Compare current session against pinned baseline (exits 1 on Approved regressions)
   tacsim-shot --showcase <a> <b> <out>       Generate a PR Before/After composite PNG or animated wipe-reveal GIF (.png / .gif)
+  tacsim-shot --flow [--session <name>]      Infer screen navigation flow graph [--mermaid out.mmd] [--html flow.html] [--report out.json]
   tacsim-shot --export-pack <dir-or-zip>     Export a Design Critique Pack (brief, deduplicated schemas, PNGs)
   tacsim-shot --export-gif <mp4> <out.gif>   Export a looping animated GIF from an MP4 [--start S --end E --gif-fps 10 --gif-width 960]
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files
