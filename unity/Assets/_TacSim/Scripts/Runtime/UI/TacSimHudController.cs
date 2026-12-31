@@ -1339,6 +1339,7 @@ namespace TacSim.UI
             BuildPanels(_hudRoot.transform);
             QuestJournal = gameObject.GetComponent<TacSimQuestJournal>() ?? gameObject.AddComponent<TacSimQuestJournal>();
             QuestJournal.BuildUi(_hudRoot.transform, _uiFont, Panels, () => WhyNothingGoes);
+            BindTracker();
             Overlays?.BindQuestJournal(QuestJournal);
             GroundChart?.BindQuestJournal(QuestJournal);
             SolarMap?.BindQuestJournal(QuestJournal);
@@ -1349,7 +1350,7 @@ namespace TacSim.UI
                 _lastListingsSignature = null;
                 DrawPerson();
                 RefreshSailingQuestGuidance();
-                RefreshQuestTopBadgeAndRoomBanner();
+                RefreshJournalBadge();
                 RefreshEconomyPanelsQuestGuidance();
                 if (_quickActionsContainer != null && _lastQuickActionKey != null && _lastQuickActionSeated.HasValue)
                 {
@@ -1437,7 +1438,7 @@ namespace TacSim.UI
             HidePeople(_isCinematicHudActive);
             HideQuickBar(_isCinematicHudActive);
             HideNotices(_isCinematicHudActive);
-            RefreshQuestTopBadgeAndRoomBanner();
+            RefreshJournalBadge();
         }
 
         private static EventSystem EnsureEventSystem()
@@ -1500,8 +1501,6 @@ namespace TacSim.UI
             BuildNotices();
 
             PanelBar = new TacSimPanelBar(_hudRoot.transform, _uiFont, this, strip);
-
-            BuildQuestBanner();
 
             BuildTargetFrame(_hudRoot.transform);
             BuildPrompt();
@@ -3801,7 +3800,7 @@ namespace TacSim.UI
         private void HandleBoundTradeStateChanged()
         {
             RefreshTradeTerminal();
-            RefreshQuestTopBadgeAndRoomBanner();
+            RefreshJournalBadge();
             if (_quickActionsContainer != null && _lastQuickActionKey != null && _lastQuickActionSeated.HasValue)
             {
                 RefreshContextualQuickActions(_lastQuickActionKey, _lastQuickActionSeated.Value);

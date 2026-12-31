@@ -209,7 +209,8 @@ namespace TacSim.Tests
                 Follow();
                 StringAssert.Contains(tag, _coord.Hud.SailingOutputSnapshot);
                 StringAssert.Contains(tag, _coord.Hud.SailingQuestBannerText);
-                StringAssert.Contains(tag, _coord.Hud.QuestJournal.TrackerDetailSnapshot);
+                Assert.AreEqual(tag == "[FUEL SHORT]", _coord.Hud.QuestJournal.ShownCard.IsShipShort, _coord.Hud.QuestJournal.TrackerDetailSnapshot);
+                StringAssert.Contains("Isidis Concession", _coord.Hud.QuestJournal.ShownCard.Ship);
             }
             FuelShort(1);
             Follow();

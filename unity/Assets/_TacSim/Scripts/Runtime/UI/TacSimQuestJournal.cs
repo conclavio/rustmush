@@ -439,8 +439,6 @@ namespace TacSim.UI
         internal const string CargoMissing = "[CARGO MISSING]";
 
         private Font _font;
-        /// <summary>What the server answered to the last `+quest`. It shows until the panel feed has quests.</summary>
-        private bool _manualPinActive;
         private int _selectedQuestIndex;
         /// <summary>The second press of ABANDON and DECLINE, in the journal and in the talk window.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
@@ -589,7 +587,7 @@ namespace TacSim.UI
 
         /// <summary>Opens the window with the two buttons for the license and the lease. Each of them asks for a second press.</summary>
         public const string OpenFitOut = "ui:open_fitout";
-        private const string OpenTrade = "ui:open_exchange";
+        private const string OpenTrade = "ui:open_exchange", OpenCoop = "ui:open_coop_enrol";
 
         /// <summary>
         /// The next step is done in a window of the desk where the player stands: what the button that opens it says, and its
@@ -599,11 +597,12 @@ namespace TacSim.UI
         {
             var step = NextStepOf(quest);
             string kind = step?.Objective?.Kind;
-            (label, command) = kind == TacSimQuestProgress.WorksStep ? ("OPEN WORKS", TacSimQuestProgress.OpenWorks)
-                : (kind == LicenseStep ? "BUY LICENSE" : "LEASE RIG", OpenFitOut);
+            (label, command) = kind == TacSimQuestProgress.WorksStep ? ("Open works", TacSimQuestProgress.OpenWorks)
+                : kind == CoopStep ? ("Enroll a ship", OpenCoop)
+                : (kind == LicenseStep ? "Buy license" : "Lease rig", OpenFitOut);
             if (kind == LicenseStep) return true;
-            if (kind == RigStep || kind == TacSimQuestProgress.WorksStep) return IsRoomOf(step, _shownRoomEntry);
-            (label, command) = ("SELL HERE", OpenTrade);
+            if (kind == RigStep || kind == CoopStep || kind == TacSimQuestProgress.WorksStep) return IsRoomOf(step, _shownRoomEntry);
+            (label, command) = ("Sell here", OpenTrade);
             return TryGetSaleHere(quest, out var sale) && sale.Progress != null && IsRoomOf(sale, _shownRoomEntry);
         }
 
@@ -1039,10 +1038,6 @@ namespace TacSim.UI
         public int CompletedQuestCount => LatestPanel?.Completed.Count ?? 0;
 
         public bool HasPinnedObjective => !string.IsNullOrEmpty(PinnedTitle);
-        public bool IsTrackerVisible => _trackerRoot != null && _trackerRoot.activeSelf;
-        public bool IsTrackerCollapsed => _trackerCollapsed;
-        public bool IsTrackerWayfinderVisible => _trackerNavBtn != null && _trackerNavBtn.gameObject.activeSelf;
-        public bool IsTrackerCycleVisible => _trackerCycleBtn != null && _trackerCycleBtn.gameObject.activeSelf;
         public bool IsJournalPrefillVisible => _qPrefillBtn != null && _qPrefillBtn.gameObject.activeSelf;
         public bool IsJournalWayfinderVisible => _qWayfinderBtn != null && _qWayfinderBtn.gameObject.activeSelf;
         public string JournalPrefillLabelSnapshot => _qPrefillLbl != null ? _qPrefillLbl.text : string.Empty;
@@ -1905,6 +1900,8 @@ namespace TacSim.UI
             _shownRoomId = roomId ?? string.Empty;
             _shownRoomEntry = roomEntry ?? string.Empty;
             ShowMarks();
+            // How far the room of the quest is, and which desk is here, are another now.
+            SyncStructuredTrackerCard();
         }
 
         /// <summary>
@@ -2904,8 +2901,7 @@ namespace TacSim.UI
             _seenCompletedKeys.Clear();
             LastCompletedNextStepHint = string.Empty;
             LastMilestoneStep = 0;
-            _manualPinActive = false;
-            ClearPinnedObjective();
+            ForgetTracker();
             CloseQuestDialog();
             SetOpen(false);
             OnQuestsPanelUpdated?.Invoke();
@@ -2943,16 +2939,16 @@ namespace TacSim.UI
             }
             return fallback;
         }
-        private static readonly (string key, string shortLabel, string giverLabel, string giverRoomEntry, string giverRoomName, string locationLabel)[] GuidedTourRoadmapMeta =
+        private static readonly (string key, string shortLabel, string title, string giverLabel, string giverRoomEntry, string giverRoomName, string locationLabel)[] GuidedTourRoadmapMeta =
         {
-            ("tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "Co-op Charter", "Maren Halvorsen", "room.c03_arrivals", "Port Watch Arrivals", "Ceres Arrivals -> Registry"),
-            ("tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector", "Dray-P Refit", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres Registry -> Exchange"),
-            (PreflightStepKey, "Pre-flight", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Exchange & Chandlery"),
-            ("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining", "Surface Mining", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Surface Landing Site"),
-            ("tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore", "Sell Mined Ore", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Exchange -> Registry"),
-            ("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "Locker & Tanks", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres Chandlery & Exchange"),
-            ("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "Metals Haul", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres -> Stickney Receiving"),
-            ("tacsim.quests.guided_onboarding/quest.guide_04_return_haul", "Return Load", "Jonas Achterberg-Nkemelu", "room.p07_receiving", "Receiving Counter", "Stickney -> Ceres Chandlery")
+            ("tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "Co-op Charter", "First Papers at the Registry", "Maren Halvorsen", "room.c03_arrivals", "Port Watch Arrivals", "Ceres Arrivals -> Registry"),
+            ("tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector", "Dray-P Refit", "Refit the Dray for Surface Mining", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres Registry -> Exchange"),
+            (PreflightStepKey, "Pre-flight", "Fit Out for the Surface", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Exchange & Chandlery"),
+            ("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining", "Surface Mining", "Scan, Sound, and Mine a Landing Site", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Surface Landing Site"),
+            ("tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore", "Sell Mined Ore", "Deliver Your Mined Ore to Market", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Exchange -> Registry"),
+            ("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "Locker & Tanks", "Fill Up for the Long Haul", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres Chandlery & Exchange"),
+            ("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "Metals Haul", "Metals Down the Corridor", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres -> Stickney Receiving"),
+            ("tacsim.quests.guided_onboarding/quest.guide_04_return_haul", "Return Load", "A Return Load for Ceres", "Jonas Achterberg-Nkemelu", "room.p07_receiving", "Receiving Counter", "Stickney -> Ceres Chandlery")
         };
 
         /// <summary>The step that stocks the locker and the tank.</summary>
@@ -2962,6 +2958,12 @@ namespace TacSim.UI
         private const string PreflightStepKey = "tacsim.quests.guided_onboarding/quest.guide_08_preflight";
 
         private static readonly string[] GuidedTourKeys = GuidedTourRoadmapMeta.Select(step => step.key).ToArray();
+
+        /// <summary>
+        /// The title of a step, as its quest has it. The feed tells the title of a quest only to who is offered it or has it, and between two
+        /// steps nobody here offers the next one.
+        /// </summary>
+        internal static string TourTitleOf(int step) => step > 0 && step <= GuidedTourRoadmapMeta.Length ? GuidedTourRoadmapMeta[step - 1].title : string.Empty;
 
         /// <summary>How many steps the tour has.</summary>
         public static int TourSteps => GuidedTourKeys.Length;

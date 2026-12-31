@@ -21,14 +21,12 @@ namespace TacSim.UI
         private const float Edge = 8f;
         private const string Chat = "CommsDrawer";
         internal const string Wayfinder = "WayfinderCompassBanner";
-        /// <summary>The right end of the frame of the target, with a gap.</summary>
+        /// <summary>The right end of the frames in a seat, with a gap.</summary>
         private const float BesideFrames = 572f;
         /// <summary>How far down the lines in the middle at the top of a fight reach, and half a line more.</summary>
         private const float BelowMiddle = 226f;
-        /// <summary>The same for two rows of banners, such as the scene under the quest offer.</summary>
+        /// <summary>The same for two rows, such as the scene under the way.</summary>
         private const float BelowScene = 208f;
-        /// <summary>The right end of the banners is this far from the edge of the screen, beside the map.</summary>
-        private const float BesideClock = 244f;
         /// <summary>How high the log is when the player has not made it higher.</summary>
         internal const float ChatHeight = TacSimFrameLayout.LogCollapsed;
 
@@ -65,7 +63,7 @@ namespace TacSim.UI
         internal static readonly string[] PartNames =
         {
             "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", KeyPrompt, "StatusStrip",
-            "ActiveRpSceneBanner", "RoomQuestActionBanner", Wayfinder, "PinnedObjectiveTracker", Map, "PlayerUnitFrame", "TargetUnitFrame",
+            TacSimScenePill.Name, Wayfinder, TacSimTrackerPanel.ObjectName, Map, "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName, "BridgeHoloControlsStrip", "OrbitalMiningAndTacBar",
             "PlaceHeader", "DeckMap", "TargetFrame", "QuickActionBar", "UpdateChip", "MailNotice",
         };
@@ -76,7 +74,7 @@ namespace TacSim.UI
         /// </summary>
         private static readonly string[] BehindCards =
         {
-            "StatusStrip", "ActiveRpSceneBanner", "RoomQuestActionBanner", "ArenaArmorSchematic", "ArenaTargetInspectCard",
+            "StatusStrip", TacSimScenePill.Name, "ArenaArmorSchematic", "ArenaTargetInspectCard",
             "ArenaCombatFeedPanel", "ArenaCompassTape", "DockStatusLine", "DockDampButton", "DockAssistButton", "DockAbortButton", "DockBrakeButton",
             "UpdateChip",
         };
@@ -210,8 +208,8 @@ namespace TacSim.UI
             }
             bool isOpen = open.Count > 0;
             if (_shield.activeSelf != (isOpen && !PanelIsFree)) _shield.SetActive(isOpen && !PanelIsFree);
-            // The banners have a row each, under the figures of the ship or the frame of the target: the offer of a quest, the way that
-            // is shown, and the scene.
+            // The way that is shown and the scene have a row each, under the figures of the ship or the frame of the target. Both are for the
+            // walk, and stand between the column and the tracker, or a side panel.
             MiddleFoot = UnderFigures;
             float top = -UnderFigures;
             if (Named(TacSimTargetFrame.ObjectName) is { } target && Shown(target.name))
@@ -219,29 +217,20 @@ namespace TacSim.UI
                 MiddleFoot = -target.offsetMin.y;
                 top = target.offsetMin.y - 10f;
             }
-            if (Named("RoomQuestActionBanner") is { } quest)
-            {
-                quest.offsetMin = new Vector2(quest.offsetMin.x, top - 36f);
-                quest.offsetMax = new Vector2(quest.offsetMax.x, top);
-                if (Shown(quest.name))
-                {
-                    MiddleFoot = 36f - top;
-                    top -= 40f;
-                }
-            }
             if (Named(Wayfinder) is { } way && Shown(Wayfinder))
             {
-                var (from, to) = Between(Made(way).width, BesideFrames, screen.x - BesideClock, screen.x);
+                float right = screen.x - TacSimFrameLayout.SideMargin - SideWidth - TacSimFrameLayout.Gap;
+                var (from, to) = Between(Made(way).width, TacSimFrameLayout.RightAreaLeft, right, TacSimFrameLayout.RightAreaLeft + right);
                 way.offsetMin = new Vector2(from - screen.x * 0.5f, top - 34f);
                 way.offsetMax = new Vector2(to - screen.x * 0.5f, top);
                 MiddleFoot = 34f - top;
                 top -= 38f;
             }
-            if (Named("ActiveRpSceneBanner") is { } scene)
+            if (Named(TacSimScenePill.Name) is { } scene)
             {
-                scene.offsetMin = new Vector2(scene.offsetMin.x, top - 34f);
-                scene.offsetMax = new Vector2(scene.offsetMax.x, top);
-                if (Shown("ActiveRpSceneBanner")) MiddleFoot = 34f - top;
+                float wide = scene.sizeDelta.x;
+                TacSimPanelColumn.Stand(scene, Mathf.Floor(TacSimFrameLayout.MiddleOf(screen.x, SideWidth) - wide / 2f), -top, wide, TacSimScenePill.Height);
+                if (Shown(scene.name)) MiddleFoot = TacSimScenePill.Height - top;
             }
 
             // The pill of a letter stands there too, for as long as it is shown. It takes its place from the lowest banner, so it is no part of that.

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TacSim.Net;
 using TacSim.UI;
 using TacSim.World;
@@ -64,9 +65,15 @@ namespace TacSim.Core
             return hull != null && id != null && hull.Compartments.TryGetValue(id, out var room) ? AtlasFloorPlan.NameOf(hull, room) : string.Empty;
         }
 
+        /// <summary>Told to the map in each frame, so it is used again.</summary>
+        private readonly List<DeckStep> _deckSteps = new List<DeckStep>();
+
         private void SyncMinimapQuestObjective()
         {
             if (Hud?.Minimap == null) return;
+            _deckSteps.Clear();
+            if (!_isAboardShip) Hud.QuestJournal?.DeckStepsInto(_deckSteps);
+            Hud.DeckMap.SetSteps(_deckSteps);
             if (Hud.QuestJournal != null &&
                 Hud.QuestJournal.TryGetMinimapObjective(out string roomEntry, out _, out bool hasOffer))
             {
@@ -80,7 +87,8 @@ namespace TacSim.Core
                     // Somebody in this room has a quest, and no other one is followed.
                     if (string.IsNullOrEmpty(marked) && hasOffer) marked = _serverStationRoomEntry;
                 }
-                if (!_isAboardShip) Hud.DeckMap.SetQuest(marked);
+                // The server names a room for a license and for a landing site too, and there is nothing to do there.
+                if (!_isAboardShip) Hud.DeckMap.SetQuest(marked == roomEntry && Hud.QuestJournal.HasNoRoomFor(marked) ? string.Empty : marked);
                 SyncStationQuestBreadcrumb(roomEntry);
             }
             else

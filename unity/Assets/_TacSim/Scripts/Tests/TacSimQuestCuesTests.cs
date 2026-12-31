@@ -188,6 +188,8 @@ namespace TacSim.Tests
             Assert.IsTrue(TalkButtons.Any(label => label.StartsWith(offer)), string.Join("\n", TalkButtons));
         }
 
+        private string Badge => Journal.TryGetCheckpointLiveBadge(Journal.LatestPanel.Active[0].Checkpoints[0], out string says, out _) ? says : string.Empty;
+
         [Test]
         public void GoodsWhosePaymentIsOpenAreNotStowedYet()
         {
@@ -198,15 +200,14 @@ namespace TacSim.Tests
             Rows("my_orders", order);
             Follow();
             HasFuel(66);
-            StringAssert.Contains("Paid, settling...", Journal.TrackerDetailSnapshot);
-            StringAssert.DoesNotContain("[STOWED]", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains("Paid, settling...", Badge);
 
             order["state"] = JsonNode.FromString("settled");
             Rows("my_orders", order);
             _server.Change(Orders);
             Follow();
-            StringAssert.DoesNotContain("settling", Journal.TrackerDetailSnapshot);
-            StringAssert.Contains("[STOWED]", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains("[STOWED]", Badge);
+            StringAssert.Contains("aboard, the purchase is not recorded yet", Journal.TrackerDetailSnapshot);
             CollectionAssert.IsEmpty(_sent);
         }
 
@@ -218,12 +219,11 @@ namespace TacSim.Tests
             HasQuests(QuestOf(Stock, @"{""id"":""deliver_metals"",""title"":""Buy 60 tonnes of metals and deliver them to Stickney Yards"",""instructions"":""+ship/plan stickney"",""checked"":false,""live_ready"":false}",
                 @",""next_step"":""Buy the metals"""));
             string card = Journal.TrackerDetailSnapshot;
-            int next = card.IndexOf("Next:"), missing = card.IndexOf("[CARGO MISSING] ✗ metals 3/60");
+            int next = card.IndexOf("Next Buy the metals"), missing = card.IndexOf("Metals 3 of 60 t aboard");
             Assert.Greater(next, 0, card);
             Assert.Greater(missing, next, card);
-            // That line says what the one of the hold would, and it is short enough to be whole on the card.
-            StringAssert.DoesNotContain("[HOLD]", card);
-            StringAssert.EndsWith("metals 3/60", card.Split('\n').Single(line => line.Contains("[CARGO MISSING]")).Replace("</color>", string.Empty));
+            Assert.IsTrue(Journal.ShownCard.IsShipShort);
+            Assert.AreEqual(1, card.Split('\n').Count(line => line.IndexOf("metals 3", System.StringComparison.OrdinalIgnoreCase) >= 0), "one line of the ship, and no second one that says the same");
         }
 
         [Test]

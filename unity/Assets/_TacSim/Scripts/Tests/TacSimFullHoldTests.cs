@@ -328,7 +328,7 @@ namespace TacSim.Tests
             const string full = "No room: 25 t more to buy, 0 t free. Sell 51 t of metal ore here first (70.00cr/t).";
             OpenFullHold();
             WantsMetals();
-            StringAssert.Contains($"Next:</color> {full}", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains($"Next {full}", Journal.TrackerDetailSnapshot);
             StringAssert.Contains(full, Words("ExchangeQuestNeedBanner"));
 
             // Nothing sells here.
@@ -349,7 +349,7 @@ namespace TacSim.Tests
 
             HasMoney(523_051);
             Loads(86, Metals(35));
-            StringAssert.Contains("Next:</color> Buy 60 tonnes of metals at Ceres Exchange Hall", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains("Next Buy 60 tonnes of metals at Ceres Exchange Hall", Journal.TrackerDetailSnapshot);
             StringAssert.Contains("Metals Down the Corridor", Words("ExchangeQuestNeedBanner"));
         }
 
@@ -631,9 +631,10 @@ namespace TacSim.Tests
                 foreach (string line in words.Split('\n').Where(line => line.Contains("[STOWED]") || line.Contains("SAIL]")))
                     StringAssert.DoesNotContain("#55EE99", line);
             }
-            LooksOpen(Journal.TrackerDetailSnapshot, 2);
+            Assert.IsTrue(Journal.ShownCard.Steps.All(step => step.State == TacSimStepState.Next || step.State == TacSimStepState.Open), "of two steps none is done");
+            Assert.AreEqual((2, false), (Journal.ShownCard.Steps.Count, Journal.ShownCard.IsShipShort));
             // Nor do the lines about the ship, and what the board says of it.
-            StringAssert.Contains("<color=#FFDD44>[ABOARD] METALS: 76/60 u</color>", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains("Metals 76 t aboard, the purchase is not recorded yet", Journal.TrackerDetailSnapshot);
             StringAssert.DoesNotContain("✓", Journal.TrackerDetailSnapshot);
             Assert.IsTrue(Journal.TryGetSailingPreflightReadiness(Trade, out var sailing));
             Assert.IsTrue(sailing.CargoRequired && sailing.CargoOk);
@@ -655,8 +656,8 @@ namespace TacSim.Tests
             var quest = FullHoldFeed.Quest();
             quest["active"][0]["checkpoints"][0]["checked"] = JsonNode.FromBool(true);
             Journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(quest));
-            StringAssert.Contains("<color=#55EE99>[✓]</color> Buy 60 tonnes", Journal.TrackerDetailSnapshot);
-            StringAssert.Contains("<color=#55EE99>[HOLD READY] METALS: 76/60 u</color>", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains("✓ Buy 60 tonnes", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains("Metals 76 of 60 t aboard", Journal.TrackerDetailSnapshot);
             _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
             StringAssert.Contains("<color=#55EE99>[READY] METALS: 76/60 u</color>", Words("ExchangeQuestNeedBanner"));
             Assert.AreNotEqual(amber, Strip());
@@ -664,7 +665,8 @@ namespace TacSim.Tests
             quest["active"][0]["checkpoints"][0]["checked"] = JsonNode.FromBool(false);
             quest["active"][0]["checkpoints"][0]["live_ready"] = JsonNode.FromBool(true);
             Journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(quest));
-            StringAssert.Contains("[◆]</color> Buy 60 tonnes", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains("1 Buy 60 tonnes", Journal.TrackerDetailSnapshot);
+            Assert.AreEqual("Ready", Journal.ShownCard.Steps[0].Under);
         }
 
         /// <summary>A good whose cost is `mixed`, as the server sends it: so much in all, spread over all that is aboard.</summary>

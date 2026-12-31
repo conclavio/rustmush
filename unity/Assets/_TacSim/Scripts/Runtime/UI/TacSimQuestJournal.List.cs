@@ -103,8 +103,7 @@ namespace TacSim.UI
             aHlg.childForceExpandWidth = true;
 
             CreateButton(actRow.transform, "REFRESH", new Color(0.14f, 0.44f, 0.56f), () => OnRefreshRequested?.Invoke());
-            CreateButton(actRow.transform, "PIN ACTIVE TO HUD", new Color(0.46f, 0.36f, 0.14f), PinActiveQuestSummary);
-            CreateButton(actRow.transform, "CLEAR PIN", new Color(0.36f, 0.18f, 0.20f), ClearPinnedObjective);
+            CreateButton(actRow.transform, "CLEAR PIN", new Color(0.36f, 0.18f, 0.20f), PutTrackerAway);
             CreateButton(actRow.transform, "HAUL BOARD (+haul)", new Color(0.16f, 0.38f, 0.48f), () => OnCommandRequested?.Invoke("+haul"));
             CreateButton(actRow.transform, "ESCORT (+escort)", new Color(0.18f, 0.36f, 0.52f), () => OnCommandRequested?.Invoke("+escort"));
 
@@ -234,7 +233,6 @@ namespace TacSim.UI
                 var offer = LatestPanel.Available[_selectedQuestIndex % LatestPanel.Available.Count];
                 if (!string.IsNullOrEmpty(offer.AcceptCmd))
                 {
-                    _manualPinActive = false;
                     OnCommandRequested?.Invoke(offer.AcceptCmd);
                 }
                 return;

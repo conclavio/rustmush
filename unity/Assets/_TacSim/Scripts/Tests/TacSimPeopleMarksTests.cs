@@ -141,7 +141,7 @@ namespace TacSim.Tests
         public void NoNameShowsThroughAPartOfTheHud() => Picture("main-target-crew", stage =>
         {
             stage.Hud.FloatingCallouts.ShowMilestoneBanner("QUEST COMPLETED: FIRST PAPERS", Color.green, 60f);
-            int shown = NoNameLiesUnder(stage, "DeckMap", "CommsDrawer", "PinnedObjectiveTracker", "TargetFrame", "RoomQuestActionBanner", "ActiveRpSceneBanner",
+            int shown = NoNameLiesUnder(stage, "DeckMap", "CommsDrawer", "PinnedObjectiveTracker", "TargetFrame", "ActiveRpSceneBanner",
                 "StatusStrip", "PanelBar", "ArenaMilestoneBanner", "InteractBanner", "QuickActionBar");
             Assert.Greater(shown, 100, "and in the open view there are names");
         });

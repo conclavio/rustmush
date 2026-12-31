@@ -70,14 +70,14 @@ namespace TacSim.Tests
             string done = $"{{\"key\":\"{FirstPapers}\",\"title\":\"First Papers\"}}";
             hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(SafePassage, "See her safely there", "Record this step"), completed: done));
             // The next step of the tour stands there until the player picks the side quest.
-            Assert.AreEqual("NEXT GUIDED (2/8) [!] · TOUR 1/8", hud.QuestJournal.PinnedCategory);
+            Assert.AreEqual(("Next step · 2 of 8", "1 of 8"), (hud.QuestJournal.PinnedCategory, hud.QuestJournal.ShownCard.Figure));
             hud.QuestJournal.CycleTrackedQuest();
-            Assert.AreEqual("QUEST (0/1) [J]", hud.QuestJournal.PinnedCategory);
+            Assert.AreEqual("In hand · optional", hud.QuestJournal.PinnedCategory);
             StringAssert.Contains("Record this step", hud.QuestJournal.TrackerDetailSnapshot);
 
             const string second = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
             hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(second, "Stock the Locker", "Buy provisions"), completed: done));
-            Assert.AreEqual("QUEST (0/1) · TOUR 2/8 [J]", hud.QuestJournal.PinnedCategory);
+            Assert.AreEqual(("In hand · step 6", "2 of 8"), (hud.QuestJournal.PinnedCategory, hud.QuestJournal.ShownCard.Figure));
         }
 
         [Test]

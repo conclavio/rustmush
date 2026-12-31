@@ -29,7 +29,9 @@ namespace TacSim.Tests
         private string Card => Journal.TrackerDetailSnapshot;
         private bool HasMark => _coord.StationWorld.transform.Find("QuestDeskMark") != null;
         private List<string> Bar => Enumerable.Range(0, 9).Select(slot => Hud.GetQuickActionLabelForTests(slot)).Where(label => label.Length > 0).ToList();
-        private Button ReadyLine => Hud.GetComponentsInChildren<Button>(true).Single(button => button.name == "Btn_READY");
+        private Button Note => Hud.GetComponentsInChildren<Button>(true).Single(button => button.name == TacSimTrackerPanel.NoteButton);
+        /// <summary>The card names a room that a press walks to.</summary>
+        private bool LeadsOn => Journal.ShownCard.Walk.Length > 0;
 
         [SetUp]
         public void Open()
@@ -119,7 +121,7 @@ namespace TacSim.Tests
             StandsIn(Exchange);
             StringAssert.Contains("Sold, payment settling...", Card);
             StringAssert.DoesNotContain("0/20", Card);
-            StringAssert.DoesNotContain("Route:", Card);
+            Assert.IsFalse(LeadsOn, Card);
             Assert.AreEqual(string.Empty, Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()));
             Assert.IsFalse(Journal.IsTrackerWayfinderVisible);
             Assert.IsFalse(Bar.Exists(label => label.StartsWith("[Q]")), string.Join("|", Bar));
@@ -140,8 +142,8 @@ namespace TacSim.Tests
             HasAboard("industrial_parts", 0);
             HasQuests(Haul("null", also: string.Empty));
             StandsIn(Exchange);
-            StringAssert.Contains("INDUSTRIAL PARTS: 0/20", Card);
-            StringAssert.Contains("Route:", Card);
+            StringAssert.Contains("Industrial parts 0 of 20 t", Card);
+            Assert.IsTrue(LeadsOn, Card);
         }
 
         [Test]
@@ -152,8 +154,8 @@ namespace TacSim.Tests
             StandsIn(Chandlery);
             Assert.IsTrue(Journal.TryGetActiveTradeNeed(out var need));
             Assert.AreEqual((8, false, true), (need.TargetQuantity, need.WantsBuy, need.WantsSell));
-            StringAssert.Contains("12/20 sold [SELL HERE]", Card);
-            StringAssert.Contains("[HOLD READY] INDUSTRIAL PARTS: 8/8", Card);
+            StringAssert.Contains("12/20 sold", Card);
+            StringAssert.Contains("Industrial parts 8 of 8 t aboard", Card);
         }
 
         [Test]
@@ -198,12 +200,11 @@ namespace TacSim.Tests
 
         private void ItIsSoldIn(string room, bool sellsHere)
         {
-            StringAssert.Contains("[SELL HERE]", Card);
-            Assert.AreEqual(!sellsHere, Card.Contains("Route:"), Card);
+            Assert.AreEqual(!sellsHere, LeadsOn, Card);
             Assert.AreEqual(!sellsHere, Bar.Exists(label => label.StartsWith("[Q] Walk to ")), string.Join("|", Bar));
             Assert.AreEqual(sellsHere ? room : Chandlery, Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()));
             Assert.AreEqual(sellsHere, HasMark);
-            Assert.AreEqual(sellsHere, Journal.TrackerActionLabelSnapshot == "SELL HERE", Journal.TrackerActionLabelSnapshot);
+            Assert.AreEqual(sellsHere, Journal.TrackerActionLabelSnapshot == "Sell here", Journal.TrackerActionLabelSnapshot);
         }
 
         /// <summary>Goods that were bought before the quest do not count, and neither does their sale (review of 2026-12-28).</summary>
@@ -217,10 +218,9 @@ namespace TacSim.Tests
             StandsIn(room);
             HasQuests(Haul(Count(0, 20, 0, "buy"), also: $"{IdOf(Exchange)},{IdOf(Chandlery)}"));
             StringAssert.Contains("0/20 bought", Card);
-            StringAssert.DoesNotContain("[SELL HERE]", Card);
-            StringAssert.DoesNotContain("[HOLD READY]", Card);
-            StringAssert.Contains("[HOLD] INDUSTRIAL PARTS: 0/20", Card);
-            Assert.AreNotEqual("SELL HERE", Journal.TrackerActionLabelSnapshot);
+            StringAssert.Contains("Industrial parts 0 of 20 t bought for this quest", Card);
+            Assert.IsTrue(Journal.ShownCard.IsShipShort);
+            Assert.AreNotEqual("Sell here", Journal.TrackerActionLabelSnapshot);
             Assert.IsFalse(HasMark);
             Assert.IsFalse(Bar.Contains("[Q] Trade board"), string.Join("|", Bar));
             Assert.AreEqual(Chandlery, Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()), "the server's room, as before");
@@ -315,13 +315,14 @@ namespace TacSim.Tests
             Assert.IsTrue(Journal.TryResolveContextualTradeNeed(Trade, out var need, out _));
             Assert.AreEqual((true, 20), (need.WantsBuy, need.StillNeeded(Trade)));
             Assert.IsTrue(Journal.NeedsOriginPortProcurement(Trade));
-            StringAssert.DoesNotContain("[HOLD READY]", Card);
+            Assert.IsTrue(Journal.ShownCard.IsShipShort, Card);
             Assert.IsTrue(Journal.TradesIn(Trade, "room.p08_exchange"));
             Assert.IsFalse(Journal.TradesIn(Trade, "room.l02_exchange"), "a third port");
 
             // They are bought, and the payment is on its way.
             HasQuests(Haul(Count(0, 20, 20, "buy")));
-            StringAssert.Contains("[HOLD READY] INDUSTRIAL PARTS: 20/20", Card);
+            StringAssert.Contains("Industrial parts 20 of 20 t", Card);
+            Assert.IsFalse(Journal.ShownCard.IsShipShort);
             Assert.IsFalse(Journal.NeedsOriginPortProcurement(Trade));
         }
 
@@ -332,9 +333,9 @@ namespace TacSim.Tests
             HasAboard("industrial_parts", 32);
             StandsIn(Exchange);
             HasQuests(Haul(Count(12, 20, 0, "buy")));
-            StringAssert.Contains("12/20 bought [SELL HERE]", Card);
-            StringAssert.Contains("[HOLD] INDUSTRIAL PARTS: 12/20", Card);
-            Assert.AreEqual("SELL HERE", Journal.TrackerActionLabelSnapshot);
+            StringAssert.Contains("12/20 bought", Card);
+            StringAssert.Contains("Industrial parts 12 of 20 t bought for this quest", Card);
+            Assert.AreEqual("Sell here", Journal.TrackerActionLabelSnapshot);
             Assert.IsTrue(HasMark);
         }
 
@@ -387,7 +388,7 @@ namespace TacSim.Tests
             HasAboard("metal_ore", 50);
             HasQuests(Works(Count(have, 5, pending, stage)));
             Journal.TrackQuest(Milling);
-            StringAssert.Contains($"Next:</color> {words}\n", Card + "\n");
+            StringAssert.Contains($"Next {words}\n", Card + "\n");
             // The alloy is sold after it is made, and the way to more ore is no order to fly.
             StringAssert.DoesNotContain("STRUCTURAL ALLOYS", Card);
             StringAssert.DoesNotContain("Ahuna", Card);
@@ -404,11 +405,11 @@ namespace TacSim.Tests
             HasAboard("metal_ore", 50);
             StandsIn(Arrivals);
             HasQuests(Works(Count(0, 5, 0, "order")));
-            StringAssert.StartsWith("WALK (", Journal.TrackerActionLabelSnapshot);
+            Assert.AreEqual("Show route", Journal.TrackerActionLabelSnapshot);
             Assert.IsFalse(Bar.Contains("[Q] Works desk"));
 
             StandsIn(Registry);
-            Assert.AreEqual("OPEN WORKS", Journal.TrackerActionLabelSnapshot);
+            Assert.AreEqual("Open works", Journal.TrackerActionLabelSnapshot);
             int slot = Bar.IndexOf("[Q] Works desk");
             Assert.GreaterOrEqual(slot, 0, string.Join("|", Bar));
             Assert.IsTrue(Hud.TriggerContextActionSlot(slot));
@@ -424,8 +425,8 @@ namespace TacSim.Tests
             // The works takes orders from the other rooms of its port too, and there no way leads to another one.
             StandsIn(Arrivals);
             HasQuests(Works(Count(0, 5, 0, "order"), also: IdOf(Arrivals)));
-            Assert.AreEqual("OPEN WORKS", Journal.TrackerActionLabelSnapshot);
-            StringAssert.DoesNotContain("Route:", Card);
+            Assert.AreEqual("Open works", Journal.TrackerActionLabelSnapshot);
+            Assert.IsFalse(LeadsOn, Card);
             Assert.IsTrue(Bar.Contains("[Q] Works desk"));
             Assert.IsFalse(HasMark);
         }
@@ -462,24 +463,30 @@ namespace TacSim.Tests
             StandsIn(Exchange);
             string done = Quest(Return, "guided", Ready);
             HasQuests(done);
-            Assert.IsFalse(ReadyLine.gameObject.activeSelf, "the card itself is about it");
+            Assert.IsNull(Journal.ShownCard.Note, "the card itself is about it");
             HasQuests($"{Observe},{done}");
             Journal.TrackQuest(Reading);
-            Assert.IsTrue(ReadyLine.gameObject.activeSelf);
-            Assert.AreEqual("Ready to hand in: guide_04_return_haul (Ilse Oduya-Brandt)", ReadyLine.GetComponentInChildren<Text>(true).text);
+            Journal.SyncTrackerVisibility(TacSimActiveStage.StationWalk, rightCornerBusy: false);
+            Assert.IsTrue(Note.gameObject.activeInHierarchy);
+            StringAssert.EndsWith("Ready to hand in\nguide_04_return_haul · Ilse Oduya-Brandt", Card);
 
             string way = null;
             Journal.OnWayfinderRoomRequested += room => way = room;
-            ReadyLine.onClick.Invoke();
+            Time.unscaledTime += 0.6f;
+            Note.onClick.Invoke();
             Assert.AreEqual((Return, Registry), (Journal.GetTrackedActiveQuest().Key, way));
-            Assert.IsFalse(ReadyLine.gameObject.activeSelf);
-            StringAssert.Contains("Route:", Card);
+            Assert.IsNull(Journal.ShownCard.Note);
+            Assert.IsTrue(LeadsOn, Card);
 
-            // Beside that person the card has another line for it.
+            // Beside that person a press opens its page.
             HasQuests($"{Observe},{Quest(Return, "guided", Ready + @",""can_finish_now"":true,""finish_cmd"":""+quest/finish #331=x""")}");
             Journal.TrackQuest(Reading);
-            Assert.IsFalse(ReadyLine.gameObject.activeSelf);
-            StringAssert.Contains("Ready here: guide_04_return_haul", Card);
+            Assert.IsTrue(Journal.ShownCard.Note.IsReady);
+            way = null;
+            Time.unscaledTime += 0.6f;
+            Note.onClick.Invoke();
+            Assert.IsNull(way);
+            Assert.AreEqual((true, Return, Reading), (Journal.IsQuestDialogOpen, Journal.DialogQuestKey, Journal.TrackedQuestKey), "it opens the page, and the card stays with its quest");
         }
     }
 

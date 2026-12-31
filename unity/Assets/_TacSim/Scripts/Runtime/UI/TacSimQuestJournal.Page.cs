@@ -233,7 +233,6 @@ namespace TacSim.UI
             var offer = FindAvailableByKey(DialogQuestKey);
             if (offer != null && !string.IsNullOrEmpty(offer.AcceptCmd))
             {
-                _manualPinActive = false;
                 OnCommandRequested?.Invoke(offer.AcceptCmd);
                 CloseQuestDialog();
                 return true;
