@@ -280,7 +280,8 @@ namespace TacSim.Tests
             QuestPageRig.Later();
             Press("Open desk: Registry & Co-op Desk");
             Assert.IsFalse(Hud.QuestJournal.IsQuestDialogOpen);
-            StringAssert.Contains("CO-OP FIRST CAPTAIN DESK", string.Join("|", Hud.GetComponentsInChildren<Text>().Select(text => text.text)));
+            Assert.IsTrue(Hud.CoopPanel.IsOpen);
+            Assert.AreEqual(("First Captain charter", Id(Ilse)), (Hud.CoopPanel.TitleText.text, Hud.CoopPanel.Page.PersonId));
         }
 
         [Test]

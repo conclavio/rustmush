@@ -411,12 +411,18 @@ namespace TacSim.Net
         public string Label;
     }
 
+    /// <summary>A question that the game asks (`mush_proto::Event::Request`).</summary>
     public sealed class MushServerRequest
     {
+        /// <summary>The kinds. There is no other.</summary>
+        public const string Confirm = "confirm", Choice = "choice", Target = "target", Text = "text";
+
         public string Epoch;
         public ulong Id;
         public string Kind;
-        public string Prompt;
+        /// <summary>The words marked up for a rich text, and the same without marks. A `<` stays as it was written in the second.</summary>
+        public string Prompt, PlainPrompt = string.Empty;
+        /// <summary>When the game goes on without an answer, in milliseconds since 1970, or 0.</summary>
         public long DeadlineMs;
         public List<MushRequestOption> Options = new List<MushRequestOption>();
     }
@@ -1361,6 +1367,7 @@ namespace TacSim.Net
                 Id = d.ULong("id", 0),
                 Kind = d["kind"].IsObject ? d["kind"].Str("t", "choice") : d.Str("kind", "choice"),
                 Prompt = RenderRichTextToUnityMarkup(d["prompt"]),
+                PlainPrompt = FlattenRichText(d["prompt"]),
                 DeadlineMs = d.Long("deadline_ms", 0)
             };
             var opts = d["options"].AsArray();
@@ -1376,11 +1383,6 @@ namespace TacSim.Net
                         Label = FlattenRichText(o["label"].IsNull ? o["text"] : o["label"])
                     });
                 }
-            }
-            else if (req.Kind == "confirm")
-            {
-                req.Options.Add(new MushRequestOption { Key = "true", Label = "Confirm" });
-                req.Options.Add(new MushRequestOption { Key = "false", Label = "Decline" });
             }
             return req;
         }
@@ -1844,37 +1846,15 @@ namespace TacSim.Net
             return req;
         }
 
-        /// <summary>
-        /// Builds canonical ClientCommand::Respond:
-        /// {"t":"respond","d":{"epoch":"...","id":1,"choice":{"t":"choose","d":"opt_id"}}}
-        /// </summary>
-        public static string BuildChoiceResponse(ulong requestId, string choiceKey, string epoch = "", string requestKind = "choice")
+        /// <summary>`ClientCommand::Respond`, such as {"t":"respond","d":{"epoch":"...","id":1,"choice":{"t":"choose","d":"pass"}}}.</summary>
+        public static string BuildAnswer(ulong id, string epoch, MushAnswer answer)
         {
-            var obj = JsonNode.NewObject();
-            obj["t"] = JsonNode.FromString("respond");
             var d = JsonNode.NewObject();
             d["epoch"] = JsonNode.FromString(epoch ?? string.Empty);
-            d["id"] = JsonNode.FromULong(requestId);
-
-            var choice = JsonNode.NewObject();
-            if (string.Equals(choiceKey, "__cancel__", StringComparison.Ordinal))
-            {
-                choice["t"] = JsonNode.FromString("cancel");
-            }
-            else if (string.Equals(requestKind, "confirm", StringComparison.OrdinalIgnoreCase))
-            {
-                choice["t"] = JsonNode.FromString("confirm");
-                choice["d"] = JsonNode.FromBool(string.Equals(choiceKey, "true", StringComparison.OrdinalIgnoreCase));
-            }
-            else
-            {
-                bool isText = string.Equals(requestKind, "text", StringComparison.OrdinalIgnoreCase) ||
-                              string.Equals(requestKind, "target", StringComparison.OrdinalIgnoreCase);
-                choice["t"] = JsonNode.FromString(isText ? "text" : "choose");
-                choice["d"] = JsonNode.FromString(choiceKey ?? string.Empty);
-            }
-
-            d["choice"] = choice;
+            d["id"] = JsonNode.FromULong(id);
+            d["choice"] = answer.ToJson();
+            var obj = JsonNode.NewObject();
+            obj["t"] = JsonNode.FromString("respond");
             obj["d"] = d;
             return obj.ToJson();
         }

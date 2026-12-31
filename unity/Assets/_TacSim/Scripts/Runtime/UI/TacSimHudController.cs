@@ -72,7 +72,6 @@ namespace TacSim.UI
         public event Action<ulong> OnLoadMoreTradeRequested;
         public event Action<MarketListingRow, int, bool> OnMarketBuyRequested;
         public event Action<MarketListingRow, int, bool> OnMarketSellRequested;
-        public event Action<MushServerRequest, string> OnRequestChoiceSubmitted;
         public event Action<CameraRigMode> OnCameraModeRequested;
         public event Action OnStandFromHelmRequested;
         public event Action OnCycleTargetRequested;
@@ -181,8 +180,6 @@ namespace TacSim.UI
             (QuestJournal != null && QuestJournal.HasAnyModalOpen) ||
             Panels.Wants(TacSimPanelFeeds.Board);
 
-        internal TacSimCoopOffer CoopOffer => _coopOffer ??= new TacSimCoopOffer(this);
-        private TacSimCoopOffer _coopOffer;
         internal TacSimDetailLicense DetailLicense => _detailLicense ??= new TacSimDetailLicense(this, () => _boundTradeState?.Charter);
         private TacSimDetailLicense _detailLicense;
         internal TacSimBookedPassenger BookedPassenger => _bookedPassenger ??= new TacSimBookedPassenger(this);
@@ -202,7 +199,6 @@ namespace TacSim.UI
                 sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen || Panels.Wants(TacSimPanelFeeds.License),
                 _boundTradeState.KnownCreditsMinor, offer: charter);
             FollowRigOffers(feeds);
-            CoopOffer.Follow(feeds);
             QuestJournal?.FollowFeeds(feeds);
             if (RigProgress != null && RigProgress.FollowField(feeds)) Overlays?.RefreshSurfaceHud();
             RigProgress?.Step();
@@ -227,7 +223,6 @@ namespace TacSim.UI
             GroundChart?.ReadFeeds();
             Overlays?.ReadFeeds();
             SolarMap?.ReadLicense();
-            CoopOffer.Draw();
             DetailLicense.Draw();
             QuestJournal?.ReadFeeds();
             BookedPassenger.Read();
@@ -1193,7 +1188,8 @@ namespace TacSim.UI
         public void ResetSessionState()
         {
             TacSimSecondPress.DropWaiting();
-            _activeServerRequest = null;
+            ResetQuestions();
+            CoopDesk?.Forget();
             _activeNpcTargetName = null;
             _modalNpcThinking = false;
             _modalCommandPrefix = null;
@@ -1465,6 +1461,7 @@ namespace TacSim.UI
         partial void BuildColumnMap(Transform hud);
         partial void BuildTargetFrame(Transform hud);
         partial void FollowPlace();
+        partial void FollowQuestions();
         partial void FollowOffers();
         partial void FollowPeople();
         partial void FollowQuickBar();
@@ -1474,6 +1471,7 @@ namespace TacSim.UI
         partial void HideQuickBar(bool h);
         partial void HideNotices(bool h);
         partial void ResetLog();
+        partial void ResetQuestions();
         partial void ResetOffers();
         partial void ResetPlace();
         partial void ResetPeople();
@@ -3129,6 +3127,8 @@ namespace TacSim.UI
                 Room.MindsAreBehind = ResolveActiveMindTerminal()?.IsBehind ?? false;
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 FollowPlace();
+                FollowQuestions();
+                CoopDesk.Follow();
                 FollowOffers();
                 FollowPeople();
                 FollowQuickBar();
@@ -3899,7 +3899,7 @@ namespace TacSim.UI
         public void OpenTradeAndSailingModal(string header, bool openSailingTab, string shopId = null)
         {
             if (_tradePanel == null) return;
-            CloseDetailModal(cancelServerRequest: true);
+            CloseDetailModal();
             _tradePanel.SetActive(true);
             _tradePanel.transform.SetAsLastSibling();
             TakeShop(header, shopId);
@@ -3925,7 +3925,7 @@ namespace TacSim.UI
         public void OpenVendorShopModal(string vendorHeader, ExchangeListingFilter defaultFilter, int suggestedQty = 0, string shopId = null)
         {
             if (_tradePanel == null) return;
-            CloseDetailModal(cancelServerRequest: true);
+            CloseDetailModal();
             _tradePanel.SetActive(true);
             _tradePanel.transform.SetAsLastSibling();
             TakeShop(vendorHeader, shopId);

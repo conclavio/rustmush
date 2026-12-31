@@ -369,7 +369,7 @@ namespace TacSim.Tests
             Assert.IsTrue(stage.Hud.IsModalOfferRowVisible);
             Assert.Greater(words.offsetMin.y, bar.offsetMax.y);
             StringAssert.Contains("Passage · Nadia Okafor-Sato | to Stickney Yards · ", stage.Hud.ModalOfferTextsForTests.Single());
-            stage.Hud.CloseDetailModal(cancelServerRequest: true);
+            stage.Hud.CloseDetailModal();
             Assert.IsFalse(stage.Hud.IsModalOfferRowVisible);
             Assert.AreEqual(8f, words.offsetMin.y);
         });

@@ -107,7 +107,7 @@ namespace TacSim.Tests
                 // A window has its place by its middle, and is made smaller where it has no room.
                 var size = room.MadeSize(part) * part.localScale.x;
                 var at = room.Place(part, screen);
-                return (name, at: room.Windows.Contains(part) ? new Rect(part.anchoredPosition - size * 0.5f, size) : new Rect(at.x - 800f, at.y - 450f, at.width, at.height));
+                return (name, at: room.Windows.Contains(part) && part.anchorMin == part.anchorMax ? new Rect(part.anchoredPosition - size * 0.5f, size) : new Rect(at.x - 800f, at.y - 450f, at.width, at.height));
             }).ToList();
             int shown = 0;
             for (float x = 10f; x < 1600f; x += 60f)
@@ -146,9 +146,9 @@ namespace TacSim.Tests
             Assert.Greater(shown, 100, "and in the open view there are names");
         });
 
-        [TestCase("main-ask-confirm")]
-        [TestCase("detail-note")]
-        public void NoNameShowsThroughAWindow(string id) => Picture(id, stage => Assert.Greater(NoNameLiesUnder(stage, "ModalInspector", "DeckMap", "CommsDrawer"), 0));
+        [TestCase("main-ask-confirm", TacSimHudController.QuestionPanelName)]
+        [TestCase("detail-note", "ModalInspector")]
+        public void NoNameShowsThroughAWindow(string id, string window) => Picture(id, stage => Assert.Greater(NoNameLiesUnder(stage, window, "DeckMap", "CommsDrawer"), 0));
 
         [Test]
         public void TheCardOfTheOptionsHidesNames_AndAPartThatSteppedBackDoesNot() => Picture("options-display", stage =>

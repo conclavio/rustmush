@@ -31,7 +31,7 @@ namespace TacSim.UI
             _modalHeaderText = CreateText(_modalPanel.transform, "TERMINAL", 20, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.42f, 0.90f, 1.0f));
             SetRect(_modalHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -46f), new Vector2(-120f, -10f));
 
-            var closeBtn = CreateButton(_modalPanel.transform, "CLOSE [ESC]", new Color(0.45f, 0.16f, 0.18f), () => CloseDetailModal(cancelServerRequest: true));
+            var closeBtn = CreateButton(_modalPanel.transform, "CLOSE [ESC]", new Color(0.45f, 0.16f, 0.18f), CloseDetailModal);
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-115f, -44f), new Vector2(-14f, -10f));
 
             var modalViewport = CreatePanel(_modalPanel.transform, "ModalViewport", new Vector2(0f, 0.28f), new Vector2(1f, 1f), new Vector2(20f, 8f), new Vector2(-20f, -54f), new Color(0f, 0f, 0f, 0.02f));
@@ -93,15 +93,6 @@ namespace TacSim.UI
             _npcSayInput.text = string.Empty;
             SetComposingState(false);
 
-            if (_activeServerRequest != null)
-            {
-                var req = _activeServerRequest;
-                _activeServerRequest = null;
-                if (_modalPanel != null) _modalPanel.SetActive(false);
-                OnRequestChoiceSubmitted?.Invoke(req, spoken);
-                return;
-            }
-
             string cleanSpoken = MushProtocol.StripControlChars(spoken).Trim();
             if (string.IsNullOrEmpty(cleanSpoken)) return;
 
@@ -143,10 +134,7 @@ namespace TacSim.UI
             }
         }
 
-        /// <summary>Closes it. A question that stood in it is forgotten, and nobody answers it.</summary>
-        public void CloseDetailModal() => CloseDetailModal(cancelServerRequest: false);
-
-        public void CloseDetailModal(bool cancelServerRequest)
+        public void CloseDetailModal()
         {
             if (_modalPanel != null)
                 _modalPanel.SetActive(false);
@@ -154,8 +142,6 @@ namespace TacSim.UI
             _modalNpcThinking = false;
             _modalCommandPrefix = null;
             RefreshModalOfferRow();
-            if (cancelServerRequest) CancelPendingServerRequest();
-            else _activeServerRequest = null;
         }
 
         /// <param name="questAction">The label of the action that does the step of the quest, when the label itself has no quest mark.</param>
@@ -170,7 +156,6 @@ namespace TacSim.UI
         {
             if (_modalPanel == null) return;
             if (_tradePanel != null) _tradePanel.SetActive(false);
-            CancelPendingServerRequest();
             _modalPanel.SetActive(true);
             _modalPanel.transform.SetAsLastSibling();
             _modalHeaderText.text = header;

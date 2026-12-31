@@ -71,8 +71,8 @@ namespace TacSim.Tests
                 Id = "main-toasts", At = "StationWalk", Words = "Mail: 3 unread", Settle = 10,
                 Go = Ways(stage => stage.Tell("mail_notice", JsonNode.Parse(@"{""unread"":3}"))),
             },
-            new ScreenPicture { Id = "main-ask-confirm", At = "detail", Words = "Seal the outcome of this scene?", Go = Ways(stage => stage.Ask("confirm", "Seal the outcome of this scene?")) },
-            new ScreenPicture { Id = "main-ask-text", At = "detail", Words = "Name this scene.", Go = Ways(stage => stage.Ask("text", "Name this scene.")) },
+            new ScreenPicture { Id = "main-ask-confirm", At = "question", Words = "12 min left · Without an answer the game decides.", Go = Ways(stage => stage.Ask("confirm", Sealed), PressAnswer) },
+            new ScreenPicture { Id = "main-ask-text", At = "question", Words = "Write an answer first.", Go = Ways(stage => stage.Ask("text", "Name this scene."), PressAnswer) },
             new ScreenPicture
             {
                 Id = "main-disconnected", At = "login", Words = "Somebody signed in with this character elsewhere.",

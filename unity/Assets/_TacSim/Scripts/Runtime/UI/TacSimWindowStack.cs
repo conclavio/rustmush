@@ -52,7 +52,7 @@ namespace TacSim.UI
             Add("SocialMailCommsModal", () => hud.SocialModal.SetOpen(false));
             Add("KeybindsAndMacrosModal", () => hud.KeybindHelp.SetOpen(false));
             Add("CommandPaletteModal", () => hud.CommandPalette.SetOpen(false));
-            Add("ModalInspector", () => hud.CloseDetailModal(cancelServerRequest: true));
+            Add("ModalInspector", hud.CloseDetailModal);
             Add("TradeAndSailingTerminal", hud.CloseTradeTerminal);
             Add(TacSimHudController.QuestionPanelName, () => hud.QuestionPanel.Close());
             Add(TacSimHudController.CoopPanelName, () => hud.CoopPanel.Close());

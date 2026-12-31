@@ -577,7 +577,7 @@ namespace TacSim.Core
             Hud.OnLoadMoreTradeRequested += after => TradeState?.AskFurtherPage(after);
             Hud.OnMarketBuyRequested += HandleMarketBuyRequested;
             Hud.OnMarketSellRequested += HandleMarketSellRequested;
-            Hud.OnRequestChoiceSubmitted += (req, choice) => _ws?.SendChoiceResponse(req, choice);
+            Hud.SendsAnswer = (asked, answer) => _ws != null && _ws.SendAnswer(asked, answer);
             Hud.OnCameraModeRequested += SetCameraMode;
             Hud.OnStandFromHelmRequested += StandFromHelm;
             Hud.OnCycleTargetRequested += HandleCycleTarget;
@@ -821,7 +821,7 @@ namespace TacSim.Core
                 {
                     if (string.Equals(section, "coop", StringComparison.OrdinalIgnoreCase))
                     {
-                        ShowCoopEnrolPrompt();
+                        OpenCoopDesk();
                     }
                     else if (string.Equals(section, "industry", StringComparison.OrdinalIgnoreCase))
                     {
@@ -1041,6 +1041,7 @@ namespace TacSim.Core
             }
 
             Hud.Panels.RoomOfBody = RoomUnderTheBody;
+            WireCoopDesk();
             if (Hud.QuestJournal != null)
             {
                 Hud.QuestJournal.OnCommandRequested += cmd => GivePanelCommand(cmd);
@@ -1146,7 +1147,7 @@ namespace TacSim.Core
             _ws.PortFeeds.OnViewsChanged += HandlePortFeedViews;
             _ws.Offers.OnChanged += () => Hud?.ShowOffers(_ws.Offers);
             _ws.OnPlanAnswered += frame => Hud?.PlanDraft.Observe(frame);
-            _ws.OnServerRequestReceived += req => { if (Hud != null) Hud.ShowServerRequestModal(req); };
+            _ws.OnServerRequestReceived += asked => { if (Hud != null) Hud.HearQuestion(asked, _ws.FrameSentMs); };
             _ws.OnConnectionStatusChanged += status =>
             {
                 if (Hud != null)
@@ -3268,13 +3269,6 @@ namespace TacSim.Core
                     Hud.WindowStack?.Press("PlanetaryGroundChartModal", Hud.GroundChart.ToggleOpen);
                 return;
             }
-            if (cmd.StartsWith(TacSimCoopOffer.SignOnCommand + " ", StringComparison.Ordinal))
-            {
-                // Enter in the box of the name is a press of the button.
-                Hud?.SetModalInputValue(cmd.Substring(TacSimCoopOffer.SignOnCommand.Length + 1));
-                Hud?.CoopOffer.Press();
-                return;
-            }
             if (cmd == TacSimQuestJournal.OpenFitOut)
             {
                 if (Audio != null) Audio.PlayUiClick();
@@ -3284,7 +3278,7 @@ namespace TacSim.Core
             if (cmd == "ui:open_coop_enrol")
             {
                 if (Audio != null) Audio.PlayUiClick();
-                ShowCoopEnrolPrompt();
+                OpenCoopDesk();
                 return;
             }
             if (cmd == "ui:refresh_trade")

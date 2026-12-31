@@ -130,33 +130,6 @@ namespace TacSim.Tests
             StringAssert.Contains("HAND HER BACK: The server did not say whether you can.", Sheet.CoopSnapshot);
         }
 
-        [Test]
-        public void TheDeskOfTheCoopSignsOnWithTheServersTerms_AndEnterInTheBoxIsAPress()
-        {
-            var offer = Section(Finance, "coop_offer");
-            OpenClient();
-            Follow();
-            _coord.ExecutePlayerCommand("ui:open_coop_enrol");
-            _sent.Clear();
-            Follow();
-            string Shown() => _coord.Hud.DetailModalBodySnapshot;
-            StringAssert.Contains($"Free ships: {offer.Str("free_ship_count")} of {offer.Str("ship_count")}.", Shown());
-            StringAssert.Contains($"SIGN ON: {offer.Str("enroll_blocked_text")}", Shown());
-            CollectionAssert.IsEmpty(_sent);
-
-            Set(offer, @"{""can_enroll"":true,""enroll_blocked_text"":null}");
-            Hint("coop_offer");
-            _coord.Hud.SetModalInputValue(string.Empty);
-            _coord.Hud.CoopOffer.Draw();
-            StringAssert.Contains("Give the ship a name first.", Shown());
-            _coord.Hud.SetModalInputValue("Lark");
-            _coord.Hud.SubmitNpcInput();
-            StringAssert.Contains($"signs on with the Lark: the Co-op takes {offer.Str("share_words")} of the trading margin, the buyout is {offer.Str("buyout_text")}", Shown());
-            CollectionAssert.DoesNotContain(_sent, "+coop/enroll Lark");
-            Assert.IsTrue(_coord.Hud.TriggerDetailModalButtonContaining("CONFIRM SIGN ON"));
-            Assert.AreEqual(1, _sent.Count(line => line == "+coop/enroll Lark"));
-        }
-
         // ---- The license --------------------------------------------------------------------------------
 
         [Test]
