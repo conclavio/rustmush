@@ -375,10 +375,6 @@ namespace TacSim.Tests
             EventSystem.current = events;
             try
             {
-                stage.PressNamed(TacSimTerminal.HelpName);
-                stage.Pass(ScreenStage.SettleMs);
-                var page = Part<Transform>(stage, "TradeHelpView").gameObject;
-                Assert.IsTrue(page.activeSelf);
                 stage.PressNamed(TacSimExchange.ShopName);
                 Assert.IsTrue(Part<Transform>(stage, $"{TacSimExchange.ShopName}_List").gameObject.activeSelf);
                 var search = hud.ExchangeSearchInputForTests;
@@ -391,7 +387,11 @@ namespace TacSim.Tests
                 Assert.AreEqual((false, "ore", true), (search.isFocused, hud.Exchange.Search, hud.IsTradePanelOpen), "the field gives the keys back, and keeps its words");
                 Assert.IsTrue(Part<Transform>(stage, $"{TacSimExchange.ShopName}_Panel").gameObject.activeSelf);
                 hud.HandleEscape();
-                Assert.AreEqual((false, true), (Part<Transform>(stage, $"{TacSimExchange.ShopName}_Panel").gameObject.activeSelf, page.activeSelf));
+                Assert.AreEqual((false, true), (Part<Transform>(stage, $"{TacSimExchange.ShopName}_Panel").gameObject.activeSelf, hud.IsTradePanelOpen));
+                stage.PressNamed(TacSimTerminal.HelpName);
+                stage.Pass(ScreenStage.SettleMs);
+                var page = Part<Transform>(stage, TacSimTerminalHelp.Name).gameObject;
+                Assert.IsTrue(page.activeSelf);
                 hud.HandleEscape();
                 Assert.AreEqual((false, true), (page.activeSelf, hud.IsTradePanelOpen));
                 hud.HandleEscape();

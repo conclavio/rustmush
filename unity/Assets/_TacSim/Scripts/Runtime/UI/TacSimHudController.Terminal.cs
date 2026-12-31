@@ -20,9 +20,7 @@ namespace TacSim.UI
         private Text _tradeCreditsText;
         private GameObject _exchangeTabBody;
         private GameObject _sailingTabBody;
-        private GameObject _tradeHelpView;
-        private Text _tradeHelpTitle;
-        private ScrollRect _tradeHelpScroll;
+        private TacSimTerminalHelp _tradeHelp;
         private bool _askingForTradeHelp;
         private const int MaxTabEchoLines = 64;
         private readonly Dictionary<TradeTerminalTab, List<string>> _tabEchoLines = new Dictionary<TradeTerminalTab, List<string>>
@@ -46,6 +44,7 @@ namespace TacSim.UI
             Exchange.LeavesList();
             EconomyPanels?.DisarmConfirm();
             _twice.Disarm();
+            _tradeHelp?.Close();
             EconomyPanels?.BatchQueue.Stop("The window closed.");
             BatchQueue.Stop("The window closed.");
         }
@@ -54,15 +53,8 @@ namespace TacSim.UI
         internal void LeaveTradeTerminal()
         {
             if (Exchange.LeavesList()) return;
-            if (_tradeHelpView.activeSelf) ShowTradeHelp(false);
+            if (_tradeHelp.IsOpen) _tradeHelp.Close();
             else CloseTradeTerminal();
-        }
-
-        private void ShowTradeHelp(bool on)
-        {
-            if (_tradeHelpView == null) return;
-            _tradeHelpView.SetActive(on);
-            DrawTerminalHead();
         }
 
         /// <summary>She has left, and the sailing desk would stand before the view of it.</summary>
@@ -78,41 +70,36 @@ namespace TacSim.UI
             GroundChart.SetClaimsPaneOpen(true);
         }
 
-        /// <summary>The help page of the trade terminal. It lies over the open tab until it is closed.</summary>
-        private void BuildTradeHelpView()
-        {
-            _tradeHelpView = CreatePanel(_tradePanel.transform, "TradeHelpView", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, TacSimPalette.PanelSolid);
-            var page = _tradeHelpView.GetComponent<RectTransform>();
-            Terminal.Seat(page);
-            // The row with the views stands a little higher than the bodies, and may not look out over it.
-            page.offsetMax += new Vector2(0f, 4f);
-            _tradeHelpTitle = CreateText(_tradeHelpView.transform, string.Empty, 15, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.42f, 0.92f, 1f));
-            SetRect(_tradeHelpTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -34f), new Vector2(-130f, -2f));
-            var closeBtn = CreateButton(_tradeHelpView.transform, "CLOSE HELP", new Color(0.45f, 0.16f, 0.18f), () => ShowTradeHelp(false));
-            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-122f, -34f), new Vector2(-4f, -2f));
+        private void BuildTradeHelpView() => _tradeHelp = new TacSimTerminalHelp(Terminal, _uiFont, () => WhyNothingGoes, AskForTradeHelp, TradeHelpChanged);
 
-            var viewport = CreatePanel(_tradeHelpView.transform, "TradeHelpViewport", Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, -38f), new Color(0.02f, 0.05f, 0.09f, 0.85f));
-            viewport.AddComponent<RectMask2D>();
-            _tradeHelpScroll = TacSimScroll.AddTo(viewport);
-            var content = new GameObject("TradeHelpContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
-            content.transform.SetParent(viewport.transform, false);
-            var contentRt = content.GetComponent<RectTransform>();
-            contentRt.pivot = new Vector2(0.5f, 1f);
-            SetRect(contentRt, new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
-            var vlg = content.GetComponent<VerticalLayoutGroup>();
-            vlg.spacing = 12f;
-            vlg.padding = new RectOffset(12, 12, 8, 8);
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandWidth = true;
-            vlg.childForceExpandHeight = false;
-            content.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            _tradeHelpScroll.viewport = viewport.GetComponent<RectTransform>();
-            _tradeHelpScroll.content = contentRt;
-            _tradeHelpScroll.horizontal = false;
-            _tradeHelpScroll.movementType = ScrollRect.MovementType.Clamped;
-            _tradeHelpScroll.scrollSensitivity = 36f;
-            _tradeHelpView.SetActive(false);
+        /// <summary>The help page stands in place of the open tab, so that nothing looks out from under it and no press of the tab waits there.</summary>
+        private void TradeHelpChanged()
+        {
+            if (_tradeHelp.IsOpen)
+            {
+                Exchange.LeavesField();
+                Exchange.LeavesList();
+                EconomyPanels?.DisarmConfirm();
+                TacSimSecondPress.DropWaiting();
+            }
+            ShowTradeBody();
+            DrawTerminalHead();
+        }
+
+        /// <summary>One body is on the screen: that of the open tab, or none while the help page is there.</summary>
+        private void ShowTradeBody()
+        {
+            bool isHelp = _tradeHelp != null && _tradeHelp.IsOpen;
+            void Show(GameObject body, TradeTerminalTab tab)
+            {
+                bool on = tab == ActiveTradeTab && !isHelp;
+                if (body != null && body.activeSelf != on) body.SetActive(on);
+            }
+            Show(_exchangeTabBody, TradeTerminalTab.Exchange);
+            Show(EconomyPanels?.HistoryTabBody, TradeTerminalTab.History);
+            Show(EconomyPanels?.JobsTabBody, TradeTerminalTab.Jobs);
+            Show(EconomyPanels?.IndustryTabBody, TradeTerminalTab.Industry);
+            Show(_sailingTabBody, TradeTerminalTab.Sailing);
         }
 
         /// <summary>
@@ -127,24 +114,10 @@ namespace TacSim.UI
                 return false;
             var tabLines = _tabEchoLines[ActiveTradeTab];
             int last = tabLines.Count - 1;
-            _tradeHelpTitle.text = last >= 0 ? TacSimEconomyPanels.StripRichTags(tabLines[last]) : string.Empty;
+            string title = last >= 0 ? TacSimEconomyPanels.StripRichTags(tabLines[last]) : string.Empty;
             if (last >= 0) tabLines.RemoveAt(last);
             ShowTabLines(tabLines);
-
-            // One text for each section: Unity cuts a single text at about 16,000 characters.
-            var content = _tradeHelpScroll.content;
-            for (int i = content.childCount - 1; i >= 0; i--)
-                DestroySafe(content.GetChild(i).gameObject);
-            foreach (string section in TacSimHelpText.Sections(plainLine))
-            {
-                var text = CreateText(content, section, 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.93f, 0.97f));
-                text.supportRichText = true;
-                text.horizontalOverflow = HorizontalWrapMode.Wrap;
-                text.verticalOverflow = VerticalWrapMode.Overflow;
-            }
-            ShowTradeHelp(true);
-            LayoutRebuilder.ForceRebuildLayoutImmediate(content);
-            _tradeHelpScroll.verticalNormalizedPosition = 1f;
+            _tradeHelp.Show(title, plainLine);
             return true;
         }
 
@@ -282,16 +255,12 @@ namespace TacSim.UI
         public void SwitchTradeTerminalTab(TradeTerminalTab tab, bool autoQuery = true)
         {
             ActiveTradeTab = tab;
-            if (_tradeHelpView != null) _tradeHelpView.SetActive(false);
+            _tradeHelp?.Close();
             // A first press in one tab does not wait behind another one, whichever desk it is on.
             EconomyPanels?.DisarmConfirm();
             TacSimSecondPress.DropWaiting();
             RefreshEconomyPanelsQuestGuidance();
-            if (_exchangeTabBody != null) _exchangeTabBody.SetActive(tab == TradeTerminalTab.Exchange);
-            if (EconomyPanels?.HistoryTabBody != null) EconomyPanels.HistoryTabBody.SetActive(tab == TradeTerminalTab.History);
-            if (EconomyPanels?.JobsTabBody != null) EconomyPanels.JobsTabBody.SetActive(tab == TradeTerminalTab.Jobs);
-            if (EconomyPanels?.IndustryTabBody != null) EconomyPanels.IndustryTabBody.SetActive(tab == TradeTerminalTab.Industry);
-            if (_sailingTabBody != null) _sailingTabBody.SetActive(tab == TradeTerminalTab.Sailing);
+            ShowTradeBody();
 
             if (autoQuery)
             {
@@ -301,7 +270,7 @@ namespace TacSim.UI
 
             if (tab == TradeTerminalTab.History || tab == TradeTerminalTab.Jobs || tab == TradeTerminalTab.Industry)
             {
-                EconomyPanels?.ShowTabLog(tab, _tabEchoLines[tab]);
+                EconomyPanels?.ShowTabLog(tab, _tabEchoLines[tab], opens: true);
                 if (tab == TradeTerminalTab.History)
                     EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
                 else if (tab == TradeTerminalTab.Jobs)
@@ -433,7 +402,7 @@ namespace TacSim.UI
         {
             if (Terminal == null) return;
             QuestTradeNeed? need = _boundTradeState != null && TryResolveShopNeed(out var open, out _) ? open : (QuestTradeNeed?)null;
-            Terminal.Show(TacSimTerminalWords.Of(ActiveTradeTab, Exchange.View, _place, _boundTradeState, need, Time.unscaledTime), ActiveTradeTab, _tradeHelpView != null && _tradeHelpView.activeSelf);
+            Terminal.Show(TacSimTerminalWords.Of(ActiveTradeTab, Exchange.View, _place, _boundTradeState, need, Time.unscaledTime), ActiveTradeTab, _tradeHelp != null && _tradeHelp.IsOpen);
         }
 
         /// <summary>How much of the good of the quest is aboard (<see cref="TradeStowageQuestSummarySnapshot"/>).</summary>
@@ -452,7 +421,7 @@ namespace TacSim.UI
 
         private void BuildTradeAndSailingTerminal(Transform parent)
         {
-            Terminal = new TacSimTerminal(parent, _uiFont, tab => SwitchTradeTerminalTab(tab, autoQuery: true), CloseTradeTerminal, AskForTradeHelp, () => OnRefreshTradeRequested?.Invoke());
+            Terminal = new TacSimTerminal(parent, _uiFont, tab => SwitchTradeTerminalTab(tab, autoQuery: true), CloseTradeTerminal, () => _tradeHelp.Press(TacSimEconomyPanels.HelpPageFor(ActiveTradeTab)), () => OnRefreshTradeRequested?.Invoke());
             _tradePanel = Terminal.Root;
             _tradeHeaderText = Terminal.TitleText;
             _tradeCreditsText = Terminal.CreditsText;
@@ -529,15 +498,16 @@ namespace TacSim.UI
         /// <summary>The window has another size. Nothing in a tab reads its own.</summary>
         private void LayOutTerminalTabs()
         {
-            EconomyPanels.BodyHeight = Terminal.BodyHeight;
+            EconomyPanels.SizeTo(Terminal.BodyWidth, Terminal.BodyHeight);
             LayOutSailingOutput();
+            _tradeHelp.Draw();
             if (IsTradePanelOpen) DrawTerminal();
         }
 
-        private void AskForTradeHelp()
+        private void AskForTradeHelp(string page)
         {
             _askingForTradeHelp = true;
-            try { OnCommandSubmitted?.Invoke($"help {TacSimEconomyPanels.HelpPageFor(ActiveTradeTab)}"); }
+            try { OnCommandSubmitted?.Invoke($"help {page}"); }
             finally { _askingForTradeHelp = false; }
         }
     }

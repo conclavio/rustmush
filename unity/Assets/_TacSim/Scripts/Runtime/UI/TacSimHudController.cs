@@ -639,6 +639,7 @@ namespace TacSim.UI
                 kv.Value.Clear();
 
             ResetSailing();
+            _tradeHelp?.Forget();
             Exchange?.Reset();
 
             EconomyPanels?.ResetSessionState();
