@@ -658,7 +658,7 @@ namespace TacSim.UI
                         if (_sailingQuestActionBtnLbl != null) _sailingQuestActionBtnLbl.text = "WAYFINDER";
                         _sailingQuestBannerText.text = $"[QUEST ARRIVED] AT {hint.PortLabel.ToUpperInvariant()} — Return to {npc}{roomPart}{stepSuffix}";
                     }
-                    else if (QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var need, out _) && !need.IsBoughtFirst(_boundTradeState))
+                    else if (QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var need, out _) && need.IsTradedHere(_boundTradeState))
                     {
                         _sailingActionMode = SailingQuestActionMode.OpenExchange;
                         string verb = need.WantsSell ? "Sell" : "Buy";

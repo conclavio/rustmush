@@ -396,6 +396,39 @@ namespace TacSim.Tests
             Assert.AreEqual(TacSimKitState.Rest, Kit(stage, "water ice").State);
         });
 
+        /// <summary>Fuel is no exception, and each button says why it is off.</summary>
+        [Test]
+        public void WhileTheShipIsClearedToLeaveAKeeperSellsNothing() => With("person-keeper", stage =>
+        {
+            Assert.AreEqual(TacSimKitState.Armed, Kit(stage, "reaction mass").State);
+            stage.Server.Frames["port.trade"]["ship"]["voyage"] = JsonNode.Parse(@"{""status"":""departing"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}");
+            stage.Server.Change("port.trade/ship");
+            stage.Pass(ScreenStage.SettleMs);
+            foreach (string good in new[] { "reaction mass", "water ice" }) Assert.AreEqual((TacSimKitState.Off, TacSimTradeActs.ClearedReason), (Kit(stage, good).State, Kit(stage, good).Line));
+            int sent = stage.Server.Commands.Count;
+            Assert.IsFalse(Press(stage, "reaction mass") || Press(stage, "water ice"));
+            Assert.AreEqual(sent, stage.Server.Commands.Count);
+        });
+
+        /// <summary>Without the ship the goods go into the locker, and a run wants them in the hold.</summary>
+        [Test]
+        public void AKeeperSaysWhatDoesNotCountForTheRun() => With("person-keeper", stage =>
+        {
+            const string not = "do not count for \"A sample quest\", which wants them bought into the hold of your ship.";
+            stage.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse($@"{{""schema"":1,""available"":[],""completed"":[],""active"":[{TradeCallStage.Quest(TradeCallStage.Step("trade", "volatiles", 40, @"""origin"":""ceres"",""destination"":""stickney""", @"{""have"":0,""need"":40,""stage"":""buy""}"))}]}}")));
+            string DeedOf(string good)
+            {
+                if (Kit(stage, good).State != TacSimKitState.Armed) Assert.IsTrue(Press(stage, good));
+                return Kit(stage, good).Line;
+            }
+            StringAssert.DoesNotContain(not, DeedOf("water ice"));
+            stage.Server.Frames["port.trade"]["ship"]["port"] = JsonNode.FromString("stickney_port");
+            stage.Server.Change("port.trade/ship");
+            stage.Pass(ScreenStage.SettleMs);
+            StringAssert.EndsWith(not, DeedOf("water ice"));
+            StringAssert.DoesNotContain(not, DeedOf("reaction mass"));
+        });
+
         [Test]
         public void APriceThatChangesTakesTheFirstPressBack() => With("person-keeper", stage =>
         {

@@ -89,7 +89,7 @@ namespace TacSim.UI
         internal QuestTradeNeed? NeedOfTheShip => TacSimTradeCall.Of(this, TacSimTradeView.ForSale)?.Wants;
 
         /// <summary>
-        /// The rows that the quest wants traded now. Goods for another port are not traded here, and a run that is sold as well as
+        /// The rows that the quest wants traded now. That of a person is never one of them. Goods for another port are not traded here, and a run that is sold as well as
         /// bought is bought where it is for sale.
         /// </summary>
         /// <param name="stillOpen">Not what is bought already.</param>
@@ -167,7 +167,7 @@ namespace TacSim.UI
 
         private bool IsRefitClearBid(MarketListingRow row, QuestRefitHoldReadiness refit)
         {
-            if (row == null || !row.IsWantedBid || refit.Ready || _boundTradeState == null)
+            if (row == null || !row.IsWantedBid || row.IsOfPerson || refit.Ready || _boundTradeState == null)
                 return false;
             string gCode = row.GoodCode ?? string.Empty;
             string iName = row.ItemName ?? string.Empty;

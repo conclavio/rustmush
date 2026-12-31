@@ -121,21 +121,29 @@ namespace TacSim.Tests
             return quest;
         }
 
-        private static void Put(TradeCallStage stage, Place place, IEnumerable<string> goods, string aboard, int held, int tank, int stores)
+        /// <summary>Who trades at each port. A person asks less and pays more than a house, and what is traded with one counts for no quest.</summary>
+        public enum Crowd { NobodySays, HousesAndPersons, PersonsAlone }
+
+        private static void Put(TradeCallStage stage, Place place, IEnumerable<string> goods, string aboard, int held, int tank, int stores, Crowd crowd = Crowd.NobodySays)
         {
             (stage.Venue, stage.ShipPort, stage.Aboard, stage.State, stage.Voyage) = (place.Venue, place.ShipPort, place.Aboard, place.State, place.Voyage);
             (stage.Tank, stage.Stores, stage.Limit, stage.Credits) = (tank, stores, 900, 90_000_000L);
             bool isMarket = place.Venue != null;
             stage.Shops = isMarket ? $"{TradeCallStage.Ore},{TradeCallStage.Ice}" : string.Empty;
-            int id = 60;
+            int id = 60, best = 0;
             // Everything is bought and sold everywhere, so that a mark at the wrong port shows.
             stage.Listings = !isMarket ? string.Empty : string.Join(",", goods.SelectMany(good =>
             {
                 string shop = good == Fuel || good == Stores ? "ice" : "metals";
-                return new[] { TradeCallStage.Ask(++id, good, 40, shop: shop), TradeCallStage.Bid(++id, good, 30, shop: shop) };
+                if (good == aboard) best = id + 4;
+                string house = crowd == Crowd.NobodySays ? null : "house";
+                string[] houses = { TradeCallStage.Ask(++id, good, 40, shop: shop, party: house), TradeCallStage.Bid(++id, good, 30, shop: shop, party: house) };
+                string[] persons = { TradeCallStage.Ask(++id, good, 35, shop: shop, party: "person"), TradeCallStage.Bid(++id, good, 36, shop: shop, party: "person") };
+                return crowd == Crowd.NobodySays ? houses : crowd == Crowd.PersonsAlone ? persons : houses.Concat(persons);
             }));
             stage.Cargo = held;
-            stage.Items = held == 0 ? string.Empty : TradeCallStage.Lot(aboard, aboard, held, isMarket && place.ShipPort == $"{place.Venue}_port" ? 30 : 0);
+            bool isSold = isMarket && place.ShipPort == $"{place.Venue}_port";
+            stage.Items = held == 0 ? string.Empty : crowd == Crowd.NobodySays ? TradeCallStage.Lot(aboard, aboard, held, isSold ? 30 : 0) : TradeCallStage.Lot(aboard, aboard, held, isSold ? 36 : 0, best, "person");
             stage.Feed();
         }
 
@@ -147,8 +155,8 @@ namespace TacSim.Tests
             {
                 ("buy", @"^buy (?<a>[\d,]+ [\w-]+) (?:of|×) (?<g>.+?)(?: before the flight)?(?: · |$)"), ("sell", @"^sell (?<a>[\d,]+ [\w-]+) (?:of|×) (?<g>.+?)(?: here)?(?: · |$)"),
                 ("bought at", @"^(?<a>[\d,]+ [\w-]+) (?:of|×) (?<g>.+?), bought at (?<p>.+?)(?: · |$)"), ("sold at", @"^(?<a>[\d,]+ [\w-]+) (?:of|×) (?<g>.+?), sold at (?<p>.+?)(?: · |$)"),
-                ("bought here", @"^(?<a>[\d,]+ [\w-]+) (?:of|×) (?<g>.+?), bought here once your ship is here(?: · |$)"),
-                ("sold here", @"^(?<a>[\d,]+ [\w-]+) (?:of|×) (?<g>.+?), sold here(?: once your ship is here|, but your ship is cleared to leave)(?: · |$)"),
+                ("bought here", @"^(?<a>[\d,]+ [\w-]+) (?:of|×) (?<g>.+?), bought here(?: once your ship is here|, but your ship is cleared to leave)(?: · |$)"),
+                ("sold here", @"^(?<a>[\d,]+ [\w-]+) (?:of|×) (?<g>.+?), sold here(?: once your ship is here|, but your ship is cleared to leave|, but only a person buys now, and that does not count)(?: · |$)"),
                 ("haul", @"^(?<a>[\d,]+ [\w-]+) (?:of|×) (?<g>.+?) aboard for (?<p>[\w ]+?)(?:, the purchase is not recorded yet)?\."),
             };
 
@@ -160,8 +168,10 @@ namespace TacSim.Tests
             }
         }
 
-        private static void Check(TradeCallStage stage, Step step, Place place, string at, List<string> faults, string title)
+        private static void Check(TradeCallStage stage, Step step, Place place, string at, List<string> faults, string title, Crowd crowd = Crowd.NobodySays)
         {
+            // What a person trades is never for a quest, so with persons alone nothing is.
+            bool isAlone = crowd == Crowd.PersonsAlone && place.Venue != null;
             var hud = stage.Hud;
             // A shop that is open lists its own rows alone. Then a line over them leads to the shop of the goods.
             var open = stage.Trade.OpenShop;
@@ -181,6 +191,7 @@ namespace TacSim.Tests
                 foreach (var (listing, row) in MarkedIn(hud, view))
                 {
                     marked.Add((listing.IsWantedBid, listing.GoodCode));
+                    if (listing.IsOfPerson) Fault($"the row of a person is marked: {row.Second}");
                     string words = Regex.Match(row.Second ?? string.Empty, @"for the quest: [^·]+").Value.Trim(), name = NameOf(stage, listing.GoodCode);
                     var amount = Regex.Match(words, @"^for the quest: ([\d,]+ [\w-]+) to (buy|sell)");
                     if (!amount.Success) Fault($"the row of {name} says no amount: {words}");
@@ -196,15 +207,19 @@ namespace TacSim.Tests
             if (counterGood.Length == 0 && marked.Exists(row => said != null && row.Good == step.Good)) Fault($"the counter marks nothing for '{call.Words}'");
             string code = said == null ? null : TacSimReference.At("goods").AsObject().Keys.FirstOrDefault(good => NameOf(stage, good) == said.Good);
             if (said != null && code == null) Fault($"no good is called {said.Good}");
-            if (said != null && place.Venue != null && said.Does is "buy" && !marked.Contains((false, code)) && !IsLed(false, code)) Fault($"nothing is marked for '{call.Words}'");
+            if (isAlone && said?.Does == "sell") Fault($"'{call.Words}' where only a person buys");
+            if (isAlone && said?.Does == "buy" && (!call.Words.EndsWith("only a person sells it here now, and that does not count for the quest") || call.Act != null)) Fault($"'{call.Words}' where only a person sells");
+            if (said != null && place.Venue != null && !isAlone && said.Does is "buy" && !marked.Contains((false, code)) && !IsLed(false, code)) Fault($"nothing is marked for '{call.Words}'");
             if (said != null && isShipHere && said.Does is "sell" && !marked.Contains((true, code)) && !IsLed(true, code)) Fault($"no buyer is marked for '{call.Words}'");
             if (said != null && said.Port.Length > 0 && said.Port == Port(here)) Fault($"'{call.Words}' names the port where the player is");
 
             // Without the ship nothing is sold for a quest, also not out of a locker, and out of a ship that is cleared to leave neither.
             if (said?.Does == "sell" && place.Venue != null && !place.Sells) Fault($"'{call.Words}' where nothing can be sold");
+            // A ship that is cleared to leave takes nothing, no fuel and no stores either, ashore and aboard.
+            if (said?.Does == "buy" && isWay && place.ShipPort != null) Fault($"'{call.Words}' into a ship that is cleared to leave");
             // The load of a run is bought with the ship there, also in a step of its own.
             if (said?.Does == "buy" && code == step.Good && place.Venue != null && !isShipHere && ports.Exists(one => one.Kind == "trade")) Fault($"'{call.Words}' without the ship");
-            if (said?.Does is "sold here" or "bought here" && (place.Sells || call.Act != null)) Fault($"'{call.Words}' with '{call.Act?.Label}'");
+            if (said?.Does is "sold here" or "bought here" && (place.Sells && !(isAlone && said.Does == "sold here") || call.Act != null)) Fault($"'{call.Words}' with '{call.Act?.Label}'");
             if (said != null && code == step.Good && (said.Does == "buy" && !ports.Exists(one => one.BoughtAt == here) || said.Does == "sell" && !ports.Exists(one => one.SoldAt == here))) Fault($"'{call.Words}' at the wrong port, or without its port");
 
             // The line of the ship is amber for what the band wants aboard, and for nothing else.
@@ -221,6 +236,7 @@ namespace TacSim.Tests
             foreach (var row in hud.HoldView.Rows)
             {
                 string note = row.Quest == null ? "nothing" : $"{row.Quest} {row.QuestPort}";
+                if (row.Quest == TacSimHoldNote.SellsHere && row.Bid?.IsOfPerson == true) Fault($"the hold sells {row.Name} to a person for the quest");
                 if (row.Quest == TacSimHoldNote.SellsHere && (said == null || said.Does != "sell" || said.Good != TacSimShops.ShortLabel(row.Name)) && call?.Title == title) Fault($"the hold sells {row.Name} here, and the band says '{call?.Words}'");
                 if (said == null || row.Good != code) continue;
                 if (said.Does == "sell" && isShipHere && row.Quest != TacSimHoldNote.SellsHere) Fault($"the band says '{call.Words}', and the hold {note}");
@@ -239,6 +255,12 @@ namespace TacSim.Tests
 
             // The tracker, which stands in the same room, and the mark over the desk of that room.
             string leads = hud.QuestJournal.TrackerActionLabelSnapshot;
+            if (said?.Does == "bought here" && isWay && place.ShipPort != null && isTracked)
+            {
+                // Without the goods no act leads away, and the quest still goes where the goods are for.
+                if (hud.QuestJournal.TryGetNpcQuestQuickAction(hud.QuestJournal.GetTrackedActiveQuest(), out var kind, out _, out _)) Fault($"the person says {kind} for '{call.Words}'");
+                if (hud.QuestJournal.TryGetActiveDestinationPort(out var bound) && bound.QuestTitle == title && bound.PortId == here) Fault($"the quest goes to {bound.PortId}, where '{call.Words}'");
+            }
             if (call?.Title != title || !isTracked) return;
             if (said?.Does == "sell" && place.Sells && hud.HoldView.Rows.Any(row => row.Good == code) && RoomAt(place, step.Room) == step.Room && leads != "Sell here") Fault($"the band says '{call.Words}', and the tracker '{leads}'");
             if (leads == "Sell here" && said?.Does != "sell") Fault($"the tracker says '{leads}', and the band '{call.Words}'");
@@ -328,12 +350,27 @@ namespace TacSim.Tests
             Put(stage, Places[0], new[] { "metals", Fuel, Stores }, "metals", 60, 80, 90);
             Show(stage, refit);
             Assert.AreEqual((TacSimTradeCallCase.EmptyHold, 1), (stage.Now.Case, Marked()));
+            Put(stage, Places[0], new[] { "metals", Fuel, Stores }, "metals", 60, 80, 90, Crowd.PersonsAlone);
+            Assert.AreEqual((TacSimTradeCallCase.EmptyHold, 0), (stage.Now.Case, Marked()), "the row of a person is never marked");
+            Put(stage, Places[0], new[] { "metals", Fuel, Stores }, "metals", 60, 80, 90);
             Show(stage, refit, QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Metals, 1));
             StringAssert.Contains("\"Sell all\" leaves metal concentrate: for the quest", stage.Now.Words);
             Assert.AreEqual(0, Marked());
             stage.Hud.Exchange.Pick(TacSimTradeView.InHold);
             stage.Hud.DrawTerminal();
             Assert.AreEqual((TacSimHoldNote.SellThere, "stickney"), (stage.Hud.HoldView.Rows[0].Quest, stage.Hud.HoldView.Rows[0].QuestPort));
+        }
+
+        /// <summary>The fuel for the voyage is taken out of the tank when she is cleared, so an empty tank then is no reason to buy some.</summary>
+        [Test]
+        public void AShipThatIsClearedToLeaveAsksForNoSupplies([Values] bool isCleared)
+        {
+            using var stage = new TradeCallStage();
+            var run = Steps.Value.Single(step => step.Entry == QuestFrames.Metals && step.Kind == "trade");
+            Put(stage, Places.Single(place => place.Name == (isCleared ? "cleared at Ceres" : "at Ceres")), new[] { "metals", Fuel, Stores }, "metals", 60, 0, 0);
+            Show(stage, QuestOf(run, Loads.Single(load => load.Name == "all"), 0, 0));
+            var journal = stage.Hud.QuestJournal;
+            Assert.AreEqual((!isCleared, isCleared ? 0 : 2), (journal.TryGetOriginPortRestockNeed(journal.GetTrackedActiveQuest(), out _), stage.Hud.SuppliesOfTheQuest(null).Count));
         }
 
         [Test]
@@ -464,15 +501,15 @@ namespace TacSim.Tests
 
         private static IEnumerable<string> Entries => Steps.Value.Select(step => step.Entry).Distinct();
 
-        [TestCaseSource(nameof(Entries))]
-        public void EveryPlaceNamesTheSameGoodPortAndAmount(string entry) => Sweep(entry, null);
+        [Test]
+        public void EveryPlaceNamesTheSameGoodPortAndAmount([ValueSource(nameof(Entries))] string entry, [Values] Crowd crowd) => Sweep(entry, null, crowd);
 
         /// <summary>Beside it the player has the quest of the works, which wants the metals too, or the load of metals.</summary>
         [TestCaseSource(nameof(Entries))]
         public void WithASecondQuestThatWantsTheSameGoodsToo(string entry) =>
-            Sweep(entry, entry == QuestFrames.Milling ? QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Metals, 1) : QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Milling, 1));
+            Sweep(entry, entry == QuestFrames.Milling ? QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Metals, 1) : QuestFrames.InHand(QuestFrames.Tour, QuestFrames.Milling, 1), Crowd.HousesAndPersons);
 
-        private static void Sweep(string entry, JsonNode second)
+        private static void Sweep(string entry, JsonNode second, Crowd crowd)
         {
             PassageFeed.Need("stickney", 51, 10);
             PassageFeed.Need("ceres", 48, 9);
@@ -490,7 +527,7 @@ namespace TacSim.Tests
                 {
                     if (step.Kind != "trade" && step.Kind != "market_sale" && load.Sold(step.All) > 0) continue;
                     int held = load.Held(step.All), tank = isFull ? 80 : 3, stores = isFull ? 90 : 2;
-                    Put(stage, place, goods, step.Good, isSupply ? 0 : held, tank, stores);
+                    Put(stage, place, goods, step.Good, isSupply ? 0 : held, tank, stores, crowd);
                     var quest = QuestOf(step, load, tank, stores);
                     stage.Hud.QuestJournal.ObserveRoom("#1", RoomAt(place, step.Room));
                     Show(stage, second == null ? new[] { quest } : new[] { quest, second });
@@ -498,7 +535,7 @@ namespace TacSim.Tests
                     {
                         stage.Hud.ShowShop(shop);
                         checks++;
-                        Check(stage, step, place, $"{step}, {place}, {load.Name}{(isFull ? string.Empty : ", short of supplies")}, {shop ?? "the whole port"}", faults, quest.Str("title"));
+                        Check(stage, step, place, $"{step}, {place}, {load.Name}{(isFull ? string.Empty : ", short of supplies")}, {shop ?? "the whole port"}", faults, quest.Str("title"), crowd);
                     }
                 }
             }

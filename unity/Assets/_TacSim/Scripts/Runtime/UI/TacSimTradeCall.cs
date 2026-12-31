@@ -131,7 +131,7 @@ namespace TacSim.UI
                     // A port with shops trades all of its goods from each of its rooms.
                     if (trade.Shops.Count > 0 && !trade.NextAfterListingId.HasValue)
                     {
-                        call.Words = $"{buy}{count}{Between}nobody sells it here now";
+                        call.Words = $"{buy}{count}{Between}{(trade.OnlyPersons(need.CommoditySlug, buyers: false).Length > 0 ? "only a person sells it here now, and that does not count for the quest" : "nobody sells it here now")}";
                         return call;
                     }
                     // Of a run the room is where it is sold in the end.
@@ -185,9 +185,10 @@ namespace TacSim.UI
         private static TacSimTradeCall AtAnotherPort(TacSimHudController hud, QuestTradeNeed need, string port, bool buys)
         {
             var trade = hud.Trade;
-            // The player is there, and the ship is not. What is bought or sold without her does not count. Or she is here and cleared to leave, and then her hold sells nothing.
-            bool isHere = port == hud.PortOfTheBoard;
-            string where = isHere ? $"here{trade.OnceInReach}" : $"at {PortName(port)}";
+            // The player is there, and the ship is not. What is bought or sold without her does not count. Or she is here and cleared to leave, and then her hold takes nothing
+            // and sells nothing. Or only a person buys it here. An older server does not say where goods are bought, and then it is here.
+            bool isHere = port == hud.PortOfTheBoard || string.IsNullOrEmpty(port);
+            string where = isHere ? $"here{(buys ? trade.OnceInReach : need.WhyNotSoldHere(trade))}" : $"at {PortName(port)}";
             // To sell there she has to have something of it.
             return new TacSimTradeCall
             {

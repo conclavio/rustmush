@@ -14,6 +14,8 @@ namespace TacSim.UI
         private const string BuyWord = "+market/buy", SellWord = "+market/sell";
         /// <summary>Why the hold neither takes nor gives goods, for a button.</summary>
         internal const string Cleared = "Cleared to leave";
+        /// <summary>The same as a sentence, for a button that keeps its own name.</summary>
+        internal const string ClearedReason = "Your ship is cleared to leave, so nothing goes into the hold or out of it now.";
 
         /// <summary>Whether a line is a purchase or a sale on the board of a port.</summary>
         internal static bool IsTrade(string line) => line != null && (line.StartsWith(BuyWord + " ", StringComparison.Ordinal) || line.StartsWith(SellWord + " ", StringComparison.Ordinal));
@@ -49,7 +51,8 @@ namespace TacSim.UI
         /// Buys so many units of an offer, on the second press. Its number is <c>#65:buy</c>. Off, the reason stands on the button. Only one
         /// for which the money is short has its price then.
         /// </summary>
-        internal static TacSimAct Buy(TacSimTradeAndShipState trade, MarketListingRow row, int amount)
+        /// <param name="after">A sentence that stands behind the deed, or null (<see cref="TacSimQuestJournal.NotForTheRun"/>).</param>
+        internal static TacSimAct Buy(TacSimTradeAndShipState trade, MarketListingRow row, int amount, string after = null)
         {
             if (row.SoldWhole && row.Quantity > 0) amount = row.Quantity;
             amount = Math.Max(1, amount);
@@ -74,7 +77,7 @@ namespace TacSim.UI
             // The server takes one act of a player at a time. The view says once that a run goes.
             if (shortBy.Length > 0 || trade.IsRunOut) return act;
             act.Command = command;
-            act.Names = $"buys {Goods(trade, row, amount)}{(string.IsNullOrEmpty(row.VendorName) ? string.Empty : $" from {row.VendorName}")} for {price}";
+            act.Names = $"buys {Goods(trade, row, amount)}{(string.IsNullOrEmpty(row.VendorName) ? string.Empty : $" from {row.VendorName}")} for {price}{(after == null ? string.Empty : $". {after}")}";
             return act;
         }
 
