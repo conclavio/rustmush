@@ -693,6 +693,61 @@ impl Metrics {
             .store(m.auth_commits_integrity_total, Ordering::Relaxed);
         self.auth_commits_quarantined_total
             .store(m.auth_commits_quarantined_total, Ordering::Relaxed);
+        for (dst, val) in self
+            .auth_phase_reserve_buckets
+            .iter()
+            .zip(m.auth_phase_reserve_buckets)
+        {
+            dst.store(val, Ordering::Relaxed);
+        }
+        self.auth_phase_reserve_count
+            .store(m.auth_phase_reserve_count, Ordering::Relaxed);
+        self.auth_phase_reserve_sum_ms
+            .store(m.auth_phase_reserve_sum_ms, Ordering::Relaxed);
+        for (dst, val) in self
+            .auth_phase_reconcile_buckets
+            .iter()
+            .zip(m.auth_phase_reconcile_buckets)
+        {
+            dst.store(val, Ordering::Relaxed);
+        }
+        self.auth_phase_reconcile_count
+            .store(m.auth_phase_reconcile_count, Ordering::Relaxed);
+        self.auth_phase_reconcile_sum_ms
+            .store(m.auth_phase_reconcile_sum_ms, Ordering::Relaxed);
+        for (dst, val) in self
+            .auth_phase_checkpoint_buckets
+            .iter()
+            .zip(m.auth_phase_checkpoint_buckets)
+        {
+            dst.store(val, Ordering::Relaxed);
+        }
+        self.auth_phase_checkpoint_count
+            .store(m.auth_phase_checkpoint_count, Ordering::Relaxed);
+        self.auth_phase_checkpoint_sum_ms
+            .store(m.auth_phase_checkpoint_sum_ms, Ordering::Relaxed);
+        for (dst, val) in self
+            .store_batch_ms_buckets
+            .iter()
+            .zip(m.store_batch_ms_buckets)
+        {
+            dst.store(val, Ordering::Relaxed);
+        }
+        self.store_batch_ms_count
+            .store(m.store_batch_ms_count, Ordering::Relaxed);
+        self.store_batch_ms_sum
+            .store(m.store_batch_ms_sum, Ordering::Relaxed);
+        for (dst, val) in self
+            .store_batch_ops_buckets
+            .iter()
+            .zip(m.store_batch_ops_buckets)
+        {
+            dst.store(val, Ordering::Relaxed);
+        }
+        self.store_batch_ops_count
+            .store(m.store_batch_ops_count, Ordering::Relaxed);
+        self.store_batch_ops_sum
+            .store(m.store_batch_ops_sum, Ordering::Relaxed);
         self.npc_active.store(m.npc_active, Ordering::Relaxed);
         self.npc_thinking.store(m.npc_thinking, Ordering::Relaxed);
         self.npc_decisions_ready
@@ -1412,6 +1467,21 @@ pub struct ServerMetricsMirror {
     pub auth_commits_refused_total: u64,
     pub auth_commits_integrity_total: u64,
     pub auth_commits_quarantined_total: u64,
+    pub auth_phase_reserve_buckets: [u64; 12],
+    pub auth_phase_reserve_count: u64,
+    pub auth_phase_reserve_sum_ms: u64,
+    pub auth_phase_reconcile_buckets: [u64; 12],
+    pub auth_phase_reconcile_count: u64,
+    pub auth_phase_reconcile_sum_ms: u64,
+    pub auth_phase_checkpoint_buckets: [u64; 12],
+    pub auth_phase_checkpoint_count: u64,
+    pub auth_phase_checkpoint_sum_ms: u64,
+    pub store_batch_ms_buckets: [u64; 12],
+    pub store_batch_ms_count: u64,
+    pub store_batch_ms_sum: u64,
+    pub store_batch_ops_buckets: [u64; 11],
+    pub store_batch_ops_count: u64,
+    pub store_batch_ops_sum: u64,
     pub npc_active: i64,
     pub npc_thinking: i64,
     pub npc_decisions_ready: i64,
@@ -3283,6 +3353,11 @@ mod tests {
                 max_ms: 40,
             },
             ipc_links: 2,
+            auth_phase_reserve_count: 4,
+            auth_phase_reconcile_sum_ms: 21,
+            auth_phase_checkpoint_buckets: [0, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],
+            store_batch_ms_count: 6,
+            store_batch_ops_sum: 19,
             llm_enabled: true,
             ..ServerMetricsMirror::default()
         });
@@ -3315,6 +3390,11 @@ mod tests {
             "mush_market_settle_latency_ms_bucket{le=\"50\"} 2",
             "mush_market_settle_latency_ms_count 2",
             "mush_market_settle_latency_ms_sum 60",
+            "mush_authoritative_phase_ms_count{phase=\"reserve\"} 4",
+            "mush_authoritative_phase_ms_sum{phase=\"reconcile\"} 21",
+            "mush_authoritative_phase_ms_bucket{phase=\"checkpoint\",le=\"2\"} 3",
+            "mush_store_batch_ms_count 6",
+            "mush_store_batch_ops_sum 19",
         ] {
             assert!(prom.contains(needle), "missing {needle:?} in:\n{prom}");
         }

@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
+use governor::clock::{Clock as _, DefaultClock};
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use mush_core::ObjId;
 use tokio::sync::Semaphore;
@@ -333,6 +334,26 @@ impl std::fmt::Debug for LlmService {
     }
 }
 
+/// A concurrency permit for a call that its provider's rate limit lets start **now**.
+///
+/// The rate token is spent only with the permit in hand, so calls that queued for a
+/// permit cannot start together on tokens they collected while waiting. And the permit
+/// goes back while the provider is throttled, so one slow provider never starves the
+/// others of the shared permits.
+async fn paced_permit<'a>(
+    sem: &'a Semaphore,
+    limiter: Option<&DefaultDirectRateLimiter>,
+) -> tokio::sync::SemaphorePermit<'a> {
+    loop {
+        let permit = sem.acquire().await.expect("semaphore open");
+        let Some(Err(throttled)) = limiter.map(RateLimiter::check) else {
+            return permit;
+        };
+        drop(permit);
+        tokio::time::sleep(throttled.wait_time_from(DefaultClock::default().now())).await;
+    }
+}
+
 impl LlmService {
     /// A builder (used by tests to inject a [`crate::mock::MockProvider`], and
     /// internally by [`LlmService::from_config`]).
@@ -569,19 +590,12 @@ impl LlmService {
                 return Err(LlmError::Overloaded);
             }
         };
-        // 4. Per-provider QPS BEFORE acquiring the global concurrency semaphore
-        // so one throttled provider never holds global permits and starves
-        // healthy providers.
-        if let Some(lim) = self.limiters.get(&provider_id) {
-            lim.until_ready().await;
-        }
-
-        // 5. Global priority concurrency permit.
+        // 5. Global priority concurrency permit + per-provider QPS, taken together.
         let sem = match ctx.priority {
             Priority::Interactive => &self.sem_interactive,
             Priority::Background => &self.sem_background,
         };
-        let permit = sem.acquire().await.expect("semaphore open");
+        let permit = paced_permit(sem, self.limiters.get(&provider_id).map(Arc::as_ref)).await;
 
         // 5b. Post-semaphore / post-QPS re-check of kill switch + atomic budget
         // reservation (closes both queued-call kill-switch bypass and
@@ -1561,5 +1575,65 @@ pub fn user_request(text: impl Into<String>) -> CompletionRequest {
         sampling: crate::types::Sampling::default(),
         stop_sequences: Vec::new(),
         reasoning: None,
+    }
+}
+
+#[cfg(test)]
+mod paced_permit_tests {
+    use super::*;
+
+    const PERIOD: Duration = Duration::from_millis(100);
+
+    fn limiter() -> Arc<DefaultDirectRateLimiter> {
+        let quota = Quota::with_period(PERIOD).expect("nonzero period");
+        Arc::new(RateLimiter::direct(quota))
+    }
+
+    /// Calls that waited for a permit start at the provider's rate, however long they
+    /// waited: they carry no rate tokens from the queue.
+    #[tokio::test]
+    async fn queued_calls_are_paced_when_the_permits_come_free() {
+        let sem = Arc::new(Semaphore::new(3));
+        let limiter = limiter();
+        let slow = Arc::clone(&sem).acquire_many_owned(3).await.unwrap();
+        let queued: Vec<_> = (0..3)
+            .map(|_| {
+                let (sem, limiter) = (Arc::clone(&sem), Arc::clone(&limiter));
+                tokio::spawn(async move {
+                    let _permit = paced_permit(&sem, Some(&limiter)).await;
+                    Instant::now()
+                })
+            })
+            .collect();
+        tokio::time::sleep(PERIOD * 5).await;
+        drop(slow);
+        let mut starts = Vec::new();
+        for call in queued {
+            starts.push(call.await.unwrap());
+        }
+        starts.sort_unstable();
+        let took = starts[2].duration_since(starts[0]);
+        assert!(
+            took >= PERIOD * 3 / 2,
+            "three calls started within {took:?}"
+        );
+    }
+
+    /// A throttled provider's call gives its permit back while it waits.
+    #[tokio::test]
+    async fn a_throttled_call_holds_no_permit() {
+        let sem = Arc::new(Semaphore::new(1));
+        let quota = Quota::with_period(Duration::from_secs(60)).expect("nonzero period");
+        let limiter = Arc::new(RateLimiter::direct(quota));
+        drop(paced_permit(&sem, Some(&limiter)).await);
+        let throttled = tokio::spawn({
+            let (sem, limiter) = (Arc::clone(&sem), Arc::clone(&limiter));
+            async move { drop(paced_permit(&sem, Some(&limiter)).await) }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let other = tokio::time::timeout(Duration::from_secs(5), paced_permit(&sem, None)).await;
+        assert!(other.is_ok(), "the healthy provider was starved");
+        assert!(!throttled.is_finished());
+        throttled.abort();
     }
 }

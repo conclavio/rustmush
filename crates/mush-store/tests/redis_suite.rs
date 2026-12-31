@@ -2171,3 +2171,88 @@ redis_gated!(
         store.close().await.expect("close");
     }
 );
+
+// `JSON.MGET` answers a key of the wrong type with the null it gives a key that is gone.
+// The load must not take the one for the other: the object would be lost without a word.
+redis_gated!(
+    a_wrong_typed_object_or_account_key_fails_the_load_and_never_vanishes,
+    store,
+    {
+        use fred::prelude::KeysInterface as _;
+
+        store.wipe_namespaces().await.expect("clean start");
+        let mut batch = mush_store::WriteBatch::default();
+        batch
+            .upserts
+            .push(Obj::new(ObjId(2), ObjKind::Thing, "whole", GOD, 0));
+        batch.next_id = Some(100);
+        store.write(batch).await.expect("seed the world");
+        assert!(store.load_world().await.is_ok(), "a whole world loads");
+        assert!(store.list_accounts().await.is_ok());
+
+        for key in ["obj:77", "account:clobbered"] {
+            let _: () = store
+                .client()
+                .set(key, "not a document", None, None, false)
+                .await
+                .expect("clobber a key");
+        }
+        let load = store.load_world().await.map(|_| ());
+        assert!(load.is_err(), "obj:77 vanished from the load in silence");
+        let accounts = store.list_accounts().await.map(|_| ());
+        assert!(accounts.is_err(), "account:clobbered vanished in silence");
+
+        store.wipe_namespaces().await.expect("cleanup");
+        store.close().await.expect("close");
+    }
+);
+
+// A Redis restored under a running gateway may hold bans that its index set lacks. The
+// gateway sees that as a reconnect, and must enforce them on its next refresh.
+redis_gated!(
+    bans_missing_from_the_index_are_found_again_after_a_reconnect,
+    store,
+    {
+        use fred::prelude::{ClientLike as _, KeysInterface as _};
+
+        store.wipe_namespaces().await.expect("clean start");
+        store
+            .set_ban("198.51.100.1", None, "indexed")
+            .await
+            .expect("set a ban");
+        assert_eq!(store.get_bans().await.expect("first read").len(), 1);
+
+        let restored = mush_store::BanRec {
+            ip: "198.51.100.2".to_owned(),
+            reason: "in the restored backup".to_owned(),
+            until_unix: None,
+        };
+        let _: () = store
+            .client()
+            .set(
+                "ban:198.51.100.2",
+                serde_json::to_string(&restored).expect("encode the ban"),
+                None,
+                None,
+                false,
+            )
+            .await
+            .expect("plant a ban that no index names");
+        let mut reconnected = fred::prelude::EventInterface::reconnect_rx(store.client());
+        store
+            .client()
+            .force_reconnection()
+            .await
+            .expect("drop the connection");
+        reconnected.recv().await.expect("the client reconnects");
+
+        let bans = store.get_bans().await.expect("read after the reconnect");
+        assert!(
+            bans.iter().any(|ban| ban.ip == "198.51.100.2"),
+            "the restored ban is not enforced: {bans:?}"
+        );
+
+        store.wipe_namespaces().await.expect("cleanup");
+        store.close().await.expect("close");
+    }
+);

@@ -75,9 +75,14 @@ use crate::delivery::{char_key, send_event_to_conn};
 use crate::drain::{CloseWay, GatewayDrain};
 use crate::poison::locked;
 
-/// Web session lifetime: 7 days, sliding (each successful validation
-/// pushes expiry out to `now + TOKEN_TTL_S`).
+/// Web session lifetime: 7 days, sliding (a successful validation pushes expiry
+/// out to `now + TOKEN_TTL_S`, at most once a day).
 pub const TOKEN_TTL_S: i64 = 7 * 24 * 60 * 60;
+
+/// How much of a token's life may pass before a validation renews it. It spares the
+/// store a write on every reconnect, and it is all that a player can lose of the
+/// 7 days, so it stays small beside them.
+const TOKEN_RENEW_AFTER_S: i64 = 24 * 60 * 60;
 
 /// **The largest `PanelSubscribe.params` the bridge forwards** (doc 20 cut SM.9; the brief's
 /// 3.8), serialised bytes: a pulled feed's few query words, never a payload.
@@ -373,12 +378,11 @@ impl<A: AuthBackend + 'static> WebBridge<A> {
                 return TokenVerdict::Unavailable;
             }
         };
-        // Sliding TTL: push expiry out once the token passes half its lifetime
-        // (avoiding a 2-RTT CAS Redis write on every rapid reconnect while
-        // still keeping active 7-day sessions fresh). A `false` means the token
-        // lapsed between get and touch — expired.
+        // Sliding TTL: push expiry out once a day of the token's life is spent
+        // (avoiding a 2-RTT CAS Redis write on every rapid reconnect). A `false`
+        // means the token lapsed between get and touch — expired.
         let now = unix_now_s();
-        if rec.expires <= now + (TOKEN_TTL_S / 2) {
+        if rec.expires <= now + TOKEN_TTL_S - TOKEN_RENEW_AFTER_S {
             match self.store.token_touch(&hash, now + TOKEN_TTL_S).await {
                 Ok(true) => {}
                 Ok(false) => return TokenVerdict::Refused,
@@ -1471,6 +1475,49 @@ mod tests {
             store,
             Vec::new(),
         )
+    }
+
+    /// The 7-day window slides: whenever a player comes back, at least six more days are
+    /// theirs. A reconnect within a day of the last renewal costs no store write.
+    #[tokio::test]
+    async fn a_reconnect_keeps_the_seven_day_window_sliding() {
+        let store: Arc<dyn ObjectStore> = Arc::new(InMemoryStore::new());
+        let bridge = stub_bridge(Arc::clone(&store), ConnectionAdmission::Reserved).await;
+        const DAY: i64 = 24 * 60 * 60;
+        for (age, renewed) in [
+            (DAY / 2, false),
+            (DAY + 60, true),
+            (3 * DAY + DAY / 3, true),
+        ] {
+            let token = format!("token-of-age-{age}");
+            let now = unix_now_s();
+            let expires = now + TOKEN_TTL_S - age;
+            store
+                .token_put(
+                    token_hash(&token),
+                    TokenRecord {
+                        account: "acct".to_string(),
+                        created: now - age,
+                        expires,
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(matches!(
+                bridge.validate(&token).await,
+                TokenVerdict::Valid(_)
+            ));
+            let kept = store
+                .token_get(&token_hash(&token))
+                .await
+                .unwrap()
+                .expect("the token is still there");
+            assert_eq!(kept.expires > expires, renewed, "at {age} s old");
+            assert!(
+                kept.expires >= now + TOKEN_TTL_S - DAY,
+                "a token {age} s old must keep at least six days"
+            );
+        }
     }
 
     /// The store being unable to answer is not evidence against the token.

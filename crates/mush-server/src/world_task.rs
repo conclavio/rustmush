@@ -1970,7 +1970,7 @@ enum Wake {
     Closed,
 }
 
-/// Bounded page size per poll for durable decision/schedule discovery so due
+/// Records one poll of durable decision/schedule discovery may visit, so due
 /// entries behind N non-due records are found in O(N/32) wakes instead of
 /// N * 250 ms while still staging at most one authoritative action per step.
 const DURABLE_DISCOVERY_PAGE: usize = 32;
@@ -1984,11 +1984,6 @@ struct DurableDecisionDriver {
     fallback_trigger: Option<mush_core::DecisionFallbackTriggerCandidate>,
     fallback: Option<mush_core::DecisionFallbackCandidate>,
     compaction: Option<mush_core::DecisionCompactionCandidate>,
-    pending_retries: VecDeque<mush_core::DecisionDispatchCandidate>,
-    pending_reconciliations: VecDeque<mush_core::DecisionReconciliationCandidate>,
-    pending_fallback_triggers: VecDeque<mush_core::DecisionFallbackTriggerCandidate>,
-    pending_fallbacks: VecDeque<mush_core::DecisionFallbackCandidate>,
-    pending_compactions: VecDeque<mush_core::DecisionCompactionCandidate>,
     failure_owner: Option<mush_core::OwnerId>,
     idempotency_epoch: u64,
     dispatcher: Arc<DecisionDispatcher>,
@@ -2005,37 +2000,47 @@ impl DurableDecisionDriver {
             fallback_trigger: None,
             fallback: None,
             compaction: None,
-            pending_retries: VecDeque::new(),
-            pending_reconciliations: VecDeque::new(),
-            pending_fallback_triggers: VecDeque::new(),
-            pending_fallbacks: VecDeque::new(),
-            pending_compactions: VecDeque::new(),
             failure_owner: None,
             idempotency_epoch,
             dispatcher,
         }
     }
 
-    fn has_buffered(&self) -> bool {
-        !self.pending_compactions.is_empty()
-            || !self.pending_fallbacks.is_empty()
-            || !self.pending_fallback_triggers.is_empty()
-            || !self.pending_reconciliations.is_empty()
-            || !self.pending_retries.is_empty()
+    /// Whether a candidate is retained from this step's discovery or a transient drive.
+    fn has_retained(&self) -> bool {
+        self.retry.is_some()
+            || self.reconciliation.is_some()
+            || self.fallback_trigger.is_some()
+            || self.fallback.is_some()
+            || self.compaction.is_some()
     }
 
-    fn pop_next_buffered(&mut self) {
-        if let Some(c) = self.pending_compactions.pop_front() {
-            self.compaction = Some(c);
-        } else if let Some(f) = self.pending_fallbacks.pop_front() {
-            self.fallback = Some(f);
-        } else if let Some(t) = self.pending_fallback_triggers.pop_front() {
-            self.fallback_trigger = Some(t);
-        } else if let Some(r) = self.pending_reconciliations.pop_front() {
-            self.reconciliation = Some(r);
-        } else if let Some(d) = self.pending_retries.pop_front() {
-            self.retry = Some(d);
+    /// Walk up to [`DURABLE_DISCOVERY_PAGE`] records from the cursor and stop at the
+    /// first one that needs work.
+    ///
+    /// The records are read one at a time so that no candidate outlives the step that
+    /// found it: a wake may lease any other record before the next poll, and a stale
+    /// candidate preflights as `Finalized`, which freezes its owner.
+    fn discover_next(&mut self, engine: &Engine) -> Result<(), String> {
+        for _ in 0..DURABLE_DISCOVERY_PAGE {
+            let page = match engine.discover_decision_dispatches(self.cursor.as_ref(), 1) {
+                Ok(page) => page,
+                Err(error) => {
+                    self.failure_owner = error.owner().cloned();
+                    return Err(error.to_string());
+                }
+            };
+            self.cursor = page.next_cursor().cloned();
+            self.retry = page.candidates().first().cloned();
+            self.reconciliation = page.reconciliations().first().cloned();
+            self.fallback_trigger = page.fallback_triggers().first().cloned();
+            self.fallback = page.fallbacks().first().cloned();
+            self.compaction = page.compactions().first().cloned();
+            if self.has_retained() || self.cursor.is_none() {
+                break;
+            }
         }
+        Ok(())
     }
 
     async fn drive_one(
@@ -2069,12 +2074,7 @@ impl DurableDecisionDriver {
             self.recovery_complete = true;
             self.cursor = None;
         }
-        if self.retry.is_none()
-            && self.reconciliation.is_none()
-            && self.fallback_trigger.is_none()
-            && self.fallback.is_none()
-            && self.compaction.is_none()
-        {
+        if !self.has_retained() {
             if let Some(wake) = wake {
                 self.retry = match engine.decision_dispatch_for_wake(wake.owner(), &wake.wake()) {
                     Ok(candidate) => candidate,
@@ -2084,29 +2084,7 @@ impl DurableDecisionDriver {
                     }
                 };
             } else {
-                if !self.has_buffered() {
-                    let page = match engine
-                        .discover_decision_dispatches(self.cursor.as_ref(), DURABLE_DISCOVERY_PAGE)
-                    {
-                        Ok(page) => page,
-                        Err(error) => {
-                            self.failure_owner = error.owner().cloned();
-                            return Err(error.to_string());
-                        }
-                    };
-                    self.cursor = page.next_cursor().cloned();
-                    self.pending_retries
-                        .extend(page.candidates().iter().cloned());
-                    self.pending_reconciliations
-                        .extend(page.reconciliations().iter().cloned());
-                    self.pending_fallback_triggers
-                        .extend(page.fallback_triggers().iter().cloned());
-                    self.pending_fallbacks
-                        .extend(page.fallbacks().iter().cloned());
-                    self.pending_compactions
-                        .extend(page.compactions().iter().cloned());
-                }
-                self.pop_next_buffered();
+                self.discover_next(engine)?;
             }
         }
         if let Some(candidate) = self.compaction.clone() {
