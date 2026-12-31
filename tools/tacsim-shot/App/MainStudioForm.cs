@@ -105,8 +105,10 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnAutoSnap;
     private readonly Button _btnReplayToggle;
     private readonly Button _btnSaveReplay;
+    private readonly Button _btnLiveGhost;
     private readonly CheckBox _chkAutoCopy;
     private readonly WebBridgeServer _webBridge;
+    private LiveGhostOverlayForm? _liveGhostOverlay;
     private bool _suppressTargetComboEvent;
 
     // UI Controls — Left Filmstrip
@@ -133,6 +135,9 @@ public sealed class MainStudioForm : Form
     private readonly CheckBox _chkShowMarkup;
     private readonly Button _btnUndoMarkup;
     private readonly Button _btnCopyAnnotated;
+    private readonly ComboBox _cmbMockupMode;
+    private readonly Label _lblMockupOpacity;
+    private readonly TrackBar _trackMockupOpacity;
     private readonly Label _lblCaliperReadout;
     private readonly Button _btnPrev;
     private readonly Button _btnNext;
@@ -473,7 +478,10 @@ public sealed class MainStudioForm : Form
         _btnSaveReplay.Visible = false;
         _btnSaveReplay.Click += (_, _) => TriggerSaveInstantReplay();
 
-        captureBar.Controls.AddRange([_cmbCaptureTarget, _btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo, sepCatalog, _btnCatalog, _btnAutoSnap, _btnReplayToggle, _btnSaveReplay]);
+        _btnLiveGhost = MakeCompactHeaderBtn("👻 Ghost");
+        _btnLiveGhost.Click += (_, _) => ToggleLiveGhostOverlay();
+
+        captureBar.Controls.AddRange([_cmbCaptureTarget, _btnCapture, _btnSelectRegion, _lblRegionBadge, _btnClearRegion, sep, _btnRecord, _btnUndo, sepCatalog, _btnCatalog, _btnAutoSnap, _btnReplayToggle, _btnSaveReplay, _btnLiveGhost]);
 
         var clipPanel = new FlowLayoutPanel
         {
@@ -649,6 +657,10 @@ public sealed class MainStudioForm : Form
         });
         var menuCopyGh = new ToolStripMenuItem("Copy as GitHub Issue Markdown", null, (_, _) => CopySelectedAsGitHubMarkdown());
         var menuCopyBrief = new ToolStripMenuItem("Copy AI Redesign Brief (Selected Shot(s))", null, (_, _) => CopySelectedRedesignBrief());
+        var menuAttachMockup = new ToolStripMenuItem("Attach Target Mockup PNG...", null, (_, _) => AttachMockupToSelectedShot());
+        var menuTrackMockup = new ToolStripMenuItem("3-Way Track (Before → Mockup → Current)...", null, (_, _) => OpenMockupTrackDialog());
+        var menuGhostMockup = new ToolStripMenuItem("Launch Live Ghost Overlay on Game Window", null, (_, _) => LaunchLiveGhostForSelectedShot());
+        var menuRemoveMockup = new ToolStripMenuItem("Remove Attached Mockup", null, (_, _) => RemoveMockupFromSelectedShot());
         var menuTriage = new ToolStripMenuItem("Set Triage Status");
         foreach (string st in new[] { "NeedsRedesign", "InProgress", "Bug", "Approved", "Archived", "None" })
         {
@@ -663,6 +675,8 @@ public sealed class MainStudioForm : Form
         shotMenu.Items.AddRange([
             _menuOpenViewer, _menuEditVideo, _menuCopyClipboard, menuCopyAnnotated, menuExportAnnotated,
             _menuCopyPosterClipboard, menuCopyGh, menuCopyBrief, menuReveal, _menuExportMeta, menuCompareShot,
+            new ToolStripSeparator(),
+            menuAttachMockup, menuTrackMockup, menuGhostMockup, menuRemoveMockup,
             new ToolStripSeparator(),
             menuTriage, menuMoveUp, menuMoveDown, menuCopyToSession, menuMoveToSession,
             new ToolStripSeparator(),
@@ -774,6 +788,51 @@ public sealed class MainStudioForm : Form
         _btnCopyAnnotated.Font = DarkTheme.SmallBold;
         _btnCopyAnnotated.Click += (_, _) => CopyAnnotatedToClipboard();
 
+        _cmbMockupMode = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Accent,
+            FlatStyle = FlatStyle.Flat,
+            Font = DarkTheme.SmallBold,
+            Width = S(128),
+            Margin = new Padding(S(6), S(2), S(2), S(1)),
+            Visible = false
+        };
+        _cmbMockupMode.Items.AddRange(["Mockup: Off", "Onion-Skin", "Swipe Split", "Mockup Diff"]);
+        _cmbMockupMode.SelectedIndex = 1;
+        _cmbMockupMode.SelectedIndexChanged += (_, _) =>
+        {
+            _preview.MockupMode = (MockupOverlayMode)Math.Clamp(_cmbMockupMode.SelectedIndex, 0, 3);
+        };
+
+        _trackMockupOpacity = new TrackBar
+        {
+            Minimum = 10,
+            Maximum = 90,
+            Value = 40,
+            TickStyle = TickStyle.None,
+            Width = S(78),
+            Height = S(24),
+            BackColor = DarkTheme.Surface,
+            Margin = new Padding(S(2), S(2), S(2), 0),
+            Visible = false
+        };
+        _lblMockupOpacity = new Label
+        {
+            AutoSize = true,
+            ForeColor = DarkTheme.Accent,
+            Font = DarkTheme.SmallBold,
+            Margin = new Padding(S(2), S(6), S(4), 0),
+            Text = "40%",
+            Visible = false
+        };
+        _trackMockupOpacity.ValueChanged += (_, _) =>
+        {
+            _lblMockupOpacity.Text = $"{_trackMockupOpacity.Value}%";
+            _preview.MockupOpacity = _trackMockupOpacity.Value / 100f;
+        };
+
         _lblCaliperReadout = new Label
         {
             AutoSize = true,
@@ -784,7 +843,7 @@ public sealed class MainStudioForm : Form
             Text = string.Empty
         };
 
-        markupRow2.Controls.AddRange([_cmbMarkupSeverity, _cmbOverlayGrid, _chkShowMarkup, _btnUndoMarkup, _btnCopyAnnotated, _lblCaliperReadout]);
+        markupRow2.Controls.AddRange([_cmbMarkupSeverity, _cmbOverlayGrid, _chkShowMarkup, _btnUndoMarkup, _btnCopyAnnotated, _cmbMockupMode, _trackMockupOpacity, _lblMockupOpacity, _lblCaliperReadout]);
         // Dock order: row2 first, row1 second so row1 sits above row2
         markupBar.Controls.Add(markupRow2);
         markupBar.Controls.Add(markupRow1);
@@ -1037,6 +1096,8 @@ public sealed class MainStudioForm : Form
             _activeRecorder?.Dispose();
             _autoSnapWatcher?.Dispose();
             _replayRecorder?.Dispose();
+            if (_liveGhostOverlay != null && !_liveGhostOverlay.IsDisposed) _liveGhostOverlay.Dispose();
+            _liveGhostOverlay = null;
             _recordingBorder.Dispose();
             _gamePollTimer.Stop();
             _gamePollTimer.Dispose();
@@ -2235,8 +2296,168 @@ public sealed class MainStudioForm : Form
             _preview.SetScreenshot(img, vision, annotations);
             _btnEditVideo.Visible = false;
             if (prevSelAnnId != null) _preview.SelectAnnotation(prevSelAnnId);
+            LoadAttachedMockupForShot(shot);
         }
         UpdateNavControls();
+    }
+
+    private void LoadAttachedMockupForShot(SessionShotEntry? shot)
+    {
+        if (shot == null || shot.IsVideo)
+        {
+            _preview.SetTargetMockup(null);
+            _cmbMockupMode.Visible = false;
+            _trackMockupOpacity.Visible = false;
+            _lblMockupOpacity.Visible = false;
+            return;
+        }
+
+        string? mockupPath = MockupStore.TryGetMockupPath(_store.OutputDirectory, shot);
+        if (mockupPath != null && File.Exists(mockupPath))
+        {
+            _preview.SetTargetMockup(LoadBitmapUnlocked(mockupPath));
+            _preview.MockupOpacity = _trackMockupOpacity.Value / 100f;
+            _preview.MockupMode = (MockupOverlayMode)Math.Clamp(_cmbMockupMode.SelectedIndex, 0, 3);
+            _cmbMockupMode.Visible = true;
+            _trackMockupOpacity.Visible = true;
+            _lblMockupOpacity.Visible = true;
+        }
+        else
+        {
+            _preview.SetTargetMockup(null);
+            _cmbMockupMode.Visible = false;
+            _trackMockupOpacity.Visible = false;
+            _lblMockupOpacity.Visible = false;
+        }
+    }
+
+    private void AttachMockupToSelectedShot()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        using var ofd = new OpenFileDialog
+        {
+            Title = $"Attach Target Mockup PNG for '{MockupStore.GetScreenKey(shot)}'",
+            Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp"
+        };
+        if (ofd.ShowDialog(this) != DialogResult.OK) return;
+
+        try
+        {
+            var att = MockupStore.AttachMockup(_store, shot, ofd.FileName);
+            _cmbMockupMode.SelectedIndex = 1; // Onion-Skin
+            LoadAttachedMockupForShot(shot);
+            SetStatus($"Attached target mockup '{att.SourceLabel}' to '{att.ScreenKey}' (Onion-Skin / Swipe / Diff enabled).");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Failed attaching mockup: {ex.Message}", isError: true);
+        }
+    }
+
+    private void RemoveMockupFromSelectedShot()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        if (MockupStore.RemoveMockup(_store, shot))
+        {
+            LoadAttachedMockupForShot(shot);
+            SetStatus($"Removed attached mockup for '{MockupStore.GetScreenKey(shot)}'.");
+        }
+        else
+        {
+            SetStatus("No mockup is attached to the selected screen.");
+        }
+    }
+
+    private void OpenMockupTrackDialog()
+    {
+        if (_filmstrip.SelectedItem is not SessionShotEntry shot || shot.IsVideo) return;
+        using var dlg = new MockupTrackDialog(_sessionManager, _store, shot);
+        string? launchPath = null;
+        dlg.LaunchGhostRequested += p =>
+        {
+            launchPath = p;
+            dlg.Close();
+        };
+        dlg.MockupChanged += () => LoadAttachedMockupForShot(shot);
+        dlg.ShowDialog(this);
+        if (!string.IsNullOrWhiteSpace(launchPath))
+            StartLiveGhostOverlay(launchPath);
+    }
+
+    private void LaunchLiveGhostForSelectedShot()
+    {
+        if (_filmstrip.SelectedItem is SessionShotEntry shot && !shot.IsVideo)
+        {
+            string? attached = MockupStore.TryGetMockupPath(_store.OutputDirectory, shot);
+            if (attached != null)
+            {
+                StartLiveGhostOverlay(attached);
+                return;
+            }
+        }
+        ToggleLiveGhostOverlay();
+    }
+
+    private void ToggleLiveGhostOverlay()
+    {
+        if (_liveGhostOverlay != null && !_liveGhostOverlay.IsDisposed)
+        {
+            _liveGhostOverlay.Close();
+            _liveGhostOverlay.Dispose();
+            _liveGhostOverlay = null;
+            _btnLiveGhost.Text = "👻 Ghost";
+            SetStatus("Closed live click-through ghost overlay.");
+            return;
+        }
+
+        string? initialPath = null;
+        if (_filmstrip.SelectedItem is SessionShotEntry shot && !shot.IsVideo)
+            initialPath = MockupStore.TryGetMockupPath(_store.OutputDirectory, shot);
+
+        if (initialPath == null)
+        {
+            using var ofd = new OpenFileDialog
+            {
+                Title = "Select Target Mockup Image for Live Click-Through Ghost Overlay",
+                Filter = "Images (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp"
+            };
+            if (ofd.ShowDialog(this) != DialogResult.OK) return;
+            initialPath = ofd.FileName;
+        }
+
+        StartLiveGhostOverlay(initialPath);
+    }
+
+    private void StartLiveGhostOverlay(string mockupPath)
+    {
+        if (_liveGhostOverlay != null && !_liveGhostOverlay.IsDisposed)
+        {
+            _liveGhostOverlay.Close();
+            _liveGhostOverlay.Dispose();
+            _liveGhostOverlay = null;
+        }
+
+        try
+        {
+            _liveGhostOverlay = new LiveGhostOverlayForm(
+                mockupPath,
+                ActiveManualSource,
+                _settings.ProcessName,
+                _settings.WindowTitleFilter,
+                initialOpacity: _trackMockupOpacity.Value / 100.0);
+            _liveGhostOverlay.FormClosed += (_, _) =>
+            {
+                _liveGhostOverlay = null;
+                if (!IsDisposed) _btnLiveGhost.Text = "👻 Ghost";
+            };
+            _liveGhostOverlay.StartTracking();
+            _btnLiveGhost.Text = "👻 Ghost ON";
+            SetStatus($"Live click-through ghost overlay active ({Path.GetFileName(mockupPath)}) over {ActiveManualSource}.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not start live ghost overlay: {ex.Message}", isError: true);
+        }
     }
 
     private string? ResolvePosterPath(SessionShotEntry shot)
