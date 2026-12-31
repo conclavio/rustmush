@@ -831,6 +831,7 @@ impl MarketStore {
         self.by_org = self.vendors.values().map(|v| (v.org, v.id)).collect();
     }
 
+    /// Incrementally remove one listing from its derived indexes.
     fn unindex_listing(&mut self, l: &Listing) {
         self.live.remove(&l.id);
         remove_from_set(
