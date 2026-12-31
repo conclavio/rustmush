@@ -1239,6 +1239,8 @@ namespace TacSim.World
         /// locker does not help a quest: the houses of a port buy only out of a hold (`HOLD_ONLY_SOURCE`), and what a person buys does not count.
         /// </summary>
         internal bool IsHoldOutOfReach => IsShipKnownElsewhere || HasActiveVoyage;
+        /// <summary>What the words about a load end with at the port where it is handled, while the hold is out of reach.</summary>
+        internal string OnceInReach => IsShipElsewhere ? " once your ship is here" : ", but your ship is cleared to leave";
 
         /// <summary>
         /// The stock that a sale or a delivery takes from when its command names none, as the server picks

@@ -45,6 +45,7 @@ namespace TacSim.Tests
             new Place { Name = "at Ceres, the ship under way", Venue = "ceres", State = "under_way", Voyage = UnderWay }, new Place { Name = "at Stickney, the ship under way", Venue = "stickney", State = "under_way", Voyage = UnderWay },
             new Place { Name = "cleared at Ceres", Venue = "ceres", ShipPort = "ceres_port", Voyage = @"{""status"":""departing"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}" },
             new Place { Name = "cleared at Stickney", Venue = "stickney", ShipPort = "stickney_port", Voyage = @"{""status"":""departing"",""origin"":""Stickney Yards"",""destination"":""Ceres Freeport""}" },
+            new Place { Name = "aboard, cleared at Ceres", ShipPort = "ceres_port", Aboard = "Ceres Freeport", Voyage = @"{""status"":""departing"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}" },
             new Place { Name = "under way", State = "under_way", Voyage = UnderWay },
         };
 
@@ -201,6 +202,8 @@ namespace TacSim.Tests
 
             // Without the ship nothing is sold for a quest, also not out of a locker, and out of a ship that is cleared to leave neither.
             if (said?.Does == "sell" && place.Venue != null && !place.Sells) Fault($"'{call.Words}' where nothing can be sold");
+            // The load of a run is bought with the ship there, also in a step of its own.
+            if (said?.Does == "buy" && code == step.Good && place.Venue != null && !isShipHere && ports.Exists(one => one.Kind == "trade")) Fault($"'{call.Words}' without the ship");
             if (said?.Does is "sold here" or "bought here" && (place.Sells || call.Act != null)) Fault($"'{call.Words}' with '{call.Act?.Label}'");
             if (said != null && code == step.Good && (said.Does == "buy" && !ports.Exists(one => one.BoughtAt == here) || said.Does == "sell" && !ports.Exists(one => one.SoldAt == here))) Fault($"'{call.Words}' at the wrong port, or without its port");
 
@@ -433,7 +436,11 @@ namespace TacSim.Tests
             string says = Regex.Replace(call.Words, $" at {Port(port)}", string.Empty), tracker = $"{journal.ShownCard.Next} · {journal.ShownCard.Steps.First(step => step.Count.EndsWith("collected") && step.State != TacSimStepState.Recorded).Count}";
             if (!says.Equals(tracker, StringComparison.OrdinalIgnoreCase) || !char.IsLower(call.Words[0])) Fault($"the tracker says '{tracker}', and the band '{call.Words}'");
             if (Regex.Matches(call.Words, @"\bat\b").Count != (isAway ? 1 : 0)) Fault($"'{call.Words}' names the port wrongly");
-            string act = isBusy ? null : !isAway ? isThere ? "Open works" : "Show the way" : hud.CanPlanTo(port) ? $"Sail to {Port(port)}" : null;
+            // What the works made goes only into the hold of a ship that lies there and is not cleared to leave. From aboard such a ship no way begins either.
+            bool isLater = !isAway && far.Value.Stage == "collect" && (place.ShipPort != $"{port}_port" || place.Voyage != "null"), isShut = place.Venue == null && place.Voyage != "null";
+            string later = place.ShipPort == $"{port}_port" ? ", but your ship is cleared to leave · " : " once your ship is here · ";
+            if (isLater != call.Words.Contains(later) || !isLater && call.Words.Contains("your ship")) Fault($"'{call.Words}' of what cannot be collected now");
+            string act = isBusy || isLater ? null : !isAway ? isThere ? "Open works" : isShut ? null : "Show the way" : hud.CanPlanTo(port) ? $"Sail to {Port(port)}" : null;
             if (call.Act?.Label != act) Fault($"'{call.Act?.Label}' beside '{call.Words}', and not '{act}'");
             string leads = journal.TrackerActionLabelSnapshot;
             if (!isBusy && (leads == "Open works" != (act == "Open works") || leads.StartsWith("Sail to ") && act != null && leads != act)) Fault($"the tracker says '{leads}', and the band '{act}'");

@@ -247,6 +247,8 @@ namespace TacSim.Net
         public List<string> AlsoRooms = new List<string>();
         /// <summary>What the server counts of it, or null: it counts nothing here, or the server does not say.</summary>
         public MushQuestProgress Progress;
+        /// <summary>Of a purchase: a run of the same quest still wants these goods from the same port. What is bought without the ship counts for the purchase, and never for the run.</summary>
+        public bool IsForRun;
     }
 
     /// <summary>How far a step is that counts something.</summary>
@@ -1181,6 +1183,9 @@ namespace TacSim.Net
                     }
                 });
             }
+            foreach (var step in outList)
+                step.IsForRun = step.Objective?.Kind == "market_purchase" && outList.Exists(run =>
+                    run.Objective?.Kind == "trade" && run.Progress?.Stage == "buy" && run.Progress.Left > 0 && run.Objective.Origin == step.Objective.Market && run.Objective.Commodity == step.Objective.Commodity);
             return outList;
         }
 

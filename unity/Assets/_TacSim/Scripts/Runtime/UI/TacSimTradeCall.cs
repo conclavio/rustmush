@@ -77,11 +77,11 @@ namespace TacSim.UI
             var objective = need.Step?.Objective;
             if (hud.TryResolveExchangeHaulDestination(need, out var to)) return Haul(hud, need, all, to);
             if (need.CountsElsewhere(trade)) return AtAnotherPort(hud, need, objective.Market, need.WantsBuy);
+            string from = objective?.Kind == "trade" ? objective.Origin : objective?.Market;
             // A part of the load that is at the port of its sale is sold before the rest is bought.
             bool sellsPart = need.WantsSell && Aboard(need, trade) > 0 && !need.IsSoldElsewhere(trade) && objective?.SalePort == hud.PortOfTheBoard;
-            if (need.IsBoughtElsewhere(trade) && !sellsPart) return AtAnotherPort(hud, need, objective.Origin, buys: true);
+            if (need.IsBoughtElsewhere(trade) && !sellsPart) return AtAnotherPort(hud, need, from, buys: true);
             // At sea there is no board, and what is still to be bought has its port all the same.
-            string from = objective?.Kind == "trade" ? objective.Origin : objective?.Market;
             if (trade.HasActiveVoyage && hud.PortOfTheBoard.Length == 0 && need.WantsBuy && (!need.WantsSell || need.IsBoughtFirst(trade)) && need.StillNeeded(trade) > 0 && !string.IsNullOrEmpty(from))
                 return AtAnotherPort(hud, need, from, buys: true);
 
@@ -187,7 +187,7 @@ namespace TacSim.UI
             var trade = hud.Trade;
             // The player is there, and the ship is not. What is bought or sold without her does not count. Or she is here and cleared to leave, and then her hold sells nothing.
             bool isHere = port == hud.PortOfTheBoard;
-            string where = isHere ? trade.IsShipElsewhere ? "here once your ship is here" : "here, but your ship is cleared to leave" : $"at {PortName(port)}";
+            string where = isHere ? $"here{trade.OnceInReach}" : $"at {PortName(port)}";
             // To sell there she has to have something of it.
             return new TacSimTradeCall
             {
@@ -256,7 +256,7 @@ namespace TacSim.UI
             {
                 Case = TacSimTradeCallCase.Works, Title = quest.Title, Words = $"{words}{Between}{TacSimQuestProgress.Count(step)}", CountsDown = isBusy,
                 // The rule of the tracker for its button.
-                Act = isBusy ? null : isAway ? SailTo(hud, port) : journal.IsAtTheWorks ? Local("works", "Open works", hud.ShowTheWorks) : ShowTheWay(hud, step.RoomEntry),
+                Act = isBusy || journal.CollectsLater(step) ? null : isAway ? SailTo(hud, port) : journal.IsAtTheWorks ? Local("works", "Open works", hud.ShowTheWorks) : ShowTheWay(hud, step.RoomEntry),
             };
         }
 
@@ -329,13 +329,9 @@ namespace TacSim.UI
 
         private static TacSimAct SailTo(TacSimHudController hud, string port) => hud.CanPlanTo(port) ? Local("sail", $"Sail to {PortName(port)}", () => hud.PlanTripTo(port)) : null;
 
-        /// <summary>None in the room itself, and none for a room at another port.</summary>
-        private static TacSimAct ShowTheWay(TacSimHudController hud, string entry)
-        {
-            if (string.IsNullOrEmpty(entry)) return null;
-            var way = hud.QuestJournal.WayTo(entry);
-            return way.IsHere || way.OtherPort.Length > 0 ? null : Local("way", "Show the way", () => hud.ShowTheWayTo(entry));
-        }
+        /// <summary>None in the room itself, none for a room at another port, and none where nobody can step ashore.</summary>
+        private static TacSimAct ShowTheWay(TacSimHudController hud, string entry) =>
+            hud.QuestJournal.LeadsTo(entry) ? Local("way", "Show the way", () => hud.ShowTheWayTo(entry)) : null;
 
         // ---- The words ----------------------------------------------------------------------------------------
 

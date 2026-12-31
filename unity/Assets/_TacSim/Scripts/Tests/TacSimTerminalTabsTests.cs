@@ -476,8 +476,10 @@ namespace TacSim.Tests
                 hud.BatchQueue.Enqueue(new[] { "+market/buy #63=1 go max=20000", "+market/buy #64=1 go max=9700" }, _ => { });
                 stage.Server.Pass(1);
                 int sent = stage.Server.Commands.Count;
-                Writes(stage, Fields().Single(field => PathOf(stage, field.transform) == path));
+                var field = Fields().Single(one => PathOf(stage, one.transform) == path);
+                Writes(stage, field);
                 Esc(stage, "2");
+                Assert.AreEqual("42", field.textComponent.text, $"{path} shows what was typed");
                 stage.Server.Pass(1);
                 var now = Fields().SingleOrDefault(field => PathOf(stage, field.transform) == path);
                 Assert.IsNotNull(now, path);

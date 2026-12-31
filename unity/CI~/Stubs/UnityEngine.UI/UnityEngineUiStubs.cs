@@ -271,6 +271,11 @@ namespace UnityEngine
                 _textBefore = _text;
                 wasCanceled = false;
             }
+            /// <summary>Shows the text in the box. A single key does not: only a new text and the end of the keys of a frame do.</summary>
+            public void ForceLabelUpdate()
+            {
+                if (textComponent != null) textComponent.text = _text;
+            }
             /// <summary>After Esc the old text comes back, as if it was typed. Each way out ends the edit.</summary>
             public void DeactivateInputField()
             {
@@ -293,13 +298,14 @@ namespace UnityEngine
                     if (key.keyCode == KeyCode.Return && !wasCanceled) onSubmit.Invoke(_text);
                     if (key.keyCode == KeyCode.Return || key.keyCode == KeyCode.Escape) DeactivateInputField();
                 }
+                ForceLabelUpdate();
                 eventData.Use();
             }
             /// <summary>One key. Esc only notes that the typing was canceled.</summary>
             public void ProcessEvent(Event e)
             {
                 if (e.keyCode == KeyCode.Escape) wasCanceled = true;
-                else if (e.keyCode != KeyCode.Return && e.character != 0) text += e.character;
+                else if (e.keyCode != KeyCode.Return && e.character != 0) onValueChanged.Invoke(_text += e.character);
             }
             /// <summary>The engine gives the keys to the field at the end of the frame, and selects all that stands in it.</summary>
             protected virtual void LateUpdate()
@@ -328,6 +334,7 @@ namespace UnityEngine
                 _text = normalized;
                 if (sendCallback)
                     onValueChanged.Invoke(_text);
+                ForceLabelUpdate();
             }
         }
 

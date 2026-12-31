@@ -83,12 +83,14 @@ namespace TacSim.UI
 
         /// <summary>
         /// Whether goods are still to be bought, and at another port than this one. The load of a run is of one hold, so both the player and the ship
-        /// have to be at the port where it begins: what is bought without her goes to a locker, and does not count.
+        /// have to be at the port where it begins: what is bought without her goes to a locker, and does not count. So it is with a purchase for that run.
         /// </summary>
         public bool IsBoughtElsewhere(TacSimTradeAndShipState trade)
         {
             if (WantsBuy && CountsElsewhere(trade)) return true;
-            if (!TacSimQuestProgress.IsBuying(Step) || Step.Progress.Left == 0 || string.IsNullOrEmpty(Step.Objective.Origin)) return false;
+            if (!(TacSimQuestProgress.IsBuying(Step) || Step?.IsForRun == true) || Step.Progress?.Left == 0) return false;
+            if (trade?.IsShipKnownElsewhere == true) return true;
+            if (string.IsNullOrEmpty(Step.Objective.Origin)) return false;
             string lies = trade?.PlanningPort ?? string.Empty, here = trade == null || trade.ActiveVenue.Length == 0 ? lies : TacSimTradeAndShipState.ResolveCanonicalVenuePortId(trade.ActiveVenue);
             return lies.Length > 0 && (lies != Step.Objective.Origin || here != Step.Objective.Origin);
         }
@@ -616,7 +618,7 @@ namespace TacSim.UI
                 : kind == CoopStep ? ("Enroll a ship", OpenCoop)
                 : (kind == LicenseStep ? "Buy license" : "Lease rig", OpenFitOut);
             if (kind == LicenseStep) return true;
-            if (kind == RigStep || kind == CoopStep || kind == TacSimQuestProgress.WorksStep) return IsRoomOf(step, _shownRoomEntry);
+            if (kind == RigStep || kind == CoopStep || kind == TacSimQuestProgress.WorksStep) return IsRoomOf(step, _shownRoomEntry) && !CollectsLater(step);
             (label, command) = ("Sell here", TacSimShops.OpenHold);
             if (TryGetSaleHere(quest, out var sale) && sale.Progress != null && IsRoomOf(sale, _shownRoomEntry)) return true;
             // What is bought or cleared out of the hold first has its room where the quest goes on now.
@@ -627,7 +629,7 @@ namespace TacSim.UI
                 return true;
             }
             (label, command) = ("Open shop", OpenTrade);
-            return kind == "market_purchase" || kind == "trade" && TacSimQuestProgress.IsBuying(step) && !BuysElsewhere(step) || TryGetOriginPortRestockNeed(quest, out var lacks) && lacks.RoomEntry == _shownRoomEntry;
+            return (kind == "market_purchase" || kind == "trade" && TacSimQuestProgress.IsBuying(step)) && !BuysElsewhere(step) || TryGetOriginPortRestockNeed(quest, out var lacks) && lacks.RoomEntry == _shownRoomEntry;
         }
 
         /// <summary>Whether a step is a run whose goods are to be bought first. The server names the rooms where they are sold after that.</summary>
@@ -670,8 +672,12 @@ namespace TacSim.UI
         public bool WantsWorksIn(string roomEntry)
         {
             var step = TrackedWorksStep;
-            return step != null && !TacSimQuestProgress.IsWorksBusy(step) && IsRoomOf(step, roomEntry);
+            return step != null && !TacSimQuestProgress.IsWorksBusy(step) && !CollectsLater(step) && IsRoomOf(step, roomEntry);
         }
+
+        /// <summary>The player is at the port of the works, and what it made cannot be collected: it goes only into the hold of the ship there (`docked_hold`).</summary>
+        internal bool CollectsLater(MushQuestCheckpoint step) =>
+            TacSimQuestProgress.IsWorks(step) && step.Progress?.Stage == "collect" && _boundTradeState?.IsHoldOutOfReach == true && PortOf(PortIdHere) == step.Objective.Market;
 
         /// <summary>The next step of the tracked quest when it waits for an order at the works, or null.</summary>
         internal MushQuestCheckpoint TrackedWorksStep
@@ -1564,7 +1570,7 @@ namespace TacSim.UI
 
         /// <summary>What to do now for the open step, when that is an order at the works, or nothing. Plain text.</summary>
         internal string WorksWords(MushQuestCheckpoint step) =>
-            TacSimQuestProgress.IsWorks(step) ? TacSimQuestProgress.WorksWords(step, TacSimQuestProgress.OrdersFor(step, _works), Time.unscaledTime - _worksReadAt) : string.Empty;
+            TacSimQuestProgress.IsWorks(step) ? TacSimQuestProgress.WorksWords(step, TacSimQuestProgress.OrdersFor(step, _works), Time.unscaledTime - _worksReadAt) + (CollectsLater(step) ? _boundTradeState.OnceInReach : string.Empty) : string.Empty;
 
         public static string InferStationPortFromRoomEntry(string roomEntry)
         {

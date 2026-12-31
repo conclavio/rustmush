@@ -58,6 +58,8 @@ namespace TacSim.UI
             // The letters that came in the same frame count too.
             while (Event.PopEvent(_key))
                 if (_key.rawType == EventType.KeyDown && _key.keyCode != KeyCode.Escape) ProcessEvent(_key);
+            // A key alone changes the text and not what stands in the box.
+            ForceLabelUpdate();
             DeactivateInputField();
             eventData.Use();
         }

@@ -367,12 +367,15 @@ nothing to say. On Spreads the band is silent while it is about the board.
   and amount.** `TacSimTradeQuestsTests` walks every quest that trades or has an order at the works through them. A sale is marked only at
   the port where the quest counts it.
 - **Without the ship nothing is sold for a quest**, whatever lies in the locker, and what is bought for a run does not count. The band says
-  `sold here once your ship is here` then, or that she is cleared to leave, and has no act. No row, counter or desk is marked. While
-  nobody has said where the ship is, the sale stands there.
+  `sold here once your ship is here` or `bought here once your ship is here` then, and has no act. No row, counter or desk is marked for
+  it. The same goes for a sale while she is cleared to leave. While nobody has said where the ship is, the trade stands there.
+- **A purchase that is a step of its own** (`market_purchase`) counts without the ship too, and stays marked. It waits for her only while a
+  run of the same quest still wants the same goods from that port (`IsForRun`), or the player would have to buy them twice.
 - **A step at the works** has the words of the tracker, its port when that is another one, and the count. In a room of the works
   `Open works` opens the desk in this window, elsewhere in the port there is `Show the way`, and at another port `Sail to ...`. It comes
   before what another quest trades here. While the works is busy there is only to wait: the time runs on without an act, and what another
-  quest trades here goes first.
+  quest trades here goes first. What the works made goes only into the hold of a ship that lies there: `collect 20 t of metals once your
+  ship is here`, or that she is cleared to leave, without an act.
 - **What was aboard before the quest was accepted** does not count and is not kept for it.
 - **Fuel and stores for the flight of a quest** are marked by what that flight lacks. Only without its figures the band says 10 crew-days
   and 5 t.

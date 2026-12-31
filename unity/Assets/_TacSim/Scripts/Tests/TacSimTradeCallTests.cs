@@ -809,6 +809,48 @@ namespace TacSim.Tests
             Assert.AreEqual(("Open quest", false, (string)null), Leads());
         });
 
+        /// <summary>The purchase of that load can be a step of its own. A purchase that no run waits for counts out of the locker too.</summary>
+        [Test]
+        public void APurchaseForARunWaitsForTheShipToo([Values("elsewhere", "under way")] string ship) => With(stage =>
+        {
+            stage.Listings = TradeCallStage.Ask(63, "metals", 200);
+            (stage.Credits, stage.Limit) = (90_000_000L, 900);
+            stage.Feed();
+            var journal = stage.Hud.QuestJournal;
+            journal.ObserveRoom("#110", "room.c07_exchange");
+            string buys = Step("market_purchase", "metals", 60, AtCeres, @"{""have"":0,""need"":60}"), run = Step("trade", "metals", 60, Run, @"{""have"":0,""need"":60,""stage"":""buy""}");
+            (string, string, string, bool, string) Says() => (stage.Now.Words, stage.Now.Act?.Label, journal.TrackerActionLabelSnapshot, journal.TradesIn(stage.Trade, "room.c07_exchange"), journal.RowsOf(journal.GetTrackedActiveQuest())[0].Act?.Label);
+            var isBought = ("buy 60 t of metal concentrate · 0 of 60 t bought", "Set the lot to 60", "Open shop", true, "Open shop");
+            HasQuest(stage, $"{buys},{run}");
+            stage.Open(TacSimTradeView.InHold);
+            Assert.AreEqual(isBought, Says());
+
+            (stage.ShipPort, stage.State) = ship == "elsewhere" ? ("stickney_port", "docked") : (null, "under_way");
+            if (ship != "elsewhere") stage.Voyage = @"{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards"",""leg"":1,""legs"":1,""eta_real_seconds"":60}";
+            stage.Feed();
+            Assert.AreEqual(("60 t of metal concentrate, bought here once your ship is here · 0 of 60 t bought", (string)null, "Open quest", false, (string)null), Says());
+            HasQuest(stage, buys);
+            Assert.AreEqual(isBought, Says());
+        });
+
+        /// <summary>What the works made goes only into the hold of a ship that lies there and is not cleared to leave. Goods for an order can come from elsewhere.</summary>
+        [Test]
+        public void WhatTheWorksMadeWaitsForTheShip([Values("elsewhere", "cleared")] string ship) => With(stage =>
+        {
+            if (ship == "elsewhere") stage.ShipPort = "stickney_port";
+            else stage.Voyage = @"{""status"":""departing"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}";
+            stage.Feed();
+            var journal = stage.Hud.QuestJournal;
+            journal.ObserveRoom("#1", "room.c08_chandlery");
+            stage.Open();
+            (string, string, string, bool, string) Says() => (stage.Now.Words, stage.Now.Act?.Label, journal.TrackerActionLabelSnapshot, journal.WantsWorksIn("room.c08_chandlery"), journal.RowsOf(journal.GetTrackedActiveQuest())[0].Act?.Label);
+            stage.Quests(Order(Count(0, 5, "collect")));
+            string later = ship == "elsewhere" ? " once your ship is here" : ", but your ship is cleared to leave";
+            Assert.AreEqual(($"collect 20 t of metals{later} · 0 of 5 runs collected", (string)null, "Open quest", false, (string)null), Says());
+            stage.Quests(Order(Count(0, 5, "supply")));
+            Assert.AreEqual(("bring the rest of the metal ore to the works · 0 of 5 runs collected", "Open works", "Open works", true, "Open works"), Says());
+        });
+
         // ---- An order at the works ----------------------------------------------------------------------------
 
         private const string Works = "The works";
