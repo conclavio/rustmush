@@ -178,95 +178,22 @@ namespace TacSim.UI
 
             SyncStructuredTrackerCard();
             RefreshJournalBody();
-            if (IsQuestDialogOpen)
-                RefreshQuestDialogUi();
 
-            // Wave 162: 1-click "Verify & Turn In" auto-chain (+quest/check -> +quest/finish)
-            string chainedAutoCmd = null;
-            if (!string.IsNullOrEmpty(_pendingAutoFinishQuestKey))
-            {
-                var chainedActive = FindActiveByKey(_pendingAutoFinishQuestKey);
-                if (chainedActive == null || QuestNeedsRigRecovery(chainedActive) || _pendingAutoFinishStepsRemaining <= 0)
-                {
-                    _pendingAutoFinishQuestKey = string.Empty;
-                    _pendingAutoFinishStepsRemaining = 0;
-                }
-                else if (chainedActive.CanFinishNow && !string.IsNullOrEmpty(chainedActive.FinishCmd))
-                {
-                    _pendingAutoFinishStepsRemaining--;
-                    _pendingAutoFinishQuestKey = string.Empty;
-                    _pendingChainCompletedQuestKey = chainedActive.Key;
-                    if (string.IsNullOrEmpty(_pendingChainNpcId))
-                        _pendingChainNpcId = chainedActive.TurnInId ?? string.Empty;
-                    chainedAutoCmd = chainedActive.FinishCmd;
-                    if (IsQuestDialogOpen)
-                        CloseQuestDialogInternal(preserveChainState: true);
-                }
-                else if (chainedActive.CanCheckNow && !string.IsNullOrEmpty(chainedActive.CheckCmd))
-                {
-                    _pendingAutoFinishStepsRemaining--;
-                    chainedAutoCmd = chainedActive.CheckCmd;
-                }
-                else
-                {
-                    _pendingAutoFinishQuestKey = string.Empty;
-                    _pendingAutoFinishStepsRemaining = 0;
-                }
-            }
+            string goesOut = GoOnAfterPress();
 
             // A step that is met is recorded by itself, beside the person who takes the quest too: the player
             // walks on, and then it may not be met any more. To turn the quest in stays a press.
-            if (string.IsNullOrEmpty(chainedAutoCmd))
+            if (goesOut == null)
             {
-                for (int i = 0; i < panel.Active.Count; i++)
+                var met = panel.Active.Find(quest => quest.CanCheckNow && !quest.CanFinishNow && !string.IsNullOrEmpty(quest.CheckCmd) && _autoCheckedCheckpointTokens.Add(TokenOf(quest)));
+                if (met != null)
                 {
-                    var a = panel.Active[i];
-                    if (a == null || !a.CanCheckNow || a.CanFinishNow || string.IsNullOrEmpty(a.CheckCmd))
-                        continue;
-                    int checkedCount = 0;
-                    if (a.Checkpoints != null)
-                    {
-                        for (int cIdx = 0; cIdx < a.Checkpoints.Count; cIdx++)
-                        {
-                            if (a.Checkpoints[cIdx] != null && a.Checkpoints[cIdx].Checked)
-                                checkedCount++;
-                        }
-                    }
-                    string autoToken = $"{a.Key}|{checkedCount}|{a.CheckCmd}";
-                    if (_autoCheckedCheckpointTokens.Add(autoToken))
-                    {
-                        chainedAutoCmd = a.CheckCmd;
-                        break;
-                    }
+                    goesOut = met.CheckCmd;
+                    _recording = (met.Key, RecordedOf(met), Time.unscaledTime + TacSimQuestCheck.AnswerSeconds);
                 }
+                ShowWhatFollows();
             }
-
-            // Wave 162: Same-NPC Next-Step handoff — if turning in a quest immediately unlocked a new
-            // offer from the same NPC in this room, reopen the NPC Quest Dialog right onto that offer!
-            if (string.IsNullOrEmpty(chainedAutoCmd) &&
-                !string.IsNullOrEmpty(_pendingChainNpcId) &&
-                !string.IsNullOrEmpty(_pendingChainCompletedQuestKey) &&
-                currentCompletedKeys.Contains(_pendingChainCompletedQuestKey) &&
-                !currentActiveKeys.Contains(_pendingChainCompletedQuestKey))
-            {
-                string chainNpc = _pendingChainNpcId;
-                _pendingChainNpcId = string.Empty;
-                _pendingChainCompletedQuestKey = string.Empty;
-                if (!IsOpen)
-                {
-                    bool hasFollowupOffer = false;
-                    for (int i = 0; i < panel.Available.Count; i++)
-                    {
-                        if (string.Equals(panel.Available[i].GiverId, chainNpc, StringComparison.Ordinal))
-                        {
-                            hasFollowupOffer = true;
-                            break;
-                        }
-                    }
-                    if (hasFollowupOffer)
-                        OpenNpcQuestDialog(chainNpc);
-                }
-            }
+            RefreshQuestDialogUi();
 
             OnQuestsPanelUpdated?.Invoke();
 
@@ -281,8 +208,92 @@ namespace TacSim.UI
                 }
             }
 
-            if (!string.IsNullOrEmpty(chainedAutoCmd))
-                OnCommandRequested?.Invoke(chainedAutoCmd);
+            if (goesOut != null) OnCommandRequested?.Invoke(goesOut);
+        }
+
+        // ---- After a press ------------------------------------------------------------------------------------
+
+        /// <summary>One press has the steps recorded, one after another, and the quest handed in. So many commands go out for it at most.</summary>
+        private const int MostChecks = 4;
+        /// <summary>How many steps were recorded when the last check went out, or -1 when nobody counted.</summary>
+        private int _checkedBefore = -1;
+        /// <summary>The quest whose next step the client has recorded by itself, how many were recorded then, and until when an answer can come.</summary>
+        private (string Key, int Recorded, float Until) _recording;
+
+        private static string TokenOf(MushActiveQuest quest) => $"{quest.Key}|{RecordedOf(quest)}|{quest.CheckCmd}";
+
+        private bool IsRecording(MushActiveQuest quest) => _recording.Key == quest.Key && _recording.Recorded == RecordedOf(quest) && Time.unscaledTime < _recording.Until;
+
+        /// <summary>The server is asked to record a step of this quest, by a press or by the client itself.</summary>
+        private bool IsChecking(MushActiveQuest quest) => _check.RunsAs(TacSimQuestCheck.What.Verify, quest.Key) || quest.CanCheckNow && IsRecording(quest);
+
+        /// <summary>What the new frame says to the last press: that it is done, or which command follows.</summary>
+        /// <returns>The command that goes out now, or null.</returns>
+        private string GoOnAfterPress()
+        {
+            string key = _check.Key;
+            bool isDone = _check.Is switch
+            {
+                TacSimQuestCheck.What.Accept => FindActiveByKey(key) != null,
+                TacSimQuestCheck.What.Decline => FindAvailableByKey(key) == null,
+                TacSimQuestCheck.What.Abandon => FindActiveByKey(key) == null,
+                _ => false,
+            };
+            // The tracker has a quest that was accepted, and a page about one that was given up has nothing to say.
+            if (isDone) CloseQuestDialog();
+            else if (_check.Is == TacSimQuestCheck.What.Finish && FindActiveByKey(key) == null) EndPress();
+            if (_pendingAutoFinishQuestKey.Length == 0) return null;
+
+            var quest = FindActiveByKey(_pendingAutoFinishQuestKey);
+            bool onPage = _check.RunsAs(TacSimQuestCheck.What.Verify, _pendingAutoFinishQuestKey);
+            if (quest != null && !QuestNeedsRigRecovery(quest) && _pendingAutoFinishStepsRemaining > 0)
+            {
+                if (quest.CanFinishNow && !string.IsNullOrEmpty(quest.FinishCmd))
+                {
+                    ChainAfter(quest, _pendingChainNpcId.Length > 0 ? _pendingChainNpcId : quest.TurnInId);
+                    if (onPage) _check.Begin(TacSimQuestCheck.What.Finish, quest.Key, $"quest:{quest.Key}:finish", quest.FinishCmd, Time.unscaledTime);
+                    return quest.FinishCmd;
+                }
+                // The feed also comes for other reasons. As long as no step more is recorded it is no answer.
+                bool isAnswer = _checkedBefore < 0 || RecordedOf(quest) > _checkedBefore;
+                if (quest.CanCheckNow && !isAnswer) return null;
+                if (quest.CanCheckNow && !string.IsNullOrEmpty(quest.CheckCmd))
+                {
+                    _pendingAutoFinishStepsRemaining--;
+                    _checkedBefore = _checkedBefore < 0 ? -1 : RecordedOf(quest);
+                    if (onPage) _check.Begin(TacSimQuestCheck.What.Verify, quest.Key, _check.Id, quest.CheckCmd, Time.unscaledTime);
+                    return quest.CheckCmd;
+                }
+            }
+            _pendingAutoFinishQuestKey = string.Empty;
+            _pendingAutoFinishStepsRemaining = 0;
+            _checkedBefore = -1;
+            if (onPage) EndPress();
+            return null;
+        }
+
+        /// <summary>
+        /// A quest was handed in, from any window or by a typed command: the closing words, with the next quest of the same person when there
+        /// is one. It opens by itself only while the player walks with no window open, or on the page where it was handed in.
+        /// </summary>
+        private void ShowWhatFollows()
+        {
+            string key = _pendingChainCompletedQuestKey, taker = _pendingChainNpcId;
+            if (key.Length == 0 || FindActiveByKey(key) != null) return;
+            var done = LatestPanel.Completed.Find(quest => quest.Key == key);
+            if (done == null) return;
+            _pendingChainNpcId = _pendingChainCompletedQuestKey = string.Empty;
+            _closing = (done, taker);
+            _saidClosing = false;
+            if (!MayOpenByItself(key)) return;
+            if (LatestPanel.Available.Exists(offer => offer.GiverId == taker)) OpenNpcQuestDialog(taker);
+            else ShowPage(taker, key, IsQuestDialogOpen && _fromJournal);
+        }
+
+        private bool MayOpenByItself(string finishedKey)
+        {
+            if (IsQuestDialogOpen) return DialogQuestKey == finishedKey;
+            return !IsOpen && (Hud == null || Hud.OnFoot && !Hud.IsModalOpen && !Hud.IsCinematicHudActive);
         }
 
         /// <summary>
@@ -303,6 +314,7 @@ namespace TacSim.UI
         {
             _pendingAutoFinishQuestKey = string.Empty;
             _pendingAutoFinishStepsRemaining = 0;
+            _checkedBefore = -1;
             _pendingChainNpcId = npcId ?? string.Empty;
             _pendingChainCompletedQuestKey = quest.Key ?? string.Empty;
         }

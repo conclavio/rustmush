@@ -420,12 +420,13 @@ namespace TacSim.Tests
             IsAt("ceres");
             Wants((Fuel, 40));
             Assert.IsTrue(Hud.QuestJournal.OpenNpcQuestDialog(KeeperId(Rosalind)));
+            QuestPageRig.Later();
             Press("Open shop: Ice and fuel");
             Assert.AreEqual("ice", Window.Shop);
             Assert.IsFalse(Named("NpcQuestDialogModal").gameObject.activeSelf);
 
             Hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.sample/quest.sample");
-            Assert.IsFalse(Named("DialogShops").gameObject.activeSelf, "nobody stands there");
+            StringAssert.DoesNotContain("Open shop", Hud.QuestJournal.DialogBodySnapshot, "nobody stands there");
         }
 
         // ---- The station ----

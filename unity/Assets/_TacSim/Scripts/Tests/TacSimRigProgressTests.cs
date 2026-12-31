@@ -590,9 +590,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(journal.OpenQuestDialogByKey(journal.LatestPanel.Active[0].Key));
                 After(1f);
                 Button Primary(string field) => (Button)typeof(TacSimQuestJournal).GetField(field, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(journal);
-                Assert.AreEqual("RECOVER RIG [!]", Says(Primary("_dlgPrimaryBtn")));
+                Assert.AreEqual("Recover rig", Says(journal.QuestPanel.ButtonOf("Recover rig")));
                 RigSays(1, "out", @"{ ""kind"": ""recover"", ""started_ic"": 10024, ""due_ic"": 10504 }");
-                Assert.AreEqual("off: Coming back to the bay, 0:20", Says(Primary("_dlgPrimaryBtn")));
+                journal.QuestPanel.Redraw();
+                Assert.AreEqual("off: Recover rig", Says(journal.QuestPanel.ButtonOf("Recover rig")));
+                StringAssert.Contains("0:20", journal.DialogBodySnapshot, "why it is off");
                 journal.SetOpen(true);
                 After(1f);
                 Assert.AreEqual("off: Coming back to the bay, 0:19", Says(Primary("_qPrimaryBtn")));
