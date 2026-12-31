@@ -54,6 +54,10 @@ internal static class Program
         bool runAudit = false;
         bool runStyleDna = false;
         string? tokensOutDir = null;
+        bool runIa = false;
+        string? briefOutPath = null;
+        string? briefScreensSpec = null;
+        string? globalSearchQuery = null;
         string? exportPackOut = null;
         string? exportGifSrc = null;
         string? exportGifOut = null;
@@ -254,6 +258,18 @@ internal static class Program
                 case "--tokens":
                     if (!TryNextArg(args, ref i, a, out tokensOutDir)) return 2;
                     break;
+                case "--ia":
+                    runIa = true;
+                    break;
+                case "--brief":
+                    if (!TryNextArg(args, ref i, a, out briefOutPath)) return 2;
+                    break;
+                case "--screens":
+                    if (!TryNextArg(args, ref i, a, out briefScreensSpec)) return 2;
+                    break;
+                case "--search":
+                    if (!TryNextArg(args, ref i, a, out globalSearchQuery)) return 2;
+                    break;
                 case "--export-pack":
                     if (!TryNextArg(args, ref i, a, out exportPackOut)) return 2;
                     break;
@@ -361,7 +377,7 @@ internal static class Program
                 return 0;
             }
 
-            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, runStyleDna, tokensOutDir, exportPackOut);
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless, runCatalog, buildCatalogPlayer, importUnityAssets, buildAllTargets, debugServerBuild, captureW11Term, w11TermPaneId, w11TermWaitSpec, catalogOnly, catalogSizes, catalogRunnerMode, recordSeconds, regionSpec, compareSessionA, compareSessionB, paritySessions, reportOutPath, runAudit, runStyleDna, tokensOutDir, runIa, briefOutPath, briefScreensSpec, globalSearchQuery, exportPackOut);
         }
         catch (Exception ex)
         {
@@ -370,7 +386,7 @@ internal static class Program
         }
     }
 
-    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, string? exportPackOut)
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless, bool runCatalog, bool buildCatalogPlayer, bool importUnityAssets, bool buildAllTargets, bool debugServerBuild, bool captureW11Term, int? w11TermPaneId, W11TermTuiWaitSpec? w11TermWaitSpec, string? catalogOnly, string? catalogSizes, string? catalogRunnerMode, double? recordSeconds, string? regionSpec, string? compareSessionA, string? compareSessionB, string? paritySessions, string? reportOutPath, bool runAudit, bool runStyleDna, string? tokensOutDir, bool runIa, string? briefOutPath, string? briefScreensSpec, string? globalSearchQuery, string? exportPackOut)
     {
         var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
         var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
@@ -392,6 +408,17 @@ internal static class Program
         if (runStyleDna)
         {
             return RunStyleDnaCli(rootDir, sessionName, reportOutPath, tokensOutDir);
+        }
+
+        if (runIa || !string.IsNullOrWhiteSpace(briefOutPath))
+        {
+            return RunInfoArchCli(rootDir, sessionName, reportOutPath, briefOutPath, briefScreensSpec);
+        }
+
+        if (globalSearchQuery != null)
+        {
+            var searchSettings = overrides.ApplyTo(AppSettings.Load(rootDir));
+            return RunGlobalSearchCli(rootDir, globalSearchQuery, searchSettings.RepoRootPath, reportOutPath);
         }
 
         if (!string.IsNullOrWhiteSpace(exportPackOut))
@@ -1106,6 +1133,67 @@ internal static class Program
         return 0;
     }
 
+    private static int RunInfoArchCli(string rootDir, string? sessionName, string? reportOutPath, string? briefOutPath, string? screensSpec)
+    {
+        var mgr = new SessionManager(rootDir);
+        string? dir = !string.IsNullOrWhiteSpace(sessionName)
+            ? mgr.FindSession(sessionName)
+            : mgr.ListSessions().FirstOrDefault()?.FullPath;
+        if (dir == null) { Console.Error.WriteLine($"Session not found under '{rootDir}'."); return 1; }
+
+        var store = new SessionStore(dir);
+        var man = store.Manifest;
+        var report = InfoArchAnalyzer.AnalyzeSession(man.SessionName, dir, man.Shots);
+
+        Console.WriteLine($"IA Efficiency: {report.SessionName} — Avg {report.AverageEfficiencyScore}/100");
+        Console.WriteLine($"  Screens: {report.TotalShots}  |  Avg surfacing: {report.AverageSurfacingRatio:P1}  |  Overloaded: {report.OverloadedScreenCount}  |  With duplicates: {report.ScreensWithDuplicatesCount}  |  Unrendered instances: {report.TotalUnrenderedFieldInstances}");
+        foreach (var scr in report.Screens.OrderBy(s => s.EfficiencyScore).Take(12))
+            Console.WriteLine($"  #{scr.Sequence:D3}  IA={scr.EfficiencyScore,3}  surf={scr.DataSurfacingRatio,5:P0}  dups={scr.DuplicatedValues.Count,-2}  {(scr.IsOverloaded ? "OVERLOAD" : "ok      ")}  {scr.Title}");
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(report, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote IA report: {Path.GetFullPath(reportOutPath)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(briefOutPath))
+        {
+            var selected = FilterShotsForBrief(man.Shots, screensSpec);
+            string md = InfoArchAnalyzer.BuildRedesignBrief(store, selected);
+            File.WriteAllText(briefOutPath, md, new UTF8Encoding(false));
+            Console.WriteLine($"Wrote Redesign Brief ({selected.Count} screen(s)): {Path.GetFullPath(briefOutPath)}");
+        }
+        return 0;
+    }
+
+    private static List<SessionShotEntry> FilterShotsForBrief(IReadOnlyList<SessionShotEntry> shots, string? spec)
+    {
+        var images = shots.Where(s => !s.IsVideo).OrderBy(s => s.Sequence).ToList();
+        if (string.IsNullOrWhiteSpace(spec)) return images;
+
+        var tokens = spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return images.Where(s => tokens.Any(tok =>
+            (int.TryParse(tok, out int seq) && s.Sequence == seq) ||
+            (!string.IsNullOrWhiteSpace(s.ActiveScreen) && s.ActiveScreen.Equals(tok, StringComparison.OrdinalIgnoreCase)) ||
+            s.FileName.Contains(tok, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
+    private static int RunGlobalSearchCli(string rootDir, string query, string? repoRootPath, string? reportOutPath)
+    {
+        var mgr = new SessionManager(rootDir);
+        var res = GlobalSessionSearch.SearchAllSessions(mgr, query, repoRootPath);
+        Console.WriteLine($"Global Search: \"{res.RawQuery}\" — {res.Hits.Count} match(es) across {res.SessionsScanned} session(s) ({res.ShotsScanned} shots in {res.ElapsedMs} ms)");
+        foreach (var h in res.Hits.Take(50))
+            Console.WriteLine($"  [{h.SessionName}] #{h.Shot.Sequence:D3} ({h.ClientKind}) {h.Shot.InferredTitle} — {h.Snippet}");
+
+        if (!string.IsNullOrWhiteSpace(reportOutPath))
+        {
+            File.WriteAllText(reportOutPath, JsonSerializer.Serialize(res, TacSimJsonOptions.Pretty));
+            Console.WriteLine($"Wrote search results: {Path.GetFullPath(reportOutPath)}");
+        }
+        return 0;
+    }
+
     private static int RunExportPackCli(string rootDir, string? sessionName, string? repoRootPath, string exportPackOut)
     {
         var mgr = new SessionManager(rootDir);
@@ -1143,6 +1231,8 @@ USAGE:
   tacsim-shot --parity <s1,s2,...>           Build a 3-client (Unity/Web/Terminal) panel parity matrix [--report out.json]
   tacsim-shot --audit [--session <name>]     Run automated QA/UI regression lints on a session [--report out.json]
   tacsim-shot --style-dna [--session <name>] Run Style DNA visual consistency audit [--report out.json] [--tokens outDir]
+  tacsim-shot --ia [--session <name>]        Run Information Architecture (Data vs. Screen) audit [--report out.json] [--brief out.md --screens 1,2]
+  tacsim-shot --search "<query>"             Global search across all sessions (feed:, modal:, triage:, rule:, ocr:, client:) [--report out.json]
   tacsim-shot --export-pack <dir-or-zip>     Export a Design Critique Pack (brief, deduplicated schemas, PNGs)
   tacsim-shot --export-gif <mp4> <out.gif>   Export a looping animated GIF from an MP4 [--start S --end E --gif-fps 10 --gif-width 960]
   tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files

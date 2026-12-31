@@ -84,6 +84,8 @@ public sealed class MainStudioForm : Form
     private readonly Button _btnCompare;
     private readonly Button _btnAudit;
     private readonly Button _btnStyleDna;
+    private readonly Button _btnInfoArch;
+    private readonly Button _btnGlobalSearch;
     private readonly Button _btnStoryboard;
     private readonly Button _btnExportPack;
     private readonly Label _lblGameStatus;
@@ -324,13 +326,19 @@ public sealed class MainStudioForm : Form
         _btnStyleDna = MakeCompactHeaderBtn("🎨 Style");
         _btnStyleDna.Click += (_, _) => OpenStyleDnaDialog();
 
+        _btnInfoArch = MakeCompactHeaderBtn("📐 IA");
+        _btnInfoArch.Click += (_, _) => OpenInfoArchDialog();
+
+        _btnGlobalSearch = MakeCompactHeaderBtn("🔎 Search");
+        _btnGlobalSearch.Click += (_, _) => OpenGlobalSearchDialog();
+
         _btnStoryboard = MakeCompactHeaderBtn("▤ Board");
         _btnStoryboard.Click += (_, _) => OpenStoryboardDialog();
 
         _btnExportPack = MakeCompactHeaderBtn("📦 Pack");
         _btnExportPack.Click += (_, _) => OpenExportPackDialog();
 
-        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare, _btnAudit, _btnStyleDna, _btnStoryboard, _btnExportPack]);
+        leftTools.Controls.AddRange([lblSess, _cmbSessions, _btnNewSession, _btnEditSession, _btnOpenFolder, _btnOpenGallery, _btnCompare, _btnAudit, _btnStyleDna, _btnInfoArch, _btnGlobalSearch, _btnStoryboard, _btnExportPack]);
 
         _lblGameStatus = new Label
         {
@@ -640,6 +648,7 @@ public sealed class MainStudioForm : Form
             OpenCompareDialog((_filmstrip.SelectedItem as SessionShotEntry)?.FileName);
         });
         var menuCopyGh = new ToolStripMenuItem("Copy as GitHub Issue Markdown", null, (_, _) => CopySelectedAsGitHubMarkdown());
+        var menuCopyBrief = new ToolStripMenuItem("Copy AI Redesign Brief (Selected Shot(s))", null, (_, _) => CopySelectedRedesignBrief());
         var menuTriage = new ToolStripMenuItem("Set Triage Status");
         foreach (string st in new[] { "NeedsRedesign", "InProgress", "Bug", "Approved", "Archived", "None" })
         {
@@ -653,7 +662,7 @@ public sealed class MainStudioForm : Form
         var menuDelete = new ToolStripMenuItem("Delete Selected Item(s)", null, (_, _) => DeleteSelectedShots());
         shotMenu.Items.AddRange([
             _menuOpenViewer, _menuEditVideo, _menuCopyClipboard, menuCopyAnnotated, menuExportAnnotated,
-            _menuCopyPosterClipboard, menuCopyGh, menuReveal, _menuExportMeta, menuCompareShot,
+            _menuCopyPosterClipboard, menuCopyGh, menuCopyBrief, menuReveal, _menuExportMeta, menuCompareShot,
             new ToolStripSeparator(),
             menuTriage, menuMoveUp, menuMoveDown, menuCopyToSession, menuMoveToSession,
             new ToolStripSeparator(),
@@ -1060,6 +1069,11 @@ public sealed class MainStudioForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == (Keys.Control | Keys.Shift | Keys.F))
+        {
+            OpenGlobalSearchDialog();
+            return true;
+        }
         if (!IsTyping(this))
         {
             if (keyData == Keys.Left) { StepSelection(-1); return true; }
@@ -2759,6 +2773,78 @@ public sealed class MainStudioForm : Form
     {
         using var dlg = new ExportDesignPackDialog(_store, _settings.RepoRootPath);
         dlg.ShowDialog(this);
+    }
+
+    private void CopySelectedRedesignBrief()
+    {
+        var selected = _filmstrip.SelectedItems.Cast<object>().OfType<SessionShotEntry>().Where(s => !s.IsVideo).ToList();
+        if (selected.Count == 0 && _filmstrip.SelectedItem is SessionShotEntry single && !single.IsVideo)
+            selected.Add(single);
+        if (selected.Count == 0) return;
+
+        string md = InfoArchAnalyzer.BuildRedesignBrief(_store, selected);
+        try
+        {
+            Clipboard.SetText(md);
+            SetStatus($"Copied AI Redesign Brief for {selected.Count} screen(s) ({md.Length:N0} chars) to clipboard.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Clipboard copy failed: {ex.Message}", isError: true);
+        }
+    }
+
+    private void OpenInfoArchDialog()
+    {
+        var preselected = _filmstrip.SelectedItems.Cast<object>()
+            .OfType<SessionShotEntry>()
+            .Where(s => !s.IsVideo)
+            .Select(s => s.Sequence)
+            .ToList();
+        using var dlg = new InfoArchDialog(_store, preselected);
+        int? jumpedSeq = null;
+        dlg.JumpToShotRequested += seq =>
+        {
+            jumpedSeq = seq;
+            dlg.Close();
+        };
+        dlg.ShowDialog(this);
+        if (jumpedSeq.HasValue)
+        {
+            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpedSeq.Value);
+            Activate();
+        }
+    }
+
+    private void OpenGlobalSearchDialog()
+    {
+        using var dlg = new GlobalSearchDialog(_sessionManager, _settings.RepoRootPath);
+        string? jumpSessionPath = null;
+        int? jumpSeq = null;
+        dlg.JumpToSessionShotRequested += (sessionPath, seq) =>
+        {
+            jumpSessionPath = sessionPath;
+            jumpSeq = seq;
+            dlg.Close();
+        };
+        dlg.ShowDialog(this);
+
+        if (!string.IsNullOrWhiteSpace(jumpSessionPath) && jumpSeq.HasValue)
+        {
+            if (!string.Equals(jumpSessionPath, _store.OutputDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                SessionStore? nextStore = null;
+                if (!TryFiles("Opening search result session", () => nextStore = new SessionStore(jumpSessionPath)))
+                    return;
+                SwitchToStore(nextStore!);
+            }
+            if (!string.IsNullOrEmpty(_txtFilter.Text)) _txtFilter.Clear();
+            if (_cmbTriageFilter.SelectedIndex > 0) _cmbTriageFilter.SelectedIndex = 0;
+            if (_chkIssuesOnly.Checked) _chkIssuesOnly.Checked = false;
+            RebuildFilmstrip(preserveSelection: false, selectSequence: jumpSeq.Value);
+            SetStatus($"Opened search match #{jumpSeq.Value:D3} in session '{_store.Manifest.SessionName}'.");
+            Activate();
+        }
     }
 
     private void OpenStyleDnaDialog()
